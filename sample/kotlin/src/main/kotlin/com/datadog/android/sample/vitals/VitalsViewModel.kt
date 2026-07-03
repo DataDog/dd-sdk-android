@@ -9,6 +9,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.ui.util.trace
 import androidx.lifecycle.ViewModel
 import com.datadog.android.rum.ExperimentalRumApi
 import com.datadog.android.rum.GlobalRumMonitor
@@ -59,17 +60,22 @@ internal class VitalsViewModel : ViewModel() {
     }
 
     fun runLongTask() {
-        val endTime = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1000)
-        var result = 0.0
-        while (System.nanoTime() < endTime) {
-            result += Math.sqrt(result + 1.0)
+        trace("run_long_task") {
+            val endTime = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1000)
+            var result = 0.0
+            while (System.nanoTime() < endTime) {
+                result += Math.sqrt(result + 1.0)
+            }
+            Timber.d("runLongTask finished with result=$result")
+
         }
-        Timber.d("runLongTask finished with result=$result")
     }
 
     fun runFrozenFrame() {
-        val duration = rng.nextInt(500) + 700
-        Thread.sleep(duration.toLong())
+        trace("run_frozen_frame") {
+            val duration = rng.nextInt(500) + 700
+            Thread.sleep(duration.toLong())
+        }
     }
 
     fun toggleHeavyComputation(enabled: Boolean) {
