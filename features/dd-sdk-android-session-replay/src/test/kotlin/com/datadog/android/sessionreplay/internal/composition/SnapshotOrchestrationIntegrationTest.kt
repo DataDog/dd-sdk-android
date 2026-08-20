@@ -79,7 +79,12 @@ internal class SnapshotOrchestrationIntegrationTest {
         }
         private val completionQueue = SnapshotCompletionQueue(
             executorService = mockExecutor,
-            processor = DefaultSnapshotCompletionProcessor(mockRumContextProvider, mockWriter, mock()),
+            processor = DefaultSnapshotCompletionProcessor(
+                rumContextProvider = mockRumContextProvider,
+                recordWriter = mockWriter,
+                internalLogger = mock(),
+                timeProvider = mock()
+            ),
             internalLogger = mock<InternalLogger>()
         )
         val orchestrator = SnapshotCaptureOrchestrator(
