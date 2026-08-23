@@ -23,6 +23,7 @@ import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.Text
 import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
+import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
 import org.junit.jupiter.api.BeforeEach
@@ -55,6 +56,7 @@ internal abstract class GranularComposeTestFixture {
         whenever(stubIdentityFactory.shapeWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
         whenever(stubIdentityFactory.textWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
         whenever(stubIdentityFactory.placeholderWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
+        whenever(stubIdentityFactory.imageWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
     }
 
     protected fun node(
@@ -88,7 +90,12 @@ internal abstract class GranularComposeTestFixture {
         return root
     }
 
-    protected fun request(privacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL) =
+    protected fun request(
+        privacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
+        shouldContinue: () -> Boolean = { true },
+        pixelCapturePlaceholderLabelFor: (CapturedBounds) -> String? = { null },
+        pendingPixelCaptureSink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp
+    ) =
         CompositionHostDecomposeRequest(
             identityFactory = stubIdentityFactory,
             hostIdentity = fakeHostIdentity,
@@ -96,7 +103,9 @@ internal abstract class GranularComposeTestFixture {
             hostBounds = CapturedBounds(0, 0, 1000, 1000),
             textAndInputPrivacy = privacy,
             internalLogger = mockLogger,
-            shouldContinue = { true },
+            shouldContinue = shouldContinue,
+            pixelCapturePlaceholderLabelFor = pixelCapturePlaceholderLabelFor,
+            pendingPixelCaptureSink = pendingPixelCaptureSink,
             nativeViewHandoff = { _, _ -> false }
         )
 

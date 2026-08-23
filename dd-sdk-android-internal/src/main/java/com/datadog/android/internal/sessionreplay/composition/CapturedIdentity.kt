@@ -111,8 +111,9 @@ data class CapturedIdentity(
  * with the native identity methods. Using the same factory keeps identities collision-free
  * and scoped to the same RUM view.
  *
- * This contract exposes shape, text, and placeholder wireframes. Image and WebView identities
- * are provided by the native-only methods on `CapturedIdentityFactory`.
+ * This contract exposes shape, text, placeholder, and image wireframes; image identities let a
+ * decomposer pixel-capture content it can't describe structurally. WebView identities are provided
+ * by the native-only methods on `CapturedIdentityFactory`.
  */
 interface CompositionIdentityFactory {
     /** Mints the identity for a Compose host owned by [window]. */
@@ -129,4 +130,7 @@ interface CompositionIdentityFactory {
 
     /** Mints the identity for a [CapturedWireframe.PrivacyPlaceholder] owned by [owner]. */
     fun placeholderWireframe(owner: CapturedIdentity): CapturedIdentity
+
+    /** Mints the identity for a [CapturedWireframe.Pixel] owned by [owner]. */
+    fun imageWireframe(owner: CapturedIdentity): CapturedIdentity
 }
