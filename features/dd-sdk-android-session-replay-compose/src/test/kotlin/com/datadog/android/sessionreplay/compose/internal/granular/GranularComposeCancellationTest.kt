@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.compose.internal.granular
 
 import android.view.View
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.semantics.SemanticsNode
@@ -18,6 +19,7 @@ import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
+import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -88,6 +90,8 @@ internal class GranularComposeCancellationTest {
         }
         val stubIdentityFactory: CompositionIdentityFactory = mock()
         whenever(stubIdentityFactory.composeNode(any(), any())).thenAnswer { mock<CapturedIdentity>() }
+        whenever(stubIdentityFactory.placeholderWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
+        whenever(stubIdentityFactory.imageWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
         val fakeRequest = CompositionHostDecomposeRequest(
             identityFactory = stubIdentityFactory,
             hostIdentity = mock(),
@@ -96,6 +100,8 @@ internal class GranularComposeCancellationTest {
             textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
             internalLogger = mock(),
             shouldContinue = { fakeShouldContinue },
+            pixelCapturePlaceholderLabelFor = { null },
+            pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
             nativeViewHandoff = { _, _ -> false }
         )
 
@@ -137,6 +143,12 @@ internal class GranularComposeCancellationTest {
             on { id } doReturn fakeId
             on { this.children } doReturn children
             on { layoutInfo } doReturn stubLayoutInfo
+            on { boundsInRoot } doReturn Rect(
+                bounds.x.toFloat(),
+                bounds.y.toFloat(),
+                (bounds.x + bounds.width).toFloat(),
+                (bounds.y + bounds.height).toFloat()
+            )
         }
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(node), any())).thenReturn(bounds)
         whenever(mockSemanticsUtils.resolveBackgroundColor(node)).thenReturn(null)

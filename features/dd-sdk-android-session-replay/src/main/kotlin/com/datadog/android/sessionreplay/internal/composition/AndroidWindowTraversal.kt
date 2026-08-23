@@ -299,6 +299,7 @@ internal class AndroidWindowTraversal(
         capturedHost.decomposition.touchOverrideAreas.forEach { (bounds, privacy) ->
             state.touchOverrideAreas.putTouchOverrideArea(bounds, privacy)
         }
+        state.pendingPixelCaptures += capturedHost.pixelCaptures
         for (copy in capturedHost.nativeCopies) {
             copy.touchOverrideAreas.forEach { (bounds, privacy) ->
                 state.touchOverrideAreas.putTouchOverrideArea(bounds, privacy)

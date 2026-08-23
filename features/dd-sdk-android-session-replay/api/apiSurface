@@ -93,11 +93,17 @@ interface com.datadog.android.sessionreplay.internal.composition.CompositionHost
   fun readTouchOverrideAreas(view: android.view.View, shouldContinue: () -> Boolean): Map<android.graphics.Rect, com.datadog.android.sessionreplay.TouchPrivacy>?
   fun decompose(view: android.view.View, request: CompositionHostDecomposeRequest): CompositionHostDecomposeResult?
 class com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
-  constructor(identityFactory: com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory, hostIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, screenDensity: Float, hostBounds: com.datadog.android.internal.sessionreplay.composition.CapturedBounds?, textAndInputPrivacy: com.datadog.android.sessionreplay.TextAndInputPrivacy, internalLogger: com.datadog.android.api.InternalLogger, shouldContinue: () -> Boolean, nativeViewHandoff: (android.view.View, com.datadog.android.internal.sessionreplay.composition.CapturedIdentity) -> Boolean)
+  constructor(identityFactory: com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory, hostIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, screenDensity: Float, hostBounds: com.datadog.android.internal.sessionreplay.composition.CapturedBounds?, textAndInputPrivacy: com.datadog.android.sessionreplay.TextAndInputPrivacy, internalLogger: com.datadog.android.api.InternalLogger, shouldContinue: () -> Boolean, pixelCapturePlaceholderLabelFor: (com.datadog.android.internal.sessionreplay.composition.CapturedBounds) -> String?, pendingPixelCaptureSink: PendingPixelCaptureSink, nativeViewHandoff: (android.view.View, com.datadog.android.internal.sessionreplay.composition.CapturedIdentity) -> Boolean)
 class com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeResult
   constructor(rootChildren: List<com.datadog.android.internal.sessionreplay.composition.CapturedChild>, nodes: List<com.datadog.android.internal.sessionreplay.composition.CapturedLayer>, wireframes: List<com.datadog.android.internal.sessionreplay.composition.CapturedWireframe>, touchOverrideAreas: Map<android.graphics.Rect, com.datadog.android.sessionreplay.TouchPrivacy>)
 interface com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposerProvider : com.datadog.android.sessionreplay.ExtensionSupport
   fun getCompositionHostDecomposer(): CompositionHostDecomposer?
+data class com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
+  constructor(wireframeIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, ownerIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, bitmap: android.graphics.Bitmap, skipsTextDetection: Boolean = false)
+interface com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
+  fun register(capture: PendingPixelCapture)
+  companion object 
+    val NoOp: PendingPixelCaptureSink
 interface com.datadog.android.sessionreplay.internal.composition.TextDetectorProvider : com.datadog.android.sessionreplay.ExtensionSupport
   fun getTextDetector(): com.datadog.android.sessionreplay.recorder.privacy.TextDetector?
 interface com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator

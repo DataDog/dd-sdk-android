@@ -13,9 +13,12 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
+import com.datadog.android.sessionreplay.internal.composition.mapper.PixelCaptureEligibility
+import com.datadog.android.sessionreplay.utils.GlobalBounds
 
 /**
- * Calls the extension synchronously and returns native handoffs only after decomposition succeeds.
+ * Calls the extension synchronously and returns native handoffs and pixel captures only after
+ * decomposition succeeds.
  * Pending copies belong to each call; neither live Views nor copying callbacks are retained.
  */
 internal class CompositionHostCapture(
@@ -40,6 +43,7 @@ internal class CompositionHostCapture(
         copyNativeSubtree: (View, CapturedIdentity) -> WindowCopyResult.Present?
     ): Result? {
         val pendingNativeCopies = mutableListOf<WindowCopyResult.Present>()
+        val pendingPixelCaptures = mutableListOf<PendingPixelCapture>()
         val request = CompositionHostDecomposeRequest(
             identityFactory = mappingContext.identityFactory,
             hostIdentity = mappingContext.ownerIdentity,
@@ -48,6 +52,13 @@ internal class CompositionHostCapture(
             textAndInputPrivacy = mappingContext.textAndInputPrivacy,
             internalLogger = internalLogger,
             shouldContinue = shouldContinue,
+            pixelCapturePlaceholderLabelFor = { bounds ->
+                PixelCaptureEligibility.placeholderLabelFor(
+                    mappingContext.imagePrivacy,
+                    GlobalBounds(bounds.x, bounds.y, bounds.width, bounds.height)
+                )
+            },
+            pendingPixelCaptureSink = PendingPixelCaptureSink { pendingPixelCaptures += it },
             nativeViewHandoff = { interopView, childIdentity ->
                 val copy = if (shouldContinue()) copyNativeSubtree(interopView, childIdentity) else null
                 if (copy == null) {
@@ -63,7 +74,11 @@ internal class CompositionHostCapture(
         } else {
             null
         }
-        return if (result != null && shouldContinue()) Result(result, pendingNativeCopies) else null
+        return if (result != null && shouldContinue()) {
+            Result(result, pendingNativeCopies, pendingPixelCaptures)
+        } else {
+            null
+        }
     }
 
     @Suppress("TooGenericExceptionCaught") // Optional extension linkage failures must not escape onto the UI thread.
@@ -86,7 +101,8 @@ internal class CompositionHostCapture(
 
     class Result(
         val decomposition: CompositionHostDecomposeResult,
-        val nativeCopies: List<WindowCopyResult.Present>
+        val nativeCopies: List<WindowCopyResult.Present>,
+        val pixelCaptures: List<PendingPixelCapture>
     )
 
     private companion object {

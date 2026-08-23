@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.compose.internal.granular
 
 import android.view.View
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.semantics.SemanticsNode
@@ -19,6 +20,7 @@ import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
+import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -413,6 +415,14 @@ internal class GranularComposeDecomposerTest {
         whenever(stubLayout.isAttached).thenReturn(true)
         whenever(stubLayout.isPlaced).thenReturn(true)
         whenever(stubNode.children).thenReturn(children)
+        whenever(stubNode.boundsInRoot).thenReturn(
+            Rect(
+                bounds.x.toFloat(),
+                bounds.y.toFloat(),
+                (bounds.x + bounds.width).toFloat(),
+                (bounds.y + bounds.height).toFloat()
+            )
+        )
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(stubNode), any())).thenReturn(bounds)
         whenever(mockSemanticsUtils.resolveBackgroundColor(stubNode)).thenReturn(null)
         return stubNode
@@ -444,6 +454,7 @@ internal class GranularComposeDecomposerTest {
         val stubIdentityFactory: CompositionIdentityFactory = mock()
         whenever(stubIdentityFactory.composeNode(any(), any())).thenAnswer { mock<CapturedIdentity>() }
         whenever(stubIdentityFactory.placeholderWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
+        whenever(stubIdentityFactory.imageWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
         return CompositionHostDecomposeRequest(
             identityFactory = stubIdentityFactory,
             hostIdentity = mock(),
@@ -452,6 +463,8 @@ internal class GranularComposeDecomposerTest {
             textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
             internalLogger = mock(),
             shouldContinue = { true },
+            pixelCapturePlaceholderLabelFor = { null },
+            pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
             nativeViewHandoff = nativeHandoff
         )
     }
