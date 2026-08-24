@@ -36,7 +36,7 @@ internal class AndroidCapturedSnapshotProducer(
     private var retainedIdentityFactory: DefaultCapturedIdentityFactory? = null
 
     @MainThread
-    @Suppress("ReturnCount")
+    @Suppress("ReturnCount", "LongMethod")
     override fun capture(context: CaptureGenerationContext): CapturedSnapshotInput? {
         val rumViewScope = scopeProvider.currentScope()
         if (rumViewScope == null) {
@@ -66,7 +66,8 @@ internal class AndroidCapturedSnapshotProducer(
                 return null
             }
             val identity = identityFactory.window(viewIdentifierResolver.resolveViewId(window).toString())
-            when (val result = traversal.traverseWindow(window, identity, identityFactory, context)) {
+            val result = traversal.traverseWindow(window, identity, identityFactory, context, rumViewScope.viewUrl)
+            when (result) {
                 is WindowCopyResult.Present -> {
                     copies += result.window
                     capturedWindows += window

@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.TextView
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.internal.heatmaps.HeatmapIdentifierRegistry
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplayInternalCallback
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
@@ -27,6 +28,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedWeb
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistry
 import com.datadog.android.sessionreplay.internal.recorder.ComposedOptionSelectorDetector
 import com.datadog.android.sessionreplay.internal.recorder.DefaultOptionSelectorDetector
+import com.datadog.android.sessionreplay.internal.recorder.HeatmapIdentifierResolver
 import com.datadog.android.sessionreplay.internal.recorder.Recorder
 import com.datadog.android.sessionreplay.internal.recorder.RecordingTimeBank
 import com.datadog.android.sessionreplay.internal.recorder.TimeBank
@@ -55,36 +57,7 @@ internal class DefaultCompositionPipelineFactory(
     private val dynamicOptimizationEnabled: Boolean,
     private val customDrawableMappers: List<DrawableToColorMapper> = emptyList(),
     private val customOptionSelectorDetectors: List<OptionSelectorDetector> = emptyList(),
-    private val snapshotProducerFactory: (ActiveWindowSource, RumContextProvider) -> CapturedSnapshotProducer = {
-            windowSource,
-            rumContextProvider
-        ->
-        val canDetectSize = textDetectorSizeCheck(textDetector, sdkCore.internalLogger)
-        AndroidCapturedSnapshotProducer(
-            windowSource = windowSource,
-            scopeProvider = DefaultRumViewScopeProvider(rumContextProvider),
-            timeProvider = sdkCore.timeProvider,
-            traversal = AndroidWindowTraversal(
-                mapperRegistry = builtInCapturedMappers(
-                    sdkCore.internalLogger,
-                    customDrawableMappers,
-                    canMaskText = textDetector != null,
-                    canDetectSize = canDetectSize
-                ),
-                internalLogger = sdkCore.internalLogger,
-                compositionHostDecomposer = compositionHostDecomposer,
-                textAndInputPrivacy = textAndInputPrivacy,
-                rootImagePrivacy = imagePrivacy,
-                pixelCapture = ViewPixelCapture(
-                    sdkCore.internalLogger,
-                    canMaskText = textDetector != null,
-                    canDetectSize = canDetectSize
-                ),
-                optionSelectorDetector = optionSelectorDetector(customOptionSelectorDetectors)
-            ),
-            touchPrivacyManager = touchPrivacyManager
-        )
-    },
+    private val snapshotProducerFactory: ((ActiveWindowSource, RumContextProvider) -> CapturedSnapshotProducer)? = null,
     private val recordingTimeBankFactory: () -> TimeBank = { RecordingTimeBank() }
 ) : CompositionPipelineFactory {
 
@@ -95,10 +68,14 @@ internal class DefaultCompositionPipelineFactory(
         recordWriter: RecordWriter,
         rumContextProvider: RumContextProvider,
         application: Application,
-        embeddedContentSlotRegistry: EmbeddedContentSlotRegistry
+        embeddedContentSlotRegistry: EmbeddedContentSlotRegistry,
+        heatmapIdentifierRegistry: HeatmapIdentifierRegistry?
     ): Recorder {
         val internalLogger = sdkCore.internalLogger
         val windowSource = createWindowSource(internalLogger)
+        val heatmapResolver = heatmapIdentifierRegistry?.let {
+            HeatmapIdentifierResolver(application.packageName, it, internalLogger)
+        }
         val skippedFrameNotifier = CaptureSkippedFrameNotifier(sdkCore)
         // Construction has a capture deadline and must not queue behind completion mapping or writes.
         val constructionExecutor = sdkCore.createSingleThreadExecutorService(CONSTRUCTION_EXECUTOR_NAME)
@@ -141,7 +118,8 @@ internal class DefaultCompositionPipelineFactory(
         lateinit var orchestrator: SnapshotCaptureOrchestrator
         val recaptureTrigger = RecaptureTrigger { orchestrator.requestCapture() }
         orchestrator = SnapshotCaptureOrchestrator(
-            producer = snapshotProducerFactory(windowSource, rumContextProvider),
+            producer = snapshotProducerFactory?.invoke(windowSource, rumContextProvider)
+                ?: defaultSnapshotProducer(windowSource, rumContextProvider, heatmapResolver),
             processor = ChainedCapturedSnapshotProcessor(
                 ExecutorCapturedSnapshotProcessor(constructionExecutor, internalLogger),
                 PixelFallbackSnapshotProcessor(
@@ -239,6 +217,39 @@ internal class DefaultCompositionPipelineFactory(
                 @Suppress("ThreadSafety") // ActiveWindowSource refreshes touch privacy only on the UI thread.
                 touchPrivacyReader.read(view)
             }
+        )
+    }
+
+    private fun defaultSnapshotProducer(
+        windowSource: ActiveWindowSource,
+        rumContextProvider: RumContextProvider,
+        heatmapResolver: HeatmapIdentifierResolver?
+    ): CapturedSnapshotProducer {
+        val canDetectSize = textDetectorSizeCheck(textDetector, sdkCore.internalLogger)
+        return AndroidCapturedSnapshotProducer(
+            windowSource = windowSource,
+            scopeProvider = DefaultRumViewScopeProvider(rumContextProvider),
+            timeProvider = sdkCore.timeProvider,
+            traversal = AndroidWindowTraversal(
+                mapperRegistry = builtInCapturedMappers(
+                    sdkCore.internalLogger,
+                    customDrawableMappers,
+                    canMaskText = textDetector != null,
+                    canDetectSize = canDetectSize
+                ),
+                internalLogger = sdkCore.internalLogger,
+                compositionHostDecomposer = compositionHostDecomposer,
+                textAndInputPrivacy = textAndInputPrivacy,
+                rootImagePrivacy = imagePrivacy,
+                pixelCapture = ViewPixelCapture(
+                    sdkCore.internalLogger,
+                    canMaskText = textDetector != null,
+                    canDetectSize = canDetectSize
+                ),
+                optionSelectorDetector = optionSelectorDetector(customOptionSelectorDetectors),
+                heatmapResolver = heatmapResolver
+            ),
+            touchPrivacyManager = touchPrivacyManager
         )
     }
 

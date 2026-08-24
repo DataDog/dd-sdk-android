@@ -40,6 +40,7 @@ import org.mockito.Mockito.mockStatic
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.clearInvocations
@@ -396,7 +397,7 @@ internal class CompositionWindowThreadTest {
         val mockFirst = mockRoot(Owner.MAIN)
         val mockNext = mockRoot(Owner.MAIN)
         val fakeFixture = CaptureFixture(fakeScopeValue, listOf(mockFirst, mockNext))
-        whenever(fakeFixture.mockTraversal.traverseWindow(eq(mockFirst), any(), any(), any())).thenAnswer {
+        whenever(fakeFixture.mockTraversal.traverseWindow(eq(mockFirst), any(), any(), any(), anyOrNull())).thenAnswer {
             setOwner(mockNext, fakeOwner)
             fakeFixture.windowResult(mockFirst)
         }
@@ -420,7 +421,7 @@ internal class CompositionWindowThreadTest {
         // Given
         val mockRoot = mockRoot(Owner.MAIN)
         val fakeFixture = CaptureFixture(fakeScopeValue, listOf(mockRoot))
-        whenever(fakeFixture.mockTraversal.traverseWindow(eq(mockRoot), any(), any(), any())).thenAnswer {
+        whenever(fakeFixture.mockTraversal.traverseWindow(eq(mockRoot), any(), any(), any(), anyOrNull())).thenAnswer {
             setOwner(mockRoot, fakeOwner)
             fakeFixture.windowResult(mockRoot)
         }
@@ -571,7 +572,7 @@ internal class CompositionWindowThreadTest {
             windows.forEachIndexed { index, window ->
                 whenever(mockIdentifiers.resolveViewId(window)).thenReturn(index + 1L)
             }
-            whenever(mockTraversal.traverseWindow(any(), any(), any(), any())).thenAnswer {
+            whenever(mockTraversal.traverseWindow(any(), any(), any(), any(), anyOrNull())).thenAnswer {
                 windowResult(it.getArgument(0))
             }
         }
@@ -607,7 +608,7 @@ internal class CompositionWindowThreadTest {
 
         fun verifyNotVisited(root: View) {
             verify(mockIdentifiers, never()).resolveViewId(root)
-            verify(mockTraversal, never()).traverseWindow(eq(root), any(), any(), any())
+            verify(mockTraversal, never()).traverseWindow(eq(root), any(), any(), any(), anyOrNull())
         }
     }
 

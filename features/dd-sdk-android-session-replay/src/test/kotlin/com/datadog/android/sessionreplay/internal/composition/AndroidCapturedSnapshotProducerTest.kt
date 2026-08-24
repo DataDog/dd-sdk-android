@@ -27,9 +27,11 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -169,7 +171,7 @@ internal class AndroidCapturedSnapshotProducerTest {
             scope = CapturedRumViewScope(RumViewIdentityScope(fakeViewId), 0L),
             fakeDeviceTimestampMs = fakeTimestamp
         )
-        whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext)))
+        whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext), isNull()))
             .thenReturn(WindowCopyResult.Filtered)
 
         // When
@@ -177,7 +179,7 @@ internal class AndroidCapturedSnapshotProducerTest {
 
         // Then
         assertThat(snapshot).isNull()
-        verify(mockTraversal).traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext))
+        verify(mockTraversal).traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext), isNull())
     }
 
     @Test
@@ -211,7 +213,7 @@ internal class AndroidCapturedSnapshotProducerTest {
             scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
             fakeDeviceTimestampMs = fakeTimestamp
         )
-        whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext)))
+        whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext), isNull()))
             .thenReturn(WindowCopyResult.Present(fakeCopiedWindow, emptyMap()))
 
         // When
@@ -247,7 +249,8 @@ internal class AndroidCapturedSnapshotProducerTest {
             eq(mockFirstWindow),
             fakeIdentities.capture(),
             fakeFactories.capture(),
-            eq(fakeContext)
+            eq(fakeContext),
+            isNull()
         )
         assertThat(fakeFactories.secondValue).isSameAs(fakeFactories.firstValue)
         assertThat(first.identityFactory).isSameAs(fakeFactories.firstValue)
@@ -288,7 +291,8 @@ internal class AndroidCapturedSnapshotProducerTest {
             eq(mockFirstWindow),
             fakeIdentities.capture(),
             fakeFactories.capture(),
-            eq(fakeContext)
+            eq(fakeContext),
+            isNull()
         )
         assertThat(fakeFactories.secondValue).isNotSameAs(fakeFactories.firstValue)
         assertThat(first.identityFactory).isSameAs(fakeFactories.firstValue)
@@ -298,6 +302,28 @@ internal class AndroidCapturedSnapshotProducerTest {
         assertThat(fakeIdentities.secondValue.wireId).isNotEqualTo(fakeIdentities.firstValue.wireId)
         assertThat(first.scope).isEqualTo(fakeFirstScope.scope)
         assertThat(second.scope).isEqualTo(fakeSecondScope.scope)
+    }
+
+    @Test
+    fun `M forward the RUM view URL into the traversal W capture { heatmap resolver configured }`(
+        @StringForgery fakeViewId: String,
+        @StringForgery fakeViewUrl: String,
+        @LongForgery(min = 0L) fakeOffset: Long,
+        @LongForgery fakeTimestamp: Long
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(RumViewIdentityScope(fakeViewId), fakeOffset, fakeViewUrl),
+            fakeDeviceTimestampMs = fakeTimestamp
+        )
+
+        // When
+        testedProducer.capture(fakeContext)
+
+        // Then
+        verify(mockTraversal).traverseWindow(
+            eq(mockFirstWindow), any(), any(), eq(fakeContext), eq(fakeViewUrl)
+        )
     }
 
     private fun producer(
@@ -312,7 +338,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         whenever(mockWindowSource.isCurrent(fakeWindows)).thenReturn(true)
         whenever(mockScopeProvider.currentScope()).thenReturn(scope)
         whenever(mockTimeProvider.getDeviceTimestampMillis()).thenReturn(fakeDeviceTimestampMs)
-        whenever(mockTraversal.traverseWindow(any(), any(), any(), eq(fakeContext)))
+        whenever(mockTraversal.traverseWindow(any(), any(), any(), eq(fakeContext), anyOrNull()))
             .thenAnswer { invocation ->
                 val fakeRoot = fakeCopiedWindow.views.first().copy(
                     identity = invocation.getArgument<CapturedIdentity>(1),

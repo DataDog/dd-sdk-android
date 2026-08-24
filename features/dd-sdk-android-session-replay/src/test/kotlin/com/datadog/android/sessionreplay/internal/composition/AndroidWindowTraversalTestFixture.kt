@@ -20,6 +20,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMap
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
+import com.datadog.android.sessionreplay.internal.recorder.HeatmapIdentifierResolver
 import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
 import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
@@ -122,7 +123,8 @@ internal abstract class AndroidWindowTraversalTestFixture {
         rootImagePrivacy: ImagePrivacy = ImagePrivacy.MASK_ALL,
         textAndInputPrivacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
         pixelCapture: ViewPixelCapture = ViewPixelCapture(mock()),
-        optionSelectorDetector: OptionSelectorDetector = mock()
+        optionSelectorDetector: OptionSelectorDetector = mock(),
+        heatmapResolver: HeatmapIdentifierResolver? = null
     ) = AndroidWindowTraversal(
         mapperRegistry = CapturedViewMapperRegistry(typedMappers, fallback, mock()),
         internalLogger = internalLogger,
@@ -134,7 +136,8 @@ internal abstract class AndroidWindowTraversalTestFixture {
         compositionHostDecomposer = compositionHostDecomposer,
         pixelCapture = pixelCapture,
         rootImagePrivacy = rootImagePrivacy,
-        optionSelectorDetector = optionSelectorDetector
+        optionSelectorDetector = optionSelectorDetector,
+        heatmapResolver = heatmapResolver
     )
 
     /** These trees are tiny and the deadline is generous, so a call is expected to complete in one slice. */

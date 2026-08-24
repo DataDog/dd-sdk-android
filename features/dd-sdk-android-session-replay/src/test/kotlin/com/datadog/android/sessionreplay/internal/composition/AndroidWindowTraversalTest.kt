@@ -19,6 +19,8 @@ import android.view.ViewStub
 import android.webkit.WebView
 import android.widget.TextView
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.heatmaps.heatmapViewKey
+import com.datadog.android.internal.heatmaps.HeatmapIdentifierRegistry
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedClip
@@ -37,6 +39,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedWebViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.ViewRasterizer
+import com.datadog.android.sessionreplay.internal.recorder.HeatmapIdentifierResolver
 import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
 import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.utils.DefaultViewBoundsResolver
@@ -1204,4 +1207,141 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
 
         override fun hashCode(): Int = 0
     }
+
+    @Test
+    fun `M attach a permanentId W traverseWindow() { heatmap resolver configured, view is a valid tap target }`(
+        @Forgery fakeRootBounds: GlobalBounds,
+        @StringForgery fakeViewUrl: String
+    ) {
+        // Given
+        val mockRoot = mockViewGroup(fakeRootBounds)
+        stubTapTarget(mockRoot)
+        val fakeRegistry = HeatmapIdentifierRegistry.create()
+        val fakeResolver = heatmapResolver(fakeRegistry)
+
+        // When
+        val result = traversal(fallback = markerMapper, heatmapResolver = fakeResolver)
+            .traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext, fakeViewUrl)
+            .doneValue()
+
+        // Then
+        val present = result as WindowWalkResult.Present
+        val wireframe = present.wireframes.single()
+        assertThat(wireframe.permanentId).isNotNull()
+        assertThat(fakeRegistry.getHeatmapIdentifier(heatmapViewKey(mockRoot), fakeViewUrl)?.rawValue)
+            .isEqualTo(wireframe.permanentId)
+    }
+
+    @Test
+    fun `M not attach a permanentId W traverseWindow() { no heatmap resolver configured }`(
+        @Forgery fakeRootBounds: GlobalBounds,
+        @StringForgery fakeViewUrl: String
+    ) {
+        // Given
+        val mockRoot = mockViewGroup(fakeRootBounds)
+        stubTapTarget(mockRoot)
+
+        // When
+        val result = traversal(fallback = markerMapper)
+            .traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext, fakeViewUrl)
+            .doneValue()
+
+        // Then
+        val present = result as WindowWalkResult.Present
+        assertThat(present.wireframes.single().permanentId).isNull()
+    }
+
+    @Test
+    fun `M not attach a permanentId W traverseWindow() { heatmap resolver configured but no viewUrl }`(
+        @Forgery fakeRootBounds: GlobalBounds
+    ) {
+        // Given
+        val mockRoot = mockViewGroup(fakeRootBounds)
+        stubTapTarget(mockRoot)
+
+        // When
+        val result = traversal(fallback = markerMapper, heatmapResolver = heatmapResolver())
+            .traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext)
+            .doneValue()
+
+        // Then
+        val present = result as WindowWalkResult.Present
+        assertThat(present.wireframes.single().permanentId).isNull()
+    }
+
+    @Test
+    fun `M not attach a permanentId W traverseWindow() { view is not a valid tap target }`(
+        @Forgery fakeRootBounds: GlobalBounds,
+        @Forgery fakeLeafBounds: GlobalBounds,
+        @StringForgery fakeViewUrl: String
+    ) {
+        // Given: a leaf View that is neither clickable nor a container needing a path for children.
+        val mockRoot = mockViewGroup(fakeRootBounds)
+        stubTapTarget(mockRoot)
+        val mockLeaf = mockView(fakeLeafBounds)
+        mockRoot.withChildren(mockLeaf)
+
+        // When
+        val result = traversal(fallback = markerMapper, heatmapResolver = heatmapResolver())
+            .traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext, fakeViewUrl)
+            .doneValue()
+
+        // Then
+        val present = result as WindowWalkResult.Present
+        val leafWireframe = present.wireframes.first { it.bounds.x == fakeLeafBounds.x }
+        assertThat(leafWireframe.permanentId).isNull()
+    }
+
+    @Test
+    fun `M not attach a permanentId W traverseWindow() { native View reached through a Compose interop handoff }`(
+        @Forgery fakeRootBounds: GlobalBounds,
+        @Forgery fakeHostBounds: GlobalBounds,
+        @Forgery fakeInteropBounds: GlobalBounds,
+        @StringForgery fakeViewUrl: String
+    ) {
+        // Given: heatmaps for Compose-embedded native content are explicitly out of scope for now.
+        val mockRoot = mockViewGroup(fakeRootBounds)
+        val mockComposeHost = mockView(fakeHostBounds)
+        val mockInteropView = mockView(fakeInteropBounds)
+        stubTapTarget(mockInteropView)
+        mockRoot.withChildren(mockComposeHost)
+        val mockDecomposer: CompositionHostDecomposer = mock()
+        whenever(mockDecomposer.canDecompose(mockComposeHost)).thenReturn(true)
+        whenever(mockDecomposer.decompose(eq(mockComposeHost), any())).thenAnswer {
+            val request = it.getArgument<CompositionHostDecomposeRequest>(1)
+            val fakeChildIdentity = request.identityFactory.composeNode(request.hostIdentity, "interop")
+            if (request.nativeViewHandoff(mockInteropView, fakeChildIdentity)) {
+                CompositionHostDecomposeResult(
+                    listOf(CapturedChild.Layer(fakeChildIdentity)),
+                    emptyList(),
+                    emptyList(),
+                    emptyMap()
+                )
+            } else {
+                null
+            }
+        }
+
+        // When
+        val result = traversal(
+            fallback = markerMapper,
+            compositionHostDecomposer = mockDecomposer,
+            heatmapResolver = heatmapResolver()
+        ).traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext, fakeViewUrl)
+            .doneValue()
+
+        // Then
+        val present = result as WindowWalkResult.Present
+        val interopWireframe = present.wireframes.first { it.bounds.x == fakeInteropBounds.x }
+        assertThat(interopWireframe.permanentId).isNull()
+    }
+
+    private fun stubTapTarget(view: View) {
+        whenever(view.isClickable).thenReturn(true)
+        whenever(view.visibility).thenReturn(View.VISIBLE)
+    }
+
+    private fun heatmapResolver(
+        registry: HeatmapIdentifierRegistry = HeatmapIdentifierRegistry.create()
+    ) = HeatmapIdentifierResolver(appPackageName = "com.example.app", registry = registry, internalLogger = mock())
 }

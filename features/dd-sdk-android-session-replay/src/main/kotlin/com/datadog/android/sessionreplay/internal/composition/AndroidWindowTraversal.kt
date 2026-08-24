@@ -20,6 +20,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
+import com.datadog.android.internal.utils.isValidTapTarget
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.R
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
@@ -31,6 +32,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.putTouchOverrideArea
 import com.datadog.android.sessionreplay.internal.recorder.DefaultOptionSelectorDetector
+import com.datadog.android.sessionreplay.internal.recorder.HeatmapIdentifierResolver
 import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
 import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.utils.DefaultViewBoundsResolver
@@ -71,7 +73,8 @@ internal class AndroidWindowTraversal(
     private val pixelCapture: ViewPixelCapture = ViewPixelCapture(internalLogger),
     private val foregroundCapture: ViewForegroundCapture =
         ViewForegroundCapture(internalLogger, pixelCapture = pixelCapture),
-    private val optionSelectorDetector: OptionSelectorDetector = DefaultOptionSelectorDetector()
+    private val optionSelectorDetector: OptionSelectorDetector = DefaultOptionSelectorDetector(),
+    private val heatmapResolver: HeatmapIdentifierResolver? = null
 ) {
     private val occlusionDetector = ViewOcclusionDetector(drawableToColorMapper, viewUtilsInternal, internalLogger)
     private val compositionHostCapture = compositionHostDecomposer?.let {
@@ -83,14 +86,16 @@ internal class AndroidWindowTraversal(
         windowRoot: View,
         windowIdentity: CapturedIdentity,
         identityFactory: CapturedIdentityFactory,
-        context: CaptureGenerationContext
+        context: CaptureGenerationContext,
+        viewUrl: String? = null
     ): WindowCopyResult = copyWindow(
         windowRoot,
         CopyState(
             windowRoot.resources.displayMetrics.density,
             windowIdentity,
             identityFactory,
-            EffectivePrivacy(rootImagePrivacy, textAndInputPrivacy)
+            EffectivePrivacy(rootImagePrivacy, textAndInputPrivacy),
+            heatmapContext = viewUrl?.let { heatmapResolver?.beginTraversal(it) }
         ),
         context
     )
@@ -126,6 +131,7 @@ internal class AndroidWindowTraversal(
             }
         }
         if (!context.shouldContinue()) return WindowCopyResult.Aborted
+        state.heatmapContext?.publish()
         return if (state.views.isEmpty()) {
             WindowCopyResult.Filtered
         } else {
@@ -159,6 +165,7 @@ internal class AndroidWindowTraversal(
     private infix fun ViewParent?.isSameInstanceAs(other: ViewParent?): Boolean = this === other
 
     @UiThread
+    @Suppress("LongMethod", "CyclomaticComplexMethod") // One pass reads every per-view value from the live View.
     private fun copyView(
         item: WorkItem,
         stack: ArrayDeque<WorkItem>,
@@ -177,6 +184,7 @@ internal class AndroidWindowTraversal(
         val pixels = if (hasTransform) transform?.pixelBounds else resolvePixelBounds(view, state.locationOnScreen)
         val bounds = resolveCapturedBounds(view, pixels, hasTransform, state.density)
         val ownPrivacy = resolveEffectivePrivacy(view, item.inheritedPrivacy, internalLogger)
+        val heatmapIdentity = resolveHeatmapIdentity(view, item, state.heatmapContext)
         val isHost = kind == CapturedLayerKind.COMPOSE_HOST
         val mappingContext = mappingContext(state, identity, bounds, ownPrivacy, viewScale, isCompositionHost = isHost)
         val composition = if (isHost && !hasTransform) {
@@ -216,12 +224,25 @@ internal class AndroidWindowTraversal(
             kind = kind,
             composition = composition,
             foreground = captureForeground(view, mappingContext, viewData, hidden),
-            viewScale = viewScale
+            viewScale = viewScale,
+            permanentId = heatmapIdentity?.identifier?.rawValue
         )
         val index = state.views.size
         state.views += copied
         val isTouchOnly = hidden || isUndecomposedHost
-        pushNativeChildren(view, nativeChildren, isTouchOnly, index, copied, transform, ownPrivacy, stack, state)
+        val childPath = heatmapIdentity?.viewPath ?: item.nodePath
+        pushNativeChildren(
+            view,
+            nativeChildren,
+            isTouchOnly,
+            index,
+            copied,
+            transform,
+            ownPrivacy,
+            stack,
+            state,
+            childPath
+        )
     }
 
     // The parent was resolved in this same UI turn, so the child's transform follows from it.
@@ -232,6 +253,19 @@ internal class AndroidWindowTraversal(
             ViewTransformResolver.resolveChild(view, parent, parentTransform)
         } else {
             ViewTransformResolver.resolve(view)
+        }
+    }
+
+    @UiThread
+    private fun resolveHeatmapIdentity(
+        view: View,
+        item: WorkItem,
+        heatmapContext: HeatmapIdentifierResolver.TraversalContext?
+    ): HeatmapIdentifierResolver.HeatmapIdentity? = heatmapContext?.let {
+        if ((view is ViewGroup && view.childCount > 0) || view.isValidTapTarget()) {
+            it.resolveIdentity(view, item.nodePath, item.typeIndex)
+        } else {
+            null
         }
     }
 
@@ -307,10 +341,11 @@ internal class AndroidWindowTraversal(
         parentTransform: ViewTransform?,
         inheritedPrivacy: EffectivePrivacy,
         stack: ArrayDeque<WorkItem>,
-        state: CopyState
+        state: CopyState,
+        nodePath: List<String>
     ) {
         if (children != null) {
-            pushChildren(children, parentIndex, parent, parentTransform, inheritedPrivacy, stack, state)
+            pushChildren(children, parentIndex, parent, parentTransform, inheritedPrivacy, stack, state, nodePath)
         } else if ((isTouchOnly || parent.viewData.isPixelFallbackTerminal) && view is ViewGroup) {
             // Content left out of the replay or baked into a pixel capture still allows descendant touch
             // overrides; WebView internals remain opaque.
@@ -462,9 +497,14 @@ internal class AndroidWindowTraversal(
         parentTransform: ViewTransform?,
         inheritedPrivacy: EffectivePrivacy,
         stack: ArrayDeque<WorkItem>,
-        state: CopyState
+        state: CopyState,
+        nodePath: List<String>
     ) {
         val drawingOrder = drawingOrderResolver.resolve(viewGroup)
+        val childTypeIndices = IdentityHashMap<View, Int>()
+        state.heatmapContext?.computeChildTypeIndices(viewGroup)?.let { indices ->
+            for (i in indices.indices) viewGroup.getChildAt(i)?.let { childTypeIndices[it] = indices[i] }
+        }
         state.isDrawingOrderReliable = state.isDrawingOrderReliable && drawingOrder.isReliable
         val childPrivacy = if (!inheritedPrivacy.hasOptionSelectorParent &&
             optionSelectorDetector.isOptionSelector(viewGroup)
@@ -485,7 +525,9 @@ internal class AndroidWindowTraversal(
                     touchOnly = i in occluded,
                     isGeometryReliable = parent.isGeometryReliable,
                     inheritedPrivacy = childPrivacy,
-                    inheritedTransform = parentTransform
+                    inheritedTransform = parentTransform,
+                    nodePath = nodePath,
+                    typeIndex = childTypeIndices[drawingOrder.children[i]] ?: 0
                 )
             )
         }
@@ -509,7 +551,8 @@ internal class AndroidWindowTraversal(
         val rootPrivacy: EffectivePrivacy,
         val rootIdentity: CapturedIdentity = windowIdentity,
         val rootKind: CapturedLayerKind = CapturedLayerKind.WINDOW_ROOT,
-        val visited: IdentityHashMap<View, Boolean> = IdentityHashMap()
+        val visited: IdentityHashMap<View, Boolean> = IdentityHashMap(),
+        val heatmapContext: HeatmapIdentifierResolver.TraversalContext? = null
     ) {
         var isDrawingOrderReliable = true
         val locationOnScreen = IntArray(2)
@@ -527,7 +570,9 @@ internal class AndroidWindowTraversal(
         val isGeometryReliable: Boolean = true,
         val expectedParent: ViewParent? = view.parent,
         val inheritedPrivacy: EffectivePrivacy = EffectivePrivacy(ImagePrivacy.MASK_ALL, TextAndInputPrivacy.MASK_ALL),
-        val inheritedTransform: ViewTransform? = null
+        val inheritedTransform: ViewTransform? = null,
+        val nodePath: List<String> = emptyList(),
+        val typeIndex: Int = 0
     ) {
         val inheritedScale: Float get() = inheritedTransform?.uniformScale ?: 1f
     }
