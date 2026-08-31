@@ -1238,7 +1238,11 @@ internal class CapturedTextViewMapperTest {
         @IntForgery(min = 0, max = 0xFFFFFF) fakeTextColor: Int,
         @StringForgery(regex = "#[0-9A-F]{8}") fakeTextColorHexString: String
     ) {
-        // Given
+        // Given: a button with both a non-solid (ripple/selector) background AND a compound
+        // drawable icon - each is captured via its own imageWireframe() call, which must not
+        // collide onto the same wire id (identityFactory.imageWireframe/placeholderWireframe mint
+        // exactly one identity per owner, so a naive implementation reusing the view's own owner
+        // identity for both would have the icon's Pixel wireframe silently clobber the background's).
         val fakeBounds = GlobalBounds(x = 100, y = 200, width = 300, height = 50)
         val mockTextView = stubTextView(fakeText, fakeTextColor, fakeTextColorHexString, fakeDensity = 1f, fakeBounds)
         val mockBackgroundDrawable: Drawable = mock()
@@ -1261,9 +1265,12 @@ internal class CapturedTextViewMapperTest {
         // Then
         val pixelWireframes = result.wireframes.filterIsInstance<CapturedWireframe.Pixel>()
         assertThat(pixelWireframes).hasSize(2)
+        assertThat(pixelWireframes.map { it.identity }.toSet()).hasSize(2)
         assertThat(pixelWireframes.map { it.identity.wireId }.toSet()).hasSize(2)
         assertThat(registered).hasSize(2)
-        assertThat(registered.map { it.wireframeIdentity.wireId }.toSet()).hasSize(2)
+        assertThat(registered.map { it.wireframeIdentity }.toSet()).hasSize(2)
+        // The full-size background must still be present, at the view's own bounds - not the
+        // icon's small bounds.
         assertThat(pixelWireframes).anyMatch { it.bounds == fakeBounds.toCaptured() }
     }
 
