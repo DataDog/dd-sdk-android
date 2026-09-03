@@ -8,9 +8,12 @@ package com.datadog.android.sessionreplay.internal.composition
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
+import com.datadog.android.internal.sessionreplay.composition.CapturedIdentityKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.sessionreplay.composition.CapturedWireframeKind
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
+import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistry
 import com.datadog.android.sessionreplay.internal.processor.EnrichedRecord
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
@@ -628,6 +631,61 @@ internal class DefaultSnapshotCompletionProcessorTest {
         verify(fixture.wireMapper, never()).mapWireframeMutation(any(), any())
     }
 
+    @Test
+    fun `M report visible embedded slots only after a successful write W process()`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        @StringForgery fakeVisibleSlotId: String,
+        @StringForgery fakeHiddenSlotId: String,
+        @Mock mockEmbeddedContentSlotRegistry: EmbeddedContentSlotRegistry,
+        forge: Forge
+    ) {
+        // Given
+        val fakeTree = forge.aCompositionTestTree()
+        val fakeVisible = CapturedWireframe.EmbeddedContent(
+            identity = fakeTree.layer.identity.copy(
+                kind = CapturedIdentityKind.WIREFRAME,
+                wireframeKind = CapturedWireframeKind.EMBEDDED_CONTENT,
+                localId = fakeVisibleSlotId,
+                wireId = 1L
+            ),
+            bounds = fakeTree.layer.bounds,
+            slotId = fakeVisibleSlotId,
+            isVisible = true
+        )
+        val fakeHidden = fakeVisible.copy(
+            identity = fakeVisible.identity.copy(localId = fakeHiddenSlotId, wireId = 2L),
+            slotId = fakeHiddenSlotId,
+            isVisible = false
+        )
+        val fakeSnapshot = fakeTree.snapshot.copy(
+            wireframes = fakeTree.snapshot.wireframes + fakeVisible + fakeHidden
+        )
+        val fixture = Fixture(
+            fakeTree.scope.value,
+            fakeApplicationId,
+            fakeSessionId,
+            embeddedContentSlotRegistry = mockEmbeddedContentSlotRegistry
+        )
+        fixture.confirmWrites = false
+
+        // When
+        fixture.processor.process(fixture.capture(fakeSnapshot))
+
+        // Then
+        verifyNoInteractions(mockEmbeddedContentSlotRegistry)
+
+        // When
+        fixture.persistenceCallbacks.single().invoke()
+
+        // Then
+        verify(mockEmbeddedContentSlotRegistry).onPlaceholdersWritten(
+            fakeTree.scope.value,
+            fakeSnapshot.timestamp,
+            setOf(fakeVisibleSlotId)
+        )
+    }
+
     private fun openingRecords(snapshot: CapturedFullSnapshot): List<MobileSegment.MobileRecord> {
         val viewportSize = snapshot.viewportSize
         return listOf(
@@ -670,7 +728,8 @@ internal class DefaultSnapshotCompletionProcessorTest {
             on { mapFullSnapshot(any()) } doReturn CaptureWireMappingResult.Success(mock())
             on { mapMutation(any(), any()) } doReturn CaptureWireMappingResult.Success(mock())
             on { mapWireframeMutation(any(), any()) } doReturn CaptureWireMappingResult.Success(null)
-        }
+        },
+        embeddedContentSlotRegistry: EmbeddedContentSlotRegistry? = null
     ) {
         var confirmWrites = true
         val persistenceCallbacks = mutableListOf<() -> Unit>()
@@ -693,7 +752,8 @@ internal class DefaultSnapshotCompletionProcessorTest {
             timeProvider = timeProvider,
             orientationProvider = orientationProvider,
             wireMapper = wireMapper,
-            diffSnapshots = mockDiffSnapshots
+            diffSnapshots = mockDiffSnapshots,
+            embeddedContentSlotRegistry = embeddedContentSlotRegistry
         )
 
         init {

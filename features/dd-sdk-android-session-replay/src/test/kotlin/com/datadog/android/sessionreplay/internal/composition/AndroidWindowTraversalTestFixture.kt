@@ -16,6 +16,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
+import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedEmbeddedContentMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMapperTypeWrapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
@@ -124,7 +125,8 @@ internal abstract class AndroidWindowTraversalTestFixture {
         textAndInputPrivacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
         pixelCapture: ViewPixelCapture = ViewPixelCapture(mock()),
         optionSelectorDetector: OptionSelectorDetector = mock(),
-        heatmapResolver: HeatmapIdentifierResolver? = null
+        heatmapResolver: HeatmapIdentifierResolver? = null,
+        embeddedContentMapper: CapturedEmbeddedContentMapper? = null
     ) = AndroidWindowTraversal(
         mapperRegistry = CapturedViewMapperRegistry(typedMappers, fallback, mock()),
         internalLogger = internalLogger,
@@ -137,7 +139,8 @@ internal abstract class AndroidWindowTraversalTestFixture {
         pixelCapture = pixelCapture,
         rootImagePrivacy = rootImagePrivacy,
         optionSelectorDetector = optionSelectorDetector,
-        heatmapResolver = heatmapResolver
+        heatmapResolver = heatmapResolver,
+        embeddedContentMapper = embeddedContentMapper
     )
 
     /** These trees are tiny and the deadline is generous, so a call is expected to complete in one slice. */

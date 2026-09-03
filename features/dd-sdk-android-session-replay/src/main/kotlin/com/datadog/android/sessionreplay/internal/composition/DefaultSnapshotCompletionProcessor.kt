@@ -7,8 +7,10 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
+import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistry
 import com.datadog.android.sessionreplay.internal.processor.EnrichedRecord
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
@@ -46,6 +48,7 @@ private data class RetainedSnapshotState(
  * An unconfirmed write requires a new full snapshot and opening records. Each acknowledgement
  * belongs to its own capture, so late callbacks cannot confirm newer writes.
  */
+@Suppress("TooManyFunctions") // Completion owns mapping, persistence and embedded placeholder reporting.
 internal class DefaultSnapshotCompletionProcessor(
     private val rumContextProvider: RumContextProvider,
     private val recordWriter: RecordWriter,
@@ -54,6 +57,7 @@ internal class DefaultSnapshotCompletionProcessor(
     private val orientationProvider: OrientationProvider = DefaultOrientationProvider(),
     private val wireMapper: CapturedTreeWireMapper = DefaultCapturedTreeWireMapper(),
     private val resourceDataQueueHandler: DataQueueHandler? = null,
+    private val embeddedContentSlotRegistry: EmbeddedContentSlotRegistry? = null,
     private val diffSnapshots: (CapturedFullSnapshot, CapturedFullSnapshot) -> CapturedMutationSet? =
         { previous, current -> CapturedSnapshotDiffer.diff(previous, current) }
 ) : SnapshotCompletionProcessor {
@@ -90,7 +94,10 @@ internal class DefaultSnapshotCompletionProcessor(
                             viewId = rumContext.viewId,
                             records = viewLifecycleRecords(rumContext, capture.snapshot) + mapping.value
                         ),
-                        onSuccess = { persisted.set(true) }
+                        onSuccess = {
+                            persisted.set(true)
+                            reportPlaceholders(rumContext, capture.snapshot)
+                        }
                     )
                     retained = RetainedSnapshotState(
                         snapshot = capture.snapshot,
@@ -147,6 +154,26 @@ internal class DefaultSnapshotCompletionProcessor(
         } else {
             emptyList()
         }
+    }
+
+    /**
+     * Reported only once this generation's records have actually been persisted, mirroring legacy
+     * `RecordedDataProcessor.reportPlaceholders` exactly (including why: a rejected write must not
+     * leave the registry claiming a placeholder for this view). Scans [snapshot]'s own flat
+     * [CapturedFullSnapshot.wireframes] - the complete current set, always fully resolved regardless
+     * of whether this particular cycle actually wrote a full snapshot or only an incremental
+     * mutation - rather than whatever this cycle's own [MobileSegment.MobileRecord]s happened to
+     * carry, since an incremental wireframe-content mutation may omit an unchanged
+     * [CapturedWireframe.EmbeddedContent]'s `isVisible` entirely and so can't answer "is this slot
+     * visible right now" on its own.
+     */
+    private fun reportPlaceholders(rumContext: SessionReplayRumContext, snapshot: CapturedFullSnapshot) {
+        val registry = embeddedContentSlotRegistry ?: return
+        val visibleSlotIds = snapshot.wireframes
+            .filterIsInstance<CapturedWireframe.EmbeddedContent>()
+            .filter { it.isVisible == true }
+            .mapTo(mutableSetOf()) { it.slotId }
+        registry.onPlaceholdersWritten(rumContext.viewId, snapshot.timestamp, visibleSlotIds)
     }
 
     private fun viewOpeningRecords(

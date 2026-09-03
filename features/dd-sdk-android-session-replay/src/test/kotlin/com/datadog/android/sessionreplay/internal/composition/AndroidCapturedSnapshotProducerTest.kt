@@ -7,11 +7,16 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import android.view.View
+import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
+import com.datadog.android.internal.sessionreplay.composition.CapturedIdentityKind
+import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.sessionreplay.composition.CapturedWireframeKind
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
+import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedEmbeddedContentMapper
 import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.LongForgery
@@ -322,8 +327,46 @@ internal class AndroidCapturedSnapshotProducerTest {
 
         // Then
         verify(mockTraversal).traverseWindow(
-            eq(mockFirstWindow), any(), any(), eq(fakeContext), eq(fakeViewUrl)
+            eq(mockFirstWindow),
+            any(),
+            any(),
+            eq(fakeContext),
+            eq(fakeViewUrl)
         )
+    }
+
+    @Test
+    fun `M retain hidden embedded wireframes W capture { copy completes }`(
+        @StringForgery fakeSlotId: String,
+        @LongForgery fakeTimestamp: Long,
+        @Mock mockEmbeddedContentMapper: CapturedEmbeddedContentMapper
+    ) {
+        // Given
+        val fakeIdentity = fakeCopiedWindow.views.first().identity.copy(
+            kind = CapturedIdentityKind.WIREFRAME,
+            wireframeKind = CapturedWireframeKind.EMBEDDED_CONTENT
+        )
+        val fakeHidden = CapturedWireframe.EmbeddedContent(
+            fakeIdentity,
+            CapturedBounds(0, 0, 0, 0),
+            slotId = fakeSlotId,
+            isVisible = false
+        )
+        whenever(mockEmbeddedContentMapper.finishCapture()).thenReturn(listOf(fakeHidden))
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeIdentity.scope, 0L),
+            fakeDeviceTimestampMs = fakeTimestamp,
+            embeddedContentMapper = mockEmbeddedContentMapper
+        )
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        assertThat((checkNotNull(result) as CapturedNativeSnapshot).hiddenEmbeddedWireframes)
+            .containsExactly(fakeHidden)
+        verify(mockEmbeddedContentMapper).beginCapture()
+        verify(mockEmbeddedContentMapper).finishCapture()
     }
 
     private fun producer(
@@ -331,7 +374,8 @@ internal class AndroidCapturedSnapshotProducerTest {
         fakeDeviceTimestampMs: Long,
         windows: List<View> = listOf(mockFirstWindow),
         resolveViewportSize: (View) -> CapturedViewportSize = { CapturedViewportSize(0L, 0L) },
-        fakeCopiedWindow: CapturedNativeWindow = this.fakeCopiedWindow
+        fakeCopiedWindow: CapturedNativeWindow = this.fakeCopiedWindow,
+        embeddedContentMapper: CapturedEmbeddedContentMapper? = null
     ): AndroidCapturedSnapshotProducer {
         val fakeWindows = ActiveWindowSource.Snapshot(windows, 0L, 0L, 0L)
         whenever(mockWindowSource.snapshot()).thenReturn(fakeWindows)
@@ -358,7 +402,8 @@ internal class AndroidCapturedSnapshotProducerTest {
             touchPrivacyManager = mockTouchPrivacyManager,
             viewIdentifierResolver = mockViewIdentifierResolver,
             isMainThreadWindow = { true },
-            resolveViewportSize = resolveViewportSize
+            resolveViewportSize = resolveViewportSize,
+            embeddedContentMapper = embeddedContentMapper
         )
     }
 }

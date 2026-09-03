@@ -274,6 +274,8 @@ sealed interface com.datadog.android.internal.sessionreplay.composition.Captured
     constructor(identity: CapturedIdentity, bounds: CapturedBounds, clip: CapturedClip? = null, style: CapturedShapeStyle? = null, border: CapturedShapeBorder? = null, resource: PixelResource, isEmpty: Boolean? = null, permanentId: String? = null)
   data class PrivacyPlaceholder : CapturedWireframe
     constructor(identity: CapturedIdentity, bounds: CapturedBounds, clip: CapturedClip? = null, label: String? = null, permanentId: String? = null)
+  data class EmbeddedContent : CapturedWireframe
+    constructor(identity: CapturedIdentity, bounds: CapturedBounds, clip: CapturedClip? = null, style: CapturedShapeStyle? = null, border: CapturedShapeBorder? = null, slotId: String, isVisible: Boolean? = null, permanentId: String? = null)
 sealed interface com.datadog.android.internal.sessionreplay.composition.PixelResource
   data class Resolved : PixelResource
     constructor(resourceId: String, mimeType: String? = null)
@@ -352,6 +354,7 @@ enum com.datadog.android.internal.sessionreplay.composition.CapturedWireframeKin
   - TEXT
   - IMAGE
   - PLACEHOLDER
+  - EMBEDDED_CONTENT
 data class com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
   constructor(scope: RumViewIdentityScope, kind: CapturedIdentityKind, wireframeKind: CapturedWireframeKind?, namespace: List<String>, localId: String, wireId: Long)
   fun path(): List<String>
