@@ -17,11 +17,17 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import org.assertj.core.api.Assertions.assertThat as assertThatFile
 
 @ExtendWith(ForgeExtension::class)
 internal class UnsafeThirdPartyFunctionCallTest {
 
     lateinit var kotlinEnv: KotlinCoreEnvironmentWrapper
+
+    @TempDir
+    lateinit var tempDir: Path
 
     @BeforeEach
     fun setup() {
@@ -640,5 +646,85 @@ internal class UnsafeThirdPartyFunctionCallTest {
 
         // Then
         assertThat(findings).hasSize(0)
+    }
+
+    @Test
+    fun `M record matched call W known throwing call and output path configured`() {
+        // Given
+        val outputFile = tempDir.resolve("matched.txt").toFile()
+        val config = TestConfig(
+            "knownThrowingCalls" to listOf(
+                "java.io.File.inputStream():java.io.FileNotFoundException"
+            ),
+            "matchedCallsOutputPath" to outputFile.absolutePath
+        )
+        val code =
+            """
+                import java.io.File
+
+                fun test(f: File): Any {
+                    return f.inputStream()
+                }
+            """.trimIndent()
+
+        // When
+        val findings = UnsafeThirdPartyFunctionCall(config)
+            .compileAndLintWithContext(kotlinEnv.env, code)
+
+        // Then
+        assertThat(findings).hasSize(1)
+        assertThatFile(outputFile.readText()).contains("java.io.File.inputStream()")
+    }
+
+    @Test
+    fun `M record matched call W safe listed call and output path configured`() {
+        // Given
+        val outputFile = tempDir.resolve("matched.txt").toFile()
+        val config = TestConfig(
+            "knownSafeThirdPartyCalls" to listOf("java.io.File.inputStream()"),
+            "matchedCallsOutputPath" to outputFile.absolutePath
+        )
+        val code =
+            """
+                import java.io.File
+
+                fun test(f: File): Any {
+                    return f.inputStream()
+                }
+            """.trimIndent()
+
+        // When
+        val findings = UnsafeThirdPartyFunctionCall(config)
+            .compileAndLintWithContext(kotlinEnv.env, code)
+
+        // Then
+        assertThat(findings).hasSize(0)
+        assertThatFile(outputFile.readText()).isEqualTo("java.io.File.inputStream()\n")
+    }
+
+    @Test
+    fun `M not create output file W no matched call`() {
+        // Given
+        val outputFile = tempDir.resolve("matched.txt").toFile()
+        val config = TestConfig(
+            "knownSafeThirdPartyCalls" to listOf("java.io.File.outputStream()"),
+            "matchedCallsOutputPath" to outputFile.absolutePath
+        )
+        val code =
+            """
+                import java.io.File
+
+                fun test(f: File): Any {
+                    return f.inputStream()
+                }
+            """.trimIndent()
+
+        // When
+        val findings = UnsafeThirdPartyFunctionCall(config)
+            .compileAndLintWithContext(kotlinEnv.env, code)
+
+        // Then
+        assertThat(findings).hasSize(1)
+        assertThatFile(outputFile).doesNotExist()
     }
 }

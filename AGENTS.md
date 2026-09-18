@@ -34,6 +34,17 @@ Detekt checks:
 ./gradlew <module_name>:detekt
 ```
 
+# Detekt Safe-Calls Maintenance
+
+The `UnsafeThirdPartyFunctionCall` allow-lists (`detekt_custom_*.yml` at the repo root) are
+pruned automatically. Every detekt task records which allow-list entries it actually matched,
+so entries no module resolves to anymore can be removed periodically (manual maintenance —
+not wired into CI):
+
+```bash
+./gradlew detektPruneStaleCalls   # remove entries no module resolves to anymore (updates the YAMLs)
+```
+
 # API Surface Files
 
 Every publishable module has `api/apiSurface` and `api/<module>.api` checked into git. **CI fails if these are stale.** After any public API change, update them:

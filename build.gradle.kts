@@ -7,6 +7,7 @@
 
 import com.datadog.gradle.config.AndroidConfig
 import com.datadog.gradle.config.depotProxied
+import com.datadog.gradle.config.detekt.registerDetektSafeCallsTasks
 import com.datadog.gradle.config.registerSubModuleAggregationTask
 
 plugins {
@@ -173,6 +174,8 @@ registerSubModuleAggregationTask("checkCompilerMetadataChangesAll", "checkCompil
 registerSubModuleAggregationTask("checkAarMetadataInfoChangesAll", "checkAarMetadataInfoChanges")
 
 registerSubModuleAggregationTask("checkTransitiveDependenciesListAll", "checkTransitiveDependenciesList")
+
+registerDetektSafeCallsTasks()
 
 tasks.register("checkGeneratedFiles") {
     dependsOn("checkDependencyLicensesAll")

@@ -19,6 +19,10 @@ import io.gitlab.arturbosch.detekt.api.internal.RequiresTypeResolution
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.resolve.BindingContext
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import java.util.Stack
 
 /**
@@ -38,6 +42,7 @@ class UnsafeThirdPartyFunctionCall(
     private val knownThrowingCalls: List<String> by config(defaultValue = emptyList())
     private val knownSafeAndroidCalls: List<String> by config(defaultValue = emptyList())
     private val knownSafeThirdPartyCalls: List<String> by config(defaultValue = emptyList())
+    private val matchedCallsOutputPath: String by config(defaultValue = "")
 
     private val knownSafeCalls: Set<String> by lazy {
         (knownSafeAndroidCalls + knownSafeThirdPartyCalls).toSet()
@@ -96,11 +101,15 @@ class UnsafeThirdPartyFunctionCall(
             return
         }
 
-        if (knownThrowingCallsMap.containsKey(resolvedCall.call)) {
-            val knownThrowables = knownThrowingCallsMap[resolvedCall.call] ?: emptyList()
-            checkCallThrowingExceptions(expression, resolvedCall.call, knownThrowables)
-        } else if (treatUnknownFunctionAsThrowing && !knownSafeCalls.contains(resolvedCall.call)) {
-            val message = "Calling ${resolvedCall.call} could throw exceptions, but this method is unknown"
+        val call = resolvedCall.call
+        val knownThrowables = knownThrowingCallsMap[call]
+        if (knownThrowables != null) {
+            recordMatchedCall(call)
+            checkCallThrowingExceptions(expression, call, knownThrowables)
+        } else if (knownSafeCalls.contains(call)) {
+            recordMatchedCall(call)
+        } else if (treatUnknownFunctionAsThrowing) {
+            val message = "Calling $call could throw exceptions, but this method is unknown"
             reportUnsafeCall(expression, message)
         }
     }
@@ -108,6 +117,24 @@ class UnsafeThirdPartyFunctionCall(
     // endregion
 
     // region Internal
+
+    private fun recordMatchedCall(call: String) {
+        val path = matchedCallsOutputPath
+        if (path.isEmpty()) return
+        try {
+            val outputFile = File(path)
+            outputFile.parentFile?.mkdirs()
+            Files.write(
+                outputFile.toPath(),
+                "$call\n".toByteArray(),
+                StandardOpenOption.CREATE,
+                StandardOpenOption.APPEND
+            )
+        } catch (e: IOException) {
+            // Tracking is best-effort maintenance tooling: never break the analysis.
+            println("✘ FAILED TO RECORD MATCHED CALL: $e")
+        }
+    }
 
     private fun checkCallThrowingExceptions(
         expression: KtCallExpression,
