@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.compose.internal.granular
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.platform.ValueElement
@@ -23,8 +24,12 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
 import com.datadog.android.internal.sessionreplay.composition.CapturedTruncationMode
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
+import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
+import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeResult
 import com.datadog.android.sessionreplay.model.MobileSegment
+import com.datadog.android.sessionreplay.utils.ColorStringFormatter
+import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -225,6 +230,63 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
     }
 
     @Test
+    fun `M preserve text size and color W decompose() { adjacent text shares and changes styles }`() {
+        // Given
+        val fakeText = TextLayoutInfo("First", Color.Blue.value, 12L, null)
+        val fakeTexts = listOf(
+            fakeText,
+            fakeText.copy(text = "Second"),
+            fakeText.copy(text = "Third", color = Color.Red.value),
+            fakeText.copy(text = "Fourth", fontSize = 18L),
+            fakeText.copy(text = "Fifth")
+        )
+        val fakeNodes = fakeTexts.map { info ->
+            node().also { whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(it), any(), any())).thenReturn(info) }
+        }
+        scene(*fakeNodes.toTypedArray())
+
+        // When
+        val result = testedDecomposer.decompose(mockHost, request(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS))
+
+        // Then
+        val texts = checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.Text>()
+        assertThat(texts.map { it.text }).isEqualTo(fakeTexts.map { it.text })
+        assertThat(texts.map { it.textStyle.size }).containsExactly(12L, 12L, 12L, 18L, 12L)
+        val blue = DefaultColorStringFormatter.formatColorAsHexString(Color.Blue.toArgb())
+        val red = DefaultColorStringFormatter.formatColorAsHexString(Color.Red.toArgb())
+        assertThat(texts.map { it.textStyle.color }).containsExactly(blue, blue, red, blue, blue)
+    }
+
+    @Test
+    fun `M resolve colors afresh W decompose() { capture changes with repeated styles }`(
+        @StringForgery fakeTextValue: String
+    ) {
+        // Given
+        val fakeText = TextLayoutInfo(fakeTextValue, Color.Blue.value, 12L, null)
+        val fakeNodes = List(2) { node() }
+        fakeNodes.forEach { node ->
+            whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(node), any(), any())).thenReturn(fakeText)
+        }
+        scene(*fakeNodes.toTypedArray())
+        val mockFormatter: ColorStringFormatter = mock()
+        whenever(mockFormatter.formatColorAndAlphaAsHexString(any(), any())).thenReturn("first", "second")
+        val testedDecomposer = GranularComposeDecomposer(
+            semanticsUtils = mockSemanticsUtils,
+            reflectionUtils = mockReflectionUtils,
+            colorStringFormatter = mockFormatter,
+            isIncompatible = fakeIsIncompatible
+        )
+
+        // When
+        val first = testedDecomposer.decompose(mockHost, request())
+        val second = testedDecomposer.decompose(mockHost, request())
+
+        // Then
+        assertThat(textColors(first)).containsExactly("first", "first")
+        assertThat(textColors(second)).containsExactly("second", "second")
+    }
+
+    @Test
     fun `M report handled reflection warnings through request logger W decompose()`(
         @StringForgery fakeMessage: String
     ) {
@@ -246,6 +308,9 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         mockLogger.verifyLog(InternalLogger.Level.WARN, InternalLogger.Target.TELEMETRY, fakeMessage, onlyOnce = true)
         assertThat(fakeIsIncompatible.get()).isFalse()
     }
+
+    private fun textColors(result: CompositionHostDecomposeResult?): List<String> =
+        checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.Text>().map { it.textStyle.color }
 
     private class FakeGraphicsLayer(private val alpha: Float) : Modifier.Element, InspectableValue {
         override val nameFallback: String = "graphicsLayer"

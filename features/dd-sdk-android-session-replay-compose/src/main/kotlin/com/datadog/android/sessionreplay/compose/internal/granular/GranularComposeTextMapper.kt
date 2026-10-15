@@ -23,6 +23,10 @@ import com.datadog.android.sessionreplay.model.MobileSegment
 
 /** Applies the effective text policy before text enters a captured snapshot. */
 internal class GranularComposeTextMapper(private val convertColor: (Long) -> String?) {
+    // One mapper serves one capture, so adjacent text with the same style shares one immutable value.
+    private var lastTextStyle: CapturedTextStyle? = null
+    private var lastTextColor: ULong = 0uL
+
     fun map(
         identity: CapturedIdentity,
         bounds: CapturedBounds,
@@ -33,18 +37,7 @@ internal class GranularComposeTextMapper(private val convertColor: (Long) -> Str
         identity = identity,
         bounds = bounds,
         text = transformCapturedText(layout.text, privacy, isInput),
-        textStyle = CapturedTextStyle(
-            family = (layout.fontFamily as? GenericFontFamily)?.name ?: DEFAULT_FONT_FAMILY,
-            size = layout.fontSize,
-            color = convertColor(layout.color.toLong()) ?: DEFAULT_TEXT_COLOR,
-            truncationMode = when (layout.textOverflow) {
-                MobileSegment.TruncationMode.CLIP -> CapturedTruncationMode.CLIP
-                MobileSegment.TruncationMode.HEAD -> CapturedTruncationMode.HEAD
-                MobileSegment.TruncationMode.TAIL -> CapturedTruncationMode.TAIL
-                MobileSegment.TruncationMode.MIDDLE -> CapturedTruncationMode.MIDDLE
-                null -> null
-            }
-        ),
+        textStyle = textStyleOf(layout),
         textPosition = CapturedTextPosition(
             alignment = CapturedAlignment(
                 horizontal = when (layout.textAlign) {
@@ -55,6 +48,31 @@ internal class GranularComposeTextMapper(private val convertColor: (Long) -> Str
             )
         )
     )
+
+    private fun textStyleOf(layout: TextLayoutInfo): CapturedTextStyle {
+        val family = (layout.fontFamily as? GenericFontFamily)?.name ?: DEFAULT_FONT_FAMILY
+        val truncationMode = when (layout.textOverflow) {
+            MobileSegment.TruncationMode.CLIP -> CapturedTruncationMode.CLIP
+            MobileSegment.TruncationMode.HEAD -> CapturedTruncationMode.HEAD
+            MobileSegment.TruncationMode.TAIL -> CapturedTruncationMode.TAIL
+            MobileSegment.TruncationMode.MIDDLE -> CapturedTruncationMode.MIDDLE
+            null -> null
+        }
+        lastTextStyle?.takeIf { lastTextColor == layout.color && it.matches(family, layout.fontSize, truncationMode) }
+            ?.let { return it }
+        return CapturedTextStyle(
+            family = family,
+            size = layout.fontSize,
+            color = convertColor(layout.color.toLong()) ?: DEFAULT_TEXT_COLOR,
+            truncationMode = truncationMode
+        ).also {
+            lastTextStyle = it
+            lastTextColor = layout.color
+        }
+    }
+
+    private fun CapturedTextStyle.matches(family: String, size: Long, truncationMode: CapturedTruncationMode?) =
+        this.family == family && this.size == size && this.truncationMode == truncationMode
 
     private companion object {
         const val DEFAULT_FONT_FAMILY = "roboto, sans-serif"

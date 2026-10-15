@@ -228,7 +228,10 @@ internal class GranularComposeDecomposer(
         private val nodes = mutableListOf<CapturedLayer>()
         private val wireframes = mutableListOf<CapturedWireframe>()
         private val touchPrivacy = GranularComposeTouchPrivacy(semanticsUtils, windowOffset, request.shouldContinue)
-        private val textMapper = GranularComposeTextMapper { convertColor(it) }
+
+        // These immutable values can be shared within this capture without retaining any UI nodes or text.
+        private val resolvedColors = mutableMapOf<Long, String>()
+        private val textMapper = GranularComposeTextMapper { resolveColor(it) }
         private var hasCulledLeaf = false
         private val pendingCaptures = mutableListOf<PendingCapture>()
 
@@ -236,6 +239,13 @@ internal class GranularComposeDecomposer(
         // interop nodes, which the walk masks or hands off, would be uploaded as drawn.
         private val restrictedRegions = mutableListOf<ComposeRect>()
         private val imageOverrideRegions = mutableListOf<ImageOverrideRegion>()
+
+        private fun resolveColor(rawColor: Long): String? {
+            resolvedColors[rawColor]?.let { return it }
+            return convertColor(rawColor)?.also { color ->
+                if (resolvedColors.size < MAX_CACHED_COLORS) resolvedColors[rawColor] = color
+            }
+        }
 
         @Suppress("ReturnCount")
         fun run(): CompositionHostDecomposeResult? {
@@ -542,7 +552,7 @@ internal class GranularComposeDecomposer(
                 identity = request.identityFactory.shapeWireframe(nodeIdentity),
                 bounds = bounds,
                 style = CapturedShapeStyle(
-                    backgroundColor = convertColor(rawColor),
+                    backgroundColor = resolveColor(rawColor),
                     cornerRadius = cornerRadius?.toDouble()
                 )
             )
@@ -700,6 +710,7 @@ internal class GranularComposeDecomposer(
         const val COLOR_FILTER_PROPERTY_NAME = "colorFilter"
         const val COMPOSE_COLOR_SHIFT = 32
         const val MIN_CULLING_SIBLINGS = 32
+        const val MAX_CACHED_COLORS = 64
 
         /** Defensive cap on pixel captures per Compose host per cycle - see [NodeInspection.isPixelCaptureCandidate]. */
         const val MAX_PIXEL_CAPTURES_PER_HOST = 100
@@ -983,11 +994,13 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
         }
         val hostBitmap = rasterize(hostView, internalLogger) ?: return regions.map { null }
         return try {
+            // One crop canvas and two temporary rectangles per batch, never shared with nested captures.
+            val canvas = Canvas()
+            val source = Rect()
+            val destination = Rect()
             regions.map {
                 if (shouldContinue()) {
-                    val crop = cropSafely(hostBitmap, it, internalLogger)
-                    // Returned captures must never alias a buffer that will be cleared or reused.
-                    if (crop === hostBitmap) crop.copy(Bitmap.Config.ARGB_8888, false) else crop
+                    cropSafely(hostBitmap, it, canvas, source, destination, internalLogger)
                 } else {
                     null
                 }
@@ -1026,18 +1039,24 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
         }
     }
 
-    private fun cropSafely(bitmap: Bitmap, boundsPx: Rect, internalLogger: InternalLogger): Bitmap? {
-        val clamped = Rect(
+    @Suppress("UnsafeThirdPartyFunctionCall") // Owned rectangle set from dimensions clamped to the source bitmap.
+    private fun cropSafely(
+        bitmap: Bitmap,
+        boundsPx: Rect,
+        canvas: Canvas,
+        source: Rect,
+        destination: Rect,
+        internalLogger: InternalLogger
+    ): Bitmap? {
+        source.set(
             boundsPx.left.coerceIn(0, bitmap.width),
             boundsPx.top.coerceIn(0, bitmap.height),
             boundsPx.right.coerceIn(0, bitmap.width),
             boundsPx.bottom.coerceIn(0, bitmap.height)
         )
-        if (clamped.width() <= 0 || clamped.height() <= 0) return null
+        if (source.width() <= 0 || source.height() <= 0) return null
         return try {
-            // out-of-bounds region throws IllegalArgumentException, caught below
-            @Suppress("UnsafeThirdPartyFunctionCall")
-            Bitmap.createBitmap(bitmap, clamped.left, clamped.top, clamped.width(), clamped.height())
+            copyCrop(bitmap, canvas, source, destination)
         } catch (e: IllegalArgumentException) {
             internalLogger.log(
                 InternalLogger.Level.WARN,
@@ -1049,6 +1068,28 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
             null
         }
     }
+
+    // Source is our own sRGB ARGB_8888 software bitmap; each crop owns independent pixels.
+    @Suppress("UnsafeThirdPartyFunctionCall")
+    private fun copyCrop(bitmap: Bitmap, canvas: Canvas, source: Rect, destination: Rect): Bitmap {
+        val crop = Bitmap.createBitmap(source.width(), source.height(), Bitmap.Config.ARGB_8888)
+        var copied = false
+        try {
+            crop.density = bitmap.density
+            crop.setHasAlpha(bitmap.hasAlpha())
+            crop.isPremultiplied = bitmap.isPremultiplied
+            destination.set(0, 0, crop.width, crop.height)
+            canvas.setBitmap(crop)
+            canvas.drawBitmap(bitmap, source, destination, null)
+            copied = true
+            return crop
+        } finally {
+            // Detach before releasing either bitmap, including when a copy fails.
+            canvas.setBitmap(null)
+            if (!copied) crop.recycle()
+        }
+    }
+
     private companion object {
         const val ARGB_BYTES_PER_PIXEL = 4
         const val MAX_REUSABLE_BITMAP_BYTES = 16_777_216L // 16 MiB per rasterizer, weakly held.
