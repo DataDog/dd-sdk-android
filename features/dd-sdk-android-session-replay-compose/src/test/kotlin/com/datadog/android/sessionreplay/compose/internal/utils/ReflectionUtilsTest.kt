@@ -10,6 +10,7 @@ package com.datadog.android.sessionreplay.compose.internal.utils
 
 import android.view.View
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.DrawModifier
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -84,6 +85,18 @@ internal class ReflectionUtilsTest {
     }
 
     // region getBrushColors
+
+    @Test
+    fun `M retain raster fallback W isInactiveOverscrollModifier() { unrecognized draw modifier }`() {
+        // Given
+        val stubModifier = mock<DrawModifier>()
+
+        // When
+        val result = testedReflectionUtils.isInactiveOverscrollModifier(stubModifier)
+
+        // Then
+        assertThat(result).isFalse()
+    }
 
     @Test
     fun `M return single-element list W getBrushColors { SolidColor }`() {

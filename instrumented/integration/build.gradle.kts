@@ -129,6 +129,7 @@ dependencies {
 
     androidTestImplementation(project(":dd-sdk-android-internal"))
     androidTestImplementation(project(":integrations:dd-sdk-android-compose"))
+    androidTestImplementation(project(":features:dd-sdk-android-session-replay-compose"))
     androidTestImplementation(libs.androidXComposeMaterial)
     androidTestImplementation(libs.androidXComposeUiTestJUnit4)
     debugImplementation(platform(libs.androidXComposeBom))

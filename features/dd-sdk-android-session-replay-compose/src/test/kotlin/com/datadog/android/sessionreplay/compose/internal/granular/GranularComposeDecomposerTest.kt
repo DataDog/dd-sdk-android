@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.compose.internal.granular
 import android.view.View
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
@@ -42,6 +43,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -256,7 +258,7 @@ internal class GranularComposeDecomposerTest {
         assertThat(outsideResult?.nodes).isEmpty()
         assertThat(outsideResult?.wireframes).isEmpty()
         assertThat(fakeIsIncompatible.get()).isFalse()
-        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(stubLeaf), any())
+        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(stubLeaf), any(), any())
 
         // When
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(stubLeaf), any()))
@@ -266,7 +268,7 @@ internal class GranularComposeDecomposerTest {
         // Then
         assertThat(enteringResult?.nodes).hasSize(1)
         assertThat(enteringResult?.nodes?.single()?.bounds?.y).isEqualTo(90L)
-        verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(stubLeaf), any())
+        verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(stubLeaf), any(), any())
     }
 
     @Test
@@ -282,7 +284,7 @@ internal class GranularComposeDecomposerTest {
         // Then
         assertThat(result?.nodes).hasSize(2)
         assertThat(fakeIsIncompatible.get()).isFalse()
-        verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(stubChild), any())
+        verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(stubChild), any(), any())
     }
 
     @Test
@@ -296,7 +298,7 @@ internal class GranularComposeDecomposerTest {
 
         // Then
         assertThat(result?.nodes).hasSize(32)
-        verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(stubLeaf), any())
+        verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(stubLeaf), any(), any())
     }
 
     @Test
@@ -328,7 +330,7 @@ internal class GranularComposeDecomposerTest {
 
         // Then
         assertThat(result?.nodes).hasSize(32)
-        stubLeaves.forEach { verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(it), any()) }
+        stubLeaves.forEach { verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(it), any(), any()) }
     }
 
     @Test
@@ -344,8 +346,8 @@ internal class GranularComposeDecomposerTest {
 
         // Then
         assertThat(result?.nodes).hasSize(2)
-        stubOffscreenLeaves.forEach { verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(it), any()) }
-        verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(stubVisibleLeaf), any())
+        stubOffscreenLeaves.forEach { verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(it), any(), any()) }
+        verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(stubVisibleLeaf), any(), any())
     }
 
     @Test
@@ -366,7 +368,7 @@ internal class GranularComposeDecomposerTest {
 
         // Then
         assertThat(result?.nodes).hasSize(5)
-        stubLeaves.forEach { verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(it), any()) }
+        stubLeaves.forEach { verify(mockSemanticsUtils).resolveTextLayoutInfo(eq(it), any(), any()) }
     }
 
     @Test
@@ -382,7 +384,7 @@ internal class GranularComposeDecomposerTest {
         // Then
         assertThat(result?.nodes).hasSize(1)
         assertThat(result?.wireframes).hasSize(1)
-        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(stubLeaf), any())
+        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(stubLeaf), any(), any())
         verify(mockReflectionUtils, never()).getInteropView(stubLeaf)
     }
 
@@ -406,7 +408,7 @@ internal class GranularComposeDecomposerTest {
         assertThat(result?.rootChildren).containsExactly(CapturedChild.Layer(checkNotNull(fakeInteropIdentity)))
         assertThat(result?.nodes).isEmpty()
         assertThat(result?.wireframes).isEmpty()
-        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(stubLeaf), any())
+        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(stubLeaf), any(), any())
     }
 
     private fun mockNode(bounds: GlobalBounds, children: List<SemanticsNode> = emptyList()): SemanticsNode {
@@ -427,7 +429,7 @@ internal class GranularComposeDecomposerTest {
             )
         )
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(stubNode), any())).thenReturn(bounds)
-        whenever(mockSemanticsUtils.resolveBackgroundColor(stubNode)).thenReturn(null)
+        whenever(mockSemanticsUtils.resolveBackgroundColor(any<List<ModifierInfo>>())).thenReturn(null)
         return stubNode
     }
 

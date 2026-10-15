@@ -42,6 +42,8 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.same
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -57,7 +59,8 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         val parent = node(listOf(child))
         scene(parent)
         text(parent, fakeText)
-        whenever(mockSemanticsUtils.resolveBackgroundColor(parent)).thenReturn(Color.Red.value.toLong())
+        whenever(mockSemanticsUtils.resolveBackgroundColor(same(parent.layoutInfo.getModifierInfo())))
+            .thenReturn(Color.Red.value.toLong())
 
         // When
         val result = testedDecomposer.decompose(mockHost, request(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS))
@@ -132,6 +135,40 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
     }
 
     @Test
+    fun `M inspect modifiers and children once W decompose() { nonterminal container }`() {
+        // Given
+        val parent = node(listOf(node()))
+        scene(parent)
+
+        // When
+        val result = testedDecomposer.decompose(mockHost, request())
+
+        // Then
+        assertThat(result).isNotNull()
+        verify(parent.layoutInfo).getModifierInfo()
+        verify(parent).children
+    }
+
+    @Test
+    fun `M refresh children W decompose() { subsequent capture }`() {
+        // Given
+        val firstChild = node()
+        val secondChild = node()
+        val parent = node(listOf(firstChild))
+        scene(parent)
+
+        // When
+        val first = testedDecomposer.decompose(mockHost, request())
+        whenever(parent.children).thenReturn(listOf(firstChild, secondChild))
+        val second = testedDecomposer.decompose(mockHost, request())
+
+        // Then
+        assertThat(checkNotNull(first).nodes).hasSize(2)
+        assertThat(checkNotNull(second).nodes).hasSize(3)
+        verify(parent.layoutInfo, times(2)).getModifierInfo()
+    }
+
+    @Test
     fun `M preserve every static opacity W decompose()`() {
         // Given
         val child = node()
@@ -174,7 +211,7 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
             },
             textOverflow = MobileSegment.TruncationMode.valueOf(fakeTruncation.name)
         )
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(child), any())).thenReturn(layout)
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(child), any(), any())).thenReturn(layout)
 
         // When
         val result = testedDecomposer.decompose(mockHost, request())
@@ -195,7 +232,7 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         val child = node()
         scene(child)
         val layout = text(child, fakeMessage)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(child), any())).thenAnswer {
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(child), any(), any())).thenAnswer {
             val logger = it.getArgument<InternalLogger>(1)
             logger.log(InternalLogger.Level.WARN, InternalLogger.Target.TELEMETRY, { fakeMessage }, onlyOnce = true)
             layout

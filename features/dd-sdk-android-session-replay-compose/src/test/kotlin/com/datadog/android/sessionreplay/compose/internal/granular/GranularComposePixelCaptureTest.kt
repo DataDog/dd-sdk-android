@@ -10,8 +10,9 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.view.View
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.DrawModifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.ModifierInfo
-import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
@@ -87,6 +88,24 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         assertThat(pixelWireframe.identity).isEqualTo(fakeRegistered.single().wireframeIdentity)
         // Never recurses into a capture candidate's own children (would double-render).
         assertThat(captured.nodes).hasSize(1)
+    }
+
+    @Test
+    fun `M inspect overscroll state on every capture W decompose() { legacy drawing container }`() {
+        // Given
+        val fakeContainer = node(children = listOf(node(), node()))
+        val stubModifier: DrawModifier = mock()
+        val stubModifierInfo: ModifierInfo = mock()
+        whenever(stubModifierInfo.modifier).thenReturn(stubModifier)
+        whenever(fakeContainer.layoutInfo.getModifierInfo()).thenReturn(listOf(stubModifierInfo))
+        scene(fakeContainer)
+
+        // When / Then - custom, active and unrecognized drawing modifiers retain whole-container capture.
+        assertThat(testedPixelDecomposer.decompose(mockHost, request())?.wireframes).hasSize(1)
+        whenever(mockReflectionUtils.isInactiveOverscrollModifier(stubModifier)).thenReturn(true)
+        assertThat(testedPixelDecomposer.decompose(mockHost, request())?.wireframes).hasSize(2)
+        whenever(mockReflectionUtils.isInactiveOverscrollModifier(stubModifier)).thenReturn(false)
+        assertThat(testedPixelDecomposer.decompose(mockHost, request())?.wireframes).hasSize(1)
     }
 
     @Test
@@ -166,8 +185,8 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
     @Test
     fun `M abort before the batched draw W decompose() { shouldContinue denies right before capture }`() {
-        // Given - the pre-capture check is the last one a successful decomposition makes, so a
-        // policy that denies only that call proves the draw is skipped without a partial tree.
+        // Given - the pre-capture check is the last one before the post-draw re-check, so a policy
+        // that denies from that call on proves the draw is skipped without a partial tree.
         scene(node())
         var fakeTotalChecks = 0
         testedPixelDecomposer.decompose(
@@ -182,7 +201,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         // When
         val result = testedPixelDecomposer.decompose(
             mockHost,
-            request(shouldContinue = { ++fakeChecks < fakeTotalChecks })
+            request(shouldContinue = { ++fakeChecks < fakeTotalChecks - 1 })
         )
 
         // Then
@@ -353,6 +372,38 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
     }
 
+    @Test
+    fun `M discard expired raster output W decompose() { draw consumes deadline }`() {
+        // Given
+        scene(node())
+        var fakeActive = true
+        val stubRasterizer = FakeComposeHostCaptureRasterizer { regions ->
+            fakeActive = false
+            regions.map { mock() }
+        }
+        val testedDecomposer = GranularComposeDecomposer(
+            semanticsUtils = mockSemanticsUtils,
+            reflectionUtils = mockReflectionUtils,
+            isIncompatible = fakeIsIncompatible,
+            hostRasterizer = stubRasterizer
+        )
+        val fakeRegistered = mutableListOf<PendingPixelCapture>()
+
+        // When
+        val result = testedDecomposer.decompose(
+            mockHost,
+            request(
+                shouldContinue = { fakeActive },
+                pendingPixelCaptureSink = PendingPixelCaptureSink { fakeRegistered += it }
+            )
+        )
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(fakeRegistered).isEmpty()
+        assertThat(fakeIsIncompatible.get()).isFalse()
+    }
+
     private fun restrictedNode(
         kind: RestrictedKind,
         boundsInRoot: ComposeRect = ComposeRect(10f, 20f, 40f, 60f)
@@ -366,14 +417,15 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         return fakeNode
     }
 
-    /** A node with a real drawing effect - a [DrawModifierNode] in its modifier chain - and a child. */
+    /** A real drawBehind element; the node created by it is not the ModifierInfo element. */
     private fun drawingEffectNode(child: SemanticsNode = node()): SemanticsNode {
         // A node with its own drawing effect commonly has children too (e.g. a Card wrapping
         // content) - non-empty here specifically to prove capture doesn't depend on childlessness.
         val fakeNode = node(children = listOf(child))
-        val mockDrawModifier = mock<Modifier>(extraInterfaces = arrayOf(DrawModifierNode::class))
+        val fakeDrawModifier = Modifier.drawBehind {}
+        whenever(mockReflectionUtils.isDrawModifierElement(fakeDrawModifier)).thenReturn(true)
         val stubModifierInfo: ModifierInfo = mock()
-        whenever(stubModifierInfo.modifier).thenReturn(mockDrawModifier)
+        whenever(stubModifierInfo.modifier).thenReturn(fakeDrawModifier)
         whenever(fakeNode.layoutInfo.getModifierInfo()).thenReturn(listOf(stubModifierInfo))
         return fakeNode
     }

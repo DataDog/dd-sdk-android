@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.compose.internal.granular
 import android.view.View
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
@@ -156,7 +157,7 @@ internal class GranularComposeCancellationTest {
             )
         }
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(node), any())).thenReturn(bounds)
-        whenever(mockSemanticsUtils.resolveBackgroundColor(node)).thenReturn(null)
+        whenever(mockSemanticsUtils.resolveBackgroundColor(any<List<ModifierInfo>>())).thenReturn(null)
         return node
     }
 

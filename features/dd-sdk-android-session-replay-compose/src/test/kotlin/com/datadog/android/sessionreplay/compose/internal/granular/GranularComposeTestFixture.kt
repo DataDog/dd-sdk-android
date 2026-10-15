@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.compose.internal.granular
 import android.view.View
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
@@ -53,6 +54,8 @@ internal abstract class GranularComposeTestFixture {
     @BeforeEach
     fun setUp(forge: Forge) {
         this.forge = forge
+        // Mockito answers 0 for a boxed Long; nodes have no background unless a test stubs one.
+        whenever(mockSemanticsUtils.resolveBackgroundColor(any<List<ModifierInfo>>())).thenReturn(null)
         whenever(stubIdentityFactory.composeNode(any(), any())).thenAnswer { mock<CapturedIdentity>() }
         whenever(stubIdentityFactory.shapeWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
         whenever(stubIdentityFactory.textWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
@@ -71,7 +74,8 @@ internal abstract class GranularComposeTestFixture {
         val stubLayout: LayoutInfo = mock {
             on { isAttached } doReturn true
             on { isPlaced } doReturn true
-            on { getModifierInfo() } doReturn emptyList()
+            // A distinct list per node lets tests stub list-based lookups for one node only.
+            on { getModifierInfo() } doReturn mutableListOf()
         }
         val fakeId = forge.anInt()
         val node: SemanticsNode = mock {
@@ -82,7 +86,6 @@ internal abstract class GranularComposeTestFixture {
             on { this.boundsInRoot } doReturn boundsInRoot
         }
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(node), any())).thenReturn(bounds)
-        whenever(mockSemanticsUtils.resolveBackgroundColor(node)).thenReturn(null)
         return node
     }
 
@@ -115,7 +118,7 @@ internal abstract class GranularComposeTestFixture {
 
     protected fun text(node: SemanticsNode, text: String): TextLayoutInfo {
         val layout = TextLayoutInfo(text, 0u, forge.aLong(min = 1L, max = 64L), null)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(node), any())).thenReturn(layout)
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(node), any(), any())).thenReturn(layout)
         return layout
     }
 }

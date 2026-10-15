@@ -190,7 +190,7 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
 
         // Then
         assertThat(result).containsEntry(Rect(10, 20, 40, 60), TouchPrivacy.HIDE)
-        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(child), any())
+        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(child), any(), any())
         assertThat(fakeIsIncompatible.get()).isFalse()
     }
 

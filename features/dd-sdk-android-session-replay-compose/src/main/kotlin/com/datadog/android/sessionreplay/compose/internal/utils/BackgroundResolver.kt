@@ -64,16 +64,22 @@ internal class BackgroundResolver(
         return backgroundInfoList
     }
 
-    internal fun resolveBackgroundColor(semanticsNode: SemanticsNode): Long? {
+    internal fun resolveBackgroundColor(semanticsNode: SemanticsNode): Long? =
+        resolveBackgroundColor(semanticsNode.layoutInfo.getModifierInfo())
+
+    internal fun resolveBackgroundColor(modifiers: List<ModifierInfo>): Long? {
         val topmostBackground =
-            semanticsNode.layoutInfo.getModifierInfo().lastOrNull { modifierInfo ->
+            modifiers.lastOrNull { modifierInfo ->
                 reflectionUtils.isBackgroundElement(modifierInfo.modifier)
             }
         return topmostBackground?.let { resolveBackgroundElementColor(it.modifier) }
     }
 
-    internal fun resolveBackgroundShape(semanticsNode: SemanticsNode): Shape? {
-        val backgroundModifier = semanticsNode.layoutInfo.getModifierInfo().lastOrNull {
+    internal fun resolveBackgroundShape(semanticsNode: SemanticsNode): Shape? =
+        resolveBackgroundShape(semanticsNode.layoutInfo.getModifierInfo())
+
+    internal fun resolveBackgroundShape(modifiers: List<ModifierInfo>): Shape? {
+        val backgroundModifier = modifiers.lastOrNull {
             reflectionUtils.isBackgroundElement(it.modifier)
         }?.modifier
         return backgroundModifier?.let { reflectionUtils.getShape(it) }

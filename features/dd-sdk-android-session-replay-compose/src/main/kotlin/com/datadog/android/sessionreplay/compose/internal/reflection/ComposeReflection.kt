@@ -61,6 +61,22 @@ internal object ComposeReflection {
     val RadiusYFieldOfBlurEffect = BlurEffectClass?.getDeclaredFieldSafe("radiusY")
 
     val DrawBehindElementClass = getClassSafe("androidx.compose.ui.draw.DrawBehindElement")
+    val DrawWithContentElementClass = getClassSafe("androidx.compose.ui.draw.DrawWithContentElement", false)
+    val DrawWithCacheElementClass = getClassSafe("androidx.compose.ui.draw.DrawWithCacheElement", false)
+    val DrawOverscrollModifierClass = getClassSafe("androidx.compose.foundation.DrawOverscrollModifier", false)
+    val OverscrollEffectField = DrawOverscrollModifierClass?.getDeclaredFieldSafe("overscrollEffect", false)
+    private val AndroidOverscrollEffectClass =
+        getClassSafe("androidx.compose.foundation.AndroidEdgeEffectOverscrollEffect", false)
+    val OverscrollEdgeFields = listOf(
+        "leftEffect",
+        "topEffect",
+        "rightEffect",
+        "bottomEffect",
+        "leftEffectNegation",
+        "topEffectNegation",
+        "rightEffectNegation",
+        "bottomEffectNegation"
+    ).map { AndroidOverscrollEffectClass?.getDeclaredFieldSafe(it, false) }
     val OnDrawField = DrawBehindElementClass?.getDeclaredFieldSafe("onDraw")
 
     val PaddingElementClass = getClassSafe("androidx.compose.foundation.layout.PaddingElement")
