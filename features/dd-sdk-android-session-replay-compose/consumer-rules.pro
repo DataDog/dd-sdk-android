@@ -102,3 +102,15 @@
 -dontwarn coil.compose.AsyncImagePainter$State
 -dontwarn coil3.compose.AsyncImagePainter
 -dontwarn coil3.compose.AsyncImagePainter$State
+
+# Optional invalidation checks for the measured plain-text paragraph cache.
+-keep,allowoptimization class androidx.compose.foundation.text.modifiers.TextStringSimpleNode {
+    *** _layoutCache;
+    *** semanticsTextLayoutResult;
+}
+-keep,allowoptimization class androidx.compose.foundation.text.modifiers.ParagraphLayoutCache {
+    *** paragraph;
+    *** paragraphIntrinsics;
+    long prevConstraints;
+    long layoutSize;
+}
