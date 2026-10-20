@@ -878,6 +878,7 @@ datadog:
       - "kotlin.collections.listOf(com.datadog.android.flags.internal.signing.ResponseSigningEnvironment)"
       - "kotlin.collections.listOf(com.datadog.android.flags.model.BatchedFlagEvaluations.FlagEvaluation)"
       - "kotlin.collections.listOf(com.datadog.android.flags.openfeature.internal.exposure.ExposureAdmissionHook)"
+      - "kotlin.collections.listOf(com.datadog.android.internal.sessionreplay.composition.CapturedChild.Layer)"
       - "kotlin.collections.listOf(com.datadog.android.internal.sessionreplay.composition.CapturedChild.Wireframe)"
       - "kotlin.collections.listOf(com.datadog.android.internal.sessionreplay.composition.CapturedModifier.Clip)"
       - "kotlin.collections.listOf(com.datadog.android.internal.sessionreplay.composition.CapturedModifier.Opacity)"

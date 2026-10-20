@@ -365,7 +365,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         // Then
         assertThat((checkNotNull(result) as CapturedNativeSnapshot).hiddenEmbeddedWireframes)
             .containsExactly(fakeHidden)
-        verify(mockEmbeddedContentMapper).beginCapture()
+        verify(mockEmbeddedContentMapper).beginCapture(fakeIdentity.scope)
         verify(mockEmbeddedContentMapper).finishCapture()
     }
 
@@ -391,9 +391,9 @@ internal class AndroidCapturedSnapshotProducerTest {
                 WindowCopyResult.Present(fakeCopiedWindow.copy(views = listOf(fakeRoot)), emptyMap())
             }
         doAnswer { invocation ->
-            invocation.getArgument<() -> Unit>(4).invoke()
+            invocation.getArgument<() -> Unit>(5).invoke()
             Unit
-        }.whenever(mockWindowSource).publishTouchPrivacy(any(), any(), any(), any(), any())
+        }.whenever(mockWindowSource).publishTouchPrivacy(any(), any(), any(), any(), any(), any())
         return AndroidCapturedSnapshotProducer(
             windowSource = mockWindowSource,
             scopeProvider = mockScopeProvider,

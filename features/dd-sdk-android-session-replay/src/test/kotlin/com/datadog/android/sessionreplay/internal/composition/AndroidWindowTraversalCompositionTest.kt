@@ -34,6 +34,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
+import com.datadog.android.sessionreplay.internal.composition.mapper.PendingViewMapping
 import com.datadog.android.sessionreplay.internal.composition.mapper.ViewRasterizer
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.utils.verifyLog
@@ -813,6 +814,85 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
             throwable = fakeError,
             onlyOnce = true
         )
+    }
+
+    @Test
+    fun `M decompose into a synthetic host layer W traverseWindow() { window root is a Compose host }`(
+        @Forgery fakeRootBounds: GlobalBounds
+    ) {
+        // Given
+        val mockRootHost: ComposeView = mockViewWithDefaults(fakeRootBounds)
+        val mockDecomposer: CompositionHostDecomposer = mock()
+        var fakeHostIdentity: CapturedIdentity? = null
+        whenever(mockDecomposer.canDecompose(mockRootHost)).thenReturn(true)
+        whenever(mockDecomposer.decompose(eq(mockRootHost), any())).thenAnswer {
+            val request = it.getArgument<CompositionHostDecomposeRequest>(1)
+            fakeHostIdentity = request.hostIdentity
+            val fakeWireframeIdentity = request.identityFactory.shapeWireframe(request.hostIdentity)
+            CompositionHostDecomposeResult(
+                listOf(CapturedChild.Wireframe(fakeWireframeIdentity)),
+                emptyList(),
+                listOf(CapturedWireframe.Shape(fakeWireframeIdentity, fakeRootBounds.toCapturedBounds())),
+                emptyMap()
+            )
+        }
+
+        // When
+        val result = traversal(compositionHostDecomposer = mockDecomposer).traverseWindow(
+            mockRootHost,
+            identityFactory.window("window"),
+            identityFactory,
+            fakeContext
+        )
+
+        // Then
+        verify(mockRootHost, never()).getChildAt(any())
+        val fakePresent = result.doneValue() as WindowWalkResult.Present
+        val hostLayer = fakePresent.layers.single { it.kind == CapturedLayerKind.COMPOSE_HOST }
+        assertThat(hostLayer.identity).isEqualTo(fakeHostIdentity)
+        assertThat(hostLayer.children).containsExactly(
+            CapturedChild.Wireframe(fakePresent.wireframes.single().identity)
+        )
+    }
+
+    @Test
+    fun `M surface nested mapper work with the window W traverseWindow() { native handoff runs a custom mapper }`() {
+        // Given
+        val mockRoot = mockViewGroup(GlobalBounds(0, 0, 100, 100))
+        val mockHost = mockView(GlobalBounds(0, 0, 100, 100))
+        val mockInterop = mockView(GlobalBounds(0, 0, 20, 20))
+        mockRoot.withChildren(mockHost)
+        val fakeMapping = PendingViewMapping(isTerminal = true)
+        val fakeCustomArea = Rect(0, 0, 20, 20)
+        val mockMapper: CapturedViewMapper<View> = mock()
+        whenever(mockMapper.capture(any(), any())).thenReturn(CapturedViewData.Mapped(CapturedViewMapperResult.None))
+        whenever(mockMapper.capture(eq(mockInterop), any())).thenAnswer { invocation ->
+            val mappingContext = invocation.getArgument<CapturedMappingContext>(1)
+            mappingContext.pendingMappingSink(fakeMapping)
+            mappingContext.customTouchPrivacySink(mapOf(fakeCustomArea to TouchPrivacy.HIDE))
+            fakeMapping
+        }
+        val mockDecomposer: CompositionHostDecomposer = mock()
+        whenever(mockDecomposer.canDecompose(mockHost)).thenReturn(true)
+        whenever(mockDecomposer.decompose(eq(mockHost), any())).thenAnswer { invocation ->
+            val request = invocation.getArgument<CompositionHostDecomposeRequest>(1)
+            val identity = request.identityFactory.composeNode(request.hostIdentity, "interop")
+            assertThat(request.nativeViewHandoff(mockInterop, identity)).isTrue()
+            CompositionHostDecomposeResult(listOf(CapturedChild.Layer(identity)), emptyList(), emptyList(), emptyMap())
+        }
+
+        // When
+        val result = traversal(fallback = mockMapper, compositionHostDecomposer = mockDecomposer).traverseWindow(
+            mockRoot,
+            identityFactory.window("window"),
+            identityFactory,
+            fakeContext
+        ) as WindowCopyResult.Present
+
+        // Then
+        assertThat(result.window.pendingMappings).containsExactly(fakeMapping)
+        assertThat(result.requiresTouchPrivacyCapture).isTrue()
+        assertThat(result.touchOverrideAreas).containsEntry(fakeCustomArea, TouchPrivacy.HIDE)
     }
 
     @Test

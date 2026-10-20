@@ -13,8 +13,12 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.AbsSeekBar
+import android.widget.CheckedTextView
 import android.widget.CompoundButton
+import android.widget.EditText
 import android.widget.ImageView
+import android.widget.NumberPicker
 import android.widget.TextView
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
@@ -241,10 +245,11 @@ internal class ViewPixelCapture(
         stack.addLast(view to EffectivePrivacy(context.imagePrivacy, context.textAndInputPrivacy))
         val visited = IdentityHashMap<View, Boolean>()
         while (stack.isNotEmpty()) {
+            if (!context.shouldContinue()) return true
             val (current, parentPrivacy) = stack.removeLast()
             if (visited.put(current, true) != null || current.visibility != View.VISIBLE) continue
             val privacy = resolveEffectivePrivacy(current, parentPrivacy, internalLogger)
-            if (isRestricted(current, privacy, context.screenDensity, bounds.takeIf { current === view })) return true
+            if (isRestricted(current, privacy, context, bounds.takeIf { current === view })) return true
             if (current is ViewGroup) {
                 for (index in 0 until current.childCount) stack.addLast(current.getChildAt(index) to privacy)
             }
@@ -256,15 +261,17 @@ internal class ViewPixelCapture(
     private fun isRestricted(
         view: View,
         privacy: EffectivePrivacy,
-        density: Float,
+        context: CapturedMappingContext,
         copiedBounds: CapturedBounds?
     ): Boolean {
         val unsupported = view is SurfaceView || view is TextureView || view is WebView
         if (unsupported || view.getTag(R.id.datadog_hidden) == true) return true
+        if (isInputRestricted(view, privacy, context)) return true
         return when (privacy.imagePrivacy) {
             ImagePrivacy.MASK_ALL -> true
             ImagePrivacy.MASK_NONE -> false
             ImagePrivacy.MASK_LARGE_ONLY -> {
+                val density = context.screenDensity
                 val bounds = copiedBounds ?: viewBoundsResolver.resolveViewGlobalBounds(view, density).toCaptured()
                 val boundsDp = GlobalBounds(bounds.x, bounds.y, bounds.width, bounds.height)
                 placeholderLabelFor(view, privacy.imagePrivacy, boundsDp, density) != null ||
@@ -353,3 +360,18 @@ private fun placeholderLabelFor(
 
 @UiThread
 private fun View.pixelSize() = GlobalBounds(0, 0, width.toLong(), height.toLong())
+
+// Native raster inspection cannot inspect Compose semantics or redact non-text input state.
+@UiThread
+private fun isInputRestricted(view: View, privacy: EffectivePrivacy, context: CapturedMappingContext): Boolean {
+    if (isComposeHostByClassName(view) || view is EditText) return true
+    val maskedInput = privacy.textAndInputPrivacy != TextAndInputPrivacy.MASK_SENSITIVE_INPUTS
+    return maskedInput && isMaskedInputContent(view, context)
+}
+
+@UiThread
+private fun isMaskedInputContent(view: View, context: CapturedMappingContext): Boolean = when (view) {
+    is CompoundButton, is CheckedTextView, is AbsSeekBar, is NumberPicker -> true
+    is ViewGroup -> context.hasOptionSelectorParent || context.isOptionSelector(view)
+    else -> context.hasOptionSelectorParent
+}

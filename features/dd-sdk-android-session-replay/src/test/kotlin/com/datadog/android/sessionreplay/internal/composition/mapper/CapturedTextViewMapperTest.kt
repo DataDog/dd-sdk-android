@@ -55,6 +55,7 @@ import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
@@ -132,6 +133,24 @@ internal class CapturedTextViewMapperTest {
             imagePrivacy = ImagePrivacy.MASK_NONE,
             textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS
         )
+    }
+
+    @ParameterizedTest
+    @EnumSource(TextAndInputPrivacy::class)
+    fun `M mask selector values W capture() { option selector ancestor }`(fakePrivacy: TextAndInputPrivacy) {
+        // Given
+        val stubView = mockTextView { on { text } doReturn "selected value" }
+        val fakeContext = fakeDefaultMappingContext.copy(
+            textAndInputPrivacy = fakePrivacy,
+            hasOptionSelectorParent = true
+        )
+
+        // When
+        val result = testedMapper.capture(stubView, fakeContext).map(fakeContext)
+
+        // Then
+        assertThat(result.textWireframe().text)
+            .isEqualTo(if (fakePrivacy == TextAndInputPrivacy.MASK_SENSITIVE_INPUTS) "selected value" else "***")
     }
 
     @Test

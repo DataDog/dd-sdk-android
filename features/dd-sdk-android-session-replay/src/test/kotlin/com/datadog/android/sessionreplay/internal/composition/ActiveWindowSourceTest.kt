@@ -302,7 +302,173 @@ internal class ActiveWindowSourceTest {
         assertThat(fakeFixture.fakeReadCount).isEqualTo(1)
     }
 
-    private inner class Fixture {
+    @Test
+    fun `M await custom policy capture W redraw() { fast refresh cannot run mapper logic }`() {
+        // Given
+        val fakeFixture = Fixture()
+        fakeFixture.publish(requiresCapture = true)
+        fakeFixture.testedSource.onDraw(fakeFixture.mockRoot)
+        fakeFixture.fakeAreas = mapOf(fakeFixture.fakeBounds to TouchPrivacy.HIDE)
+
+        // When / Then
+        assertThat(fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope))
+            .isNull()
+        assertThat(fakeFixture.fakeReadCount).isZero()
+        fakeFixture.publish(requiresCapture = true)
+        assertThat(fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope))
+            .containsExactlyEntriesOf(fakeFixture.fakeAreas)
+    }
+
+    @Test
+    fun `M deny custom candidate W redraw overtakes first publication`() {
+        // Given
+        val fakeFixture = Fixture()
+        val fakeSnapshot = fakeFixture.testedSource.snapshot()
+        fakeFixture.testedSource.onDraw(fakeFixture.mockRoot)
+
+        // When
+        fakeFixture.testedSource.publishTouchPrivacy(
+            fakeSnapshot,
+            listOf(fakeFixture.mockRoot),
+            fakeFixture.fakeScope,
+            mapOf(fakeFixture.mockRoot to fakeFixture.fakeAreas),
+            setOf(fakeFixture.mockRoot)
+        ) {}
+
+        // Then
+        assertThat(fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope))
+            .isNull()
+        assertThat(fakeFixture.fakeReadCount).isZero()
+    }
+
+    @Test
+    fun `M retain custom refresh requirement W redraw overtakes replacement`() {
+        // Given
+        val fakeFixture = Fixture()
+        fakeFixture.publish()
+        val fakeSnapshot = fakeFixture.testedSource.snapshot()
+        fakeFixture.testedSource.onDraw(fakeFixture.mockRoot)
+
+        // When
+        fakeFixture.testedSource.publishTouchPrivacy(
+            fakeSnapshot,
+            listOf(fakeFixture.mockRoot),
+            fakeFixture.fakeScope,
+            mapOf(fakeFixture.mockRoot to fakeFixture.fakeAreas),
+            setOf(fakeFixture.mockRoot)
+        ) {}
+
+        // Then
+        assertThat(fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope))
+            .isNull()
+        assertThat(fakeFixture.fakeReadCount).isZero()
+    }
+
+    @Test
+    fun `M restore fast refresh W custom mapper is removed`() {
+        // Given
+        val fakeFixture = Fixture()
+        fakeFixture.publish(requiresCapture = true)
+        fakeFixture.testedSource.onDraw(fakeFixture.mockRoot)
+        fakeFixture.publish()
+
+        // When
+        fakeFixture.testedSource.onDraw(fakeFixture.mockRoot)
+
+        // Then
+        assertThat(fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope))
+            .containsExactlyEntriesOf(fakeFixture.fakeAreas)
+        assertThat(fakeFixture.fakeReadCount).isEqualTo(1)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M clear custom policy state W stop or window removal`(fakeRemove: Boolean) {
+        // Given
+        val fakeFixture = Fixture()
+        fakeFixture.publish(requiresCapture = true)
+        if (fakeRemove) {
+            fakeFixture.testedSource.update(emptyList())
+            fakeFixture.testedSource.update(listOf(fakeFixture.mockRoot))
+        } else {
+            fakeFixture.testedSource.clearTouchPrivacy()
+        }
+        assertThat(fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope))
+            .isNull()
+
+        // When
+        fakeFixture.publish()
+        fakeFixture.testedSource.onDraw(fakeFixture.mockRoot)
+
+        // Then
+        assertThat(fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope))
+            .containsExactlyEntriesOf(fakeFixture.fakeAreas)
+        assertThat(fakeFixture.fakeReadCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M refresh unrelated window W custom mapper privacy is dirty`() {
+        // Given
+        val fakeFixture = Fixture()
+        val mockSecondRoot: View = mock()
+        fakeFixture.testedSource.update(listOf(fakeFixture.mockRoot, mockSecondRoot))
+        fakeFixture.testedSource.publishTouchPrivacy(
+            fakeFixture.testedSource.snapshot(),
+            listOf(fakeFixture.mockRoot, mockSecondRoot),
+            fakeFixture.fakeScope,
+            mapOf(fakeFixture.mockRoot to fakeFixture.fakeAreas, mockSecondRoot to fakeFixture.fakeAreas),
+            setOf(fakeFixture.mockRoot)
+        ) {}
+
+        // When
+        fakeFixture.testedSource.onDraw(fakeFixture.mockRoot)
+        fakeFixture.testedSource.onDraw(mockSecondRoot)
+
+        // Then
+        assertThat(fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope))
+            .isNull()
+        assertThat(fakeFixture.testedSource.currentTouchOverrideAreas(mockSecondRoot, fakeFixture.fakeScope))
+            .containsExactlyEntriesOf(fakeFixture.fakeAreas)
+        assertThat(fakeFixture.fakeReadCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M verify the captured custom policy W currentTouchOverrideAreas() { refresh after capture, no redraw }`() {
+        // Given
+        val fakeFixture = Fixture(refreshAfterCapture = true)
+        val fakeCapturedAreas = mapOf(Rect(10, 10, 20, 20) to TouchPrivacy.HIDE)
+        fakeFixture.testedSource.publishTouchPrivacy(
+            fakeFixture.testedSource.snapshot(),
+            listOf(fakeFixture.mockRoot),
+            fakeFixture.fakeScope,
+            mapOf(fakeFixture.mockRoot to fakeCapturedAreas),
+            setOf(fakeFixture.mockRoot)
+        ) {}
+
+        // When
+        val result = fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope)
+
+        // Then
+        assertThat(result).containsExactlyInAnyOrderEntriesOf(fakeCapturedAreas + fakeFixture.fakeAreas)
+        assertThat(fakeFixture.fakeReadCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M await a custom policy capture W currentTouchOverrideAreas() { refresh after capture, redrawn }`() {
+        // Given
+        val fakeFixture = Fixture(refreshAfterCapture = true)
+        fakeFixture.publish(requiresCapture = true)
+        fakeFixture.testedSource.onDraw(fakeFixture.mockRoot)
+
+        // When
+        val result = fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope)
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(fakeFixture.fakeReadCount).isZero()
+    }
+
+    private inner class Fixture(refreshAfterCapture: Boolean = false) {
         val mockRoot: View = mock()
         val fakeScope = RumViewIdentityScope(fakeViewId)
         val fakeBounds = Rect(0, 0, 100, 100)
@@ -310,18 +476,19 @@ internal class ActiveWindowSourceTest {
         var fakeReadAllowed = true
         var fakeReadCount = 0
         var onRead: () -> Unit = {}
-        val testedSource = ActiveWindowSource(refreshTouchPrivacyAfterCapture = false) {
+        val testedSource = ActiveWindowSource(refreshTouchPrivacyAfterCapture = refreshAfterCapture) {
             fakeReadCount++
             onRead()
             fakeAreas.takeIf { fakeReadAllowed }
         }.apply { update(listOf(mockRoot)) }
 
-        fun publish() {
+        fun publish(requiresCapture: Boolean = false) {
             testedSource.publishTouchPrivacy(
                 testedSource.snapshot(),
                 listOf(mockRoot),
                 fakeScope,
-                mapOf(mockRoot to fakeAreas)
+                mapOf(mockRoot to fakeAreas),
+                if (requiresCapture) setOf(mockRoot) else emptySet()
             ) {}
         }
     }

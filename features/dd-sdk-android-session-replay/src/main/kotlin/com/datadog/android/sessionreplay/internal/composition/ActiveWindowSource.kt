@@ -11,6 +11,7 @@ import android.view.View
 import androidx.annotation.UiThread
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.sessionreplay.TouchPrivacy
+import com.datadog.android.sessionreplay.internal.putTouchOverrideArea
 import java.lang.ref.WeakReference
 
 /**
@@ -89,6 +90,7 @@ internal class ActiveWindowSource(
         views: List<View>,
         scope: RumViewIdentityScope,
         overridesByWindow: Map<View, Map<Rect, TouchPrivacy>> = emptyMap(),
+        windowsRequiringTouchPrivacyCapture: Set<View> = emptySet(),
         publishAreas: () -> Unit
     ) {
         synchronized(lock) {
@@ -96,20 +98,18 @@ internal class ActiveWindowSource(
                 val sameDraw = drawVersion == snapshot.drawVersion
                 if (sameDraw) publishAreas()
                 val nextOverrides = views.map { view ->
-                    val previous = privacyOverrides.firstOrNull { it.root.get() === view }
-                    if (!sameDraw && privacyScope?.rumViewScope == scope && previous != null) {
-                        previous
-                    } else {
-                        WindowTouchOverrides(
-                            WeakReference(view),
-                            overridesByWindow[view].orEmpty().toMap(),
-                            if (sameDraw && !refreshTouchPrivacyAfterCapture) null else drawVersion
-                        )
-                    }
+                    nextWindowOverrides(
+                        view,
+                        scope,
+                        sameDraw,
+                        overridesByWindow[view],
+                        view in windowsRequiringTouchPrivacyCapture
+                    )
                 }
                 val samePolicy = nextOverrides.size == privacyOverrides.size && nextOverrides.all { next ->
                     privacyOverrides.any { previous ->
-                        previous.root.get() === next.root.get() && previous.areas == next.areas
+                        previous.root.get() === next.root.get() && previous.areas == next.areas &&
+                            previous.requiresCapture == next.requiresCapture
                     }
                 }
                 if (privacyScope?.rumViewScope != scope || !samePolicy) {
@@ -140,17 +140,20 @@ internal class ActiveWindowSource(
     @UiThread
     fun currentTouchOverrideAreas(root: View?, scope: RumViewIdentityScope): Map<Rect, TouchPrivacy>? {
         if (root == null) return null
-        val (entry, dirtyRevision) = synchronized(lock) {
+        val refresh = synchronized(lock) {
             if (privacyScope?.rumViewScope != scope) return null
             val entry = privacyOverrides.firstOrNull { it.root.get() === root } ?: return null
-            if (entry.dirtyRevision == null) return entry.areas
-            entry to entry.dirtyRevision
+            val dirtyRevision = entry.dirtyRevision ?: return entry.areas
+            // Arbitrary mapper logic has no touch-only API; after a redraw a fresh capture must establish its policy.
+            if (entry.requiresCapture && dirtyRevision != entry.capturedDrawVersion) return null
+            PendingRefresh(entry, dirtyRevision, entry.areas.takeIf { entry.requiresCapture })
         }
         // Read live Views outside the membership lock and only on the window's UI thread.
-        val refreshed = readTouchPrivacy(root) ?: return null
+        val refreshed = refresh.verify(readTouchPrivacy(root) ?: return null)
+        val entry = refresh.entry
         return synchronized(lock) {
             if (privacyScope?.rumViewScope != scope || !privacyOverrides.any { it === entry } ||
-                entry.dirtyRevision != dirtyRevision
+                entry.dirtyRevision != refresh.dirtyRevision
             ) {
                 return@synchronized null
             }
@@ -161,6 +164,33 @@ internal class ActiveWindowSource(
             entry.areas = refreshed
             entry.dirtyRevision = null
             refreshed
+        }
+    }
+
+    /** Called while holding [lock]. */
+    private fun nextWindowOverrides(
+        view: View,
+        scope: RumViewIdentityScope,
+        sameDraw: Boolean,
+        areas: Map<Rect, TouchPrivacy>?,
+        requiresCapture: Boolean
+    ): WindowTouchOverrides {
+        val previous = privacyOverrides.firstOrNull { it.root.get() === view }
+        return if (!sameDraw && privacyScope?.rumViewScope == scope && previous != null) {
+            WindowTouchOverrides(
+                WeakReference(view),
+                previous.areas,
+                drawVersion,
+                previous.requiresCapture || requiresCapture
+            )
+        } else {
+            WindowTouchOverrides(
+                WeakReference(view),
+                areas.orEmpty().toMap(),
+                if (sameDraw && !refreshTouchPrivacyAfterCapture) null else drawVersion,
+                requiresCapture,
+                capturedDrawVersion = if (sameDraw) drawVersion else null
+            )
         }
     }
 
@@ -179,8 +209,23 @@ internal class ActiveWindowSource(
     private class WindowTouchOverrides(
         val root: WeakReference<View>,
         var areas: Map<Rect, TouchPrivacy>,
-        var dirtyRevision: Long?
+        var dirtyRevision: Long?,
+        val requiresCapture: Boolean,
+        val capturedDrawVersion: Long? = null
     )
+
+    private class PendingRefresh(
+        val entry: WindowTouchOverrides,
+        val dirtyRevision: Long,
+        private val capturedAreas: Map<Rect, TouchPrivacy>?
+    ) {
+        // Mapper rules from a capture without a later draw stay current; the read verifies the rest.
+        fun verify(read: Map<Rect, TouchPrivacy>): Map<Rect, TouchPrivacy> = capturedAreas?.let { captured ->
+            captured.toMutableMap().apply {
+                read.forEach { (bounds, privacy) -> putTouchOverrideArea(bounds, privacy) }
+            }
+        } ?: read
+    }
 
     internal data class Snapshot(
         val windows: List<View>,

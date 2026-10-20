@@ -28,6 +28,7 @@ import com.datadog.android.internal.sessionreplay.composition.RumViewIdentitySco
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.R
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
@@ -795,7 +796,7 @@ internal class ViewPixelCaptureTest {
         val stubButton = compoundButton(buttonDrawable = stubButtonDrawable)
 
         // When
-        val result = testedMapper.capture(stubButton, smallLargeOnlyContext())
+        val result = testedMapper.capture(stubButton, unmaskedInputContext())
 
         // Then
         assertThat(result).isNull()
@@ -812,7 +813,7 @@ internal class ViewPixelCaptureTest {
         whenever(mockRasterizer.rasterize(any())).thenReturn(mockBitmap)
 
         // When
-        val result = testedMapper.capture(stubButton, smallLargeOnlyContext()) as CapturedViewMapperResult.Wireframes
+        val result = testedMapper.capture(stubButton, unmaskedInputContext()) as CapturedViewMapperResult.Wireframes
 
         // Then
         assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
@@ -916,6 +917,9 @@ internal class ViewPixelCaptureTest {
         imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
         bounds = CapturedBounds(0, 0, 50, 50)
     )
+
+    private fun unmaskedInputContext(): CapturedMappingContext =
+        smallLargeOnlyContext().copy(textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS)
 
     private fun stubDrawable(intrinsicSizeDp: Int): Drawable {
         val stubDrawable: Drawable = mock()

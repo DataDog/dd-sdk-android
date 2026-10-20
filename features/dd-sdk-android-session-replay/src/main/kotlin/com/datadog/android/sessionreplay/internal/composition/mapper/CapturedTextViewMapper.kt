@@ -76,7 +76,13 @@ internal open class CapturedTextViewMapper<T : TextView>(
         val isLayoutRtl = view.layoutDirection == TextView.LAYOUT_DIRECTION_RTL
         return CapturedTextViewData(
             bounds = bounds,
-            text = capturedText.value,
+            text = if (mappingContext.hasOptionSelectorParent &&
+                mappingContext.textAndInputPrivacy != TextAndInputPrivacy.MASK_SENSITIVE_INPUTS
+            ) {
+                "***"
+            } else {
+                capturedText.value
+            },
             background = background,
             backgroundWireframes = if (background == null && !backgroundShapeStyleResolver.isFullyTransparent(view)) {
                 resolveBackgroundWireframe(view, mappingContext, bounds)

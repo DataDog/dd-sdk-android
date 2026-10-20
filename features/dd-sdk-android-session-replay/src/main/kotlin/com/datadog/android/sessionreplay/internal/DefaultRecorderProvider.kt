@@ -80,7 +80,10 @@ constructor(
     private val compositionTreeRecordingEnabled: Boolean,
     private val compositionHostDecomposer: CompositionHostDecomposer? = null,
     private val textDetector: TextDetector? = null,
-    private val compositionPipelineFactory: CompositionPipelineFactory = DefaultCompositionPipelineFactory(
+    private val compositionPipelineFactory: CompositionPipelineFactory? = null
+) : RecorderProvider {
+
+    private fun defaultCompositionPipelineFactory() = DefaultCompositionPipelineFactory(
         sdkCore = sdkCore,
         internalCallback = internalCallback,
         touchPrivacyManager = touchPrivacyManager,
@@ -90,9 +93,10 @@ constructor(
         textDetector = textDetector,
         dynamicOptimizationEnabled = dynamicOptimizationEnabled,
         customDrawableMappers = customDrawableMappers,
+        customMappers = customMappers,
+        builtInMappers = builtInMappers(),
         customOptionSelectorDetectors = customOptionSelectorDetectors
     )
-) : RecorderProvider {
 
     override fun provideSessionReplayRecorder(
         resourceDataStoreManager: ResourceDataStoreManager,
@@ -106,7 +110,7 @@ constructor(
         return CapturePipelineSelector(
             compositionEnabled = compositionTreeRecordingEnabled,
             compositionFactory = {
-                compositionPipelineFactory.create(
+                (compositionPipelineFactory ?: defaultCompositionPipelineFactory()).create(
                     resourceDataStoreManager,
                     resourceWriter,
                     recordWriter,
