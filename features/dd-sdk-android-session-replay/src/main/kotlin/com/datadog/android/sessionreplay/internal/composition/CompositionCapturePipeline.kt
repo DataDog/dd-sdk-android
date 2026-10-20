@@ -58,15 +58,10 @@ internal class CompositionCapturePipeline(
         orchestrator.requestCapture()
     }
 
-    /** Embedded content is not captured by this pipeline yet, so the request is only reported. */
+    /** A full generation includes current slot geometry, including slots in otherwise idle hosts. */
     override fun requestCapture(slotIds: Set<String>) {
         if (slotIds.isEmpty()) return
-        internalLogger.log(
-            InternalLogger.Level.WARN,
-            InternalLogger.Target.USER,
-            { EMBEDDED_CONTENT_UNSUPPORTED_WITH_COMPOSITION_RECORDING_MESSAGE },
-            onlyOnce = true
-        )
+        orchestrator.requestCapture()
     }
 
     // Composition captures follow draw signals through the orchestrator's scheduler.
@@ -102,8 +97,5 @@ internal class CompositionCapturePipeline(
     internal companion object {
         internal const val TEXT_DETECTOR_RELEASE_FAILED_MESSAGE =
             "Releasing the text detector failed; the detector is dropped"
-        internal const val EMBEDDED_CONTENT_UNSUPPORTED_WITH_COMPOSITION_RECORDING_MESSAGE = "Embedded content is " +
-            "not supported by the composition-tree recording pipeline yet. No embedded content will be recorded " +
-            "for this session."
     }
 }

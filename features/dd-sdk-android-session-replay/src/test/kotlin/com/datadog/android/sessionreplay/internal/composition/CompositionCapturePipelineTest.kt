@@ -50,10 +50,10 @@ internal class CompositionCapturePipelineTest {
     lateinit var mockCompositionRecorder: Recorder
 
     @Mock
-    lateinit var mockInternalLogger: InternalLogger
+    lateinit var mockConstructionExecutor: ExecutorService
 
     @Mock
-    lateinit var mockConstructionExecutor: ExecutorService
+    lateinit var mockInternalLogger: InternalLogger
 
     @Mock
     lateinit var mockOrchestrator: SnapshotCaptureOrchestrator
@@ -385,24 +385,19 @@ internal class CompositionCapturePipelineTest {
     }
 
     @Test
-    fun `M warn the user W requestCapture { embedded content slots requested }`(
+    fun `M request a generation W requestCapture { embedded content slots requested }`(
         @StringForgery fakeSlotIds: Set<String>
     ) {
         // When
         testedPipeline.requestCapture(fakeSlotIds)
 
         // Then
-        mockInternalLogger.verifyLog(
-            InternalLogger.Level.WARN,
-            InternalLogger.Target.USER,
-            CompositionCapturePipeline.EMBEDDED_CONTENT_UNSUPPORTED_WITH_COMPOSITION_RECORDING_MESSAGE,
-            onlyOnce = true
-        )
-        verifyNoInteractions(mockOrchestrator, mockLifecycle, mockCompletionQueue)
+        verify(mockOrchestrator).requestCapture()
+        verifyNoInteractions(mockLifecycle, mockCompletionQueue)
     }
 
     @Test
-    fun `M delegate warning deduplication to the logger W requestCapture { repeated requests }`(
+    fun `M delegate request coalescing to orchestration W requestCapture { repeated requests }`(
         @StringForgery fakeSlotIds: Set<String>,
         @IntForgery(min = 2, max = 10) fakeRequestCount: Int
     ) {
@@ -410,22 +405,16 @@ internal class CompositionCapturePipelineTest {
         repeat(fakeRequestCount) { testedPipeline.requestCapture(fakeSlotIds) }
 
         // Then
-        mockInternalLogger.verifyLog(
-            InternalLogger.Level.WARN,
-            InternalLogger.Target.USER,
-            CompositionCapturePipeline.EMBEDDED_CONTENT_UNSUPPORTED_WITH_COMPOSITION_RECORDING_MESSAGE,
-            onlyOnce = true,
-            mode = times(fakeRequestCount)
-        )
+        verify(mockOrchestrator, times(fakeRequestCount)).requestCapture()
     }
 
     @Test
-    fun `M not warn the user W requestCapture { no embedded content slots }`() {
+    fun `M not request a generation W requestCapture { no embedded content slots }`() {
         // When
         testedPipeline.requestCapture(emptySet())
 
         // Then
-        verifyNoInteractions(mockInternalLogger)
+        verifyNoInteractions(mockOrchestrator)
     }
 
     private fun createPipeline(
