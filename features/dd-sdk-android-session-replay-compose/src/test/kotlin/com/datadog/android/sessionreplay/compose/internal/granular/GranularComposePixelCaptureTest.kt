@@ -6,18 +6,10 @@
 
 package com.datadog.android.sessionreplay.compose.internal.granular
 
-import android.graphics.Bitmap
-import android.graphics.Rect
-import android.view.View
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.DrawModifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.ModifierInfo
-import androidx.compose.ui.semantics.SemanticsNode
-import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
-import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
@@ -34,7 +26,6 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
-import androidx.compose.ui.geometry.Rect as ComposeRect
 
 @Extensions(ExtendWith(MockitoExtension::class), ExtendWith(ForgeExtension::class))
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -210,169 +201,6 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     }
 
     @Test
-    fun `M walk the children instead of capturing W decompose() { drawing-effect node holds a restricted node }`() {
-        // Given
-        val fakeRestricted = restrictedNode(forge.aValueFrom(RestrictedKind::class.java))
-        scene(drawingEffectNode(child = fakeRestricted))
-
-        // When
-        val result = testedPixelDecomposer.decompose(mockHost, request())
-
-        // Then
-        val captured = checkNotNull(result)
-        assertThat(fakeRasterizer.callCount).isEqualTo(0)
-        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
-    }
-
-    @Test
-    fun `M emit a placeholder without drawing W decompose() { capture overlaps a restricted node }`() {
-        // Given
-        val fakeCandidate = node(boundsInRoot = ComposeRect(0f, 0f, 100f, 100f))
-        val fakeRestricted = restrictedNode(
-            forge.aValueFrom(RestrictedKind::class.java),
-            boundsInRoot = ComposeRect(50f, 50f, 150f, 150f)
-        )
-        scene(fakeCandidate, fakeRestricted)
-
-        // When
-        val result = testedPixelDecomposer.decompose(mockHost, request())
-
-        // Then
-        val captured = checkNotNull(result)
-        assertThat(fakeRasterizer.callCount).isEqualTo(0)
-        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
-        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>())
-            .anyMatch { it.label == CAPTURE_UNAVAILABLE_LABEL }
-    }
-
-    @Test
-    fun `M capture the node W decompose() { restricted node elsewhere }`() {
-        // Given
-        val fakeCandidate = node(boundsInRoot = ComposeRect(0f, 0f, 100f, 100f))
-        val fakeRestricted = restrictedNode(
-            forge.aValueFrom(RestrictedKind::class.java),
-            boundsInRoot = ComposeRect(200f, 200f, 300f, 300f)
-        )
-        scene(fakeCandidate, fakeRestricted)
-
-        // When
-        val result = testedPixelDecomposer.decompose(mockHost, request())
-
-        // Then
-        val captured = checkNotNull(result)
-        assertThat(fakeRasterizer.callCount).isEqualTo(1)
-        assertThat(fakeRasterizer.lastRegions).hasSize(1)
-        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
-    }
-
-    @Test
-    fun `M judge a capture by the nearest image privacy override W decompose() { override on an ancestor }`() {
-        // Given
-        val fakeHostPrivacy = forge.aValueFrom(ImagePrivacy::class.java)
-        val fakeOverride = forge.aValueFrom(ImagePrivacy::class.java, exclude = listOf(fakeHostPrivacy))
-        val fakeContainer = node(children = listOf(node()))
-        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeContainer)).thenReturn(fakeOverride)
-        scene(fakeContainer)
-        val fakeJudgedPrivacies = mutableListOf<ImagePrivacy>()
-
-        // When
-        testedPixelDecomposer.decompose(
-            mockHost,
-            request(
-                imagePrivacy = fakeHostPrivacy,
-                pixelCapturePlaceholderLabelFor = { _, privacy ->
-                    fakeJudgedPrivacies += privacy
-                    null
-                }
-            )
-        )
-
-        // Then
-        assertThat(fakeJudgedPrivacies).containsExactly(fakeOverride)
-    }
-
-    @Test
-    fun `M walk the children W decompose() { drawing-effect node holds another image override }`() {
-        // Given
-        val fakeHostPrivacy = forge.aValueFrom(ImagePrivacy::class.java)
-        val fakeOverride = forge.aValueFrom(ImagePrivacy::class.java, exclude = listOf(fakeHostPrivacy))
-        val fakeChild = node()
-        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeChild)).thenReturn(fakeOverride)
-        scene(drawingEffectNode(child = fakeChild))
-        val fakeJudgedPrivacies = mutableListOf<ImagePrivacy>()
-
-        // When
-        testedPixelDecomposer.decompose(
-            mockHost,
-            request(
-                imagePrivacy = fakeHostPrivacy,
-                pixelCapturePlaceholderLabelFor = { _, privacy ->
-                    fakeJudgedPrivacies += privacy
-                    null
-                }
-            )
-        )
-
-        // Then
-        assertThat(fakeJudgedPrivacies).containsExactly(fakeOverride)
-    }
-
-    @Test
-    fun `M emit a placeholder without drawing W decompose() { capture overlaps a stricter image override }`(
-        @StringForgery fakeLabel: String
-    ) {
-        // Given
-        val fakeCandidate = node(boundsInRoot = ComposeRect(0f, 0f, 100f, 100f))
-        val fakeStricter = node(boundsInRoot = ComposeRect(50f, 50f, 150f, 150f))
-        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeStricter)).thenReturn(ImagePrivacy.MASK_ALL)
-        scene(fakeCandidate, fakeStricter)
-
-        // When
-        val result = testedPixelDecomposer.decompose(
-            mockHost,
-            request(
-                imagePrivacy = ImagePrivacy.MASK_NONE,
-                pixelCapturePlaceholderLabelFor = { _, privacy ->
-                    fakeLabel.takeIf { privacy == ImagePrivacy.MASK_ALL }
-                }
-            )
-        )
-
-        // Then
-        val captured = checkNotNull(result)
-        assertThat(fakeRasterizer.callCount).isEqualTo(0)
-        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
-    }
-
-    @Test
-    fun `M capture the node W decompose() { looser image override nested in a stricter one }`(
-        @StringForgery fakeLabel: String
-    ) {
-        // Given
-        val fakeLeaf = node(boundsInRoot = ComposeRect(10f, 10f, 50f, 50f))
-        val fakeContainer = node(children = listOf(fakeLeaf), boundsInRoot = ComposeRect(0f, 0f, 100f, 100f))
-        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeContainer)).thenReturn(ImagePrivacy.MASK_ALL)
-        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeLeaf)).thenReturn(ImagePrivacy.MASK_NONE)
-        scene(fakeContainer)
-
-        // When
-        val result = testedPixelDecomposer.decompose(
-            mockHost,
-            request(
-                imagePrivacy = ImagePrivacy.MASK_NONE,
-                pixelCapturePlaceholderLabelFor = { _, privacy ->
-                    fakeLabel.takeIf { privacy == ImagePrivacy.MASK_ALL }
-                }
-            )
-        )
-
-        // Then
-        val captured = checkNotNull(result)
-        assertThat(fakeRasterizer.callCount).isEqualTo(1)
-        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
-    }
-
-    @Test
     fun `M discard expired raster output W decompose() { draw consumes deadline }`() {
         // Given
         scene(node())
@@ -404,57 +232,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         assertThat(fakeIsIncompatible.get()).isFalse()
     }
 
-    private fun restrictedNode(
-        kind: RestrictedKind,
-        boundsInRoot: ComposeRect = ComposeRect(10f, 20f, 40f, 60f)
-    ): SemanticsNode {
-        val fakeNode = node(input = kind == RestrictedKind.INPUT, boundsInRoot = boundsInRoot)
-        when (kind) {
-            RestrictedKind.HIDDEN -> whenever(mockSemanticsUtils.isNodeHidden(fakeNode)).thenReturn(true)
-            RestrictedKind.INPUT -> Unit
-            RestrictedKind.INTEROP -> whenever(mockReflectionUtils.getInteropView(fakeNode)).thenReturn(mock())
-        }
-        return fakeNode
-    }
-
-    /** A real drawBehind element; the node created by it is not the ModifierInfo element. */
-    private fun drawingEffectNode(child: SemanticsNode = node()): SemanticsNode {
-        // A node with its own drawing effect commonly has children too (e.g. a Card wrapping
-        // content) - non-empty here specifically to prove capture doesn't depend on childlessness.
-        val fakeNode = node(children = listOf(child))
-        val fakeDrawModifier = Modifier.drawBehind {}
-        whenever(mockReflectionUtils.isDrawModifierElement(fakeDrawModifier)).thenReturn(true)
-        val stubModifierInfo: ModifierInfo = mock()
-        whenever(stubModifierInfo.modifier).thenReturn(fakeDrawModifier)
-        whenever(fakeNode.layoutInfo.getModifierInfo()).thenReturn(listOf(stubModifierInfo))
-        return fakeNode
-    }
-
-    private class FakeComposeHostCaptureRasterizer(
-        private val bitmapsToReturn: (regions: List<Rect>) -> List<Bitmap?> = { regions -> regions.map { mock() } }
-    ) : ComposeHostCaptureRasterizer {
-        var callCount = 0
-        var lastRegions: List<Rect> = emptyList()
-
-        override fun captureRegions(
-            hostView: View,
-            regions: List<Rect>,
-            internalLogger: InternalLogger
-        ): List<Bitmap?> {
-            callCount++
-            lastRegions = regions
-            return bitmapsToReturn(regions)
-        }
-    }
-
-    enum class RestrictedKind {
-        HIDDEN,
-        INPUT,
-        INTEROP
-    }
-
     private companion object {
         const val MIN_CULLING_SIBLINGS = 32
-        const val CAPTURE_UNAVAILABLE_LABEL = "Content"
     }
 }

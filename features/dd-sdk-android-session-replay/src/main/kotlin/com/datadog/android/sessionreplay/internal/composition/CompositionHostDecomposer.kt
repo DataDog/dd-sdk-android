@@ -77,41 +77,49 @@ interface CompositionHostDecomposer {
  * composition output to this rectangle after subtree effects, even when the host does not clip
  * native children.
  * Null means that guarantee is unavailable and the decomposer must not cull against host bounds.
- * @param textAndInputPrivacy Effective host policy, inherited by Compose nodes unless overridden.
  * @param imagePrivacy Effective host image policy, inherited by Compose nodes unless overridden.
+ * @param textAndInputPrivacy Effective host policy, inherited by Compose nodes unless overridden.
+ * @param hasOptionSelectorParent Whether the host is inside a selectable input container.
  * @param internalLogger Logger bound to the SDK core performing this capture.
  * @param shouldContinue Cooperative deadline/cancellation check. Stop between nodes and return null
  * when it returns false; partial output must not be returned or treated as a compatibility failure.
  * @param pixelCapturePlaceholderLabelFor For a decomposer that pixel-captures content it can't
- * otherwise describe (a real custom draw effect, an image, a shadow): given that content's own
- * bounds and its effective image privacy, returns null if pixel capture is permitted, or a
- * placeholder label if that privacy disqualifies it (`MASK_ALL`, or `MASK_LARGE_ONLY` for a
+ * otherwise describe (a real custom draw effect, an image, a shadow): given that content's
+ * effective image privacy and own bounds, returns null if pixel capture is permitted, or a
+ * placeholder label if the policy disqualifies it (`MASK_ALL`, or `MASK_LARGE_ONLY` for a
  * large-enough region) - the same decision the native View pixel-fallback path applies before
- * drawing anything. Asked of the caller so the label text and size threshold stay single-sourced
- * with the native path rather than duplicated across the module boundary.
+ * drawing anything, so the label text and size threshold stay single-sourced with the native path
+ * rather than duplicated across the module boundary.
  * @param pendingPixelCaptureSink Where a decomposer deposits a raster capture of content it can't
  * describe structurally, once [pixelCapturePlaceholderLabelFor] has permitted it - mirrors the
  * native path's own `CapturedMappingContext.pendingPixelCaptureSink`. Captures are kept only if the
  * enclosing decomposition succeeds.
- * @param nativeViewHandoff Copies an embedded native View for construction on the processing
- * executor. Returns true when the copy succeeds; the decomposer then references `childIdentity`
+ * @param nativeViewHandoff Copies an embedded native View, under the composable's effective image and
+ * text privacy, for construction on the processing executor. Returns true when the copy succeeds; the decomposer then references `childIdentity`
  * as a child layer in its result. Returns false when the View is filtered out or capture expires.
  * Native subtree construction is deferred. Copies are discarded if the enclosing decomposition
  * returns null; the host's embedded native Views are then left out of the replay.
  */
 @InternalApi
+@Suppress("LongParameterList") // One request carries every host-level input the extension needs.
 class CompositionHostDecomposeRequest(
     val identityFactory: CompositionIdentityFactory,
     val hostIdentity: CapturedIdentity,
     val screenDensity: Float,
     val hostBounds: CapturedBounds?,
-    val textAndInputPrivacy: TextAndInputPrivacy,
     val imagePrivacy: ImagePrivacy,
+    val textAndInputPrivacy: TextAndInputPrivacy,
+    val hasOptionSelectorParent: Boolean,
     val internalLogger: InternalLogger,
     val shouldContinue: () -> Boolean,
-    val pixelCapturePlaceholderLabelFor: (bounds: CapturedBounds, imagePrivacy: ImagePrivacy) -> String?,
+    val pixelCapturePlaceholderLabelFor: (imagePrivacy: ImagePrivacy, bounds: CapturedBounds) -> String?,
     val pendingPixelCaptureSink: PendingPixelCaptureSink,
-    val nativeViewHandoff: (view: View, childIdentity: CapturedIdentity) -> Boolean
+    val nativeViewHandoff: (
+        view: View,
+        childIdentity: CapturedIdentity,
+        imagePrivacy: ImagePrivacy,
+        textAndInputPrivacy: TextAndInputPrivacy
+    ) -> Boolean
 )
 
 /**

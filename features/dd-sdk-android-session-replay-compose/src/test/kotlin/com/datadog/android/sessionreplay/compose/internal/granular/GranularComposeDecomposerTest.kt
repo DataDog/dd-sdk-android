@@ -11,7 +11,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
-import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
@@ -395,7 +394,7 @@ internal class GranularComposeDecomposerTest {
         val stubInteropView: View = mock()
         whenever(mockReflectionUtils.getInteropView(stubLeaf)).thenReturn(stubInteropView)
         var fakeInteropIdentity: CapturedIdentity? = null
-        val fakeRequest = requestWithLargeGroup(stubLeaf, nativeHandoff = { view, identity ->
+        val fakeRequest = requestWithLargeGroup(stubLeaf, nativeHandoff = { view, identity, _, _ ->
             assertThat(view).isSameAs(stubInteropView)
             fakeInteropIdentity = identity
             true
@@ -419,7 +418,6 @@ internal class GranularComposeDecomposerTest {
         whenever(stubLayout.isAttached).thenReturn(true)
         whenever(stubLayout.isPlaced).thenReturn(true)
         whenever(stubNode.children).thenReturn(children)
-        whenever(stubNode.config).thenReturn(SemanticsConfiguration())
         whenever(stubNode.boundsInRoot).thenReturn(
             Rect(
                 bounds.x.toFloat(),
@@ -436,13 +434,13 @@ internal class GranularComposeDecomposerTest {
     private fun requestWithRoot(
         node: SemanticsNode,
         hostBounds: CapturedBounds? = CapturedBounds(0, 0, 100, 100),
-        nativeHandoff: (View, CapturedIdentity) -> Boolean = { _, _ -> false }
+        nativeHandoff: (View, CapturedIdentity, ImagePrivacy, TextAndInputPrivacy) -> Boolean = { _, _, _, _ -> false }
     ): CompositionHostDecomposeRequest = requestWithRoots(listOf(node), hostBounds, nativeHandoff)
 
     private fun requestWithLargeGroup(
         node: SemanticsNode,
         hostBounds: CapturedBounds? = CapturedBounds(0, 0, 100, 100),
-        nativeHandoff: (View, CapturedIdentity) -> Boolean = { _, _ -> false }
+        nativeHandoff: (View, CapturedIdentity, ImagePrivacy, TextAndInputPrivacy) -> Boolean = { _, _, _, _ -> false }
     ): CompositionHostDecomposeRequest = requestWithRoots(
         listOf(node) + List(31) { mockNode(GlobalBounds(10, 110, 20, 20)) },
         hostBounds,
@@ -452,7 +450,7 @@ internal class GranularComposeDecomposerTest {
     private fun requestWithRoots(
         nodes: List<SemanticsNode>,
         hostBounds: CapturedBounds? = CapturedBounds(0, 0, 100, 100),
-        nativeHandoff: (View, CapturedIdentity) -> Boolean = { _, _ -> false }
+        nativeHandoff: (View, CapturedIdentity, ImagePrivacy, TextAndInputPrivacy) -> Boolean = { _, _, _, _ -> false }
     ): CompositionHostDecomposeRequest {
         val stubRoot = mockNode(GlobalBounds(0, 0, 100, 100), nodes)
         whenever(mockSemanticsUtils.findRootSemanticsNode(mockView)).thenReturn(stubRoot)
@@ -465,8 +463,9 @@ internal class GranularComposeDecomposerTest {
             hostIdentity = mock(),
             screenDensity = 1f,
             hostBounds = hostBounds,
+            imagePrivacy = ImagePrivacy.MASK_NONE,
             textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
-            imagePrivacy = ImagePrivacy.MASK_ALL,
+            hasOptionSelectorParent = false,
             internalLogger = mock(),
             shouldContinue = { true },
             pixelCapturePlaceholderLabelFor = { _, _ -> null },

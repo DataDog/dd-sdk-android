@@ -11,7 +11,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
-import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
@@ -101,13 +100,14 @@ internal class GranularComposeCancellationTest {
             hostIdentity = mock(),
             screenDensity = 1f,
             hostBounds = CapturedBounds(0, 0, 100, 100),
+            imagePrivacy = ImagePrivacy.MASK_NONE,
             textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
-            imagePrivacy = ImagePrivacy.MASK_ALL,
+            hasOptionSelectorParent = false,
             internalLogger = mock(),
             shouldContinue = { fakeShouldContinue },
             pixelCapturePlaceholderLabelFor = { _, _ -> null },
             pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
-            nativeViewHandoff = { _, _ -> false }
+            nativeViewHandoff = { _, _, _, _ -> false }
         )
 
         // When
@@ -148,7 +148,6 @@ internal class GranularComposeCancellationTest {
             on { id } doReturn fakeId
             on { this.children } doReturn children
             on { layoutInfo } doReturn stubLayoutInfo
-            on { config } doReturn SemanticsConfiguration()
             on { boundsInRoot } doReturn Rect(
                 bounds.x.toFloat(),
                 bounds.y.toFloat(),

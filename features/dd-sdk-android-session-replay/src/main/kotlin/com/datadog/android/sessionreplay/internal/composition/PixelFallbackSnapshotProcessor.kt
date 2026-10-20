@@ -54,6 +54,10 @@ internal class PixelFallbackSnapshotProcessor(
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
     private val unverifiableContent = LruCache<Long, Boolean>(MAX_REMEMBERED_CONTENT_SIZE)
 
+    // Unmasked source images must not reuse resources whose pixels have been text-masked.
+    @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
+    private val undetectedContent = LruCache<Long, String>(MAX_REMEMBERED_CONTENT_SIZE)
+
     // Preserve retry requests that arrive while another retry is pending.
     private val retryRecaptureLock = Any()
     private var retryRecaptureRequested = false
@@ -110,7 +114,7 @@ internal class PixelFallbackSnapshotProcessor(
         }
         // Armed before any detector is called, so a call that blocks cannot stop the captures waiting for
         // detection from timing out.
-        if (textDetector != null && remaining.get() > 0 && pending.any { !it.skipsTextDetection }) {
+        if (textDetector != null && remaining.get() > 0 && pending.any { !it.isResolvedWithoutDetection }) {
             scheduleDetectionTimeout(request.generation, resolutions)
         }
         resolutions.forEach { it.start() }
@@ -257,8 +261,9 @@ internal class PixelFallbackSnapshotProcessor(
     ) : InFlightDetections.Follower {
         // A capture that skips detection has none to wait for, so the timeout never applies to it.
         @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
-        private val stage = AtomicReference(if (capture.skipsTextDetection) Stage.RESOLVING else Stage.PENDING)
+        private val stage = AtomicReference(if (capture.isResolvedWithoutDetection) Stage.RESOLVING else Stage.PENDING)
         private val detectionReported = AtomicBoolean(false)
+        private val rememberedContent = if (capture.isResolvedWithoutDetection) undetectedContent else resolvedContent
 
         // Only the thread entering DONE accesses this receiver, which otherwise retains the whole snapshot.
         private var onOutcome: ((PixelOutcome) -> Unit)? = onOutcome
@@ -272,9 +277,9 @@ internal class PixelFallbackSnapshotProcessor(
         fun start() {
             val detector = textDetector
             when {
-                capture.skipsTextDetection -> {
+                capture.isResolvedWithoutDetection -> {
                     content.record(capture.wireframeIdentity.wireId, signature = null)
-                    if (token.isValid()) encode(signature = null, forThisCapture = true) else failClosed()
+                    if (token.isValid()) resolveUndetected() else failClosed()
                 }
 
                 detector == null -> {
@@ -299,6 +304,18 @@ internal class PixelFallbackSnapshotProcessor(
                 resolve(PixelOutcome.Resolved(resourceId))
             } else {
                 failClosed()
+            }
+        }
+
+        private fun resolveUndetected() {
+            val signature = signatureGenerator.generateSignature(capture.bitmap)
+
+            @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and its keys are never null.
+            val remembered = signature?.let { undetectedContent.get(it) }
+            if (remembered != null) {
+                resolve(PixelOutcome.Resolved(remembered))
+            } else {
+                encode(signature, forThisCapture = true)
             }
         }
 
@@ -417,6 +434,7 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
+
         private fun encode(signature: Long?, forThisCapture: Boolean) {
             resourceResolver.resolveResourceIdFromBitmap(
                 capture.bitmap,
@@ -424,9 +442,12 @@ internal class PixelFallbackSnapshotProcessor(
                     override fun onSuccess(resourceId: String) {
                         if (signature != null) {
                             @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
-                            resolvedContent.put(signature, resourceId)
+                            rememberedContent.put(signature, resourceId)
                         }
-                        if (forThisCapture && signature != null) content.hasNewResult.set(true)
+                        if (forThisCapture && signature != null && !capture.isResolvedWithoutDetection) {
+                            content.hasNewResult.set(true)
+                        }
+
                         started?.end(resourceId)
                         if (forThisCapture) {
                             resolve(PixelOutcome.Resolved(resourceId))
@@ -579,6 +600,10 @@ internal class PixelFallbackSnapshotProcessor(
         private const val MAX_REMEMBERED_CONTENT_SIZE = 200
     }
 }
+
+// A source image is governed by image privacy alone, as in the legacy recorder.
+private val PendingPixelCapture.isResolvedWithoutDetection: Boolean
+    get() = skipsTextDetection || isSourceImage
 
 // Construction drops occluded views' wireframes but keeps their pending captures.
 private fun SnapshotProcessingRequest.capturesInSnapshot(): List<PendingPixelCapture> {

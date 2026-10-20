@@ -40,7 +40,7 @@ internal class CompositionHostCapture(
         view: View,
         mappingContext: CapturedMappingContext,
         shouldContinue: () -> Boolean,
-        copyNativeSubtree: (View, CapturedIdentity) -> WindowCopyResult.Present?
+        copyNativeSubtree: (View, CapturedIdentity, EffectivePrivacy) -> WindowCopyResult.Present?
     ): Result? {
         val pendingNativeCopies = mutableListOf<WindowCopyResult.Present>()
         val pendingPixelCaptures = mutableListOf<PendingPixelCapture>()
@@ -49,19 +49,28 @@ internal class CompositionHostCapture(
             hostIdentity = mappingContext.ownerIdentity,
             screenDensity = mappingContext.screenDensity,
             hostBounds = mappingContext.bounds,
-            textAndInputPrivacy = mappingContext.textAndInputPrivacy,
             imagePrivacy = mappingContext.imagePrivacy,
+            textAndInputPrivacy = mappingContext.textAndInputPrivacy,
+            hasOptionSelectorParent = mappingContext.hasOptionSelectorParent,
             internalLogger = internalLogger,
             shouldContinue = shouldContinue,
-            pixelCapturePlaceholderLabelFor = { bounds, imagePrivacy ->
+            pixelCapturePlaceholderLabelFor = { imagePrivacy, bounds ->
                 PixelCaptureEligibility.placeholderLabelFor(
                     imagePrivacy,
                     GlobalBounds(bounds.x, bounds.y, bounds.width, bounds.height)
                 )
             },
             pendingPixelCaptureSink = PendingPixelCaptureSink { pendingPixelCaptures += it },
-            nativeViewHandoff = { interopView, childIdentity ->
-                val copy = if (shouldContinue()) copyNativeSubtree(interopView, childIdentity) else null
+            nativeViewHandoff = { interopView, childIdentity, imagePrivacy, textPrivacy ->
+                val copy = if (shouldContinue()) {
+                    copyNativeSubtree(
+                        interopView,
+                        childIdentity,
+                        EffectivePrivacy(imagePrivacy, textPrivacy, mappingContext.hasOptionSelectorParent)
+                    )
+                } else {
+                    null
+                }
                 if (copy == null) {
                     false
                 } else {

@@ -153,6 +153,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val pending = PendingPixelCapture(pixelIdentity, ownerIdentity, bitmap)
         val pendingSkippingDetection =
             PendingPixelCapture(pixelIdentity, ownerIdentity, bitmap, skipsTextDetection = true)
+        val pendingSourceImage = PendingPixelCapture(pixelIdentity, ownerIdentity, bitmap, isSourceImage = true)
         val pendingOmittedOnFailure = pending.copy(failure = PixelFailure.OMIT)
 
         val otherBitmap: Bitmap = mock()
@@ -321,6 +322,85 @@ internal class PixelFallbackSnapshotProcessorTest {
 
         // Then
         assertResolved(processed.snapshot, fakeResourceId)
+    }
+
+    @Test
+    fun `M take the remembered resource without encoding again W process { the same source image resolved before }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        val testedProcessor = createProcessor(detectedRegion())
+        val captures = listOf(fixture.pendingSourceImage)
+        process(fixture, detectedRegion(), captures, testedProcessor = testedProcessor)
+
+        // When
+        val processed = process(fixture, detectedRegion(), captures, testedProcessor = testedProcessor)
+
+        // Then
+        assertResolved(processed.snapshot, fakeResourceId)
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
+        verifyNoInteractions(mockCanvasWrapper)
+    }
+
+    @Test
+    fun `M detect the pixels W process { the same pixels were a source image before }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery(regex = "source-[a-z]+") fakeSourceId: String,
+        @StringForgery(regex = "masked-[a-z]+") fakeMaskedId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        var detections = 0
+        val detector = TextDetector { _, onComplete ->
+            detections++
+            onComplete(TextDetectionOutcome.Detected(listOf(Rect(0, 0, 5, 5))))
+        }
+        val testedProcessor = createProcessor(detector)
+        stubResolution(fakeSourceId)
+        process(fixture, detector, listOf(fixture.pendingSourceImage), testedProcessor = testedProcessor)
+        stubResolution(fakeMaskedId)
+
+        // When
+        val processed = process(fixture, detector, testedProcessor = testedProcessor)
+
+        // Then
+        assertResolved(processed.snapshot, fakeMaskedId)
+        assertThat(detections).isEqualTo(1)
+    }
+
+    @Test
+    fun `M encode the pixels without masking W process { a source image has the pixels of a masked result }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery(regex = "masked-[a-z]+") fakeMaskedId: String,
+        @StringForgery(regex = "source-[a-z]+") fakeSourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        val testedProcessor = createProcessor(detectedRegion())
+        stubResolution(fakeMaskedId)
+        process(fixture, detectedRegion(), testedProcessor = testedProcessor)
+        stubResolution(fakeSourceId)
+
+        // When
+        val processed = process(
+            fixture,
+            detectedRegion(),
+            listOf(fixture.pendingSourceImage),
+            testedProcessor = testedProcessor
+        )
+
+        // Then
+        assertResolved(processed.snapshot, fakeSourceId)
+        verify(mockCanvasWrapper).createCanvas(fixture.bitmap)
     }
 
     @Test

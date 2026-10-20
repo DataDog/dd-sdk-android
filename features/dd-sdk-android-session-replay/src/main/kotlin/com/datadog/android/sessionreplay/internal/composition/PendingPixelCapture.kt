@@ -23,6 +23,7 @@ import com.datadog.android.lint.InternalApi
  * any other capture could have readable text baked into it, so it fails closed when a detector cannot
  * verify it. [failure] says what stands in for a capture that fails closed, and [placeholderBounds] where a
  * placeholder goes when that is not over the wireframe's own bounds, as when the raster covers more than the view.
+ * [isSourceImage] marks a source image, which image privacy alone governs, so it is resolved without detection too.
  *
  * Public (rather than `internal`) so it can cross the Gradle module boundary into the optional
  * `dd-sdk-android-session-replay-compose` module, the same reason
@@ -40,6 +41,7 @@ import com.datadog.android.lint.InternalApi
  * an image without text-region detection
  * @param failure what stands in for the capture when it fails closed
  * @param placeholderBounds where a placeholder goes when it is not over the wireframe's own bounds
+ * @param isSourceImage true only for a source image allowed by image privacy, never mixed UI pixels
  */
 @InternalApi
 data class PendingPixelCapture(
@@ -48,7 +50,8 @@ data class PendingPixelCapture(
     val bitmap: Bitmap,
     val skipsTextDetection: Boolean = false,
     val failure: PixelFailure = PixelFailure.PLACEHOLDER,
-    val placeholderBounds: CapturedBounds? = null
+    val placeholderBounds: CapturedBounds? = null,
+    val isSourceImage: Boolean = false
 )
 
 /** What stands in for a [PendingPixelCapture] that cannot be resolved safely. */

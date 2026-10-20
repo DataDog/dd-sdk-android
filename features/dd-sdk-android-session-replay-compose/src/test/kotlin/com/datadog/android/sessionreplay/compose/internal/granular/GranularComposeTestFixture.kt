@@ -6,8 +6,11 @@
 
 package com.datadog.android.sessionreplay.compose.internal.granular
 
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.view.View
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
@@ -35,6 +38,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.compose.ui.geometry.Rect as ComposeRect
 
 internal abstract class GranularComposeTestFixture {
     protected val mockSemanticsUtils: SemanticsUtils = mock()
@@ -56,6 +60,7 @@ internal abstract class GranularComposeTestFixture {
         this.forge = forge
         // Mockito answers 0 for a boxed Long; nodes have no background unless a test stubs one.
         whenever(mockSemanticsUtils.resolveBackgroundColor(any<List<ModifierInfo>>())).thenReturn(null)
+        whenever(mockSemanticsUtils.resolveBackgroundColor(any<SemanticsNode>())).thenReturn(null)
         whenever(stubIdentityFactory.composeNode(any(), any())).thenAnswer { mock<CapturedIdentity>() }
         whenever(stubIdentityFactory.shapeWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
         whenever(stubIdentityFactory.textWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
@@ -66,8 +71,7 @@ internal abstract class GranularComposeTestFixture {
     protected fun node(
         children: List<SemanticsNode> = emptyList(),
         bounds: GlobalBounds = GlobalBounds(10, 20, 30, 40),
-        input: Boolean = false,
-        boundsInRoot: Rect = Rect(10f, 20f, 40f, 60f)
+        input: Boolean = false
     ): SemanticsNode {
         val config = SemanticsConfiguration()
         if (input) config[SemanticsProperties.EditableText] = AnnotatedString(forge.anAlphabeticalString())
@@ -83,7 +87,7 @@ internal abstract class GranularComposeTestFixture {
             on { this.children } doReturn children
             on { layoutInfo } doReturn stubLayout
             on { this.config } doReturn config
-            on { this.boundsInRoot } doReturn boundsInRoot
+            on { boundsInRoot } doReturn ComposeRect(10f, 20f, 40f, 60f)
         }
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(node), any())).thenReturn(bounds)
         return node
@@ -98,27 +102,65 @@ internal abstract class GranularComposeTestFixture {
     protected fun request(
         privacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
         shouldContinue: () -> Boolean = { true },
+        pixelCapturePlaceholderLabelFor: (ImagePrivacy, CapturedBounds) -> String? = { _, _ -> null },
+        pendingPixelCaptureSink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
         imagePrivacy: ImagePrivacy = ImagePrivacy.MASK_NONE,
-        pixelCapturePlaceholderLabelFor: (CapturedBounds, ImagePrivacy) -> String? = { _, _ -> null },
-        pendingPixelCaptureSink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp
+        nativeViewHandoff: (View, CapturedIdentity, ImagePrivacy, TextAndInputPrivacy) -> Boolean =
+            { _, _, _, _ -> false }
     ) =
         CompositionHostDecomposeRequest(
             identityFactory = stubIdentityFactory,
             hostIdentity = fakeHostIdentity,
             screenDensity = 2f,
             hostBounds = CapturedBounds(0, 0, 1000, 1000),
-            textAndInputPrivacy = privacy,
             imagePrivacy = imagePrivacy,
+            textAndInputPrivacy = privacy,
+            hasOptionSelectorParent = false,
             internalLogger = mockLogger,
             shouldContinue = shouldContinue,
             pixelCapturePlaceholderLabelFor = pixelCapturePlaceholderLabelFor,
             pendingPixelCaptureSink = pendingPixelCaptureSink,
-            nativeViewHandoff = { _, _ -> false }
+            nativeViewHandoff = nativeViewHandoff
         )
+
+    /** A node carrying a real drawBehind element; the node created by it is not the ModifierInfo element. */
+    protected fun drawingEffectNode(
+        children: List<SemanticsNode> = listOf(node()),
+        bounds: GlobalBounds = GlobalBounds(10, 20, 30, 40)
+    ): SemanticsNode {
+        // A node with its own drawing effect commonly has children too (e.g. a Card wrapping
+        // content) - non-empty by default to prove capture doesn't depend on childlessness.
+        val fakeNode = node(children = children, bounds = bounds)
+        val fakeDrawModifier = Modifier.drawBehind {}
+        whenever(mockReflectionUtils.isDrawModifierElement(fakeDrawModifier)).thenReturn(true)
+        val stubModifierInfo: ModifierInfo = mock()
+        whenever(stubModifierInfo.modifier).thenReturn(fakeDrawModifier)
+        whenever(fakeNode.layoutInfo.getModifierInfo()).thenReturn(listOf(stubModifierInfo))
+        return fakeNode
+    }
 
     protected fun text(node: SemanticsNode, text: String): TextLayoutInfo {
         val layout = TextLayoutInfo(text, 0u, forge.aLong(min = 1L, max = 64L), null)
         whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(node), any(), any())).thenReturn(layout)
         return layout
+    }
+}
+
+internal class FakeComposeHostCaptureRasterizer(
+    private val bitmapsToReturn: (regions: List<Rect>) -> List<Bitmap?> = { regions ->
+        regions.map { mock() }
+    }
+) : ComposeHostCaptureRasterizer {
+    var callCount = 0
+    var lastRegions: List<Rect> = emptyList()
+
+    override fun captureRegions(
+        hostView: View,
+        regions: List<Rect>,
+        internalLogger: InternalLogger
+    ): List<Bitmap?> {
+        callCount++
+        lastRegions = regions
+        return bitmapsToReturn(regions)
     }
 }

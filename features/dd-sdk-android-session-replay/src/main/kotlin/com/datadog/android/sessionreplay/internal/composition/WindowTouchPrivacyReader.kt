@@ -70,6 +70,8 @@ internal class WindowTouchPrivacyReader(
                 val compositionAreas = readComposition(view) {
                     timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs
                 } ?: return null
+                // Compose overrides are host-relative; a transformed ancestor would misplace them, so fail closed.
+                if (compositionAreas.isNotEmpty() && ViewTransformResolver.hasTransformedAncestor(view)) return null
                 compositionAreas.forEach { (bounds, privacy) -> areas.putTouchOverrideArea(bounds, privacy) }
             }
             if (!enqueueChildren(view, pending, startedAtNs)) return null

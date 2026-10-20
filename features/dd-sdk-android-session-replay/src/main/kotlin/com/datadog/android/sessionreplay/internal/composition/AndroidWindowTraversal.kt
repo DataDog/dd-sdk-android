@@ -466,16 +466,12 @@ internal class AndroidWindowTraversal(
             view = view,
             mappingContext = rootHostIdentity?.let { mappingContext.copy(ownerIdentity = it) } ?: mappingContext,
             shouldContinue = { context.shouldContinue() },
-            copyNativeSubtree = { interopView, childIdentity ->
+            copyNativeSubtree = { interopView, childIdentity, privacy ->
                 copyNativeSubtree(
                     interopView,
                     childIdentity,
                     state,
-                    EffectivePrivacy(
-                        mappingContext.imagePrivacy,
-                        mappingContext.textAndInputPrivacy,
-                        mappingContext.hasOptionSelectorParent
-                    ),
+                    privacy,
                     context
                 )
             }

@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import android.content.Context
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Point
 import android.graphics.Rect
@@ -16,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.sessionreplay.R
@@ -26,11 +28,16 @@ import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
+import com.datadog.android.sessionreplay.internal.composition.mapper.LegacyCapturedViewMapper
 import com.datadog.android.sessionreplay.internal.processor.EnrichedRecord
 import com.datadog.android.sessionreplay.internal.recorder.callback.MotionEventUtils
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
 import com.datadog.android.sessionreplay.internal.utils.SessionReplayRumContext
+import com.datadog.android.sessionreplay.model.MobileSegment
+import com.datadog.android.sessionreplay.recorder.MappingContext
+import com.datadog.android.sessionreplay.recorder.mapper.WireframeMapper
+import com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
@@ -73,6 +80,130 @@ internal class CompositionTouchPrivacyTest {
 
     @Forgery
     lateinit var fakeRumContext: SessionReplayRumContext
+
+    @Test
+    fun `M publish custom mapper overrides W capture() { separate from legacy staging }`() {
+        // Given
+        val fakeFixture = Fixture(TouchPrivacy.SHOW, useCustomMapper = true)
+        fakeFixture.onMap = {}
+        fakeFixture.onCustomTouch = { _, manager ->
+            manager.addTouchOverrideArea(Rect(0, 0, 100, 100), TouchPrivacy.HIDE)
+        }
+
+        // When
+        fakeFixture.capture()
+
+        // Then
+        val areas = fakeFixture.windowSource.currentTouchOverrideAreas(
+            fakeFixture.mockRoot,
+            RumViewIdentityScope(fakeRumContext.viewId)
+        )
+        assertThat(areas).containsEntry(Rect(0, 0, 100, 100), TouchPrivacy.HIDE)
+        assertThat(fakeFixture.touchPrivacyManager.shouldRecordTouch(Point(), checkNotNull(areas))).isFalse()
+        assertThat(fakeFixture.touchPrivacyManager.getNextOverrideAreas()).isEmpty()
+    }
+
+    @Test
+    fun `M refresh custom policy W redraw and capture() { policy changes }`() {
+        // Given
+        val fakeFixture = Fixture(TouchPrivacy.HIDE, useCustomMapper = true)
+        fakeFixture.onMap = {}
+        var fakePolicy = TouchPrivacy.HIDE
+        var fakeMapperCalls = 0
+        fakeFixture.onCustomTouch = { view, manager ->
+            if (view === fakeFixture.mockRoot) {
+                fakeMapperCalls++
+                manager.addTouchOverrideArea(Rect(0, 0, 100, 100), fakePolicy)
+            }
+        }
+        fakeFixture.capture()
+        val fakeScope = RumViewIdentityScope(fakeRumContext.viewId)
+
+        // When / Then
+        fakeFixture.onDraw()
+        fakePolicy = TouchPrivacy.SHOW
+        assertThat(fakeFixture.windowSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeScope)).isNull()
+        assertThat(fakeMapperCalls).isEqualTo(1)
+        fakeFixture.capture()
+        val areas = checkNotNull(fakeFixture.windowSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeScope))
+        assertThat(fakeFixture.touchPrivacyManager.shouldRecordTouch(Point(), areas)).isTrue()
+        assertThat(fakeMapperCalls).isEqualTo(2)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M retain custom descendant privacy W capture() { visual subtree skipped }`(fakeHidden: Boolean) {
+        // Given
+        val fakeFixture = Fixture(TouchPrivacy.SHOW, useCustomMapper = true)
+        fakeFixture.onMap = {}
+        whenever(fakeFixture.mockRoot.getTag(R.id.datadog_hidden)).thenReturn(fakeHidden)
+        fakeFixture.onCustomTouch = { view, manager ->
+            if (view !== fakeFixture.mockRoot) manager.addTouchOverrideArea(Rect(0, 0, 100, 100), TouchPrivacy.HIDE)
+        }
+
+        // When
+        fakeFixture.capture()
+
+        // Then
+        val areas =
+            checkNotNull(
+                fakeFixture.windowSource.currentTouchOverrideAreas(
+                    fakeFixture.mockRoot,
+                    RumViewIdentityScope(fakeRumContext.viewId)
+                )
+            )
+        assertThat(fakeFixture.touchPrivacyManager.shouldRecordTouch(Point(), areas)).isFalse()
+        assertThat(fakeFixture.touchPrivacyManager.getNextOverrideAreas()).isEmpty()
+    }
+
+    @Test
+    fun `M isolate custom policy W capture() { overlapping windows }`() {
+        // Given
+        val fakeFixture = Fixture(TouchPrivacy.HIDE, useCustomMapper = true)
+        val fakeSecond = fakeFixture.mockWindowRoot(0)
+        fakeFixture.windowSource.update(listOf(fakeFixture.mockRoot, fakeSecond))
+        fakeFixture.onMap = {}
+        fakeFixture.onCustomTouch = { view, manager ->
+            manager.addTouchOverrideArea(
+                Rect(0, 0, 100, 100),
+                if (view === fakeFixture.mockRoot) TouchPrivacy.HIDE else TouchPrivacy.SHOW
+            )
+        }
+
+        // When
+        fakeFixture.capture()
+
+        // Then
+        val fakeScope = RumViewIdentityScope(fakeRumContext.viewId)
+        val hidden = checkNotNull(fakeFixture.windowSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeScope))
+        val shown = checkNotNull(fakeFixture.windowSource.currentTouchOverrideAreas(fakeSecond, fakeScope))
+        assertThat(fakeFixture.touchPrivacyManager.shouldRecordTouch(Point(), hidden)).isFalse()
+        assertThat(fakeFixture.touchPrivacyManager.shouldRecordTouch(Point(), shown)).isTrue()
+    }
+
+    @Test
+    fun `M deny custom touch policy W capture() { mapper fails after allowing touches }`() {
+        // Given
+        val fakeFixture = Fixture(TouchPrivacy.SHOW, useCustomMapper = true)
+        fakeFixture.onMap = {}
+        fakeFixture.onCustomTouch = { _, manager ->
+            manager.addTouchOverrideArea(Rect(0, 0, 100, 100), TouchPrivacy.SHOW)
+            error("Extension")
+        }
+
+        // When
+        fakeFixture.capture()
+
+        // Then
+        val areas =
+            checkNotNull(
+                fakeFixture.windowSource.currentTouchOverrideAreas(
+                    fakeFixture.mockRoot,
+                    RumViewIdentityScope(fakeRumContext.viewId)
+                )
+            )
+        assertThat(fakeFixture.touchPrivacyManager.shouldRecordTouch(Point(), areas)).isFalse()
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
@@ -1465,7 +1596,8 @@ internal class CompositionTouchPrivacyTest {
 
     private inner class Fixture(
         globalTouchPrivacy: TouchPrivacy = TouchPrivacy.HIDE,
-        deferProcessing: Boolean = false
+        deferProcessing: Boolean = false,
+        useCustomMapper: Boolean = false
     ) {
         var nowNs = 0L
         var captureAllowed = true
@@ -1494,6 +1626,7 @@ internal class CompositionTouchPrivacyTest {
             onPrivacyRead()
             if (privacyReadAllowed) privacyReader.read(view) else null
         }.apply { update(listOf(mockRoot)) }
+        var onCustomTouch: (View, TouchPrivacyManager) -> Unit = { _, _ -> }
         var onMap: (View) -> Unit = { view -> if (view === mockRoot) nowNs += SLICE_BUDGET_NS }
 
         init {
@@ -1504,6 +1637,34 @@ internal class CompositionTouchPrivacyTest {
             }
         }
 
+        private val mapper: CapturedViewMapper<View> = if (useCustomMapper) {
+            LegacyCapturedViewMapper(
+                object : WireframeMapper<View> {
+                    override fun map(
+                        view: View,
+                        mappingContext: MappingContext,
+                        asyncJobStatusCallback: AsyncJobStatusCallback,
+                        internalLogger: InternalLogger
+                    ): List<MobileSegment.Wireframe> {
+                        onMap(view)
+                        onCustomTouch(view, mappingContext.touchPrivacyManager)
+                        return emptyList()
+                    }
+                },
+                emptyList(),
+                mock(),
+                mock(),
+                touchPrivacyManager,
+                mock(),
+                mock()
+            )
+        } else {
+            CapturedViewMapper { view, _ ->
+                onMap(view)
+                CapturedViewMapperResult.None
+            }
+        }
+
         private val producer = AndroidCapturedSnapshotProducer(
             windowSource = windowSource,
             scopeProvider = RumViewScopeProvider { rumViewScope },
@@ -1511,10 +1672,7 @@ internal class CompositionTouchPrivacyTest {
             traversal = AndroidWindowTraversal(
                 mapperRegistry = CapturedViewMapperRegistry(
                     emptyList(),
-                    CapturedViewMapper { view, _ ->
-                        onMap(view)
-                        CapturedViewMapperResult.None
-                    },
+                    mapper,
                     mock()
                 ),
                 internalLogger = mock(),
@@ -1568,7 +1726,10 @@ internal class CompositionTouchPrivacyTest {
 
         fun mockWindowRoot(x: Int): ViewGroup {
             val fakeMetrics = DisplayMetrics().apply { density = 1f }
-            val mockResources: Resources = mock { on { displayMetrics } doReturn fakeMetrics }
+            val mockResources: Resources = mock {
+                on { displayMetrics } doReturn fakeMetrics
+                on { configuration } doReturn Configuration()
+            }
             val mockObserver: ViewTreeObserver = mock { on { isAlive } doReturn true }
             val mockView: ViewGroup = mock {
                 on { resources } doReturn mockResources

@@ -165,13 +165,14 @@ internal class ComposeCaptureRegressionTest {
         hostIdentity = hostIdentity,
         screenDensity = host.resources.displayMetrics.density,
         hostBounds = null,
-        textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
         imagePrivacy = ImagePrivacy.MASK_NONE,
+        textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
+        hasOptionSelectorParent = false,
         internalLogger = InternalLogger.UNBOUND,
         shouldContinue = { true },
         pixelCapturePlaceholderLabelFor = { _, _ -> null },
         pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
-        nativeViewHandoff = { _, _ -> false }
+        nativeViewHandoff = { _, _, _, _ -> false }
     )
 
     private fun findComposeView(view: View): ComposeView? {

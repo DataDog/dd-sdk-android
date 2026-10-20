@@ -1498,7 +1498,13 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
         whenever(mockDecomposer.decompose(eq(mockComposeHost), any())).thenAnswer {
             val request = it.getArgument<CompositionHostDecomposeRequest>(1)
             val fakeChildIdentity = request.identityFactory.composeNode(request.hostIdentity, "interop")
-            if (request.nativeViewHandoff(mockInteropView, fakeChildIdentity)) {
+            if (request.nativeViewHandoff(
+                    mockInteropView,
+                    fakeChildIdentity,
+                    request.imagePrivacy,
+                    request.textAndInputPrivacy
+                )
+            ) {
                 CompositionHostDecomposeResult(
                     listOf(CapturedChild.Layer(fakeChildIdentity)),
                     emptyList(),
