@@ -6,7 +6,6 @@
 
 package com.datadog.android.sessionreplay.compose.internal.granular
 
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorMatrix
@@ -14,8 +13,6 @@ import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ModifierInfo
-import androidx.compose.ui.platform.InspectableValue
-import androidx.compose.ui.platform.ValueElement
 import androidx.compose.ui.unit.Density
 import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
@@ -298,7 +295,7 @@ internal class GranularComposeModifierTest : GranularComposeTestFixture() {
         // Text keeps the node structural; a childless leaf with nothing resolved is pixel-captured instead.
         text(child, forge.anAlphabeticalString())
         val stubModifierInfo: ModifierInfo = mock()
-        whenever(stubModifierInfo.modifier).thenReturn(FakeGraphicsLayer(properties))
+        whenever(stubModifierInfo.modifier).thenReturn(FakeGraphicsLayerModifier(properties))
         whenever(child.layoutInfo.getModifierInfo()).thenReturn(listOf(stubModifierInfo))
         whenever(child.layoutInfo.density).thenReturn(Density(1f))
     }
@@ -320,13 +317,5 @@ internal class GranularComposeModifierTest : GranularComposeTestFixture() {
             0f, 0f, 1f, 0f, offset,
             0f, 0f, 0f, 1f, alphaOffset
         )
-    }
-
-    /** Exposes [properties] through [InspectableValue], as the real `GraphicsLayerElement` does. */
-    private class FakeGraphicsLayer(private val properties: Map<String, Any?>) : Modifier.Element, InspectableValue {
-        override val nameFallback: String = "graphicsLayer"
-        override val valueOverride: Any? = null
-        override val inspectableElements: Sequence<ValueElement>
-            get() = properties.map { (name, value) -> ValueElement(name, value) }.asSequence()
     }
 }

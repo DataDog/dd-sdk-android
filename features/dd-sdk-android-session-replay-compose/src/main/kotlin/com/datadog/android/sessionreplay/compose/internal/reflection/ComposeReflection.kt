@@ -195,6 +195,26 @@ internal object ComposeReflection {
             isCritical = false
         )
     }
+
+    val ContentPainterElement3Class by lazy {
+        getClassSafe("coil3.compose.internal.ContentPainterElement", isCritical = false)
+    }
+    private val imagePainterClasses by lazy {
+        listOfNotNull(
+            PainterElementClass,
+            Coil.ContentPainterModifierClass,
+            Coil.ContentPainterElementClass,
+            ContentPainterElement3Class
+        )
+    }
+    val ImagePainterContentScaleFields by lazy { imagePainterFields("contentScale") }
+    val ImagePainterAlignmentFields by lazy { imagePainterFields("alignment") }
+
+    private fun imagePainterFields(name: String): List<Pair<Class<*>, Field>> =
+        imagePainterClasses.mapNotNull { type ->
+            type.getDeclaredFieldSafe(name, isCritical = false)?.let { type to it }
+        }
+
 }
 
 internal fun Field.accessible(): Field {

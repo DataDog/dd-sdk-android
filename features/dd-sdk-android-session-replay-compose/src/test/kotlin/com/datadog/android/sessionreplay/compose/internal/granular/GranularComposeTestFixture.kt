@@ -14,6 +14,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
+import androidx.compose.ui.platform.InspectableValue
+import androidx.compose.ui.platform.ValueElement
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -90,6 +92,16 @@ internal abstract class GranularComposeTestFixture {
             on { boundsInRoot } doReturn ComposeRect(10f, 20f, 40f, 60f)
         }
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(node), any())).thenReturn(bounds)
+        // Image geometry follows the inner bounds unless a test describes padding or clipping.
+        whenever(mockSemanticsUtils.resolveUnclippedBounds(eq(node), any())).thenAnswer {
+            mockSemanticsUtils.resolveInnerBounds(node, it.getArgument(1))
+        }
+        whenever(mockSemanticsUtils.resolvePainterBounds(eq(node), any(), any())).thenAnswer {
+            mockSemanticsUtils.resolveUnclippedBounds(node, it.getArgument(2))
+        }
+        whenever(mockSemanticsUtils.resolveVisibleBounds(eq(node), any())).thenAnswer {
+            mockSemanticsUtils.resolveInnerBounds(node, it.getArgument(1))
+        }
         return node
     }
 
@@ -163,4 +175,14 @@ internal class FakeComposeHostCaptureRasterizer(
         lastRegions = regions
         return bitmapsToReturn(regions)
     }
+}
+
+/** Exposes [properties] through [InspectableValue], as the real `GraphicsLayerElement` does. */
+internal class FakeGraphicsLayerModifier(
+    private val properties: Map<String, Any?>
+) : Modifier.Element, InspectableValue {
+    override val nameFallback: String = "graphicsLayer"
+    override val valueOverride: Any? = null
+    override val inspectableElements: Sequence<ValueElement>
+        get() = properties.map { (name, value) -> ValueElement(name, value) }.asSequence()
 }

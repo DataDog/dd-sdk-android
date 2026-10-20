@@ -58,6 +58,7 @@ import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeRefl
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.PainterElementClass
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.PainterField
 import com.datadog.android.sessionreplay.compose.internal.reflection.getSafe
+import java.lang.reflect.Field
 
 @Suppress("TooManyFunctions")
 internal class ReflectionUtils {
@@ -98,6 +99,15 @@ internal class ReflectionUtils {
         if (painter is BitmapPainter || painter is VectorPainter) return false
         return AsyncImagePainterClass?.isInstance(painter) == true ||
             AsyncImagePainter3Class?.isInstance(painter) == true
+    }
+
+    /** Painter coordinates exclude layout modifiers, such as padding, that precede the painter. */
+    fun isImagePainterModifier(modifier: Modifier): Boolean = when {
+        PainterElementClass?.isInstance(modifier) == true -> true
+        ContentPainterModifierClass?.isInstance(modifier) == true -> true
+        ContentPainterElementClass?.isInstance(modifier) == true -> true
+        ComposeReflection.ContentPainterElement3Class?.isInstance(modifier) == true -> true
+        else -> false
     }
 
     fun isDrawBehindElementClass(modifier: Modifier): Boolean {
@@ -242,7 +252,7 @@ internal class ReflectionUtils {
 
     fun getPainterModifierInfo(semanticsNode: SemanticsNode): ModifierInfo? {
         return semanticsNode.layoutInfo.getModifierInfo().firstOrNull {
-            PainterElementClass?.isInstance(it.modifier) == true
+            isImagePainterModifier(it.modifier)
         }
     }
 
@@ -250,13 +260,23 @@ internal class ReflectionUtils {
         return getPainterModifierInfo(semanticsNode)?.attachedCoordinates
     }
 
-    fun getContentScale(painterModifier: Modifier): ContentScale? {
-        return ContentScaleField?.getSafe(painterModifier) as? ContentScale
-    }
+    fun getContentScale(painterModifier: Modifier): ContentScale? =
+        if (PainterElementClass?.isInstance(painterModifier) == true) {
+            ContentScaleField?.getSafe(painterModifier) as? ContentScale
+        } else {
+            imagePainterProperty(painterModifier, ComposeReflection.ImagePainterContentScaleFields) as? ContentScale
+        }
 
-    fun getAlignment(painterModifier: Modifier): Alignment? {
-        return AlignmentField?.getSafe(painterModifier) as? Alignment
-    }
+    fun getAlignment(painterModifier: Modifier): Alignment? =
+        if (PainterElementClass?.isInstance(painterModifier) == true) {
+            AlignmentField?.getSafe(painterModifier) as? Alignment
+        } else {
+            imagePainterProperty(painterModifier, ComposeReflection.ImagePainterAlignmentFields) as? Alignment
+        }
+
+    private fun imagePainterProperty(modifier: Modifier, fields: List<Pair<Class<*>, Field>>): Any? =
+        fields.firstOrNull { (type, _) -> type.isInstance(modifier) }?.second?.getSafe(modifier)
+
 
     fun getAsyncImagePainter(semanticsNode: SemanticsNode): Painter? {
         // Check if Coil AsyncImagePainter is present first to optimize the performance
