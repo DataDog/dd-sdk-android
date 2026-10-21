@@ -22,6 +22,7 @@ import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.Animation
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
@@ -260,6 +261,25 @@ internal class CompositionChildDrawingOrderTest {
         val result = fakeFixture.traverseWindow()
 
         // Then
+        assertThat(result.rootLayer.children.map { it.identity.localId }).containsExactly("1", "2")
+        assertThat(
+            fakeFixture.visited
+        ).containsExactly(fakeFixture.mockRoot, fakeFixture.mockChildren[0], fakeFixture.mockChildren[1])
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [0, 1])
+    fun `M retain siblings W traverseWindow { either sibling has legacy animation }`(fakeAnimatedIndex: Int) {
+        // Given: a legacy animation does not update the View matrix or alpha properties.
+        val fakeFixture = Fixture(fakeScopeValue, childCount = 2)
+        fakeFixture.mockChildren.forEach { view -> fakeFixture.makeOpaque(view) }
+        val mockAnimation: Animation = mock()
+        whenever(fakeFixture.mockChildren[fakeAnimatedIndex].animation).thenReturn(mockAnimation)
+
+        // When
+        val result = fakeFixture.traverseWindow()
+
+        // Then: neither the moving child nor a potentially exposed sibling may be culled.
         assertThat(result.rootLayer.children.map { it.identity.localId }).containsExactly("1", "2")
         assertThat(
             fakeFixture.visited
