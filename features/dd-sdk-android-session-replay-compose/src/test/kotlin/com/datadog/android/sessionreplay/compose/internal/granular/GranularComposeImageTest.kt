@@ -19,10 +19,13 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
+import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
+import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
@@ -145,6 +148,114 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         val backgroundShape = result.wireframes.filterIsInstance<CapturedWireframe.Shape>().single()
         assertThat(backgroundShape.style?.cornerRadius ?: 0.0).isEqualTo(fakeExpectedRadius)
     }
+
+    @ParameterizedTest
+    @CsvSource("false,true", "true,true", "false,false")
+    fun `M bake equivalent rounded image clips W decompose() { permitted source only }`(
+        fakeMasked: Boolean,
+        fakeSameBounds: Boolean
+    ) {
+        // Given
+        val fakeViewport = GlobalBounds(32, 32, 160, 160)
+        val stubBitmap = bitmap(200, 100)
+        roundedImageNode(
+            stubBitmap,
+            fakeViewport,
+            clipBounds = if (fakeSameBounds) {
+                fakeViewport
+            } else {
+                GlobalBounds(0, 0, 224, 224)
+            }
+        )
+        val mockClippedBitmap: Bitmap = mock()
+        var clips = 0
+        val testedDecomposer = decomposer { source, scaled, crop, radius, _ ->
+            clips++
+            assertThat(source).isSameAs(stubBitmap)
+            assertThat(scaled).isEqualTo(GlobalBounds(-48, 32, 320, 160))
+            assertThat(crop).isEqualTo(fakeViewport)
+            assertThat(radius).isEqualTo(32f)
+            mockClippedBitmap
+        }
+        val captures = mutableListOf<PendingPixelCapture>()
+
+        // When
+        val result = testedDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = if (fakeMasked) ImagePrivacy.MASK_ALL else ImagePrivacy.MASK_NONE,
+                pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it }
+            )
+        )
+
+        // Then
+        checkNotNull(result)
+        assertThat(clips).isEqualTo(if (!fakeMasked && fakeSameBounds) 1 else 0)
+        if (fakeMasked) {
+            assertThat(captures).isEmpty()
+            verify(mockSemanticsUtils, never()).resolveSemanticsPainter(any(), any())
+        } else {
+            assertThat(captures.single().isSourceImage).isTrue()
+            assertThat(captures.single().bitmap).isSameAs(if (fakeSameBounds) mockClippedBitmap else stubBitmap)
+            if (fakeSameBounds) {
+                assertThat(result.wireframes.single().bounds).isEqualTo(CapturedBounds(32, 32, 160, 160))
+                verify(stubBitmap).recycle()
+            } else {
+                verify(stubBitmap, never()).recycle()
+            }
+        }
+    }
+
+    @Test
+    fun `M recycle the source copy W decompose() { rounded clipping fails }`() {
+        // Given
+        val fakeViewport = GlobalBounds(32, 32, 160, 160)
+        val stubBitmap = bitmap(200, 100)
+        roundedImageNode(stubBitmap, fakeViewport, clipBounds = fakeViewport)
+        val fakeFailure = IllegalStateException("simulated clipping failure")
+        val testedDecomposer = decomposer { _, _, _, _, _ -> throw fakeFailure }
+        val captures = mutableListOf<PendingPixelCapture>()
+
+        // When + Then
+        assertThatThrownBy {
+            testedDecomposer.decompose(
+                mockHost,
+                request(
+                    pendingPixelCaptureSink = PendingPixelCaptureSink {
+                        captures +=
+                            it
+                    }
+                )
+            )
+        }.isSameAs(fakeFailure)
+        verify(stubBitmap).recycle()
+        assertThat(captures).isEmpty()
+    }
+
+    private fun roundedImageNode(bitmap: Bitmap, viewport: GlobalBounds, clipBounds: GlobalBounds): SemanticsNode {
+        val stubImage = imageNode(bitmap, ContentScale.Crop, viewport)
+        val stubShape: Shape = mock()
+        val stubClipInfo: ModifierInfo = mock {
+            on { modifier } doReturn FakeGraphicsLayerModifier(mapOf("clip" to true, "shape" to stubShape))
+        }
+        val stubPainter: Modifier = mock()
+        val stubPainterInfo: ModifierInfo = mock { on { modifier } doReturn stubPainter }
+        whenever(stubImage.layoutInfo.getModifierInfo()).thenReturn(listOf(stubClipInfo, stubPainterInfo))
+        whenever(stubImage.layoutInfo.density).thenReturn(Density(1f))
+        whenever(mockReflectionUtils.isImagePainterModifier(stubPainter)).thenReturn(true)
+        whenever(
+            mockSemanticsUtils.resolveModifierBounds(eq(stubImage), eq(stubClipInfo), any())
+        ).thenReturn(clipBounds)
+        whenever(mockSemanticsUtils.resolveCornerRadius(eq(stubShape), any(), any())).thenReturn(32f)
+        return stubImage
+    }
+
+    private fun decomposer(sourceImageClipper: ComposeSourceImageClipper) = GranularComposeDecomposer(
+        semanticsUtils = mockSemanticsUtils,
+        reflectionUtils = mockReflectionUtils,
+        isIncompatible = fakeIsIncompatible,
+        sourceImageClipper = sourceImageClipper
+    )
 
     private fun imageNode(
         bitmap: Bitmap,
