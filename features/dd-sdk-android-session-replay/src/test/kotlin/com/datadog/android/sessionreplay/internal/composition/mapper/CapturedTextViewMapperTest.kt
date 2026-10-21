@@ -153,6 +153,41 @@ internal class CapturedTextViewMapperTest {
             .isEqualTo(if (fakePrivacy == TextAndInputPrivacy.MASK_SENSITIVE_INPUTS) "selected value" else "***")
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "MASK_ALL, false",
+        "MASK_ALL, true",
+        "MASK_ALL_INPUTS, false",
+        "MASK_ALL_INPUTS, true",
+        "MASK_SENSITIVE_INPUTS, false",
+        "MASK_SENSITIVE_INPUTS, true"
+    )
+    fun `M capture visible hint with text privacy W map { empty TextView }`(
+        fakePrivacy: TextAndInputPrivacy,
+        fakeHasLayout: Boolean,
+        @StringForgery(regex = "[a-zA-Z]{16}") fakeHint: String
+    ) {
+        // Given
+        val stubLayout: Layout = mock { on { text } doReturn "" }
+        val stubView = mockTextView {
+            on { text } doReturn ""
+            on { hint } doReturn fakeHint
+            on { layout } doReturn stubLayout.takeIf { fakeHasLayout }
+        }
+        val fakeContext = fakeDefaultMappingContext.copy(textAndInputPrivacy = fakePrivacy)
+
+        // When
+        val result = testedMapper.map(stubView, fakeContext)
+
+        // Then
+        val fakeText = result.textWireframe().text
+        if (fakePrivacy == TextAndInputPrivacy.MASK_ALL) {
+            assertThat(fakeText).isNotEmpty().doesNotContain(fakeHint)
+        } else {
+            assertThat(fakeText).isEqualTo(fakeHint)
+        }
+    }
+
     @Test
     fun `M use default font without telemetry W map() { null typeface }`() {
         // Given
