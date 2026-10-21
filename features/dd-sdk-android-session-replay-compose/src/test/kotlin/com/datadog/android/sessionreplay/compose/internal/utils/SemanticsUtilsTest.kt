@@ -47,6 +47,7 @@ import androidx.compose.ui.text.TextLayoutInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -80,6 +81,7 @@ import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -729,6 +731,35 @@ internal class SemanticsUtilsTest {
 
         // Then
         assertThat(result).isNull()
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [1, 2])
+    fun `M preserve measured multiline layout W resolveTextLayoutInfo`(lineCount: Int, forge: Forge) {
+        // Given
+        val data = setupTextLayoutMocks(forge)
+        whenever(data.textLayoutResult.lineCount) doReturn lineCount
+
+        // When
+        val result = testedSemanticsUtils.resolveTextLayoutInfo(mockSemanticsNode, mockInternalLogger)
+
+        // Then
+        assertThat(result?.requiresPixelCapture).isEqualTo(lineCount > 1)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M identify unsupported text styling W resolveTextLayoutInfo`(styled: Boolean, forge: Forge) {
+        // Given
+        val data = setupTextLayoutMocks(forge)
+        val style = TextStyle(fontWeight = if (styled) FontWeight.Bold else FontWeight.Normal)
+        whenever(data.textLayoutResult.layoutInput.style) doReturn style
+
+        // When
+        val result = testedSemanticsUtils.resolveTextLayoutInfo(mockSemanticsNode, mockInternalLogger)
+
+        // Then
+        assertThat(result?.requiresPixelCapture).isEqualTo(styled)
     }
 
     @Test

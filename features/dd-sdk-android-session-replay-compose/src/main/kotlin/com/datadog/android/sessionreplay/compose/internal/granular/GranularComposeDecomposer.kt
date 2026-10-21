@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.GenericFontFamily
 import androidx.compose.ui.unit.Density
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
@@ -95,7 +97,8 @@ internal class GranularComposeDecomposer(
     private val reflectionUtils: ReflectionUtils = ReflectionUtils(),
     private val colorStringFormatter: ColorStringFormatter = DefaultColorStringFormatter,
     private val isIncompatible: AtomicBoolean = AtomicBoolean(false),
-    private val hostRasterizer: ComposeHostCaptureRasterizer = DefaultComposeHostCaptureRasterizer()
+    private val hostRasterizer: ComposeHostCaptureRasterizer = DefaultComposeHostCaptureRasterizer(),
+    private val textRasterizer: ComposeTextRasterizer = DefaultComposeTextRasterizer(reflectionUtils)
 ) : CompositionHostDecomposer {
     private val imageMapper = ImageSemanticsNodeMapper(colorStringFormatter, semanticsUtils)
 
@@ -263,7 +266,7 @@ internal class GranularComposeDecomposer(
     }
 
     /** One [decompose] call's state - a fresh instance per call, so this class itself stays stateless. */
-    @Suppress("TooManyFunctions") // Keep the decomposition phases and pixel-capture batching in one capture session.
+    @Suppress("TooManyFunctions", "LargeClass") // One capture session owns the phases and pixel-capture batching.
     private inner class DecomposeSession(
         private val hostView: View,
         private val request: CompositionHostDecomposeRequest
@@ -279,6 +282,7 @@ internal class GranularComposeDecomposer(
         private val textMapper = GranularComposeTextMapper(request.screenDensity) { resolveColor(it) }
         private var hasCulledLeaf = false
         private val pendingCaptures = mutableListOf<PendingCapture>()
+        private var textPixelCaptures = 0
         private val protectedRasterBounds = mutableListOf<CapturedBounds>()
 
         private fun resolveColor(rawColor: Long): String? {
@@ -427,20 +431,50 @@ internal class GranularComposeDecomposer(
             val textIdentity = request.identityFactory.textWireframe(nodeIdentity)
             val isInput = isEditable || node.config.contains(SemanticsProperties.EditableText) ||
                 request.hasOptionSelectorParent
-            wireframes += textMapper.map(
+            val isPassword = semanticsUtils.isPassword(node)
+            val textIsUnmasked = privacy.text != TextAndInputPrivacy.MASK_ALL && !isInput && !isPassword
+            val textPixels = if (textIsUnmasked) captureTextPixels(node, nodeIdentity, info, modifiers) else null
+            val textWireframe = textPixels ?: textMapper.map(
                 textIdentity,
                 bounds,
                 info,
                 privacy.text,
-                GranularComposeTextMapper.Input(
-                    isInput = isInput,
-                    isEditable = isEditable,
-                    isPassword = semanticsUtils.isPassword(node)
-                ),
+                GranularComposeTextMapper.Input(isInput = isInput, isEditable = isEditable, isPassword = isPassword),
                 privacy.contentColor
             )
-            children += CapturedChild.Wireframe(textIdentity)
+            wireframes += textWireframe
+            children += CapturedChild.Wireframe(textWireframe.identity)
             return true
+        }
+
+        @Suppress("ReturnCount") // The font and the capture budget are checked before allocating glyph pixels.
+        private fun captureTextPixels(
+            node: SemanticsNode,
+            nodeIdentity: CapturedIdentity,
+            info: TextLayoutInfo,
+            modifiers: List<ModifierInfo>
+        ): CapturedWireframe.Pixel? {
+            val standardFont = info.fontFamily == null || info.fontFamily == FontFamily.Default ||
+                info.fontFamily is GenericFontFamily
+            val hasBudget = textPixelCaptures + pendingCaptures.size < MAX_PIXEL_CAPTURES_PER_HOST &&
+                request.shouldContinue()
+            if ((standardFont && !info.requiresPixelCapture) || !hasBudget) return null
+            val captured = textRasterizer.rasterize(node, info, modifiers, windowOffset) ?: return null
+            val pixelIdentity = request.identityFactory.imageWireframe(nodeIdentity)
+            request.pendingPixelCaptureSink.register(
+                PendingPixelCapture(pixelIdentity, nodeIdentity, captured.bitmap, isTextOnly = true)
+            )
+            textPixelCaptures++
+            return CapturedWireframe.Pixel(
+                identity = pixelIdentity,
+                bounds = CapturedBounds(
+                    captured.bounds.x,
+                    captured.bounds.y,
+                    captured.bounds.width,
+                    captured.bounds.height
+                ),
+                resource = PixelResource.Unresolved
+            )
         }
 
         private fun captureSourceImage(
@@ -638,7 +672,7 @@ internal class GranularComposeDecomposer(
             privacy: NodePrivacy
         ): CapturedChild? {
             if (shapeWireframe != null ||
-                pendingCaptures.size >= MAX_PIXEL_CAPTURES_PER_HOST ||
+                pendingCaptures.size + textPixelCaptures >= MAX_PIXEL_CAPTURES_PER_HOST ||
                 !inspection.isPixelCaptureCandidate(reflectionUtils)
             ) {
                 return null

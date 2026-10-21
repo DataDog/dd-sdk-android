@@ -601,9 +601,9 @@ internal class PixelFallbackSnapshotProcessor(
     }
 }
 
-// A source image is governed by image privacy alone, as in the legacy recorder.
+// A source image is governed by image privacy alone, as in the legacy recorder, and glyphs by text privacy.
 private val PendingPixelCapture.isResolvedWithoutDetection: Boolean
-    get() = skipsTextDetection || isSourceImage
+    get() = skipsTextDetection || isSourceImage || isTextOnly
 
 // Construction drops occluded views' wireframes but keeps their pending captures.
 private fun SnapshotProcessingRequest.capturesInSnapshot(): List<PendingPixelCapture> {

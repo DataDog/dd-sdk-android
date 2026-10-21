@@ -99,7 +99,7 @@ class com.datadog.android.sessionreplay.internal.composition.CompositionHostDeco
 interface com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposerProvider : com.datadog.android.sessionreplay.ExtensionSupport
   fun getCompositionHostDecomposer(): CompositionHostDecomposer?
 data class com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
-  constructor(wireframeIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, ownerIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, bitmap: android.graphics.Bitmap, skipsTextDetection: Boolean = false, failure: PixelFailure = PixelFailure.PLACEHOLDER, placeholderBounds: com.datadog.android.internal.sessionreplay.composition.CapturedBounds? = null, isSourceImage: Boolean = false)
+  constructor(wireframeIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, ownerIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, bitmap: android.graphics.Bitmap, skipsTextDetection: Boolean = false, failure: PixelFailure = PixelFailure.PLACEHOLDER, placeholderBounds: com.datadog.android.internal.sessionreplay.composition.CapturedBounds? = null, isSourceImage: Boolean = false, isTextOnly: Boolean = false)
 enum com.datadog.android.sessionreplay.internal.composition.PixelFailure
   - PLACEHOLDER
   - OMIT

@@ -13,9 +13,11 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.text.Editable
 import android.text.Layout
 import android.util.DisplayMetrics
 import android.view.Gravity
+import android.widget.EditText
 import android.widget.TextView
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedAlignment
@@ -343,6 +345,106 @@ internal class CapturedTextViewMapperTest {
             }
         )
     }
+
+    @Test
+    fun `M capture custom font pixels W map { static text with masked images }`() {
+        // Given
+        val stubView = mockTextView { on { typeface } doReturn mock() }
+        val registered = mutableListOf<PendingPixelCapture>()
+        val fakeContext = mappingContext(
+            "font",
+            1f,
+            ImagePrivacy.MASK_ALL,
+            PendingPixelCaptureSink { registered += it }
+        )
+        val testedFontMapper = textPixelMapper(TextViewTextRasterizer { mockBitmap })
+
+        // When
+        val result = testedFontMapper.map(stubView, fakeContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        val pixel = result.wireframes.single() as CapturedWireframe.Pixel
+        assertThat(pixel.bounds).isEqualTo(GlobalBounds(0, 0, 100, 40).toCaptured())
+        val capture = registered.single()
+        assertThat(capture.wireframeIdentity).isEqualTo(pixel.identity)
+        assertThat(capture.bitmap).isSameAs(mockBitmap)
+        assertThat(capture.isTextOnly).isTrue()
+    }
+
+    @ParameterizedTest
+    @CsvSource("true,0.0", "false,0.05")
+    fun `M capture native glyph metrics W map() { regular font has padding or letter spacing }`(
+        fakeFontPadding: Boolean,
+        fakeLetterSpacing: Float
+    ) {
+        // Given
+        val stubView = mockTextView {
+            on { typeface } doReturn mock()
+            on { includeFontPadding } doReturn fakeFontPadding
+            on { letterSpacing } doReturn fakeLetterSpacing
+        }
+        val registered = mutableListOf<PendingPixelCapture>()
+        val fakeContext = mappingContext(
+            "native-metrics",
+            1f,
+            ImagePrivacy.MASK_ALL,
+            PendingPixelCaptureSink { registered += it }
+        )
+        val testedMetricsMapper = textPixelMapper(TextViewTextRasterizer { mockBitmap }, isStandardTypeface = { true })
+
+        // When
+        val result = testedMetricsMapper.map(stubView, fakeContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        assertThat(registered.single().isTextOnly).isTrue()
+    }
+
+    @ParameterizedTest
+    @CsvSource("MASK_ALL,false,false", "MASK_SENSITIVE_INPUTS,true,false", "MASK_ALL_INPUTS,false,true")
+    fun `M retain semantic masking W map() { custom font protected text }`(
+        fakePrivacy: TextAndInputPrivacy,
+        fakeEditable: Boolean,
+        fakeSelectorParent: Boolean
+    ) {
+        // Given
+        val stubView = if (fakeEditable) {
+            val stubText: Editable = mock { on { toString() } doReturn "secret" }
+            mock<EditText> { on { text } doReturn stubText }
+        } else {
+            mockTextView()
+        }
+        whenever(stubView.typeface).thenReturn(mock())
+        whenever(stubView.compoundDrawables).thenReturn(arrayOfNulls(4))
+        whenever(mockViewBoundsResolver.resolveViewGlobalBounds(stubView, 1f)).thenReturn(GlobalBounds(0, 0, 100, 40))
+        whenever(mockColorStringFormatter.formatColorAsHexString(any())).thenReturn("#000000FF")
+        val testedFontMapper = textPixelMapper(
+            TextViewTextRasterizer { error("Protected text cannot be rasterized") }
+        )
+        val fakeContext = mappingContext("font", 1f).copy(
+            textAndInputPrivacy = fakePrivacy,
+            hasOptionSelectorParent = fakeSelectorParent
+        )
+
+        // When
+        val result = testedFontMapper.map(stubView, fakeContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Text::class.java)
+    }
+
+    private fun textPixelMapper(
+        textRasterizer: TextViewTextRasterizer,
+        // Mocked typefaces stand in for custom fonts unless a test says otherwise.
+        isStandardTypeface: (Typeface) -> Boolean = { false }
+    ) = CapturedTextViewMapper<TextView>(
+        viewBoundsResolver = mockViewBoundsResolver,
+        colorStringFormatter = mockColorStringFormatter,
+        backgroundShapeStyleResolver = CapturedBackgroundShapeStyleResolver(mockInternalLogger),
+        internalLogger = mockInternalLogger,
+        textRasterizer = textRasterizer,
+        isStandardTypeface = isStandardTypeface
+    )
 
     private fun mappingContext(
         fakeScope: String,

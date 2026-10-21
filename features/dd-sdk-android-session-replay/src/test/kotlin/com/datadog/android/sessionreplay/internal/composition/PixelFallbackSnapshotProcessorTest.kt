@@ -325,6 +325,25 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
+    fun `M resolve the pixel resource without detecting W process { text-only capture }`(
+        @StringForgery fakeScope: String,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        stubResolution(fakeResourceId)
+        var detections = 0
+        val detector = TextDetector { _, _ -> detections++ }
+
+        // When
+        val processed = process(fixture, detector, captures = listOf(fixture.pending.copy(isTextOnly = true)))
+
+        // Then
+        assertResolved(processed.snapshot, fakeResourceId)
+        assertThat(detections).isZero()
+    }
+
+    @Test
     fun `M take the remembered resource without encoding again W process { the same source image resolved before }`(
         @StringForgery fakeScope: String,
         @LongForgery fakeSignature: Long,

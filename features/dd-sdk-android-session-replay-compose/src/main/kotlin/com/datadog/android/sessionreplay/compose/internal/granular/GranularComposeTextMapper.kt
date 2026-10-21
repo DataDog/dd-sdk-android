@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.granular
 
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.GenericFontFamily
 import androidx.compose.ui.text.style.TextAlign
 import com.datadog.android.internal.sessionreplay.composition.CapturedAlignment
@@ -65,7 +66,11 @@ internal class GranularComposeTextMapper(
     )
 
     private fun textStyleOf(layout: TextLayoutInfo, fallbackColor: String?): CapturedTextStyle {
-        val family = (layout.fontFamily as? GenericFontFamily)?.name ?: DEFAULT_FONT_FAMILY
+        val family = when (layout.fontFamily) {
+            FontFamily.SansSerif -> DEFAULT_FONT_FAMILY
+            is GenericFontFamily -> layout.fontFamily.name
+            else -> DEFAULT_FONT_FAMILY
+        }
         val truncationMode = when (layout.textOverflow) {
             MobileSegment.TruncationMode.CLIP -> CapturedTruncationMode.CLIP
             MobileSegment.TruncationMode.HEAD -> CapturedTruncationMode.HEAD
