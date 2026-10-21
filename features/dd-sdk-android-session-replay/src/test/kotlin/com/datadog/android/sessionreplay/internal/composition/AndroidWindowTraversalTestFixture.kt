@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import android.content.res.Resources
+import android.graphics.Rect
 import android.util.DisplayMetrics
 import android.view.View
 import android.view.ViewGroup
@@ -35,6 +36,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import org.junit.jupiter.api.BeforeEach
 import org.mockito.kotlin.KStubbing
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
@@ -102,8 +104,13 @@ internal abstract class AndroidWindowTraversalTestFixture {
             on { height } doReturn fakeBounds.height.toInt().coerceAtLeast(1)
             on { getTag(any()) } doReturn null
             on { resources } doReturn mockResources
+            on { getGlobalVisibleRect(any()) } doAnswer { invocation ->
+                invocation.getArgument<Rect>(0).set(0, 0, fakeBounds.width.toInt(), fakeBounds.height.toInt())
+                true
+            }
             customize()
         }
+        whenever(mockView.rootView).thenReturn(mockView)
         whenever(mockViewIdentifierResolver.resolveViewId(mockView)).thenReturn(nextViewId.getAndIncrement())
         whenever(mockViewBoundsResolver.resolveViewGlobalBounds(mockView, fakeDensity)).thenReturn(fakeBounds)
         return mockView

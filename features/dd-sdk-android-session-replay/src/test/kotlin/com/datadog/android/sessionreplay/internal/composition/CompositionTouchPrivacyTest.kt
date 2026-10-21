@@ -1746,6 +1746,11 @@ internal class CompositionTouchPrivacyTest {
                 drawListeners[mockView] = it.getArgument(0)
                 null
             }
+            whenever(mockView.rootView).thenReturn(mockView)
+            whenever(mockView.getGlobalVisibleRect(any())).thenAnswer {
+                it.getArgument<Rect>(0).set(0, 0, 100, 100)
+                true
+            }
             whenever(mockViewIdentifierResolver.resolveViewId(mockView)).thenReturn(nextViewId++)
             whenever(mockViewBoundsResolver.resolveViewGlobalBounds(mockView, 1f))
                 .thenReturn(GlobalBounds(x.toLong(), 0, 100, 100))

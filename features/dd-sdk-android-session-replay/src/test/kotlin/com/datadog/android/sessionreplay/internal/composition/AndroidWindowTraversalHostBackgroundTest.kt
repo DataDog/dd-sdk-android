@@ -209,6 +209,7 @@ internal class AndroidWindowTraversalHostBackgroundTest : AndroidWindowTraversal
         val mockHost = mockViewGroup(fakeBounds)
         mockRoot.withChildren(mockHost)
         listOf(mockRoot, mockHost).forEach { whenever(it.alpha).thenReturn(1f) }
+        whenever(mockRoot.willNotDraw()).thenReturn(true)
         whenever(mockHost.getGlobalVisibleRect(any())).thenAnswer {
             it.getArgument<Rect>(0).set(0, 0, 100, 100)
             true

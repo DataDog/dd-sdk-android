@@ -24,6 +24,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.junit.jupiter.MockitoExtension
@@ -123,6 +124,7 @@ internal class WindowTouchPrivacyReaderTest {
         whenever(mockRoot.paddingRight).thenReturn(15)
         whenever(mockRoot.paddingBottom).thenReturn(20)
         whenever(mockRoot.getTag(R.id.datadog_touch_privacy)).thenReturn(fakeTouchPrivacy.name)
+        stubFullyVisible(mockRoot, width = 80, height = 60)
         doAnswer {
             val location = it.getArgument<IntArray>(0)
             location[0] = 100
@@ -155,6 +157,54 @@ internal class WindowTouchPrivacyReaderTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource("SHOW, 95, 190, 155, 280", "HIDE, 95, 190, 195, 280")
+    fun `M pad only the visible SHOW area W read() { view is partly clipped }`(
+        fakeTouchPrivacy: TouchPrivacy,
+        fakeLeft: Int,
+        fakeTop: Int,
+        fakeRight: Int,
+        fakeBottom: Int
+    ) {
+        // Given: an 80x60 view at (100, 200) whose ancestors leave only its left 40px visible.
+        val mockRoot: View = mock()
+        whenever(mockRoot.isShown).thenReturn(true)
+        whenever(mockRoot.width).thenReturn(80)
+        whenever(mockRoot.height).thenReturn(60)
+        whenever(mockRoot.paddingLeft).thenReturn(5)
+        whenever(mockRoot.paddingTop).thenReturn(10)
+        whenever(mockRoot.paddingRight).thenReturn(15)
+        whenever(mockRoot.paddingBottom).thenReturn(20)
+        whenever(mockRoot.getTag(R.id.datadog_touch_privacy)).thenReturn(fakeTouchPrivacy.name)
+        stubFullyVisible(mockRoot, width = 40, height = 60)
+        doAnswer {
+            val location = it.getArgument<IntArray>(0)
+            location[0] = 100
+            location[1] = 200
+            null
+        }.whenever(mockRoot).getLocationOnScreen(any())
+        val testedReader = WindowTouchPrivacyReader(
+            timeProvider = CaptureTimeProvider { 0L },
+            isMainThreadWindow = { true }
+        )
+
+        // When
+        val areas = testedReader.read(mockRoot)
+
+        // Then
+        assertThat(areas).containsExactlyEntriesOf(
+            mapOf(Rect(fakeLeft, fakeTop, fakeRight, fakeBottom) to fakeTouchPrivacy)
+        )
+    }
+
+    private fun stubFullyVisible(view: View, width: Int, height: Int) {
+        whenever(view.rootView).thenReturn(view)
+        whenever(view.getGlobalVisibleRect(any())).thenAnswer {
+            it.getArgument<Rect>(0).set(0, 0, width, height)
+            true
+        }
+    }
+
     // Android's JVM test jar stubs Point constructors, so initialize the coordinates explicitly.
     private fun pointAt(x: Int, y: Int): Point = Point().apply {
         this.x = x
@@ -173,6 +223,7 @@ internal class WindowTouchPrivacyReaderTest {
             on { width } doReturn 100
             on { height } doReturn 100
         }
+        stubFullyVisible(mockRoot, width = 100, height = 100)
         val fakeArea = Rect(10, 20, 40, 60)
         val fakePrivacy = if (fakeHidden) TouchPrivacy.HIDE else TouchPrivacy.SHOW
         val testedReader = WindowTouchPrivacyReader(

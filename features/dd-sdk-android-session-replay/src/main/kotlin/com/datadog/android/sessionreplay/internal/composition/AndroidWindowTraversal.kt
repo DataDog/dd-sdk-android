@@ -136,7 +136,7 @@ internal class AndroidWindowTraversal(
             if (!tryVisit(item, state)) continue
             // Separate surfaces remain uncertain even inside a subtree omitted by sibling culling.
             state.isDrawingOrderReliable = state.isDrawingOrderReliable && item.view.sharesNativePaintOrder()
-            collectTouchOverrideArea(item.view, state.touchOverrideAreas, internalLogger)
+            collectTouchOverrideArea(item.view, state.touchOverrideAreas, internalLogger, context::shouldContinue)
             if (item.touchOnly) {
                 captureTouchOnlyCustomMapper(item, state, context)
                 (item.view as? ViewGroup)?.let {
@@ -477,7 +477,9 @@ internal class AndroidWindowTraversal(
             }
         ) ?: return null
         capturedHost.decomposition.touchOverrideAreas.forEach { (bounds, privacy) ->
-            state.touchOverrideAreas.putTouchOverrideArea(bounds, privacy)
+            clipTouchOverrideArea(view, bounds, privacy, context::shouldContinue)?.let {
+                state.touchOverrideAreas.putTouchOverrideArea(it, privacy)
+            }
         }
         state.pendingPixelCaptures += capturedHost.pixelCaptures
         for (copy in capturedHost.nativeCopies) {

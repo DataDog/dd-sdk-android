@@ -193,7 +193,7 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
     }
 
     @Test
-    fun `M keep the scaled area W traverseWindow { SHOW override on a scaled view }`() {
+    fun `M drop the override W traverseWindow { SHOW override on a scaled root }`() {
         // Given
         val stubRoot = touchOverrideRoot(scale2(), TouchPrivacy.SHOW)
 
@@ -201,7 +201,7 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
         val fakeCopy = traverseRoot(stubRoot)
 
         // Then
-        assertThat(fakeCopy.touchOverrideAreas).isEqualTo(mapOf(Rect(0, 0, 200, 200) to TouchPrivacy.SHOW))
+        assertThat(fakeCopy.touchOverrideAreas).isEmpty()
         assertThat(touchPrivacyReader().read(stubRoot)).isEqualTo(fakeCopy.touchOverrideAreas)
     }
 

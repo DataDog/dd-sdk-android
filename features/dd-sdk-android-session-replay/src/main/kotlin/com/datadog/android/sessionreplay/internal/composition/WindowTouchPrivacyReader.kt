@@ -64,21 +64,36 @@ internal class WindowTouchPrivacyReader(
             if (timeProvider.elapsedRealtimeNanos() - startedAtNs >= budgetNs) return null
             val view = pending.removeLast()
             if (shouldSkipSubtree(view)) continue
-            collectTouchOverrideArea(view, areas, internalLogger)
-            val readComposition = readCompositionTouchPrivacy
-            if (readComposition != null) {
-                val compositionAreas = readComposition(view) {
-                    timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs
-                } ?: return null
-                // Compose overrides are host-relative; a transformed ancestor would misplace them, so fail closed.
-                if (compositionAreas.isNotEmpty() && ViewTransformResolver.hasTransformedAncestor(view)) return null
-                compositionAreas.forEach { (bounds, privacy) -> areas.putTouchOverrideArea(bounds, privacy) }
+            collectTouchOverrideArea(view, areas, internalLogger) {
+                timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs
             }
+            if (!collectCompositionOverrides(view, areas, startedAtNs)) return null
             if (!enqueueChildren(view, pending, startedAtNs)) return null
         }
         return areas.takeIf {
             timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs && isMainThreadWindow(root)
         }
+    }
+
+    @UiThread
+    @Suppress("ReturnCount") // Unsupported or over-budget semantics cannot authorize a touch.
+    private fun collectCompositionOverrides(
+        view: View,
+        areas: MutableMap<Rect, TouchPrivacy>,
+        startedAtNs: Long
+    ): Boolean {
+        val readComposition = readCompositionTouchPrivacy ?: return true
+        val compositionAreas = readComposition(view) {
+            timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs
+        } ?: return false
+        // Compose overrides are host-relative; a transformed ancestor would misplace them, so fail closed.
+        if (compositionAreas.isNotEmpty() && ViewTransformResolver.hasTransformedAncestor(view)) return false
+        compositionAreas.forEach { (bounds, privacy) ->
+            clipTouchOverrideArea(view, bounds, privacy) {
+                timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs
+            }?.let { areas.putTouchOverrideArea(it, privacy) }
+        }
+        return true
     }
 
     /** Hidden and occluded containers have touchable descendants; WebView internals remain opaque. */
@@ -117,7 +132,8 @@ internal class WindowTouchPrivacyReader(
 internal fun collectTouchOverrideArea(
     view: View,
     areas: MutableMap<Rect, TouchPrivacy>,
-    internalLogger: InternalLogger
+    internalLogger: InternalLogger,
+    shouldContinue: () -> Boolean = { true }
 ) {
     val touchPrivacyTag = view.getTag(R.id.datadog_touch_privacy) ?: return
     try {
@@ -136,14 +152,22 @@ internal fun collectTouchOverrideArea(
             view.getLocationOnScreen(locationOnScreen)
             val x = locationOnScreen[0]
             val y = locationOnScreen[1]
-            Rect(
-                x - view.paddingLeft,
-                y - view.paddingTop,
-                x + view.width + view.paddingRight,
-                y + view.height + view.paddingBottom
-            )
+            Rect(x, y, x + view.width, y + view.height)
         }
-        areas.putTouchOverrideArea(viewArea, privacyLevel)
+        // SHOW is limited to the visible part, then grown by padding like the legacy recorder; HIDE is not clipped.
+        clipTouchOverrideArea(view, viewArea, privacyLevel, shouldContinue)?.let { area ->
+            val paddedArea = if (transformed) {
+                area
+            } else {
+                Rect(
+                    area.left - view.paddingLeft,
+                    area.top - view.paddingTop,
+                    area.right + view.paddingRight,
+                    area.bottom + view.paddingBottom
+                )
+            }
+            areas.putTouchOverrideArea(paddedArea, privacyLevel)
+        }
     } catch (e: IllegalArgumentException) {
         internalLogger.log(
             InternalLogger.Level.ERROR,
