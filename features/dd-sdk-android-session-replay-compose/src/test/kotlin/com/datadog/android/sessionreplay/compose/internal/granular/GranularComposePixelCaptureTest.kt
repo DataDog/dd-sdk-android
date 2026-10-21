@@ -6,8 +6,13 @@
 
 package com.datadog.android.sessionreplay.compose.internal.granular
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
 import androidx.compose.ui.draw.DrawModifier
 import androidx.compose.ui.layout.ModifierInfo
+import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
+import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
@@ -21,11 +26,21 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.mockito.Mockito.mockConstruction
+import org.mockito.Mockito.mockStatic
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import androidx.compose.ui.geometry.Rect as ComposeRect
 
 @Extensions(ExtendWith(MockitoExtension::class), ExtendWith(ForgeExtension::class))
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -234,5 +249,104 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
     private companion object {
         const val MIN_CULLING_SIBLINGS = 32
+    }
+
+    @ParameterizedTest
+    @CsvSource("508,5,194,2", "736,27,280,10", "508,1,194,1")
+    fun `M preserve visible crop geometry W decompose() { fractional density and thin captures }`(
+        fakeTop: Int,
+        fakeHeight: Int,
+        fakeExpectedY: Long,
+        fakeExpectedHeight: Long
+    ) {
+        // Given - the emulator's divider geometry; semantic bounds deliberately describe a different box.
+        val stubNode = drawingEffectNode()
+        scene(stubNode)
+        whenever(stubNode.boundsInRoot)
+            .thenReturn(ComposeRect(42f, fakeTop.toFloat(), 1038f, (fakeTop + fakeHeight).toFloat()))
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, request(screenDensity = 2.625f))
+
+        // Then
+        val captured = checkNotNull(result)
+        val pixel = captured.wireframes.single() as CapturedWireframe.Pixel
+        assertThat(fakeRasterizer.lastRegions).containsExactly(Rect(42, fakeTop, 1038, fakeTop + fakeHeight))
+        assertThat(pixel.bounds).isEqualTo(CapturedBounds(16, fakeExpectedY, 379, fakeExpectedHeight))
+        assertThat(captured.nodes.single().bounds).isEqualTo(pixel.bounds)
+    }
+
+    @Test
+    fun `M add the raw host offset before rounding W decompose() { pixel crop }`() {
+        // Given - truncating the host offset before adding it would lose a dp.
+        val stubNode = node()
+        scene(stubNode)
+        whenever(stubNode.boundsInRoot).thenReturn(ComposeRect(2f, 2f, 12f, 12f))
+        doAnswer { invocation ->
+            val offset = invocation.getArgument<IntArray>(0)
+            offset[0] = 2
+            offset[1] = 2
+            null
+        }.whenever(mockHost).getLocationOnScreen(any())
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, request(screenDensity = 2.625f))
+
+        // Then
+        assertThat(checkNotNull(result).wireframes.single().bounds).isEqualTo(CapturedBounds(2, 2, 4, 4))
+    }
+
+    @ParameterizedTest
+    @CsvSource("5,2,16,40", "27,10,20,54")
+    fun `M register padded resource and retain original layer W decompose() { thin drawing }`(
+        fakeHeightPx: Int,
+        fakeHeightDp: Long,
+        fakePaddedHeightDp: Long,
+        fakePaddedHeightPx: Int
+    ) {
+        // Given
+        val stubNode = drawingEffectNode()
+        scene(stubNode)
+        whenever(stubNode.boundsInRoot).thenReturn(ComposeRect(42f, 508f, 1038f, (508 + fakeHeightPx).toFloat()))
+        val stubSource: Bitmap = mock {
+            on { width } doReturn 996
+            on { height } doReturn fakeHeightPx
+        }
+        val mockPadded: Bitmap = mock()
+        val testedThinDecomposer = GranularComposeDecomposer(
+            semanticsUtils = mockSemanticsUtils,
+            reflectionUtils = mockReflectionUtils,
+            isIncompatible = fakeIsIncompatible,
+            hostRasterizer = FakeComposeHostCaptureRasterizer { listOf(stubSource) }
+        )
+        val registered = mutableListOf<PendingPixelCapture>()
+        mockStatic(Bitmap::class.java).use { factory ->
+            factory.`when`<Bitmap> {
+                Bitmap.createBitmap(996, fakePaddedHeightPx, Bitmap.Config.ARGB_8888)
+            }.thenReturn(mockPadded)
+            mockConstruction(Canvas::class.java).use { _ ->
+                // When
+                val result = testedThinDecomposer.decompose(
+                    mockHost,
+                    request(
+                        screenDensity = 2.625f,
+                        pendingPixelCaptureSink = PendingPixelCaptureSink { registered += it }
+                    )
+                )
+
+                // Then
+                val captured = checkNotNull(result)
+                val pixel = captured.wireframes.single() as CapturedWireframe.Pixel
+                assertThat(pixel.bounds).isEqualTo(CapturedBounds(16, 194, 379, fakePaddedHeightDp))
+                assertThat(pixel.clip).isEqualTo(CapturedClip(bottom = fakePaddedHeightDp - fakeHeightDp))
+                assertThat(captured.nodes.single().bounds).isEqualTo(CapturedBounds(16, 194, 379, fakeHeightDp))
+                val capture = registered.single()
+                assertThat(capture.bitmap).isSameAs(mockPadded)
+                assertThat(capture.skipsTextDetection).isFalse()
+                assertThat(capture.isSourceImage).isFalse()
+                verify(stubSource).recycle()
+                verify(mockPadded, never()).recycle()
+            }
+        }
     }
 }

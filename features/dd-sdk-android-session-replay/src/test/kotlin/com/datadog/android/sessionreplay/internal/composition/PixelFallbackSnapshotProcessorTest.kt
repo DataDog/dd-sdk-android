@@ -283,6 +283,30 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
+    fun `M keep the visible area of a padded capture W process { no text detector configured }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val fakePadded = fixture.pixelWireframe.copy(
+            bounds = fixture.bounds.copy(height = 16),
+            clip = CapturedClip(bottom = 14)
+        )
+        val fakeOwner = fixture.ownerLayer.copy(bounds = fixture.bounds.copy(height = 2))
+        val fakeSnapshot = fixture.snapshot.copy(layers = listOf(fakeOwner), wireframes = listOf(fakePadded))
+
+        // When
+        val processed = process(fixture, textDetector = null, snapshot = fakeSnapshot)
+
+        // Then
+        val placeholder = processed.snapshot.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.bounds).isEqualTo(fakePadded.bounds)
+        assertThat(placeholder.clip).isEqualTo(CapturedClip(bottom = 14))
+        assertThat(processed.snapshot.layers.single().bounds.height).isEqualTo(2)
+        verifyNoInteractions(mockResourceResolver)
+    }
+
+    @Test
     fun `M drop only the omitted capture W process { the timeout passes before the captures start }`(
         @StringForgery fakeScope: String
     ) {

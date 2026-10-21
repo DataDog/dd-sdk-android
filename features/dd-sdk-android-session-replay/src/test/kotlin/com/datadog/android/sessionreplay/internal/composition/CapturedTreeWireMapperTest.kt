@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.internal.composition
 
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
+import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 import com.datadog.android.internal.sessionreplay.composition.CapturedCompositeOperation
 import com.datadog.android.internal.sessionreplay.composition.CapturedFillRule
 import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
@@ -93,6 +94,42 @@ internal class CapturedTreeWireMapperTest {
         assertThat(layers.map { it.id })
             .containsExactly(fakeTree.layer.identity.wireId)
         assertThat(record.toJson().asJsonObject.getAsJsonObject("data").has("compositionTree")).isTrue
+    }
+
+    @Test
+    fun `M serialize padded image and clip W mapFullSnapshot { owning layer retains actual bounds }`() {
+        // Given
+        val fakeBounds = CapturedBounds(16, 194, 379, 2)
+        val fakeIdentity = fakeTree.factory.imageWireframe(fakeTree.layer.identity)
+        val fakePixel = CapturedWireframe.Pixel(
+            fakeIdentity,
+            fakeBounds.copy(height = 16),
+            clip = CapturedClip(bottom = 14),
+            resource = PixelResource.Resolved("padded-stripe", "image/webp")
+        )
+        val fakeLayer = fakeTree.layer.copy(
+            bounds = fakeBounds,
+            children = listOf(CapturedChild.Wireframe(fakeIdentity))
+        )
+        val fakeSnapshot = fakeTree.snapshot.copy(
+            root = fakeTree.root.copy(bounds = CapturedBounds(0, 0, 411, 923)),
+            layers = listOf(fakeLayer),
+            wireframes = listOf(fakePixel)
+        )
+
+        // When
+        val result = testedMapper.mapFullSnapshot(fakeSnapshot)
+
+        // Then
+        val record = (result as CaptureWireMappingResult.Success).value
+        val image = record.data.wireframes.single() as MobileSegment.Wireframe.ImageWireframe
+        assertThat(image.y).isEqualTo(194)
+        assertThat(image.height).isEqualTo(16)
+        assertThat(image.clip?.bottom).isEqualTo(14)
+        assertThat(record.data.compositionTree!!.layers!!.single().height).isEqualTo(2)
+        val serialized = record.toJson().asJsonObject.getAsJsonObject("data")
+            .getAsJsonArray("wireframes").single().asJsonObject
+        assertThat(serialized.getAsJsonObject("clip").get("bottom").asLong).isEqualTo(14)
     }
 
     @Test
