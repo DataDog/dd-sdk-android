@@ -1316,18 +1316,24 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
         return try {
             val bitmap = acquire(view.width, view.height)
             acquired = bitmap
-            @Suppress("UnsafeThirdPartyFunctionCall") // view.draw runs arbitrary custom draw code; caught below
-            view.draw(Canvas(bitmap))
-            drawn = true
-            bitmap
-        } catch (e: Exception) {
-            internalLogger.log(
-                InternalLogger.Level.WARN,
-                InternalLogger.Target.TELEMETRY,
-                { "Failed to rasterize Compose host for pixel-fallback capture" },
-                e
-            )
-            null
+            // Canvas failures propagate to the capture entry point; view.draw runs app code.
+            @Suppress("UnsafeThirdPartyFunctionCall")
+            val canvas = Canvas(bitmap)
+            try {
+                @Suppress("UnsafeThirdPartyFunctionCall")
+                view.draw(canvas)
+                drawn = true
+                bitmap
+            } catch (e: Exception) {
+                internalLogger.log(
+                    InternalLogger.Level.WARN,
+                    InternalLogger.Target.TELEMETRY,
+                    { "Failed to rasterize Compose host for pixel-fallback capture" },
+                    e,
+                    onlyOnce = true
+                )
+                null
+            }
         } finally {
             if (!drawn) acquired?.let { release(it) }
         }

@@ -34,6 +34,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -162,24 +163,33 @@ internal class GranularComposeDecomposerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M propagate failure without disabling W canDecompose() or decompose() { capture-specific failure }`(
-        fakeRecognitionFailure: Boolean,
+    @CsvSource(
+        "probe,exception", "probe,assertion", "probe,oom",
+        "capture,exception", "capture,assertion", "capture,oom",
+        "touch,exception", "touch,assertion", "touch,oom"
+    )
+    fun `M propagate failure without disabling W capture entry points { capture-specific or fatal failure }`(
+        fakeEntryPoint: String,
+        fakeKind: String,
         @StringForgery fakeErrorMessage: String
     ) {
         // Given
-        val fakeError = IllegalStateException(fakeErrorMessage)
+        val fakeError = when (fakeKind) {
+            "oom" -> OutOfMemoryError(fakeErrorMessage)
+            "assertion" -> AssertionError(fakeErrorMessage)
+            else -> IllegalStateException(fakeErrorMessage)
+        }
         whenever(mockSemanticsUtils.findRootSemanticsNode(mockView)).thenThrow(fakeError)
         val request: CompositionHostDecomposeRequest = mock {
             on { shouldContinue } doReturn { true }
         }
 
         // When
-        val thrown = assertThrows<IllegalStateException> {
-            if (fakeRecognitionFailure) {
-                testedDecomposer.canDecompose(mockView)
-            } else {
-                testedDecomposer.decompose(mockView, request)
+        val thrown = assertThrows<Throwable> {
+            when (fakeEntryPoint) {
+                "probe" -> testedDecomposer.canDecompose(mockView)
+                "touch" -> testedDecomposer.readTouchOverrideAreas(mockView) { true }
+                else -> testedDecomposer.decompose(mockView, request)
             }
         }
 

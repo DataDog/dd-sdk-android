@@ -553,12 +553,14 @@ internal class DefaultViewBackgroundRasterizer(
     @Suppress("TooGenericExceptionCaught")
     override fun rasterize(view: View): Bitmap? {
         val background = view.background ?: return null
+        var bitmap: Bitmap? = null
         return try {
             softwareDrawables.resolve(background)?.let { drawable ->
                 // A very tall or wide view is drawn smaller rather than allocated at full resolution.
                 val (width, height) = PixelCaptureEligibility.rasterSize(view.width, view.height)
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
+                val captured = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                bitmap = captured
+                val canvas = Canvas(captured)
                 canvas.scale(width / view.width.toFloat(), height / view.height.toFloat())
                 val originalBounds = drawable.copyBounds()
                 drawable.setBounds(0, 0, view.width, view.height)
@@ -569,9 +571,10 @@ internal class DefaultViewBackgroundRasterizer(
                     // its bounds must be restored, not left at whatever this capture needed.
                     drawable.bounds = originalBounds
                 }
-                bitmap
+                captured
             }
         } catch (e: Exception) {
+            bitmap?.recycle()
             internalLogger.log(
                 InternalLogger.Level.WARN,
                 InternalLogger.Target.MAINTAINER,
@@ -599,20 +602,23 @@ internal class DefaultCompoundDrawableRasterizer(
 
     @Suppress("TooGenericExceptionCaught")
     override fun rasterize(drawable: Drawable, widthPx: Int, heightPx: Int): Bitmap? {
+        var bitmap: Bitmap? = null
         return try {
             softwareDrawables.resolve(drawable)?.let { softwareDrawable ->
                 // An icon larger than the raster budget is drawn smaller rather than allocated at full resolution.
                 val (width, height) = PixelCaptureEligibility.rasterSize(widthPx, heightPx)
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
+                val captured = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                bitmap = captured
+                val canvas = Canvas(captured)
                 canvas.scale(width / widthPx.toFloat(), height / heightPx.toFloat())
                 // The drawable may be the live instance the real View still uses for its own rendering, so
                 // its bounds stay untouched: the canvas moves to where the view draws it instead.
                 canvas.translate(-softwareDrawable.bounds.left.toFloat(), -softwareDrawable.bounds.top.toFloat())
                 softwareDrawable.draw(canvas)
-                bitmap
+                captured
             }
         } catch (e: Exception) {
+            bitmap?.recycle()
             internalLogger.log(
                 InternalLogger.Level.WARN,
                 InternalLogger.Target.MAINTAINER,

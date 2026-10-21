@@ -37,6 +37,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
@@ -467,6 +468,21 @@ internal class CompositionChildDrawingOrderTest {
 
         // Then
         assertThat(result.rootLayer.children.map { it.identity.localId }).containsExactly("1", "2")
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [28, 29])
+    fun `M propagate fatal callback failures W resolve() { reflected or direct drawing order }`(sdkInt: Int) {
+        // Given
+        val fakeFixture = Fixture(fakeScopeValue, childCount = 2, sdkInt = sdkInt)
+        fakeFixture.customOrder(1, 0)
+        val fakeFailure = OutOfMemoryError("simulated")
+        whenever(fakeFixture.mockRoot.getChildDrawingOrder(any(), any())).thenThrow(fakeFailure)
+        whenever(fakeFixture.mockRoot.getChildDrawingOrder(any())).thenThrow(fakeFailure)
+
+        // When + Then
+        assertThatThrownBy { ViewGroupDrawingOrderResolver(mock(), sdkInt).resolve(fakeFixture.mockRoot) }
+            .isSameAs(fakeFailure)
     }
 
     @Test
