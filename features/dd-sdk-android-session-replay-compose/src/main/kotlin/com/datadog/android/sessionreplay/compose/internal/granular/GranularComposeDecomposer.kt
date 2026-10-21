@@ -98,7 +98,7 @@ internal class GranularComposeDecomposer(
     private val colorStringFormatter: ColorStringFormatter = DefaultColorStringFormatter,
     private val isIncompatible: AtomicBoolean = AtomicBoolean(false),
     private val hostRasterizer: ComposeHostCaptureRasterizer = DefaultComposeHostCaptureRasterizer(),
-    private val textRasterizer: ComposeTextRasterizer = DefaultComposeTextRasterizer(reflectionUtils),
+    private val textRasterizer: ComposeTextRasterizer = DefaultComposeTextRasterizer(semanticsUtils),
     private val sourceImageClipper: ComposeSourceImageClipper = DefaultComposeSourceImageClipper()
 ) : CompositionHostDecomposer {
     private val imageMapper = ImageSemanticsNodeMapper(colorStringFormatter, semanticsUtils)
@@ -449,7 +449,7 @@ internal class GranularComposeDecomposer(
             val textPixels = if (textIsUnmasked) captureTextPixels(node, nodeIdentity, info, modifiers) else null
             val textWireframe = textPixels ?: textMapper.map(
                 textIdentity,
-                bounds,
+                textBoundsOf(node, bounds, isEditable),
                 info,
                 privacy.text,
                 GranularComposeTextMapper.Input(isInput = isInput, isEditable = isEditable, isPassword = isPassword),
@@ -458,6 +458,12 @@ internal class GranularComposeDecomposer(
             wireframes += textWireframe
             children += CapturedChild.Wireframe(textWireframe.identity)
             return true
+        }
+
+        // Static text is drawn inside every layout modifier; semantics may describe the padded outer box.
+        private fun textBoundsOf(node: SemanticsNode, bounds: CapturedBounds, isEditable: Boolean): CapturedBounds {
+            val content = if (isEditable) null else semanticsUtils.resolveTextBounds(node, windowOffset)
+            return content?.let { CapturedBounds(it.x, it.y, it.width, it.height) } ?: bounds
         }
 
         @Suppress("ReturnCount") // The font and the capture budget are checked before allocating glyph pixels.

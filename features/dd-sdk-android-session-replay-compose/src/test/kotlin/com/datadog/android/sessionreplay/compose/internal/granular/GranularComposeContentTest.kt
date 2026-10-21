@@ -229,6 +229,35 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         assertThat(captured.textPosition?.alignment?.horizontal).isEqualTo(fakeAlignment)
     }
 
+    @ParameterizedTest
+    @CsvSource("false,true", "false,false", "true,true")
+    fun `M position text inside padding W decompose() { retain layer bounds and editable geometry }`(
+        fakeEditable: Boolean,
+        fakeAttached: Boolean
+    ) {
+        // Given: recorded Shopist tag geometry, with 8dp padding around the actual label.
+        val fakeOuter = GlobalBounds(16, 588, 93, 32)
+        val fakeContent = GlobalBounds(24, 596, 77, 16)
+        val stubText = node(bounds = fakeOuter)
+        scene(stubText)
+        whenever(mockSemanticsUtils.resolveTextBounds(eq(stubText), any()))
+            .thenReturn(if (fakeAttached) fakeContent else null)
+        whenever(mockSemanticsUtils.isEditable(stubText)).thenReturn(fakeEditable)
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+            .thenReturn(TextLayoutInfo("Coco Chanel", Color.Black.value, 14, FontFamily.SansSerif))
+
+        // When
+        val result = checkNotNull(testedDecomposer.decompose(mockHost, request()))
+
+        // Then
+        val text = result.wireframes.single() as CapturedWireframe.Text
+        val expected = if (fakeEditable || !fakeAttached) fakeOuter else fakeContent
+        assertThat(text.bounds).isEqualTo(CapturedBounds(expected.x, expected.y, expected.width, expected.height))
+        assertThat(result.nodes.single().bounds).isEqualTo(CapturedBounds(16, 588, 93, 32))
+        assertThat(text.textPosition?.alignment?.horizontal).isEqualTo(CapturedHorizontalAlignment.LEFT)
+        if (fakeEditable) verify(mockSemanticsUtils, never()).resolveTextBounds(any(), any())
+    }
+
     @Test
     fun `M preserve text size and color W decompose() { adjacent text shares and changes styles }`() {
         // Given
