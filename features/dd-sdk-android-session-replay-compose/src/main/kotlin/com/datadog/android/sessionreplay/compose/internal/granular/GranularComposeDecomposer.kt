@@ -85,9 +85,9 @@ import androidx.compose.ui.geometry.Rect as ComposeRect
 
 /**
  * Walks a Compose host's unmerged semantics boundaries together with layout-only drawing nodes
- * in paint order. Optional runtime reflection recovers those visual nodes; unsupported runtimes
- * retain the semantics traversal. Real semantics boundaries remain authoritative for privacy,
- * text, source images and native interop.
+ * in paint order. Optional runtime reflection recovers those visual nodes and already-applied
+ * placement clips; unsupported runtimes retain the semantics traversal. Real semantics
+ * boundaries remain authoritative for privacy, text, source images and native interop.
  *
  * Preserves text content and resolvable background/shape styling, extracts `graphicsLayer` alpha as
  * [CapturedModifier.Opacity], and hands embedded interop `View`s back to native traversal. A node
@@ -118,6 +118,7 @@ internal class GranularComposeDecomposer(
         DefaultComposeDrawBehindColorResolver(reflectionUtils)
 ) : CompositionHostDecomposer {
     private val visualChildrenResolver = ComposeVisualChildrenResolver()
+    private val placementClipResolver = ComposePlacementClipResolver()
     private val imageMapper = ImageSemanticsNodeMapper(colorStringFormatter, semanticsUtils)
 
     // The composition owner stays owned without a root or after disabling, so the embedded native
@@ -428,9 +429,34 @@ internal class GranularComposeDecomposer(
             val allowCulling = hostClip != null && source.size >= MIN_CULLING_SIBLINGS
             for (child in source) {
                 if (!request.shouldContinue()) return false
-                walkNode(child, privacy, allowCulling)?.let { destination += it }
+                walkNode(child, privacy, allowCulling)?.let { destination += withPlacementClip(child, it) }
             }
             return request.shouldContinue()
+        }
+
+        @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Owned immutable layer children and clip.
+        private fun withPlacementClip(node: SemanticsNode, content: CapturedChild): CapturedChild {
+            val current = placementClipResolver.resolve(node, windowOffset, modifiersOf(node)) ?: return content
+            val clip = resolveClipModifier(
+                current.shape,
+                current.bounds,
+                node.layoutInfo.density,
+                node.layoutInfo.layoutDirection,
+                offsetX = 0.0,
+                offsetY = 0.0
+            ) ?: return content
+            val modifiers = mutableListOf<CapturedModifier>(clip)
+            val hasModifierShadow = modifiersOf(node).any {
+                val value = it.modifier as? InspectableValue
+                value?.nameFallback == GRAPHICS_LAYER_NAME_FALLBACK &&
+                    (GraphicsLayerProperties(value).shadowElevation ?: 0f) > 0f
+            }
+            if (!hasModifierShadow) {
+                resolveShadowModifier(current.shadowElevation, current.spotShadowColor, node.layoutInfo.density)
+                    ?.let { modifiers += it }
+            }
+            val identity = request.identityFactory.composeNode(content.identity, "placement-clip")
+            return registerLayer(identity, current.bounds, listOf(content), modifiers)
         }
 
         /**

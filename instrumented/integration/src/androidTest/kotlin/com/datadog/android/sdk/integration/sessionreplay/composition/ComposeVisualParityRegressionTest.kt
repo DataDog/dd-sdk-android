@@ -12,8 +12,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Image
@@ -33,6 +35,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.testTag
@@ -50,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.PathParser
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.platform.graphics.HardwareRendererCompat
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.compose.datadog
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
@@ -71,8 +75,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /** Screenshot round trips through a deliberately small reference renderer, not the dashboard player. */
 internal class ComposeVisualParityRegressionTest {
@@ -397,6 +404,99 @@ internal class ComposeVisualParityRegressionTest {
         }
     }
 
+    @Test fun preserveClipAppliedDuringPlacement() {
+        org.junit.Assume.assumeTrue(
+            Class.forName("androidx.compose.ui.node.NodeCoordinator").methods.any {
+                it.name.substringBefore('$') == "getLastClip"
+            }
+        )
+        composeRule.setContent {
+            Box(Modifier.size(300.dp, 200.dp).background(Color.White).testTag(ROOT)) {
+                androidx.compose.ui.layout.Layout(
+                    content = { Box(Modifier.size(240.dp, 64.dp).background(Color.Blue)) },
+                    modifier = Modifier.offset(16.dp, 24.dp)
+                ) { children, constraints ->
+                    val child = children.single().measure(constraints)
+                    layout(child.width, child.height) {
+                        child.placeWithLayer(0, 0) {
+                            shape = androidx.compose.foundation.shape.CircleShape
+                            clip = true
+                        }
+                    }
+                }
+            }
+        }
+        compare("placement-clip") { result ->
+            assertThat(result.nodes.flatMap { it.modifiers }.filterIsInstance<CapturedModifier.Clip>()).isNotEmpty()
+        }
+    }
+
+    @Test fun preservePlacementElevationWithoutDuplicatingModifierShadow() {
+        org.junit.Assume.assumeTrue(
+            Class.forName("androidx.compose.ui.node.NodeCoordinator").methods.any {
+                it.name.substringBefore('$') == "getLastClip"
+            }
+        )
+        composeRule.setContent {
+            val elevation = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.toPx() }
+            Box(Modifier.size(300.dp, 200.dp).background(Color.White).testTag(ROOT)) {
+                androidx.compose.ui.layout.Layout(
+                    content = { Box(Modifier.size(120.dp, 64.dp).background(Color.Blue)) },
+                    modifier = Modifier.offset(16.dp, 24.dp)
+                ) { children, constraints ->
+                    val child = children.single().measure(constraints)
+                    layout(child.width, child.height) {
+                        child.placeWithLayer(0, 0) {
+                            shadowElevation = elevation
+                            shape = androidx.compose.foundation.shape.CircleShape
+                            clip = true
+                        }
+                    }
+                }
+                Box(
+                    Modifier.offset(160.dp, 24.dp).size(100.dp, 64.dp)
+                        .then(
+                            Modifier.graphicsLayer(
+                                shadowElevation = elevation,
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                clip = true
+                            )
+                        ).background(Color.Blue)
+                )
+            }
+        }
+        composeRule.runOnIdle {
+            val host = checkNotNull(findHost(composeRule.activity.window.decorView))
+            val factory = DefaultCapturedIdentityFactory(RumViewIdentityScope("placement-elevation"))
+            val captures = mutableListOf<PendingPixelCapture>()
+            val result = checkNotNull(
+                GranularComposeDecomposer()
+                    .decompose(
+                        host,
+                        CompositionHostDecomposeRequest(
+                            identityFactory = factory,
+                            hostIdentity = factory.composeHost(factory.window("window"), "host"),
+                            screenDensity = host.resources.displayMetrics.density,
+                            hostBounds = null,
+                            imagePrivacy = ImagePrivacy.MASK_NONE,
+                            textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
+                            hasOptionSelectorParent = false,
+                            internalLogger = InternalLogger.UNBOUND,
+                            shouldContinue = { true },
+                            pixelCapturePlaceholderLabelFor = { _, _ -> null },
+                            pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
+                            nativeViewHandoff = { _, _, _, _ -> false }
+                        )
+                    )
+            )
+            try {
+                val shadows = result.nodes.flatMap { it.modifiers }.filterIsInstance<CapturedModifier.Shadow>()
+                assertThat(shadows).hasSize(2)
+                assertThat(shadows).allMatch { it.radius > 0 && it.offsetY > 0 }
+            } finally { captures.forEach { it.bitmap.recycle() } }
+        }
+    }
+
     @Test fun preservePartiallyClippedSeverityBorders() {
         composeRule.setContent {
             Box(Modifier.size(300.dp, 200.dp).background(Color.White).testTag(ROOT)) {
@@ -460,7 +560,7 @@ internal class ComposeVisualParityRegressionTest {
     }
 
     private fun compare(name: String, verify: (CompositionHostDecomposeResult) -> Unit) {
-        val actual = composeRule.onNodeWithTag(ROOT).captureToImage().asAndroidBitmap()
+        val actual = captureNativeRoot()
         lateinit var rendered: Bitmap
         val captures = mutableListOf<PendingPixelCapture>()
         try {
@@ -509,6 +609,43 @@ internal class ComposeVisualParityRegressionTest {
         } finally {
             captures.forEach { it.bitmap.recycle() }
             actual.recycle()
+        }
+    }
+
+    private fun captureNativeRoot(): Bitmap {
+        val root = composeRule.onNodeWithTag(ROOT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return root.captureToImage().asAndroidBitmap()
+        }
+        // Compose's PixelCopy helper requires API 26; use an independent native screen oracle below it.
+        val bounds = root.fetchSemanticsNode().boundsInWindow
+        val drawingEnabled = HardwareRendererCompat.isDrawingEnabled()
+        try {
+            if (!drawingEnabled) HardwareRendererCompat.setDrawingEnabled(true)
+            val drawn = CountDownLatch(1)
+            composeRule.runOnIdle {
+                val view = composeRule.activity.window.decorView
+                val observer = view.viewTreeObserver
+                val listener = object : ViewTreeObserver.OnDrawListener {
+                    override fun onDraw() {
+                        view.post { if (observer.isAlive) observer.removeOnDrawListener(this) }
+                        view.postOnAnimation { drawn.countDown() }
+                    }
+                }
+                observer.addOnDrawListener(listener)
+                view.invalidate()
+            }
+            check(drawn.await(5, TimeUnit.SECONDS)) { "Native screenshot did not observe a draw" }
+            val screen = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            return try {
+                val left = bounds.left.roundToInt().coerceIn(0, screen.width - 1)
+                val top = bounds.top.roundToInt().coerceIn(0, screen.height - 1)
+                val right = bounds.right.roundToInt().coerceIn(left + 1, screen.width)
+                val bottom = bounds.bottom.roundToInt().coerceIn(top + 1, screen.height)
+                Bitmap.createBitmap(screen, left, top, right - left, bottom - top)
+            } finally { screen.recycle() }
+        } finally {
+            if (!drawingEnabled) HardwareRendererCompat.setDrawingEnabled(false)
         }
     }
 
