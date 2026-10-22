@@ -139,6 +139,9 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         whenever(mockSemanticsUtils.resolveModifierBounds(eq(stubNode), eq(stubClipInfo), any()))
             .thenReturn(GlobalBounds(if (fakeSameBounds) 0 else 8, 0, 100, 40))
         whenever(mockSemanticsUtils.resolveBackgroundColor(fakeModifiers)).thenReturn(Color.Black.value.toLong())
+        // Drawing modifiers rebuild each background from its own modifier.
+        whenever(mockSemanticsUtils.resolveBackgroundColor(listOf(stubBackgroundInfo)))
+            .thenReturn(Color.Black.value.toLong())
         whenever(mockSemanticsUtils.resolveCornerRadius(eq(stubShape), any(), any())).thenReturn(16f)
 
         // When

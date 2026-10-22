@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.compose.internal.granular
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
@@ -76,7 +77,7 @@ internal class GranularComposeModifierTest : GranularComposeTestFixture() {
 
     @Test
     fun `M not emit a Clip modifier W decompose() { clip enabled but shape resolves to no rounding }`() {
-        // Given: the per-wireframe ancestor-bounds crop already covers a rectangular clip.
+        // Given: a shape whose outline is neither rounded nor rectangular has no captured clip path.
         val fakeShape: Shape = mock()
         graphicsLayerNode(mapOf("clip" to true, "shape" to fakeShape))
         whenever(mockSemanticsUtils.resolveCornerRadius(eq(fakeShape), any(), any())).thenReturn(0f)
@@ -86,6 +87,19 @@ internal class GranularComposeModifierTest : GranularComposeTestFixture() {
 
         // Then
         assertThat(modifiers.filterIsInstance<CapturedModifier.Clip>()).isEmpty()
+    }
+
+    @Test
+    fun `M emit a rectangular Clip modifier W decompose() { graphicsLayer clip enabled with RectangleShape }`() {
+        // Given: layer bounds do not clip their children, so a rectangular clip must be explicit.
+        graphicsLayerNode(mapOf("clip" to true, "shape" to RectangleShape))
+
+        // When
+        val modifiers = decomposedModifiers()
+
+        // Then
+        val clip = modifiers.filterIsInstance<CapturedModifier.Clip>().single()
+        assertThat(clip.path).isEqualTo("M 0.0,0.0 L 100.0,0.0 L 100.0,50.0 L 0.0,50.0 Z")
     }
 
     // endregion

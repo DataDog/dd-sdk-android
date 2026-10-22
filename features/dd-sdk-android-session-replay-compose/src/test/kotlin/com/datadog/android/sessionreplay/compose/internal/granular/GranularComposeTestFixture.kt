@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.LayoutDirection
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
@@ -80,6 +81,7 @@ internal abstract class GranularComposeTestFixture {
         val stubLayout: LayoutInfo = mock {
             on { isAttached } doReturn true
             on { isPlaced } doReturn true
+            on { layoutDirection } doReturn LayoutDirection.Ltr
             // A distinct list per node lets tests stub list-based lookups for one node only.
             on { getModifierInfo() } doReturn mutableListOf()
         }
@@ -178,11 +180,11 @@ internal class FakeComposeHostCaptureRasterizer(
     }
 }
 
-/** Exposes [properties] through [InspectableValue], as the real `GraphicsLayerElement` does. */
+/** Exposes [properties] through [InspectableValue], as the real `GraphicsLayerElement` (or [nameFallback]) does. */
 internal class FakeGraphicsLayerModifier(
-    private val properties: Map<String, Any?>
-) : Modifier.Element, InspectableValue {
+    private val properties: Map<String, Any?>,
     override val nameFallback: String = "graphicsLayer"
+) : Modifier.Element, InspectableValue {
     override val valueOverride: Any? = null
     override val inspectableElements: Sequence<ValueElement>
         get() = properties.map { (name, value) -> ValueElement(name, value) }.asSequence()

@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
+import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
@@ -73,6 +74,26 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
         assertThat(capture.isTextOnly).isTrue()
         assertThat(capture.skipsTextDetection).isFalse()
         assertThat(capture.isSourceImage).isFalse()
+    }
+
+    @Test
+    fun `M clip glyph images to visible text bounds W decompose()`() {
+        // Given
+        val stubText = node()
+        scene(stubText)
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+            .thenReturn(TextLayoutInfo("Long title", Color.Black.value, 20, FontFamily(Font(42))))
+        whenever(mockSemanticsUtils.resolveVisibleBounds(eq(stubText), any())).thenReturn(GlobalBounds(16, 45, 272, 36))
+        val testedDecomposer = decomposer { _, _, _, _ ->
+            RasterizedComposeText(mock(), GlobalBounds(16, 45, 390, 36))
+        }
+
+        // When
+        val result = testedDecomposer.decompose(mockHost, request(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS))
+
+        // Then
+        val pixel = checkNotNull(result).wireframes.single() as CapturedWireframe.Pixel
+        assertThat(pixel.clip).isEqualTo(CapturedClip(right = 118))
     }
 
     @ParameterizedTest

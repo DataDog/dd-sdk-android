@@ -1,6 +1,7 @@
 # Keep the Compose internals class name. We need this in the SR recorder.
 -keepnames class androidx.compose.ui.platform.ComposeView
 -keepnames class androidx.compose.material.DefaultButtonColors
+-keepnames class androidx.compose.foundation.BackgroundElement
 -keep class androidx.compose.foundation.text.modifiers.TextStringSimpleElement {
      <fields>;
 }
@@ -103,4 +104,13 @@
     *** paragraphIntrinsics;
     long prevConstraints;
     long layoutSize;
+}
+
+# Optional composition layout traversal.
+-keepclassmembers class androidx.compose.runtime.collection.MutableVector {
+    java.lang.Object[] getContent();
+    int getSize();
+}
+-keepclassmembers class androidx.compose.ui.semantics.SemanticsNode {
+    public <init>(androidx.compose.ui.Modifier$Node, boolean, androidx.compose.ui.node.LayoutNode, androidx.compose.ui.semantics.SemanticsConfiguration);
 }

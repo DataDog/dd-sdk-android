@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.compose.internal.granular
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.DrawModifier
 import androidx.compose.ui.layout.ModifierInfo
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
 import org.mockito.junit.jupiter.MockitoExtension
@@ -114,10 +116,20 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         assertThat(testedPixelDecomposer.decompose(mockHost, request())?.wireframes).hasSize(1)
     }
 
-    @Test
-    fun `M register a pending capture W decompose() { childless leaf with no text or shape }`() {
-        // Given - node() is itself exactly this: childless, no text, no resolvable background.
-        scene(node())
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M register a pending capture W decompose() { childless leaf without a resolvable shape }`(
+        fakeUnresolvedBackground: Boolean
+    ) {
+        // Given - node() is childless, without text or a resolvable background.
+        val stubLeaf = node()
+        if (fakeUnresolvedBackground) {
+            val stubBackground: Modifier = mock()
+            val stubBackgroundInfo: ModifierInfo = mock { on { modifier } doReturn stubBackground }
+            whenever(stubLeaf.layoutInfo.getModifierInfo()).thenReturn(listOf(stubBackgroundInfo))
+            whenever(mockReflectionUtils.isBackgroundElement(stubBackground)).thenReturn(true)
+        }
+        scene(stubLeaf)
 
         // When
         val result = testedPixelDecomposer.decompose(mockHost, request())

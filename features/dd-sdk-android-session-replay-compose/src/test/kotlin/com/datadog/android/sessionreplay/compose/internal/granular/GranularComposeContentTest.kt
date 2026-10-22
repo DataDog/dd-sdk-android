@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.platform.ValueElement
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
@@ -45,6 +46,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -256,6 +258,48 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         assertThat(result.nodes.single().bounds).isEqualTo(CapturedBounds(16, 588, 93, 32))
         assertThat(text.textPosition?.alignment?.horizontal).isEqualTo(CapturedHorizontalAlignment.LEFT)
         if (fakeEditable) verify(mockSemanticsUtils, never()).resolveTextBounds(any(), any())
+    }
+
+    @Test
+    fun `M retain padded background bounds and paint border after content W decompose()`() {
+        // Given
+        val stubText = node()
+        text(stubText, "No Recents")
+        val stubContainer = node(listOf(stubText), bounds = GlobalBounds(0, 20, 360, 105))
+        scene(stubContainer)
+        val stubBackground: Modifier = mock()
+        val stubBackgroundInfo: ModifierInfo = mock { on { modifier } doReturn stubBackground }
+        val stubBorderInfo: ModifierInfo = mock {
+            on { modifier } doReturn FakeGraphicsLayerModifier(mapOf("width" to 1.dp, "color" to Color.Red), "border")
+        }
+        val fakeModifiers = listOf(stubBorderInfo, stubBackgroundInfo)
+        whenever(stubContainer.layoutInfo.getModifierInfo()).thenReturn(fakeModifiers)
+        whenever(mockReflectionUtils.isBackgroundElement(stubBackground)).thenReturn(true)
+        val fakeDrawingBounds = GlobalBounds(16, 36, 328, 150)
+        fakeModifiers.forEach {
+            whenever(mockSemanticsUtils.resolveModifierBounds(eq(stubContainer), eq(it), any()))
+                .thenReturn(fakeDrawingBounds)
+        }
+        whenever(mockSemanticsUtils.resolveBackgroundColor(listOf(stubBackgroundInfo)))
+            .thenReturn(Color.Gray.value.toLong())
+
+        // When
+        val result = checkNotNull(
+            testedDecomposer.decompose(mockHost, request(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS))
+        )
+
+        // Then
+        val backgroundShape = result.wireframes.first() as CapturedWireframe.Shape
+        val textWireframe = result.wireframes[1] as CapturedWireframe.Text
+        val borderShape = result.wireframes.last() as CapturedWireframe.Shape
+        assertThat(backgroundShape.bounds).isEqualTo(CapturedBounds(16, 36, 328, 150))
+        assertThat(textWireframe.text).isEqualTo("No Recents")
+        assertThat(borderShape.bounds).isEqualTo(backgroundShape.bounds)
+        assertThat(borderShape.border?.width).isEqualTo(1L)
+        assertThat(borderShape.border?.color).isEqualTo("#ff0000ff")
+        val parent = result.nodes.last()
+        assertThat(parent.children.first().identity).isEqualTo(backgroundShape.identity)
+        assertThat(parent.children.last().identity).isEqualTo(borderShape.identity)
     }
 
     @Test
