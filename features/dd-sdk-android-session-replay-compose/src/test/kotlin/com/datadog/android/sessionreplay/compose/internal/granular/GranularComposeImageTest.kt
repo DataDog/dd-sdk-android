@@ -97,7 +97,7 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         testedDecomposer.decompose(mockHost, request(imagePrivacy = ImagePrivacy.MASK_ALL))
 
         // Then
-        verify(mockSemanticsUtils, never()).resolveSemanticsPainter(any(), any())
+        verify(mockSemanticsUtils, never()).resolveCompositionPainter(any(), any())
     }
 
     @Test
@@ -193,7 +193,7 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         assertThat(clips).isEqualTo(if (!fakeMasked && fakeSameBounds) 1 else 0)
         if (fakeMasked) {
             assertThat(captures).isEmpty()
-            verify(mockSemanticsUtils, never()).resolveSemanticsPainter(any(), any())
+            verify(mockSemanticsUtils, never()).resolveCompositionPainter(any(), any())
         } else {
             assertThat(captures.single().isSourceImage).isTrue()
             assertThat(captures.single().bitmap).isSameAs(if (fakeSameBounds) mockClippedBitmap else stubBitmap)
@@ -265,7 +265,7 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         val stubImage = node(bounds = bounds)
         scene(stubImage)
         whenever(mockSemanticsUtils.isImage(stubImage)).thenReturn(true)
-        whenever(mockSemanticsUtils.resolveSemanticsPainter(eq(stubImage), any()))
+        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(stubImage), any()))
             .thenReturn(BitmapInfo(bitmap, false, contentScale))
         return stubImage
     }

@@ -193,6 +193,8 @@ internal object ComposeReflection {
     }
     val ImagePainterContentScaleFields by lazy { imagePainterFields("contentScale") }
     val ImagePainterAlignmentFields by lazy { imagePainterFields("alignment") }
+    val ImagePainterColorFilterFields by lazy { imagePainterFields("colorFilter") }
+    val ImagePainterAlphaFields by lazy { imagePainterFields("alpha") }
 
     private fun imagePainterFields(name: String): List<Pair<Class<*>, Field>> =
         imagePainterClasses.mapNotNull { type ->

@@ -326,15 +326,12 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
     }
 
     @Test
-    fun `M own a copy of alpha pixels W decompose() { ALPHA_8 source image }`() {
+    fun `M retain ownership of rendered painter pixels W decompose() { source image }`() {
         // Given
         val stubImage = node()
         scene(stubImage)
-        val stubCopy: Bitmap = mock()
-        val stubOriginal = sourceBitmap()
-        whenever(stubOriginal.config).thenReturn(Bitmap.Config.ALPHA_8)
-        whenever(stubOriginal.copy(Bitmap.Config.ALPHA_8, false)).thenReturn(stubCopy)
-        stubSourceImage(stubImage, stubOriginal)
+        val stubRendered = sourceBitmap()
+        stubSourceImage(stubImage, stubRendered)
         val fakeCaptures = mutableListOf<PendingPixelCapture>()
 
         // When
@@ -344,8 +341,9 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         )
 
         // Then
-        assertThat(fakeCaptures.single().bitmap).isSameAs(stubCopy)
-        verify(stubOriginal).copy(Bitmap.Config.ALPHA_8, false)
+        assertThat(fakeCaptures.single().bitmap).isSameAs(stubRendered)
+        verify(stubRendered, never()).copy(any(), any())
+        verify(stubRendered, never()).recycle()
     }
 
     @Test
@@ -629,7 +627,7 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
 
     private fun stubSourceImage(node: SemanticsNode, bitmap: Bitmap) {
         whenever(mockSemanticsUtils.isImage(node)).thenReturn(true)
-        whenever(mockSemanticsUtils.resolveSemanticsPainter(eq(node), any())).thenReturn(BitmapInfo(bitmap, false))
+        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(node), any())).thenReturn(BitmapInfo(bitmap, false))
     }
 
     private fun textsOf(result: CompositionHostDecomposeResult?): List<String> =

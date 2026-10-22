@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -218,7 +219,11 @@ internal class ReflectionUtils {
     }
 
     fun getLocalImagePainter(painterModifier: Modifier): Painter? {
-        return PainterField?.getSafe(painterModifier) as? Painter
+        return if (PainterElementClass?.isInstance(painterModifier) == true) {
+            PainterField?.getSafe(painterModifier) as? Painter
+        } else {
+            null
+        }
     }
 
     fun getPainterModifierInfo(semanticsNode: SemanticsNode): ModifierInfo? {
@@ -244,6 +249,12 @@ internal class ReflectionUtils {
         } else {
             imagePainterProperty(painterModifier, ComposeReflection.ImagePainterAlignmentFields) as? Alignment
         }
+
+    fun getImageColorFilter(painterModifier: Modifier): ColorFilter? =
+        imagePainterProperty(painterModifier, ComposeReflection.ImagePainterColorFilterFields) as? ColorFilter
+
+    fun getImageAlpha(painterModifier: Modifier): Float =
+        imagePainterProperty(painterModifier, ComposeReflection.ImagePainterAlphaFields) as? Float ?: 1f
 
     private fun imagePainterProperty(modifier: Modifier, fields: List<Pair<Class<*>, Field>>): Any? =
         fields.firstOrNull { (type, _) -> type.isInstance(modifier) }?.second?.getSafe(modifier)
