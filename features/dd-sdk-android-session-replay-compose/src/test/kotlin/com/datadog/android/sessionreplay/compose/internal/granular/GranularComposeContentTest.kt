@@ -6,14 +6,15 @@
 
 package com.datadog.android.sessionreplay.compose.internal.granular
 
+import android.view.View
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ModifierInfo
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.platform.ValueElement
-import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import com.datadog.android.api.InternalLogger
@@ -52,6 +53,7 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import androidx.compose.ui.geometry.Rect as ComposeRect
 
 @Extensions(ExtendWith(MockitoExtension::class), ExtendWith(ForgeExtension::class))
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -110,6 +112,7 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         // Given
         val child = node(bounds = GlobalBounds(0, 0, 50, 20))
         whenever(child.positionInRoot).thenReturn(Offset.Zero)
+        whenever(child.boundsInRoot).thenReturn(ComposeRect(0f, 0f, 100f, 40f))
         scene(child)
 
         // When
@@ -121,22 +124,19 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
     }
 
     @Test
-    fun `M resolve a direct AndroidComposeView host W canDecompose() + decompose()`() {
-        // Given
-        val root = scene(node())
-        val stubOwner: SemanticsOwner = mock()
-        whenever(stubOwner.unmergedRootSemanticsNode).thenReturn(root)
-        whenever(mockReflectionUtils.isAndroidComposeView(mockHost)).thenReturn(true)
-        whenever(mockReflectionUtils.getSemanticsOwner(mockHost)).thenReturn(stubOwner)
+    fun `M resolve a direct Compose root host W canDecompose() + decompose()`() {
+        // Given - a window-root AndroidComposeView is itself the Compose root, not an AbstractComposeView.
+        val stubRootHost = mock<View>(extraInterfaces = arrayOf(RootForTest::class))
+        val fakeRoot = node(listOf(node()))
+        whenever(mockSemanticsUtils.findRootSemanticsNode(stubRootHost)).thenReturn(fakeRoot)
 
         // When
-        val recognized = testedDecomposer.canDecompose(mockHost)
-        val result = testedDecomposer.decompose(mockHost, request())
+        val recognized = testedDecomposer.canDecompose(stubRootHost)
+        val result = testedDecomposer.decompose(stubRootHost, request())
 
         // Then
         assertThat(recognized).isTrue()
         assertThat(result).isNotNull()
-        verify(mockSemanticsUtils, never()).findRootSemanticsNode(mockHost)
     }
 
     @Test

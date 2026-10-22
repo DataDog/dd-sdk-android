@@ -11,7 +11,6 @@ import android.graphics.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsOwner
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
@@ -189,11 +188,7 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
     fun `M refresh Compose touch overrides without visual mapping W readTouchOverrideAreas()`() {
         // Given
         val child = node()
-        val root = scene(child)
-        val owner: SemanticsOwner = mock()
-        whenever(owner.unmergedRootSemanticsNode).thenReturn(root)
-        whenever(mockReflectionUtils.isAndroidComposeView(mockHost)).thenReturn(true)
-        whenever(mockReflectionUtils.getSemanticsOwner(mockHost)).thenReturn(owner)
+        scene(child)
         whenever(mockSemanticsUtils.getTouchPrivacyOverride(child)).thenReturn(TouchPrivacy.HIDE)
 
         // When
@@ -211,11 +206,7 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         // Given
         val first = node()
         val second = node()
-        val root = scene(first, second)
-        val owner: SemanticsOwner = mock()
-        whenever(owner.unmergedRootSemanticsNode).thenReturn(root)
-        whenever(mockReflectionUtils.isAndroidComposeView(mockHost)).thenReturn(true)
-        whenever(mockReflectionUtils.getSemanticsOwner(mockHost)).thenReturn(owner)
+        scene(first, second)
         var fakeContinue = !fakeAlreadyCancelled
         whenever(mockSemanticsUtils.getTouchPrivacyOverride(first)).thenAnswer {
             fakeContinue = false
@@ -234,7 +225,6 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
     @Test
     fun `M deny touch refresh after incompatibility W readTouchOverrideAreas()`() {
         // Given
-        whenever(mockReflectionUtils.isAndroidComposeView(mockHost)).thenReturn(true)
         fakeIsIncompatible.set(true)
 
         // When
@@ -242,7 +232,7 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
 
         // Then
         assertThat(result).isNull()
-        verify(mockReflectionUtils, never()).getSemanticsOwner(mockHost)
+        verify(mockSemanticsUtils, never()).findRootSemanticsNode(mockHost)
     }
 
     @Test
@@ -436,7 +426,10 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
     ) {
         // Given
         val stubHidden = node(bounds = GlobalBounds(fakeHiddenX, 0, 10, 10))
-        scene(drawingEffectNode(bounds = GlobalBounds(0, 0, 10, 10)), stubHidden)
+        val stubDrawing = drawingEffectNode(bounds = GlobalBounds(0, 0, 10, 10))
+        // The crop and its replay bounds both come from the drawn root rectangle, at the fixture's 2x density.
+        whenever(stubDrawing.boundsInRoot).thenReturn(ComposeRect(0f, 0f, 20f, 20f))
+        scene(stubDrawing, stubHidden)
         whenever(mockSemanticsUtils.isNodeHidden(stubHidden)).thenReturn(true)
         val fakeRasterizer = FakeComposeHostCaptureRasterizer()
         val testedDecomposer = GranularComposeDecomposer(

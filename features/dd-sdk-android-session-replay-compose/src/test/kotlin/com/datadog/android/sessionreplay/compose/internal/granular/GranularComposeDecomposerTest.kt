@@ -49,6 +49,7 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.compose.ui.geometry.Rect as ComposeRect
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -114,7 +115,6 @@ internal class GranularComposeDecomposerTest {
 
         // Then
         assertThat(result).isTrue()
-        verify(mockReflectionUtils, never()).getSemanticsOwner(stubOwner)
     }
 
     @Test
@@ -272,6 +272,7 @@ internal class GranularComposeDecomposerTest {
         // When
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(stubLeaf), any()))
             .thenReturn(GlobalBounds(10, 90, 20, 20))
+        whenever(stubLeaf.boundsInRoot).thenReturn(ComposeRect(10f, 90f, 30f, 110f))
         val enteringResult = testedDecomposer.decompose(mockView, fakeRequest)
 
         // Then

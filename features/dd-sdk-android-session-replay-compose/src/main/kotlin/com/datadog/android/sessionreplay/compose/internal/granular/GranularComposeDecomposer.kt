@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidColorFilter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ModifierInfo
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -114,13 +115,13 @@ internal class GranularComposeDecomposer(
 
     override fun decompose(view: View, request: CompositionHostDecomposeRequest): CompositionHostDecomposeResult? {
         if (isIncompatible.get() || !request.shouldContinue()) return null
-        return disableOnLinkageError { DecomposeSession(view, request).run() }
+        return disableOnLinkageError { DecomposeSession(composeRootOf(view), request).run() }
     }
 
     @Suppress("ReturnCount")
     override fun readTouchOverrideAreas(view: View, shouldContinue: () -> Boolean): Map<Rect, TouchPrivacy>? {
         if (!shouldContinue()) return null
-        if (view !is AbstractComposeView && !reflectionUtils.isAndroidComposeView(view)) return emptyMap()
+        if (view !is AbstractComposeView && view !is RootForTest) return emptyMap()
         if (isIncompatible.get()) return null
         return disableOnLinkageError {
             val root = findRoot(view)
@@ -129,7 +130,7 @@ internal class GranularComposeDecomposer(
             } else {
                 val touchPrivacy = GranularComposeTouchPrivacy(
                     semanticsUtils,
-                    view.resolveComposeWindowOffset(1f),
+                    composeRootOf(view).resolveComposeWindowOffset(1f),
                     shouldContinue
                 )
                 if (touchPrivacy.captureSubtree(root)) touchPrivacy.areas else null
@@ -151,12 +152,13 @@ internal class GranularComposeDecomposer(
         }
     }
 
-    // Native Views must not reach composition reflection, which fails on them and reports telemetry.
-    private fun findRoot(view: View): SemanticsNode? = when {
-        reflectionUtils.isAndroidComposeView(view) -> reflectionUtils.getSemanticsOwner(view)?.unmergedRootSemanticsNode
-        view is AbstractComposeView -> semanticsUtils.findRootSemanticsNode(view)
-        else -> null
-    }
+    // Native view groups are never searched for a nested Compose root; the traversal reaches it itself.
+    private fun findRoot(view: View): SemanticsNode? =
+        if (view is RootForTest || view is AbstractComposeView) semanticsUtils.findRootSemanticsNode(view) else null
+
+    // Semantics bounds are relative to the Compose root view, which a host can lay out with an offset.
+    private fun composeRootOf(view: View): View =
+        if (view is AbstractComposeView) semanticsUtils.findComposeRootView(view) ?: view else view
 
     /**
      * Both [SemanticsUtils.resolveBackgroundColor] and the `color` carried by [TextLayoutInfo] are
