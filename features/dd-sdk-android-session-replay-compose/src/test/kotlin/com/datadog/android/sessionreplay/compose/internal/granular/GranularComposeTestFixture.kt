@@ -10,7 +10,6 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.view.View
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
@@ -138,7 +137,7 @@ internal abstract class GranularComposeTestFixture {
             nativeViewHandoff = nativeViewHandoff
         )
 
-    /** A node carrying a real drawBehind element; the node created by it is not the ModifierInfo element. */
+    /** Unrecognized custom drawing, which still exercises the whole-host fallback. */
     protected fun drawingEffectNode(
         children: List<SemanticsNode> = listOf(node()),
         bounds: GlobalBounds = GlobalBounds(10, 20, 30, 40)
@@ -146,7 +145,7 @@ internal abstract class GranularComposeTestFixture {
         // A node with its own drawing effect commonly has children too (e.g. a Card wrapping
         // content) - non-empty by default to prove capture doesn't depend on childlessness.
         val fakeNode = node(children = children, bounds = bounds)
-        val fakeDrawModifier = Modifier.drawBehind {}
+        val fakeDrawModifier: Modifier = mock()
         whenever(mockReflectionUtils.isDrawModifierElement(fakeDrawModifier)).thenReturn(true)
         val stubModifierInfo: ModifierInfo = mock()
         whenever(stubModifierInfo.modifier).thenReturn(fakeDrawModifier)
