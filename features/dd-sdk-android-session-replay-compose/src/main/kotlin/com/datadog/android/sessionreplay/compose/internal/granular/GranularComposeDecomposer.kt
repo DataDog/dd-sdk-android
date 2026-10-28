@@ -119,9 +119,9 @@ internal class GranularComposeDecomposer(
     private val drawingResolver: ComposeDrawingResolver = DefaultComposeDrawingResolver(),
     private val editableCoordinatesResolver: (List<ModifierInfo>) -> LayoutCoordinates? = {
         editableTextCoordinates(it)
-    }
+    },
+    private val visualChildrenResolver: ComposeVisualChildrenResolver = ComposeVisualChildrenResolver()
 ) : CompositionHostDecomposer {
-    private val visualChildrenResolver = ComposeVisualChildrenResolver()
     private val placementClipResolver = ComposePlacementClipResolver()
     private val imageMapper = ImageSemanticsNodeMapper(colorStringFormatter, semanticsUtils)
 
@@ -325,6 +325,7 @@ internal class GranularComposeDecomposer(
     ) {
         private val windowOffset = hostView.resolveComposeWindowOffset(request.screenDensity)
         private val hostClip = request.hostBounds
+        private var semanticsByLayout: Map<LayoutInfo, SemanticsNode>? = null
         private val nodes = mutableListOf<CapturedLayer>()
         private val wireframes = mutableListOf<CapturedWireframe>()
         private val touchPrivacy = GranularComposeTouchPrivacy(semanticsUtils, windowOffset, request.shouldContinue)
@@ -339,6 +340,7 @@ internal class GranularComposeDecomposer(
 
         // Compose rebuilds these lists on each read; one capture reads each layout node's lists once.
         private val visualOnlyNodes = mutableSetOf<LayoutInfo>()
+        private val visualLayerIdentities = mutableSetOf<CapturedIdentity>()
         private val modifierLists = IdentityHashMap<LayoutInfo, List<ModifierInfo>>()
         private val childLists = IdentityHashMap<LayoutInfo, List<SemanticsNode>>()
         private val editableLayouts = IdentityHashMap<LayoutCoordinates, EditableContent>()
@@ -357,6 +359,9 @@ internal class GranularComposeDecomposer(
         fun run(): CompositionHostDecomposeResult? {
             val root = findRoot(hostView) ?: return null
             if (!root.hasAvailablePosition()) return null
+            if (visualChildrenResolver.canIndex(root)) {
+                semanticsByLayout = ComposeSemanticIndex.build(root, request.shouldContinue) ?: return null
+            }
             touchPrivacy.captureNode(root)
             val privacy = privacyOf(root, NodePrivacy(request.imagePrivacy, request.textAndInputPrivacy)).copy(
                 contentColor = semanticsUtils.resolveBackgroundColor(root)?.let { resolveColor(it) }
@@ -407,6 +412,13 @@ internal class GranularComposeDecomposer(
             if (privacy.masksInputState || request.hasOptionSelectorParent) maskedDrawingNodes += identity
         }
 
+        private fun rememberVisualIdentity(node: SemanticsNode, identity: CapturedIdentity) {
+            if (node.layoutInfo in visualOnlyNodes) visualLayerIdentities += identity
+        }
+
+        private fun inheritedPrivacyOf(node: SemanticsNode, inherited: NodePrivacy): NodePrivacy =
+            if (node.layoutInfo in visualOnlyNodes) inherited else privacyOf(node, inherited)
+
         @Suppress("ReturnCount")
         private fun walkNode(
             node: SemanticsNode,
@@ -414,9 +426,12 @@ internal class GranularComposeDecomposer(
             allowCulling: Boolean
         ): CapturedChild? {
             if (!node.hasAvailablePosition()) return null
-            val privacy = privacyOf(node, inherited)
+            // Synthetic layout wrappers have an empty configuration by construction. Their
+            // inherited privacy is authoritative; real semantics boundaries still resolve overrides.
+            val privacy = inheritedPrivacyOf(node, inherited)
             touchPrivacy.captureNode(node)
             val nodeIdentity = request.identityFactory.composeNode(request.hostIdentity, node.id.toString())
+            rememberVisualIdentity(node, nodeIdentity)
             val bounds = innerBoundsOf(node)
             protectSemanticContent(node, privacy, bounds)
             rememberDrawingPrivacy(nodeIdentity, privacy)
@@ -527,14 +542,20 @@ internal class GranularComposeDecomposer(
             contentStart: Int
         ): CapturedChild? {
             val modifiers = inspection.modifiers
-            captureEditableLayout(node, nodeIdentity, bounds, privacy, modifiers, children, contentStart)
-                ?.let { return it }
-            val progress = semanticsUtils.getProgressBarRangeInfo(node)
+            // Layout-only nodes can own a painter, but have no editable, text or progress semantics
+            // to resolve. Drawing, interop, clipping and descendants keep their paths.
+            val semantic = node.layoutInfo !in visualOnlyNodes
+            if (semantic) {
+                captureEditableLayout(node, nodeIdentity, bounds, privacy, modifiers, children, contentStart)
+                    ?.let { return it }
+            }
+            val progress = if (semantic) semanticsUtils.getProgressBarRangeInfo(node) else null
+            val sourceImage = if (semantic) isSourceImage(node, modifiers) else isPainterImage(node, modifiers)
             return when {
-                isSourceImage(node, modifiers) -> captureSourceImage(node, nodeIdentity, privacy, modifiers)
+                sourceImage -> captureSourceImage(node, nodeIdentity, privacy, modifiers)
                 progress != null ->
                     captureProgress(node, nodeIdentity, bounds, privacy, progress, modifiers, children, contentStart)
-                captureText(node, nodeIdentity, bounds, privacy, modifiers, children) -> null
+                semantic && captureText(node, nodeIdentity, bounds, privacy, modifiers, children) -> null
                 else -> tryQueuePixelCapture(node, nodeIdentity, bounds, shapeWireframe, inspection, privacy)
             }
         }
@@ -1255,6 +1276,12 @@ internal class GranularComposeDecomposer(
             children: List<CapturedChild>,
             modifiers: List<CapturedModifier> = emptyList()
         ): CapturedChild {
+            // Bounds do not clip children. A synthetic wrapper with one child and no modifiers
+            // contributes no paint or semantics, so keep its child directly instead of emitting
+            // another layer for validation, diffing and player traversal.
+            if (identity in visualLayerIdentities && modifiers.isEmpty() && children.size == 1) {
+                children.firstOrNull()?.let { return it }
+            }
             val layer = CapturedLayer(
                 identity = identity,
                 kind = CapturedLayerKind.COMPOSE_NODE,
@@ -1291,7 +1318,12 @@ internal class GranularComposeDecomposer(
 
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned map, used only during this capture.
         private fun childrenOf(node: SemanticsNode): List<SemanticsNode> = childLists.getOrPut(node.layoutInfo) {
-            visualChildrenResolver.children(node) { visualOnlyNodes += it.layoutInfo } ?: node.children
+            visualChildrenResolver.children(
+                node,
+                semanticsByLayout
+            ) {
+                visualOnlyNodes += it.layoutInfo
+            } ?: node.children
         }
 
         private fun isSourceImage(node: SemanticsNode, modifiers: List<ModifierInfo>): Boolean =

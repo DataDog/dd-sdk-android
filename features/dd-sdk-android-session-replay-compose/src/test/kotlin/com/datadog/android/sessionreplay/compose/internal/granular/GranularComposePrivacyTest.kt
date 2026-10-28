@@ -10,10 +10,12 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
+import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
@@ -40,6 +42,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -593,6 +596,57 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         assertThat(checkNotNull(captured.textPosition?.padding).left).isZero()
         assertThat(result.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>()).hasSize(1)
         assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @ParameterizedTest
+    @CsvSource("true,false,1", "false,false,3", "true,true,2")
+    fun `M inherit privacy without semantic probes W decompose() { synthetic layout wrapper }`(
+        fakeSingleChild: Boolean,
+        fakeDecorated: Boolean,
+        fakeExpectedLayers: Int
+    ) {
+        // Given
+        val stubImages = List(if (fakeSingleChild) 1 else 2) { node() }
+        val stubWrapper = node(stubImages)
+        val root = scene(stubWrapper)
+        if (fakeDecorated) {
+            val stubInfo: ModifierInfo = mock {
+                on { modifier } doReturn
+                    FakeGraphicsLayerModifier(mapOf("alpha" to 0.5f))
+            }
+            whenever(stubWrapper.layoutInfo.getModifierInfo()).thenReturn(listOf(stubInfo))
+        }
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(root)).thenReturn(ImagePrivacy.MASK_ALL)
+        stubImages.forEach { whenever(mockSemanticsUtils.isImage(it)).thenReturn(true) }
+        val mockResolver: ComposeVisualChildrenResolver = mock()
+        doAnswer { call ->
+            call.getArgument<(SemanticsNode) -> Unit>(2).invoke(stubWrapper)
+            listOf(stubWrapper)
+        }.whenever(mockResolver).children(eq(root), anyOrNull(), any())
+        whenever(mockResolver.children(eq(stubWrapper), anyOrNull(), any())).thenReturn(stubImages)
+        val testedDecomposer = GranularComposeDecomposer(
+            semanticsUtils = mockSemanticsUtils,
+            reflectionUtils = mockReflectionUtils,
+            isIncompatible = fakeIsIncompatible,
+            visualChildrenResolver = mockResolver
+        )
+
+        // When
+        val result = testedDecomposer.decompose(mockHost, request(imagePrivacy = ImagePrivacy.MASK_NONE))
+
+        // Then - the real image boundary keeps inherited masking through the synthetic wrapper.
+        val captured = checkNotNull(result)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>())
+            .hasSize(stubImages.size)
+            .allMatch { it.label == "Image" }
+        assertThat(captured.nodes).hasSize(fakeExpectedLayers)
+        assertThat(
+            captured.nodes.any { layer -> layer.modifiers.any { it is CapturedModifier.Opacity && it.value == 0.5 } }
+        ).isEqualTo(fakeDecorated)
+        verify(mockSemanticsUtils, never()).getImagePrivacyOverride(stubWrapper)
+        verify(mockSemanticsUtils, never()).getTextAndInputPrivacyOverride(stubWrapper)
+        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(stubWrapper), any(), any())
+        stubImages.forEach { verify(mockSemanticsUtils, never()).resolveCompositionPainter(eq(it), any()) }
     }
 
     @Test
