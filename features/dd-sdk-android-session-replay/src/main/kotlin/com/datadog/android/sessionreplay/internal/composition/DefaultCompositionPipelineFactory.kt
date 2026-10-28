@@ -11,6 +11,7 @@ import android.view.View
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ListView
 import android.widget.TextView
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
@@ -23,6 +24,7 @@ import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedBackgroundShapeStyleResolver
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedEditTextMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedEmbeddedContentMapper
+import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedListViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMapperTypeWrapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedPixelFallbackMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedTextViewMapper
@@ -399,9 +401,14 @@ internal class DefaultCompositionPipelineFactory(
                 internalLogger = internalLogger,
                 drawableToColorMapper = DrawableToColorMapper.getDefault(customDrawableMappers)
             )
+            val backgroundMapper = CapturedViewGroupFallbackMapper(backgroundShapeStyleResolver = backgroundResolver)
             return CapturedViewMapperRegistry(
                 mappers = compatibilityMappers + listOf(
                     CapturedMapperTypeWrapper(WebView::class.java, CapturedWebViewMapper()),
+                    CapturedMapperTypeWrapper(
+                        ListView::class.java,
+                        CapturedListViewMapper(backgroundMapper, canMaskText = canMaskText)
+                    ),
                     CapturedMapperTypeWrapper(
                         EditText::class.java,
                         CapturedEditTextMapper(
@@ -422,9 +429,7 @@ internal class DefaultCompositionPipelineFactory(
                     )
                 ),
                 fallbackMapper = CapturedPixelFallbackMapper(
-                    fallbackMapper = CapturedViewGroupFallbackMapper(
-                        backgroundShapeStyleResolver = backgroundResolver
-                    ),
+                    fallbackMapper = backgroundMapper,
                     internalLogger = internalLogger,
                     canMaskText = canMaskText,
                     canDetectSize = canDetectSize
