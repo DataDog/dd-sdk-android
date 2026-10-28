@@ -21,6 +21,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMap
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewData
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
 import fr.xgouchet.elmyr.annotation.FloatForgery
+import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -84,6 +85,34 @@ internal class CapturedNativeSnapshotBuilderTest {
         fakeInteropIdentity = fakeFactory.composeNode(fakeHostIdentity, fakeInteropId)
         fakeDensity = fakeDensityValue
         fakeGeneration = CaptureGenerationContext(fakeGenerationId, 0L, 100L, CaptureTimeProvider { 0L })
+    }
+
+    @Test
+    fun `M paint dimming below the dialog over screen bounds W build()`(
+        @Forgery fakeSnapshot: CapturedNativeSnapshot
+    ) {
+        // Given
+        val fakeMain = fakeSnapshot.windows.first()
+        val fakeFactory = DefaultCapturedIdentityFactory(fakeSnapshot.scope)
+        val fakeDialogRoot = fakeMain.views.first().copy(
+            identity = fakeFactory.window("dialog"),
+            parentIndex = -1,
+            bounds = CapturedBounds(40, 31, 280, 801)
+        )
+        val fakeDialog = fakeMain.copy(views = listOf(fakeDialogRoot), dimAmount = 0.6)
+        val fakeInput = fakeSnapshot.copy(windows = listOf(fakeMain, fakeDialog))
+
+        // When
+        val result = testedBuilder.build(fakeInput, fakeGeneration)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        val dim = snapshot.wireframes.filterIsInstance<CapturedWireframe.Shape>()
+            .single { it.style?.backgroundColor == "#00000099" }
+        assertThat(dim.bounds).isEqualTo(fakeMain.views.first().bounds)
+        val wrapper = snapshot.layers.single { it.children.firstOrNull() == CapturedChild.Wireframe(dim.identity) }
+        assertThat(wrapper.children.last()).isEqualTo(CapturedChild.Layer(fakeDialogRoot.identity))
+        assertThat(checkNotNull(snapshot.root).children.last()).isEqualTo(CapturedChild.Layer(wrapper.identity))
     }
 
     @ParameterizedTest
