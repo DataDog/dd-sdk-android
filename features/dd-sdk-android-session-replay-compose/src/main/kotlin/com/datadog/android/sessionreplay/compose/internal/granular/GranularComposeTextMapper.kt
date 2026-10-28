@@ -49,7 +49,9 @@ internal class GranularComposeTextMapper(
         textStyle = textStyleOf(layout, fallbackColor),
         textPosition = if (input.isEditable) {
             CapturedTextPosition(
-                CapturedPadding(left = (EDIT_TEXT_START_PADDING * screenDensity).toLong()),
+                CapturedPadding(
+                    left = if (input.isInnerTextLayout) 0L else (EDIT_TEXT_START_PADDING * screenDensity).toLong()
+                ),
                 CapturedAlignment(CapturedHorizontalAlignment.LEFT, CapturedVerticalAlignment.CENTER)
             )
         } else {
@@ -66,10 +68,11 @@ internal class GranularComposeTextMapper(
     )
 
     private fun textStyleOf(layout: TextLayoutInfo, fallbackColor: String?): CapturedTextStyle {
-        val family = when (layout.fontFamily) {
-            FontFamily.SansSerif -> DEFAULT_FONT_FAMILY
-            is GenericFontFamily -> layout.fontFamily.name
-            else -> DEFAULT_FONT_FAMILY
+        val fontFamily = layout.fontFamily
+        val family = if (fontFamily is GenericFontFamily && fontFamily != FontFamily.SansSerif) {
+            fontFamily.name
+        } else {
+            DEFAULT_FONT_FAMILY
         }
         val truncationMode = when (layout.textOverflow) {
             MobileSegment.TruncationMode.CLIP -> CapturedTruncationMode.CLIP
@@ -97,8 +100,16 @@ internal class GranularComposeTextMapper(
     private fun CapturedTextStyle.matches(family: String, size: Long, truncationMode: CapturedTruncationMode?) =
         this.family == family && this.size == size && this.truncationMode == truncationMode
 
-    /** How a text node's input semantics affect its captured value and position. */
-    data class Input(val isInput: Boolean, val isEditable: Boolean, val isPassword: Boolean)
+    /**
+     * How a text node's input semantics affect its captured value and position. [isInnerTextLayout]
+     * text is already positioned at an editable's measured inner layout, so it adds no start padding.
+     */
+    data class Input(
+        val isInput: Boolean,
+        val isEditable: Boolean,
+        val isPassword: Boolean,
+        val isInnerTextLayout: Boolean
+    )
 
     private companion object {
         const val DEFAULT_FONT_FAMILY = "roboto, sans-serif"

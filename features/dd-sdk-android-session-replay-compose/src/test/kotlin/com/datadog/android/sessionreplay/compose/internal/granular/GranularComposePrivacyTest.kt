@@ -9,13 +9,17 @@ package com.datadog.android.sessionreplay.compose.internal.granular
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Density
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
+import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeResult
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
@@ -547,6 +551,43 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         // Then
         assertThat(fakeRasterizer.callCount).isEqualTo(1)
         assertThat(checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+    }
+
+    @Test
+    fun `M retain editable decoration and measured text W decompose() { decorated input }`() {
+        // Given
+        val stubIcon = node()
+        val stubInnerText = node()
+        val stubInput = node(listOf(stubIcon, stubInnerText))
+        scene(stubInput)
+        val mockCoordinates: LayoutCoordinates = mock()
+        whenever(stubInnerText.layoutInfo.coordinates).thenReturn(mockCoordinates)
+        whenever(mockSemanticsUtils.isEditable(stubInput)).thenReturn(true)
+        whenever(mockSemanticsUtils.hasInputState(stubInput)).thenReturn(true)
+        whenever(mockSemanticsUtils.isImage(stubIcon)).thenReturn(true)
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubInput), any(), any()))
+            .thenReturn(TextLayoutInfo("compose", Color.Black.value, 16, FontFamily.SansSerif))
+        whenever(stubInput.layoutInfo.density).thenReturn(Density(3f, 1.3f))
+        val fakeRasterizer = FakeComposeHostCaptureRasterizer()
+        val testedDecomposer = GranularComposeDecomposer(
+            semanticsUtils = mockSemanticsUtils,
+            reflectionUtils = mockReflectionUtils,
+            isIncompatible = fakeIsIncompatible,
+            hostRasterizer = fakeRasterizer,
+            textRasterizer = ComposeTextRasterizer { _, _, _, _ -> error("Inputs must remain semantic") },
+            editableCoordinatesResolver = { mockCoordinates }
+        )
+
+        // When
+        val result = testedDecomposer.decompose(mockHost, request(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS))
+
+        // Then - keep the icon subtree and align semantic input text to its own measured layout.
+        val captured = checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.Text>().single()
+        assertThat(captured.text).isEqualTo("compose")
+        assertThat(captured.textStyle.size).isEqualTo(21L)
+        assertThat(checkNotNull(captured.textPosition?.padding).left).isZero()
+        assertThat(result.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>()).hasSize(1)
+        assertThat(fakeRasterizer.callCount).isZero()
     }
 
     @Test

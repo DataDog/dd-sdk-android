@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asAndroidColorFilter
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.layout.boundsInRoot
@@ -62,6 +63,7 @@ import com.datadog.android.sessionreplay.compose.internal.utils.ComposeTextCaptu
 import com.datadog.android.sessionreplay.compose.internal.utils.ComposeWindowOffset
 import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
+import com.datadog.android.sessionreplay.compose.internal.utils.editableTextCoordinates
 import com.datadog.android.sessionreplay.compose.internal.utils.resolveComposeWindowOffset
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeResult
@@ -115,7 +117,10 @@ internal class GranularComposeDecomposer(
     private val textRasterizer: ComposeTextRasterizer = DefaultComposeTextRasterizer(semanticsUtils),
     private val sourceImageClipper: ComposeSourceImageClipper = DefaultComposeSourceImageClipper(),
     private val drawBehindColorResolver: ComposeDrawBehindColorResolver =
-        DefaultComposeDrawBehindColorResolver(reflectionUtils)
+        DefaultComposeDrawBehindColorResolver(reflectionUtils),
+    private val editableCoordinatesResolver: (List<ModifierInfo>) -> LayoutCoordinates? = {
+        editableTextCoordinates(it)
+    }
 ) : CompositionHostDecomposer {
     private val visualChildrenResolver = ComposeVisualChildrenResolver()
     private val placementClipResolver = ComposePlacementClipResolver()
@@ -200,18 +205,34 @@ internal class GranularComposeDecomposer(
         val privacy: NodePrivacy
     )
 
-    /** A node's effective policies, plus the nearest resolved background as a text color fallback. */
+    /**
+     * A node's effective policies, plus the nearest resolved background as a text color fallback.
+     * [masksInputState] and [inEditable] are inherited, so text drawn inside an input (such as a
+     * decorated TextField's inner layout) keeps the input's masking and is never rasterized.
+     */
     private data class NodePrivacy(
         val image: ImagePrivacy,
         val text: TextAndInputPrivacy,
-        val contentColor: String? = null
+        val contentColor: String? = null,
+        val masksInputState: Boolean = false,
+        val inEditable: Boolean = false
     )
 
-    private fun privacyOf(node: SemanticsNode, parent: NodePrivacy) = NodePrivacy(
-        semanticsUtils.getImagePrivacyOverride(node) ?: parent.image,
-        semanticsUtils.getTextAndInputPrivacyOverride(node) ?: parent.text,
-        parent.contentColor
-    )
+    /** A decorated editable's text, deferred until its inner text layout node is reached. */
+    private class EditableContent(val source: SemanticsNode, val layout: TextLayoutInfo)
+
+    private fun privacyOf(node: SemanticsNode, parent: NodePrivacy): NodePrivacy {
+        val text = semanticsUtils.getTextAndInputPrivacyOverride(node) ?: parent.text
+        val masksInputState = semanticsUtils.isPassword(node) ||
+            (semanticsUtils.hasInputState(node) && text != TextAndInputPrivacy.MASK_SENSITIVE_INPUTS)
+        return NodePrivacy(
+            semanticsUtils.getImagePrivacyOverride(node) ?: parent.image,
+            text,
+            parent.contentColor,
+            parent.masksInputState || masksInputState,
+            parent.inEditable || semanticsUtils.isEditable(node)
+        )
+    }
 
     private fun imageClip(
         bounds: GlobalBounds,
@@ -321,6 +342,7 @@ internal class GranularComposeDecomposer(
         private val visualOnlyNodes = mutableSetOf<LayoutInfo>()
         private val modifierLists = IdentityHashMap<LayoutInfo, List<ModifierInfo>>()
         private val childLists = IdentityHashMap<LayoutInfo, List<SemanticsNode>>()
+        private val editableLayouts = IdentityHashMap<LayoutCoordinates, EditableContent>()
 
         private fun resolveColor(rawColor: Long): String? {
             resolvedColors[rawColor]?.let { return it }
@@ -476,6 +498,8 @@ internal class GranularComposeDecomposer(
             contentStart: Int
         ): CapturedChild? {
             val modifiers = inspection.modifiers
+            captureEditableLayout(node, nodeIdentity, bounds, privacy, modifiers, children, contentStart)
+                ?.let { return it }
             val progress = semanticsUtils.getProgressBarRangeInfo(node)
             return when {
                 isSourceImage(node, modifiers) -> captureSourceImage(node, nodeIdentity, privacy, modifiers)
@@ -486,7 +510,7 @@ internal class GranularComposeDecomposer(
             }
         }
 
-        @Suppress("LongParameterList")
+        @Suppress("LongParameterList", "ReturnCount") // Missing and deferred text both leave the node to the caller.
         private fun captureText(
             node: SemanticsNode,
             nodeIdentity: CapturedIdentity,
@@ -501,11 +525,12 @@ internal class GranularComposeDecomposer(
             val editableText = semanticsUtils.editableText(node)
             val info = (layout ?: TextLayoutInfo(editableText.orEmpty(), Color.Black.value, DEFAULT_FONT_SIZE, null))
                 .let { if (editableText != null) it.copy(text = editableText) else it }
+            if (layout != null && deferEditableText(node, info, modifiers)) return false
             val textIdentity = request.identityFactory.textWireframe(nodeIdentity)
-            val isInput = isEditable || node.config.contains(SemanticsProperties.EditableText) ||
-                request.hasOptionSelectorParent
+            val isInput = isEditable || isInputText(node, privacy)
             val isPassword = semanticsUtils.isPassword(node)
-            val textIsUnmasked = privacy.text != TextAndInputPrivacy.MASK_ALL && !isInput && !isPassword
+            val textIsUnmasked = privacy.text != TextAndInputPrivacy.MASK_ALL && !isInput && !isPassword &&
+                !privacy.masksInputState
             val textPixels = if (textIsUnmasked) captureTextPixels(node, nodeIdentity, info, modifiers) else null
             val textBounds = textBoundsOf(node, bounds, isEditable)
             val textWireframe = textPixels ?: textMapper.map(
@@ -513,12 +538,71 @@ internal class GranularComposeDecomposer(
                 textBounds,
                 info,
                 privacy.text,
-                GranularComposeTextMapper.Input(isInput = isInput, isEditable = isEditable, isPassword = isPassword),
+                GranularComposeTextMapper.Input(
+                    isInput = isInput,
+                    isEditable = isEditable,
+                    isPassword = isPassword,
+                    isInnerTextLayout = false
+                ),
                 privacy.contentColor
             ).clippedToVisible(node)
             wireframes += textWireframe
             children += CapturedChild.Wireframe(textWireframe.identity)
             return true
+        }
+
+        private fun isInputText(node: SemanticsNode, privacy: NodePrivacy): Boolean =
+            privacy.inEditable || node.config.contains(SemanticsProperties.EditableText) ||
+                request.hasOptionSelectorParent
+
+        /**
+         * A decorated TextField draws its text in an inner layout, between decoration children such
+         * as icons. That text is deferred to the inner layout node instead of the decorated box.
+         */
+        @Suppress("ReturnCount") // Missing children or coordinates retain the semantic fallback.
+        private fun deferEditableText(
+            node: SemanticsNode,
+            info: TextLayoutInfo,
+            modifiers: List<ModifierInfo>
+        ): Boolean {
+            if (!semanticsUtils.isEditable(node) || childrenOf(node).isEmpty()) return false
+            val coordinates = editableCoordinatesResolver(modifiers) ?: return false
+            editableLayouts[coordinates] = EditableContent(node, info)
+            return true
+        }
+
+        // Owned map; input stays semantic, and most nodes have no deferred text.
+        @Suppress("LongParameterList", "ReturnCount", "UnsafeThirdPartyFunctionCall")
+        private fun captureEditableLayout(
+            node: SemanticsNode,
+            identity: CapturedIdentity,
+            bounds: CapturedBounds,
+            privacy: NodePrivacy,
+            modifiers: List<ModifierInfo>,
+            children: MutableList<CapturedChild>,
+            contentStart: Int
+        ): CapturedChild? {
+            if (editableLayouts.isEmpty()) return null
+            val content = editableLayouts.remove(node.layoutInfo.coordinates) ?: return null
+            val source = content.source
+            val layout = content.layout
+            val text = textMapper.map(
+                request.identityFactory.textWireframe(identity),
+                bounds,
+                // The editable's measured text size excludes the font scale.
+                layout.copy(fontSize = (layout.fontSize * source.layoutInfo.density.fontScale).roundToLong()),
+                privacy.text,
+                GranularComposeTextMapper.Input(
+                    isInput = true,
+                    isEditable = true,
+                    isPassword = semanticsUtils.isPassword(source),
+                    isInnerTextLayout = true
+                ),
+                privacy.contentColor
+            ).clippedToVisible(source)
+            wireframes += text
+            children += CapturedChild.Wireframe(text.identity)
+            return captureDecoratedLayer(node, identity, bounds, modifiers, children, contentStart)
         }
 
         // Static text is drawn inside every layout modifier; semantics may describe the padded outer box.
@@ -974,7 +1058,7 @@ internal class GranularComposeDecomposer(
                 isSourceImage(node, modifiersOf(node))
             val maskedState =
                 semanticsUtils.hasInputState(node) && privacy.text != TextAndInputPrivacy.MASK_SENSITIVE_INPUTS
-            return semanticContent || maskedState || semanticsUtils.isPassword(node)
+            return semanticContent || privacy.masksInputState || maskedState || semanticsUtils.isPassword(node)
         }
 
         /**
