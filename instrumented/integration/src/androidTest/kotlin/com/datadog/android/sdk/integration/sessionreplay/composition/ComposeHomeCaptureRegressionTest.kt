@@ -227,6 +227,7 @@ internal class ComposeHomeCaptureRegressionTest {
             shouldContinue = { true },
             pixelCapturePlaceholderLabelFor = { _, _ -> null },
             unclassifiedPixelCaptureUnavailableLabel = null,
+            sourceImageResources = null,
             pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
             nativeViewHandoff = { _, _, _, _ -> false }
         )

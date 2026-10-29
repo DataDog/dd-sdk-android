@@ -15,10 +15,13 @@ import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.unit.Density
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
+import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
+import com.datadog.android.sessionreplay.internal.composition.CompositionSourceImageResources
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.utils.GlobalBounds
@@ -35,11 +38,14 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
@@ -153,23 +159,34 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
     }
 
     @ParameterizedTest
-    @CsvSource("false,true", "true,true", "false,false")
+    @CsvSource(
+        "false,true,false",
+        "true,true,false",
+        "false,false,false",
+        "false,true,true",
+        "true,true,true",
+        "false,false,true"
+    )
     fun `M bake equivalent rounded image clips W decompose() { permitted source only }`(
         fakeMasked: Boolean,
-        fakeSameBounds: Boolean
+        fakeSameBounds: Boolean,
+        fakeShared: Boolean
     ) {
         // Given
         val fakeViewport = GlobalBounds(32, 32, 160, 160)
         val stubBitmap = bitmap(200, 100)
-        roundedImageNode(
+        val stubImage = roundedImageNode(
             stubBitmap,
             fakeViewport,
-            clipBounds = if (fakeSameBounds) {
-                fakeViewport
-            } else {
-                GlobalBounds(0, 0, 224, 224)
-            }
+            clipBounds = if (fakeSameBounds) fakeViewport else GlobalBounds(0, 0, 224, 224)
         )
+        val mockResources: CompositionSourceImageResources = mock()
+        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(stubImage), any(), eq(mockResources), any()))
+            .doAnswer {
+                // Only an unclipped direct copy may reuse an already-resolved source resource.
+                assertThat(it.getArgument<(Boolean) -> Boolean>(3).invoke(false)).isEqualTo(!fakeSameBounds)
+                BitmapInfo(stubBitmap, false, ContentScale.Crop, isShared = fakeShared)
+            }
         val mockClippedBitmap: Bitmap = mock()
         var clips = 0
         val testedDecomposer = decomposer { source, scaled, crop, radius, _ ->
@@ -187,7 +204,8 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
             mockHost,
             request(
                 imagePrivacy = if (fakeMasked) ImagePrivacy.MASK_ALL else ImagePrivacy.MASK_NONE,
-                pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it }
+                pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
+                sourceImageResources = mockResources
             )
         )
 
@@ -196,17 +214,113 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         assertThat(clips).isEqualTo(if (!fakeMasked && fakeSameBounds) 1 else 0)
         if (fakeMasked) {
             assertThat(captures).isEmpty()
-            verify(mockSemanticsUtils, never()).resolveCompositionPainter(any(), any())
+            verify(mockSemanticsUtils, never()).resolveCompositionPainter(any(), any(), any(), any())
         } else {
             assertThat(captures.single().isSourceImage).isTrue()
             assertThat(captures.single().bitmap).isSameAs(if (fakeSameBounds) mockClippedBitmap else stubBitmap)
             if (fakeSameBounds) {
                 assertThat(result.wireframes.single().bounds).isEqualTo(CapturedBounds(32, 32, 160, 160))
-                verify(stubBitmap).recycle()
-            } else {
-                verify(stubBitmap, never()).recycle()
             }
+            // Recorder-owned shared pixels are never released by the decomposition.
+            verify(stubBitmap, times(if (fakeSameBounds && !fakeShared) 1 else 0)).recycle()
         }
+    }
+
+    @Test
+    fun `M reuse raw source resources W decompose() { rectangular image clip }`() {
+        // Given - Compose Image installs clipToBounds, whose equivalent corner radius is zero.
+        val fakeViewport = GlobalBounds(0, 0, 160, 160)
+        val stubSource = bitmap(200, 100)
+        val stubImage = roundedImageNode(stubSource, fakeViewport, clipBounds = fakeViewport, radius = 0f)
+        val mockResources: CompositionSourceImageResources = mock()
+        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(stubImage), any(), eq(mockResources), any()))
+            .doAnswer {
+                assertThat(it.getArgument<(Boolean) -> Boolean>(3).invoke(false)).isTrue()
+                BitmapInfo(stubSource, false, isShared = true, sourceResourceId = "raw-resource")
+            }
+        val captures = mutableListOf<PendingPixelCapture>()
+
+        // When
+        val result = testedDecomposer.decompose(
+            mockHost,
+            request(
+                pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
+                sourceImageResources = mockResources
+            )
+        )
+
+        // Then
+        val pixel = checkNotNull(result).wireframes.single() as CapturedWireframe.Pixel
+        assertThat(pixel.resource).isEqualTo(PixelResource.Resolved("raw-resource", "image/webp"))
+        assertThat(captures).isEmpty()
+        verify(stubSource, never()).copy(any(), any())
+    }
+
+    @Test
+    fun `M rebuild geometry for resolved source images without pending pixels W decompose()`() {
+        // Given
+        val stubSource = bitmap(200, 100)
+        val stubImage = imageNode(stubSource, ContentScale.Crop, GlobalBounds(0, 0, 224, 224))
+        val mockResources: CompositionSourceImageResources = mock()
+        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(stubImage), any(), eq(mockResources), any()))
+            .thenReturn(
+                BitmapInfo(stubSource, false, ContentScale.Crop, isShared = true, sourceResourceId = "resolved")
+            )
+        whenever(mockSemanticsUtils.resolvePainterBounds(eq(stubImage), any(), any()))
+            .thenReturn(GlobalBounds(32, 32, 160, 160))
+        whenever(mockSemanticsUtils.resolveVisibleBounds(eq(stubImage), any()))
+            .thenReturn(GlobalBounds(0, 64, 224, 160))
+        val captures = mutableListOf<PendingPixelCapture>()
+
+        // When
+        val result = testedDecomposer.decompose(
+            mockHost,
+            request(
+                pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
+                sourceImageResources = mockResources
+            )
+        )
+
+        // Then
+        val pixel = checkNotNull(result).wireframes.single() as CapturedWireframe.Pixel
+        assertThat(pixel.resource).isEqualTo(PixelResource.Resolved("resolved", "image/webp"))
+        assertThat(pixel.bounds).isEqualTo(CapturedBounds(-48, 32, 320, 160))
+        assertThat(pixel.clip).isEqualTo(CapturedClip(top = 32, right = 80, left = 80))
+        assertThat(captures).isEmpty()
+        verify(stubSource, never()).recycle()
+        verify(stubSource, never()).copy(any(), any())
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M apply image privacy before reuse W decompose()`(fakeMaskAll: Boolean) {
+        // Given
+        val stubSource = bitmap(100, 100)
+        val stubImage = imageNode(stubSource)
+        val mockResources: CompositionSourceImageResources = mock()
+        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(stubImage), any(), eq(mockResources), any()))
+            .doAnswer {
+                assertThat(it.getArgument<(Boolean) -> Boolean>(3).invoke(true)).isFalse()
+                BitmapInfo(stubSource, true, isShared = true)
+            }
+        val captures = mutableListOf<PendingPixelCapture>()
+
+        // When
+        val result = testedDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = if (fakeMaskAll) ImagePrivacy.MASK_ALL else ImagePrivacy.MASK_LARGE_ONLY,
+                pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
+                sourceImageResources = mockResources
+            )
+        )
+
+        // Then
+        assertThat(checkNotNull(result).wireframes.single())
+            .isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        assertThat(captures).isEmpty()
+        verifyNoInteractions(mockResources)
+        if (fakeMaskAll) verify(mockSemanticsUtils, never()).resolveCompositionPainter(any(), any(), any(), any())
     }
 
     @Test
@@ -235,7 +349,12 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         assertThat(captures).isEmpty()
     }
 
-    private fun roundedImageNode(bitmap: Bitmap, viewport: GlobalBounds, clipBounds: GlobalBounds): SemanticsNode {
+    private fun roundedImageNode(
+        bitmap: Bitmap,
+        viewport: GlobalBounds,
+        clipBounds: GlobalBounds,
+        radius: Float = 32f
+    ): SemanticsNode {
         val stubImage = imageNode(bitmap, ContentScale.Crop, viewport)
         val stubShape: Shape = mock()
         val stubClipInfo: ModifierInfo = mock {
@@ -249,7 +368,7 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         whenever(
             mockSemanticsUtils.resolveModifierBounds(eq(stubImage), eq(stubClipInfo), any())
         ).thenReturn(clipBounds)
-        whenever(mockSemanticsUtils.resolveCornerRadius(eq(stubShape), any(), any())).thenReturn(32f)
+        whenever(mockSemanticsUtils.resolveCornerRadius(eq(stubShape), any(), any())).thenReturn(radius)
         return stubImage
     }
 

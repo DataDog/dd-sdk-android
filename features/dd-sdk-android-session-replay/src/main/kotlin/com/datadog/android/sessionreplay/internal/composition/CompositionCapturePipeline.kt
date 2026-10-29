@@ -27,7 +27,8 @@ internal class CompositionCapturePipeline(
     private val resourceResolver: ResourceResolver? = null,
     private val resourceDataQueueHandler: DataQueueHandler? = null,
     private val textDetector: TextDetector? = null,
-    private val textDetectionExecutor: ExecutorService? = null
+    private val textDetectionExecutor: ExecutorService? = null,
+    private val sourceImageResources: DefaultCompositionSourceImageResources? = null
 ) : Recorder {
     override fun registerCallbacks() {
         lifecycle.registerCallbacks()
@@ -40,6 +41,7 @@ internal class CompositionCapturePipeline(
     }
 
     override fun stopProcessingRecords() {
+        sourceImageResources?.stop()
         orchestrator.shutdown()
         constructionExecutor.shutdownNow()
         completionQueue.stop()

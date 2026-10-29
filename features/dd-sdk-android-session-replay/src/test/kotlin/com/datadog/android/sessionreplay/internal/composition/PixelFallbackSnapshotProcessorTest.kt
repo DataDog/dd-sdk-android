@@ -367,6 +367,81 @@ internal class PixelFallbackSnapshotProcessorTest {
         assertThat(detections).isZero()
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["source", "skipsDetection", "textOnly", "generic"])
+    fun `M publish only resolved source resources W process()`(
+        fakeKind: String,
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(any())) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        val testedProcessor = createProcessor(textDetector = null)
+        val stubSource = prepareSource(testedProcessor, fixture.bitmap)
+        val fakeCapture = fixture.pending.copy(
+            isSourceImage = fakeKind == "source",
+            skipsTextDetection = fakeKind == "skipsDetection",
+            isTextOnly = fakeKind == "textOnly"
+        )
+
+        // When
+        process(fixture, textDetector = null, captures = listOf(fakeCapture), testedProcessor = testedProcessor)
+
+        // Then
+        assertThat(testedProcessor.sourceImageResources.findResourceId(stubSource))
+            .isEqualTo(if (fakeKind == "source") fakeResourceId else null)
+    }
+
+    @Test
+    fun `M keep the source resource unpublished W process { the resource cannot be resolved }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(any())) doReturn fakeSignature
+        stubResolution(null)
+        val testedProcessor = createProcessor(textDetector = null)
+        val stubSource = prepareSource(testedProcessor, fixture.bitmap)
+
+        // When
+        process(
+            fixture,
+            textDetector = null,
+            captures = listOf(fixture.pendingSourceImage),
+            testedProcessor = testedProcessor
+        )
+
+        // Then
+        assertThat(testedProcessor.sourceImageResources.findResourceId(stubSource)).isNull()
+    }
+
+    @Test
+    fun `M publish a new source copy W process { its pixels resolved before }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(any())) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        val testedProcessor = createProcessor(textDetector = null)
+        val captures = listOf(fixture.pendingSourceImage)
+        process(fixture, textDetector = null, captures = captures, testedProcessor = testedProcessor)
+        val stubOtherSource = prepareSource(testedProcessor, fixture.bitmap)
+
+        // When
+        process(fixture, textDetector = null, captures = captures, testedProcessor = testedProcessor)
+
+        // Then
+        assertThat(testedProcessor.sourceImageResources.findResourceId(stubOtherSource)).isEqualTo(fakeResourceId)
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
+    }
+
     @Test
     fun `M take the remembered resource without encoding again W process { the same source image resolved before }`(
         @StringForgery fakeScope: String,
@@ -2625,6 +2700,21 @@ internal class PixelFallbackSnapshotProcessorTest {
 
     private fun detectedRegion() = textDetector { _, onComplete ->
         onComplete(TextDetectionOutcome.Detected(listOf(Rect(0, 0, 5, 5))))
+    }
+
+    // A source whose copy is the capture's bitmap, so that a resolved capture publishes the source's resource.
+    private fun prepareSource(testedProcessor: PixelFallbackSnapshotProcessor, copy: Bitmap): Bitmap {
+        val stubSource: Bitmap = mock()
+        whenever(stubSource.width).thenReturn(120)
+        whenever(stubSource.height).thenReturn(80)
+        whenever(stubSource.config).thenReturn(Bitmap.Config.ARGB_8888)
+        whenever(stubSource.generationId).thenReturn(1)
+        whenever(copy.width).thenReturn(120)
+        whenever(copy.height).thenReturn(80)
+        whenever(copy.config).thenReturn(Bitmap.Config.ARGB_8888)
+        assertThat(testedProcessor.sourceImageResources.findResourceId(stubSource)).isNull()
+        testedProcessor.sourceImageResources.registerSourceCopy(stubSource, copy)
+        return stubSource
     }
 
     private fun stubResolution(resourceId: String?) {

@@ -137,6 +137,15 @@ internal class DefaultCompositionPipelineFactory(
         } ?: (null to null)
         val captureTimeProvider = CaptureTimeProvider { sdkCore.timeProvider.getDeviceElapsedTimeNanos() }
         val recaptureTrigger = RecaptureTrigger { orchestrator.requestCapture() }
+        val pixelProcessor = PixelFallbackSnapshotProcessor(
+            resourceResolver = resourceResolverBundle.resourceResolver,
+            textDetector = boundTextDetector,
+            internalLogger = internalLogger,
+            detectionTimeoutScheduler = expiryScheduler,
+            recaptureTrigger = recaptureTrigger,
+            inFlightDetections = InFlightDetections(captureTimeProvider, expiryScheduler),
+            detectionAdmission = DetectionAdmission(expiryScheduler, recaptureTrigger)
+        )
         orchestrator = SnapshotCaptureOrchestrator(
             producer = snapshotProducerFactory?.invoke(windowSource, rumContextProvider)
                 ?: defaultSnapshotProducer(
@@ -144,7 +153,8 @@ internal class DefaultCompositionPipelineFactory(
                     rumContextProvider,
                     heatmapResolver,
                     embeddedContentSlotRegistry,
-                    resourceResolverBundle.resourceResolver
+                    resourceResolverBundle.resourceResolver,
+                    pixelProcessor.sourceImageResources
                 ),
             processor = ChainedCapturedSnapshotProcessor(
                 ExecutorCapturedSnapshotProcessor(
@@ -152,15 +162,7 @@ internal class DefaultCompositionPipelineFactory(
                     internalLogger,
                     recaptureTrigger = recaptureTrigger
                 ),
-                PixelFallbackSnapshotProcessor(
-                    resourceResolver = resourceResolverBundle.resourceResolver,
-                    textDetector = boundTextDetector,
-                    internalLogger = internalLogger,
-                    detectionTimeoutScheduler = expiryScheduler,
-                    recaptureTrigger = recaptureTrigger,
-                    inFlightDetections = InFlightDetections(captureTimeProvider, expiryScheduler),
-                    detectionAdmission = DetectionAdmission(expiryScheduler, recaptureTrigger)
-                )
+                pixelProcessor
             ),
             consumer = completionQueue,
             timeProvider = captureTimeProvider,
@@ -200,7 +202,8 @@ internal class DefaultCompositionPipelineFactory(
             resourceResolver = resourceResolverBundle.resourceResolver,
             resourceDataQueueHandler = resourceResolverBundle.dataQueueHandler,
             textDetector = boundTextDetector,
-            textDetectionExecutor = textDetectionExecutor
+            textDetectionExecutor = textDetectionExecutor,
+            sourceImageResources = pixelProcessor.sourceImageResources
         )
     }
 
@@ -234,7 +237,13 @@ internal class DefaultCompositionPipelineFactory(
 
     private fun createWindowSource(internalLogger: InternalLogger): ActiveWindowSource {
         val hostCapture = compositionHostDecomposer?.let {
-            CompositionHostCapture(it, internalLogger, unclassifiedPixelCaptureUnavailableLabel())
+            // Touch privacy reads never decompose, so they need no source-image resources.
+            CompositionHostCapture(
+                it,
+                internalLogger,
+                unclassifiedPixelCaptureUnavailableLabel(),
+                sourceImageResources = null
+            )
         }
         val touchPrivacyReader = WindowTouchPrivacyReader(
             internalLogger = internalLogger,
@@ -259,7 +268,8 @@ internal class DefaultCompositionPipelineFactory(
         rumContextProvider: RumContextProvider,
         heatmapResolver: HeatmapIdentifierResolver?,
         embeddedContentSlotRegistry: EmbeddedContentSlotRegistry,
-        resourceResolver: ResourceResolver
+        resourceResolver: ResourceResolver,
+        sourceImageResources: DefaultCompositionSourceImageResources
     ): CapturedSnapshotProducer {
         val canDetectSize = textDetectorSizeCheck(textDetector, sdkCore.internalLogger)
         val embeddedContentMapper = CapturedEmbeddedContentMapper(
@@ -290,6 +300,7 @@ internal class DefaultCompositionPipelineFactory(
                 optionSelectorDetector = optionSelectorDetector(customOptionSelectorDetectors),
                 heatmapResolver = heatmapResolver,
                 embeddedContentMapper = embeddedContentMapper,
+                sourceImageResources = sourceImageResources,
                 unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel()
             ),
             touchPrivacyManager = touchPrivacyManager,
