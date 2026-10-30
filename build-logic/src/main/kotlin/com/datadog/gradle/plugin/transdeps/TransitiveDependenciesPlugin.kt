@@ -7,6 +7,7 @@
 package com.datadog.gradle.plugin.transdeps
 
 import com.datadog.gradle.config.taskConfig
+import com.datadog.gradle.plugin.UpdateGeneratedFileTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -17,9 +18,11 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 class TransitiveDependenciesPlugin : Plugin<Project> {
 
     override fun apply(target: Project) {
-        val generateTransitiveDependenciesTask = target.tasks
-            .register<GenerateTransitiveDependenciesTask>(TASK_GEN_TRANSITIVE_DEPS) {
-                dependenciesFile.set(target.layout.projectDirectory.file(FILE_NAME))
+        val generateTransitiveDependenciesContentTask = target.tasks
+            .register<GenerateTransitiveDependenciesTask>(TASK_GEN_TRANSITIVE_DEPS_CONTENT) {
+                dependenciesFile.set(
+                    target.layout.buildDirectory.file(GENERATED_TRANSITIVE_DEPS_FILE)
+                )
                 resolvedArtifacts.from(
                     target.configurations.named("releaseCompileClasspath").map {
                         it.incoming.artifactView {
@@ -29,19 +32,34 @@ class TransitiveDependenciesPlugin : Plugin<Project> {
                 )
             }
 
+        target.tasks
+            .register<UpdateGeneratedFileTask>(TASK_GEN_TRANSITIVE_DEPS) {
+                generatedFile.set(
+                    generateTransitiveDependenciesContentTask.flatMap { it.dependenciesFile }
+                )
+                checkedInFile.set(target.layout.projectDirectory.file(FILE_NAME))
+            }
+
         target.tasks.register<CheckTransitiveDependenciesTask>(TASK_CHECK_TRANSITIVE_DEPS) {
-            dependenciesFile.set(generateTransitiveDependenciesTask.flatMap { it.dependenciesFile })
+            generatedFile.set(generateTransitiveDependenciesContentTask.flatMap { it.dependenciesFile })
+            checkedInFile.set(target.layout.projectDirectory.file(FILE_NAME))
+            checkMarker.set(
+                target.layout.buildDirectory.file("datadogGenerated/check/$TASK_CHECK_TRANSITIVE_DEPS.ok")
+            )
         }
 
+        // writes under build/ only, so it cannot mask a stale checked-in file
         target.taskConfig<KotlinCompilationTask<KotlinJvmCompilerOptions>> {
-            finalizedBy(TASK_GEN_TRANSITIVE_DEPS)
+            finalizedBy(generateTransitiveDependenciesContentTask)
         }
     }
 
     companion object {
 
         const val TASK_GEN_TRANSITIVE_DEPS = "generateTransitiveDependenciesList"
+        const val TASK_GEN_TRANSITIVE_DEPS_CONTENT = "generateTransitiveDependenciesListContent"
         const val TASK_CHECK_TRANSITIVE_DEPS = "checkTransitiveDependenciesList"
         const val FILE_NAME = "transitiveDependencies"
+        const val GENERATED_TRANSITIVE_DEPS_FILE = "datadogGenerated/transitiveDependencies"
     }
 }

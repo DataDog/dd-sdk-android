@@ -9,14 +9,18 @@ package com.datadog.gradle.plugin.apisurface
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import org.gradle.process.ProcessExecutionException
 import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 
+@CacheableTask
 abstract class GenerateCompilerMetaTask @Inject constructor(
     private val execOperations: ExecOperations
 ) : DefaultTask() {
@@ -24,6 +28,7 @@ abstract class GenerateCompilerMetaTask @Inject constructor(
     @get:OutputFile
     abstract val metadataInfoFile: RegularFileProperty
 
+    @get:PathSensitive(PathSensitivity.RELATIVE)
     @get:InputDirectory
     abstract val compiledClassesDirectory: DirectoryProperty
 

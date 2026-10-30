@@ -7,33 +7,14 @@
 package com.datadog.gradle.plugin.apisurface
 
 import com.datadog.gradle.plugin.CheckGeneratedFileTask
-import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.tasks.InputFile
-import org.gradle.api.tasks.TaskAction
-import org.gradle.process.ExecOperations
-import javax.inject.Inject
+import org.gradle.api.tasks.CacheableTask
 
-abstract class CheckCompilerMetaTask @Inject constructor(
-    execOperations: ExecOperations
-) : CheckGeneratedFileTask(
-    genTaskName = ApiSurfacePlugin.TASK_GEN_COMPILER_METADATA,
-    execOperations
+@CacheableTask
+abstract class CheckCompilerMetaTask : CheckGeneratedFileTask(
+    updateTaskName = ApiSurfacePlugin.TASK_GEN_COMPILER_METADATA
 ) {
-
-    @get:InputFile
-    abstract val metadataInfoFile: RegularFileProperty
-
     init {
         group = "datadog"
         description = "Check the compiler metadata of the library"
     }
-
-    // region Task
-
-    @TaskAction
-    fun applyTask() {
-        verifyGeneratedFileExists(metadataInfoFile.get().asFile)
-    }
-
-    // endregion
 }

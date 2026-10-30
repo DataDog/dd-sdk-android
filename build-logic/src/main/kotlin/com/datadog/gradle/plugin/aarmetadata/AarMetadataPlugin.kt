@@ -6,16 +6,18 @@
 
 package com.datadog.gradle.plugin.aarmetadata
 
-import com.android.build.api.artifact.SingleArtifact
-import com.android.build.api.variant.LibraryAndroidComponentsExtension
+import com.datadog.gradle.plugin.UpdateGeneratedFileTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.register
 
 /**
  * Extracts the AAR metadata properties (`META-INF/com/android/build/gradle/aar-metadata.properties`)
- * from the produced debug AAR into a file checked into the repository, so that any change of the
+ * from the produced AAR into a file checked into the repository, so that any change of the
  * consumer constraints (min compile SDK, min AGP version, ...) is visible in the diff.
+ *
+ * The metadata is read straight from AGP's `writeReleaseAarMetadata` task output instead of a
+ * bundled AAR, so checking it no longer builds a whole AAR (nor the NDK external build).
  */
 class AarMetadataPlugin : Plugin<Project> {
 
@@ -30,35 +32,45 @@ class AarMetadataPlugin : Plugin<Project> {
             .dir("api")
             .file(FILE_NAME)
 
-        val generateAarMetadataTask = target.tasks
-            .register<GenerateAarMetadataInfoTask>(TASK_GEN_AAR_METADATA) {
-                this.aarMetadataFile.set(aarMetadataFile)
+        val generateAarMetadataContentTask = target.tasks
+            .register<GenerateAarMetadataInfoTask>(TASK_GEN_AAR_METADATA_CONTENT) {
+                this.aarMetadataFile.set(target.layout.buildDirectory.file(GENERATED_AAR_METADATA_FILE))
+            }
+
+        target.tasks
+            .register<UpdateGeneratedFileTask>(TASK_GEN_AAR_METADATA) {
+                generatedFile.set(generateAarMetadataContentTask.flatMap { it.aarMetadataFile })
+                checkedInFile.set(aarMetadataFile)
             }
 
         target.tasks
             .register<CheckAarMetadataInfoTask>(TASK_CHECK_AAR_METADATA) {
-                this.aarMetadataFile.set(generateAarMetadataTask.flatMap { it.aarMetadataFile })
+                this.generatedFile.set(generateAarMetadataContentTask.flatMap { it.aarMetadataFile })
+                this.checkedInFile.set(aarMetadataFile)
+                this.checkMarker.set(
+                    target.layout.buildDirectory.file("datadogGenerated/check/$TASK_CHECK_AAR_METADATA.ok")
+                )
             }
 
-        target.extensions.configure<LibraryAndroidComponentsExtension>("androidComponents") {
-            onVariants(selector().withName(VARIANT_NAME)) { variant ->
-                generateAarMetadataTask.configure {
-                    this.aarFile.set(variant.artifacts.get(SingleArtifact.AAR))
-                }
+        // AGP registers `writeReleaseAarMetadata` in its own `afterEvaluate`, which runs before ours
+        target.afterEvaluate {
+            val writeAarMetadata = target.tasks.named(TASK_WRITE_RELEASE_AAR_METADATA)
+            generateAarMetadataContentTask.configure {
+                aarMetadataPropertiesFile.fileProvider(
+                    writeAarMetadata.map { it.outputs.files.singleFile }
+                )
+                dependsOn(writeAarMetadata)
             }
-        }
-
-        target.tasks.matching { it.name == BUNDLE_AAR_TASK }.configureEach {
-            finalizedBy(generateAarMetadataTask)
         }
     }
 
     companion object {
         const val TASK_GEN_AAR_METADATA = "generateAarMetadataInfo"
+        const val TASK_GEN_AAR_METADATA_CONTENT = "generateAarMetadataInfoContent"
         const val TASK_CHECK_AAR_METADATA = "checkAarMetadataInfoChanges"
+        const val TASK_WRITE_RELEASE_AAR_METADATA = "writeReleaseAarMetadata"
         const val FILE_NAME = "aar-metadata.txt"
+        const val GENERATED_AAR_METADATA_FILE = "datadogGenerated/aar-metadata.txt"
         const val ANDROID_LIBRARY_PLUGIN = "com.android.library"
-        const val VARIANT_NAME = "debug"
-        const val BUNDLE_AAR_TASK = "bundleDebugAar"
     }
 }

@@ -188,9 +188,9 @@ Then validate the generated files against the commit (also when there was nothin
 ./gradlew --stacktrace checkGeneratedFiles
 ```
 
-`checkGeneratedFiles` covers all checked-in generated files (API surfaces, compiler and AAR metadata, transitive dependencies, licenses). Its checks run `git diff HEAD -- <file>`, so they only pass once the regenerated files are committed:
-`+` lines are in the freshly generated file and missing from the commit, `-` lines are in the
-commit and missing from the generated file. On failure, regenerate (Step 4), commit, and re-run.
+`checkGeneratedFiles` covers all checked-in generated files (API surfaces, compiler and AAR metadata, transitive dependencies, licenses). Its checks compare the freshly generated content under `build/` with the checked-in file in place, so they only pass once the regenerated files are committed:
+`+` lines are in the freshly generated file and missing from the checked-in file, `-` lines are in the
+checked-in file and missing from the generated file. On failure, regenerate (Step 4), commit, and re-run.
 
 ## Step 7 — Push the branch
 

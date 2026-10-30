@@ -7,33 +7,14 @@
 package com.datadog.gradle.plugin.aarmetadata
 
 import com.datadog.gradle.plugin.CheckGeneratedFileTask
-import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.tasks.InputFile
-import org.gradle.api.tasks.TaskAction
-import org.gradle.process.ExecOperations
-import javax.inject.Inject
+import org.gradle.api.tasks.CacheableTask
 
-abstract class CheckAarMetadataInfoTask @Inject constructor(
-    execOperations: ExecOperations
-) : CheckGeneratedFileTask(
-    genTaskName = AarMetadataPlugin.TASK_GEN_AAR_METADATA,
-    execOperations
+@CacheableTask
+abstract class CheckAarMetadataInfoTask : CheckGeneratedFileTask(
+    updateTaskName = AarMetadataPlugin.TASK_GEN_AAR_METADATA
 ) {
-
-    @get:InputFile
-    abstract val aarMetadataFile: RegularFileProperty
-
     init {
         group = "datadog"
         description = "Check the AAR metadata properties of the library"
     }
-
-    // region Task
-
-    @TaskAction
-    fun applyTask() {
-        verifyGeneratedFileExists(aarMetadataFile.get().asFile)
-    }
-
-    // endregion
 }

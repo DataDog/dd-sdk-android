@@ -8,15 +8,24 @@ package com.datadog.gradle.plugin.aarmetadata
 
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
-import java.util.zip.ZipFile
 
+/**
+ * Normalizes the AAR metadata properties produced by AGP's `writeReleaseAarMetadata` task
+ * into the checked-in format: comments (holding the unstable generation time) dropped,
+ * entries sorted.
+ */
+@CacheableTask
 abstract class GenerateAarMetadataInfoTask : DefaultTask() {
 
+    @get:PathSensitive(PathSensitivity.NONE)
     @get:InputFile
-    abstract val aarFile: RegularFileProperty
+    abstract val aarMetadataPropertiesFile: RegularFileProperty
 
     @get:OutputFile
     abstract val aarMetadataFile: RegularFileProperty
@@ -30,23 +39,15 @@ abstract class GenerateAarMetadataInfoTask : DefaultTask() {
 
     @TaskAction
     fun applyTask() {
-        val aar = aarFile.get().asFile
-
-        val properties = ZipFile(aar).use { zip ->
-            val entry = zip.getEntry(AAR_METADATA_ENTRY)
-            checkNotNull(entry) {
-                "Couldn't find $AAR_METADATA_ENTRY entry in the ${aar.absolutePath}"
-            }
-            zip.getInputStream(entry)
-                .bufferedReader()
-                .readLines()
-        }
+        val propertiesFile = aarMetadataPropertiesFile.get().asFile
+        val properties = propertiesFile.readLines()
             // comment lines are holding generation time, which is not stable
             .filterNot { it.isBlank() || it.trimStart().startsWith("#") }
             .sorted()
 
         logger.lifecycle(
-            "AAR metadata of ${aar.name}:\n" + properties.joinToString("\n")
+            "AAR metadata of ${project.name}:\n" +
+                properties.joinToString("\n")
         )
 
         aarMetadataFile.get().asFile
@@ -54,8 +55,4 @@ abstract class GenerateAarMetadataInfoTask : DefaultTask() {
     }
 
     // endregion
-
-    companion object {
-        private const val AAR_METADATA_ENTRY = "META-INF/com/android/build/gradle/aar-metadata.properties"
-    }
 }

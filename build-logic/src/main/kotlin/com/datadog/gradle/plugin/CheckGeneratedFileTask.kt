@@ -6,40 +6,62 @@
 
 package com.datadog.gradle.plugin
 
-import com.datadog.gradle.utils.execShell
 import org.gradle.api.DefaultTask
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
-import org.gradle.process.ExecOperations
-import java.io.File
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 
+/**
+ * Compares the freshly generated file (produced under `build/` by the matching
+ * `*Content` generation task) with the checked-in file in `api/`, failing the
+ * build when they differ. No git access is needed: the checked-in file is read
+ * from the working tree, and nothing in a check build writes into `api/`.
+ */
+@CacheableTask
 abstract class CheckGeneratedFileTask(
-    @Internal val genTaskName: String,
-    private val execOperations: ExecOperations
+    /**
+     * Name of the task that updates the checked-in file (shown in the failure
+     * message, e.g. `generateApiSurface`).
+     */
+    @Internal val updateTaskName: String
 ) : DefaultTask() {
+
+    @get:PathSensitive(PathSensitivity.NONE)
+    @get:InputFile
+    abstract val generatedFile: RegularFileProperty
+
+    @get:PathSensitive(PathSensitivity.NONE)
+    @get:InputFile
+    abstract val checkedInFile: RegularFileProperty
+
+    @get:OutputFile
+    abstract val checkMarker: RegularFileProperty
 
     // region Task
 
-    fun verifyGeneratedFileExists(targetFile: File) {
-        val lines = execOperations.execShell(
-            "git",
-            "diff",
-            "--color=never",
-            "HEAD",
-            "--",
-            targetFile.absolutePath
-        )
+    @TaskAction
+    fun applyTask() {
+        val generated = generatedFile.get().asFile.readLines()
+        val checkedIn = checkedInFile.get().asFile.readLines()
 
-        val additions = lines.filter { it.matches(Regex("^\\+[^+].*$")) }
-        val removals = lines.filter { it.matches(Regex("^-[^-].*$")) }
-
-        if (additions.isNotEmpty() || removals.isNotEmpty()) {
+        if (generated != checkedIn) {
+            val remainingCheckedIn = checkedIn.toMutableList()
+            val missingFromCheckedIn = generated.filter { !remainingCheckedIn.remove(it) }
             error(
-                "Make sure you run the $genTaskName task  before you push your PR.\n" +
-                    additions.joinToString("\n") +
+                "Make sure you run the $updateTaskName task before you push your PR.\n" +
+                    missingFromCheckedIn.joinToString("\n") { "+$it" } +
                     "\n" +
-                    removals.joinToString("\n")
+                    remainingCheckedIn.joinToString("\n") { "-$it" }
             )
         }
+
+        checkMarker.get().asFile.parentFile.mkdirs()
+        checkMarker.get().asFile.writeText("ok\n")
     }
 
     // endregion

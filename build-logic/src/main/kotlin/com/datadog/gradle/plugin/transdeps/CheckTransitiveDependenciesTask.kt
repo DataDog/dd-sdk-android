@@ -7,32 +7,14 @@
 package com.datadog.gradle.plugin.transdeps
 
 import com.datadog.gradle.plugin.CheckGeneratedFileTask
-import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.tasks.InputFile
-import org.gradle.api.tasks.TaskAction
-import org.gradle.process.ExecOperations
-import javax.inject.Inject
+import org.gradle.api.tasks.CacheableTask
 
-abstract class CheckTransitiveDependenciesTask @Inject constructor(
-    execOperations: ExecOperations
-) : CheckGeneratedFileTask(
-    genTaskName = TransitiveDependenciesPlugin.TASK_GEN_TRANSITIVE_DEPS,
-    execOperations
+@CacheableTask
+abstract class CheckTransitiveDependenciesTask : CheckGeneratedFileTask(
+    updateTaskName = TransitiveDependenciesPlugin.TASK_GEN_TRANSITIVE_DEPS
 ) {
-    @get:InputFile
-    abstract val dependenciesFile: RegularFileProperty
-
     init {
         group = "datadog"
         description = "Check the transitive dependencies of the library"
     }
-
-    // region Task
-
-    @TaskAction
-    fun applyTask() {
-        verifyGeneratedFileExists(dependenciesFile.get().asFile)
-    }
-
-    // endregion
 }
