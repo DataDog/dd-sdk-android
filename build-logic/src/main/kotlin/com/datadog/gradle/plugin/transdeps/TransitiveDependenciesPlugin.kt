@@ -34,6 +34,7 @@ class TransitiveDependenciesPlugin : Plugin<Project> {
 
         target.tasks
             .register<UpdateGeneratedFileTask>(TASK_GEN_TRANSITIVE_DEPS) {
+                description = "Generate the list of transitive dependencies of the library"
                 generatedFile.set(
                     generateTransitiveDependenciesContentTask.flatMap { it.dependenciesFile }
                 )

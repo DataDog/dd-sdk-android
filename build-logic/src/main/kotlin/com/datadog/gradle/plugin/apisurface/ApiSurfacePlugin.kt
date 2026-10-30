@@ -43,6 +43,7 @@ class ApiSurfacePlugin : Plugin<Project> {
             }
         target.tasks
             .register<UpdateGeneratedFileTask>(TASK_GEN_KOTLIN_API_SURFACE) {
+                description = "Generate the API surface of the library"
                 generatedFile.set(generateApiSurfaceContentTask.flatMap { it.surfaceFile })
                 checkedInFile.set(kotlinSurfaceFile)
             }
@@ -71,6 +72,7 @@ class ApiSurfacePlugin : Plugin<Project> {
 
         target.tasks
             .register<UpdateGeneratedFileTask>(TASK_GEN_COMPILER_METADATA) {
+                description = "List compiler metadata properties"
                 generatedFile.set(generateCompilerMetaContentTask.flatMap { it.metadataInfoFile })
                 checkedInFile.set(compilerMetaFile)
             }
@@ -82,7 +84,6 @@ class ApiSurfacePlugin : Plugin<Project> {
                 this.checkMarker.set(checkMarkerFile(target, TASK_CHECK_COMPILER_METADATA))
             }
 
-        val isGeneratedFilesCheckBuild = target.isGeneratedFilesCheckBuild()
         target.taskConfig<KotlinCompilationTask<KotlinJvmCompilerOptions>> {
             if (name == "compileReleaseKotlin") {
                 finalizedBy(generateCompilerMetaContentTask)
@@ -95,22 +96,20 @@ class ApiSurfacePlugin : Plugin<Project> {
                 val isCi = target.providers.environmentVariable("CI")
                     .map { it.toBoolean() }
                     .orElse(false)
-                // regenerating the checked-in `.api` file during a check build would
-                // hide the drift the check is supposed to report (BCV's `apiDump`
-                // writes directly into `api/`), so only regenerate when no check task
-                // is requested
-                if (!isGeneratedFilesCheckBuild) {
-                    if (isCi.get()) {
-                        // Java API generation wires to the release build type, so we can afford triggering compilation
-                        // of release type locally when we run debug compilation, but we would like to avoid it on CI
-                        if (name == "compileReleaseKotlin") {
-                            finalizedBy(TASK_GEN_JAVA_API_SURFACE)
-                        }
-                    } else {
+                if (isCi.get()) {
+                    // Java API generation wires to the release build type, so we can afford triggering compilation
+                    // of release type locally when we run debug compilation, but we would like to avoid it on CI
+                    if (name == "compileReleaseKotlin") {
                         finalizedBy(TASK_GEN_JAVA_API_SURFACE)
                     }
+                } else {
+                    finalizedBy(TASK_GEN_JAVA_API_SURFACE)
                 }
             }
+        }
+
+        target.pluginManager.withPlugin(GEN_JAVA_API_LAYOUT_PLUGIN) {
+            target.guardApiDumpDuringValidation()
         }
     }
 
@@ -137,13 +136,55 @@ class ApiSurfacePlugin : Plugin<Project> {
     // region Internal
 
     /**
-     * True when the requested tasks include any generated-files check. In such a build, tasks that
-     * rewrite the checked-in generated files must not run (they would mask a stale file), so the
-     * BCV `apiDump` finalizer is skipped.
+     * BCV's `apiDump` rewrites the checked-in `.api` file directly. If it ran in the same
+     * build as `apiCheck` (a finalizer of any compile, or an explicit request), it would
+     * update the file before the check reads it and hide exactly the drift the check is
+     * supposed to report. So `apiDump` is skipped when a generated-files check is part of
+     * the requested tasks, with a visible log line so an explicitly requested `apiDump` is
+     * not silently dropped.
+     *
+     * The decision is taken at configuration time (a captured `Boolean`), because querying
+     * the task graph from a task at execution time is unsupported with the configuration
+     * cache. Matching is aware of paths, prefixes and camel-case abbreviations (e.g.
+     * `:dd-sdk-android-core:cASC`), so any spelling Gradle would accept for the check tasks
+     * is recognized.
      */
-    private fun Project.isGeneratedFilesCheckBuild(): Boolean {
-        val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
-        return requestedTaskNames.any { it in GENERATED_FILES_CHECK_TASKS }
+    private fun Project.guardApiDumpDuringValidation() {
+        val checkRequested = gradle.startParameter.taskNames.any { requested ->
+            GENERATED_FILES_CHECK_TASKS.any { known ->
+                requested.substringAfterLast(':').let { name ->
+                    name == known || known.startsWith(name) || isAbbreviation(name, known)
+                }
+            }
+        }
+        tasks.matching { it.name == TASK_GEN_JAVA_API_SURFACE }.configureEach {
+            onlyIf {
+                if (checkRequested) {
+                    logger.lifecycle(
+                        "Skipping $name because a generated-files check is part of this build " +
+                            "(regenerating the .api file would hide a stale one). " +
+                            "Run $name in a separate build."
+                    )
+                    false
+                } else {
+                    true
+                }
+            }
+        }
+    }
+
+    /** True if `candidate` is a camel-case abbreviation of `target` (e.g. `cASC` for `checkApiSurfaceChanges`). */
+    private fun isAbbreviation(candidate: String, target: String): Boolean {
+        if (candidate.isEmpty() || candidate.first() != target.first()) return false
+        val rest = candidate.drop(1)
+        if (rest.isEmpty() || rest.any { it.isLowerCase() }) return false
+        var searchFrom = 0
+        for (c in rest) {
+            val idx = target.indexOf(c, searchFrom)
+            if (idx < 0) return false
+            searchFrom = idx + 1
+        }
+        return true
     }
 
     private fun checkMarkerFile(project: Project, checkTaskName: String) = project.layout.buildDirectory

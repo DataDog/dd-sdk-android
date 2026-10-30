@@ -46,22 +46,90 @@ abstract class CheckGeneratedFileTask(
 
     @TaskAction
     fun applyTask() {
-        val generated = generatedFile.get().asFile.readLines()
-        val checkedIn = checkedInFile.get().asFile.readLines()
+        val generated = generatedFile.get().asFile.readText()
+        val checkedIn = checkedInFile.get().asFile.readText()
 
         if (generated != checkedIn) {
-            val remainingCheckedIn = checkedIn.toMutableList()
-            val missingFromCheckedIn = generated.filter { !remainingCheckedIn.remove(it) }
+            val differences = describeDifferences(generated, checkedIn)
             error(
-                "Make sure you run the $updateTaskName task before you push your PR.\n" +
-                    missingFromCheckedIn.joinToString("\n") { "+$it" } +
-                    "\n" +
-                    remainingCheckedIn.joinToString("\n") { "-$it" }
+                "Make sure you run the $updateTaskName task before you push your PR.\n$differences"
             )
         }
 
         checkMarker.get().asFile.parentFile.mkdirs()
         checkMarker.get().asFile.writeText("ok\n")
+    }
+
+    // endregion
+
+    // region Internal
+
+    /** Same semantics as `File.readLines`: a trailing newline does not add an empty line. */
+    private fun String.toLines(): List<String> =
+        if (isEmpty()) {
+            emptyList()
+        } else if (endsWith("\n")) {
+            dropLast(1).split("\n")
+        } else {
+            split("\n")
+        }
+
+    private fun describeDifferences(generated: String, checkedIn: String): String {
+        val diff = lineDiff(generated.toLines(), checkedIn.toLines())
+        if (diff.isEmpty()) {
+            return "the generated file and the checked-in file differ only by a trailing newline"
+        }
+        return diff.joinToString("\n")
+    }
+
+    /**
+     * Simple ordered line diff: `+` lines are in the generated file and missing from the
+     * checked-in file, `-` lines the other way around. Reordered lines show up as a `-`/`+` pair
+     * in order.
+     *
+     * ponytail: O(n*m) LCS table; generated files are at most a few hundred lines, so this is
+     * instant. Switch to a streaming diff if file sizes grow by orders of magnitude.
+     */
+    private fun lineDiff(generated: List<String>, checkedIn: List<String>): List<String> {
+        val lcs = Array(generated.size + 1) { IntArray(checkedIn.size + 1) }
+        for (i in generated.indices.reversed()) {
+            for (j in checkedIn.indices.reversed()) {
+                lcs[i][j] = if (generated[i] == checkedIn[j]) {
+                    lcs[i + 1][j + 1] + 1
+                } else {
+                    maxOf(lcs[i + 1][j], lcs[i][j + 1])
+                }
+            }
+        }
+
+        val differences = mutableListOf<String>()
+        var i = 0
+        var j = 0
+        while (i < generated.size && j < checkedIn.size) {
+            when {
+                generated[i] == checkedIn[j] -> {
+                    i++
+                    j++
+                }
+                lcs[i + 1][j] >= lcs[i][j + 1] -> {
+                    differences.add("+${generated[i]}")
+                    i++
+                }
+                else -> {
+                    differences.add("-${checkedIn[j]}")
+                    j++
+                }
+            }
+        }
+        while (i < generated.size) {
+            differences.add("+${generated[i]}")
+            i++
+        }
+        while (j < checkedIn.size) {
+            differences.add("-${checkedIn[j]}")
+            j++
+        }
+        return differences
     }
 
     // endregion

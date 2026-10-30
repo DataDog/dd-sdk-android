@@ -58,6 +58,34 @@ class GeneratedFileTasksTest {
             .hasMessageContaining("generateApiSurface")
             .hasMessageContaining("+b=2")
             .hasMessageContaining("-b=3")
+
+        // a failed check must not leave a marker behind
+        assertThat(markerFile).doesNotExist()
+    }
+
+    @Test
+    fun `M report both sides W lines are reordered between generated and checked-in`() {
+        val task = newCheckTask()
+        checkedInFile.writeText("b=2\na=1\n")
+
+        assertThatThrownBy { task.applyTask() }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("+a=1")
+            .hasMessageContaining("-a=1")
+
+        assertThat(markerFile).doesNotExist()
+    }
+
+    @Test
+    fun `M fail on trailing newline difference only W files differ by trailing newline`() {
+        val task = newCheckTask()
+        checkedInFile.writeText("a=1\nb=2")
+
+        assertThatThrownBy { task.applyTask() }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("differ only by a trailing newline")
+
+        assertThat(markerFile).doesNotExist()
     }
 
     @Test

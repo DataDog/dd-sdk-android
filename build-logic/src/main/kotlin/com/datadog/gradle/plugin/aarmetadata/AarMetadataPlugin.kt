@@ -9,6 +9,7 @@ package com.datadog.gradle.plugin.aarmetadata
 import com.datadog.gradle.plugin.UpdateGeneratedFileTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.UnknownTaskException
 import org.gradle.kotlin.dsl.register
 
 /**
@@ -39,6 +40,7 @@ class AarMetadataPlugin : Plugin<Project> {
 
         target.tasks
             .register<UpdateGeneratedFileTask>(TASK_GEN_AAR_METADATA) {
+                description = "List the AAR metadata properties of the produced AAR"
                 generatedFile.set(generateAarMetadataContentTask.flatMap { it.aarMetadataFile })
                 checkedInFile.set(aarMetadataFile)
             }
@@ -54,10 +56,25 @@ class AarMetadataPlugin : Plugin<Project> {
 
         // AGP registers `writeReleaseAarMetadata` in its own `afterEvaluate`, which runs before ours
         target.afterEvaluate {
-            val writeAarMetadata = target.tasks.named(TASK_WRITE_RELEASE_AAR_METADATA)
+            val writeAarMetadata = try {
+                target.tasks.named(TASK_WRITE_RELEASE_AAR_METADATA)
+            } catch (e: UnknownTaskException) {
+                throw IllegalStateException(
+                    "AarMetadataPlugin expects the AGP task '$TASK_WRITE_RELEASE_AAR_METADATA' " +
+                        "created by the Android library plugin, but it was not found in ${target.path}. " +
+                        "The AAR metadata check cannot run without it.",
+                    e
+                )
+            }
             generateAarMetadataContentTask.configure {
                 aarMetadataPropertiesFile.fileProvider(
-                    writeAarMetadata.map { it.outputs.files.singleFile }
+                    writeAarMetadata.map { task ->
+                        val metadataFile = task.outputs.files.singleOrNull { it.name == AAR_METADATA_PROPERTIES_FILE }
+                        checkNotNull(metadataFile) {
+                            "AGP task ${task.path} does not declare $AAR_METADATA_PROPERTIES_FILE " +
+                                "among its outputs; cannot wire the AAR metadata check."
+                        }
+                    }
                 )
                 dependsOn(writeAarMetadata)
             }
@@ -69,6 +86,7 @@ class AarMetadataPlugin : Plugin<Project> {
         const val TASK_GEN_AAR_METADATA_CONTENT = "generateAarMetadataInfoContent"
         const val TASK_CHECK_AAR_METADATA = "checkAarMetadataInfoChanges"
         const val TASK_WRITE_RELEASE_AAR_METADATA = "writeReleaseAarMetadata"
+        const val AAR_METADATA_PROPERTIES_FILE = "aar-metadata.properties"
         const val FILE_NAME = "aar-metadata.txt"
         const val GENERATED_AAR_METADATA_FILE = "datadogGenerated/aar-metadata.txt"
         const val ANDROID_LIBRARY_PLUGIN = "com.android.library"
