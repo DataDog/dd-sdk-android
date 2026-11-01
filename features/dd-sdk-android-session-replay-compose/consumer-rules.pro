@@ -98,16 +98,22 @@
 -dontwarn coil3.compose.AsyncImagePainter
 -dontwarn coil3.compose.AsyncImagePainter$State
 
-# Optional invalidation checks for the measured plain-text paragraph cache.
+# Optional measured plain-text metadata and glyph capture.
 -keep,allowoptimization class androidx.compose.foundation.text.modifiers.TextStringSimpleNode {
     *** _layoutCache;
+    java.lang.String text;
+    androidx.compose.ui.text.TextStyle style;
+    *** textSubstitution;
     *** semanticsTextLayoutResult;
+    androidx.compose.ui.graphics.ColorProducer overrideColor;
 }
 -keep,allowoptimization class androidx.compose.foundation.text.modifiers.ParagraphLayoutCache {
+    java.lang.String text;
     *** paragraph;
     *** paragraphIntrinsics;
     long prevConstraints;
     long layoutSize;
+    boolean softWrap;
 }
 
 # Optional composition layout traversal and already-applied placement properties.
@@ -160,4 +166,9 @@
 }
 -keepclassmembers class androidx.compose.foundation.text.TextFieldState {
     *** getLayoutCoordinates*();
+}
+
+# AndroidParagraph exposes its intrinsics' paint through a computed getter, not a backing field.
+-keepclassmembers class androidx.compose.ui.text.AndroidParagraph {
+    *** getTextPaint*(...);
 }

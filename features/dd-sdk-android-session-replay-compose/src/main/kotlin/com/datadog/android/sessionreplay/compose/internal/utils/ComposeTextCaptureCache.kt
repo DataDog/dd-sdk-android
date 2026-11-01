@@ -7,9 +7,15 @@
 package com.datadog.android.sessionreplay.compose.internal.utils
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.text.Paragraph
 import androidx.compose.ui.text.ParagraphIntrinsics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection
 import com.datadog.android.sessionreplay.compose.internal.reflection.getClassSafe
@@ -24,7 +30,15 @@ import java.lang.ref.WeakReference
  * asynchronous fonts use the normal semantics action instead. Used only by the composition pipeline.
  */
 internal class ComposeTextCaptureCache {
-    class State(val paragraph: Any, val constraints: Long, val size: Long)
+    class State(
+        val paragraph: Any,
+        val constraints: Long,
+        val size: Long,
+        val measured: MeasuredComposeText? = null,
+        val sourceNode: Any? = null,
+        val sourceCache: Any? = null,
+        val intrinsics: ParagraphIntrinsics? = null
+    )
     private data class Entry(
         val paragraph: WeakReference<Any>,
         val modifier: WeakReference<Modifier>,
@@ -46,17 +60,92 @@ internal class ComposeTextCaptureCache {
             if (current == null) return null
             if (simpleNode?.isInstance(current) == true) {
                 if (semanticsAction?.getSafe(current) !== action) return null
+                if (substitution?.getSafe(current) != null) return null
                 val cache = layoutCache?.getSafe(current) ?: return null
                 val currentParagraph = paragraph?.getSafe(cache) ?: return null
                 val currentIntrinsics = intrinsics?.getSafe(cache) as? ParagraphIntrinsics ?: return null
                 if (currentIntrinsics.hasStaleResolvedFonts) return null
                 val currentConstraints = constraints?.getSafe(cache) as? Long ?: return null
                 val currentSize = size?.getSafe(cache) as? Long ?: return null
-                return State(currentParagraph, currentConstraints, currentSize)
+                return State(
+                    currentParagraph,
+                    currentConstraints,
+                    currentSize,
+                    measuredText(current, cache, currentParagraph, currentSize),
+                    current,
+                    cache,
+                    currentIntrinsics
+                )
             }
             current = ComposeReflection.ChildFieldOfModifierNode?.getSafe(current)
         }
         return null
+    }
+
+    /** A metadata miss can reuse the measured paragraph without reconstructing a MultiParagraph. */
+    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Checked owners and UI-thread paragraph access.
+    fun measuredLayout(state: State?): MeasuredTextLayout? {
+        val node = state?.sourceNode ?: return null
+        val cache = state.sourceCache ?: return null
+        if (!hasNoSubstitution(node)) return null
+        val text = sourceText?.getSafe(node) as? String ?: return null
+        if (cachedText?.getSafe(cache) != text) return null
+        val paragraph = state.paragraph as? Paragraph ?: return null
+        val intrinsics = state.intrinsics ?: return null
+        val wrap = softWrap?.getSafe(cache) as? Boolean ?: return null
+        val size = IntSize((state.size shr Int.SIZE_BITS).toInt(), state.size.toInt())
+        if (!MeasuredTextLayout.canReuse(paragraph, intrinsics, Constraints(state.constraints), size, wrap)) return null
+        val style = measuredStyle(node) ?: return null
+        return MeasuredTextLayout(text, style, paragraph.lineCount > 1)
+    }
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // Checked instance field; reflection failures use fallback.
+    private fun hasNoSubstitution(node: Any): Boolean {
+        val field = substitution ?: return false
+        return try {
+            field.get(node) == null
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: ReflectiveOperationException) {
+            false
+        }
+    }
+
+    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Checked field and immutable style merge.
+    private fun measuredStyle(node: Any): TextStyle? {
+        val style = sourceStyle?.getSafe(node) as? TextStyle ?: return null
+        if (style.brush != null) return null
+        val field = overrideColor ?: return null
+        val color = try {
+            when (val producer = field.get(node)) {
+                null -> Color.Unspecified
+                is ColorProducer -> producer.invoke()
+                else -> return null
+            }
+        } catch (_: IllegalArgumentException) {
+            return null
+        } catch (_: ReflectiveOperationException) {
+            return null
+        }
+        // Preserve the action's first producer read, then the mapper reads the modifier color.
+        return style.merge(color = color)
+    }
+
+    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Guard measured inputs and copied size.
+    private fun measuredText(node: Any?, cache: Any, paragraph: Any, size: Long): MeasuredComposeText? {
+        if (substitution == null || substitution.getSafe(node) != null) return null
+        val text = sourceText?.getSafe(node) as? String ?: return null
+        if (cachedText?.getSafe(cache) != text) return null
+        val style = sourceStyle?.getSafe(node) as? TextStyle ?: return null
+        val measuredParagraph = paragraph as? Paragraph ?: return null
+        val paint = MeasuredComposeText.readPaint(measuredParagraph) ?: return null
+        return MeasuredComposeText(
+            measuredParagraph,
+            text,
+            style,
+            IntSize((size shr Int.SIZE_BITS).toInt(), size.toInt()),
+            paint
+        )
     }
 
     @Suppress("ReturnCount") // Reclaimed weak references invalidate the entry immediately.
@@ -105,9 +194,15 @@ internal class ComposeTextCaptureCache {
         const val MAX_ENTRY_CHARACTERS = 16_384
         const val MAX_CACHED_CHARACTERS = 131_072
         private val simpleNode = getClassSafe("androidx.compose.foundation.text.modifiers.TextStringSimpleNode", false)
+        private val sourceText = simpleNode?.getDeclaredFieldSafe("text", false)
+        private val sourceStyle = simpleNode?.getDeclaredFieldSafe("style", false)
+        private val substitution = simpleNode?.getDeclaredFieldSafe("textSubstitution", false)
+        private val overrideColor = simpleNode?.getDeclaredFieldSafe("overrideColor", false)
         private val layoutCache = simpleNode?.getDeclaredFieldSafe("_layoutCache", false)
         private val semanticsAction = simpleNode?.getDeclaredFieldSafe("semanticsTextLayoutResult", false)
         private val cacheClass = getClassSafe("androidx.compose.foundation.text.modifiers.ParagraphLayoutCache", false)
+        private val cachedText = cacheClass?.getDeclaredFieldSafe("text", false)
+        private val softWrap = cacheClass?.getDeclaredFieldSafe("softWrap", false)
         private val paragraph = cacheClass?.getDeclaredFieldSafe("paragraph", false)
         private val intrinsics = cacheClass?.getDeclaredFieldSafe("paragraphIntrinsics", false)
         private val constraints = cacheClass?.getDeclaredFieldSafe("prevConstraints", false)
