@@ -6,15 +6,18 @@
 
 package com.datadog.android.sessionreplay.compose.internal.granular
 
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
@@ -35,6 +38,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import kotlin.math.roundToInt
+import androidx.compose.ui.geometry.Rect as ComposeRect
 
 @Extensions(ExtendWith(MockitoExtension::class), ExtendWith(ForgeExtension::class))
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -100,6 +104,49 @@ internal class GranularComposeModifierTest : GranularComposeTestFixture() {
         // Then
         val clip = modifiers.filterIsInstance<CapturedModifier.Clip>().single()
         assertThat(clip.path).isEqualTo("M 0.0,0.0 L 100.0,0.0 L 100.0,50.0 L 0.0,50.0 Z")
+    }
+
+    @Test
+    fun `M read a changed outline W decompose() { same shape object and bounds }`() {
+        // Given
+        val fakeFirstOutline = Outline.Rectangle(ComposeRect(0f, 0f, 100f, 50f))
+        val fakeChangedOutline = Outline.Rectangle(ComposeRect(10f, 5f, 90f, 45f))
+        var outlineCalls = 0
+        val fakeShape = object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                outlineCalls++
+                return if (outlineCalls == 2) fakeChangedOutline else fakeFirstOutline
+            }
+        }
+        graphicsLayerNode(mapOf("clip" to true, "shape" to fakeShape))
+
+        // When
+        val first = decomposedModifiers().filterIsInstance<CapturedModifier.Clip>().single().path
+        val changed = decomposedModifiers().filterIsInstance<CapturedModifier.Clip>().single().path
+        val restored = decomposedModifiers().filterIsInstance<CapturedModifier.Clip>().single().path
+
+        // Then
+        assertThat(first).isEqualTo("M 0.0,0.0 L 100.0,0.0 L 100.0,50.0 L 0.0,50.0 Z")
+        assertThat(changed).isEqualTo("M 10.0,5.0 L 90.0,5.0 L 90.0,45.0 L 10.0,45.0 Z")
+        assertThat(restored).isSameAs(first)
+        assertThat(outlineCalls).isEqualTo(3)
+    }
+
+    @Test
+    fun `M read a changed radius W decompose() { same shape object and bounds }`() {
+        // Given
+        val fakeShape: Shape = mock()
+        graphicsLayerNode(mapOf("clip" to true, "shape" to fakeShape))
+        whenever(mockSemanticsUtils.resolveCornerRadius(eq(fakeShape), any(), any())).thenReturn(10f)
+        val first = decomposedModifiers().filterIsInstance<CapturedModifier.Clip>().single().path
+
+        // When
+        whenever(mockSemanticsUtils.resolveCornerRadius(eq(fakeShape), any(), any())).thenReturn(12f)
+        val changed = decomposedModifiers().filterIsInstance<CapturedModifier.Clip>().single().path
+
+        // Then
+        assertThat(changed).startsWith("M 12.0,0 L 88.0,0 A 12.0,12.0")
+        assertThat(changed).isNotEqualTo(first)
     }
 
     // endregion
