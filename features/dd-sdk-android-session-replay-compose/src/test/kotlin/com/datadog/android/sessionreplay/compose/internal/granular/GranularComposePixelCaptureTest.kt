@@ -361,4 +361,99 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
             }
         }
     }
+
+    @ParameterizedTest
+    @CsvSource("5,2,16", "27,10,20", "48,18,18")
+    fun `M preserve placeholder geometry without drawing W decompose() { mixed pixels unavailable }`(
+        fakeHeightPx: Int,
+        fakeHeightDp: Long,
+        fakePaddedHeight: Long
+    ) {
+        // Given
+        val stubDrawing = drawingEffectNode()
+        scene(stubDrawing)
+        whenever(stubDrawing.boundsInRoot).thenReturn(ComposeRect(42f, 508f, 1038f, (508 + fakeHeightPx).toFloat()))
+        whenever(mockHost.width).thenReturn(1080)
+        whenever(mockHost.height).thenReturn(2640)
+        val captures = mutableListOf<PendingPixelCapture>()
+        mockStatic(Bitmap::class.java).use { bitmaps ->
+            // When
+            val result = testedPixelDecomposer.decompose(
+                mockHost,
+                request(
+                    screenDensity = 2.625f,
+                    unclassifiedPixelCaptureUnavailableLabel = "Image",
+                    pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it }
+                )
+            )
+
+            // Then
+            val captured = checkNotNull(result)
+            val placeholder = captured.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+            assertThat(placeholder.label).isEqualTo("Image")
+            assertThat(placeholder.bounds).isEqualTo(CapturedBounds(16, 194, 379, fakePaddedHeight))
+            assertThat(placeholder.clip).isEqualTo(
+                if (fakePaddedHeight > fakeHeightDp) CapturedClip(bottom = fakePaddedHeight - fakeHeightDp) else null
+            )
+            assertThat(captured.nodes.single().bounds).isEqualTo(CapturedBounds(16, 194, 379, fakeHeightDp))
+            assertThat(captured.nodes.single().children.single().identity).isEqualTo(placeholder.identity)
+            assertThat(fakeRasterizer.callCount).isZero()
+            assertThat(captures).isEmpty()
+            bitmaps.verifyNoInteractions()
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M retain unavailable content fallback W decompose() { empty or outside host }`(fakeOutside: Boolean) {
+        // Given
+        val stubLeaf = node()
+        scene(stubLeaf)
+        whenever(stubLeaf.boundsInRoot).thenReturn(
+            if (fakeOutside) ComposeRect(1081f, 0f, 1100f, 10f) else ComposeRect(0f, 0f, 10f, 10f)
+        )
+        whenever(mockHost.width).thenReturn(if (fakeOutside) 1080 else 0)
+        whenever(mockHost.height).thenReturn(if (fakeOutside) 2640 else 0)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(unclassifiedPixelCaptureUnavailableLabel = "Image")
+        )
+
+        // Then
+        val placeholder = checkNotNull(result).wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.label).isEqualTo("Content")
+        assertThat(placeholder.clip).isNull()
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M retain privacy decisions W decompose() { mixed pixels unavailable and protected sibling }`(
+        fakeOverlap: Boolean
+    ) {
+        // Given
+        val stubDrawing = node()
+        whenever(stubDrawing.boundsInRoot).thenReturn(ComposeRect(0f, 0f, 20f, 20f))
+        val stubProtected = node(bounds = GlobalBounds(if (fakeOverlap) 0L else 20L, 0, 20, 10))
+        scene(stubDrawing, stubProtected)
+        whenever(mockHost.width).thenReturn(1080)
+        whenever(mockHost.height).thenReturn(2640)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                unclassifiedPixelCaptureUnavailableLabel = "Image",
+                pixelCapturePlaceholderLabelFor = { _, bounds -> if (bounds.width == 20L) "Private" else null }
+            )
+        )
+
+        // Then
+        assertThat(checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>())
+            .extracting<String> { it.label }
+            .containsExactlyInAnyOrder("Private", if (fakeOverlap) "Content" else "Image")
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
 }

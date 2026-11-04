@@ -393,6 +393,7 @@ internal class ComposeVisualParityRegressionTest {
                     internalLogger = InternalLogger.UNBOUND,
                     shouldContinue = { true },
                     pixelCapturePlaceholderLabelFor = { _, _ -> null },
+                    unclassifiedPixelCaptureUnavailableLabel = null,
                     pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
                     nativeViewHandoff = { _, _, _, _ -> false }
                 )
@@ -484,6 +485,7 @@ internal class ComposeVisualParityRegressionTest {
                             internalLogger = InternalLogger.UNBOUND,
                             shouldContinue = { true },
                             pixelCapturePlaceholderLabelFor = { _, _ -> null },
+                            unclassifiedPixelCaptureUnavailableLabel = null,
                             pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
                             nativeViewHandoff = { _, _, _, _ -> false }
                         )
@@ -546,6 +548,7 @@ internal class ComposeVisualParityRegressionTest {
                 internalLogger = InternalLogger.UNBOUND,
                 shouldContinue = { true },
                 pixelCapturePlaceholderLabelFor = { _, _ -> null },
+                unclassifiedPixelCaptureUnavailableLabel = null,
                 pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
                 nativeViewHandoff = { _, _, _, _ -> false }
             )
@@ -578,6 +581,7 @@ internal class ComposeVisualParityRegressionTest {
                     internalLogger = InternalLogger.UNBOUND,
                     shouldContinue = { true },
                     pixelCapturePlaceholderLabelFor = { _, _ -> null },
+                    unclassifiedPixelCaptureUnavailableLabel = null,
                     pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
                     nativeViewHandoff = { _, _, _, _ -> false }
                 )

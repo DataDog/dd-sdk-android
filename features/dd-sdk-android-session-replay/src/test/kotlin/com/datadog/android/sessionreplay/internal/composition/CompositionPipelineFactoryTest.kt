@@ -57,6 +57,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.Mockito
 import org.mockito.Mockito.mockConstruction
@@ -123,6 +125,39 @@ internal class CompositionPipelineFactoryTest {
         }
         whenever(mockApplication.assets) doReturn mockAssetManager
         whenever(mockTextDetector.withExecutor(any(), any(), any(), any())) doReturn mockBoundTextDetector
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M configure mixed pixel preflight W create { detector availability }`(fakeDetectorAvailable: Boolean) {
+        // Given
+        val stubDetector: TextDetector? = if (fakeDetectorAvailable) mock() else null
+        var capturedLabel: String? = null
+        mockConstruction(AndroidWindowTraversal::class.java) { _, context ->
+            // The label is the traversal's only String argument.
+            capturedLabel = context.arguments().filterIsInstance<String>().singleOrNull()
+        }.use { traversals ->
+            val testedFactory = createFactory(
+                dynamicOptimizationEnabled = false,
+                snapshotProducerFactory = null,
+                textDetector = stubDetector
+            )
+
+            // When
+            testedFactory.create(
+                mock<ResourceDataStoreManager>(),
+                mock<ResourcesWriter>(),
+                mock<RecordWriter>(),
+                mock<RumContextProvider>(),
+                mockApplication,
+                mock<EmbeddedContentSlotRegistry>(),
+                null
+            )
+
+            // Then
+            assertThat(traversals.constructed()).hasSize(1)
+            assertThat(capturedLabel).isEqualTo(if (fakeDetectorAvailable) null else "Image")
+        }
     }
 
     @Test
@@ -789,7 +824,7 @@ internal class CompositionPipelineFactoryTest {
     private fun createFactory(
         dynamicOptimizationEnabled: Boolean,
         textDetector: TextDetector? = null,
-        snapshotProducerFactory: (ActiveWindowSource, RumContextProvider) -> CapturedSnapshotProducer = { _, _ ->
+        snapshotProducerFactory: ((ActiveWindowSource, RumContextProvider) -> CapturedSnapshotProducer)? = { _, _ ->
             NoOpCapturedSnapshotProducer()
         },
         recordingTimeBankFactory: () -> TimeBank = { mock() }

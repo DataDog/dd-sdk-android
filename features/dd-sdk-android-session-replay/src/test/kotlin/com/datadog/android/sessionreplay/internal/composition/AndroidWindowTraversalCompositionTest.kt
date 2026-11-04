@@ -331,6 +331,31 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         verify(decomposer).decompose(eq(composeHost), any())
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M forward mixed pixel availability W traverseWindow() { compose host }`(fakeUnavailable: Boolean) {
+        // Given
+        val root = mockViewGroup(GlobalBounds(0, 0, 300, 300))
+        val composeHost = mockView(GlobalBounds(0, 0, 300, 300))
+        whenever(root.childCount).thenReturn(1)
+        whenever(root.getChildAt(0)).thenReturn(composeHost)
+        val fakeLabel = if (fakeUnavailable) "Image" else null
+        var capturedRequest: CompositionHostDecomposeRequest? = null
+        val mockDecomposer: CompositionHostDecomposer = mock()
+        whenever(mockDecomposer.canDecompose(composeHost)).thenReturn(true)
+        whenever(mockDecomposer.decompose(eq(composeHost), any())).thenAnswer {
+            capturedRequest = it.getArgument(1)
+            CompositionHostDecomposeResult(emptyList(), emptyList(), emptyList(), emptyMap())
+        }
+
+        // When
+        traversal(compositionHostDecomposer = mockDecomposer, unclassifiedPixelCaptureUnavailableLabel = fakeLabel)
+            .traverseWindow(root, identityFactory.window("window"), identityFactory, fakeContext)
+
+        // Then
+        assertThat(checkNotNull(capturedRequest).unclassifiedPixelCaptureUnavailableLabel).isEqualTo(fakeLabel)
+    }
+
     @Test
     fun `M invoke the decomposer and splice its result W traverseWindow() { compose host }`(
         @Forgery fakeRootBounds: GlobalBounds,

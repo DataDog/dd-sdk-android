@@ -180,6 +180,7 @@ internal class ComposeCaptureRegressionTest {
         internalLogger = InternalLogger.UNBOUND,
         shouldContinue = { true },
         pixelCapturePlaceholderLabelFor = { _, _ -> null },
+        unclassifiedPixelCaptureUnavailableLabel = null,
         pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
         nativeViewHandoff = { _, _, _, _ -> false }
     )

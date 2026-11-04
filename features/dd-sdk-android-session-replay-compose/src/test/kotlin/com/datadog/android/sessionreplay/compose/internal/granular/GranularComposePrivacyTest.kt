@@ -329,8 +329,9 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         assertThat(fakeCaptures.single().skipsTextDetection).isFalse()
     }
 
-    @Test
-    fun `M retain ownership of rendered painter pixels W decompose() { source image }`() {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M retain ownership of rendered painter pixels W decompose() { source image }`(fakeUnavailable: Boolean) {
         // Given
         val stubImage = node()
         scene(stubImage)
@@ -341,7 +342,11 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         // When
         testedDecomposer.decompose(
             mockHost,
-            request(pendingPixelCaptureSink = PendingPixelCaptureSink { fakeCaptures += it })
+            request(
+                pendingPixelCaptureSink = PendingPixelCaptureSink { fakeCaptures += it },
+                // Source images keep their capture path when mixed content is unavailable.
+                unclassifiedPixelCaptureUnavailableLabel = if (fakeUnavailable) "Image" else null
+            )
         )
 
         // Then

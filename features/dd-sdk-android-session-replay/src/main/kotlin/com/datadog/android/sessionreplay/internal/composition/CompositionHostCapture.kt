@@ -23,7 +23,8 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
  */
 internal class CompositionHostCapture(
     private val decomposer: CompositionHostDecomposer,
-    private val internalLogger: InternalLogger
+    private val internalLogger: InternalLogger,
+    private val unclassifiedPixelCaptureUnavailableLabel: String?
 ) {
     @UiThread
     fun canDecompose(view: View): Boolean =
@@ -60,6 +61,7 @@ internal class CompositionHostCapture(
                     GlobalBounds(bounds.x, bounds.y, bounds.width, bounds.height)
                 )
             },
+            unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel,
             pendingPixelCaptureSink = PendingPixelCaptureSink { pendingPixelCaptures += it },
             nativeViewHandoff = { interopView, childIdentity, imagePrivacy, textPrivacy ->
                 val copy = if (shouldContinue()) {

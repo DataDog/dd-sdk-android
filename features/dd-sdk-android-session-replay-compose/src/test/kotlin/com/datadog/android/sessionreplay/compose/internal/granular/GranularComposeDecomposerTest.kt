@@ -480,6 +480,7 @@ internal class GranularComposeDecomposerTest {
             internalLogger = mock(),
             shouldContinue = { true },
             pixelCapturePlaceholderLabelFor = { _, _ -> null },
+            unclassifiedPixelCaptureUnavailableLabel = null,
             pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
             nativeViewHandoff = nativeHandoff
         )

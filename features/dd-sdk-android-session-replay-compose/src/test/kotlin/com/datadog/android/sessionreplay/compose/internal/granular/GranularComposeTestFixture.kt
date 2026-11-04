@@ -120,7 +120,8 @@ internal abstract class GranularComposeTestFixture {
         imagePrivacy: ImagePrivacy = ImagePrivacy.MASK_NONE,
         nativeViewHandoff: (View, CapturedIdentity, ImagePrivacy, TextAndInputPrivacy) -> Boolean =
             { _, _, _, _ -> false },
-        screenDensity: Float = 2f
+        screenDensity: Float = 2f,
+        unclassifiedPixelCaptureUnavailableLabel: String? = null
     ) =
         CompositionHostDecomposeRequest(
             identityFactory = stubIdentityFactory,
@@ -133,6 +134,7 @@ internal abstract class GranularComposeTestFixture {
             internalLogger = mockLogger,
             shouldContinue = shouldContinue,
             pixelCapturePlaceholderLabelFor = pixelCapturePlaceholderLabelFor,
+            unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel,
             pendingPixelCaptureSink = pendingPixelCaptureSink,
             nativeViewHandoff = nativeViewHandoff
         )

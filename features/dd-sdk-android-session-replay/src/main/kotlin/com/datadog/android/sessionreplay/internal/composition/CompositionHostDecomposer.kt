@@ -90,6 +90,10 @@ interface CompositionHostDecomposer {
  * large-enough region) - the same decision the native View pixel-fallback path applies before
  * drawing anything, so the label text and size threshold stay single-sourced with the native path
  * rather than duplicated across the module boundary.
+ * @param unclassifiedPixelCaptureUnavailableLabel A label for generic mixed pixels that cannot be
+ * resolved, for example without a text detector: such content gets this placeholder before the host
+ * is drawn. Source images, glyph-only pixels and proved text-free drawing keep their own capture
+ * paths. Null preserves ordinary capture.
  * @param pendingPixelCaptureSink Where a decomposer deposits a raster capture of content it can't
  * describe structurally, once [pixelCapturePlaceholderLabelFor] has permitted it - mirrors the
  * native path's own `CapturedMappingContext.pendingPixelCaptureSink`. Captures are kept only if the
@@ -113,6 +117,7 @@ class CompositionHostDecomposeRequest(
     val internalLogger: InternalLogger,
     val shouldContinue: () -> Boolean,
     val pixelCapturePlaceholderLabelFor: (imagePrivacy: ImagePrivacy, bounds: CapturedBounds) -> String?,
+    val unclassifiedPixelCaptureUnavailableLabel: String?,
     val pendingPixelCaptureSink: PendingPixelCaptureSink,
     val nativeViewHandoff: (
         view: View,

@@ -106,6 +106,7 @@ internal class GranularComposeCancellationTest {
             internalLogger = mock(),
             shouldContinue = { fakeShouldContinue },
             pixelCapturePlaceholderLabelFor = { _, _ -> null },
+            unclassifiedPixelCaptureUnavailableLabel = null,
             pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
             nativeViewHandoff = { _, _, _, _ -> false }
         )

@@ -42,8 +42,11 @@ import org.mockito.quality.Strictness
 @ForgeConfiguration(SessionReplayComposeForgeConfigurator::class)
 internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
 
-    @Test
-    fun `M preserve custom font pixels W decompose() { visible static text and masked images }`() {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M preserve custom font pixels W decompose() { visible static text and masked images }`(
+        fakeUnavailable: Boolean
+    ) {
         // Given
         val stubText = node()
         scene(stubText)
@@ -61,7 +64,9 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
             request(
                 privacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
                 imagePrivacy = ImagePrivacy.MASK_ALL,
-                pendingPixelCaptureSink = PendingPixelCaptureSink { registered += it }
+                pendingPixelCaptureSink = PendingPixelCaptureSink { registered += it },
+                // Glyph-only pixels keep their capture path when mixed content is unavailable.
+                unclassifiedPixelCaptureUnavailableLabel = if (fakeUnavailable) "Image" else null
             )
         )
 

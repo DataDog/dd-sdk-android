@@ -32,6 +32,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedWebViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.LegacyCapturedViewMapper
+import com.datadog.android.sessionreplay.internal.composition.mapper.PixelCaptureEligibility
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistry
 import com.datadog.android.sessionreplay.internal.recorder.ComposedOptionSelectorDetector
 import com.datadog.android.sessionreplay.internal.recorder.DefaultOptionSelectorDetector
@@ -227,9 +228,13 @@ internal class DefaultCompositionPipelineFactory(
         )
     }
 
+    // Without a text detector, generic mixed-content crops would be drawn only to be discarded.
+    private fun unclassifiedPixelCaptureUnavailableLabel(): String? =
+        if (textDetector == null) PixelCaptureEligibility.MASK_ALL_CONTENT_LABEL else null
+
     private fun createWindowSource(internalLogger: InternalLogger): ActiveWindowSource {
         val hostCapture = compositionHostDecomposer?.let {
-            CompositionHostCapture(it, internalLogger)
+            CompositionHostCapture(it, internalLogger, unclassifiedPixelCaptureUnavailableLabel())
         }
         val touchPrivacyReader = WindowTouchPrivacyReader(
             internalLogger = internalLogger,
@@ -284,7 +289,8 @@ internal class DefaultCompositionPipelineFactory(
                 ),
                 optionSelectorDetector = optionSelectorDetector(customOptionSelectorDetectors),
                 heatmapResolver = heatmapResolver,
-                embeddedContentMapper = embeddedContentMapper
+                embeddedContentMapper = embeddedContentMapper,
+                unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel()
             ),
             touchPrivacyManager = touchPrivacyManager,
             embeddedContentMapper = embeddedContentMapper
