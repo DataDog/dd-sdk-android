@@ -82,7 +82,7 @@ internal class CompositionHostCaptureTest {
         )
         fakeChildIdentity = fakeContext.identityFactory.composeNode(fakeHostIdentity, fakeNodeName)
         fakeNativeCopy = WindowCopyResult.Present(fakeWindow, emptyMap())
-        testedCapture = CompositionHostCapture(mockDecomposer, mockLogger, null, null)
+        testedCapture = CompositionHostCapture(mockDecomposer, mockLogger, null, null, null)
         whenever(mockNativeCopier(eq(mockInteropView), eq(fakeChildIdentity), any())).thenReturn(fakeNativeCopy)
     }
 

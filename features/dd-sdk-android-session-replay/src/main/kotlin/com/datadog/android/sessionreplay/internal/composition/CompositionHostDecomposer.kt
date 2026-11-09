@@ -96,6 +96,8 @@ interface CompositionHostDecomposer {
  * paths. Null preserves ordinary capture.
  * @param sourceImageResources The current pipeline's lookup of already-resolved, unmodified source-image
  * resources. Null preserves ordinary source capture.
+ * @param textResources The current pipeline's lookup of already-resolved glyph resources. Null
+ * preserves ordinary glyph capture.
  * @param pendingPixelCaptureSink Where a decomposer deposits a raster capture of content it can't
  * describe structurally, once [pixelCapturePlaceholderLabelFor] has permitted it - mirrors the
  * native path's own `CapturedMappingContext.pendingPixelCaptureSink`. Captures are kept only if the
@@ -121,6 +123,7 @@ class CompositionHostDecomposeRequest(
     val pixelCapturePlaceholderLabelFor: (imagePrivacy: ImagePrivacy, bounds: CapturedBounds) -> String?,
     val unclassifiedPixelCaptureUnavailableLabel: String?,
     val sourceImageResources: CompositionSourceImageResources?,
+    val textResources: CompositionTextResources?,
     val pendingPixelCaptureSink: PendingPixelCaptureSink,
     val nativeViewHandoff: (
         view: View,

@@ -134,7 +134,8 @@ internal abstract class AndroidWindowTraversalTestFixture {
         optionSelectorDetector: OptionSelectorDetector = mock(),
         heatmapResolver: HeatmapIdentifierResolver? = null,
         embeddedContentMapper: CapturedEmbeddedContentMapper? = null,
-        unclassifiedPixelCaptureUnavailableLabel: String? = null
+        unclassifiedPixelCaptureUnavailableLabel: String? = null,
+        textResources: CompositionTextResources? = null
     ) = AndroidWindowTraversal(
         mapperRegistry = CapturedViewMapperRegistry(typedMappers, fallback, mock()),
         internalLogger = internalLogger,
@@ -149,7 +150,8 @@ internal abstract class AndroidWindowTraversalTestFixture {
         optionSelectorDetector = optionSelectorDetector,
         heatmapResolver = heatmapResolver,
         embeddedContentMapper = embeddedContentMapper,
-        unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel
+        unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel,
+        textResources = textResources
     )
 
     /** These trees are tiny and the deadline is generous, so a call is expected to complete in one slice. */

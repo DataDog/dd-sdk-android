@@ -90,11 +90,18 @@ internal class AndroidWindowTraversal(
     private val heatmapResolver: HeatmapIdentifierResolver? = null,
     private val embeddedContentMapper: CapturedEmbeddedContentMapper? = null,
     unclassifiedPixelCaptureUnavailableLabel: String? = null,
-    sourceImageResources: CompositionSourceImageResources? = null
+    sourceImageResources: CompositionSourceImageResources? = null,
+    textResources: CompositionTextResources? = null
 ) {
     private val occlusionDetector = ViewOcclusionDetector(drawableToColorMapper, viewUtilsInternal, internalLogger)
     private val compositionHostCapture = compositionHostDecomposer?.let {
-        CompositionHostCapture(it, internalLogger, unclassifiedPixelCaptureUnavailableLabel, sourceImageResources)
+        CompositionHostCapture(
+            it,
+            internalLogger,
+            unclassifiedPixelCaptureUnavailableLabel,
+            sourceImageResources,
+            textResources
+        )
     }
 
     @UiThread

@@ -340,6 +340,7 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         whenever(root.childCount).thenReturn(1)
         whenever(root.getChildAt(0)).thenReturn(composeHost)
         val fakeLabel = if (fakeUnavailable) "Image" else null
+        val stubTextResources: CompositionTextResources = mock()
         var capturedRequest: CompositionHostDecomposeRequest? = null
         val mockDecomposer: CompositionHostDecomposer = mock()
         whenever(mockDecomposer.canDecompose(composeHost)).thenReturn(true)
@@ -349,11 +350,16 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         }
 
         // When
-        traversal(compositionHostDecomposer = mockDecomposer, unclassifiedPixelCaptureUnavailableLabel = fakeLabel)
-            .traverseWindow(root, identityFactory.window("window"), identityFactory, fakeContext)
+        traversal(
+            compositionHostDecomposer = mockDecomposer,
+            unclassifiedPixelCaptureUnavailableLabel = fakeLabel,
+            textResources = stubTextResources
+        ).traverseWindow(root, identityFactory.window("window"), identityFactory, fakeContext)
 
         // Then
-        assertThat(checkNotNull(capturedRequest).unclassifiedPixelCaptureUnavailableLabel).isEqualTo(fakeLabel)
+        val request = checkNotNull(capturedRequest)
+        assertThat(request.unclassifiedPixelCaptureUnavailableLabel).isEqualTo(fakeLabel)
+        assertThat(request.textResources).isSameAs(stubTextResources)
     }
 
     @Test

@@ -357,7 +357,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fixture = Fixture(fakeScope)
         stubResolution(fakeResourceId)
         var detections = 0
-        val detector = TextDetector { _, _ -> detections++ }
+        val detector = textDetector { _, _ -> detections++ }
 
         // When
         val processed = process(fixture, detector, captures = listOf(fixture.pending.copy(isTextOnly = true)))
@@ -442,6 +442,49 @@ internal class PixelFallbackSnapshotProcessorTest {
         verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["fresh", "hit", "failure", "nonText"])
+    fun `M publish only successfully resolved text resources W process()`(
+        fakeKind: String,
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(any())) doReturn fakeSignature
+        stubResolution(fakeResourceId.takeIf { fakeKind != "failure" })
+        val testedProcessor = createProcessor(textDetector = null)
+        stubTextPixels(fixture.bitmap)
+        val fakeKey = CompositionTextResourceKey()
+        testedProcessor.textResources.registerCapture(fakeKey, fixture.bitmap)
+        val fakeCapture = fixture.pending.copy(
+            isTextOnly = fakeKind != "nonText",
+            skipsTextDetection = fakeKind == "nonText"
+        )
+        if (fakeKind == "hit") {
+            process(fixture, textDetector = null, captures = listOf(fakeCapture), testedProcessor = testedProcessor)
+            // Replace the registration while the signature stays remembered.
+            val stubOtherPixels: Bitmap = mock()
+            stubTextPixels(stubOtherPixels)
+            testedProcessor.textResources.registerCapture(fakeKey, stubOtherPixels)
+            process(
+                fixture,
+                textDetector = null,
+                captures = listOf(fakeCapture.copy(bitmap = stubOtherPixels)),
+                testedProcessor = testedProcessor
+            )
+            assertThat(testedProcessor.textResources.findResourceId(fakeKey)).isEqualTo(fakeResourceId)
+        }
+
+        // When
+        process(fixture, textDetector = null, captures = listOf(fakeCapture), testedProcessor = testedProcessor)
+
+        // Then
+        assertThat(testedProcessor.textResources.findResourceId(fakeKey))
+            .isEqualTo(fakeResourceId.takeIf { fakeKind == "fresh" || fakeKind == "hit" })
+    }
+
     @Test
     fun `M take the remembered resource without encoding again W process { the same source image resolved before }`(
         @StringForgery fakeScope: String,
@@ -476,7 +519,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fixture = Fixture(fakeScope)
         whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
         var detections = 0
-        val detector = TextDetector { _, onComplete ->
+        val detector = textDetector { _, onComplete ->
             detections++
             onComplete(TextDetectionOutcome.Detected(listOf(Rect(0, 0, 5, 5))))
         }
@@ -2715,6 +2758,12 @@ internal class PixelFallbackSnapshotProcessorTest {
         assertThat(testedProcessor.sourceImageResources.findResourceId(stubSource)).isNull()
         testedProcessor.sourceImageResources.registerSourceCopy(stubSource, copy)
         return stubSource
+    }
+
+    private fun stubTextPixels(bitmap: Bitmap) {
+        whenever(bitmap.width).thenReturn(120)
+        whenever(bitmap.height).thenReturn(80)
+        whenever(bitmap.config).thenReturn(Bitmap.Config.ARGB_8888)
     }
 
     private fun stubResolution(resourceId: String?) {

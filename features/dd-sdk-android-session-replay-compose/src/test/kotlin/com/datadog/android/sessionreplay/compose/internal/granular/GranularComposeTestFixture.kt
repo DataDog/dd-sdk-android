@@ -31,6 +31,7 @@ import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
 import com.datadog.android.sessionreplay.internal.composition.CompositionSourceImageResources
+import com.datadog.android.sessionreplay.internal.composition.CompositionTextResources
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
@@ -123,7 +124,8 @@ internal abstract class GranularComposeTestFixture {
             { _, _, _, _ -> false },
         screenDensity: Float = 2f,
         unclassifiedPixelCaptureUnavailableLabel: String? = null,
-        sourceImageResources: CompositionSourceImageResources? = null
+        sourceImageResources: CompositionSourceImageResources? = null,
+        textResources: CompositionTextResources? = null
     ) =
         CompositionHostDecomposeRequest(
             identityFactory = stubIdentityFactory,
@@ -138,6 +140,7 @@ internal abstract class GranularComposeTestFixture {
             pixelCapturePlaceholderLabelFor = pixelCapturePlaceholderLabelFor,
             unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel,
             sourceImageResources = sourceImageResources,
+            textResources = textResources,
             pendingPixelCaptureSink = pendingPixelCaptureSink,
             nativeViewHandoff = nativeViewHandoff
         )

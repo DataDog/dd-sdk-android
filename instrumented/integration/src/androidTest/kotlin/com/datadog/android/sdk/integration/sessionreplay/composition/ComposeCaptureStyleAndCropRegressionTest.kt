@@ -36,6 +36,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
+import com.datadog.android.sessionreplay.compose.internal.granular.ComposeTextRasterizer
 import com.datadog.android.sessionreplay.compose.internal.granular.DefaultComposeHostCaptureRasterizer
 import com.datadog.android.sessionreplay.compose.internal.granular.GranularComposeDecomposer
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
@@ -135,7 +136,10 @@ internal class ComposeCaptureStyleAndCropRegressionTest {
         val activity = composeRule.activity
         val factory = DefaultCapturedIdentityFactory(RumViewIdentityScope("style-regression"))
         val identity = factory.composeHost(factory.window("window"), "host")
-        val candidate = GranularComposeDecomposer()
+        // Exercise the structured metadata cache; measured glyph pixels have separate round-trip coverage.
+        val candidate = GranularComposeDecomposer(
+            textRasterizer = ComposeTextRasterizer { _, _, _, _ -> null }
+        )
         repeat(3) { value ->
             composeRule.runOnIdle { version.value = value }
             composeRule.runOnIdle {
@@ -189,6 +193,7 @@ internal class ComposeCaptureStyleAndCropRegressionTest {
         pixelCapturePlaceholderLabelFor = { _, _ -> null },
         unclassifiedPixelCaptureUnavailableLabel = null,
         sourceImageResources = null,
+        textResources = null,
         pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
         nativeViewHandoff = { _, _, _, _ -> false }
     )

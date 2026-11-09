@@ -154,7 +154,8 @@ internal class DefaultCompositionPipelineFactory(
                     heatmapResolver,
                     embeddedContentSlotRegistry,
                     resourceResolverBundle.resourceResolver,
-                    pixelProcessor.sourceImageResources
+                    pixelProcessor.sourceImageResources,
+                    pixelProcessor.textResources
                 ),
             processor = ChainedCapturedSnapshotProcessor(
                 ExecutorCapturedSnapshotProcessor(
@@ -203,7 +204,8 @@ internal class DefaultCompositionPipelineFactory(
             resourceDataQueueHandler = resourceResolverBundle.dataQueueHandler,
             textDetector = boundTextDetector,
             textDetectionExecutor = textDetectionExecutor,
-            sourceImageResources = pixelProcessor.sourceImageResources
+            sourceImageResources = pixelProcessor.sourceImageResources,
+            textResources = pixelProcessor.textResources
         )
     }
 
@@ -237,12 +239,13 @@ internal class DefaultCompositionPipelineFactory(
 
     private fun createWindowSource(internalLogger: InternalLogger): ActiveWindowSource {
         val hostCapture = compositionHostDecomposer?.let {
-            // Touch privacy reads never decompose, so they need no source-image resources.
+            // Touch privacy reads never decompose, so they need no image or glyph resources.
             CompositionHostCapture(
                 it,
                 internalLogger,
                 unclassifiedPixelCaptureUnavailableLabel(),
-                sourceImageResources = null
+                sourceImageResources = null,
+                textResources = null
             )
         }
         val touchPrivacyReader = WindowTouchPrivacyReader(
@@ -269,7 +272,8 @@ internal class DefaultCompositionPipelineFactory(
         heatmapResolver: HeatmapIdentifierResolver?,
         embeddedContentSlotRegistry: EmbeddedContentSlotRegistry,
         resourceResolver: ResourceResolver,
-        sourceImageResources: DefaultCompositionSourceImageResources
+        sourceImageResources: DefaultCompositionSourceImageResources,
+        textResources: DefaultCompositionTextResources
     ): CapturedSnapshotProducer {
         val canDetectSize = textDetectorSizeCheck(textDetector, sdkCore.internalLogger)
         val embeddedContentMapper = CapturedEmbeddedContentMapper(
@@ -301,6 +305,7 @@ internal class DefaultCompositionPipelineFactory(
                 heatmapResolver = heatmapResolver,
                 embeddedContentMapper = embeddedContentMapper,
                 sourceImageResources = sourceImageResources,
+                textResources = textResources,
                 unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel()
             ),
             touchPrivacyManager = touchPrivacyManager,

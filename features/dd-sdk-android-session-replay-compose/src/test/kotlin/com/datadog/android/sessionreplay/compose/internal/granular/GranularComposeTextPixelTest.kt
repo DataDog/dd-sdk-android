@@ -8,15 +8,20 @@ package com.datadog.android.sessionreplay.compose.internal.granular
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ModifierInfo
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
+import com.datadog.android.sessionreplay.compose.internal.utils.ComposeWindowOffset
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
+import com.datadog.android.sessionreplay.internal.composition.CompositionTextResources
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.utils.GlobalBounds
@@ -128,12 +133,92 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
         // When
         val result = testedDecomposer.decompose(
             mockHost,
-            request(privacy = fakePrivacy, pendingPixelCaptureSink = PendingPixelCaptureSink { registered += it })
+            request(
+                privacy = fakePrivacy,
+                pendingPixelCaptureSink = PendingPixelCaptureSink { registered += it },
+                textResources = mock()
+            )
         )
 
         // Then
         assertThat(checkNotNull(result).wireframes.single()).isInstanceOf(CapturedWireframe.Text::class.java)
         assertThat(registered).isEmpty()
+    }
+
+    @Test
+    fun `M emit resolved glyphs at current bounds without pending pixels W decompose()`() {
+        // Given
+        val stubText = node()
+        scene(stubText)
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+            .thenReturn(TextLayoutInfo("Current", Color.Black.value, 20, FontFamily(Font(42))))
+        val stubResources: CompositionTextResources = mock()
+        val registered = mutableListOf<PendingPixelCapture>()
+        val testedDecomposer = decomposer(
+            object : ComposeTextRasterizer {
+                override fun rasterize(
+                    node: SemanticsNode,
+                    text: TextLayoutInfo,
+                    modifiers: List<ModifierInfo>,
+                    windowOffset: ComposeWindowOffset
+                ): RasterizedComposeText? = error("Expected the resource-aware path")
+
+                override fun rasterize(
+                    node: SemanticsNode,
+                    text: TextLayoutInfo,
+                    modifiers: List<ModifierInfo>,
+                    windowOffset: ComposeWindowOffset,
+                    resources: CompositionTextResources
+                ): RasterizedComposeText {
+                    assertThat(resources).isSameAs(stubResources)
+                    return RasterizedComposeText(null, GlobalBounds(12, 24, 80, 30), "glyph")
+                }
+            }
+        )
+
+        // When
+        val result = testedDecomposer.decompose(
+            mockHost,
+            request(
+                privacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
+                pendingPixelCaptureSink = PendingPixelCaptureSink { registered += it },
+                textResources = stubResources
+            )
+        )
+
+        // Then
+        val pixel = checkNotNull(result).wireframes.single() as CapturedWireframe.Pixel
+        assertThat(pixel.bounds).isEqualTo(CapturedBounds(12, 24, 80, 30))
+        assertThat(pixel.resource).isEqualTo(PixelResource.Resolved("glyph", "image/webp"))
+        assertThat(registered).isEmpty()
+    }
+
+    @Test
+    fun `M count resolved glyphs against the host capture limit W decompose()`() {
+        // Given
+        val stubTexts = List(101) { node() }
+        scene(*stubTexts.toTypedArray())
+        stubTexts.forEach { stubText ->
+            whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+                .thenReturn(TextLayoutInfo("Current", Color.Black.value, 20, FontFamily(Font(42))))
+        }
+        var captures = 0
+        val testedDecomposer = decomposer { _, _, _, _ ->
+            captures++
+            RasterizedComposeText(null, GlobalBounds(0, 0, 10, 10), "glyph")
+        }
+
+        // When
+        val result = testedDecomposer.decompose(
+            mockHost,
+            request(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS, textResources = mock())
+        )
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(captures).isEqualTo(100)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(100)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Text>()).hasSize(1)
     }
 
     @ParameterizedTest

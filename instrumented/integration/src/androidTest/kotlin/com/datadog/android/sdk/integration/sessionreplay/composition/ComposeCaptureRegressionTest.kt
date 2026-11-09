@@ -182,6 +182,7 @@ internal class ComposeCaptureRegressionTest {
         pixelCapturePlaceholderLabelFor = { _, _ -> null },
         unclassifiedPixelCaptureUnavailableLabel = null,
         sourceImageResources = null,
+        textResources = null,
         pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
         nativeViewHandoff = { _, _, _, _ -> false }
     )

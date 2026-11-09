@@ -61,6 +61,9 @@ internal class PixelFallbackSnapshotProcessor(
     // Lets the Compose decomposer reuse an unchanged source image without copying it again.
     val sourceImageResources = DefaultCompositionSourceImageResources(undetectedContent)
 
+    // Lets the Compose decomposer reuse unchanged glyphs without drawing them again.
+    val textResources = DefaultCompositionTextResources(undetectedContent)
+
     // Preserve retry requests that arrive while another retry is pending.
     private val retryRecaptureLock = Any()
     private var retryRecaptureRequested = false
@@ -310,15 +313,19 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
+        // Only source images and glyphs have resources that the Compose decomposer reuses.
+        private fun publishReusableResource(signature: Long) {
+            if (capture.isSourceImage) sourceImageResources.onSourceResolved(capture.bitmap, signature)
+            if (capture.isTextOnly) textResources.onTextResolved(capture.bitmap, signature)
+        }
+
         private fun resolveUndetected() {
             val signature = signatureGenerator.generateSignature(capture.bitmap)
 
             @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and its keys are never null.
             val remembered = signature?.let { undetectedContent.get(it) }
             if (remembered != null) {
-                if (capture.isSourceImage && signature != null) {
-                    sourceImageResources.onSourceResolved(capture.bitmap, signature)
-                }
+                publishReusableResource(signature)
                 resolve(PixelOutcome.Resolved(remembered))
             } else {
                 encode(signature, forThisCapture = true)
@@ -449,7 +456,7 @@ internal class PixelFallbackSnapshotProcessor(
                         if (signature != null) {
                             @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
                             rememberedContent.put(signature, resourceId)
-                            if (capture.isSourceImage) sourceImageResources.onSourceResolved(capture.bitmap, signature)
+                            publishReusableResource(signature)
                         }
                         if (forThisCapture && signature != null && !capture.isResolvedWithoutDetection) {
                             content.hasNewResult.set(true)

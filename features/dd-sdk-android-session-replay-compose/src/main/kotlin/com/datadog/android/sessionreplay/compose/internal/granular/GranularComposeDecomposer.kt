@@ -675,11 +675,20 @@ internal class GranularComposeDecomposer(
             val hasBudget = textPixelCaptures + pendingCaptures.size < MAX_PIXEL_CAPTURES_PER_HOST &&
                 request.shouldContinue()
             if ((standardFont && !info.requiresPixelCapture) || !hasBudget) return null
-            val captured = textRasterizer.rasterize(node, info, modifiers, windowOffset) ?: return null
+            val resources = request.textResources
+            val captured = if (resources == null) {
+                textRasterizer.rasterize(node, info, modifiers, windowOffset)
+            } else {
+                textRasterizer.rasterize(node, info, modifiers, windowOffset, resources)
+            } ?: return null
             val pixelIdentity = request.identityFactory.imageWireframe(nodeIdentity)
-            request.pendingPixelCaptureSink.register(
-                PendingPixelCapture(pixelIdentity, nodeIdentity, captured.bitmap, isTextOnly = true)
-            )
+            val resource = captured.resourceId?.let { PixelResource.Resolved(it, "image/webp") } ?: run {
+                val pixels = captured.bitmap ?: return null
+                request.pendingPixelCaptureSink.register(
+                    PendingPixelCapture(pixelIdentity, nodeIdentity, pixels, isTextOnly = true)
+                )
+                PixelResource.Unresolved
+            }
             textPixelCaptures++
             return CapturedWireframe.Pixel(
                 identity = pixelIdentity,
@@ -689,7 +698,7 @@ internal class GranularComposeDecomposer(
                     captured.bounds.width,
                     captured.bounds.height
                 ),
-                resource = PixelResource.Unresolved,
+                resource = resource,
                 clip = clipToVisible(node, captured.bounds)
             )
         }

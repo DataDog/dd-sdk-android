@@ -395,6 +395,7 @@ internal class ComposeVisualParityRegressionTest {
                     pixelCapturePlaceholderLabelFor = { _, _ -> null },
                     unclassifiedPixelCaptureUnavailableLabel = null,
                     sourceImageResources = null,
+                    textResources = null,
                     pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
                     nativeViewHandoff = { _, _, _, _ -> false }
                 )
@@ -488,6 +489,7 @@ internal class ComposeVisualParityRegressionTest {
                             pixelCapturePlaceholderLabelFor = { _, _ -> null },
                             unclassifiedPixelCaptureUnavailableLabel = null,
                             sourceImageResources = null,
+                            textResources = null,
                             pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
                             nativeViewHandoff = { _, _, _, _ -> false }
                         )
@@ -552,6 +554,7 @@ internal class ComposeVisualParityRegressionTest {
                 pixelCapturePlaceholderLabelFor = { _, _ -> null },
                 unclassifiedPixelCaptureUnavailableLabel = null,
                 sourceImageResources = null,
+                textResources = null,
                 pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
                 nativeViewHandoff = { _, _, _, _ -> false }
             )
@@ -586,6 +589,7 @@ internal class ComposeVisualParityRegressionTest {
                     pixelCapturePlaceholderLabelFor = { _, _ -> null },
                     unclassifiedPixelCaptureUnavailableLabel = null,
                     sourceImageResources = null,
+                    textResources = null,
                     pendingPixelCaptureSink = PendingPixelCaptureSink { captures += it },
                     nativeViewHandoff = { _, _, _, _ -> false }
                 )

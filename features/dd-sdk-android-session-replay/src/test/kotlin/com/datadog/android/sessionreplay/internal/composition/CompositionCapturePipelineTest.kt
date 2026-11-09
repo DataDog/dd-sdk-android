@@ -6,6 +6,8 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import android.graphics.Bitmap
+import androidx.collection.LruCache
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.recorder.Recorder
@@ -84,6 +86,36 @@ internal class CompositionCapturePipelineTest {
             mockConstructionExecutor,
             mockInternalLogger
         )
+    }
+
+    @Test
+    fun `M preserve reusable glyphs through pause and clear them on disposal W lifecycle`() {
+        // Given
+        val rawCache = LruCache<Long, String>(1)
+        val testedResources = DefaultCompositionTextResources(rawCache)
+        val fakeKey = CompositionTextResourceKey()
+        val stubPixels: Bitmap = mock()
+        whenever(stubPixels.width).thenReturn(1)
+        whenever(stubPixels.height).thenReturn(1)
+        whenever(stubPixels.config).thenReturn(Bitmap.Config.ARGB_8888)
+        testedResources.registerCapture(fakeKey, stubPixels)
+        rawCache.put(1L, "glyph")
+        testedResources.onTextResolved(stubPixels, 1L)
+        val testedPipeline = CompositionCapturePipeline(
+            mock(),
+            mock(),
+            mock(),
+            mockConstructionExecutor,
+            mockInternalLogger,
+            textResources = testedResources
+        )
+
+        // When + Then
+        testedPipeline.stopRecorders()
+        testedPipeline.resumeRecorders()
+        assertThat(testedResources.findResourceId(fakeKey)).isEqualTo("glyph")
+        testedPipeline.stopProcessingRecords()
+        assertThat(testedResources.findResourceId(fakeKey)).isNull()
     }
 
     @Test
