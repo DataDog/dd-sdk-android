@@ -63,10 +63,14 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.lang.ref.WeakReference
+import java.lang.reflect.Modifier
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -483,6 +487,45 @@ internal class PixelFallbackSnapshotProcessorTest {
         // Then
         assertThat(testedProcessor.textResources.findResourceId(fakeKey))
             .isEqualTo(fakeResourceId.takeIf { fakeKind == "fresh" || fakeKind == "hit" })
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M release completed pixels independently W process() { sibling still pending }`(
+        fakeShared: Boolean,
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val fakeCallbacks = mutableListOf<ResourceResolverCallback>()
+        doAnswer {
+            fakeCallbacks += it.getArgument<ResourceResolverCallback>(1)
+            null
+        }.whenever(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
+        val fakeSecondBitmap: Bitmap = if (fakeShared) fixture.bitmap else mock()
+        val fakeSecond = fixture.otherPending.copy(bitmap = fakeSecondBitmap, isTextOnly = true)
+        val fakeRequest = SnapshotProcessingRequest(
+            generationContext(FAKE_DEADLINE_NS),
+            fixture.twoPixelSnapshot,
+            listOf(fixture.pendingSkippingDetection, fakeSecond),
+            fixture.identityFactory
+        )
+        val fakeResults = mutableListOf<SnapshotProcessingResult>()
+        createProcessor(textDetector = null).process(fakeRequest) { fakeResults += it }
+
+        // When
+        fakeCallbacks.removeAt(0).onSuccess("first")
+
+        // Then
+        assertThat(fakeResults).isEmpty()
+        val fakeRetained = retainedClosureValues(fakeCallbacks.single())
+        assertThat(fakeRetained).doesNotContain(fakeRequest, fixture.pendingSkippingDetection)
+        if (!fakeShared) assertThat(fakeRetained).doesNotContain(fixture.bitmap)
+        assertThat(fakeRetained).contains(fakeSecond, fakeSecondBitmap, fixture.twoPixelSnapshot)
+        fakeCallbacks.single().onSuccess("second")
+        assertThat(fakeResults).hasSize(1)
+        verify(fixture.bitmap, never()).recycle()
+        verify(fakeSecondBitmap, never()).recycle()
     }
 
     @Test
@@ -2764,6 +2807,30 @@ internal class PixelFallbackSnapshotProcessorTest {
         whenever(bitmap.width).thenReturn(120)
         whenever(bitmap.height).thenReturn(80)
         whenever(bitmap.config).thenReturn(Bitmap.Config.ARGB_8888)
+    }
+
+    // Follows closures and the captures they hold, without depending on garbage collection or Mockito's history.
+    private fun retainedClosureValues(owner: Any): Set<Any> {
+        val values = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        val pending = ArrayDeque<Any>()
+        pending.add(owner)
+        while (pending.isNotEmpty()) {
+            val value = pending.removeFirst()
+            if (!values.add(value)) continue
+            when {
+                value is AtomicReference<*> -> value.get()?.let(pending::add)
+                value is SnapshotProcessingRequest -> pending.addAll(value.pendingPixelCaptures)
+                value is PendingPixelCapture -> pending.add(value.bitmap)
+                value is Function<*> || value is ResourceResolverCallback ||
+                    value.javaClass.name.endsWith("\$CaptureResolution") -> {
+                    value.javaClass.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }.forEach {
+                        it.isAccessible = true
+                        it.get(value)?.let(pending::add)
+                    }
+                }
+            }
+        }
+        return values
     }
 
     private fun stubResolution(resourceId: String?) {

@@ -99,15 +99,18 @@ internal class PixelFallbackSnapshotProcessor(
             return CancellableCaptureWork.NONE
         }
 
+        // Kept apart from the request, whose captures would keep every bitmap until the last capture is done.
+        val generation = request.generation
+        val snapshot = request.snapshot as CapturedFullSnapshot
         val outcomes = ConcurrentHashMap<Long, PixelOutcome>()
         val content = SnapshotContent(pending.size)
         val remaining = AtomicInteger(pending.size)
         val onCaptureDone: () -> Unit = {
-            if (remaining.decrementAndGet() == 0) finish(request, outcomes, content, callback)
+            if (remaining.decrementAndGet() == 0) finish(generation, snapshot, outcomes, content, callback)
         }
 
         val resolutions = pending.mapNotNull { capture ->
-            val token = request.generation.createWorkToken()
+            val token = generation.createWorkToken()
             if (token == null) {
                 onCaptureDone()
                 return@mapNotNull null
@@ -121,7 +124,7 @@ internal class PixelFallbackSnapshotProcessor(
         // Armed before any detector is called, so a call that blocks cannot stop the captures waiting for
         // detection from timing out.
         if (textDetector != null && remaining.get() > 0 && pending.any { !it.isResolvedWithoutDetection }) {
-            scheduleDetectionTimeout(request.generation, resolutions)
+            scheduleDetectionTimeout(generation, resolutions)
         }
         resolutions.forEach { it.start() }
 
@@ -165,12 +168,13 @@ internal class PixelFallbackSnapshotProcessor(
     }
 
     private fun finish(
-        request: SnapshotProcessingRequest,
+        generation: CaptureGenerationContext,
+        snapshot: CapturedFullSnapshot,
         outcomes: Map<Long, PixelOutcome>,
         content: SnapshotContent,
         callback: SnapshotProcessingCallback
     ) {
-        if (request.generation.isActive()) {
+        if (generation.isActive()) {
             var settled = 0
             var unsettled = 0
             outcomes.values.forEach { if (it.isSettled) settled++ else unsettled++ }
@@ -189,8 +193,8 @@ internal class PixelFallbackSnapshotProcessor(
                 requestRetryRecapture()
             }
         }
-        val resolvedSnapshot = applyOutcomes(request.snapshot as CapturedFullSnapshot, outcomes)
-        callback.onProcessed(SnapshotProcessingResult.Completed(request.generation.id, resolvedSnapshot))
+        val resolvedSnapshot = applyOutcomes(snapshot, outcomes)
+        callback.onProcessed(SnapshotProcessingResult.Completed(generation.id, resolvedSnapshot))
     }
 
     private fun applyOutcomes(snapshot: CapturedFullSnapshot, outcomes: Map<Long, PixelOutcome>): CapturedFullSnapshot {
