@@ -7,6 +7,8 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.core.metrics.PerformanceMetric
+import com.datadog.android.core.metrics.TelemetryMetricType
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.recorder.RecordingTimeBank
 import com.datadog.android.sessionreplay.internal.recorder.TimeBank
@@ -22,6 +24,11 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.whenever
 import java.util.concurrent.TimeUnit
 
 @Extensions(
@@ -595,6 +602,50 @@ internal class SnapshotCaptureOrchestratorTest {
     }
 
     @Test
+    fun `M send a successful Capture Record metric W requestCapture() { snapshot produced }`(forge: Forge) {
+        // Given
+        val fakeFixture = Fixture(forge)
+        val mockPerformanceMetric = fakeFixture.stubCaptureRecordMetric()
+        fakeFixture.testedOrchestrator.start()
+
+        // When
+        fakeFixture.testedOrchestrator.requestCapture()
+        fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+
+        // Then
+        verify(mockPerformanceMetric).stopAndSend(true)
+    }
+
+    @Test
+    fun `M send a failed Capture Record metric W requestCapture() { no snapshot produced }`(forge: Forge) {
+        // Given
+        val fakeFixture = Fixture(forge, snapshotToProduce = null)
+        val mockPerformanceMetric = fakeFixture.stubCaptureRecordMetric()
+        fakeFixture.testedOrchestrator.start()
+
+        // When
+        fakeFixture.testedOrchestrator.requestCapture()
+        fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+
+        // Then
+        verify(mockPerformanceMetric).stopAndSend(false)
+    }
+
+    @Test
+    fun `M not measure a capture W requestCapture() { capture time budget is exhausted }`(forge: Forge) {
+        // Given
+        val fakeFixture = Fixture(forge, timeBudget = FakeTimeBudget(canStart = false))
+        fakeFixture.testedOrchestrator.start()
+
+        // When
+        fakeFixture.testedOrchestrator.requestCapture()
+        fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+
+        // Then
+        verifyNoInteractions(fakeFixture.mockInternalLogger)
+    }
+
+    @Test
     fun `M skip traversal W requestCapture() { capture time budget is exhausted }`(forge: Forge) {
         // Given
         val fakeTimeBudget = FakeTimeBudget(canStart = false)
@@ -899,9 +950,11 @@ internal class SnapshotCaptureOrchestratorTest {
         val fakeGenerationBudgetNs: Long = forge.aGenerationBudgetNs(),
         onProducerCapture: () -> Unit = {},
         onFrameSkipped: () -> Unit = {},
-        internalLogger: InternalLogger = InternalLogger.UNBOUND
+        internalLogger: InternalLogger = mock()
     ) {
         val fakeSnapshot = snapshotToProduce
+        val mockInternalLogger: InternalLogger = internalLogger
+        val fakeMethodCallSamplingRate = forge.aFloat(min = 0f, max = 100f)
         val fakeClock = FakeClock().apply { nowNs = fakeStartNs }
         val fakeCaptureScheduler = FakeScheduler()
         val fakeExpiryScheduler = FakeScheduler()
@@ -927,10 +980,24 @@ internal class SnapshotCaptureOrchestratorTest {
             captureDelayNs = IMMEDIATE,
             generationBudgetNs = fakeGenerationBudgetNs,
             onFrameSkipped = onFrameSkipped,
-            internalLogger = internalLogger
+            internalLogger = internalLogger,
+            methodCallSamplingRate = fakeMethodCallSamplingRate
         )
 
         fun expiryTask(): ScheduledTask = fakeExpiryScheduler.tasks.single { it.delayNs == fakeGenerationBudgetNs }
+
+        fun stubCaptureRecordMetric(): PerformanceMetric {
+            val mockPerformanceMetric: PerformanceMetric = mock()
+            whenever(
+                mockInternalLogger.startPerformanceMeasure(
+                    "com.datadog.android.sessionreplay.internal.composition.SnapshotCaptureOrchestrator",
+                    TelemetryMetricType.MethodCalled,
+                    fakeMethodCallSamplingRate,
+                    "Capture Record"
+                )
+            ) doReturn mockPerformanceMetric
+            return mockPerformanceMetric
+        }
     }
 
     private class FakeClock : CaptureTimeProvider {

@@ -8,6 +8,9 @@ package com.datadog.android.sessionreplay.internal.composition
 
 import androidx.annotation.MainThread
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.feature.measureMethodCallPerf
+import com.datadog.android.core.metrics.MethodCallSamplingRate
+import com.datadog.android.sessionreplay.internal.recorder.withinSRBenchmarkSpan
 import java.util.concurrent.TimeUnit
 
 private const val SNAPSHOT_PRODUCER_FAILED_MESSAGE = "Composition snapshot producer threw an exception"
@@ -31,7 +34,8 @@ internal class SnapshotCaptureOrchestrator(
     private val captureDelayNs: Long = DEFAULT_CAPTURE_DELAY_NS,
     private val generationBudgetNs: Long = DEFAULT_GENERATION_BUDGET_NS,
     private val onFrameSkipped: () -> Unit = {},
-    private val internalLogger: InternalLogger = InternalLogger.UNBOUND
+    private val internalLogger: InternalLogger = InternalLogger.UNBOUND,
+    private val methodCallSamplingRate: Float = MethodCallSamplingRate.LOW.rate
 ) {
     private val lock = Any()
     private var isRunning = false
@@ -105,7 +109,16 @@ internal class SnapshotCaptureOrchestrator(
         if (!isStillActive) return
 
         val captureResult = active.generation.runMainThreadCaptureUnit(admissionAlreadyGranted = true) {
-            safeCapture(producer, internalLogger, active.generation)
+            // Same metric and benchmark span as the legacy recorder, so the two pipelines compare directly.
+            internalLogger.measureMethodCallPerf(
+                METHOD_CALL_CALLER_CLASS,
+                METHOD_CALL_CAPTURE_RECORD,
+                methodCallSamplingRate
+            ) {
+                withinSRBenchmarkSpan(BENCHMARK_SPAN_SNAPSHOT_PRODUCER, isContainer = true) {
+                    safeCapture(producer, internalLogger, active.generation)
+                }
+            }
         }
         val snapshot = when (captureResult) {
             is MainThreadCaptureResult.Completed -> captureResult.value
@@ -265,6 +278,9 @@ internal class SnapshotCaptureOrchestrator(
     }
 
     private companion object {
+        const val METHOD_CALL_CAPTURE_RECORD = "Capture Record"
+        const val BENCHMARK_SPAN_SNAPSHOT_PRODUCER = "SnapshotProducer"
+        val METHOD_CALL_CALLER_CLASS = SnapshotCaptureOrchestrator::class.java
         const val MAX_EXPIRY_RETRIES = 2
         val DEFAULT_CAPTURE_DELAY_NS: Long = TimeUnit.MILLISECONDS.toNanos(64)
         val DEFAULT_GENERATION_BUDGET_NS: Long = TimeUnit.MILLISECONDS.toNanos(90)
