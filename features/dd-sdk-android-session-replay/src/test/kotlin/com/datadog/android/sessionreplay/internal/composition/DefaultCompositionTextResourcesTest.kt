@@ -26,7 +26,6 @@ import java.util.concurrent.TimeUnit
 internal class DefaultCompositionTextResourcesTest {
     private val rawCache = LruCache<Long, String>(200)
     private val stubSdk: BuildSdkVersionProvider = mock {
-        on { version }.thenReturn(36)
         on { isAtLeastO }.thenReturn(true)
     }
     private val testedResources = DefaultCompositionTextResources(rawCache, buildSdkVersionProvider = stubSdk)
@@ -81,7 +80,7 @@ internal class DefaultCompositionTextResourcesTest {
     @ValueSource(
         strings = [
             "generation", "width", "height", "config", "alpha", "premultiplied",
-            "density", "colorSpace", "recycled", "gainmap"
+            "density", "colorSpace", "recycled"
         ]
     )
     fun `M reject changed output before publication W onTextResolved`(changed: String) {
@@ -99,7 +98,6 @@ internal class DefaultCompositionTextResourcesTest {
             "density" -> whenever(stubPixels.density).thenReturn(480)
             "colorSpace" -> whenever(stubPixels.colorSpace).thenReturn(mock<ColorSpace>())
             "recycled" -> whenever(stubPixels.isRecycled).thenReturn(true)
-            "gainmap" -> whenever(stubPixels.hasGainmap()).thenReturn(true)
         }
 
         // When
@@ -111,7 +109,7 @@ internal class DefaultCompositionTextResourcesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["recycled", "emptyWidth", "emptyHeight", "alpha8", "missingConfig", "gainmap"])
+    @ValueSource(strings = ["recycled", "emptyWidth", "emptyHeight", "alpha8", "missingConfig"])
     fun `M reject ineligible pixels W registerCapture`(kind: String) {
         // Given
         val fakeKey = CompositionTextResourceKey()
@@ -122,7 +120,6 @@ internal class DefaultCompositionTextResourcesTest {
             "emptyHeight" -> whenever(stubPixels.height).thenReturn(0)
             "alpha8" -> whenever(stubPixels.config).thenReturn(Bitmap.Config.ALPHA_8)
             "missingConfig" -> whenever(stubPixels.config).thenReturn(null)
-            "gainmap" -> whenever(stubPixels.hasGainmap()).thenReturn(true)
         }
 
         // When

@@ -37,6 +37,7 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
 import org.junit.jupiter.api.BeforeEach
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -163,7 +164,7 @@ internal abstract class GranularComposeTestFixture {
 
     protected fun text(node: SemanticsNode, text: String): TextLayoutInfo {
         val layout = TextLayoutInfo(text, 0u, forge.aLong(min = 1L, max = 64L), null)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(node), any(), any())).thenReturn(layout)
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(node), any(), any(), anyOrNull())).thenReturn(layout)
         return layout
     }
 }

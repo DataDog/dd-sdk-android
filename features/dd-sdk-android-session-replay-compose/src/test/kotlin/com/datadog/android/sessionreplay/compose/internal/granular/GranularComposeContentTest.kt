@@ -46,6 +46,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -218,7 +219,7 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
             },
             textOverflow = MobileSegment.TruncationMode.valueOf(fakeTruncation.name)
         )
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(child), any(), any())).thenReturn(layout)
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(child), any(), any(), anyOrNull())).thenReturn(layout)
 
         // When
         val result = testedDecomposer.decompose(mockHost, request())
@@ -245,7 +246,7 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         whenever(mockSemanticsUtils.resolveTextBounds(eq(stubText), any()))
             .thenReturn(if (fakeAttached) fakeContent else null)
         whenever(mockSemanticsUtils.isEditable(stubText)).thenReturn(fakeEditable)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any(), anyOrNull()))
             .thenReturn(TextLayoutInfo("Coco Chanel", Color.Black.value, 14, FontFamily.SansSerif))
 
         // When
@@ -314,7 +315,9 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
             fakeText.copy(text = "Fifth")
         )
         val fakeNodes = fakeTexts.map { info ->
-            node().also { whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(it), any(), any())).thenReturn(info) }
+            node().also {
+                whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(it), any(), any(), anyOrNull())).thenReturn(info)
+            }
         }
         scene(*fakeNodes.toTypedArray())
 
@@ -338,7 +341,7 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         val fakeText = TextLayoutInfo(fakeTextValue, Color.Blue.value, 12L, null)
         val fakeNodes = List(2) { node() }
         fakeNodes.forEach { node ->
-            whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(node), any(), any())).thenReturn(fakeText)
+            whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(node), any(), any(), anyOrNull())).thenReturn(fakeText)
         }
         scene(*fakeNodes.toTypedArray())
         val mockFormatter: ColorStringFormatter = mock()
@@ -367,7 +370,7 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         val child = node()
         scene(child)
         val layout = text(child, fakeMessage)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(child), any(), any())).thenAnswer {
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(child), any(), any(), anyOrNull())).thenAnswer {
             val logger = it.getArgument<InternalLogger>(1)
             logger.log(InternalLogger.Level.WARN, InternalLogger.Target.TELEMETRY, { fakeMessage }, onlyOnce = true)
             layout

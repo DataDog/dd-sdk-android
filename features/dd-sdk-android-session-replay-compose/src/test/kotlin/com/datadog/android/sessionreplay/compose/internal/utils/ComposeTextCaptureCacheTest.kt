@@ -42,6 +42,16 @@ internal class ComposeTextCaptureCacheTest {
     }
 
     @Test
+    fun `M restore source text W get() { ellipsized display text }`() {
+        // Given: the source is cached as weakly as the display text, never inside the stored copy.
+        val fakeResult = result("Current…").copy(sourceText = "Current text")
+        testedCache.put(1, fakeState, stubModifier, fakeResult)
+
+        // When / Then
+        assertThat(testedCache.get(1, fakeState, stubModifier)).isEqualTo(fakeResult)
+    }
+
+    @Test
     fun `M invalidate mapped text W get() {paragraph constraints size modifier or node changes}`() {
         // Given
         val fakeResult = result("Current text")

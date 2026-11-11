@@ -47,14 +47,17 @@ import androidx.compose.ui.text.TextLayoutInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
@@ -83,6 +86,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
@@ -806,32 +810,40 @@ internal class SemanticsUtilsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [1, 2])
-    fun `M preserve measured multiline layout W resolveTextLayoutInfo`(lineCount: Int, forge: Forge) {
-        // Given
+    @CsvSource("1, false", "2, false", "1, true", "2, true")
+    fun `M rasterize only overflowing layouts W resolveTextLayoutInfo { single or multiline text }`(
+        lineCount: Int,
+        hasVisualOverflow: Boolean,
+        forge: Forge
+    ) {
+        // Given: the player wraps fitting text itself, but cannot reproduce a measured clip or ellipsis.
         val data = setupTextLayoutMocks(forge)
         whenever(data.textLayoutResult.lineCount) doReturn lineCount
+        whenever(data.textLayoutResult.hasVisualOverflow) doReturn hasVisualOverflow
 
         // When
         val result = testedSemanticsUtils.resolveTextLayoutInfo(mockSemanticsNode, mockInternalLogger)
 
         // Then
-        assertThat(result?.requiresPixelCapture).isEqualTo(lineCount > 1)
+        assertThat(result?.requiresPixelCapture).isEqualTo(hasVisualOverflow)
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M identify unsupported text styling W resolveTextLayoutInfo`(styled: Boolean, forge: Forge) {
+    @MethodSource("textStyles")
+    fun `M rasterize only unsupported styling W resolveTextLayoutInfo`(
+        style: TextStyle,
+        expectsPixels: Boolean,
+        forge: Forge
+    ) {
         // Given
         val data = setupTextLayoutMocks(forge)
-        val style = TextStyle(fontWeight = if (styled) FontWeight.Bold else FontWeight.Normal)
         whenever(data.textLayoutResult.layoutInput.style) doReturn style
 
         // When
         val result = testedSemanticsUtils.resolveTextLayoutInfo(mockSemanticsNode, mockInternalLogger)
 
         // Then
-        assertThat(result?.requiresPixelCapture).isEqualTo(styled)
+        assertThat(result?.requiresPixelCapture).isEqualTo(expectsPixels)
     }
 
     @Test
@@ -841,7 +853,7 @@ internal class SemanticsUtilsTest {
         val stubCache: ComposeTextCaptureCache = mock()
         val fakeState = ComposeTextCaptureCache.State(Any(), 1L, 2L)
         val style = TextStyle(color = Color.Red, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        val measured = MeasuredTextLayout("Measured text", style, true)
+        val measured = MeasuredTextLayout("Measured text", style)
         whenever(mockReflectionUtils.isTextStringSimpleElement(mockModifier)) doReturn true
         whenever(stubCache.state(any(), any())) doReturn fakeState
         whenever(stubCache.measuredLayout(fakeState)) doReturn measured
@@ -2635,6 +2647,21 @@ internal class SemanticsUtilsTest {
     }
 
     companion object {
+        // Material type scale defaults stay structured; heavier weights, italics and wide spacing do not.
+        @JvmStatic
+        fun textStyles(): List<Arguments> = listOf(
+            Arguments.of(TextStyle(fontWeight = FontWeight.Normal), false),
+            Arguments.of(TextStyle(fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp), false),
+            Arguments.of(TextStyle(lineHeight = 24.sp, letterSpacing = (-0.25).sp), false),
+            Arguments.of(TextStyle(fontSize = 16.sp, letterSpacing = 0.03.em), false),
+            Arguments.of(TextStyle(fontWeight = FontWeight.SemiBold), true),
+            Arguments.of(TextStyle(fontWeight = FontWeight.Light), true),
+            Arguments.of(TextStyle(fontStyle = FontStyle.Italic), true),
+            Arguments.of(TextStyle(letterSpacing = 1.25.sp), true),
+            Arguments.of(TextStyle(fontSize = 16.sp, letterSpacing = 0.1.em), true),
+            Arguments.of(TextStyle(textDecoration = TextDecoration.Underline), true)
+        )
+
         /**
          * Minimum rect span (in pixels) that guarantees a non-zero GlobalBounds dimension after
          * dividing by the maximum possible fakeDensity (10f). Without this guard,

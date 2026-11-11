@@ -8,8 +8,6 @@ package com.datadog.android.sessionreplay.compose.internal.granular
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ModifierInfo
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
@@ -19,7 +17,6 @@ import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
-import com.datadog.android.sessionreplay.compose.internal.utils.ComposeWindowOffset
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.CompositionTextResources
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
@@ -37,6 +34,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
@@ -55,11 +53,11 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
         // Given
         val stubText = node()
         scene(stubText)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any(), anyOrNull()))
             .thenReturn(TextLayoutInfo("250.00 €", Color.Black.value, 20, FontFamily(Font(42))))
         val fakeBitmap: Bitmap = mock()
         val registered = mutableListOf<PendingPixelCapture>()
-        val testedDecomposer = decomposer { _, _, _, _ ->
+        val testedDecomposer = decomposer { _, _, _, _, _, _, _ ->
             RasterizedComposeText(fakeBitmap, GlobalBounds(12, 24, 80, 30))
         }
 
@@ -91,10 +89,10 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
         // Given
         val stubText = node()
         scene(stubText)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any(), anyOrNull()))
             .thenReturn(TextLayoutInfo("Long title", Color.Black.value, 20, FontFamily(Font(42))))
         whenever(mockSemanticsUtils.resolveVisibleBounds(eq(stubText), any())).thenReturn(GlobalBounds(16, 45, 272, 36))
-        val testedDecomposer = decomposer { _, _, _, _ ->
+        val testedDecomposer = decomposer { _, _, _, _, _, _, _ ->
             RasterizedComposeText(mock(), GlobalBounds(16, 45, 390, 36))
         }
 
@@ -123,12 +121,12 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
         // Given
         val stubText = node(input = fakeInputSemantics)
         scene(stubText)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any(), anyOrNull()))
             .thenReturn(TextLayoutInfo("sensitive", Color.Black.value, 20, FontFamily(Font(42))))
         whenever(mockSemanticsUtils.isEditable(stubText)).thenReturn(fakeEditable)
         whenever(mockSemanticsUtils.isPassword(stubText)).thenReturn(fakePassword)
         val registered = mutableListOf<PendingPixelCapture>()
-        val testedDecomposer = decomposer { _, _, _, _ -> error("Protected text must remain semantic") }
+        val testedDecomposer = decomposer { _, _, _, _, _, _, _ -> error("Protected text must remain semantic") }
 
         // When
         val result = testedDecomposer.decompose(
@@ -150,29 +148,14 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
         // Given
         val stubText = node()
         scene(stubText)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any(), anyOrNull()))
             .thenReturn(TextLayoutInfo("Current", Color.Black.value, 20, FontFamily(Font(42))))
         val stubResources: CompositionTextResources = mock()
         val registered = mutableListOf<PendingPixelCapture>()
         val testedDecomposer = decomposer(
-            object : ComposeTextRasterizer {
-                override fun rasterize(
-                    node: SemanticsNode,
-                    text: TextLayoutInfo,
-                    modifiers: List<ModifierInfo>,
-                    windowOffset: ComposeWindowOffset
-                ): RasterizedComposeText? = error("Expected the resource-aware path")
-
-                override fun rasterize(
-                    node: SemanticsNode,
-                    text: TextLayoutInfo,
-                    modifiers: List<ModifierInfo>,
-                    windowOffset: ComposeWindowOffset,
-                    resources: CompositionTextResources
-                ): RasterizedComposeText {
-                    assertThat(resources).isSameAs(stubResources)
-                    return RasterizedComposeText(null, GlobalBounds(12, 24, 80, 30), "glyph")
-                }
+            ComposeTextRasterizer { _, _, _, _, _, resources, _ ->
+                assertThat(resources).isSameAs(stubResources)
+                RasterizedComposeText(null, GlobalBounds(12, 24, 80, 30), "glyph")
             }
         )
 
@@ -199,11 +182,11 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
         val stubTexts = List(101) { node() }
         scene(*stubTexts.toTypedArray())
         stubTexts.forEach { stubText ->
-            whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+            whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any(), anyOrNull()))
                 .thenReturn(TextLayoutInfo("Current", Color.Black.value, 20, FontFamily(Font(42))))
         }
         var captures = 0
-        val testedDecomposer = decomposer { _, _, _, _ ->
+        val testedDecomposer = decomposer { _, _, _, _, _, _, _ ->
             captures++
             RasterizedComposeText(null, GlobalBounds(0, 0, 10, 10), "glyph")
         }
@@ -233,7 +216,7 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
             "cursive" -> FontFamily.Cursive
             else -> FontFamily.SansSerif
         }
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any(), anyOrNull()))
             .thenReturn(TextLayoutInfo("Standard text", Color.Black.value, 14, fakeFont))
 
         // When
@@ -251,7 +234,7 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
         // Given
         val stubText = node()
         scene(stubText)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any())).thenReturn(
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any(), anyOrNull())).thenReturn(
             TextLayoutInfo(
                 "Standard text",
                 Color.Black.value,
@@ -261,7 +244,7 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
             )
         )
         var rasterizations = 0
-        val testedDecomposer = decomposer { _, _, _, _ ->
+        val testedDecomposer = decomposer { _, _, _, _, _, _, _ ->
             rasterizations++
             RasterizedComposeText(mock(), GlobalBounds(0, 0, 80, 20))
         }

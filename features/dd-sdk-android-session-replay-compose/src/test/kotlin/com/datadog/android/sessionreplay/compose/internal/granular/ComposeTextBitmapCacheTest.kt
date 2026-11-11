@@ -26,7 +26,7 @@ internal class ComposeTextBitmapCacheTest {
     private val fakeParagraph = Any()
     private val fakeState = ComposeTextCaptureCache.State(fakeParagraph, 10L, 20L)
     private val stubBitmap: Bitmap = mock()
-    private val fakePaint = ComposeTextBitmapCache.Paint(mock(), 3L, "Current text")
+    private val fakePaint = ComposeTextBitmapCache.DrawInputs(mock(), 3L, "Current text")
 
     @Test
     fun `M reuse glyph bitmap W measured text and immutable paint are unchanged`() {

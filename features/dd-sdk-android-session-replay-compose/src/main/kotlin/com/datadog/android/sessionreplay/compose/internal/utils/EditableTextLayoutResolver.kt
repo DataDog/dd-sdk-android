@@ -8,23 +8,42 @@ package com.datadog.android.sessionreplay.compose.internal.utils
 
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.ModifierInfo
+import com.datadog.android.api.InternalLogger
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection
+import com.datadog.android.sessionreplay.compose.internal.reflection.getSafe
+import java.lang.reflect.InvocationTargetException
 
-/** Reads only the inner text layout's coordinates; no editable text or selection is reflected. */
-@Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Optional internals; unknown runtimes keep the fallback.
-internal fun editableTextCoordinates(modifiers: List<ModifierInfo>): LayoutCoordinates? {
-    val modifier = modifiers.firstOrNull {
-        it.modifier.javaClass.name == "androidx.compose.foundation.text.input.internal.CoreTextFieldSemanticsModifier"
-    }?.modifier ?: return null
+/**
+ * Reads only the inner text layout's coordinates; no editable text or selection is reflected. The
+ * reflective lookups are resolved once; unknown runtimes keep the semantic fallback.
+ */
+@Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Optional internals; failures keep the fallback.
+internal fun editableTextCoordinates(
+    modifiers: List<ModifierInfo>,
+    internalLogger: InternalLogger
+): LayoutCoordinates? {
+    val modifierClass = ComposeReflection.CoreTextFieldSemanticsModifierClass ?: return null
+    val modifier = modifiers.firstOrNull { modifierClass.isInstance(it.modifier) }?.modifier ?: return null
+    val state = ComposeReflection.StateFieldOfCoreTextFieldSemanticsModifier?.getSafe(modifier) ?: return null
+    val getter = ComposeReflection.LayoutCoordinatesMethodOfTextFieldState ?: return null
     return try {
-        val state = modifier.javaClass.getDeclaredField("state").apply { isAccessible = true }.get(modifier)
-            ?: return null
-        val getter = state.javaClass.methods.firstOrNull {
-            it.parameterTypes.isEmpty() && it.name.substringBefore('$') == "getLayoutCoordinates"
-        } ?: return null
         (getter.invoke(state) as? LayoutCoordinates)?.takeIf { it.isAttached }
-    } catch (_: ReflectiveOperationException) {
+    } catch (e: ReflectiveOperationException) {
+        logEditableLayoutFailure(internalLogger, e)
         null
-    } catch (_: SecurityException) {
+    } catch (e: IllegalArgumentException) {
+        logEditableLayoutFailure(internalLogger, e)
         null
     }
+}
+
+private fun logEditableLayoutFailure(internalLogger: InternalLogger, error: Exception) {
+    val cause = (error as? InvocationTargetException)?.targetException ?: error
+    internalLogger.log(
+        InternalLogger.Level.WARN,
+        InternalLogger.Target.TELEMETRY,
+        { "Unable to read editable text layout coordinates" },
+        cause,
+        onlyOnce = true
+    )
 }

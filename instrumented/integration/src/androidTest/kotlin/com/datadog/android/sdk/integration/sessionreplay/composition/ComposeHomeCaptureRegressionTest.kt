@@ -197,7 +197,15 @@ internal class ComposeHomeCaptureRegressionTest {
                 val info = checkNotNull(utils.resolveTextLayoutInfo(node, InternalLogger.UNBOUND))
                 val bitmap = checkNotNull(
                     checkNotNull(
-                        rasterizer.rasterize(node, info, node.layoutInfo.getModifierInfo(), ComposeWindowOffset.NONE)
+                        rasterizer.rasterize(
+                            node,
+                            info,
+                            node.layoutInfo.getModifierInfo(),
+                            ComposeWindowOffset.NONE,
+                            null,
+                            null,
+                            InternalLogger.UNBOUND
+                        )
                     ).bitmap
                 )
                 try {

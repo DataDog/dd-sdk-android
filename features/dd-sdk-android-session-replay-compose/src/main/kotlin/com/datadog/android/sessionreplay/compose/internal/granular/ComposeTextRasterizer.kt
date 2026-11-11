@@ -22,6 +22,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.toSize
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.compose.internal.utils.ComposeTextCaptureCache
 import com.datadog.android.sessionreplay.compose.internal.utils.ComposeWindowOffset
@@ -39,84 +40,73 @@ internal data class RasterizedComposeText(
 
 /** Only paints the measured paragraph. It never draws or crops the host view or sibling content. */
 internal fun interface ComposeTextRasterizer {
-    fun rasterize(
-        node: SemanticsNode,
-        text: TextLayoutInfo,
-        modifiers: List<ModifierInfo>,
-        windowOffset: ComposeWindowOffset
-    ): RasterizedComposeText?
-
-    /** Existing rasterizers retain their ordinary behavior when the native pipeline offers reuse. */
+    /**
+     * [state] is the node's measured text state for this capture, if its internals were readable.
+     * [resources] lets unchanged glyphs reuse an already resolved resource instead of new pixels.
+     * [internalLogger] is bound to the SDK core performing this capture.
+     */
+    @Suppress("LongParameterList") // One call carries the capture's measured state, resources and logger.
     fun rasterize(
         node: SemanticsNode,
         text: TextLayoutInfo,
         modifiers: List<ModifierInfo>,
         windowOffset: ComposeWindowOffset,
-        resources: CompositionTextResources
-    ): RasterizedComposeText? = rasterize(node, text, modifiers, windowOffset)
+        state: ComposeTextCaptureCache.State?,
+        resources: CompositionTextResources?,
+        internalLogger: InternalLogger
+    ): RasterizedComposeText?
 }
 
 internal class DefaultComposeTextRasterizer(
     private val semanticsUtils: SemanticsUtils = SemanticsUtils(),
-    private val measuredTextState: ComposeTextCaptureCache = ComposeTextCaptureCache(),
     private val reflectionUtils: ReflectionUtils = ReflectionUtils()
 ) : ComposeTextRasterizer {
     private val bitmapCache = ComposeTextBitmapCache()
 
-    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
-    override fun rasterize(
-        node: SemanticsNode,
-        text: TextLayoutInfo,
-        modifiers: List<ModifierInfo>,
-        windowOffset: ComposeWindowOffset
-    ): RasterizedComposeText? = rasterizeText(node, text, modifiers, windowOffset, null)
-
+    @Suppress("ReturnCount") // Reuse uses the same measured inputs and copied geometry.
     override fun rasterize(
         node: SemanticsNode,
         text: TextLayoutInfo,
         modifiers: List<ModifierInfo>,
         windowOffset: ComposeWindowOffset,
-        resources: CompositionTextResources
-    ): RasterizedComposeText? = rasterizeText(node, text, modifiers, windowOffset, resources)
-
-    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Reuse uses the same measured inputs and copied geometry.
-    private fun rasterizeText(
-        node: SemanticsNode,
-        text: TextLayoutInfo,
-        modifiers: List<ModifierInfo>,
-        windowOffset: ComposeWindowOffset,
-        resources: CompositionTextResources?
+        state: ComposeTextCaptureCache.State?,
+        resources: CompositionTextResources?,
+        internalLogger: InternalLogger
     ): RasterizedComposeText? {
         val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action ?: return null
         val sourceText = text.sourceText ?: text.text
-        val state = measuredTextState.state(node, action)
         val bounds = semanticsUtils.resolveTextBounds(node, windowOffset) ?: return null
         val modifier = modifiers.firstOrNull { reflectionUtils.isTextStringSimpleElement(it.modifier) }?.modifier
-        val paint = ComposeTextBitmapCache.Paint(modifier, text.color.toLong(), sourceText)
-        bitmapCache.get(node.id, state, paint)?.let { return RasterizedComposeText(it, bounds) }
-        bitmapCache.findResourceId(node.id, state, paint, resources)?.let {
+        val inputs = ComposeTextBitmapCache.DrawInputs(modifier, text.color.toLong(), sourceText)
+        // A resolved resource skips both drawing and re-hashing pixels that may still be alive.
+        bitmapCache.findResourceId(node.id, state, inputs, resources)?.let {
             return RasterizedComposeText(null, bounds, resourceId = it)
         }
+        bitmapCache.get(node.id, state, inputs)?.let { return RasterizedComposeText(it, bounds) }
         val measured = state?.measured
         if (measured != null && measured.matches(sourceText, text.color)) {
-            return rasterizeMeasured(node.id, state, paint, measured, bounds, resources)
+            return rasterizeMeasured(node.id, state, inputs, measured, bounds, resources, internalLogger)
         }
-        return rasterizeLayout(node, text, state, paint, action, bounds, resources)
+        return rasterizeLayout(node, text, state, inputs, action, bounds, resources, internalLogger)
     }
 
-    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Validate current layout before allocating glyph output.
+    // Validate current layout before allocating glyph output.
+    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall", "LongParameterList")
     private fun rasterizeLayout(
         node: SemanticsNode,
         text: TextLayoutInfo,
         state: ComposeTextCaptureCache.State?,
-        paint: ComposeTextBitmapCache.Paint,
+        inputs: ComposeTextBitmapCache.DrawInputs,
         action: (MutableList<TextLayoutResult>) -> Boolean,
         bounds: GlobalBounds,
-        resources: CompositionTextResources?
+        resources: CompositionTextResources?,
+        internalLogger: InternalLogger
     ): RasterizedComposeText? {
         val sourceText = text.sourceText ?: text.text
         val results = mutableListOf<TextLayoutResult>()
-        action.invoke(results)
+        internalLogger.callApplication({ "Unable to read a Compose text layout for glyph capture" }) {
+            action.invoke(results)
+        } ?: return null
         val layout = results.firstOrNull() ?: return null
         // The privacy decision was made for this exact text on the same main-thread traversal.
         val originalText = layout.layoutInput.text.text
@@ -130,40 +120,45 @@ internal class DefaultComposeTextRasterizer(
         val pixels = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
         var completed = false
         return try {
-            CanvasDrawScope().draw(
-                density,
-                layout.layoutInput.layoutDirection,
-                Canvas(pixels.asImageBitmap()),
-                size.toSize()
-            ) {
-                val color = if (layout.layoutInput.style.brush != null) Color.Unspecified else Color(text.color)
-                drawText(measuredLayout(layout), color = color)
-            }
-            rememberPixels(node.id, state, paint, paintStyle, pixels, resources)
-            val captured = RasterizedComposeText(pixels, bounds)
+            internalLogger.callApplication({ "Unable to draw Compose text for glyph capture" }) {
+                CanvasDrawScope().draw(
+                    density,
+                    layout.layoutInput.layoutDirection,
+                    Canvas(pixels.asImageBitmap()),
+                    size.toSize()
+                ) {
+                    val color = if (layout.layoutInput.style.brush != null) Color.Unspecified else Color(text.color)
+                    drawText(measuredLayout(layout), color = color)
+                }
+            } ?: return null
+            rememberPixels(node.id, state, inputs, paintStyle, pixels, resources)
             completed = true
-            captured
+            RasterizedComposeText(pixels, bounds)
         } finally {
             if (!completed) pixels.recycle()
         }
     }
 
-    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Guard bounded recorder-owned output.
+    // Guard bounded recorder-owned output.
+    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall", "LongParameterList")
     private fun rasterizeMeasured(
         nodeId: Int,
         state: ComposeTextCaptureCache.State,
-        paint: ComposeTextBitmapCache.Paint,
+        inputs: ComposeTextBitmapCache.DrawInputs,
         measured: MeasuredComposeText,
         bounds: GlobalBounds,
-        resources: CompositionTextResources?
+        resources: CompositionTextResources?,
+        internalLogger: InternalLogger
     ): RasterizedComposeText? {
         val size = measured.size
         if (size.width <= 0 || size.height <= 0 || size.width.toLong() * size.height > MAX_TEXT_PIXELS) return null
         val pixels = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
         var completed = false
         return try {
-            measured.draw(Canvas(pixels.asImageBitmap()))
-            rememberPixels(nodeId, state, paint, measured.style, pixels, resources)
+            internalLogger.callApplication({ "Unable to draw Compose text for glyph capture" }) {
+                measured.draw(Canvas(pixels.asImageBitmap()))
+            } ?: return null
+            rememberPixels(nodeId, state, inputs, measured.style, pixels, resources)
             completed = true
             RasterizedComposeText(pixels, bounds)
         } finally {
@@ -174,12 +169,12 @@ internal class DefaultComposeTextRasterizer(
     private fun rememberPixels(
         nodeId: Int,
         state: ComposeTextCaptureCache.State?,
-        paint: ComposeTextBitmapCache.Paint,
+        inputs: ComposeTextBitmapCache.DrawInputs,
         style: TextStyle,
         pixels: Bitmap,
         resources: CompositionTextResources?
     ) {
-        val key = bitmapCache.put(nodeId, state, paint, style, pixels) ?: return
+        val key = bitmapCache.put(nodeId, state, inputs, style, pixels) ?: return
         resources?.registerCapture(key, pixels)
     }
 

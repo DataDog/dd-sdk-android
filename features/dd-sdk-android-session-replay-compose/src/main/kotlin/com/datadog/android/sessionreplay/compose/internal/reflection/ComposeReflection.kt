@@ -238,6 +238,18 @@ internal object ComposeReflection {
             type.getDeclaredFieldSafe(name, isCritical = false)?.let { type to it }
         }
 
+    // Region of editable text layout coordinates
+    val CoreTextFieldSemanticsModifierClass = getClassSafe(
+        "androidx.compose.foundation.text.input.internal.CoreTextFieldSemanticsModifier",
+        isCritical = false
+    )
+    val StateFieldOfCoreTextFieldSemanticsModifier =
+        CoreTextFieldSemanticsModifierClass?.getDeclaredFieldSafe("state", isCritical = false)
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // Field.type and Method.parameterTypes are never null.
+    val LayoutCoordinatesMethodOfTextFieldState: Method? = StateFieldOfCoreTextFieldSemanticsModifier?.type
+        ?.methods?.firstOrNull { it.parameterTypes.isEmpty() && it.name.substringBefore('$') == "getLayoutCoordinates" }
+    // End region of editable text layout coordinates
 }
 
 internal fun Field.accessible(): Field {

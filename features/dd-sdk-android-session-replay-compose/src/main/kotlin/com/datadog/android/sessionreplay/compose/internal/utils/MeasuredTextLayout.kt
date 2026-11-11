@@ -18,10 +18,11 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.model.MobileSegment
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /** Copied metadata for a fitting plain paragraph; never retained beyond the existing metadata cache. */
-internal class MeasuredTextLayout(val text: String, val style: TextStyle, val isMultiline: Boolean) {
+internal class MeasuredTextLayout(val text: String, val style: TextStyle) {
     fun toTextLayoutInfo(
         modifierColor: Color?,
         textOverflow: MobileSegment.TruncationMode?
@@ -33,25 +34,39 @@ internal class MeasuredTextLayout(val text: String, val style: TextStyle, val is
         fontSize = style.fontSize.value.let { if (it.isNaN()) SemanticsUtils.DEFAULT_FONT_SIZE_SP else it.toLong() },
         fontFamily = style.fontFamily,
         textOverflow = textOverflow,
-        requiresPixelCapture = isMultiline || requiresTextPixels(style)
+        requiresPixelCapture = requiresTextPixels(style)
     )
 
     companion object {
-        // The wire format cannot represent these styles. Keep the measured glyphs instead of
-        // substituting a font or asking the player to reflow differently styled text.
+        private const val MAX_STRUCTURED_LETTER_SPACING_SP = 0.5f
+        private const val DEFAULT_FONT_SIZE_SP = 14f
+
+        /**
+         * The wire format cannot represent these styles, so the measured glyphs are kept instead.
+         * Material type scale defaults (Normal and Medium weights, line heights, and letter spacing
+         * up to 0.5sp) stay structured: rasterizing them would turn nearly every text into an image.
+         */
         fun requiresTextPixels(style: TextStyle): Boolean {
-            return hasUnsupportedFontStyle(style) || hasCustomTextSpacing(style) ||
+            return hasUnsupportedFontStyle(style) || hasWideLetterSpacing(style) ||
                 style.brush != null || (style.shadow != null && style.shadow != Shadow.None) ||
                 (style.textDecoration != null && style.textDecoration != TextDecoration.None)
         }
 
-        private fun hasUnsupportedFontStyle(style: TextStyle): Boolean =
-            (style.fontWeight != null && style.fontWeight != FontWeight.Normal) ||
-                (style.fontStyle != null && style.fontStyle != FontStyle.Normal)
+        private fun hasUnsupportedFontStyle(style: TextStyle): Boolean {
+            val weight = style.fontWeight
+            val unsupportedWeight = weight != null && weight != FontWeight.Normal && weight != FontWeight.Medium
+            return unsupportedWeight || (style.fontStyle != null && style.fontStyle != FontStyle.Normal)
+        }
 
-        private fun hasCustomTextSpacing(style: TextStyle): Boolean =
-            ((style.letterSpacing.isSp || style.letterSpacing.isEm) && style.letterSpacing.value != 0f) ||
-                style.lineHeight.isSp || style.lineHeight.isEm
+        private fun hasWideLetterSpacing(style: TextStyle): Boolean {
+            val spacing = style.letterSpacing
+            val spacingSp = when {
+                spacing.isSp -> spacing.value
+                spacing.isEm -> spacing.value * if (style.fontSize.isSp) style.fontSize.value else DEFAULT_FONT_SIZE_SP
+                else -> 0f
+            }
+            return abs(spacingSp) > MAX_STRUCTURED_LETTER_SPACING_SP
+        }
 
         @Suppress("UnsafeThirdPartyFunctionCall") // Primitive finite-value check.
         private fun fitsDimension(measured: Float, size: Int, maximum: Int): Boolean =

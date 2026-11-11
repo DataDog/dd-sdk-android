@@ -7,7 +7,6 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.collection.LruCache
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import java.lang.ref.WeakReference
@@ -113,11 +112,10 @@ internal class DefaultCompositionTextResources(
         }
     }
 
-    // Only recorder-owned ARGB glyph output qualifies.
-    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall", "NewApi")
+    // Only recorder-owned ARGB glyph output qualifies; createBitmap never attaches a gainmap.
+    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
     private fun stateOf(bitmap: Bitmap): PixelState? {
         if (bitmap.isRecycled || bitmap.config != Bitmap.Config.ARGB_8888) return null
-        if (buildSdkVersionProvider.version >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && bitmap.hasGainmap()) return null
         val width = bitmap.width
         val height = bitmap.height
         if (width <= 0 || height <= 0) return null

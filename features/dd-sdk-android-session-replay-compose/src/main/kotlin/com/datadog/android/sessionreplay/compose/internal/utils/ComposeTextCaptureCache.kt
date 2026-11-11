@@ -30,15 +30,19 @@ import java.lang.ref.WeakReference
  * asynchronous fonts use the normal semantics action instead. Used only by the composition pipeline.
  */
 internal class ComposeTextCaptureCache {
+    /** Read once per text node and capture; the paint-bearing [measured] text is built only for rasterization. */
     class State(
         val paragraph: Any,
         val constraints: Long,
         val size: Long,
-        val measured: MeasuredComposeText? = null,
         val sourceNode: Any? = null,
         val sourceCache: Any? = null,
-        val intrinsics: ParagraphIntrinsics? = null
-    )
+        val intrinsics: ParagraphIntrinsics? = null,
+        readMeasured: () -> MeasuredComposeText? = { null }
+    ) {
+        val measured: MeasuredComposeText? by lazy(LazyThreadSafetyMode.NONE, readMeasured)
+    }
+
     private data class Entry(
         val paragraph: WeakReference<Any>,
         val modifier: WeakReference<Modifier>,
@@ -46,6 +50,7 @@ internal class ComposeTextCaptureCache {
         val size: Long,
         val fontFamily: WeakReference<FontFamily>?,
         val text: WeakReference<String>,
+        val sourceText: WeakReference<String>?,
         val textLength: Int,
         val result: TextLayoutInfo
     )
@@ -60,22 +65,24 @@ internal class ComposeTextCaptureCache {
             if (current == null) return null
             if (simpleNode?.isInstance(current) == true) {
                 if (semanticsAction?.getSafe(current) !== action) return null
-                if (substitution?.getSafe(current) != null) return null
+                if (!hasNoSubstitution(current)) return null
                 val cache = layoutCache?.getSafe(current) ?: return null
                 val currentParagraph = paragraph?.getSafe(cache) ?: return null
                 val currentIntrinsics = intrinsics?.getSafe(cache) as? ParagraphIntrinsics ?: return null
                 if (currentIntrinsics.hasStaleResolvedFonts) return null
                 val currentConstraints = constraints?.getSafe(cache) as? Long ?: return null
                 val currentSize = size?.getSafe(cache) as? Long ?: return null
+                val simpleTextNode = current
                 return State(
                     currentParagraph,
                     currentConstraints,
                     currentSize,
-                    measuredText(current, cache, currentParagraph, currentSize),
-                    current,
+                    simpleTextNode,
                     cache,
                     currentIntrinsics
-                )
+                ) {
+                    measuredText(simpleTextNode, cache, currentParagraph, currentSize)
+                }
             }
             current = ComposeReflection.ChildFieldOfModifierNode?.getSafe(current)
         }
@@ -96,12 +103,13 @@ internal class ComposeTextCaptureCache {
         val size = IntSize((state.size shr Int.SIZE_BITS).toInt(), state.size.toInt())
         if (!MeasuredTextLayout.canReuse(paragraph, intrinsics, Constraints(state.constraints), size, wrap)) return null
         val style = measuredStyle(node) ?: return null
-        return MeasuredTextLayout(text, style, paragraph.lineCount > 1)
+        return MeasuredTextLayout(text, style)
     }
 
+    /** Compose 1.5 has no substitution field, so its simple text nodes can never be substituted. */
     @Suppress("UnsafeThirdPartyFunctionCall") // Checked instance field; reflection failures use fallback.
     private fun hasNoSubstitution(node: Any): Boolean {
-        val field = substitution ?: return false
+        val field = substitution ?: return true
         return try {
             field.get(node) == null
         } catch (_: IllegalArgumentException) {
@@ -132,8 +140,8 @@ internal class ComposeTextCaptureCache {
     }
 
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Guard measured inputs and copied size.
-    private fun measuredText(node: Any?, cache: Any, paragraph: Any, size: Long): MeasuredComposeText? {
-        if (substitution == null || substitution.getSafe(node) != null) return null
+    private fun measuredText(node: Any, cache: Any, paragraph: Any, size: Long): MeasuredComposeText? {
+        if (!hasNoSubstitution(node)) return null
         val text = sourceText?.getSafe(node) as? String ?: return null
         if (cachedText?.getSafe(cache) != text) return null
         val style = sourceStyle?.getSafe(node) as? TextStyle ?: return null
@@ -156,9 +164,11 @@ internal class ComposeTextCaptureCache {
         val sameLayout = entry.constraints == state.constraints && entry.size == state.size
         if (!sameOwners || !sameLayout) return null
         val text = entry.text.get() ?: return null
+        val sourceText = entry.sourceText?.get()
+        if (entry.sourceText != null && sourceText == null) return null
         val family = entry.fontFamily?.get()
         if (entry.fontFamily != null && family == null) return null
-        return entry.result.copy(text = text, fontFamily = family)
+        return entry.result.copy(text = text, sourceText = sourceText, fontFamily = family)
     }
 
     // Private map, valid non-null weak referents, and eviction only while the map is nonempty.
@@ -182,8 +192,9 @@ internal class ComposeTextCaptureCache {
                 state.size,
                 family,
                 WeakReference(result.text),
+                result.sourceText?.let { WeakReference(it) },
                 result.text.length,
-                result.copy(text = "", fontFamily = null)
+                result.copy(text = "", sourceText = null, fontFamily = null)
             )
         cachedCharacters += result.text.length
     }

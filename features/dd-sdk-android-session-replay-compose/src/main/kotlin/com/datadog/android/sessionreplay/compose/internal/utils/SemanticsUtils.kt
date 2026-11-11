@@ -303,28 +303,55 @@ internal class SemanticsUtils(
         )
     }
 
-    internal fun resolveTextLayoutInfo(semanticsNode: SemanticsNode, internalLogger: InternalLogger): TextLayoutInfo? =
-        resolveTextLayoutInfo(semanticsNode, internalLogger) { semanticsNode.layoutInfo.getModifierInfo() }
+    internal fun resolveTextLayoutInfo(semanticsNode: SemanticsNode, internalLogger: InternalLogger): TextLayoutInfo? {
+        if (textCaptureCache == null) {
+            return resolveTextLayoutInfo(semanticsNode, internalLogger, null) {
+                semanticsNode.layoutInfo.getModifierInfo()
+            }
+        }
+        val modifiers = semanticsNode.layoutInfo.getModifierInfo()
+        return resolveTextLayoutInfo(
+            semanticsNode,
+            internalLogger,
+            modifiers,
+            resolveTextCaptureState(semanticsNode, modifiers)
+        )
+    }
 
+    /**
+     * [textState] is the node's [resolveTextCaptureState] for this capture, read once and shared with
+     * the text rasterizer.
+     */
     internal fun resolveTextLayoutInfo(
         semanticsNode: SemanticsNode,
         internalLogger: InternalLogger,
+        modifiers: List<ModifierInfo>,
+        textState: ComposeTextCaptureCache.State?
+    ): TextLayoutInfo? = resolveTextLayoutInfo(semanticsNode, internalLogger, textState) { modifiers }
+
+    /** Current measured paragraph of a simple text node, or null when its internals cannot be trusted. */
+    internal fun resolveTextCaptureState(
+        semanticsNode: SemanticsNode,
         modifiers: List<ModifierInfo>
-    ): TextLayoutInfo? = resolveTextLayoutInfo(semanticsNode, internalLogger) { modifiers }
+    ): ComposeTextCaptureCache.State? {
+        val action = semanticsNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
+        val isSimpleText = modifiers.any { reflectionUtils.isTextStringSimpleElement(it.modifier) }
+        return if (action != null && isSimpleText) textCaptureCache?.state(semanticsNode, action) else null
+    }
 
     @Suppress("ReturnCount") // Missing actions and valid cache hits avoid layout work.
     private fun resolveTextLayoutInfo(
         semanticsNode: SemanticsNode,
         internalLogger: InternalLogger,
+        state: ComposeTextCaptureCache.State?,
         modifiers: () -> List<ModifierInfo>
     ): TextLayoutInfo? {
         val action = semanticsNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action ?: return null
-        val inspectedTextModifier = if (textCaptureCache != null) {
+        val inspectedTextModifier = if (state != null) {
             modifiers().firstOrNull { reflectionUtils.isTextStringSimpleElement(it.modifier) }?.modifier
         } else {
             null
         }
-        val state = if (inspectedTextModifier != null) textCaptureCache?.state(semanticsNode, action) else null
         textCaptureCache?.get(semanticsNode.id, state, inspectedTextModifier)?.let { cached ->
             // ColorProducer can change without remeasurement or a new modifier instance.
             val color = inspectedTextModifier?.let { reflectionUtils.getColorProducerColor(it) }?.value
@@ -349,7 +376,7 @@ internal class SemanticsUtils(
                 multiParagraphCapturedText,
                 modifierColor,
                 textOverflow,
-                isMultiline = textLayoutResult.lineCount > 1
+                hasVisualOverflow = textLayoutResult.hasVisualOverflow
             ).also {
                 textCaptureCache?.put(semanticsNode.id, state, textModifier, it)
             }
@@ -669,7 +696,7 @@ internal class SemanticsUtils(
         multiParagraphCapturedText: String?,
         modifierColor: Color?,
         textOverflow: MobileSegment.TruncationMode?,
-        isMultiline: Boolean
+        hasVisualOverflow: Boolean
     ): TextLayoutInfo {
         return TextLayoutInfo(
             text = multiParagraphCapturedText ?: resolveAnnotatedString(layoutInput.text),
@@ -680,10 +707,10 @@ internal class SemanticsUtils(
                 .let { if (it.isNaN()) DEFAULT_FONT_SIZE_SP else it.toLong() },
             fontFamily = layoutInput.style.fontFamily,
             textOverflow = textOverflow,
-            // The flat text format cannot preserve the paragraph's measured breaks and baselines.
-            requiresPixelCapture =
-                isMultiline || layoutInput.text.spanStyles.isNotEmpty() ||
-                    MeasuredTextLayout.requiresTextPixels(layoutInput.style)
+            // The flat format has one style and cannot reproduce where a measured layout clipped or
+            // ellipsized its lines; fitting text, even multiline, is wrapped by the player instead.
+            requiresPixelCapture = layoutInput.text.spanStyles.isNotEmpty() || hasVisualOverflow ||
+                MeasuredTextLayout.requiresTextPixels(layoutInput.style)
         )
     }
 

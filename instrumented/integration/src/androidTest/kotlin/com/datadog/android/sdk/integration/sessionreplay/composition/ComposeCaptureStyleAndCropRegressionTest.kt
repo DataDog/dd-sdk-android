@@ -138,7 +138,7 @@ internal class ComposeCaptureStyleAndCropRegressionTest {
         val identity = factory.composeHost(factory.window("window"), "host")
         // Exercise the structured metadata cache; measured glyph pixels have separate round-trip coverage.
         val candidate = GranularComposeDecomposer(
-            textRasterizer = ComposeTextRasterizer { _, _, _, _ -> null }
+            textRasterizer = ComposeTextRasterizer { _, _, _, _, _, _, _ -> null }
         )
         repeat(3) { value ->
             composeRule.runOnIdle { version.value = value }

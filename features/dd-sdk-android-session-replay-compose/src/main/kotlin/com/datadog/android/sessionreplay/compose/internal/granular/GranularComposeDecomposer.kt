@@ -118,9 +118,8 @@ internal class GranularComposeDecomposer(
     private val drawBehindColorResolver: ComposeDrawBehindColorResolver =
         DefaultComposeDrawBehindColorResolver(reflectionUtils),
     private val drawingResolver: ComposeDrawingResolver = DefaultComposeDrawingResolver(),
-    private val editableCoordinatesResolver: (List<ModifierInfo>) -> LayoutCoordinates? = {
-        editableTextCoordinates(it)
-    },
+    private val editableCoordinatesResolver: (List<ModifierInfo>, InternalLogger) -> LayoutCoordinates? =
+        { modifiers, logger -> editableTextCoordinates(modifiers, logger) },
     private val visualChildrenResolver: ComposeVisualChildrenResolver = ComposeVisualChildrenResolver()
 ) : CompositionHostDecomposer {
     private val placementClipResolver = ComposePlacementClipResolver()
@@ -572,7 +571,8 @@ internal class GranularComposeDecomposer(
             children: MutableList<CapturedChild>
         ): Boolean {
             val isEditable = semanticsUtils.isEditable(node)
-            val layout = semanticsUtils.resolveTextLayoutInfo(node, request.internalLogger, modifiers)
+            val textState = semanticsUtils.resolveTextCaptureState(node, modifiers)
+            val layout = semanticsUtils.resolveTextLayoutInfo(node, request.internalLogger, modifiers, textState)
             if (layout == null && !isEditable) return false
             val editableText = semanticsUtils.editableText(node)
             val info = (layout ?: TextLayoutInfo(editableText.orEmpty(), Color.Black.value, DEFAULT_FONT_SIZE, null))
@@ -583,7 +583,11 @@ internal class GranularComposeDecomposer(
             val isPassword = semanticsUtils.isPassword(node)
             val textIsUnmasked = privacy.text != TextAndInputPrivacy.MASK_ALL && !isInput && !isPassword &&
                 !privacy.masksInputState
-            val textPixels = if (textIsUnmasked) captureTextPixels(node, nodeIdentity, info, modifiers) else null
+            val textPixels = if (textIsUnmasked) {
+                captureTextPixels(node, nodeIdentity, info, modifiers, textState)
+            } else {
+                null
+            }
             val textBounds = textBoundsOf(node, bounds, isEditable)
             val textWireframe = textPixels ?: textMapper.map(
                 textIdentity,
@@ -618,7 +622,7 @@ internal class GranularComposeDecomposer(
             modifiers: List<ModifierInfo>
         ): Boolean {
             if (!semanticsUtils.isEditable(node) || childrenOf(node).isEmpty()) return false
-            val coordinates = editableCoordinatesResolver(modifiers) ?: return false
+            val coordinates = editableCoordinatesResolver(modifiers, request.internalLogger) ?: return false
             editableLayouts[coordinates] = EditableContent(node, info)
             return true
         }
@@ -668,19 +672,23 @@ internal class GranularComposeDecomposer(
             node: SemanticsNode,
             nodeIdentity: CapturedIdentity,
             info: TextLayoutInfo,
-            modifiers: List<ModifierInfo>
+            modifiers: List<ModifierInfo>,
+            textState: ComposeTextCaptureCache.State?
         ): CapturedWireframe.Pixel? {
             val standardFont = info.fontFamily == null || info.fontFamily == FontFamily.Default ||
                 info.fontFamily is GenericFontFamily
-            val hasBudget = textPixelCaptures + pendingCaptures.size < MAX_PIXEL_CAPTURES_PER_HOST &&
-                request.shouldContinue()
+            // Glyphs have their own budget so text-heavy screens cannot starve image and drawing captures.
+            val hasBudget = textPixelCaptures < MAX_TEXT_PIXEL_CAPTURES_PER_HOST && request.shouldContinue()
             if ((standardFont && !info.requiresPixelCapture) || !hasBudget) return null
-            val resources = request.textResources
-            val captured = if (resources == null) {
-                textRasterizer.rasterize(node, info, modifiers, windowOffset)
-            } else {
-                textRasterizer.rasterize(node, info, modifiers, windowOffset, resources)
-            } ?: return null
+            val captured = textRasterizer.rasterize(
+                node,
+                info,
+                modifiers,
+                windowOffset,
+                textState,
+                request.textResources,
+                request.internalLogger
+            ) ?: return null
             val pixelIdentity = request.identityFactory.imageWireframe(nodeIdentity)
             val resource = captured.resourceId?.let { PixelResource.Resolved(it, "image/webp") } ?: run {
                 val pixels = captured.bitmap ?: return null
@@ -1159,7 +1167,7 @@ internal class GranularComposeDecomposer(
                 return null
             }
             if (shapeWireframe != null ||
-                pendingCaptures.size + textPixelCaptures >= MAX_PIXEL_CAPTURES_PER_HOST ||
+                pendingCaptures.size >= MAX_PIXEL_CAPTURES_PER_HOST ||
                 !inspection.isPixelCaptureCandidate(reflectionUtils)
             ) {
                 return null
@@ -1614,6 +1622,7 @@ internal class GranularComposeDecomposer(
 
         /** Defensive cap on pixel captures per Compose host per cycle - see [NodeInspection.isPixelCaptureCandidate]. */
         const val MAX_PIXEL_CAPTURES_PER_HOST = 100
+        const val MAX_TEXT_PIXEL_CAPTURES_PER_HOST = 100
 
         /** The Material Design elevation table's shared "key" shadow opacity - see [resolveShadowModifier]. */
         const val SHADOW_KEY_OPACITY = 0.2

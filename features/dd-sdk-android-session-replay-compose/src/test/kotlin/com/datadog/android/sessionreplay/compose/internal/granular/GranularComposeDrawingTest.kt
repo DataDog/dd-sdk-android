@@ -31,6 +31,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -78,7 +79,7 @@ internal class GranularComposeDrawingTest : GranularComposeTestFixture() {
         // Given
         val stubText = node()
         scene(stubText)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any()))
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubText), any(), any(), anyOrNull()))
             .thenReturn(TextLayoutInfo("visible", Color.Black.value, 16, FontFamily.SansSerif))
         val stubDrawBehind: Modifier = mock()
         val stubInfo: ModifierInfo = mock { on { modifier } doReturn stubDrawBehind }
@@ -89,7 +90,7 @@ internal class GranularComposeDrawingTest : GranularComposeTestFixture() {
             semanticsUtils = mockSemanticsUtils,
             reflectionUtils = mockReflectionUtils,
             isIncompatible = fakeIsIncompatible,
-            textRasterizer = ComposeTextRasterizer { _, _, _, _ -> null },
+            textRasterizer = ComposeTextRasterizer { _, _, _, _, _, _, _ -> null },
             drawBehindColorResolver = ComposeDrawBehindColorResolver { _, _ ->
                 pixelScans++
                 Color.Red

@@ -203,7 +203,7 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
 
         // Then
         assertThat(result).containsEntry(Rect(10, 20, 40, 60), TouchPrivacy.HIDE)
-        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(child), any(), any())
+        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(child), any(), any(), anyOrNull())
         assertThat(fakeIsIncompatible.get()).isFalse()
     }
 
@@ -573,7 +573,7 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         whenever(mockSemanticsUtils.isEditable(stubInput)).thenReturn(true)
         whenever(mockSemanticsUtils.hasInputState(stubInput)).thenReturn(true)
         whenever(mockSemanticsUtils.isImage(stubIcon)).thenReturn(true)
-        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubInput), any(), any()))
+        whenever(mockSemanticsUtils.resolveTextLayoutInfo(eq(stubInput), any(), any(), anyOrNull()))
             .thenReturn(TextLayoutInfo("compose", Color.Black.value, 16, FontFamily.SansSerif))
         whenever(stubInput.layoutInfo.density).thenReturn(Density(3f, 1.3f))
         val fakeRasterizer = FakeComposeHostCaptureRasterizer()
@@ -582,8 +582,8 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
             reflectionUtils = mockReflectionUtils,
             isIncompatible = fakeIsIncompatible,
             hostRasterizer = fakeRasterizer,
-            textRasterizer = ComposeTextRasterizer { _, _, _, _ -> error("Inputs must remain semantic") },
-            editableCoordinatesResolver = { mockCoordinates }
+            textRasterizer = ComposeTextRasterizer { _, _, _, _, _, _, _ -> error("Inputs must remain semantic") },
+            editableCoordinatesResolver = { _, _ -> mockCoordinates }
         )
 
         // When
@@ -645,7 +645,7 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         ).isEqualTo(fakeDecorated)
         verify(mockSemanticsUtils, never()).getImagePrivacyOverride(stubWrapper)
         verify(mockSemanticsUtils, never()).getTextAndInputPrivacyOverride(stubWrapper)
-        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(stubWrapper), any(), any())
+        verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(stubWrapper), any(), any(), anyOrNull())
         stubImages.forEach { verify(mockSemanticsUtils, never()).resolveCompositionPainter(eq(it), any()) }
     }
 
