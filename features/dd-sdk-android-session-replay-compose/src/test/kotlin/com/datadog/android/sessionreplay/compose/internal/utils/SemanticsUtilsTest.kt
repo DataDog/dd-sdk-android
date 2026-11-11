@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.compose.internal.utils
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.animation.core.AnimationState
@@ -90,6 +91,8 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
+import org.mockito.Mockito.mockConstruction
+import org.mockito.Mockito.mockStatic
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -111,6 +114,16 @@ import kotlin.math.ceil
 @MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(SessionReplayComposeForgeConfigurator::class)
 internal class SemanticsUtilsTest {
+    private val fakeImageModifiers = emptyList<ModifierInfo>()
+
+    private fun resolveImage(): BitmapInfo? = testedSemanticsUtils.resolveCompositionPainter(
+        mockSemanticsNode,
+        fakeImageModifiers,
+        null,
+        mockInternalLogger,
+        null,
+        { true }
+    ) { true }
 
     private lateinit var testedSemanticsUtils: SemanticsUtils
 
@@ -1841,18 +1854,18 @@ internal class SemanticsUtilsTest {
         val painter: BitmapPainter = mock()
         val source: Bitmap = mock()
         val frozen: Bitmap = mock()
-        whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn painter
+        whenever(mockReflectionUtils.getLocalImagePainter(fakeImageModifiers)) doReturn painter
         whenever(mockReflectionUtils.getBitmapInBitmapPainter(painter)) doReturn source
-        whenever(mockReflectionUtils.getImageAlpha(mockSemanticsNode)) doReturn 1f
-        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn ContentScale.Fit
-        whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn Alignment.Center
+        whenever(mockReflectionUtils.getImageAlpha(fakeImageModifiers)) doReturn 1f
+        whenever(mockReflectionUtils.getContentScale(fakeImageModifiers)) doReturn ContentScale.Fit
+        whenever(mockReflectionUtils.getAlignment(fakeImageModifiers)) doReturn Alignment.Center
         whenever(source.width) doReturn 120
         whenever(source.height) doReturn 80
         whenever(source.config) doReturn Bitmap.Config.ARGB_8888
         whenever(source.copy(Bitmap.Config.ARGB_8888, false)) doReturn frozen.takeIf { copySucceeds }
 
         // When
-        val result = testedSemanticsUtils.resolveCompositionPainter(mockSemanticsNode, mockInternalLogger)
+        val result = resolveImage()
 
         // Then - success returns the owned frozen copy without allocating a second render bitmap.
         // Android bitmap allocation is unavailable in this JVM test, so an extra draw would fail.
@@ -1863,26 +1876,97 @@ internal class SemanticsUtilsTest {
     }
 
     @Test
+    fun `M reject a masked contextual image before reading pixels W resolveCompositionPainter`() {
+        // Given
+        val painter: BitmapPainter = mock()
+        whenever(mockReflectionUtils.getAsyncImagePainter(fakeImageModifiers)) doReturn painter
+
+        // When
+        val result = testedSemanticsUtils.resolveCompositionPainter(
+            mockSemanticsNode,
+            fakeImageModifiers,
+            null,
+            mockInternalLogger,
+            null,
+            canCapture = { contextual -> !contextual }
+        ) { true }
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockReflectionUtils, never()).getBitmapInBitmapPainter(any())
+    }
+
+    @ParameterizedTest
+    @CsvSource("1000, 500, 100, 50, 150, 75", "4000, 2000, 0, 0, 2828, 1414")
+    fun `M scale large sources instead of a placeholder W resolveCompositionPainter`(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        displayWidth: Int,
+        displayHeight: Int,
+        expectedWidth: Int,
+        expectedHeight: Int
+    ) {
+        // Given: a 1000px photo in a 100px slot, or an 8 MP photo with no known display size.
+        val painter: BitmapPainter = mock()
+        val source: Bitmap = mock()
+        val pixels: Bitmap = mock()
+        val resources: CompositionSourceImageResources = mock()
+        whenever(mockReflectionUtils.getLocalImagePainter(fakeImageModifiers)) doReturn painter
+        whenever(mockReflectionUtils.getBitmapInBitmapPainter(painter)) doReturn source
+        whenever(mockReflectionUtils.getImageAlpha(fakeImageModifiers)) doReturn 1f
+        whenever(source.width) doReturn sourceWidth
+        whenever(source.height) doReturn sourceHeight
+        whenever(source.config) doReturn Bitmap.Config.ARGB_8888
+        val displaySize = IntSize(displayWidth, displayHeight).takeIf { displayWidth > 0 }
+
+        // When
+        val result = mockStatic(Bitmap::class.java).use { factory ->
+            factory.`when`<Bitmap> {
+                Bitmap.createBitmap(expectedWidth, expectedHeight, Bitmap.Config.ARGB_8888)
+            }.thenReturn(pixels)
+            mockConstruction(Canvas::class.java).use {
+                testedSemanticsUtils.resolveCompositionPainter(
+                    mockSemanticsNode,
+                    fakeImageModifiers,
+                    displaySize,
+                    mockInternalLogger,
+                    resources,
+                    { true }
+                ) { true }
+            }
+        }
+
+        // Then: the scaled copy belongs to this display size and is never shared as a resource.
+        assertThat(checkNotNull(result).bitmap).isSameAs(pixels)
+        assertThat(result.isShared).isFalse()
+        verify(source, never()).copy(any(), any())
+        verifyNoInteractions(resources)
+    }
+
+    @Test
     fun `M reuse resolved image resources while refreshing placement W resolveCompositionPainter`() {
         // Given
         val painter: BitmapPainter = mock()
         val source: Bitmap = mock()
         val resources: CompositionSourceImageResources = mock()
-        whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn painter
+        whenever(mockReflectionUtils.getLocalImagePainter(fakeImageModifiers)) doReturn painter
         whenever(mockReflectionUtils.getBitmapInBitmapPainter(painter)) doReturn source
-        whenever(mockReflectionUtils.getImageAlpha(mockSemanticsNode)) doReturn 1f
+        whenever(mockReflectionUtils.getImageAlpha(fakeImageModifiers)) doReturn 1f
         whenever(source.width) doReturn 120
         whenever(source.height) doReturn 80
         whenever(source.config) doReturn Bitmap.Config.HARDWARE
         whenever(resources.findResourceId(source)) doReturn "existing-image"
-        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn ContentScale.Crop
-        whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn Alignment.BottomEnd
+        whenever(mockReflectionUtils.getContentScale(fakeImageModifiers)) doReturn ContentScale.Crop
+        whenever(mockReflectionUtils.getAlignment(fakeImageModifiers)) doReturn Alignment.BottomEnd
 
         // When
         val image = testedSemanticsUtils.resolveCompositionPainter(
             mockSemanticsNode,
+            fakeImageModifiers,
+            null,
             mockInternalLogger,
-            resources
+            resources,
+            { true }
         ) { true }!!
 
         // Then
@@ -1905,9 +1989,9 @@ internal class SemanticsUtilsTest {
         val source: Bitmap = mock()
         val frozen: Bitmap = mock()
         val resources: CompositionSourceImageResources = mock()
-        whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn painter
+        whenever(mockReflectionUtils.getLocalImagePainter(fakeImageModifiers)) doReturn painter
         whenever(mockReflectionUtils.getBitmapInBitmapPainter(painter)) doReturn source
-        whenever(mockReflectionUtils.getImageAlpha(mockSemanticsNode)) doReturn 1f
+        whenever(mockReflectionUtils.getImageAlpha(fakeImageModifiers)) doReturn 1f
         whenever(source.width) doReturn 120
         whenever(source.height) doReturn 80
         whenever(source.config) doReturn Bitmap.Config.HARDWARE
@@ -1916,8 +2000,11 @@ internal class SemanticsUtilsTest {
         // When
         val image = testedSemanticsUtils.resolveCompositionPainter(
             mockSemanticsNode,
+            fakeImageModifiers,
+            null,
             mockInternalLogger,
-            resources
+            resources,
+            { true }
         ) { allowed }!!
 
         // Then
@@ -1940,9 +2027,9 @@ internal class SemanticsUtilsTest {
         val source: Bitmap = mock()
         val frozen: Bitmap = mock()
         val resources: CompositionSourceImageResources = mock()
-        whenever(mockReflectionUtils.getAsyncImagePainter(mockSemanticsNode)) doReturn painter
+        whenever(mockReflectionUtils.getAsyncImagePainter(fakeImageModifiers)) doReturn painter
         whenever(mockReflectionUtils.getBitmapInBitmapPainter(painter)) doReturn source
-        whenever(mockReflectionUtils.getImageAlpha(mockSemanticsNode)) doReturn 1f
+        whenever(mockReflectionUtils.getImageAlpha(fakeImageModifiers)) doReturn 1f
         whenever(source.width) doReturn 120
         whenever(source.height) doReturn 80
         whenever(source.config) doReturn Bitmap.Config.HARDWARE
@@ -1952,9 +2039,15 @@ internal class SemanticsUtilsTest {
         // When
         val image = testedSemanticsUtils.resolveCompositionPainter(
             mockSemanticsNode,
+            fakeImageModifiers,
+            null,
             mockInternalLogger,
-            resources
-        ) { contextual = it; !it }!!
+            resources,
+            { true }
+        ) {
+            contextual = it
+            !it
+        }!!
 
         // Then
         assertThat(contextual).isTrue()
@@ -1969,20 +2062,20 @@ internal class SemanticsUtilsTest {
         val painter: BitmapPainter = mock()
         val source: Bitmap = mock()
         val frozen: Bitmap = mock()
-        whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn painter
+        whenever(mockReflectionUtils.getLocalImagePainter(fakeImageModifiers)) doReturn painter
         whenever(mockReflectionUtils.getBitmapInBitmapPainter(painter)) doReturn source
-        whenever(mockReflectionUtils.getImageAlpha(mockSemanticsNode)) doReturn 1f
-        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn ContentScale.Fit
+        whenever(mockReflectionUtils.getImageAlpha(fakeImageModifiers)) doReturn 1f
+        whenever(mockReflectionUtils.getContentScale(fakeImageModifiers)) doReturn ContentScale.Fit
         whenever(source.width) doReturn 120
         whenever(source.height) doReturn 80
         whenever(source.config) doReturn Bitmap.Config.ARGB_8888
         whenever(source.copy(Bitmap.Config.ARGB_8888, false)) doReturn frozen
 
         // When
-        val first = testedSemanticsUtils.resolveCompositionPainter(mockSemanticsNode, mockInternalLogger)!!
-        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn ContentScale.Crop
-        whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn Alignment.BottomEnd
-        val updated = testedSemanticsUtils.resolveCompositionPainter(mockSemanticsNode, mockInternalLogger)!!
+        val first = checkNotNull(resolveImage())
+        whenever(mockReflectionUtils.getContentScale(fakeImageModifiers)) doReturn ContentScale.Crop
+        whenever(mockReflectionUtils.getAlignment(fakeImageModifiers)) doReturn Alignment.BottomEnd
+        val updated = checkNotNull(resolveImage())
 
         // Then - placement remains current while the frozen pixels are shared read-only.
         assertThat(first.bitmap).isSameAs(frozen)
@@ -2066,7 +2159,7 @@ internal class SemanticsUtilsTest {
         val bitmapInfo = checkNotNull(result) { "Expected the async painter bitmap" }
         assertThat(bitmapInfo.contentScale).isNull()
         assertThat(bitmapInfo.alignment).isNull()
-        verify(mockReflectionUtils, never()).getLocalImagePainter(any())
+        verify(mockReflectionUtils, never()).getLocalImagePainter(any<Modifier>())
     }
 
     @Test

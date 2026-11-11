@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.internal.composition
 
 import android.graphics.Bitmap
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.collection.LruCache
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import java.lang.ref.WeakReference
@@ -34,6 +35,11 @@ internal class DefaultCompositionSourceImageResources(
     private class CopyBinding(val source: WeakReference<Bitmap>, val state: SourceState)
 
     private val lock = Any()
+
+    @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private val isAtLeastUpsideDownCake: Boolean
+        get() = buildSdkVersionProvider.version >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
     private val sources = WeakHashMap<Bitmap, SourceEntry>()
 
     // A null value marks an ambiguous copy. Keep the tombstone until its weak key is reclaimed.
@@ -103,12 +109,10 @@ internal class DefaultCompositionSourceImageResources(
         }
     }
 
-    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall", "NewApi") // API checks use the injected SDK version.
+    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // API checks use the injected SDK version.
     private fun stateOf(bitmap: Bitmap): SourceState? {
         if (bitmap.isRecycled || bitmap.isMutable) return null
-        if (buildSdkVersionProvider.version >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && bitmap.hasGainmap()) {
-            return null
-        }
+        if (isAtLeastUpsideDownCake && bitmap.hasGainmap()) return null
         val width = bitmap.width
         val height = bitmap.height
         val config = bitmap.config

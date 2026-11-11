@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.GenericFontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
@@ -732,16 +733,22 @@ internal class GranularComposeDecomposer(
             val visibleBounds = painter?.let { semanticsUtils.resolveModifierVisibleBounds(node, it, windowOffset) }
                 ?: semanticsUtils.resolveVisibleBounds(node, windowOffset)
             val bounds = CapturedBounds(layoutBounds.x, layoutBounds.y, layoutBounds.width, layoutBounds.height)
+            val clipRadius = resolveSimpleClipRadius(
+                node,
+                CapturedBounds(painterBounds.x, painterBounds.y, painterBounds.width, painterBounds.height),
+                modifiers,
+                windowOffset,
+                image = true
+            )
             // Resolve the same painter and scaling metadata as the existing Compose image mapper.
             // This is a source bitmap, never a screenshot of this node or its descendants.
-            val image = resolveSourceImage(node, privacy, modifiers, painterBounds)
+            val image = resolveSourceImage(node, privacy, modifiers, painterBounds, clipRadius)
 
             val bitmap = image?.bitmap
-            val contextualMasked = privacy.image == ImagePrivacy.MASK_LARGE_ONLY && image?.isContextualImage == true
-            val wireframe = if (image != null && bitmap != null && !contextualMasked) {
+            val wireframe = if (image != null && bitmap != null) {
                 val scaled = imageMapper.calculateScaledImageBounds(painterBounds, image, request.screenDensity)
                 val clipped = if (image.sourceResourceId == null) {
-                    clipSourceImage(node, modifiers, image, scaled.bounds, painterBounds)
+                    clipSourceImage(image, scaled.bounds, painterBounds, clipRadius)
                 } else {
                     null
                 }
@@ -793,51 +800,42 @@ internal class GranularComposeDecomposer(
             return PixelResource.Unresolved
         }
 
+        /** Contextual images under MASK_LARGE_ONLY are rejected before any source pixels are copied. */
         @Suppress("UnsafeThirdPartyFunctionCall") // isFinite only examines the copied radius value.
         private fun resolveSourceImage(
             node: SemanticsNode,
             privacy: NodePrivacy,
             modifiers: List<ModifierInfo>,
-            painterBounds: GlobalBounds
+            painterBounds: GlobalBounds,
+            clipRadius: Float?
         ): BitmapInfo? {
-            return if (privacy.image == ImagePrivacy.MASK_ALL) {
-                null
-            } else {
-                val resources = request.sourceImageResources
-                if (resources == null) {
-                    semanticsUtils.resolveCompositionPainter(node, request.internalLogger)
-                } else {
-                    semanticsUtils.resolveCompositionPainter(node, request.internalLogger, resources) { contextual ->
-                        val contextualMasked = privacy.image == ImagePrivacy.MASK_LARGE_ONLY && contextual
-                        !contextualMasked && resolveSimpleClipRadius(
-                            node,
-                            CapturedBounds(painterBounds.x, painterBounds.y, painterBounds.width, painterBounds.height),
-                            modifiers,
-                            windowOffset,
-                            image = true
-                        ).let { radius -> radius == null || !radius.isFinite() || radius <= 0f }
-                    }
-                }
-            }
+            if (privacy.image == ImagePrivacy.MASK_ALL) return null
+            val density = request.screenDensity
+            val displaySizePx = IntSize(
+                (painterBounds.width * density).roundToInt(),
+                (painterBounds.height * density).roundToInt()
+            )
+            val unclipped = clipRadius == null || !clipRadius.isFinite() || clipRadius <= 0f
+            return semanticsUtils.resolveCompositionPainter(
+                node,
+                modifiers,
+                displaySizePx,
+                request.internalLogger,
+                request.sourceImageResources,
+                canCapture = { contextual -> !(privacy.image == ImagePrivacy.MASK_LARGE_ONLY && contextual) },
+                canReuseSource = { unclipped }
+            )
         }
 
         private fun clipSourceImage(
-            node: SemanticsNode,
-            modifiers: List<ModifierInfo>,
             image: BitmapInfo,
             scaledBounds: GlobalBounds,
-            painterBounds: GlobalBounds
+            painterBounds: GlobalBounds,
+            clipRadius: Float?
         ): Bitmap? {
             var completed = false
             return try {
-                val radius = resolveSimpleClipRadius(
-                    node,
-                    CapturedBounds(painterBounds.x, painterBounds.y, painterBounds.width, painterBounds.height),
-                    modifiers,
-                    windowOffset,
-                    image = true
-                )
-                radius?.let {
+                clipRadius?.let {
                     sourceImageClipper.clip(image.bitmap, scaledBounds, painterBounds, it, request.screenDensity)
                 }.also { completed = true }
             } finally {

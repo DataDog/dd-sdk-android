@@ -14,7 +14,6 @@ import androidx.annotation.UiThread
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.TextLayoutInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.sampling.RateBasedSampler
 import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
@@ -58,8 +58,7 @@ internal class SemanticsUtils(
     private val painterSnapshotResolver: PainterSnapshotResolver = PainterSnapshotResolver(),
     private val textCaptureCache: ComposeTextCaptureCache? = null
 ) {
-    private val compositionSourceImageCapture = ComposeSourceImageCapture()
-    private val compositionVectorCache = ComposeVectorPainterBitmapCache(reflectionUtils)
+    private val sourceImageResolver = ComposeSourceImageResolver(reflectionUtils, ::resolveBitmapFromPainter)
     private val backgroundResolver = BackgroundResolver(
         reflectionUtils,
         { node, offset -> resolveInnerBounds(node, offset) }
@@ -452,66 +451,25 @@ internal class SemanticsUtils(
         }
     }
 
-    /** Composition captures painter output, including alpha and tint, rather than the vector's
-     * internal ALPHA_8 coverage cache. Only this permitted source image is drawn, never the host.
-     */
+    /** See [ComposeSourceImageResolver.resolve]. */
+    @Suppress("LongParameterList")
     internal fun resolveCompositionPainter(
         semanticsNode: SemanticsNode,
-        internalLogger: InternalLogger
-    ): BitmapInfo? = resolveCompositionPainter(semanticsNode, internalLogger, null) { true }
-
-    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
-    internal fun resolveCompositionPainter(
-        semanticsNode: SemanticsNode,
+        modifiers: List<ModifierInfo>,
+        displaySizePx: IntSize?,
         internalLogger: InternalLogger,
         sourceImageResources: CompositionSourceImageResources?,
+        canCapture: (isContextualImage: Boolean) -> Boolean,
         canReuseSource: (isContextualImage: Boolean) -> Boolean
-    ): BitmapInfo? {
-        val painterModifier = reflectionUtils.getPainterModifierInfo(semanticsNode)?.modifier
-        val painter = resolvePainter(semanticsNode, painterModifier) ?: return null
-        val source = resolveBitmapFromPainter(painter, internalLogger) ?: return null
-        val contextual = source.isLargeImage(semanticsNode.layoutInfo.density.density)
-        if (source.width <= 0 || source.height <= 0 || source.width.toLong() * source.height > MAX_SOURCE_PIXELS) {
-            return null
-        }
-        val colorFilter = painterModifier?.let { reflectionUtils.getImageColorFilter(it) }
-        val alpha = (painterModifier?.let { reflectionUtils.getImageAlpha(it) } ?: 1f).coerceIn(0f, 1f)
-        if (canCopyPainterSource(painter, source, alpha, colorFilter)) {
-            val resources = sourceImageResources?.takeIf { painter is BitmapPainter && canReuseSource(contextual) }
-            val resourceId = resources?.findResourceId(source)
-            val bitmap = if (resourceId != null) source else compositionSourceImageCapture.copy(source) ?: return null
-            if (resourceId == null) resources?.registerSourceCopy(source, bitmap)
-            return BitmapInfo(
-                bitmap,
-                contextual,
-                painterModifier?.let { reflectionUtils.getContentScale(it) },
-                painterModifier?.let { reflectionUtils.getAlignment(it) },
-                isShared = true,
-                sourceResourceId = resourceId
-            )
-        }
-        if (painter is VectorPainter) {
-            val density = semanticsNode.layoutInfo.density
-            val direction = semanticsNode.layoutInfo.layoutDirection
-            val captured = compositionVectorCache.capture(painter, source, alpha, colorFilter, density, direction) {
-                ComposeVectorPainterRasterizer.render(painter, source, alpha, colorFilter, density, direction)
-            } ?: return null
-            return BitmapInfo(
-                captured.bitmap,
-                contextual,
-                painterModifier?.let { reflectionUtils.getContentScale(it) },
-                painterModifier?.let { reflectionUtils.getAlignment(it) },
-                isShared = captured.isShared
-            )
-        }
-        val pixels = compositionSourceImageCapture.render(source, alpha, colorFilter) ?: return null
-        return BitmapInfo(
-            pixels,
-            contextual,
-            painterModifier?.let { reflectionUtils.getContentScale(it) },
-            painterModifier?.let { reflectionUtils.getAlignment(it) }
-        )
-    }
+    ): BitmapInfo? = sourceImageResolver.resolve(
+        semanticsNode,
+        modifiers,
+        displaySizePx,
+        internalLogger,
+        sourceImageResources,
+        canCapture,
+        canReuseSource
+    )
 
     private fun resolvePainter(semanticsNode: SemanticsNode, painterModifier: Modifier?): Painter? {
         var painter = painterModifier?.let { reflectionUtils.getLocalImagePainter(it) }
@@ -800,7 +758,6 @@ internal class SemanticsUtils(
     }
 
     internal companion object {
-        private const val MAX_SOURCE_PIXELS = 4_000_000L
         internal enum class OnDrawFieldType {
             FILL_COLOR,
             CHECKMARK_COLOR,
@@ -828,14 +785,4 @@ internal class SemanticsUtils(
         internal const val TEXT_OVERFLOW_ELLIPSIS_START = 4
         internal const val TEXT_OVERFLOW_ELLIPSIS_MIDDLE = 5
     }
-}
-
-private fun canCopyPainterSource(
-    painter: Painter,
-    source: Bitmap,
-    alpha: Float,
-    colorFilter: ColorFilter?
-): Boolean {
-    val unmodified = alpha == 1f && colorFilter == null
-    return unmodified && painter !is VectorPainter && source.config != Bitmap.Config.ALPHA_8
 }

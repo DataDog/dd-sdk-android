@@ -38,6 +38,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -103,7 +104,10 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         testedDecomposer.decompose(mockHost, request(imagePrivacy = ImagePrivacy.MASK_ALL))
 
         // Then
-        verify(mockSemanticsUtils, never()).resolveCompositionPainter(any(), any())
+        verify(
+            mockSemanticsUtils,
+            never()
+        ).resolveCompositionPainter(any(), any(), anyOrNull(), any(), anyOrNull(), any(), any())
     }
 
     @Test
@@ -181,10 +185,20 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
             clipBounds = if (fakeSameBounds) fakeViewport else GlobalBounds(0, 0, 224, 224)
         )
         val mockResources: CompositionSourceImageResources = mock()
-        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(stubImage), any(), eq(mockResources), any()))
+        whenever(
+            mockSemanticsUtils.resolveCompositionPainter(
+                eq(stubImage),
+                any(),
+                anyOrNull(),
+                any(),
+                eq(mockResources),
+                any(),
+                any()
+            )
+        )
             .doAnswer {
                 // Only an unclipped direct copy may reuse an already-resolved source resource.
-                assertThat(it.getArgument<(Boolean) -> Boolean>(3).invoke(false)).isEqualTo(!fakeSameBounds)
+                assertThat(it.getArgument<(Boolean) -> Boolean>(6).invoke(false)).isEqualTo(!fakeSameBounds)
                 BitmapInfo(stubBitmap, false, ContentScale.Crop, isShared = fakeShared)
             }
         val mockClippedBitmap: Bitmap = mock()
@@ -214,7 +228,10 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         assertThat(clips).isEqualTo(if (!fakeMasked && fakeSameBounds) 1 else 0)
         if (fakeMasked) {
             assertThat(captures).isEmpty()
-            verify(mockSemanticsUtils, never()).resolveCompositionPainter(any(), any(), any(), any())
+            verify(
+                mockSemanticsUtils,
+                never()
+            ).resolveCompositionPainter(any(), any(), anyOrNull(), any(), anyOrNull(), any(), any())
         } else {
             assertThat(captures.single().isSourceImage).isTrue()
             assertThat(captures.single().bitmap).isSameAs(if (fakeSameBounds) mockClippedBitmap else stubBitmap)
@@ -233,9 +250,19 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         val stubSource = bitmap(200, 100)
         val stubImage = roundedImageNode(stubSource, fakeViewport, clipBounds = fakeViewport, radius = 0f)
         val mockResources: CompositionSourceImageResources = mock()
-        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(stubImage), any(), eq(mockResources), any()))
+        whenever(
+            mockSemanticsUtils.resolveCompositionPainter(
+                eq(stubImage),
+                any(),
+                anyOrNull(),
+                any(),
+                eq(mockResources),
+                any(),
+                any()
+            )
+        )
             .doAnswer {
-                assertThat(it.getArgument<(Boolean) -> Boolean>(3).invoke(false)).isTrue()
+                assertThat(it.getArgument<(Boolean) -> Boolean>(6).invoke(false)).isTrue()
                 BitmapInfo(stubSource, false, isShared = true, sourceResourceId = "raw-resource")
             }
         val captures = mutableListOf<PendingPixelCapture>()
@@ -262,7 +289,17 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         val stubSource = bitmap(200, 100)
         val stubImage = imageNode(stubSource, ContentScale.Crop, GlobalBounds(0, 0, 224, 224))
         val mockResources: CompositionSourceImageResources = mock()
-        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(stubImage), any(), eq(mockResources), any()))
+        whenever(
+            mockSemanticsUtils.resolveCompositionPainter(
+                eq(stubImage),
+                any(),
+                anyOrNull(),
+                any(),
+                eq(mockResources),
+                any(),
+                any()
+            )
+        )
             .thenReturn(
                 BitmapInfo(stubSource, false, ContentScale.Crop, isShared = true, sourceResourceId = "resolved")
             )
@@ -298,10 +335,21 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         val stubSource = bitmap(100, 100)
         val stubImage = imageNode(stubSource)
         val mockResources: CompositionSourceImageResources = mock()
-        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(stubImage), any(), eq(mockResources), any()))
+        whenever(
+            mockSemanticsUtils.resolveCompositionPainter(
+                eq(stubImage),
+                any(),
+                anyOrNull(),
+                any(),
+                eq(mockResources),
+                any(),
+                any()
+            )
+        )
             .doAnswer {
-                assertThat(it.getArgument<(Boolean) -> Boolean>(3).invoke(true)).isFalse()
-                BitmapInfo(stubSource, true, isShared = true)
+                // A contextual image is rejected before its source pixels are read.
+                val canCapture = it.getArgument<(Boolean) -> Boolean>(5)
+                if (canCapture(true)) BitmapInfo(stubSource, true, isShared = true) else null
             }
         val captures = mutableListOf<PendingPixelCapture>()
 
@@ -320,7 +368,12 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
             .isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
         assertThat(captures).isEmpty()
         verifyNoInteractions(mockResources)
-        if (fakeMaskAll) verify(mockSemanticsUtils, never()).resolveCompositionPainter(any(), any(), any(), any())
+        if (fakeMaskAll) {
+            verify(
+                mockSemanticsUtils,
+                never()
+            ).resolveCompositionPainter(any(), any(), anyOrNull(), any(), anyOrNull(), any(), any())
+        }
     }
 
     @Test
@@ -387,7 +440,17 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
         val stubImage = node(bounds = bounds)
         scene(stubImage)
         whenever(mockSemanticsUtils.isImage(stubImage)).thenReturn(true)
-        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(stubImage), any()))
+        whenever(
+            mockSemanticsUtils.resolveCompositionPainter(
+                eq(stubImage),
+                any(),
+                anyOrNull(),
+                any(),
+                anyOrNull(),
+                any(),
+                any()
+            )
+        )
             .thenReturn(BitmapInfo(bitmap, false, contentScale))
         return stubImage
     }

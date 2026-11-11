@@ -46,6 +46,10 @@
 -keep class coil3.compose.internal.ContentPainterNode{
     <fields>;
 }
+# Coil3 ships no consumer rules; image bounds, scaling, alignment, tint and alpha read these fields.
+-keep class coil3.compose.internal.ContentPainterElement {
+    <fields>;
+}
 -keepnames class coil3.compose.AsyncImagePainter
 
 -keep class androidx.compose.ui.semantics.SemanticsNode {

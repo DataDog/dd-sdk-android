@@ -106,7 +106,8 @@ internal class ComposeVectorPainterBitmapCache(
             }
         }
         // Keep at most one source/output variant per painter; alternate paint or sizes can miss safely.
-        return ComposeImageBitmapCache<Key>(maxEntries = 1).also { entries[painter] = it }
+        // The vector's cached image is always mutable; the renderer state in each key validates it.
+        return ComposeImageBitmapCache<Key>(maxEntries = 1, allowMutableSources = true).also { entries[painter] = it }
     }
 
     private companion object {

@@ -646,7 +646,12 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         verify(mockSemanticsUtils, never()).getImagePrivacyOverride(stubWrapper)
         verify(mockSemanticsUtils, never()).getTextAndInputPrivacyOverride(stubWrapper)
         verify(mockSemanticsUtils, never()).resolveTextLayoutInfo(eq(stubWrapper), any(), any(), anyOrNull())
-        stubImages.forEach { verify(mockSemanticsUtils, never()).resolveCompositionPainter(eq(it), any()) }
+        stubImages.forEach {
+            verify(
+                mockSemanticsUtils,
+                never()
+            ).resolveCompositionPainter(eq(it), any(), anyOrNull(), any(), anyOrNull(), any(), any())
+        }
     }
 
     @Test
@@ -727,7 +732,9 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
 
     private fun stubSourceImage(node: SemanticsNode, bitmap: Bitmap) {
         whenever(mockSemanticsUtils.isImage(node)).thenReturn(true)
-        whenever(mockSemanticsUtils.resolveCompositionPainter(eq(node), any())).thenReturn(BitmapInfo(bitmap, false))
+        whenever(
+            mockSemanticsUtils.resolveCompositionPainter(eq(node), any(), anyOrNull(), any(), anyOrNull(), any(), any())
+        ).thenReturn(BitmapInfo(bitmap, false))
     }
 
     private fun textsOf(result: CompositionHostDecomposeResult?): List<String> =

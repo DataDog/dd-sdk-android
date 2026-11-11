@@ -64,9 +64,6 @@ internal class ReflectionUtils {
     private val coilPainterResolver by lazy { if (AsyncImagePainterClass != null) CoilPainterResolver() else null }
     private val coil3PainterResolver by lazy { if (AsyncImagePainter3Class != null) Coil3PainterResolver() else null }
 
-    fun getComposition(view: View): Composition? {
-        return CompositionField?.getSafe(view) as? Composition
-    }
     fun isBackgroundElement(modifier: Modifier): Boolean {
         return ComposeReflection.BackgroundElementClass?.isInstance(modifier) == true
     }
@@ -194,6 +191,12 @@ internal class ReflectionUtils {
         }
     }
 
+    /** The packed size the application last drew [painter] at, read even while its renderer is dirty. */
+    fun getVectorPreviousDrawSize(painter: VectorPainter): Long? {
+        val vector = ComposeReflection.VectorField?.getSafe(painter)
+        return ComposeReflection.VectorPreviousDrawSizeField?.getSafe(vector) as? Long
+    }
+
     /** Only clean, readable renderer state permits reuse; no asynchronous invalidation is required. */
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Optional fields are kept by consumer rules.
     fun getVectorPainterState(painter: VectorPainter): VectorPainterState? {
@@ -275,54 +278,55 @@ internal class ReflectionUtils {
         return coil3PainterResolver?.resolveStatePainter(PainterFieldOfPainterNode?.getSafe(painterNode))
     }
 
-    fun getLocalImagePainter(painterModifier: Modifier): Painter? {
-        return if (PainterElementClass?.isInstance(painterModifier) == true) {
-            PainterField?.getSafe(painterModifier) as? Painter
-        } else {
-            null
-        }
-    }
+    fun getLocalImagePainter(painterModifier: Modifier): Painter? =
+        PainterField?.getSafe(painterModifier) as? Painter
 
-    fun getPainterModifierInfo(semanticsNode: SemanticsNode): ModifierInfo? {
-        return semanticsNode.layoutInfo.getModifierInfo().firstOrNull {
-            isImagePainterModifier(it.modifier)
+    fun getPainterModifierInfo(semanticsNode: SemanticsNode): ModifierInfo? =
+        semanticsNode.layoutInfo.getModifierInfo().firstOrNull {
+            PainterElementClass?.isInstance(it.modifier) == true
         }
-    }
 
-    fun getPainterCoordinates(semanticsNode: SemanticsNode): LayoutCoordinates? {
-        return getPainterModifierInfo(semanticsNode)?.attachedCoordinates
-    }
+    fun getPainterCoordinates(semanticsNode: SemanticsNode): LayoutCoordinates? =
+        getPainterModifierInfo(semanticsNode)?.attachedCoordinates
 
     fun getContentScale(painterModifier: Modifier): ContentScale? =
-        if (PainterElementClass?.isInstance(painterModifier) == true) {
-            ContentScaleField?.getSafe(painterModifier) as? ContentScale
-        } else {
-            imagePainterProperty(painterModifier, ComposeReflection.ImagePainterContentScaleFields) as? ContentScale
-        }
+        ContentScaleField?.getSafe(painterModifier) as? ContentScale
 
     fun getAlignment(painterModifier: Modifier): Alignment? =
-        if (PainterElementClass?.isInstance(painterModifier) == true) {
-            AlignmentField?.getSafe(painterModifier) as? Alignment
-        } else {
-            imagePainterProperty(painterModifier, ComposeReflection.ImagePainterAlignmentFields) as? Alignment
-        }
-
-    fun getImageColorFilter(painterModifier: Modifier): ColorFilter? =
-        imagePainterProperty(painterModifier, ComposeReflection.ImagePainterColorFilterFields) as? ColorFilter
-
-    fun getImageAlpha(painterModifier: Modifier): Float =
-        imagePainterProperty(painterModifier, ComposeReflection.ImagePainterAlphaFields) as? Float ?: 1f
+        AlignmentField?.getSafe(painterModifier) as? Alignment
 
     private fun imagePainterProperty(modifier: Modifier, fields: List<Pair<Class<*>, Field>>): Any? =
         fields.firstOrNull { (type, _) -> type.isInstance(modifier) }?.second?.getSafe(modifier)
 
+    fun getLocalImagePainter(modifiers: List<ModifierInfo>): Painter? =
+        modifiers.firstOrNull { PainterElementClass?.isInstance(it.modifier) == true }
+            ?.let { getLocalImagePainter(it.modifier) }
+
+    fun getContentScale(modifiers: List<ModifierInfo>): ContentScale? =
+        imagePainterProperty(modifiers, ComposeReflection.ImagePainterContentScaleFields) as? ContentScale
+
+    fun getAlignment(modifiers: List<ModifierInfo>): Alignment? =
+        imagePainterProperty(modifiers, ComposeReflection.ImagePainterAlignmentFields) as? Alignment
+
+    fun getImageColorFilter(modifiers: List<ModifierInfo>): ColorFilter? =
+        imagePainterProperty(modifiers, ComposeReflection.ImagePainterColorFilterFields) as? ColorFilter
+
+    fun getImageAlpha(modifiers: List<ModifierInfo>): Float =
+        imagePainterProperty(modifiers, ComposeReflection.ImagePainterAlphaFields) as? Float ?: 1f
+
+    private fun imagePainterProperty(modifiers: List<ModifierInfo>, fields: List<Pair<Class<*>, Field>>): Any? =
+        modifiers.firstNotNullOfOrNull { imagePainterProperty(it.modifier, fields) }
 
     fun getAsyncImagePainter(semanticsNode: SemanticsNode): Painter? {
         // Check if Coil AsyncImagePainter is present first to optimize the performance
         // by skipping the modifier iteration
         if (AsyncImagePainterClass == null) return null
+        return getAsyncImagePainter(semanticsNode.layoutInfo.getModifierInfo())
+    }
 
-        val asyncPainter = semanticsNode.layoutInfo.getModifierInfo().firstNotNullOfOrNull {
+    fun getAsyncImagePainter(modifiers: List<ModifierInfo>): Painter? {
+        if (AsyncImagePainterClass == null) return null
+        val asyncPainter = modifiers.firstNotNullOfOrNull {
             if (ContentPainterModifierClass?.isInstance(it.modifier) == true) {
                 PainterFieldOfContentPainterModifier?.getSafe(it.modifier)
             } else if (ContentPainterElementClass?.isInstance(it.modifier) == true) {

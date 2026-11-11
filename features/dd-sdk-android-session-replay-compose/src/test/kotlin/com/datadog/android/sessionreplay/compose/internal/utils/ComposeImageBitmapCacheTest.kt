@@ -41,6 +41,23 @@ internal class ComposeImageBitmapCacheTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M reuse mutable sources only when allowed W getOrCreate`(allowMutableSources: Boolean) {
+        // Given: like resolved resources, mutable app pixels need independent renderer validation.
+        val testedMutableCache = ComposeImageBitmapCache<Int>(allowMutableSources = allowMutableSources)
+        val source = sourceBitmap()
+        whenever(source.isMutable).thenReturn(true)
+        val pixels: Bitmap = mock()
+        var copies = 0
+
+        // When
+        repeat(2) { testedMutableCache.getOrCreate(source, 1) { copies++; pixels } }
+
+        // Then
+        assertThat(copies).isEqualTo(if (allowMutableSources) 1 else 2)
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = ["generation", "width", "height", "config", "alpha", "premultiplied", "density", "key"])
     fun `M recapture changed inputs W getOrCreate`(changed: String) {
         // Given
