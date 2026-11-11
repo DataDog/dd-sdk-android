@@ -10,11 +10,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection
 import com.datadog.android.sessionreplay.compose.internal.reflection.getSafe
 import java.lang.reflect.Method
 
-/** Keeps layout-only drawing and clipping nodes in paint order, alongside real semantics nodes. */
+/**
+ * Keeps layout-only drawing and clipping nodes in paint order, alongside real semantics nodes. A
+ * reflection failure is reported once and disables the resolver, so later captures keep the plain
+ * semantics traversal instead of paying for the same failure every frame.
+ */
 internal class ComposeVisualChildrenResolver {
     private val layoutClass = ComposeReflection.LayoutNodeClass
     private val sortedChildren = getter("getZSortedChildren")
@@ -30,9 +35,13 @@ internal class ComposeVisualChildrenResolver {
         )
     }
 
-    private val available = sortedChildren != null && configuration != null && constructor != null
+    private val supported = sortedChildren != null && configuration != null && constructor != null
     private data class VectorAccessors(val content: Method, val size: Method)
     private val vectorAccessors = mutableMapOf<Class<*>, VectorAccessors>()
+
+    @Volatile
+    private var failed = false
+    private val available: Boolean get() = supported && !failed
 
     fun canIndex(root: SemanticsNode): Boolean = available && layoutClass?.isInstance(root.layoutInfo) == true
 
@@ -40,26 +49,38 @@ internal class ComposeVisualChildrenResolver {
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Checked optional reflection; reads are on the UI thread.
     fun children(
         node: SemanticsNode,
-        semanticsByLayout: Map<LayoutInfo, SemanticsNode>? = null,
+        semanticsByLayout: Map<LayoutInfo, SemanticsNode>,
+        internalLogger: InternalLogger,
         onVisualNode: (SemanticsNode) -> Unit
     ): List<SemanticsNode>? {
         if (!available || layoutClass?.isInstance(node.layoutInfo) != true) return null
         return try {
             val layouts = layoutChildren(node.layoutInfo) ?: return null
-            val semanticChildren = semanticsByLayout ?: node.children.associateBy { it.layoutInfo }
             val result = ArrayList<SemanticsNode>(layouts.size)
             for (layout in layouts) {
                 if (!layout.isPlaced || !layout.coordinates.isAttached) continue
-                val semantic = semanticChildren[layout]
+                val semantic = semanticsByLayout[layout]
                 val child = semantic ?: visualNode(layout)?.also(onVisualNode) ?: return null
                 result += child
             }
             result
-        } catch (_: ReflectiveOperationException) {
-            null
-        } catch (_: SecurityException) {
-            null
+        } catch (e: ReflectiveOperationException) {
+            disable(e, internalLogger)
+        } catch (e: SecurityException) {
+            disable(e, internalLogger)
         }
+    }
+
+    private fun disable(error: Exception, internalLogger: InternalLogger): List<SemanticsNode>? {
+        failed = true
+        internalLogger.log(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.TELEMETRY,
+            { "Unable to read Compose layout children; using semantics children only" },
+            error,
+            onlyOnce = true
+        )
+        return null
     }
 
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Checked array extent from Compose's own vector.

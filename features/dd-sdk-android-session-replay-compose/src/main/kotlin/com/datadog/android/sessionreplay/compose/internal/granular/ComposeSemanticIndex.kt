@@ -11,22 +11,20 @@ import androidx.compose.ui.semantics.SemanticsNode
 import java.util.IdentityHashMap
 
 /** Resolves real semantics once per capture, instead of rediscovering descendants at every visual wrapper. */
-internal object ComposeSemanticIndex {
-    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Owned stack and map, bounded by the caller's deadline.
-    fun build(root: SemanticsNode, shouldContinue: () -> Boolean): Map<LayoutInfo, SemanticsNode>? {
-        val nodes = IdentityHashMap<LayoutInfo, SemanticsNode>()
-        val pending = ArrayDeque<SemanticsNode>()
-        pending.addLast(root)
-        while (pending.isNotEmpty()) {
-            if (!shouldContinue()) return null
-            val node = pending.removeLast()
-            // Synthetic accessibility children can share their real parent's LayoutInfo. Keep
-            // the actual boundary visited first, rather than substituting a fake node's config.
-            if (nodes.containsKey(node.layoutInfo)) continue
-            nodes[node.layoutInfo] = node
-            val children = node.children
-            for (index in children.indices.reversed()) pending.addLast(children[index])
-        }
-        return nodes
+@Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Owned stack and map, bounded by the caller's deadline.
+internal fun buildSemanticIndex(root: SemanticsNode, shouldContinue: () -> Boolean): Map<LayoutInfo, SemanticsNode>? {
+    val nodes = IdentityHashMap<LayoutInfo, SemanticsNode>()
+    val pending = ArrayDeque<SemanticsNode>()
+    pending.addLast(root)
+    while (pending.isNotEmpty()) {
+        if (!shouldContinue()) return null
+        val node = pending.removeLast()
+        // Synthetic accessibility children can share their real parent's LayoutInfo. Keep
+        // the actual boundary visited first, rather than substituting a fake node's config.
+        if (nodes.containsKey(node.layoutInfo)) continue
+        nodes[node.layoutInfo] = node
+        val children = node.children
+        for (index in children.indices.reversed()) pending.addLast(children[index])
     }
+    return nodes
 }

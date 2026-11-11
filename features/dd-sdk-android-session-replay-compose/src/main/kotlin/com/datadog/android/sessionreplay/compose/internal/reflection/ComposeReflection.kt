@@ -56,7 +56,9 @@ internal object ComposeReflection {
 
     val DrawBehindElementClass = getClassSafe("androidx.compose.ui.draw.DrawBehindElement")
     val DrawWithContentElementClass = getClassSafe("androidx.compose.ui.draw.DrawWithContentElement", false)
+    val OnDrawFieldOfDrawWithContentElement = DrawWithContentElementClass?.getDeclaredFieldSafe("onDraw", false)
     val DrawWithCacheElementClass = getClassSafe("androidx.compose.ui.draw.DrawWithCacheElement", false)
+    val OnBuildDrawCacheField = DrawWithCacheElementClass?.getDeclaredFieldSafe("onBuildDrawCache", false)
     val DrawOverscrollModifierClass = getClassSafe("androidx.compose.foundation.DrawOverscrollModifier", false)
     val OverscrollEffectField = DrawOverscrollModifierClass?.getDeclaredFieldSafe("overscrollEffect", false)
     private val AndroidOverscrollEffectClass =
@@ -132,6 +134,10 @@ internal object ComposeReflection {
     object Gradients {
         val LinearGradientClass = getClassSafe("androidx.compose.ui.graphics.LinearGradient", isCritical = false)
         val LinearGradientColorsField = LinearGradientClass?.getDeclaredFieldSafe("colors", isCritical = false)
+        val LinearGradientStopsField = LinearGradientClass?.getDeclaredFieldSafe("stops", isCritical = false)
+        val LinearGradientStartField = LinearGradientClass?.getDeclaredFieldSafe("start", isCritical = false)
+        val LinearGradientEndField = LinearGradientClass?.getDeclaredFieldSafe("end", isCritical = false)
+        val LinearGradientTileModeField = LinearGradientClass?.getDeclaredFieldSafe("tileMode", isCritical = false)
         val RadialGradientClass = getClassSafe("androidx.compose.ui.graphics.RadialGradient", isCritical = false)
         val RadialGradientColorsField = RadialGradientClass?.getDeclaredFieldSafe("colors", isCritical = false)
         val SweepGradientClass = getClassSafe("androidx.compose.ui.graphics.SweepGradient", isCritical = false)

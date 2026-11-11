@@ -62,8 +62,9 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
-import com.datadog.android.sessionreplay.compose.internal.granular.DefaultComposeDrawBehindColorResolver
+import com.datadog.android.sessionreplay.compose.internal.granular.DefaultComposeDrawingResolver
 import com.datadog.android.sessionreplay.compose.internal.granular.GranularComposeDecomposer
+import com.datadog.android.sessionreplay.compose.internal.granular.uniformFill
 import com.datadog.android.sessionreplay.compose.sessionReplayHide
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeResult
@@ -188,14 +189,15 @@ internal class ComposeVisualParityRegressionTest {
         composeRule.runOnIdle {
             val utils = com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils()
             val reflection = com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils()
-            val resolver = DefaultComposeDrawBehindColorResolver()
+            val resolver = DefaultComposeDrawingResolver()
             val root =
                 checkNotNull(utils.findRootSemanticsNode(checkNotNull(findHost(composeRule.activity.window.decorView))))
             var checked = false
             fun visit(node: androidx.compose.ui.semantics.SemanticsNode) {
                 for (modifier in node.layoutInfo.getModifierInfo()) {
                     if (reflection.isDrawBehindElementClass(modifier.modifier)) {
-                        assertThat(resolver.resolve(node, modifier)).isNull()
+                        val drawing = checkNotNull(resolver.resolve(node, modifier, InternalLogger.UNBOUND))
+                        assertThat(drawing.uniformFill(modifier.coordinates.size)).isNull()
                         checked = true
                     }
                 }

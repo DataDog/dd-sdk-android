@@ -127,7 +127,7 @@ interface CompositionIdentityFactory {
     /** Mints the identity for a Compose host owned by [window]. */
     fun composeHost(window: CapturedIdentity, hostId: String): CapturedIdentity
 
-    /** Mints the identity for a node owned by the Compose [host]. */
+    /** Mints the identity for a node owned by the Compose [host], or by one of that host's nodes. */
     fun composeNode(host: CapturedIdentity, nodeId: String): CapturedIdentity
 
     /** Mints the identity for a [CapturedWireframe.Shape] owned by [owner]. */

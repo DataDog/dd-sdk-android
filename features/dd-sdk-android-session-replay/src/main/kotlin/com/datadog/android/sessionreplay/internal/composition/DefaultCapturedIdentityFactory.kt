@@ -68,7 +68,9 @@ internal class DefaultCapturedIdentityFactory(
     }
 
     override fun composeNode(host: CapturedIdentity, nodeId: String): CapturedIdentity {
-        validateOwner(host, CapturedIdentityKind.COMPOSE_HOST)
+        // Decomposers also nest synthetic layers (clips, borders, drawings) under their own nodes.
+        val owner = if (host.kind == CapturedIdentityKind.COMPOSE_NODE) null else CapturedIdentityKind.COMPOSE_HOST
+        validateOwner(host, owner)
         return createLayerIdentity(CapturedIdentityKind.COMPOSE_NODE, host.path(), nodeId)
     }
 

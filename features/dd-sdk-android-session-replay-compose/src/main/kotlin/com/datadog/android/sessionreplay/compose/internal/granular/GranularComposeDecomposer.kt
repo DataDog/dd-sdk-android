@@ -116,14 +116,12 @@ internal class GranularComposeDecomposer(
     private val hostRasterizer: ComposeHostCaptureRasterizer = DefaultComposeHostCaptureRasterizer(),
     private val textRasterizer: ComposeTextRasterizer = DefaultComposeTextRasterizer(semanticsUtils),
     private val sourceImageClipper: ComposeSourceImageClipper = DefaultComposeSourceImageClipper(),
-    private val drawBehindColorResolver: ComposeDrawBehindColorResolver =
-        DefaultComposeDrawBehindColorResolver(reflectionUtils),
     private val drawingResolver: ComposeDrawingResolver = DefaultComposeDrawingResolver(),
     private val editableCoordinatesResolver: (List<ModifierInfo>, InternalLogger) -> LayoutCoordinates? =
         { modifiers, logger -> editableTextCoordinates(modifiers, logger) },
-    private val visualChildrenResolver: ComposeVisualChildrenResolver = ComposeVisualChildrenResolver()
+    private val visualChildrenResolver: ComposeVisualChildrenResolver = ComposeVisualChildrenResolver(),
+    private val placementClipResolver: ComposePlacementClipResolver = ComposePlacementClipResolver()
 ) : CompositionHostDecomposer {
-    private val placementClipResolver = ComposePlacementClipResolver()
     private val imageMapper = ImageSemanticsNodeMapper(colorStringFormatter, semanticsUtils)
     private val clipPaths = ComposeClipPathCache()
 
@@ -205,6 +203,8 @@ internal class GranularComposeDecomposer(
         val hostBoundsPx: Rect,
         val privacy: NodePrivacy
     )
+
+    private class RestrictionScan(val node: SemanticsNode, val inherited: NodePrivacy, val expanded: Boolean)
 
     /**
      * A node's effective policies, plus the nearest resolved background as a text color fallback.
@@ -332,6 +332,11 @@ internal class GranularComposeDecomposer(
         private val wireframes = mutableListOf<CapturedWireframe>()
         private val touchPrivacy = GranularComposeTouchPrivacy(semanticsUtils, windowOffset, request.shouldContinue)
 
+        // Classified once per capture; each classification reads inspector properties or reflects.
+        private val modifierRoles = IdentityHashMap<ModifierInfo, ModifierRole>()
+        private val graphicsLayers = IdentityHashMap<InspectableValue, GraphicsLayerProperties>()
+        private val restrictedSubtrees = IdentityHashMap<LayoutInfo, Boolean>()
+
         // These immutable values can be shared within this capture without retaining any UI nodes or text.
         private val resolvedColors = mutableMapOf<Long, String>()
         private val textMapper = GranularComposeTextMapper(request.screenDensity) { resolveColor(it) }
@@ -362,7 +367,7 @@ internal class GranularComposeDecomposer(
             val root = findRoot(hostView) ?: return null
             if (!root.hasAvailablePosition()) return null
             if (visualChildrenResolver.canIndex(root)) {
-                semanticsByLayout = ComposeSemanticIndex.build(root, request.shouldContinue) ?: return null
+                semanticsByLayout = buildSemanticIndex(root, request.shouldContinue) ?: return null
             }
             touchPrivacy.captureNode(root)
             val privacy = privacyOf(root, NodePrivacy(request.imagePrivacy, request.textAndInputPrivacy)).copy(
@@ -435,46 +440,39 @@ internal class GranularComposeDecomposer(
             val nodeIdentity = request.identityFactory.composeNode(request.hostIdentity, node.id.toString())
             rememberVisualIdentity(node, nodeIdentity)
             val bounds = innerBoundsOf(node)
-            protectSemanticContent(node, privacy, bounds)
+            val hidden = semanticsUtils.isNodeHidden(node)
+            val interopView = if (hidden) null else reflectionUtils.getInteropView(node)
+            protectSemanticContent(node, privacy, bounds, hidden, interop = interopView != null)
             rememberDrawingPrivacy(nodeIdentity, privacy)
 
-            if (semanticsUtils.isNodeHidden(node)) {
+            if (hidden) {
                 if (!touchPrivacy.captureSubtree(node)) return null
                 return captureHiddenNode(nodeIdentity, bounds)
             }
 
-            val interopView = reflectionUtils.getInteropView(node)
             if (interopView != null) {
                 if (!request.nativeViewHandoff(interopView, nodeIdentity, privacy.image, privacy.text)) return null
                 return CapturedChild.Layer(nodeIdentity)
             }
 
-            // Retain parents for overflowing descendants; privacy and native interop take priority.
-            var resolvedChildren: List<SemanticsNode>? = null
-            if (allowCulling && hostClip != null && isFullyOutsideHostClip(bounds, hostClip)) {
-                resolvedChildren = childrenOf(node)
-                if (resolvedChildren.isEmpty()) {
-                    hasCulledLeaf = true
-                    return null
-                }
-            }
+            val resolvedChildren = if (allowCulling) childrenOutsideHostClip(node, bounds) else null
+            if (resolvedChildren?.isEmpty() == true) return null
 
             // ModifierInfo and children getters rebuild Compose-owned lists; read each once in this UI turn.
             val inspection = NodeInspection(node, resolvedChildren, { childrenOf(it) }, modifiersOf(node))
             val modifiers = inspection.modifiers
-            val drawingModifiers = hasDrawingModifiers(modifiers)
-            if (isEmptyVisualLayout(node, inspection, drawingModifiers)) return null
+            // A background is drawn by captureDrawingModifiers; here it only decides pixel capture and text color.
+            val backgroundColor = semanticsUtils.resolveBackgroundColor(modifiers)
+            if (isEmptyVisualLayout(node, inspection, hasDrawingModifiers(modifiers))) return null
             val contentStart = wireframes.size
             val children = mutableListOf<CapturedChild>()
-            val shapeWireframe = resolveNodeBackground(node, nodeIdentity, bounds, modifiers)
-            addFallbackShape(shapeWireframe, drawingModifiers, children)
             val terminal = captureOwnContent(
                 node,
                 nodeIdentity,
                 bounds,
                 privacy,
                 inspection,
-                shapeWireframe,
+                backgroundColor != null,
                 children,
                 contentStart
             )
@@ -482,11 +480,21 @@ internal class GranularComposeDecomposer(
             if (terminal != null) return terminal.takeIf { touchPrivacy.captureSubtree(node) }
             val childPrivacy = privacy.copy(
                 contentColor =
-                    shapeWireframe?.style?.backgroundColor ?: privacy.contentColor
+                    backgroundColor?.let { resolveColor(it) } ?: privacy.contentColor
             )
             if (!walkChildren(inspection.children, children, childPrivacy)) return null
 
             return captureDecoratedLayer(node, nodeIdentity, bounds, modifiers, children, contentStart)
+        }
+
+        /**
+         * The native builder applies this same copied rectangle to all composition wireframes. A
+         * node fully outside it keeps its children, which may overflow, but an empty list culls a leaf.
+         * Privacy and interop were already resolved by the caller.
+         */
+        private fun childrenOutsideHostClip(node: SemanticsNode, bounds: CapturedBounds): List<SemanticsNode>? {
+            if (hostClip == null || !isFullyOutsideHostClip(bounds, hostClip)) return null
+            return childrenOf(node).also { if (it.isEmpty()) hasCulledLeaf = true }
         }
 
         private fun walkChildren(
@@ -504,7 +512,8 @@ internal class GranularComposeDecomposer(
 
         @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Owned immutable layer children and clip.
         private fun withPlacementClip(node: SemanticsNode, content: CapturedChild): CapturedChild {
-            val current = placementClipResolver.resolve(node, windowOffset, modifiersOf(node)) ?: return content
+            val current = placementClipResolver.resolve(node, windowOffset, modifiersOf(node), request.internalLogger)
+                ?: return content
             val clip = resolveClipModifier(
                 current.shape,
                 current.bounds,
@@ -513,16 +522,19 @@ internal class GranularComposeDecomposer(
                 offsetX = 0.0,
                 offsetY = 0.0
             ) ?: return content
-            val modifiers = mutableListOf<CapturedModifier>(clip)
-            val hasModifierShadow = modifiersOf(node).any {
-                val value = it.modifier as? InspectableValue
-                value?.nameFallback == GRAPHICS_LAYER_NAME_FALLBACK &&
-                    (GraphicsLayerProperties(value).shadowElevation ?: 0f) > 0f
+            // Modifier.clip and graphicsLayer also set the layer's clip; those are already emitted by the
+            // node's own modifiers, so only a clip or shadow applied during placement is added here.
+            val layers = modifiersOf(node).mapNotNull { info ->
+                (info.modifier as? InspectableValue)?.takeIf { it.nameFallback == GRAPHICS_LAYER_NAME_FALLBACK }
+                    ?.let { graphicsLayerOf(it) }
             }
-            if (!hasModifierShadow) {
+            val modifiers = mutableListOf<CapturedModifier>()
+            if (layers.none { it.clip }) modifiers += clip
+            if (layers.none { (it.shadowElevation ?: 0f) > 0f }) {
                 resolveShadowModifier(current.shadowElevation, current.spotShadowColor, node.layoutInfo.density)
                     ?.let { modifiers += it }
             }
+            if (modifiers.isEmpty()) return content
             val identity = request.identityFactory.composeNode(content.identity, "placement-clip")
             return registerLayer(identity, current.bounds, listOf(content), modifiers)
         }
@@ -539,7 +551,7 @@ internal class GranularComposeDecomposer(
             bounds: CapturedBounds,
             privacy: NodePrivacy,
             inspection: NodeInspection,
-            shapeWireframe: CapturedWireframe.Shape?,
+            hasBackground: Boolean,
             children: MutableList<CapturedChild>,
             contentStart: Int
         ): CapturedChild? {
@@ -558,7 +570,7 @@ internal class GranularComposeDecomposer(
                 progress != null ->
                     captureProgress(node, nodeIdentity, bounds, privacy, progress, modifiers, children, contentStart)
                 semantic && captureText(node, nodeIdentity, bounds, privacy, modifiers, children) -> null
-                else -> tryQueuePixelCapture(node, nodeIdentity, bounds, shapeWireframe, inspection, privacy)
+                else -> tryQueuePixelCapture(node, nodeIdentity, bounds, hasBackground, inspection, privacy)
             }
         }
 
@@ -844,16 +856,6 @@ internal class GranularComposeDecomposer(
             }
         }
 
-        private fun addFallbackShape(
-            shape: CapturedWireframe.Shape?,
-            drawingModifiers: Boolean,
-            children: MutableList<CapturedChild>
-        ) {
-            if (drawingModifiers || shape == null) return
-            wireframes += shape
-            children += CapturedChild.Wireframe(shape.identity)
-        }
-
         private fun captureDecoratedLayer(
             node: SemanticsNode,
             identity: CapturedIdentity,
@@ -867,14 +869,28 @@ internal class GranularComposeDecomposer(
             registerLayer(identity, bounds, children, resolveModifiers(node, bounds, modifiers))
         }
 
-        private fun hasDrawingModifiers(modifiers: List<ModifierInfo>): Boolean = modifiers.any {
-            reflectionUtils.isBackgroundElement(it.modifier) || isBorderModifier(it.modifier) ||
-                reflectionUtils.isDrawBehindElementClass(it.modifier) || drawingResolver.canResolve(it.modifier)
+        private fun hasDrawingModifiers(modifiers: List<ModifierInfo>): Boolean = modifiers.any { roleOf(it).isDrawing }
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // Owned map, used only during this capture.
+        private fun roleOf(info: ModifierInfo): ModifierRole = modifierRoles.getOrPut(info) {
+            val modifier = info.modifier
+            val inspectable = modifier as? InspectableValue
+            ModifierRole(
+                isGraphicsLayer = inspectable?.nameFallback == GRAPHICS_LAYER_NAME_FALLBACK,
+                isBorder = inspectable != null && isBorderModifier(inspectable),
+                isBackground = reflectionUtils.isBackgroundElement(modifier),
+                isDrawBehind = reflectionUtils.isDrawBehindElementClass(modifier),
+                isResolvableDrawing = drawingResolver.canResolve(modifier)
+            )
         }
 
+        @Suppress("UnsafeThirdPartyFunctionCall") // Owned map, used only during this capture.
+        private fun graphicsLayerOf(modifier: InspectableValue): GraphicsLayerProperties =
+            graphicsLayers.getOrPut(modifier) { GraphicsLayerProperties(modifier) }
+
         @Suppress("UnsafeThirdPartyFunctionCall") // Bounded Compose-owned inspector properties.
-        private fun isBorderModifier(modifier: Any): Boolean =
-            modifier is InspectableValue && modifier.nameFallback == BORDER_NAME_FALLBACK &&
+        private fun isBorderModifier(modifier: InspectableValue): Boolean =
+            modifier.nameFallback == BORDER_NAME_FALLBACK &&
                 modifier.inspectableElements.any { it.name == "color" || it.value is SolidColor }
 
         /** Rebuild drawing modifiers from the content outwards using each modifier's coordinates. */
@@ -895,9 +911,8 @@ internal class GranularComposeDecomposer(
             for (index in modifiers.indices.reversed()) {
                 val info = modifiers[index]
                 val modifier = info.modifier
-                val graphicsLayer =
-                    modifier is InspectableValue && modifier.nameFallback == GRAPHICS_LAYER_NAME_FALLBACK
-                if (!graphicsLayer && !hasDrawingModifiers(listOf(info))) continue
+                val role = roleOf(info)
+                if (!role.isGraphicsLayer && !role.isDrawing) continue
                 val globalBounds = semanticsUtils.resolveModifierBounds(node, info, windowOffset)
                     ?: GlobalBounds(bounds.x, bounds.y, bounds.width, bounds.height)
                 val modifierBounds = CapturedBounds(
@@ -906,23 +921,24 @@ internal class GranularComposeDecomposer(
                     globalBounds.width,
                     globalBounds.height
                 )
-                if (graphicsLayer) {
+                if (role.isGraphicsLayer) {
                     children = wrapImageModifier(
                         node,
-                        request.identityFactory.composeNode(identity, "image-modifier:$index"),
+                        identity,
+                        index,
                         modifier as InspectableValue,
                         modifierBounds,
                         children,
                         backgrounds
                     )
-                } else if (isBorderModifier(modifier)) {
+                } else if (role.isBorder) {
                     resolveBorderWireframe(node, identity, index, info, modifierBounds)?.let { stroke ->
                         borders += stroke
                         children = children + CapturedChild.Wireframe(stroke.identity)
                     }
                 } else {
-                    val drawBehind = reflectionUtils.isDrawBehindElementClass(modifier)
-                    val background = resolveDrawingBackground(node, identity, index, info, modifierBounds, drawBehind)
+                    val background =
+                        resolveDrawingBackground(node, identity, index, info, modifierBounds, role.isDrawBehind)
                     if (background != null) {
                         val visible = semanticsUtils.resolveModifierVisibleBounds(node, info, windowOffset)
                             ?: visibleBounds ?: semanticsUtils.resolveVisibleBounds(node, windowOffset)
@@ -980,7 +996,7 @@ internal class GranularComposeDecomposer(
         private fun drawingOf(node: SemanticsNode, info: ModifierInfo): ResolvedComposeDrawing? {
             if (!drawingResolver.canResolve(info.modifier) || !request.shouldContinue()) return null
             if (!resolvedDrawings.containsKey(info)) {
-                resolvedDrawings[info] = drawingResolver.resolve(node, info)
+                resolvedDrawings[info] = drawingResolver.resolve(node, info, request.internalLogger)
             }
             return resolvedDrawings[info]
         }
@@ -999,7 +1015,7 @@ internal class GranularComposeDecomposer(
             return drawingModifiers.isNotEmpty() && drawingModifiers.all { drawingOf(node, it) != null }
         }
 
-        @Suppress("UnsafeThirdPartyFunctionCall", "LongParameterList") // Owned singleton modifier list.
+        @Suppress("UnsafeThirdPartyFunctionCall", "LongParameterList", "ReturnCount") // Owned singleton modifier list.
         private fun resolveDrawingBackground(
             node: SemanticsNode,
             identity: CapturedIdentity,
@@ -1008,20 +1024,13 @@ internal class GranularComposeDecomposer(
             bounds: CapturedBounds,
             drawBehind: Boolean
         ): CapturedWireframe.Shape? {
-            val owner = request.identityFactory.composeNode(identity, "image-background:$index")
-            // Supported commands are already cached structurally. Avoid rasterizing the entire
-            // modifier just to test for a uniform fill before emitting those same commands.
-            return when {
-                !drawBehind -> resolveBackgroundWireframe(node, owner, bounds, listOf(info))
-                identity !in maskedDrawingNodes && drawingOf(node, info) != null -> null
-                else -> drawBehindColorResolver.resolve(node, info)?.let { color ->
-                    CapturedWireframe.Shape(
-                        request.identityFactory.shapeWireframe(owner),
-                        bounds,
-                        style = CapturedShapeStyle(backgroundColor = resolveColor(color.value.toLong()))
-                    )
-                }
-            }
+            fun owner() = request.identityFactory.composeNode(identity, "image-background:$index")
+            if (!drawBehind) return resolveBackgroundWireframe(node, owner(), bounds, listOf(info))
+            // Unmasked drawings are emitted structurally by addDrawing. A masked node may only keep a
+            // single full-size solid fill, which reveals no text, image or input state.
+            if (identity !in maskedDrawingNodes) return null
+            val fill = drawingOf(node, info)?.uniformFill(info.coordinates.size) ?: return null
+            return CapturedWireframe.Shape(request.identityFactory.shapeWireframe(owner()), bounds, style = fill)
         }
 
         // Guard unsupported strokes; read finite dp and Compose-owned inspector values.
@@ -1059,18 +1068,20 @@ internal class GranularComposeDecomposer(
             )
         }
 
-        @Suppress("UnsafeThirdPartyFunctionCall") // Owned immutable child list.
+        @Suppress("UnsafeThirdPartyFunctionCall", "LongParameterList") // Owned immutable child list.
         private fun wrapImageModifier(
             node: SemanticsNode,
-            identity: CapturedIdentity,
+            owner: CapturedIdentity,
+            index: Int,
             modifier: InspectableValue,
             bounds: CapturedBounds,
             children: List<CapturedChild>,
             backgrounds: MutableMap<CapturedIdentity, CapturedWireframe.Shape>
         ): List<CapturedChild> {
-            val properties = GraphicsLayerProperties(modifier)
+            val properties = graphicsLayerOf(modifier)
             val captured = resolveGraphicsLayerModifiers(modifier, node, bounds, properties)
             if (captured.isEmpty()) return children
+            val identity = request.identityFactory.composeNode(owner, "image-modifier:$index")
             val background = children.firstOrNull()?.identity?.let { backgrounds[it] }
             // Preserve rounding in the flat shape representation as well as the composition clip.
             if (properties.clip && background?.bounds == bounds) {
@@ -1137,7 +1148,7 @@ internal class GranularComposeDecomposer(
 
         /**
          * Queues [node] for the single per-host batched capture in [resolvePendingCaptures] when it
-         * has no [shapeWireframe] of its own and is a capture candidate (see
+         * has no background of its own and is a capture candidate (see
          * [NodeInspection.isPixelCaptureCandidate]) - a node with a recognized drawing element
          * (`drawBehind`/`drawWithContent`/`drawWithCache` or a legacy [DrawModifier]) can't be split into
          * its children without losing that effect, so it's captured atomically instead, background
@@ -1146,27 +1157,27 @@ internal class GranularComposeDecomposer(
          * Supported rectangle drawings are recorded separately and indication-only leaves are
          * traversed without a shared-host crop, which would include protected sibling icons.
          * Returns the layer child standing in for the queued node, or null when [node] isn't
-         * queued (it already has a shape wireframe, the per-host cap is reached, it isn't a capture
+         * queued (it has a background, the per-host cap is reached, it isn't a capture
          * candidate, or its bounds can't be resolved) - [walkNode] then falls through to its normal
          * child-recursion path.
          */
-        @Suppress("ReturnCount")
+        @Suppress("ReturnCount", "LongParameterList")
         private fun tryQueuePixelCapture(
             node: SemanticsNode,
             nodeIdentity: CapturedIdentity,
             bounds: CapturedBounds,
-            shapeWireframe: CapturedWireframe.Shape?,
+            hasBackground: Boolean,
             inspection: NodeInspection,
             privacy: NodePrivacy
         ): CapturedChild? {
-            if (inspection.isIndicationOnly() || inspection.modifiers.any { isBorderModifier(it.modifier) } ||
-                canRecordDrawings(node, inspection, privacy)
+            // Cheapest checks first: the later ones allocate, reflect or run application draw callbacks.
+            if (hasBackground || pendingCaptures.size >= MAX_PIXEL_CAPTURES_PER_HOST ||
+                !inspection.isPixelCaptureCandidate(reflectionUtils)
             ) {
                 return null
             }
-            if (shapeWireframe != null ||
-                pendingCaptures.size >= MAX_PIXEL_CAPTURES_PER_HOST ||
-                !inspection.isPixelCaptureCandidate(reflectionUtils)
+            if (inspection.modifiers.any { roleOf(it).isBorder } || inspection.isIndicationOnly() ||
+                canRecordDrawings(node, inspection, privacy)
             ) {
                 return null
             }
@@ -1192,23 +1203,44 @@ internal class GranularComposeDecomposer(
         private fun captureLabel(privacy: NodePrivacy, bounds: CapturedBounds): String? =
             request.pixelCapturePlaceholderLabelFor(privacy.image, bounds)
 
-        // Owned deque; expiry is treated as a restriction, and the caller's walk then aborts.
-        @Suppress("UnsafeThirdPartyFunctionCall", "ReturnCount")
+        /**
+         * Post-order scan memoized per node for this capture, so nested capture candidates reuse
+         * the results for subtrees an outer candidate already proved unrestricted. Privacy is
+         * inherited exactly as [walkNode] does. Expiry is treated as a restriction, and the
+         * caller's walk then aborts.
+         */
+        @Suppress("UnsafeThirdPartyFunctionCall", "ReturnCount") // Owned deque and map.
         private fun containsRestrictedDescendant(node: SemanticsNode, privacy: NodePrivacy): Boolean {
-            val pending = ArrayDeque<Pair<SemanticsNode, NodePrivacy>>()
-            pending.addLast(node to privacy)
+            restrictedSubtrees[node.layoutInfo]?.let { return it }
+            val pending = ArrayDeque<RestrictionScan>()
+            pending.addLast(RestrictionScan(node, privacy, expanded = false))
             while (pending.isNotEmpty()) {
-                if (!request.shouldContinue()) return true
-                val (current, inherited) = pending.removeLast()
-                val effective = privacyOf(current, inherited)
-                if (isRasterRestricted(current, effective)) return true
-                childrenOf(current).forEach { pending.addLast(it to effective) }
+                val scan = pending.removeLast()
+                if (!scan.expanded && !request.shouldContinue()) return true
+                val key = scan.node.layoutInfo
+                if (restrictedSubtrees.containsKey(key)) continue
+                val effective = inheritedPrivacyOf(scan.node, scan.inherited)
+                val children = childrenOf(scan.node)
+                if (scan.expanded) {
+                    restrictedSubtrees[key] = children.any { restrictedSubtrees[it.layoutInfo] == true }
+                } else if (isRasterRestricted(scan.node, effective)) {
+                    // Ancestors still on the stack stay unmemoized; this answer is final for the scan.
+                    restrictedSubtrees[key] = true
+                    return true
+                } else {
+                    pending.addLast(RestrictionScan(scan.node, scan.inherited, expanded = true))
+                    children.forEach { pending.addLast(RestrictionScan(it, effective, expanded = false)) }
+                }
             }
-            return false
+            return restrictedSubtrees[node.layoutInfo] == true
         }
 
-        private fun isRasterRestricted(node: SemanticsNode, privacy: NodePrivacy): Boolean =
-            requiresSemanticCapture(node, privacy) || captureLabel(privacy, innerBoundsOf(node)) != null
+        private fun isRasterRestricted(node: SemanticsNode, privacy: NodePrivacy): Boolean {
+            val hidden = semanticsUtils.isNodeHidden(node)
+            val interop = !hidden && reflectionUtils.getInteropView(node) != null
+            return requiresSemanticCapture(node, privacy, hidden, interop) ||
+                captureLabel(privacy, innerBoundsOf(node)) != null
+        }
 
         // The shared host draw also paints siblings. Never crop protected sibling pixels into a resource.
         // This session owns the bounds list; each comparison checks the deadline.
@@ -1218,8 +1250,16 @@ internal class GranularComposeDecomposer(
                 protectedRasterBounds.all { request.shouldContinue() && isFullyOutsideHostClip(capture.bounds, it) }
 
         /** Semantic content keeps its own capture, so no raster crop may include its pixels. */
-        private fun protectSemanticContent(node: SemanticsNode, privacy: NodePrivacy, bounds: CapturedBounds) {
-            if (requiresSemanticCapture(node, privacy)) protectedRasterBounds += protectedBoundsOf(node, bounds)
+        private fun protectSemanticContent(
+            node: SemanticsNode,
+            privacy: NodePrivacy,
+            bounds: CapturedBounds,
+            hidden: Boolean,
+            interop: Boolean
+        ) {
+            if (requiresSemanticCapture(node, privacy, hidden, interop)) {
+                protectedRasterBounds += protectedBoundsOf(node, bounds)
+            }
         }
 
         private fun protectedBoundsOf(node: SemanticsNode, bounds: CapturedBounds): CapturedBounds {
@@ -1236,9 +1276,14 @@ internal class GranularComposeDecomposer(
             (pixels.height() / request.screenDensity).roundToLong().coerceAtLeast(1)
         )
 
-        private fun requiresSemanticCapture(node: SemanticsNode, privacy: NodePrivacy): Boolean {
-            val semanticContent = semanticsUtils.isNodeHidden(node) || reflectionUtils.getInteropView(node) != null ||
-                isSourceImage(node, modifiersOf(node))
+        /** [hidden] and [interop] are read once by the caller, which also needs them. */
+        private fun requiresSemanticCapture(
+            node: SemanticsNode,
+            privacy: NodePrivacy,
+            hidden: Boolean,
+            interop: Boolean
+        ): Boolean {
+            val semanticContent = hidden || interop || isSourceImage(node, modifiersOf(node))
             val maskedState =
                 semanticsUtils.hasInputState(node) && privacy.text != TextAndInputPrivacy.MASK_SENSITIVE_INPUTS
             return semanticContent || privacy.masksInputState || maskedState || semanticsUtils.isPassword(node)
@@ -1275,7 +1320,7 @@ internal class GranularComposeDecomposer(
                 val isEligible = eligible.getOrNull(eligibleIndex) === pending
                 val crop = if (isEligible) bitmaps.getOrNull(eligibleIndex++) else null
                 val earlyLabel = if (unavailableLabel != null && isEligible &&
-                    ComposePixelCaptureGeometry.intersectsHost(pending.hostBoundsPx, hostView.width, hostView.height)
+                    intersectsHost(pending.hostBoundsPx, hostView.width, hostView.height)
                 ) {
                     unavailableLabel
                 } else {
@@ -1299,7 +1344,7 @@ internal class GranularComposeDecomposer(
             unavailableLabel: String?
         ): CapturedWireframe {
             if (cropped != null) {
-                val padded = ComposePixelCapturePadding.pad(cropped, pending.bounds)
+                val padded = padPixelCapture(cropped, pending.bounds)
                 if (padded.bitmap !== cropped) cropped.recycle()
                 val pixelIdentity = request.identityFactory.imageWireframe(pending.nodeIdentity)
                 request.pendingPixelCaptureSink.register(
@@ -1311,12 +1356,12 @@ internal class GranularComposeDecomposer(
                 )
                 return CapturedWireframe.Pixel(
                     identity = pixelIdentity,
-                    bounds = padded.bounds,
-                    clip = padded.clip,
+                    bounds = padded.geometry.bounds,
+                    clip = padded.geometry.clip,
                     resource = PixelResource.Unresolved
                 )
             }
-            val geometry = unavailableLabel?.let { ComposePixelCapturePadding.geometry(pending.bounds) }
+            val geometry = unavailableLabel?.let { pixelCaptureGeometry(pending.bounds) }
             val placeholderLabel = unavailableLabel ?: captureLabel(pending.privacy, pending.bounds)
                 ?: CAPTURE_UNAVAILABLE_LABEL
             return CapturedWireframe.PrivacyPlaceholder(
@@ -1375,11 +1420,10 @@ internal class GranularComposeDecomposer(
 
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned map, used only during this capture.
         private fun childrenOf(node: SemanticsNode): List<SemanticsNode> = childLists.getOrPut(node.layoutInfo) {
-            visualChildrenResolver.children(
-                node,
-                semanticsByLayout
-            ) {
-                visualOnlyNodes += it.layoutInfo
+            semanticsByLayout?.let { index ->
+                visualChildrenResolver.children(node, index, request.internalLogger) {
+                    visualOnlyNodes += it.layoutInfo
+                }
             } ?: node.children
         }
 
@@ -1392,18 +1436,6 @@ internal class GranularComposeDecomposer(
             val hasText = node.config.getOrNull(SemanticsProperties.Text) != null
             val hasTextOrInput = hasText || semanticsUtils.hasInputState(node)
             return !hasTextOrInput && childrenOf(node).isEmpty()
-        }
-
-        /** Images rebuild their own backgrounds around the painter, in draw order. */
-        private fun resolveNodeBackground(
-            node: SemanticsNode,
-            nodeIdentity: CapturedIdentity,
-            bounds: CapturedBounds,
-            modifiers: List<ModifierInfo>
-        ): CapturedWireframe.Shape? = if (isSourceImage(node, modifiers)) {
-            null
-        } else {
-            resolveBackgroundWireframe(node, nodeIdentity, bounds, modifiers)
         }
 
         private fun resolveBackgroundWireframe(
@@ -1467,7 +1499,7 @@ internal class GranularComposeDecomposer(
             modifier: InspectableValue,
             node: SemanticsNode,
             bounds: CapturedBounds,
-            properties: GraphicsLayerProperties = GraphicsLayerProperties(modifier),
+            properties: GraphicsLayerProperties = graphicsLayerOf(modifier),
             clipOrigin: CapturedBounds = bounds
         ): List<CapturedModifier> {
             val density = node.layoutInfo.density
@@ -1663,6 +1695,17 @@ internal class GranularComposeDecomposer(
             11.0 to 15.0
         )
     }
+}
+
+/** How one modifier contributes to a node's drawing, classified once per capture. */
+private class ModifierRole(
+    val isGraphicsLayer: Boolean,
+    val isBorder: Boolean,
+    val isBackground: Boolean,
+    val isDrawBehind: Boolean,
+    val isResolvableDrawing: Boolean
+) {
+    val isDrawing: Boolean get() = isBackground || isBorder || isDrawBehind || isResolvableDrawing
 }
 
 /**
@@ -1908,7 +1951,7 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
         shouldContinue: () -> Boolean
     ): List<Bitmap?> {
         if (!shouldContinue() ||
-            regions.none { ComposePixelCaptureGeometry.intersectsHost(it, hostView.width, hostView.height) }
+            regions.none { intersectsHost(it, hostView.width, hostView.height) }
         ) {
             return regions.map { null }
         }

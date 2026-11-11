@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -23,13 +24,17 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import com.datadog.android.api.InternalLogger
+import com.datadog.android.utils.verifyLog
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
 internal class ComposeDrawingResolverTest {
+    private val mockInternalLogger: InternalLogger = mock()
     private val testedResolver = DefaultComposeDrawingResolver()
 
     @Test
@@ -53,7 +58,7 @@ internal class ComposeDrawingResolverTest {
         whenever(node.layoutInfo).thenReturn(layout)
 
         // When
-        val result = testedResolver.resolve(node, info)!!
+        val result = testedResolver.resolve(node, info, mockInternalLogger)!!
 
         // Then - the stroked ring expands by half its stroke; a zero-height Canvas still paints its line.
         assertThat(result.before).hasSize(3)
@@ -108,7 +113,7 @@ internal class ComposeDrawingResolverTest {
         whenever(node.layoutInfo).thenReturn(layout)
 
         // When
-        val result = testedResolver.resolve(node, info)!!
+        val result = testedResolver.resolve(node, info, mockInternalLogger)!!
 
         // Then - no screenshot or child draw is needed to preserve the two gradient operations.
         assertThat(result.before).hasSize(2)
@@ -163,5 +168,73 @@ internal class ComposeDrawingResolverTest {
         // Then
         assertThat(behind).isTrue()
         assertThat(content).isTrue()
+    }
+
+    @Test
+    fun `M record nothing and log nothing W resolve() { unsupported drawing command }`() {
+        // Given: a path is not representable as a rectangle and reaches Compose's EmptyCanvas.
+        val modifier = Modifier.drawBehind {
+            drawRect(Color.Red)
+            drawPath(Path(), Color.Blue)
+        }
+
+        // When
+        val result = testedResolver.resolve(node(), info(modifier, IntSize(20, 20)), mockInternalLogger)
+
+        // Then: unsupported content is expected, keeps its pixel or semantic fallback, and is not telemetry.
+        assertThat(result).isNull()
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M fall back and log once W resolve() { application draw callback throws }`() {
+        // Given
+        val failure = IllegalStateException("application drawing")
+        val modifier = Modifier.drawBehind { throw failure }
+
+        // When
+        val result = testedResolver.resolve(node(), info(modifier, IntSize(20, 20)), mockInternalLogger)
+
+        // Then
+        assertThat(result).isNull()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.TELEMETRY,
+            "Unable to record a Compose drawing modifier",
+            throwable = failure,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M disable structural drawing W resolve() { incompatible Compose runtime }`() {
+        // Given
+        val modifier = Modifier.drawBehind { throw NoSuchMethodError("drawParams") }
+
+        // When
+        val result = testedResolver.resolve(node(), info(modifier, IntSize(20, 20)), mockInternalLogger)
+
+        // Then: later captures use the pixel fallback instead of failing again every frame.
+        assertThat(result).isNull()
+        assertThat(testedResolver.canResolve(modifier)).isFalse()
+    }
+
+    private fun info(modifier: Modifier, size: IntSize): ModifierInfo {
+        val coordinates: LayoutCoordinates = mock()
+        whenever(coordinates.isAttached).thenReturn(true)
+        whenever(coordinates.size).thenReturn(size)
+        val info: ModifierInfo = mock()
+        whenever(info.modifier).thenReturn(modifier)
+        whenever(info.coordinates).thenReturn(coordinates)
+        return info
+    }
+
+    private fun node(): SemanticsNode {
+        val layout: LayoutInfo = mock()
+        whenever(layout.density).thenReturn(Density(1f))
+        whenever(layout.layoutDirection).thenReturn(LayoutDirection.Ltr)
+        val node: SemanticsNode = mock()
+        whenever(node.layoutInfo).thenReturn(layout)
+        return node
     }
 }

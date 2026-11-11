@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.text.font.FontFamily
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedShapeStyle
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
@@ -75,7 +76,7 @@ internal class GranularComposeDrawingTest : GranularComposeTestFixture() {
 
     @ParameterizedTest
     @ValueSource(booleans = [true, false])
-    fun `M scan uniform pixels only for unsupported drawing W decompose() { text decoration }`(fakeSupported: Boolean) {
+    fun `M emit only structurally recorded drawings W decompose() { text decoration }`(fakeSupported: Boolean) {
         // Given
         val stubText = node()
         scene(stubText)
@@ -85,16 +86,11 @@ internal class GranularComposeDrawingTest : GranularComposeTestFixture() {
         val stubInfo: ModifierInfo = mock { on { modifier } doReturn stubDrawBehind }
         whenever(stubText.layoutInfo.getModifierInfo()).thenReturn(listOf(stubInfo))
         whenever(mockReflectionUtils.isDrawBehindElementClass(stubDrawBehind)).thenReturn(true)
-        var pixelScans = 0
         val testedDecomposer = GranularComposeDecomposer(
             semanticsUtils = mockSemanticsUtils,
             reflectionUtils = mockReflectionUtils,
             isIncompatible = fakeIsIncompatible,
             textRasterizer = ComposeTextRasterizer { _, _, _, _, _, _, _ -> null },
-            drawBehindColorResolver = ComposeDrawBehindColorResolver { _, _ ->
-                pixelScans++
-                Color.Red
-            },
             drawingResolver = resolverFor(stubDrawBehind) {
                 ResolvedComposeDrawing(listOf(fakeRectangle), emptyList()).takeIf { fakeSupported }
             }
@@ -103,11 +99,10 @@ internal class GranularComposeDrawingTest : GranularComposeTestFixture() {
         // When
         val result = testedDecomposer.decompose(mockHost, request(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS))
 
-        // Then - both routes preserve the fill, but supported drawing never reads bitmap pixels.
+        // Then - no drawing pixels are ever read; unsupported commands are not guessed at.
         val captured = checkNotNull(result)
-        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(1)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(if (fakeSupported) 1 else 0)
         assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Text>()).hasSize(1)
-        assertThat(pixelScans).isEqualTo(if (fakeSupported) 0 else 1)
     }
 
     @Test
@@ -175,7 +170,8 @@ internal class GranularComposeDrawingTest : GranularComposeTestFixture() {
     private fun resolverFor(target: Modifier, drawing: () -> ResolvedComposeDrawing?) =
         object : ComposeDrawingResolver {
             override fun canResolve(modifier: Modifier) = modifier === target
-            override fun resolve(node: SemanticsNode, modifier: ModifierInfo) = drawing()
+            override fun resolve(node: SemanticsNode, modifier: ModifierInfo, internalLogger: InternalLogger) =
+                drawing()
         }
 
     private fun decomposer(drawingResolver: ComposeDrawingResolver) = GranularComposeDecomposer(

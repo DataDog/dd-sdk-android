@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.SemanticsNode
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.sessionreplay.compose.internal.reflection.getClassSafe
 import com.datadog.android.sessionreplay.compose.internal.reflection.getDeclaredFieldSafe
@@ -24,7 +25,10 @@ internal data class ComposePlacementClip(
     val spotShadowColor: Color? = null
 )
 
-/** Read an applied placement clip and elevation without invoking application layer blocks. */
+/**
+ * Read an applied placement clip and elevation without invoking application layer blocks. A
+ * reflection failure is reported once and disables the resolver; modifier-based capture remains.
+ */
 internal class ComposePlacementClipResolver {
     private val coordinator = getClassSafe("androidx.compose.ui.node.NodeCoordinator", isCritical = false)
     private val clip = coordinator?.methods?.firstOrNull {
@@ -44,21 +48,24 @@ internal class ComposePlacementClipResolver {
         it.parameterTypes.isEmpty() && it.name.substringBefore('-') == "getSpotShadowColor"
     }
 
-    private val available = clip != null && shape != null
+    private val supported = clip != null && shape != null
+
+    @Volatile
+    private var failed = false
 
     // Optional Android layer metadata; no drawing or callbacks.
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
-    private fun shadowOf(layer: Any): Pair<Float, Color?>? {
+    private fun shadowOf(layer: Any, internalLogger: InternalLogger): Pair<Float, Color?>? {
         if (ownerLayer?.isInstance(layer) != true) return null
         return try {
             val graphics = graphicsField?.getSafe(layer) ?: return null
             val value = (elevation?.invoke(graphics) as? Float)?.takeIf { it.isFinite() && it > 0f } ?: return null
             val color = (shadowColor?.invoke(graphics) as? Long)?.let { Color(it.toULong()) }
             value to color
-        } catch (_: ReflectiveOperationException) {
-            null
-        } catch (_: SecurityException) {
-            null
+        } catch (e: ReflectiveOperationException) {
+            disable(e, internalLogger)
+        } catch (e: SecurityException) {
+            disable(e, internalLogger)
         }
     }
 
@@ -67,9 +74,10 @@ internal class ComposePlacementClipResolver {
     fun resolve(
         node: SemanticsNode,
         offset: ComposeWindowOffset,
-        modifiers: List<ModifierInfo>
+        modifiers: List<ModifierInfo>,
+        internalLogger: InternalLogger
     ): ComposePlacementClip? {
-        if (!available) return null
+        if (!supported || failed) return null
         return try {
             val modifier = modifiers.firstOrNull { ownerLayer?.isInstance(it.extra) == true } ?: return null
             val coordinates = modifier.coordinates
@@ -88,12 +96,24 @@ internal class ComposePlacementClipResolver {
                 ((position.y + size.height) / density).toLong() - top
             )
             if (bounds.width <= 0 || bounds.height <= 0) return null
-            val shadow = shadowOf(ownedLayer)
+            val shadow = shadowOf(ownedLayer, internalLogger)
             ComposePlacementClip(currentShape, bounds, shadow?.first, shadow?.second)
-        } catch (_: ReflectiveOperationException) {
-            null
-        } catch (_: SecurityException) {
-            null
+        } catch (e: ReflectiveOperationException) {
+            disable(e, internalLogger)
+        } catch (e: SecurityException) {
+            disable(e, internalLogger)
         }
+    }
+
+    private fun disable(error: Exception, internalLogger: InternalLogger): Nothing? {
+        failed = true
+        internalLogger.log(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.TELEMETRY,
+            { "Unable to read Compose placement clips; using modifier clips only" },
+            error,
+            onlyOnce = true
+        )
+        return null
     }
 }

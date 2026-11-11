@@ -21,7 +21,7 @@ internal class ComposeSemanticIndexTest {
         val fakeChild = node()
         val fakeRoot = node(listOf(fakeChild))
 
-        val fakeIndex = ComposeSemanticIndex.build(fakeRoot) { true }
+        val fakeIndex = buildSemanticIndex(fakeRoot) { true }
 
         assertThat(fakeIndex?.get(fakeRoot.layoutInfo)).isSameAs(fakeRoot)
         assertThat(fakeIndex?.get(fakeChild.layoutInfo)).isSameAs(fakeChild)
@@ -35,7 +35,7 @@ internal class ComposeSemanticIndexTest {
         val fakeChild = node(layout = stubSharedLayout)
         val fakeRoot = node(listOf(fakeChild), stubSharedLayout)
 
-        val fakeIndex = ComposeSemanticIndex.build(fakeRoot) { true }
+        val fakeIndex = buildSemanticIndex(fakeRoot) { true }
 
         assertThat(fakeIndex?.size).isEqualTo(1)
         assertThat(fakeIndex?.get(stubSharedLayout)).isSameAs(fakeRoot)
@@ -47,7 +47,7 @@ internal class ComposeSemanticIndexTest {
         val fakeRoot = node(listOf(node()))
         var fakeChecks = 0
 
-        val fakeIndex = ComposeSemanticIndex.build(fakeRoot) { ++fakeChecks < 2 }
+        val fakeIndex = buildSemanticIndex(fakeRoot) { ++fakeChecks < 2 }
 
         assertThat(fakeIndex).isNull()
     }

@@ -31,7 +31,7 @@ internal class ComposePixelCapturePaddingTest {
         val bounds = CapturedBounds(16, 194, 379, fakeHeight)
         mockStatic(Bitmap::class.java).use { bitmaps ->
             // When
-            val result = ComposePixelCapturePadding.geometry(bounds)
+            val result = pixelCaptureGeometry(bounds)
 
             // Then
             assertThat(result.bounds).isEqualTo(bounds.copy(height = fakePaddedHeight))
@@ -63,12 +63,12 @@ internal class ComposePixelCapturePaddingTest {
             }.thenReturn(padded)
             mockConstruction(Canvas::class.java).use { canvases ->
                 // When
-                val result = ComposePixelCapturePadding.pad(source, bounds)
+                val result = padPixelCapture(source, bounds)
 
                 // Then - original crop remains at (0,0); the clip removes only added transparent rows.
                 assertThat(result.bitmap).isSameAs(padded)
-                assertThat(result.bounds).isEqualTo(bounds.copy(height = paddedHeightDp))
-                assertThat(result.clip).isEqualTo(CapturedClip(bottom = paddedHeightDp - heightDp))
+                assertThat(result.geometry.bounds).isEqualTo(bounds.copy(height = paddedHeightDp))
+                assertThat(result.geometry.clip).isEqualTo(CapturedClip(bottom = paddedHeightDp - heightDp))
                 assertThat(paddedHeightPx.toDouble() / paddedHeightDp).isEqualTo(heightPx.toDouble() / heightDp)
                 verify(canvases.constructed().single()).drawBitmap(source, 0f, 0f, null)
                 verify(padded).setDensity(420)
@@ -89,10 +89,12 @@ internal class ComposePixelCapturePaddingTest {
         val bounds = CapturedBounds(16, 194, 100, height)
         mockStatic(Bitmap::class.java).use { factory ->
             // When
-            val result = ComposePixelCapturePadding.pad(source, bounds)
+            val result = padPixelCapture(source, bounds)
 
             // Then
-            assertThat(result).isEqualTo(PaddedComposePixelCapture(source, bounds))
+            assertThat(result.bitmap).isSameAs(source)
+            assertThat(result.geometry.bounds).isEqualTo(bounds)
+            assertThat(result.geometry.clip).isNull()
             factory.verifyNoInteractions()
         }
     }
@@ -113,7 +115,7 @@ internal class ComposePixelCapturePaddingTest {
             }.use {
                 // When + Then
                 assertThatThrownBy {
-                    ComposePixelCapturePadding.pad(source, CapturedBounds(16, 194, 379, 2))
+                    padPixelCapture(source, CapturedBounds(16, 194, 379, 2))
                 }.isSameAs(failure)
                 verify(padded).recycle()
                 verify(source, never()).recycle()

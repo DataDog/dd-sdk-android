@@ -4,6 +4,7 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+// CacheDrawScope's constructor, DrawResult.block and CanvasDrawScope.drawParams are Compose internals.
 @file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
 
 package com.datadog.android.sessionreplay.compose.internal.granular
@@ -33,16 +34,19 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBackgroundGradient
 import com.datadog.android.internal.sessionreplay.composition.CapturedGradientStop
 import com.datadog.android.internal.sessionreplay.composition.CapturedPoint
 import com.datadog.android.internal.sessionreplay.composition.CapturedShapeBorder
 import com.datadog.android.internal.sessionreplay.composition.CapturedShapeStyle
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection
+import com.datadog.android.sessionreplay.compose.internal.reflection.getSafe
 import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
 import java.lang.reflect.Field
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -58,23 +62,43 @@ internal data class ResolvedComposeDrawing(val before: List<ComposeDrawingRect>,
 
 internal interface ComposeDrawingResolver {
     fun canResolve(modifier: Modifier): Boolean
-    fun resolve(node: SemanticsNode, modifier: ModifierInfo): ResolvedComposeDrawing?
+    fun resolve(node: SemanticsNode, modifier: ModifierInfo, internalLogger: InternalLogger): ResolvedComposeDrawing?
 }
 
-/** Records supported drawing commands without reading pixels, drawing content, or allocating a bitmap. */
+/**
+ * Records supported drawing commands without reading pixels, drawing content, or allocating a bitmap.
+ * An unsupported command stops recording through a preallocated, stackless signal; the rest of
+ * CanvasDrawScope still reaches Compose's throwing EmptyCanvas. A linkage failure disables the resolver.
+ */
 internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
-    private val drawingFields = ConcurrentHashMap<Class<*>, Field>()
     private val reflectionUtils = ReflectionUtils()
+    private val unsupportedDrawing = UnsupportedDrawingException()
+
+    @Volatile
+    private var linkageFailed = false
 
     override fun canResolve(modifier: Modifier): Boolean =
-        modifier.javaClass.name in DRAWING_CLASSES || isLegacyIndication(modifier)
+        !linkageFailed && (callbackField(modifier) != null || isLegacyIndication(modifier))
+
+    private fun callbackField(modifier: Modifier): Field? = when {
+        ComposeReflection.DrawBehindElementClass?.isInstance(modifier) == true -> ComposeReflection.OnDrawField
+        ComposeReflection.DrawWithContentElementClass?.isInstance(modifier) == true ->
+            ComposeReflection.OnDrawFieldOfDrawWithContentElement
+        ComposeReflection.DrawWithCacheElementClass?.isInstance(modifier) == true ->
+            ComposeReflection.OnBuildDrawCacheField
+        else -> null
+    }
 
     @Suppress("DEPRECATION") // Current Material components can still use the legacy indication.
     private fun isLegacyIndication(modifier: Modifier): Boolean = modifier is DrawModifier &&
         modifier.javaClass.name == "androidx.compose.foundation.IndicationModifier"
 
-    @Suppress("ReturnCount", "TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall")
-    override fun resolve(node: SemanticsNode, modifier: ModifierInfo): ResolvedComposeDrawing? {
+    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
+    override fun resolve(
+        node: SemanticsNode,
+        modifier: ModifierInfo,
+        internalLogger: InternalLogger
+    ): ResolvedComposeDrawing? {
         if (!canResolve(modifier.modifier) || !modifier.coordinates.isAttached) return null
         val dimensions = modifier.coordinates.size
         return try {
@@ -90,12 +114,30 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
             val recorder = RectangleScope(base)
             drawing(recorder)
             if (recorder.contentCalls == 1) ResolvedComposeDrawing(recorder.before, recorder.after) else null
-        } catch (_: Exception) {
+        } catch (_: UnsupportedOperationException) {
+            // Expected: an unrecorded command, either from this recorder or from Compose's EmptyCanvas.
             null
-        } catch (_: LinkageError) {
+        } catch (e: LinkageError) {
+            linkageFailed = true
+            internalLogger.logFailure(
+                "Disabling structural Compose drawing capture for an unsupported Compose runtime",
+                e
+            )
+            null
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // Application draw callbacks can throw any exception; the node keeps its pixel or semantic fallback.
+            internalLogger.logFailure("Unable to record a Compose drawing modifier", e)
             null
         }
     }
+
+    private fun InternalLogger.logFailure(message: String, error: Throwable) = log(
+        InternalLogger.Level.WARN,
+        InternalLogger.Target.TELEMETRY,
+        { message },
+        error,
+        onlyOnce = true
+    )
 
     @Suppress("UNCHECKED_CAST", "ReturnCount", "DEPRECATION", "UnsafeThirdPartyFunctionCall")
     internal fun drawingFor(
@@ -105,18 +147,16 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
         size: Size
     ): (ContentDrawScope.() -> Unit)? {
         if (isLegacyIndication(modifier)) return { with(modifier as DrawModifier) { draw() } }
-        val type = modifier.javaClass
-        val fieldName = if (type.name.endsWith("DrawWithCacheElement")) "onBuildDrawCache" else "onDraw"
-        val field = drawingFields.getOrPut(type) { type.getDeclaredField(fieldName).apply { isAccessible = true } }
-        val callback = field.get(modifier)
-        return when (type.name) {
-            "androidx.compose.ui.draw.DrawBehindElement" -> {
+        val callback = callbackField(modifier)?.getSafe(modifier) ?: return null
+        return when {
+            ComposeReflection.DrawBehindElementClass?.isInstance(modifier) == true -> {
                 val block = callback as? (DrawScope.() -> Unit) ?: return null
                 val onDraw: ContentDrawScope.() -> Unit = { block(); drawContent() }
                 onDraw
             }
-            "androidx.compose.ui.draw.DrawWithContentElement" -> callback as? (ContentDrawScope.() -> Unit)
-            "androidx.compose.ui.draw.DrawWithCacheElement" -> {
+            ComposeReflection.DrawWithContentElementClass?.isInstance(modifier) == true ->
+                callback as? (ContentDrawScope.() -> Unit)
+            ComposeReflection.DrawWithCacheElementClass?.isInstance(modifier) == true -> {
                 val build = callback as? (CacheDrawScope.() -> DrawResult) ?: return null
                 val cache = CacheDrawScope()
                 val parameters = object : BuildDrawCacheParams {
@@ -293,7 +333,7 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
         }
     }
 
-    @Suppress("UNCHECKED_CAST", "UnsafeThirdPartyFunctionCall") // Known gradient fields; resolve catches failures.
+    @Suppress("UNCHECKED_CAST", "UnsafeThirdPartyFunctionCall") // Cached gradient fields; resolve catches failures.
     private fun gradient(
         brush: Brush,
         position: Offset,
@@ -301,15 +341,14 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
         area: Size,
         alpha: Float
     ): CapturedBackgroundGradient {
-        if (brush.javaClass.name != "androidx.compose.ui.graphics.LinearGradient") {
-            unsupported()
-        }
-        val type = brush.javaClass
-        fun field(name: String): Any? = type.getDeclaredField(name).apply { isAccessible = true }.get(brush)
-        if ((field("tileMode") as Number).toInt() != 0) unsupported()
+        if (ComposeReflection.LinearGradientClass?.isInstance(brush) != true) unsupported()
+        val tileMode = ComposeReflection.Gradients.LinearGradientTileModeField?.getSafe(brush) as? Number ?: unsupported()
+        if (tileMode.toInt() != 0) unsupported()
         val colors = reflectionUtils.getBrushColors(brush) ?: unsupported()
-        val stops = field("stops") as? List<Float>
+        val stops = ComposeReflection.Gradients.LinearGradientStopsField?.getSafe(brush) as? List<Float>
         if (colors.size < 2 || (stops != null && stops.size != colors.size)) unsupported()
+        val start = ComposeReflection.Gradients.LinearGradientStartField?.getSafe(brush) as? Number ?: unsupported()
+        val end = ComposeReflection.Gradients.LinearGradientEndField?.getSafe(brush) as? Number ?: unsupported()
         return CapturedBackgroundGradient(
             colors.mapIndexed { index, color ->
                 CapturedGradientStop(
@@ -317,8 +356,8 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
                     stops?.get(index)?.toDouble() ?: index.toDouble() / (colors.size - 1)
                 )
             },
-            gradientPoint((field("start") as Number).toLong(), position, size, area),
-            gradientPoint((field("end") as Number).toLong(), position, size, area)
+            gradientPoint(start.toLong(), position, size, area),
+            gradientPoint(end.toLong(), position, size, area)
         )
     }
 
@@ -334,7 +373,7 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
     }
 
     @Suppress("ThrowingInternalException") // Resolve catches this control-flow signal and keeps semantic content.
-    private fun unsupported(): Nothing = throw UnsupportedOperationException("Unsupported drawing operation")
+    private fun unsupported(): Nothing = throw unsupportedDrawing
 
     private fun format(color: Color, alpha: Float): String {
         val resolved = color.copy(alpha = color.alpha * alpha)
@@ -344,13 +383,12 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
         )
     }
 
-    private companion object {
-        val DRAWING_CLASSES = setOf(
-            "androidx.compose.ui.draw.DrawBehindElement",
-            "androidx.compose.ui.draw.DrawWithContentElement",
-            "androidx.compose.ui.draw.DrawWithCacheElement"
-        )
+    /** Reused for every unsupported command: it never escapes [resolve], so it needs no stack trace. */
+    private class UnsupportedDrawingException : UnsupportedOperationException("Unsupported drawing operation") {
+        override fun fillInStackTrace(): Throwable = this
+    }
 
+    private companion object {
         @Suppress("UnsafeThirdPartyFunctionCall") // Lazy lookup is guarded by resolve.
         val cacheParamsField: Field by lazy {
             CacheDrawScope::class.java.getDeclaredField("cacheParams").apply {
@@ -370,3 +408,16 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
         const val COLOR_MAX = 255
     }
 }
+
+/** The style of a drawing that is exactly one full-size, square-cornered solid fill, or null. */
+@Suppress("UnsafeThirdPartyFunctionCall", "ReturnCount") // Primitive float comparisons on recorded geometry.
+internal fun ResolvedComposeDrawing.uniformFill(size: IntSize): CapturedShapeStyle? {
+    val rect = before.singleOrNull()?.takeIf { after.isEmpty() } ?: return null
+    val covers = rect.position.x == 0f && rect.position.y == 0f &&
+        abs(rect.size.width - size.width) < HALF_PIXEL && abs(rect.size.height - size.height) < HALF_PIXEL
+    val style = rect.style
+    val solid = rect.border == null && style.backgroundGradient == null && (style.cornerRadius ?: 0.0) == 0.0
+    return style.takeIf { covers && solid && it.backgroundColor != null }
+}
+
+private const val HALF_PIXEL = 0.5f

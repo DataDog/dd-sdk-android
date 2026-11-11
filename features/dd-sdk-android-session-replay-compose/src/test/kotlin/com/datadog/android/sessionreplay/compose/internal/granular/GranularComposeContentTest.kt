@@ -47,11 +47,11 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
-import org.mockito.kotlin.same
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -69,7 +69,17 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         val parent = node(listOf(child))
         scene(parent)
         text(parent, fakeText)
-        whenever(mockSemanticsUtils.resolveBackgroundColor(same(parent.layoutInfo.getModifierInfo())))
+        val stubBackground: Modifier = mock()
+        val stubBackgroundInfo: ModifierInfo = mock { on { modifier } doReturn stubBackground }
+        whenever(parent.layoutInfo.getModifierInfo()).thenReturn(listOf(stubBackgroundInfo))
+        whenever(mockReflectionUtils.isBackgroundElement(stubBackground)).thenReturn(true)
+        whenever(
+            mockSemanticsUtils.resolveBackgroundColor(
+                argThat<List<ModifierInfo>> {
+                    contains(stubBackgroundInfo)
+                }
+            )
+        )
             .thenReturn(Color.Red.value.toLong())
 
         // When

@@ -12,23 +12,17 @@ import android.graphics.Rect
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 
-internal data class PaddedComposePixelCapture(
-    val bitmap: Bitmap,
-    val bounds: CapturedBounds,
-    val clip: CapturedClip? = null
-)
-
-/** Pixel-free geometry shared by actual resources and early privacy placeholders. */
+/**
+ * Pixel-free geometry shared by actual resources and early privacy placeholders. [heightFactor] is
+ * how many times taller the padded resource is than the capture.
+ */
 internal class ComposePixelCaptureGeometry(
     val bounds: CapturedBounds,
-    val clip: CapturedClip? = null
-) {
-    companion object {
-        fun intersectsHost(region: Rect, width: Int, height: Int): Boolean =
-            width > 0 && height > 0 && region.left.coerceIn(0, width) < region.right.coerceIn(0, width) &&
-                region.top.coerceIn(0, height) < region.bottom.coerceIn(0, height)
-    }
-}
+    val clip: CapturedClip? = null,
+    val heightFactor: Int = 1
+)
+
+internal class PaddedComposePixelCapture(val bitmap: Bitmap, val geometry: ComposePixelCaptureGeometry)
 
 /**
  * Short images can be displaced by the mobile player's default inline-image text baseline.
@@ -37,38 +31,41 @@ internal class ComposePixelCaptureGeometry(
  * no visible pixels move, stretch or come from outside the privacy-checked capture region.
  * The owning layer retains its original bounds.
  */
-internal object ComposePixelCapturePadding {
-    fun geometry(bounds: CapturedBounds): ComposePixelCaptureGeometry {
-        if (bounds.height !in 1 until MIN_IMAGE_HEIGHT_DP) return ComposePixelCaptureGeometry(bounds)
-        val factor = (MIN_IMAGE_HEIGHT_DP + bounds.height - 1) / bounds.height
-        val paddedBounds = bounds.copy(height = bounds.height * factor)
-        return ComposePixelCaptureGeometry(
-            paddedBounds,
-            CapturedClip(bottom = paddedBounds.height - bounds.height)
-        )
-    }
-
-    @Suppress("UnsafeThirdPartyFunctionCall") // Positive, owned software bitmaps; failures propagate to capture.
-    fun pad(bitmap: Bitmap, bounds: CapturedBounds): PaddedComposePixelCapture {
-        if (bounds.height !in 1 until MIN_IMAGE_HEIGHT_DP || bitmap.width <= 0 || bitmap.height <= 0) {
-            return PaddedComposePixelCapture(bitmap, bounds)
-        }
-        val geometry = geometry(bounds)
-        val factor = (geometry.bounds.height / bounds.height).toInt()
-        val padded = Bitmap.createBitmap(bitmap.width, bitmap.height * factor, Bitmap.Config.ARGB_8888)
-        var completed = false
-        return try {
-            padded.density = bitmap.density
-            padded.setHasAlpha(true)
-            Canvas(padded).drawBitmap(bitmap, 0f, 0f, null)
-            val result = PaddedComposePixelCapture(padded, geometry.bounds, geometry.clip)
-            completed = true
-            result
-        } finally {
-            if (!completed) padded.recycle()
-        }
-    }
-
-    // At least the default 16px font size; the expanded canvas is always less than twice this height.
-    private const val MIN_IMAGE_HEIGHT_DP = 16L
+internal fun pixelCaptureGeometry(bounds: CapturedBounds): ComposePixelCaptureGeometry {
+    if (bounds.height !in 1 until MIN_IMAGE_HEIGHT_DP) return ComposePixelCaptureGeometry(bounds)
+    val factor = (MIN_IMAGE_HEIGHT_DP + bounds.height - 1) / bounds.height
+    val paddedBounds = bounds.copy(height = bounds.height * factor)
+    return ComposePixelCaptureGeometry(
+        paddedBounds,
+        CapturedClip(bottom = paddedBounds.height - bounds.height),
+        factor.toInt()
+    )
 }
+
+/** See [pixelCaptureGeometry]; the source [bitmap] is returned unchanged when no padding applies. */
+@Suppress("UnsafeThirdPartyFunctionCall") // Positive, owned software bitmaps; failures propagate to capture.
+internal fun padPixelCapture(bitmap: Bitmap, bounds: CapturedBounds): PaddedComposePixelCapture {
+    val geometry = pixelCaptureGeometry(bounds)
+    if (geometry.heightFactor == 1 || bitmap.width <= 0 || bitmap.height <= 0) {
+        return PaddedComposePixelCapture(bitmap, ComposePixelCaptureGeometry(bounds))
+    }
+    val padded = Bitmap.createBitmap(bitmap.width, bitmap.height * geometry.heightFactor, Bitmap.Config.ARGB_8888)
+    var completed = false
+    return try {
+        padded.density = bitmap.density
+        padded.setHasAlpha(true)
+        Canvas(padded).drawBitmap(bitmap, 0f, 0f, null)
+        val result = PaddedComposePixelCapture(padded, geometry)
+        completed = true
+        result
+    } finally {
+        if (!completed) padded.recycle()
+    }
+}
+
+internal fun intersectsHost(region: Rect, width: Int, height: Int): Boolean =
+    width > 0 && height > 0 && region.left.coerceIn(0, width) < region.right.coerceIn(0, width) &&
+        region.top.coerceIn(0, height) < region.bottom.coerceIn(0, height)
+
+// At least the default 16px font size; the expanded canvas is always less than twice this height.
+private const val MIN_IMAGE_HEIGHT_DP = 16L

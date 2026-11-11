@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.compose.internal.granular
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.ModifierInfo
@@ -43,12 +44,12 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
-import org.mockito.kotlin.same
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -295,7 +296,17 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         scene(stubField)
         whenever(mockSemanticsUtils.isEditable(stubField)).thenReturn(true)
         whenever(mockSemanticsUtils.editableText(stubField)).thenReturn(fakeText)
-        whenever(mockSemanticsUtils.resolveBackgroundColor(same(stubField.layoutInfo.getModifierInfo())))
+        val stubBackground: Modifier = mock()
+        val stubBackgroundInfo: ModifierInfo = mock { on { modifier } doReturn stubBackground }
+        whenever(stubField.layoutInfo.getModifierInfo()).thenReturn(listOf(stubBackgroundInfo))
+        whenever(mockReflectionUtils.isBackgroundElement(stubBackground)).thenReturn(true)
+        whenever(
+            mockSemanticsUtils.resolveBackgroundColor(
+                argThat<List<ModifierInfo>> {
+                    contains(stubBackgroundInfo)
+                }
+            )
+        )
             .thenReturn(Color.White.value.toLong())
 
         // When
@@ -619,11 +630,12 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
         whenever(mockSemanticsUtils.getImagePrivacyOverride(root)).thenReturn(ImagePrivacy.MASK_ALL)
         stubImages.forEach { whenever(mockSemanticsUtils.isImage(it)).thenReturn(true) }
         val mockResolver: ComposeVisualChildrenResolver = mock()
+        whenever(mockResolver.canIndex(root)).thenReturn(true)
         doAnswer { call ->
-            call.getArgument<(SemanticsNode) -> Unit>(2).invoke(stubWrapper)
+            call.getArgument<(SemanticsNode) -> Unit>(3).invoke(stubWrapper)
             listOf(stubWrapper)
-        }.whenever(mockResolver).children(eq(root), anyOrNull(), any())
-        whenever(mockResolver.children(eq(stubWrapper), anyOrNull(), any())).thenReturn(stubImages)
+        }.whenever(mockResolver).children(eq(root), any(), any(), any())
+        whenever(mockResolver.children(eq(stubWrapper), any(), any(), any())).thenReturn(stubImages)
         val testedDecomposer = GranularComposeDecomposer(
             semanticsUtils = mockSemanticsUtils,
             reflectionUtils = mockReflectionUtils,
