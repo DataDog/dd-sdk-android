@@ -426,6 +426,30 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
+    fun `M mask without drawing W capture subtree { child has a custom mapper }`() {
+        // Given: a raster would bypass the masking the custom mapper applies to its view.
+        val stubParent: ViewGroup = mock()
+        val stubResources = resources()
+        whenever(stubParent.resources).thenReturn(stubResources)
+        val stubChild = view()
+        whenever(stubParent.childCount).thenReturn(1)
+        whenever(stubParent.getChildAt(0)).thenReturn(stubChild)
+        val fakeCustomContext = fakeContext.copy(hasCustomMapper = { it === stubChild })
+
+        // When
+        val result = testedMapper.captureTransformed(
+            stubParent,
+            fakeCustomContext,
+            fakeTransform,
+            true
+        ) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
     fun `M leave a placeholder W captureTransformed() { large overlay images cannot be inspected }`() {
         // Given
         val stubView = viewInWindow()

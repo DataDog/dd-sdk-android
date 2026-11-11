@@ -11,6 +11,8 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.widget.ListView
 import androidx.annotation.UiThread
+import com.datadog.android.api.InternalLogger
+import com.datadog.android.sessionreplay.internal.composition.callApplication
 
 internal data class RasterizedListSelector(val bitmap: Bitmap, val bounds: Rect)
 
@@ -20,7 +22,9 @@ internal fun interface ListSelectorRasterizer {
 }
 
 /** Draws only selection chrome; no row or other child content is read or drawn. */
-internal class DefaultListSelectorRasterizer : ListSelectorRasterizer {
+internal class DefaultListSelectorRasterizer(
+    private val internalLogger: InternalLogger = InternalLogger.UNBOUND
+) : ListSelectorRasterizer {
     @UiThread
     // Owned bitmap and a selector already laid out by ListView.
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
@@ -34,9 +38,11 @@ internal class DefaultListSelectorRasterizer : ListSelectorRasterizer {
         return try {
             val canvas = Canvas(bitmap)
             canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
-            selector.draw(canvas)
-            completed = true
-            RasterizedListSelector(bitmap, bounds)
+            // The selector is an application drawable.
+            internalLogger.callApplication({ "Failed to rasterize a list selector" }) {
+                selector.draw(canvas)
+                RasterizedListSelector(bitmap, bounds)
+            }.also { completed = it != null }
         } finally {
             if (!completed) bitmap.recycle()
         }

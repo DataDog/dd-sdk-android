@@ -78,8 +78,6 @@ internal class CapturedPixelFallbackMapper(
     ): CapturedViewMapperResult {
         // Keep plain containers semantic when their background is sufficient; replacing them
         // with a privacy placeholder would cover the independently captured child content.
-        // ImageView and ImageButton also draw an image above that background, so they must
-        // still reach pixel capture.
         if (isDescribedWithoutPixels(view, mappingContext, fallbackResult is CapturedViewMapperResult.Wireframes)) {
             return fallbackResult
         }
@@ -115,10 +113,10 @@ internal class CapturedPixelFallbackMapper(
 
     /**
      * Whether [view] needs no pixels: it draws nothing, it is a container left to the fallback (see
-     * [capturesContainers]) other than one whose background alone is captured, its fallback output already describes it ([hasFallbackOutput]) unless
-     * an image draws above that, it is an empty leaf with nothing to paint, or it is a composition
-     * host, whose content is described by its decomposition and which a raster would duplicate
-     * while bypassing the privacy modifiers inside it.
+     * [capturesContainers]) other than one whose background alone is captured, its fallback output
+     * already describes it ([hasFallbackOutput]), it is an empty leaf with nothing to paint, or it is a
+     * composition host, whose content is described by its decomposition and which a raster would
+     * duplicate while bypassing the privacy modifiers inside it.
      */
     @UiThread
     private fun isDescribedWithoutPixels(
@@ -129,10 +127,7 @@ internal class CapturedPixelFallbackMapper(
         view.willNotDraw() ||
         (view is ViewGroup && !capturesContainers && !isBackgroundOnlyEligible(view)) ||
         isEmptyLeaf(view) ||
-        (hasFallbackOutput && !hasImageContent(view))
-
-    @UiThread
-    private fun hasImageContent(view: View): Boolean = view is ImageView && view.drawable != null
+        hasFallbackOutput
 
     private fun resolveBounds(view: View, mappingContext: CapturedMappingContext): GlobalBounds =
         mappingContext.bounds?.let { GlobalBounds(it.x, it.y, it.width, it.height) }
@@ -201,6 +196,9 @@ internal class CapturedPixelFallbackMapper(
         val isImageWithoutDrawable = view is ImageView && !hasImageContent(view)
         return (isPlainView || isImageWithoutDrawable) && isInvisible(view.background)
     }
+
+    @UiThread
+    private fun hasImageContent(view: View): Boolean = view is ImageView && view.drawable != null
 
     private fun isInvisible(background: Drawable?): Boolean =
         background == null || (background is ColorDrawable && background.alpha == 0)

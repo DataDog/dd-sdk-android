@@ -32,7 +32,8 @@ internal class WindowTouchPrivacyReader(
     private val budgetNs: Long = DEFAULT_BUDGET_NS,
     private val internalLogger: InternalLogger = InternalLogger.UNBOUND,
     private val isMainThreadWindow: (View) -> Boolean = { view -> isAttachedToMainLooper(view) },
-    private val readCompositionTouchPrivacy: ((View, () -> Boolean) -> Map<Rect, TouchPrivacy>?)? = null
+    private val readCompositionTouchPrivacy: ((View, () -> Boolean) -> Map<Rect, TouchPrivacy>?)? = null,
+    private val isComposeHost: (View) -> Boolean = { isComposeHostByClassName(it) }
 ) {
     private val viewUtils = ViewUtilsInternal()
 
@@ -60,53 +61,53 @@ internal class WindowTouchPrivacyReader(
         val pending = ArrayDeque<View>()
         pending.addLast(root)
         val areas = mutableMapOf<Rect, TouchPrivacy>()
+        val withinBudget = { timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs }
         while (pending.isNotEmpty()) {
-            if (timeProvider.elapsedRealtimeNanos() - startedAtNs >= budgetNs) return null
+            if (!withinBudget()) return null
             val view = pending.removeLast()
             if (shouldSkipSubtree(view)) continue
-            collectTouchOverrideArea(view, areas, internalLogger) {
-                timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs
-            }
-            if (!collectCompositionOverrides(view, areas, startedAtNs)) return null
-            if (!enqueueChildren(view, pending, startedAtNs)) return null
+            collectTouchOverrideArea(view, areas, internalLogger, withinBudget)
+            collectCompositionOverrides(view, areas, withinBudget)
+            if (!enqueueChildren(view, pending, withinBudget)) return null
         }
-        return areas.takeIf {
-            timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs && isMainThreadWindow(root)
-        }
+        return areas.takeIf { withinBudget() && isMainThreadWindow(root) }
     }
 
+    /**
+     * A failed read, or overrides whose semantics coordinates a transformed ancestor invalidates,
+     * hide the whole host rather than every touch in the window.
+     */
     @UiThread
-    @Suppress("ReturnCount") // Unsupported or over-budget semantics cannot authorize a touch.
+    @Suppress("ReturnCount") // Skipped, empty and fail-closed reads add nothing else.
     private fun collectCompositionOverrides(
         view: View,
         areas: MutableMap<Rect, TouchPrivacy>,
-        startedAtNs: Long
-    ): Boolean {
-        val readComposition = readCompositionTouchPrivacy ?: return true
-        val compositionAreas = readComposition(view) {
-            timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs
-        } ?: return false
-        // Compose overrides are host-relative; a transformed ancestor would misplace them, so fail closed.
-        if (compositionAreas.isNotEmpty() && ViewTransformResolver.hasTransformedAncestor(view)) return false
-        compositionAreas.forEach { (bounds, privacy) ->
-            clipTouchOverrideArea(view, bounds, privacy) {
-                timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs
-            }?.let { areas.putTouchOverrideArea(it, privacy) }
+        withinBudget: () -> Boolean
+    ) {
+        val readComposition = readCompositionTouchPrivacy ?: return
+        // A ComposeView and its AndroidComposeView child expose the same semantics tree.
+        if ((view.parent as? View)?.let { isComposeHost(it) } == true) return
+        val compositionAreas = readComposition(view, withinBudget)
+        if (compositionAreas?.isEmpty() == true) return
+        val transformed = ViewTransformResolver.hasTransformedAncestor(view)
+        if (compositionAreas == null || transformed) {
+            val transform = if (transformed) ViewTransformResolver.resolve(view) else null
+            areas.putTouchOverrideArea(screenTouchArea(view, transformed, transform), TouchPrivacy.HIDE)
+            return
         }
-        return true
+        compositionAreas.forEach { (bounds, privacy) ->
+            clipTouchOverrideArea(view, bounds, privacy, internalLogger, shouldContinue = withinBudget)
+                ?.let { areas.putTouchOverrideArea(it, privacy) }
+        }
     }
 
     /** Hidden and occluded containers have touchable descendants; WebView internals remain opaque. */
     @UiThread
     @Suppress("UnsafeThirdPartyFunctionCall") // Adding to an unbounded deque cannot exceed its capacity.
-    private fun enqueueChildren(view: View, pending: ArrayDeque<View>, startedAtNs: Long): Boolean {
+    private fun enqueueChildren(view: View, pending: ArrayDeque<View>, withinBudget: () -> Boolean): Boolean {
         if (view is ViewGroup && view !is WebView) {
             for (index in 0 until view.childCount) {
-                val child = if (timeProvider.elapsedRealtimeNanos() - startedAtNs < budgetNs) {
-                    view.getChildAt(index)
-                } else {
-                    null
-                }
+                val child = if (withinBudget()) view.getChildAt(index) else null
                 if (child == null) return false
                 pending.addLast(child)
             }
@@ -140,22 +141,19 @@ internal fun collectTouchOverrideArea(
         val privacyLevel = TouchPrivacy.valueOf(touchPrivacyTag.toString().uppercase(Locale.US))
         val transformed = ViewTransformResolver.hasTransformedAncestor(view)
         val transform = if (transformed) ViewTransformResolver.resolve(view) else null
-        val viewArea = if (transformed) {
-            when (privacyLevel) {
-                TouchPrivacy.SHOW -> transform?.showTouchBounds(view.width, view.height)?.toTouchRect() ?: return
-                TouchPrivacy.HIDE -> transform?.pixelBounds?.toTouchRect()
-                    ?: Rect(Int.MIN_VALUE, Int.MIN_VALUE, Int.MAX_VALUE, Int.MAX_VALUE)
-            }
+        val viewArea = if (transformed && privacyLevel == TouchPrivacy.SHOW) {
+            transform?.showTouchBounds(view.width, view.height)?.toTouchRect() ?: return
         } else {
-            val locationOnScreen = IntArray(2)
-            @Suppress("UnsafeThirdPartyFunctionCall") // Owned two-element coordinate array.
-            view.getLocationOnScreen(locationOnScreen)
-            val x = locationOnScreen[0]
-            val y = locationOnScreen[1]
-            Rect(x, y, x + view.width, y + view.height)
+            screenTouchArea(view, transformed, transform)
         }
         // SHOW is limited to the visible part, then grown by padding like the legacy recorder; HIDE is not clipped.
-        clipTouchOverrideArea(view, viewArea, privacyLevel, shouldContinue)?.let { area ->
+        clipTouchOverrideArea(
+            view,
+            viewArea,
+            privacyLevel,
+            internalLogger,
+            shouldContinue = shouldContinue
+        )?.let { area ->
             val paddedArea = if (transformed) {
                 area
             } else {
@@ -179,3 +177,18 @@ internal fun collectTouchOverrideArea(
 }
 
 private fun GlobalBounds.toTouchRect() = Rect(x.toInt(), y.toInt(), (x + width).toInt(), (y + height).toInt())
+
+/** Screen pixels covered by [view]; a transform that cannot be resolved covers the whole screen. */
+@UiThread
+private fun screenTouchArea(view: View, transformed: Boolean, transform: ViewTransform?): Rect {
+    if (transformed) {
+        return transform?.pixelBounds?.toTouchRect()
+            ?: Rect(Int.MIN_VALUE, Int.MIN_VALUE, Int.MAX_VALUE, Int.MAX_VALUE)
+    }
+    val locationOnScreen = IntArray(2)
+    @Suppress("UnsafeThirdPartyFunctionCall") // Owned two-element coordinate array.
+    view.getLocationOnScreen(locationOnScreen)
+    val x = locationOnScreen[0]
+    val y = locationOnScreen[1]
+    return Rect(x, y, x + view.width, y + view.height)
+}

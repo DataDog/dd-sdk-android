@@ -31,6 +31,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedTex
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewGroupFallbackMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedWebViewMapper
+import com.datadog.android.sessionreplay.internal.composition.mapper.DefaultListSelectorRasterizer
 import com.datadog.android.sessionreplay.internal.composition.mapper.LegacyCapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.PixelCaptureEligibility
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistry
@@ -429,7 +430,11 @@ internal class DefaultCompositionPipelineFactory(
                     CapturedMapperTypeWrapper(WebView::class.java, CapturedWebViewMapper()),
                     CapturedMapperTypeWrapper(
                         ListView::class.java,
-                        CapturedListViewMapper(backgroundMapper, canMaskText = canMaskText)
+                        CapturedListViewMapper(
+                            backgroundMapper,
+                            canMaskText = canMaskText,
+                            selectorRasterizer = DefaultListSelectorRasterizer(internalLogger)
+                        )
                     ),
                     CapturedMapperTypeWrapper(
                         EditText::class.java,

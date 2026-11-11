@@ -45,12 +45,13 @@ internal class LegacyCapturedViewMapper<T : View>(
     private val internalLogger: InternalLogger,
     val collectTouchPrivacy: Boolean = true
 ) : CapturedViewMapper<T> {
+    private val viewUtils = ViewUtilsInternal()
+
     @UiThread
     override fun map(view: T, mappingContext: CapturedMappingContext): CapturedViewMapperResult =
         capture(view, mappingContext).map(mappingContext)
 
     @UiThread
-    @Suppress("TooGenericExceptionCaught") // A third-party mapper must not escape into application drawing.
     override fun capture(view: T, mappingContext: CapturedMappingContext): CapturedViewData =
         captureWithHelper(view, mappingContext, imageHelper)
 
@@ -61,7 +62,6 @@ internal class LegacyCapturedViewMapper<T : View>(
     }
 
     @UiThread
-    @Suppress("TooGenericExceptionCaught") // Optional mapper failures cannot escape into application drawing.
     private fun captureWithHelper(
         view: T,
         mappingContext: CapturedMappingContext,
@@ -79,10 +79,12 @@ internal class LegacyCapturedViewMapper<T : View>(
             }
             pending.mapped(mapWithContext(view, mappingContext, pending, manager, helper))
             succeeded = true
-        } catch (e: Exception) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // Extension and application mapper exceptions must not reach app drawing.
             pending.failed()
             logFailure(e)
         } catch (e: LinkageError) {
+            // An extension built against another SDK version is unusable; other errors propagate.
             pending.failed()
             logFailure(e)
         } finally {
@@ -104,8 +106,7 @@ internal class LegacyCapturedViewMapper<T : View>(
     ): List<MobileSegment.Wireframe> {
         val metrics = view.resources.displayMetrics
         val density = if (mappingContext.screenDensity > 0) mappingContext.screenDensity else 1f
-        val interop = LegacyInterop(pending, mappingContext.shouldContinue)
-        interop.visited[view] = true
+        val interop = LegacyInterop(view, pending, mappingContext.shouldContinue)
         val context = MappingContext(
             SystemInformation(
                 GlobalBounds(
@@ -136,11 +137,15 @@ internal class LegacyCapturedViewMapper<T : View>(
     )
 
     private inner class LegacyInterop(
+        private val root: View,
         private val pending: PendingViewMapping,
         private val shouldContinue: () -> Boolean
     ) : InteropViewCallback {
-        val visited = IdentityHashMap<View, Boolean>()
-        private val viewUtils = ViewUtilsInternal()
+        // Most mappers never request interop, so the visited set is created on first use.
+        @Suppress("UnsafeThirdPartyFunctionCall") // Owned identity map accepts this non-null key/value.
+        private val visited by lazy(LazyThreadSafetyMode.NONE) {
+            IdentityHashMap<View, Boolean>().apply { put(root, true) }
+        }
 
         @UiThread
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned deque, checked access, validated view types.

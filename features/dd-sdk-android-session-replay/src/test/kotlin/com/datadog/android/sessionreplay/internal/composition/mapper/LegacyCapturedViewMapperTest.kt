@@ -28,6 +28,7 @@ import com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ImageWireframeHelper
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -75,20 +76,25 @@ internal class LegacyCapturedViewMapperTest {
     @BeforeEach
     fun setUp() {
         val stubResources: Resources = mock()
-        val fakeMetrics = DisplayMetrics().apply { widthPixels = 100; heightPixels = 200 }
+        val fakeMetrics = DisplayMetrics().apply {
+            widthPixels = 100
+            heightPixels = 200
+        }
         whenever(mockView.resources).thenReturn(stubResources)
         whenever(stubResources.displayMetrics).thenReturn(fakeMetrics)
         whenever(stubResources.configuration).thenReturn(Configuration())
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M contain extension failures W capture() { async job started }`(fakeLinkageError: Boolean) {
+    @ValueSource(strings = ["exception", "linkage"])
+    fun `M contain extension failures W capture() { async job started }`(fakeFailure: String) {
         // Given
         whenever(mockMapper.map(any(), any(), any(), any())).thenAnswer {
             it.getArgument<AsyncJobStatusCallback>(2).jobStarted()
-            if (fakeLinkageError) throw NoClassDefFoundError("Extension")
-            error("Extension")
+            when (fakeFailure) {
+                "linkage" -> throw NoClassDefFoundError("Extension")
+                else -> error("Extension")
+            }
         }
         val fakeMappings = mutableListOf<PendingViewMapping>()
         val fakeNotifications = AtomicInteger()
@@ -100,6 +106,16 @@ internal class LegacyCapturedViewMapperTest {
         // Then
         assertThat(fakeNotifications.get()).isEqualTo(1)
         assertThat((copied.map(fakeContext) as CapturedViewMapperResult.Wireframes).wireframes).isEmpty()
+    }
+
+    @Test
+    fun `M propagate errors W capture() { application mapper throws an Error }`() {
+        // Given: an Error such as TODO()'s NotImplementedError signals a state the VM cannot recover from.
+        val fakeError = NotImplementedError("Extension")
+        whenever(mockMapper.map(any(), any(), any(), any())).thenThrow(fakeError)
+
+        // When + Then
+        assertThatThrownBy { testedMapper.capture(mockView, fakeContext) }.isSameAs(fakeError)
     }
 
     @Test

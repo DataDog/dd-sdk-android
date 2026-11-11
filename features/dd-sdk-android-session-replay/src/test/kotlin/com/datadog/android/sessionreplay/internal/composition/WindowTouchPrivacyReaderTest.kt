@@ -249,15 +249,10 @@ internal class WindowTouchPrivacyReaderTest {
         assertThat(result).containsEntry(fakeArea, fakePrivacy)
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M deny touches W read() { Compose refresh unavailable or exceeds budget }`(fakeExpires: Boolean) {
+    @Test
+    fun `M deny touches W read() { Compose refresh exceeds budget }`() {
         // Given
-        val mockRoot: View = mock {
-            on { isShown } doReturn true
-            on { width } doReturn 100
-            on { height } doReturn 100
-        }
+        val mockRoot = composeHost()
         var fakeNow = 0L
         var fakeContinueAfterExpiry: Boolean? = null
         val testedReader = WindowTouchPrivacyReader(
@@ -265,13 +260,9 @@ internal class WindowTouchPrivacyReaderTest {
             budgetNs = 100L,
             isMainThreadWindow = { true },
             readCompositionTouchPrivacy = { _, shouldContinue ->
-                if (fakeExpires) {
-                    fakeNow = 100L
-                    fakeContinueAfterExpiry = shouldContinue()
-                    emptyMap()
-                } else {
-                    null
-                }
+                fakeNow = 100L
+                fakeContinueAfterExpiry = shouldContinue()
+                emptyMap()
             }
         )
 
@@ -280,8 +271,80 @@ internal class WindowTouchPrivacyReaderTest {
 
         // Then
         assertThat(result).isNull()
-        if (fakeExpires) assertThat(fakeContinueAfterExpiry).isFalse()
+        assertThat(fakeContinueAfterExpiry).isFalse()
     }
+
+    @Test
+    fun `M hide the whole host W read() { Compose semantics read fails }`() {
+        // Given
+        val testedReader = compositionReader { _, _ -> null }
+
+        // When
+        val result = testedReader.read(composeHost())
+
+        // Then: capture and live refresh both hide the host instead of denying every touch.
+        assertThat(result).isEqualTo(mapOf(Rect(0, 0, 100, 100) to TouchPrivacy.HIDE))
+    }
+
+    @Test
+    fun `M add nothing W read() { Compose host has no overrides }`() {
+        // Given
+        val testedReader = compositionReader { _, _ -> emptyMap() }
+
+        // When
+        val result = testedReader.read(composeHost())
+
+        // Then
+        assertThat(result).isEmpty()
+    }
+
+    @Test
+    fun `M keep reported overrides W read() { untransformed Compose host }`() {
+        // Given
+        val fakeArea = Rect(10, 20, 30, 40)
+        val testedReader = compositionReader { _, _ -> mapOf(fakeArea to TouchPrivacy.HIDE) }
+
+        // When
+        val result = testedReader.read(composeHost())
+
+        // Then
+        assertThat(result).isEqualTo(mapOf(fakeArea to TouchPrivacy.HIDE))
+    }
+
+    @Test
+    fun `M read semantics once W read() { parent is the same Compose host }`() {
+        // Given
+        val mockChild = composeHost()
+        val mockHost: ViewGroup = mock {
+            on { isShown } doReturn true
+            on { width } doReturn 100
+            on { height } doReturn 100
+            on { childCount } doReturn 1
+            on { getChildAt(0) } doReturn mockChild
+        }
+        whenever(mockChild.parent).thenReturn(mockHost)
+        val readViews = mutableListOf<View>()
+        val testedReader = compositionReader(isComposeHost = { it === mockHost }) { view, _ ->
+            readViews += view
+            emptyMap()
+        }
+
+        // When
+        testedReader.read(mockHost)
+
+        // Then
+        assertThat(readViews).containsExactly(mockHost)
+    }
+
+    private fun compositionReader(
+        isComposeHost: (View) -> Boolean = { false },
+        readCompositionTouchPrivacy: (View, () -> Boolean) -> Map<Rect, TouchPrivacy>?
+    ) = WindowTouchPrivacyReader(
+        timeProvider = CaptureTimeProvider { 0L },
+        isMainThreadWindow = { true },
+        readCompositionTouchPrivacy = readCompositionTouchPrivacy,
+        isComposeHost = isComposeHost
+    )
 
     @Test
     fun `M deny touch scope W currentTouchPrivacyScope() { visual fallback cannot establish Compose privacy }`(
@@ -299,5 +362,11 @@ internal class WindowTouchPrivacyReaderTest {
 
         // Then
         assertThat(result).isNull()
+    }
+
+    private fun composeHost(): View = mock {
+        on { isShown } doReturn true
+        on { width } doReturn 100
+        on { height } doReturn 100
     }
 }

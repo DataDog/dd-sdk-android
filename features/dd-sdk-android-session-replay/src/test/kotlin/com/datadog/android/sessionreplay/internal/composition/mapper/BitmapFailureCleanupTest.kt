@@ -63,15 +63,15 @@ internal class BitmapFailureCleanupTest {
                 "foreground" -> DefaultViewForegroundRasterizer(logger).rasterize(view)
                 "background" -> DefaultViewBackgroundRasterizer(logger).rasterize(view)
                 "compound" -> DefaultCompoundDrawableRasterizer(logger).rasterize(drawable, 100, 40)
-                else -> DefaultTextViewTextRasterizer().rasterize(view)
+                else -> DefaultTextViewTextRasterizer(logger).rasterize(view)
             }
         }
         mockStatic(Bitmap::class.java).use { factory ->
             val createBitmap = factory.`when`<Bitmap> { Bitmap.createBitmap(100, 40, Bitmap.Config.ARGB_8888) }
             if (allocation) createBitmap.thenThrow(failure) else createBitmap.thenReturn(bitmap)
             mockConstruction(Canvas::class.java).use {
-                // When + Then: a fatal error, or any failure of the text layout, propagates.
-                if (fatal || target == "text") {
+                // When + Then: a fatal error, or an allocation failure of the text pixels, propagates.
+                if (fatal || (allocation && target == "text")) {
                     assertThatThrownBy { rasterize() }.isSameAs(failure)
                 } else {
                     assertThat(rasterize()).isNull()

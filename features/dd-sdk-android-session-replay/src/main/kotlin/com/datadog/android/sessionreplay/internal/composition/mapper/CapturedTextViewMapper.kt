@@ -56,7 +56,7 @@ internal open class CapturedTextViewMapper<T : TextView>(
         DefaultCompoundDrawableRasterizer(internalLogger),
     private val canMaskText: Boolean = false,
     private val canDetectSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true },
-    private val textRasterizer: TextViewTextRasterizer = DefaultTextViewTextRasterizer(),
+    private val textRasterizer: TextViewTextRasterizer = DefaultTextViewTextRasterizer(internalLogger),
     private val isStandardTypeface: (Typeface) -> Boolean = ::isStandardTextTypeface
 ) : CapturedViewMapper<T> {
 
@@ -156,15 +156,20 @@ internal open class CapturedTextViewMapper<T : TextView>(
     ): CapturedWireframe.Pixel? {
         val typeface = view.typeface ?: return null
         val customTypeface = !isStandardTypeface(typeface) || typeface.isBold || typeface.isItalic
-        // The wire font model has no Android font padding or letter-spacing fields. Preserve
-        // the measured glyph layout when a regular typeface still needs those native metrics.
-        if (!customTypeface && !requiresNativeTextMetrics(view)) return null
+        // The wire font model has no letter-spacing field. Font padding, on by default, only shifts
+        // glyphs inside the layout that the text position already approximates, so it stays structured.
+        if (!customTypeface && view.letterSpacing == 0f) return null
         val input = view is EditText || view.transformationMethod is PasswordTransformationMethod
         val protectedText = mappingContext.textAndInputPrivacy == TextAndInputPrivacy.MASK_ALL ||
             mappingContext.hasOptionSelectorParent || input
         if (protectedText || view.text.isNullOrEmpty()) return null
+        val displayMetrics = view.resources.displayMetrics
+        val screenArea = displayMetrics.widthPixels.toLong() * displayMetrics.heightPixels.toLong()
+        if (PixelCaptureEligibility.isTooLargeToCapture(view.width.toLong() * view.height, screenArea)) return null
         val bitmap = textRasterizer.rasterize(view) ?: return null
-        val identity = mappingContext.identityFactory.imageWireframe(mappingContext.ownerIdentity)
+        // A dedicated owner keeps this image distinct from the background's imageWireframe(ownerIdentity).
+        val textOwner = mappingContext.identityFactory.layer(mappingContext.ownerIdentity, TEXT_PIXELS_LAYER_ID)
+        val identity = mappingContext.identityFactory.imageWireframe(textOwner)
         mappingContext.pendingPixelCaptureSink.register(
             PendingPixelCapture(identity, mappingContext.ownerIdentity, bitmap, isTextOnly = true)
         )
@@ -503,8 +508,6 @@ private fun isStandardTextTypeface(typeface: Typeface): Boolean = when (typeface
     else -> false
 }
 
-private fun requiresNativeTextMetrics(view: TextView): Boolean = view.includeFontPadding || view.letterSpacing != 0f
-
 private fun relativeAlignment(isRtl: Boolean, isEnd: Boolean): CapturedHorizontalAlignment =
     if (isRtl != isEnd) CapturedHorizontalAlignment.RIGHT else CapturedHorizontalAlignment.LEFT
 
@@ -528,6 +531,8 @@ private val Drawable.boundsLeftPx: Int get() = bounds.left
 private val Drawable.boundsTopPx: Int get() = bounds.top
 private val Drawable.boundsWidthPx: Int get() = bounds.right - bounds.left
 private val Drawable.boundsHeightPx: Int get() = bounds.bottom - bounds.top
+
+private const val TEXT_PIXELS_LAYER_ID = "text-pixels"
 
 /** [android.widget.TextView.getCompoundDrawables] is always ordered [left, top, right, bottom]. */
 private const val LEFT_DRAWABLE_INDEX = 0

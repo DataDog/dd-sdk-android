@@ -45,7 +45,8 @@ internal data class CapturedMappingContext(
     val pendingMappingSink: (PendingViewMapping) -> Unit = {},
     val isOptionSelector: (ViewGroup) -> Boolean = { false },
     // A null result means the extension failed before its touch policy could be established.
-    val customTouchPrivacySink: (Map<Rect, TouchPrivacy>?) -> Unit = {}
+    val customTouchPrivacySink: (Map<Rect, TouchPrivacy>?) -> Unit = {},
+    val hasCustomMapper: (View) -> Boolean = { false }
 )
 
 internal sealed interface CapturedViewMapperResult {

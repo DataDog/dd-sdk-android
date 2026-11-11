@@ -84,11 +84,7 @@ internal class CompositionPipelineParityTest(private val fakeCompositionEnabled:
             activity.setTheme(com.google.android.material.R.style.Theme_MaterialComponents_DayNight_NoActionBar)
             val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
             root.addView(
-                TextView(activity).apply {
-                    text = "native-parity"
-                    // This scenario asserts structured text; native font padding uses glyph pixels instead.
-                    includeFontPadding = false
-                }
+                TextView(activity).apply { text = "native-parity" }
             )
             root.addView(CheckBox(activity).apply { text = "checked-option"; isChecked = true })
             root.addView(RadioButton(activity).apply { text = "radio-option"; isChecked = true })

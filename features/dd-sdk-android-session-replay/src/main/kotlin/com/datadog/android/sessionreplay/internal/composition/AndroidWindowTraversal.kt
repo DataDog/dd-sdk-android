@@ -104,6 +104,18 @@ internal class AndroidWindowTraversal(
         )
     }
 
+    // Mapping contexts share these instead of allocating them per view; mappers call them on the UI thread.
+    @Suppress("ThreadSafety")
+    private val isOptionSelectorView: (ViewGroup) -> Boolean = {
+        optionSelectorDetector.isOptionSelectorSafely(it, internalLogger)
+    }
+
+    // Custom mappers apply their own masking, which a raster of the view or an ancestor would bypass.
+    @Suppress("ThreadSafety") // Called by the pixel capture during the same UI-thread traversal.
+    private val hasCustomMapper: (View) -> Boolean = {
+        (mapperRegistry.resolve(it) as? LegacyCapturedViewMapper<*>)?.collectTouchPrivacy == true
+    }
+
     @UiThread
     fun traverseWindow(
         windowRoot: View,
@@ -118,6 +130,7 @@ internal class AndroidWindowTraversal(
             windowIdentity,
             identityFactory,
             EffectivePrivacy(rootImagePrivacy, textAndInputPrivacy),
+            context::shouldContinue,
             heatmapContext = viewUrl?.let { heatmapResolver?.beginTraversal(it) }
         ),
         context
@@ -146,9 +159,9 @@ internal class AndroidWindowTraversal(
             if (!tryVisit(item, state)) continue
             // Separate surfaces remain uncertain even inside a subtree omitted by sibling culling.
             state.isDrawingOrderReliable = state.isDrawingOrderReliable && item.view.sharesNativePaintOrder()
-            collectTouchOverrideArea(item.view, state.touchOverrideAreas, internalLogger, context::shouldContinue)
+            collectTouchOverrideArea(item.view, state.touchOverrideAreas, internalLogger, state.shouldContinue)
             if (item.touchOnly) {
-                captureTouchOnlyCustomMapper(item, state, context)
+                captureTouchOnlyCustomMapper(item, state)
                 (item.view as? ViewGroup)?.let {
                     pushTouchChildren(
                         it,
@@ -188,8 +201,7 @@ internal class AndroidWindowTraversal(
         ) {
             return false
         }
-        @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned IdentityHashMap accepts this non-null key/value.
-        return state.visited.put(view, true) == null
+        return state.visited.markVisited(view)
     }
 
     // Queued work belongs to one parent instance, even when distinct parents compare equal.
@@ -217,23 +229,17 @@ internal class AndroidWindowTraversal(
         val ownPrivacy = resolveEffectivePrivacy(view, item.inheritedPrivacy, internalLogger)
         val heatmapIdentity = resolveHeatmapIdentity(view, item, state.heatmapContext)
         val isHost = isDecomposableHost(view, kind, hidden)
-        val mappingContext = mappingContext(state, identity, bounds, ownPrivacy, viewScale, isHost, context)
-        val composition = if (isHost && canTryComposition(view, hasTransform)) {
+        val mappingContext = mappingContext(state, identity, bounds, ownPrivacy, viewScale, isHost)
+        val mapper = mapperRegistry.resolve(view)
+        val composition = if (isHost && canTryComposition(view, mapper, hasTransform)) {
             captureComposition(view, kind, mappingContext, state, context)
         } else {
             null
         }
         if (!context.shouldContinue()) return
-        val viewData = captureViewData(item, mappingContext, hidden, requiresRaster, transform)
-        // A Compose host without a decomposition keeps its embedded native views out of the replay:
-        // walking them would bypass the Compose privacy modifiers around them.
+        val viewData = captureViewData(item, mapper, mappingContext, hidden, requiresRaster, transform)
         val isUndecomposedHost = kind == CapturedLayerKind.COMPOSE_HOST && composition == null
-        val isDecomposed = kind == CapturedLayerKind.COMPOSE_HOST || composition != null
-        val nativeChildren = if (hidden || isDecomposed || viewData.isTerminal) {
-            null
-        } else {
-            view as? ViewGroup
-        }
+        val nativeChildren = resolveNativeChildren(view, hidden, kind, composition, viewData)
         val clippingViewGroup = if (composition != null) view as? ViewGroup else nativeChildren
         val pixelPaddingClip = clippingViewGroup?.let { pixels?.paddingClip(it, transform) }
         val paddingClip = resolvePaddingClip(clippingViewGroup, pixelPaddingClip, state.density)
@@ -288,16 +294,31 @@ internal class AndroidWindowTraversal(
         }
     }
 
+    /**
+     * A Compose host is walked through its composition. One without a decomposition also keeps its
+     * embedded native views out of the replay: walking them would bypass the Compose privacy modifiers
+     * around them.
+     */
+    private fun resolveNativeChildren(
+        view: View,
+        hidden: Boolean,
+        kind: CapturedLayerKind,
+        composition: CapturedComposition?,
+        viewData: CapturedViewData
+    ): ViewGroup? {
+        val isComposeHost = kind == CapturedLayerKind.COMPOSE_HOST || composition != null
+        return if (hidden || isComposeHost || viewData.isTerminal) null else view as? ViewGroup
+    }
+
     @UiThread
-    @Suppress("LongParameterList", "UnsafeThirdPartyFunctionCall") // Sinks append to owned, unbounded lists.
+    @Suppress("LongParameterList")
     private fun mappingContext(
         state: CopyState,
         identity: CapturedIdentity,
         bounds: CapturedBounds,
         privacy: EffectivePrivacy,
         viewScale: Float,
-        isCompositionHost: Boolean,
-        generation: CaptureGenerationContext
+        isCompositionHost: Boolean
     ) = CapturedMappingContext(
         state.identityFactory,
         identity,
@@ -309,10 +330,11 @@ internal class AndroidWindowTraversal(
         isCompositionHost = isCompositionHost,
         viewScale = viewScale,
         hasOptionSelectorParent = privacy.hasOptionSelectorParent,
-        shouldContinue = generation::shouldContinue,
-        pendingMappingSink = { state.pendingMappings.add(it) },
-        isOptionSelector = { optionSelectorDetector.isOptionSelectorSafely(it, internalLogger) },
-        customTouchPrivacySink = state::collectCustomTouchPrivacy
+        shouldContinue = state.shouldContinue,
+        pendingMappingSink = state.pendingMappingSink,
+        isOptionSelector = isOptionSelectorView,
+        customTouchPrivacySink = state.customTouchPrivacySink,
+        hasCustomMapper = hasCustomMapper
     )
 
     /** A window whose root is itself a Compose host, such as a dialog or popup, is decomposed too. */
@@ -325,9 +347,8 @@ internal class AndroidWindowTraversal(
     }
 
     @UiThread
-    private fun canTryComposition(view: View, hasTransform: Boolean): Boolean =
-        !hasTransform && embeddedContentMapper?.hasSlotId(view) != true &&
-            mapperRegistry.resolve(view) !is LegacyCapturedViewMapper<*>
+    private fun canTryComposition(view: View, mapper: CapturedViewMapper<View>, hasTransform: Boolean): Boolean =
+        !hasTransform && embeddedContentMapper?.hasSlotId(view) != true && mapper !is LegacyCapturedViewMapper<*>
 
     /**
      * A slot-tagged view is never dropped for invisibility - it still needs an explicit hidden
@@ -400,6 +421,7 @@ internal class AndroidWindowTraversal(
     @UiThread
     private fun captureViewData(
         item: WorkItem,
+        mapper: CapturedViewMapper<View>,
         context: CapturedMappingContext,
         hidden: Boolean,
         transformed: Boolean,
@@ -412,7 +434,7 @@ internal class AndroidWindowTraversal(
         transformed -> CapturedViewData.Mapped(
             pixelCapture.captureTransformed(item.view, context, transform, item.clipToBounds)
         )
-        else -> mapperRegistry.resolve(item.view).capture(item.view, context)
+        else -> mapper.capture(item.view, context)
     }
 
     @UiThread
@@ -487,7 +509,7 @@ internal class AndroidWindowTraversal(
             }
         ) ?: return null
         capturedHost.decomposition.touchOverrideAreas.forEach { (bounds, privacy) ->
-            clipTouchOverrideArea(view, bounds, privacy, context::shouldContinue)?.let {
+            clipTouchOverrideArea(view, bounds, privacy, internalLogger, shouldContinue = state.shouldContinue)?.let {
                 state.touchOverrideAreas.putTouchOverrideArea(it, privacy)
             }
         }
@@ -524,12 +546,12 @@ internal class AndroidWindowTraversal(
             outerState.windowIdentity,
             outerState.identityFactory,
             inheritedPrivacy,
+            outerState.shouldContinue,
             rootIdentity = identity,
             rootKind = CapturedLayerKind.NATIVE_VIEW,
-            // Seed ancestor visits to prevent re-entry, but keep tentative handoffs isolated so
+            // Inherit ancestor visits to prevent re-entry, but keep tentative handoffs isolated so
             // a null decomposition can still walk the same native children for touch overrides.
-            visited = @Suppress("UnsafeThirdPartyFunctionCall") // Synchronous copy of a non-null UI-owned map.
-            IdentityHashMap(outerState.visited)
+            visited = outerState.visited.child()
         )
         return copyWindow(view, state, context) as? WindowCopyResult.Present
     }
@@ -644,7 +666,7 @@ internal class AndroidWindowTraversal(
 
     /** Custom touch rules may exist inside hidden or visually occluded native subtrees too. */
     @UiThread
-    private fun captureTouchOnlyCustomMapper(item: WorkItem, state: CopyState, context: CaptureGenerationContext) {
+    private fun captureTouchOnlyCustomMapper(item: WorkItem, state: CopyState) {
         val mapper = mapperRegistry.resolve(item.view)
         if (mapper !is LegacyCapturedViewMapper<*> || !mapper.collectTouchPrivacy) return
         @Suppress("UNCHECKED_CAST") // The registry checked that this mapper supports the view's class.
@@ -659,8 +681,8 @@ internal class AndroidWindowTraversal(
                 imagePrivacy = privacy.imagePrivacy,
                 textAndInputPrivacy = privacy.textAndInputPrivacy,
                 hasOptionSelectorParent = privacy.hasOptionSelectorParent,
-                shouldContinue = context::shouldContinue,
-                customTouchPrivacySink = state::collectCustomTouchPrivacy
+                shouldContinue = state.shouldContinue,
+                customTouchPrivacySink = state.customTouchPrivacySink
             )
         )
     }
@@ -676,14 +698,16 @@ internal class AndroidWindowTraversal(
             privacy
         }
 
+    @Suppress("LongParameterList")
     private class CopyState(
         val density: Float,
         val windowIdentity: CapturedIdentity,
         val identityFactory: CapturedIdentityFactory,
         val rootPrivacy: EffectivePrivacy,
+        val shouldContinue: () -> Boolean,
         val rootIdentity: CapturedIdentity = windowIdentity,
         val rootKind: CapturedLayerKind = CapturedLayerKind.WINDOW_ROOT,
-        val visited: IdentityHashMap<View, Boolean> = IdentityHashMap(),
+        val visited: VisitedViews = VisitedViews(),
         val heatmapContext: HeatmapIdentifierResolver.TraversalContext? = null
     ) {
         var isDrawingOrderReliable = true
@@ -692,15 +716,30 @@ internal class AndroidWindowTraversal(
         val views = mutableListOf<CapturedNativeView>()
         val touchOverrideAreas = mutableMapOf<Rect, TouchPrivacy>()
         val pendingPixelCaptures = mutableListOf<PendingPixelCapture>()
-        val pendingPixelCaptureSink = PendingPixelCaptureSink { pendingPixelCaptures.add(it) }
         val pendingMappings = mutableListOf<PendingViewMapping>()
 
-        fun collectCustomTouchPrivacy(areas: Map<Rect, TouchPrivacy>?) {
+        // Shared by every view's mapping context in this copy; each appends to an owned, unbounded list.
+        @Suppress("UnsafeThirdPartyFunctionCall")
+        val pendingPixelCaptureSink = PendingPixelCaptureSink { pendingPixelCaptures.add(it) }
+
+        @Suppress("UnsafeThirdPartyFunctionCall")
+        val pendingMappingSink: (PendingViewMapping) -> Unit = { pendingMappings.add(it) }
+        val customTouchPrivacySink: (Map<Rect, TouchPrivacy>?) -> Unit = { collectCustomTouchPrivacy(it) }
+
+        /**
+         * Only a failed mapper or one that reported areas makes the live refresh fail closed: the
+         * refresh cannot rerun mapper code, and reported areas may move with the view after a redraw.
+         * A mapper that reports areas only after a later state change is picked up by the next capture.
+         */
+        private fun collectCustomTouchPrivacy(areas: Map<Rect, TouchPrivacy>?) {
+            if (areas != null && areas.isEmpty()) return
             requiresTouchPrivacyCapture = true
-            val overrides = areas ?: mapOf(
-                Rect(Int.MIN_VALUE, Int.MIN_VALUE, Int.MAX_VALUE, Int.MAX_VALUE) to TouchPrivacy.HIDE
-            )
+            val overrides = areas ?: mapOf(FULL_SCREEN_AREA to TouchPrivacy.HIDE)
             overrides.forEach { (rect, privacy) -> touchOverrideAreas.putTouchOverrideArea(rect, privacy) }
+        }
+
+        private companion object {
+            val FULL_SCREEN_AREA = Rect(Int.MIN_VALUE, Int.MIN_VALUE, Int.MAX_VALUE, Int.MAX_VALUE)
         }
     }
 
@@ -777,6 +816,26 @@ internal fun isComposeHostByClassName(view: View): Boolean {
         type = type.superclass
     }
     return false
+}
+
+/**
+ * Views visited by one copy. A tentative handoff sees its parents' visits without copying them; its own
+ * stay isolated, so a failed decomposition can still traverse those views in its native fallback.
+ */
+private class VisitedViews(private val parent: VisitedViews? = null) {
+    private val own = IdentityHashMap<View, Boolean>()
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // Owned identity map accepts this non-null key/value.
+    fun markVisited(view: View): Boolean {
+        if (isVisited(view)) return false
+        own[view] = true
+        return true
+    }
+
+    fun child(): VisitedViews = VisitedViews(this)
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // Owned identity map accepts this non-null key.
+    private fun isVisited(view: View): Boolean = own.containsKey(view) || parent?.isVisited(view) == true
 }
 
 /** Explicit view clips apply to the view and its whole subtree, regardless of clipChildren. */

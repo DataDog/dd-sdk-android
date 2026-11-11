@@ -372,12 +372,13 @@ internal class CapturedTextViewMapperTest {
     }
 
     @ParameterizedTest
-    @CsvSource("true,0.0", "false,0.05")
-    fun `M capture native glyph metrics W map() { regular font has padding or letter spacing }`(
+    @CsvSource("true,0.0,false", "false,0.0,false", "false,0.05,true", "true,0.05,true")
+    fun `M capture glyph pixels only for letter spacing W map() { regular font }`(
         fakeFontPadding: Boolean,
-        fakeLetterSpacing: Float
+        fakeLetterSpacing: Float,
+        fakeExpectsPixels: Boolean
     ) {
-        // Given
+        // Given: font padding is on by default, so it alone must not turn every TextView into an image.
         val stubView = mockTextView {
             on { typeface } doReturn mock()
             on { includeFontPadding } doReturn fakeFontPadding
@@ -396,8 +397,65 @@ internal class CapturedTextViewMapperTest {
         val result = testedMetricsMapper.map(stubView, fakeContext) as CapturedViewMapperResult.Wireframes
 
         // Then
-        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
-        assertThat(registered.single().isTextOnly).isTrue()
+        if (fakeExpectsPixels) {
+            assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
+            assertThat(registered.single().isTextOnly).isTrue()
+        } else {
+            assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Text::class.java)
+            assertThat(registered).isEmpty()
+        }
+    }
+
+    @Test
+    fun `M keep text and background pixels distinct W map() { custom font, non-solid background }`() {
+        // Given
+        val stubBackground: Drawable = mock()
+        val stubView = mockTextView {
+            on { typeface } doReturn mock()
+            on { background } doReturn stubBackground
+        }
+        whenever(mockDrawableToColorMapper.mapDrawableToColor(stubBackground, mockInternalLogger)).thenReturn(null)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val fakeContext = mappingContext("text-background", 1f, sink = PendingPixelCaptureSink { registered += it })
+        val testedPixelsMapper = CapturedTextViewMapper<TextView>(
+            viewBoundsResolver = mockViewBoundsResolver,
+            colorStringFormatter = mockColorStringFormatter,
+            backgroundShapeStyleResolver = CapturedBackgroundShapeStyleResolver(
+                mockInternalLogger,
+                mockColorStringFormatter,
+                mockDrawableToColorMapper
+            ),
+            backgroundRasterizer = ViewBackgroundRasterizer { mockBitmap },
+            internalLogger = mockInternalLogger,
+            textRasterizer = TextViewTextRasterizer { mockIconBitmap },
+            isStandardTypeface = { false }
+        )
+
+        // When
+        val result = testedPixelsMapper.map(stubView, fakeContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        val pixels = result.wireframes.filterIsInstance<CapturedWireframe.Pixel>()
+        assertThat(pixels).hasSize(2)
+        assertThat(pixels.map { it.identity.wireId }.distinct()).hasSize(2)
+        assertThat(registered.map { it.wireframeIdentity }).isEqualTo(pixels.map { it.identity })
+    }
+
+    @Test
+    fun `M keep structured text W map() { custom font, view too large to capture }`() {
+        // Given
+        val stubView = mockTextView { on { typeface } doReturn mock() }
+        stubDisplayMetrics(stubView, screenWidth = 10, screenHeight = 10)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val fakeContext = mappingContext("large-text", 1f, sink = PendingPixelCaptureSink { registered += it })
+        val testedLargeMapper = textPixelMapper(TextViewTextRasterizer { error("Oversized text cannot be rasterized") })
+
+        // When
+        val result = testedLargeMapper.map(stubView, fakeContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Text::class.java)
+        assertThat(registered).isEmpty()
     }
 
     @ParameterizedTest
@@ -901,8 +959,11 @@ internal class CapturedTextViewMapperTest {
         val mockTextView: TextView = mock {
             on { compoundDrawables } doReturn arrayOfNulls(4)
             on { text } doReturn "text"
+            on { width } doReturn 100
+            on { height } doReturn 40
             customize()
         }
+        stubDisplayMetrics(mockTextView, screenWidth = 1000, screenHeight = 1000)
         whenever(mockViewBoundsResolver.resolveViewGlobalBounds(mockTextView, 1f))
             .thenReturn(GlobalBounds(0, 0, 100, 40))
         whenever(mockColorStringFormatter.formatColorAsHexString(any())).thenReturn("#000000FF")

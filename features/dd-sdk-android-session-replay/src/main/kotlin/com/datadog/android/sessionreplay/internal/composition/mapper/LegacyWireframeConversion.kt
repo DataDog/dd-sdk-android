@@ -97,8 +97,8 @@ private fun MobileSegment.TextPosition.captured() = CapturedTextPosition(
     padding?.let { CapturedPadding(it.top, it.bottom, it.left, it.right) },
     alignment?.let {
         CapturedAlignment(
-            it.horizontal?.let { value -> CapturedHorizontalAlignment.valueOf(value.name) },
-            it.vertical?.let { value -> CapturedVerticalAlignment.valueOf(value.name) }
+            it.horizontal?.captured(),
+            it.vertical?.captured()
         )
     }
 )
@@ -140,7 +140,27 @@ private fun MobileSegment.Wireframe.TextWireframe.capturedText(
         textStyle.family,
         textStyle.size,
         textStyle.color,
-        textStyle.truncationMode?.let { CapturedTruncationMode.valueOf(it.name) }
+        textStyle.truncationMode?.captured()
     ),
     textPosition?.captured(), permanentId
 )
+
+// Exhaustive mappings fail compilation, not every snapshot, when the synced schema adds a value.
+private fun MobileSegment.Horizontal.captured() = when (this) {
+    MobileSegment.Horizontal.LEFT -> CapturedHorizontalAlignment.LEFT
+    MobileSegment.Horizontal.RIGHT -> CapturedHorizontalAlignment.RIGHT
+    MobileSegment.Horizontal.CENTER -> CapturedHorizontalAlignment.CENTER
+}
+
+private fun MobileSegment.Vertical.captured() = when (this) {
+    MobileSegment.Vertical.TOP -> CapturedVerticalAlignment.TOP
+    MobileSegment.Vertical.BOTTOM -> CapturedVerticalAlignment.BOTTOM
+    MobileSegment.Vertical.CENTER -> CapturedVerticalAlignment.CENTER
+}
+
+private fun MobileSegment.TruncationMode.captured() = when (this) {
+    MobileSegment.TruncationMode.CLIP -> CapturedTruncationMode.CLIP
+    MobileSegment.TruncationMode.HEAD -> CapturedTruncationMode.HEAD
+    MobileSegment.TruncationMode.TAIL -> CapturedTruncationMode.TAIL
+    MobileSegment.TruncationMode.MIDDLE -> CapturedTruncationMode.MIDDLE
+}

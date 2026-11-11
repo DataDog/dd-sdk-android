@@ -266,7 +266,8 @@ internal class ViewPixelCapture(
     ): Boolean {
         val unsupported = view is SurfaceView || view is TextureView || view is WebView
         if (unsupported || view.getTag(R.id.datadog_hidden) == true) return true
-        if (isInputRestricted(view, privacy, context)) return true
+        // An application or extension mapper applies masking a raster cannot reproduce.
+        if (isInputRestricted(view, privacy, context) || context.hasCustomMapper(view)) return true
         return when (privacy.imagePrivacy) {
             ImagePrivacy.MASK_ALL -> true
             ImagePrivacy.MASK_NONE -> false

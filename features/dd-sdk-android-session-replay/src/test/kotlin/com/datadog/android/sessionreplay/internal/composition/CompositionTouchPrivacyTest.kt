@@ -130,6 +130,23 @@ internal class CompositionTouchPrivacyTest {
         assertThat(fakeMapperCalls).isEqualTo(2)
     }
 
+    @Test
+    fun `M refresh live touch privacy W redraw { custom mapper reports no areas }`() {
+        // Given: extension mappers such as Material ones never report touch areas.
+        val fakeFixture = Fixture(TouchPrivacy.SHOW, useCustomMapper = true)
+        fakeFixture.onMap = {}
+        fakeFixture.onCustomTouch = { _, _ -> }
+        fakeFixture.capture()
+        val fakeScope = RumViewIdentityScope(fakeRumContext.viewId)
+
+        // When
+        fakeFixture.onDraw()
+
+        // Then
+        val areas = checkNotNull(fakeFixture.windowSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeScope))
+        assertThat(fakeFixture.touchPrivacyManager.shouldRecordTouch(Point(), areas)).isTrue()
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `M retain custom descendant privacy W capture() { visual subtree skipped }`(fakeHidden: Boolean) {

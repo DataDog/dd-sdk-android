@@ -9,21 +9,25 @@ package com.datadog.android.sessionreplay.internal.composition
 import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
-import android.os.Build
 import android.view.View
 import android.view.ViewOutlineProvider
 import androidx.annotation.UiThread
+import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import java.util.IdentityHashMap
 
 /** Android resolves ancestor bounds, clipChildren, clipToPadding and explicit ancestor clips. */
+// Framework geometry is read only on the UI thread.
 @UiThread
-@Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Framework geometry is read only on the UI thread.
+@Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall", "LongParameterList")
 internal fun clipTouchOverrideArea(
     view: View,
     area: Rect,
     privacy: TouchPrivacy,
+    internalLogger: InternalLogger = InternalLogger.UNBOUND,
+    buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
     shouldContinue: () -> Boolean = { true }
 ): Rect? {
     if (!shouldContinue()) return null
@@ -53,7 +57,9 @@ internal fun clipTouchOverrideArea(
     var ancestor: View? = view
     while (ancestor != null) {
         if (!shouldContinue()) return null
-        if (ancestor.clipToOutline && !outlineContains(ancestor, clipped)) return null
+        if (ancestor.clipToOutline && !outlineContains(ancestor, clipped, internalLogger, buildSdkVersionProvider)) {
+            return null
+        }
         ancestor = ancestor.parent as? View
     }
     return clipped.takeIf { shouldContinue() }
@@ -76,9 +82,14 @@ private fun hasUncertainTouchClip(view: View, shouldContinue: () -> Boolean): Bo
 }
 
 @UiThread
-@Suppress("ReturnCount", "TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall")
-private fun outlineContains(view: View, area: Rect): Boolean {
-    val (rectangle, radius) = readTouchOutline(view) ?: return false
+@Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
+private fun outlineContains(
+    view: View,
+    area: Rect,
+    internalLogger: InternalLogger,
+    buildSdkVersionProvider: BuildSdkVersionProvider
+): Boolean {
+    val (rectangle, radius) = readTouchOutline(view, internalLogger, buildSdkVersionProvider) ?: return false
     val localBounds = GlobalBounds(
         rectangle.left.toLong(),
         rectangle.top.toLong(),
@@ -99,20 +110,22 @@ private fun outlineContains(view: View, area: Rect): Boolean {
 }
 
 @UiThread
-@Suppress("ReturnCount", "TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall")
-private fun readTouchOutline(view: View): Pair<Rect, Double>? {
+@Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
+private fun readTouchOutline(
+    view: View,
+    internalLogger: InternalLogger,
+    buildSdkVersionProvider: BuildSdkVersionProvider
+): Pair<Rect, Double>? {
     val provider = view.outlineProvider ?: return null
     // These public providers have exact rectangular semantics, including on API 23-28.
     knownRectangularOutline(view, provider)?.let { return it to 0.0 }
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+    if (!buildSdkVersionProvider.isAtLeastQ) return null
     val outline = Outline()
     val rectangle = Rect()
-    try {
-        // Only this app-defined callback is isolated; SDK outline reads remain outside the guard.
+    // Only this app-defined callback is isolated; SDK outline reads remain outside the guard.
+    internalLogger.callApplication({ "Unable to read a view outline for touch privacy" }) {
         provider.getOutline(view, outline)
-    } catch (_: Exception) {
-        return null
-    }
+    } ?: return null
     if (!outline.getRect(rectangle)) return null
     return rectangle to outline.radius.toDouble()
 }
