@@ -86,12 +86,40 @@ internal class CompositionPipelineParityTest(private val fakeCompositionEnabled:
             root.addView(
                 TextView(activity).apply { text = "native-parity" }
             )
-            root.addView(CheckBox(activity).apply { text = "checked-option"; isChecked = true })
-            root.addView(RadioButton(activity).apply { text = "radio-option"; isChecked = true })
+            root.addView(
+                CheckBox(activity).apply {
+                    text = "checked-option"
+                    isChecked = true
+                }
+            )
+            root.addView(
+                RadioButton(activity).apply {
+                    text = "radio-option"
+                    isChecked = true
+                }
+            )
             root.addView(SeekBar(activity).apply { progress = 37 }, 600, 100)
-            root.addView(NumberPicker(activity).apply { minValue = 0; maxValue = 9; value = 4 }, 200, 250)
-            root.addView(Chip(activity).apply { text = "material-chip"; isCheckable = true; isChecked = true })
-            fakeAllowedSlider = Slider(activity).apply { valueFrom = 0f; valueTo = 100f; value = 37f }
+            root.addView(
+                NumberPicker(activity).apply {
+                    minValue = 0
+                    maxValue = 9
+                    value = 4
+                },
+                200,
+                250
+            )
+            root.addView(
+                Chip(activity).apply {
+                    text = "material-chip"
+                    isCheckable = true
+                    isChecked = true
+                }
+            )
+            fakeAllowedSlider = Slider(activity).apply {
+                valueFrom = 0f
+                valueTo = 100f
+                value = 37f
+            }
             root.addView(fakeAllowedSlider, 600, 150)
             fakeMaskedSlider = Slider(activity).apply {
                 valueFrom = 0f
@@ -116,7 +144,8 @@ internal class CompositionPipelineParityTest(private val fakeCompositionEnabled:
         val fakeWireframes = awaitWireframes("native-parity")
         assertThat(fakeWireframes.mapNotNull { it.get("text")?.asString })
             .contains("checked-option", "radio-option", "material-chip")
-            .doesNotContain("native-private-label", "native-private-input")
+        // Privacy must hold in every uploaded record, not only in the replayed state that matched above.
+        assertThat(allRecords().toString()).doesNotContain("native-private-label", "native-private-input")
         assertThat(shapesWithin(fakeAllowedSlider, fakeWireframes)).hasSize(3)
         assertThat(shapesWithin(fakeMaskedSlider, fakeWireframes)).hasSize(1)
     }
@@ -223,6 +252,9 @@ internal class CompositionPipelineParityTest(private val fakeCompositionEnabled:
         val fakeWireframes = awaitWireframes("dialog-parity", "popup-parity")
         assertThat(fakeWireframes.toString()).doesNotContain("dialog-private", "popup-hidden")
     }
+
+    private fun allRecords(): List<JsonObject> =
+        extractRecordsFromRequests(rule.getRequests(RuntimeConfig.sessionReplayEndpointUrl))
 
     private fun awaitWireframes(vararg fakeExpectedTexts: String): List<JsonObject> {
         var fakeWireframes = emptyList<JsonObject>()

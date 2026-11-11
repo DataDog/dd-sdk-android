@@ -12,7 +12,7 @@ import java.util.WeakHashMap
 
 /** Identifies empty AndroidX-owned system-bar children, never the layout's app-content children. */
 internal class AndroidXProtectionViewMatcher(
-    private val markerReader: (Class<*>) -> Any? = ProtectionViewMarkerReader::read
+    private val markerReader: (Class<*>) -> Any? = ::readProtectionViewMarker
 ) {
     // A marker is a plain bootstrap Object, not a Field/Class that retains the optional class loader.
     // A non-null entry also remembers unsupported versions so they do not repeat reflection per frame.
@@ -43,23 +43,21 @@ internal class AndroidXProtectionViewMatcher(
 }
 
 /** Optional library internals can change or be inaccessible; unknown ownership retains normal capture. */
-internal object ProtectionViewMarkerReader {
-    @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Optional reflection failures are caught below.
-    fun read(type: Class<*>): Any? = try {
-        val field = type.getDeclaredField("PROTECTION_VIEW")
-        if (field.type != Any::class.java || !Modifier.isStatic(field.modifiers) ||
-            !Modifier.isFinal(field.modifiers)
-        ) {
-            null
-        } else {
-            field.isAccessible = true
-            field.get(null)?.takeIf { it.javaClass == Any::class.java }
-        }
-    } catch (_: ReflectiveOperationException) {
+@Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Optional reflection failures are caught below.
+internal fun readProtectionViewMarker(type: Class<*>): Any? = try {
+    val field = type.getDeclaredField("PROTECTION_VIEW")
+    if (field.type != Any::class.java || !Modifier.isStatic(field.modifiers) ||
+        !Modifier.isFinal(field.modifiers)
+    ) {
         null
-    } catch (_: SecurityException) {
-        null
-    } catch (_: LinkageError) {
-        null
+    } else {
+        field.isAccessible = true
+        field.get(null)?.takeIf { it.javaClass == Any::class.java }
     }
+} catch (_: ReflectiveOperationException) {
+    null
+} catch (_: SecurityException) {
+    null
+} catch (_: LinkageError) {
+    null
 }

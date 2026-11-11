@@ -109,8 +109,8 @@ internal class CompositionEmbeddedContentTest(private val fakeCompositionEnabled
         SessionReplay.startRecording()
         onMain { GlobalRumMonitor.get().startView("embedded-next-view", "embedded-next-view") }
         awaitRecording(true)
-        val fakeNextViewId = (Datadog.getInstance() as FeatureSdkCore)
-            .getFeatureContext(Feature.RUM_FEATURE_NAME)["view_id"] as String
+        // RUM applies startView asynchronously; read the id only once its context names the new view.
+        val fakeNextViewId = awaitViewId("embedded-next-view")
         val fakeNextView = awaitSegment {
             it.getAsJsonObject("view").get("id").asString == fakeNextViewId &&
                 it.getAsJsonArray("records").any { record -> record.asJsonObject.get("type").asInt == 10 }
@@ -193,6 +193,18 @@ internal class CompositionEmbeddedContentTest(private val fakeCompositionEnabled
 
     private fun onMain(action: () -> Unit) {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(action)
+    }
+
+    private fun awaitViewId(fakeViewName: String): String {
+        val sdkCore = Datadog.getInstance() as FeatureSdkCore
+        var fakeViewId: String? = null
+        ConditionWatcher {
+            val context = sdkCore.getFeatureContext(Feature.RUM_FEATURE_NAME)
+            assertThat(context["view_name"]).isEqualTo(fakeViewName)
+            fakeViewId = context["view_id"] as? String
+            fakeViewId != null
+        }.doWait(timeoutMs = INITIAL_WAIT_MS)
+        return checkNotNull(fakeViewId)
     }
 
     private fun awaitRecording(fakeEnabled: Boolean) {

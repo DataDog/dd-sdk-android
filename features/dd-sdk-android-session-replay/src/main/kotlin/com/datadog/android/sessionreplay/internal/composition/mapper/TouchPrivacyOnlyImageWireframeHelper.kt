@@ -20,7 +20,7 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ImageWireframeHelper
 
 /** Custom touch rules may require map(), but omitted visual content must never enqueue resources. */
-internal object TouchPrivacyOnlyImageWireframeHelper : ImageWireframeHelper {
+internal class TouchPrivacyOnlyImageWireframeHelper : ImageWireframeHelper {
     override fun createImageWireframeByPath(
         id: Long,
         globalBounds: GlobalBounds,

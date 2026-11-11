@@ -82,6 +82,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import android.graphics.Color as AndroidColor
 import android.graphics.ColorMatrix as AndroidColorMatrix
 import android.graphics.ColorMatrixColorFilter as AndroidColorMatrixColorFilter
 import androidx.compose.ui.geometry.Rect as ComposeRect
@@ -121,7 +122,8 @@ internal class GranularComposeDecomposer(
     private val editableCoordinatesResolver: (List<ModifierInfo>, InternalLogger) -> LayoutCoordinates? =
         { modifiers, logger -> editableTextCoordinates(modifiers, logger) },
     private val visualChildrenResolver: ComposeVisualChildrenResolver = ComposeVisualChildrenResolver(),
-    private val placementClipResolver: ComposePlacementClipResolver = ComposePlacementClipResolver()
+    private val placementClipResolver: ComposePlacementClipResolver = ComposePlacementClipResolver(),
+    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
 ) : CompositionHostDecomposer {
     private val imageMapper = ImageSemanticsNodeMapper(colorStringFormatter, semanticsUtils)
     private val clipPaths = ComposeClipPathCache()
@@ -1516,7 +1518,7 @@ internal class GranularComposeDecomposer(
                 )?.let { modifiers += it }
             }
             resolveColorMatrixModifier(
-                platformColorMatrixValues(properties.colorFilter)
+                platformColorMatrixValues(properties.colorFilter, buildSdkVersionProvider)
             )
                 ?.let { modifiers += it }
             resolveShadowModifier(
@@ -1807,8 +1809,11 @@ private fun layoutBoundsInRoot(node: SemanticsNode): ComposeRect? {
  * that in tests. [resolveColorMatrixModifier], which this feeds, is the actual decision logic and
  * is fully unit-tested on its own, with plain [FloatArray] inputs.
  */
-private fun platformColorMatrixValues(colorFilter: ColorFilter?): FloatArray? {
-    if (!BuildSdkVersionProvider.DEFAULT.isAtLeastO) return null
+private fun platformColorMatrixValues(
+    colorFilter: ColorFilter?,
+    buildSdkVersionProvider: BuildSdkVersionProvider
+): FloatArray? {
+    if (!buildSdkVersionProvider.isAtLeastO) return null
     return (colorFilter?.asAndroidColorFilter() as? AndroidColorMatrixColorFilter)?.let { platformFilter ->
         val matrix = AndroidColorMatrix()
         platformFilter.getColorMatrix(matrix)
@@ -1934,7 +1939,7 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
     private fun release(bitmap: Bitmap) {
         if (bitmap === scratch?.get()) {
             // Do not retain pixels from a previous screen in the reusable buffer.
-            bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+            bitmap.eraseColor(AndroidColor.TRANSPARENT)
             scratchInUse = false
         } else {
             bitmap.recycle()

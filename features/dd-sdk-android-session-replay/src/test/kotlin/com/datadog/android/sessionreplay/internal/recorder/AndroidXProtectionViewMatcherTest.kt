@@ -133,10 +133,10 @@ internal class AndroidXProtectionViewMatcherTest {
 
     @Test
     fun `M retain unknown optional versions W marker read`() {
-        assertThat(ProtectionViewMarkerReader.read(Any::class.java)).isNull()
-        assertThat(ProtectionViewMarkerReader.read(WrongMarkerType::class.java)).isNull()
-        assertThat(ProtectionViewMarkerReader.read(NonFinalMarker::class.java)).isNull()
-        assertThat(ProtectionViewMarkerReader.read(UnsupportedMarkerValue::class.java)).isNull()
+        assertThat(readProtectionViewMarker(Any::class.java)).isNull()
+        assertThat(readProtectionViewMarker(WrongMarkerType::class.java)).isNull()
+        assertThat(readProtectionViewMarker(NonFinalMarker::class.java)).isNull()
+        assertThat(readProtectionViewMarker(UnsupportedMarkerValue::class.java)).isNull()
     }
 
     private class WrongMarkerType private constructor() {

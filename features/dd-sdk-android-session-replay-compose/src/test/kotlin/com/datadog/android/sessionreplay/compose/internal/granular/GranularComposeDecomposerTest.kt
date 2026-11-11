@@ -7,7 +7,6 @@
 package com.datadog.android.sessionreplay.compose.internal.granular
 
 import android.view.View
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
@@ -433,7 +432,7 @@ internal class GranularComposeDecomposerTest {
         whenever(stubLayout.isPlaced).thenReturn(true)
         whenever(stubNode.children).thenReturn(children)
         whenever(stubNode.boundsInRoot).thenReturn(
-            Rect(
+            ComposeRect(
                 bounds.x.toFloat(),
                 bounds.y.toFloat(),
                 (bounds.x + bounds.width).toFloat(),

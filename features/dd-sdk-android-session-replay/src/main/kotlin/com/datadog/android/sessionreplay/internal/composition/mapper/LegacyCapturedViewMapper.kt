@@ -46,6 +46,7 @@ internal class LegacyCapturedViewMapper<T : View>(
     val collectTouchPrivacy: Boolean = true
 ) : CapturedViewMapper<T> {
     private val viewUtils = ViewUtilsInternal()
+    private val touchPrivacyOnlyImageHelper = TouchPrivacyOnlyImageWireframeHelper()
 
     @UiThread
     override fun map(view: T, mappingContext: CapturedMappingContext): CapturedViewMapperResult =
@@ -58,7 +59,7 @@ internal class LegacyCapturedViewMapper<T : View>(
     /** Reads custom touch rules in a skipped visual subtree without delivering its image resources. */
     @UiThread
     fun captureTouchPrivacy(view: T, mappingContext: CapturedMappingContext) {
-        captureWithHelper(view, mappingContext.copy(pendingMappingSink = {}), TouchPrivacyOnlyImageWireframeHelper)
+        captureWithHelper(view, mappingContext.copy(pendingMappingSink = {}), touchPrivacyOnlyImageHelper)
     }
 
     @UiThread

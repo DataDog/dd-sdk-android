@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -395,6 +396,7 @@ internal class SemanticsUtils(
             textCaptureCache.put(semanticsNode.id, state, modifier, it)
         }
     }
+
     @UiThread
     internal fun resolveSemanticsPainter(
         semanticsNode: SemanticsNode,
@@ -692,7 +694,7 @@ internal class SemanticsUtils(
         semanticsNode.config.contains(SemanticsActions.SetText)
 
     internal fun isImage(semanticsNode: SemanticsNode): Boolean =
-        semanticsNode.config.getOrNull(SemanticsProperties.Role) == androidx.compose.ui.semantics.Role.Image
+        semanticsNode.config.getOrNull(SemanticsProperties.Role) == Role.Image
 
     internal fun isAdjustable(semanticsNode: SemanticsNode): Boolean =
         semanticsNode.config.contains(SemanticsActions.SetProgress)
