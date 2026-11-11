@@ -42,6 +42,16 @@
         </activity>
 
         <activity
+            android:name="com.datadog.benchmark.sample.activities.scenarios.SessionReplayFeedScenarioActivity"
+            android:exported="false"
+            android:theme="@style/Theme.BenchmarkApp" />
+
+        <activity
+            android:name="com.datadog.benchmark.sample.activities.scenarios.SessionReplayComposeFeedScenarioActivity"
+            android:exported="false"
+            android:theme="@style/Theme.BenchmarkApp" />
+
+        <activity
             android:name="com.datadog.benchmark.sample.activities.LaunchActivity"
             android:exported="true">
             <intent-filter>

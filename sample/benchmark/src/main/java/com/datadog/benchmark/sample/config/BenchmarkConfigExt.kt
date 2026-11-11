@@ -16,6 +16,8 @@ internal fun BenchmarkConfig.isTracingScenario() = scenario == SyntheticsScenari
 
 internal fun BenchmarkConfig.isSessionReplayScenario() = when (scenario) {
     SyntheticsScenario.SessionReplayCompose,
+    SyntheticsScenario.SessionReplayFeed,
+    SyntheticsScenario.SessionReplayComposeFeed,
     SyntheticsScenario.Upload,
     SyntheticsScenario.SessionReplay -> true
 
@@ -36,6 +38,8 @@ internal fun BenchmarkConfig.isRumScenario() = when (scenario) {
 
     SyntheticsScenario.SessionReplay,
     SyntheticsScenario.SessionReplayCompose,
+    SyntheticsScenario.SessionReplayFeed,
+    SyntheticsScenario.SessionReplayComposeFeed,
     SyntheticsScenario.Trace,
     SyntheticsScenario.LogsCustom,
     SyntheticsScenario.LogsHeavyTraffic,
@@ -50,6 +54,8 @@ internal fun BenchmarkConfig.isLogsScenario() = when (scenario) {
 
     SyntheticsScenario.SessionReplay,
     SyntheticsScenario.SessionReplayCompose,
+    SyntheticsScenario.SessionReplayFeed,
+    SyntheticsScenario.SessionReplayComposeFeed,
     SyntheticsScenario.RumManual,
     SyntheticsScenario.Trace,
     SyntheticsScenario.Upload,

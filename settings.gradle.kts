@@ -119,6 +119,7 @@ include(":sample:tv")
 include(":sample:wear")
 include(":sample:vendor-lib")
 include(":sample:benchmark")
+include(":sample:benchmark-macro")
 include(":sample:automotive")
 
 // TOOLCHAIN

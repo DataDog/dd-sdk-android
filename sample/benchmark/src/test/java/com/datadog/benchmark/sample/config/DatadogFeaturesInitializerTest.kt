@@ -21,6 +21,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.Mock
 import org.mockito.MockedStatic
 import org.mockito.Mockito
@@ -35,7 +37,7 @@ import org.mockito.quality.Strictness
     ExtendWith(ForgeExtension::class)
 )
 @MockitoSettings(strictness = Strictness.LENIENT)
-class DatadogFeaturesInitializerTest {
+internal class DatadogFeaturesInitializerTest {
 
     @Mock
     private lateinit var mockSdkCore: SdkCore
@@ -65,6 +67,36 @@ class DatadogFeaturesInitializerTest {
         mockAllAndCheck(config) {
             // Then
             sessionReplay.verifySessionReplayEnabled()
+            rum.verifyRumEnabled()
+            logs.verifyNoInteractions()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SyntheticsScenario::class, names = ["SessionReplayFeed", "SessionReplayComposeFeed"])
+    fun `M enable session replay and rum W run is instrumented and scenario is a feed`(
+        fakeScenario: SyntheticsScenario
+    ) {
+        // Given
+        val config = BenchmarkConfig(run = SyntheticsRun.Instrumented, scenario = fakeScenario)
+
+        mockAllAndCheck(config) {
+            // Then
+            sessionReplay.verifySessionReplayEnabled()
+            rum.verifyRumEnabled()
+            logs.verifyNoInteractions()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SyntheticsScenario::class, names = ["SessionReplayFeed", "SessionReplayComposeFeed"])
+    fun `M enable rum only W run is baseline and scenario is a feed`(fakeScenario: SyntheticsScenario) {
+        // Given
+        val config = BenchmarkConfig(run = SyntheticsRun.Baseline, scenario = fakeScenario)
+
+        mockAllAndCheck(config) {
+            // Then
+            sessionReplay.verifyNoInteractions()
             rum.verifyRumEnabled()
             logs.verifyNoInteractions()
         }

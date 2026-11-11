@@ -15,7 +15,9 @@ import com.datadog.android.rum.RumMonitor
 import com.datadog.benchmark.DatadogBaseMeter
 import com.datadog.benchmark.sample.activities.scenarios.DefaultScenarioActivity
 import com.datadog.benchmark.sample.activities.scenarios.RumAutoScenarioActivity
+import com.datadog.benchmark.sample.activities.scenarios.SessionReplayComposeFeedScenarioActivity
 import com.datadog.benchmark.sample.activities.scenarios.SessionReplayComposeScenarioActivity
+import com.datadog.benchmark.sample.activities.scenarios.SessionReplayFeedScenarioActivity
 import com.datadog.benchmark.sample.activities.scenarios.SessionReplayScenarioActivity
 import com.datadog.benchmark.sample.config.BenchmarkConfig
 import com.datadog.benchmark.sample.di.common.DispatchersModule
@@ -80,6 +82,8 @@ internal interface BenchmarkActivityComponent :
     fun inject(rumAutoScenarioActivity: RumAutoScenarioActivity)
     fun inject(sessionReplayAppcompatActivity: SessionReplayComposeScenarioActivity)
     fun inject(sessionReplayScenarioActivity: SessionReplayScenarioActivity)
+    fun inject(sessionReplayFeedScenarioActivity: SessionReplayFeedScenarioActivity)
+    fun inject(sessionReplayComposeFeedScenarioActivity: SessionReplayComposeFeedScenarioActivity)
 
     fun inject(sessionReplayAppcompatFragment: SessionReplayAppcompatFragment)
     fun inject(sessionReplayMaterialFragment: SessionReplayMaterialFragment)

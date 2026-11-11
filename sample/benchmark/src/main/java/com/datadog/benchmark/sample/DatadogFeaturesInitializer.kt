@@ -19,8 +19,10 @@ import com.datadog.android.rum.Rum
 import com.datadog.android.rum.RumConfiguration
 import com.datadog.android.rum.RumMonitor
 import com.datadog.android.rum.timeseries.TimeseriesConfiguration
+import com.datadog.android.rum.tracking.ActivityViewTrackingStrategy
 import com.datadog.android.rum.tracking.NavigationViewTrackingStrategy
 import com.datadog.android.rum.tracking.ViewTrackingStrategy
+import com.datadog.android.sessionreplay.ExperimentalSessionReplayApi
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplay
 import com.datadog.android.sessionreplay.SessionReplayConfiguration
@@ -31,6 +33,7 @@ import com.datadog.android.sessionreplay.material.MaterialExtensionSupport
 import com.datadog.android.trace.Trace
 import com.datadog.android.trace.TraceConfiguration
 import com.datadog.benchmark.sample.config.BenchmarkConfig
+import com.datadog.benchmark.sample.config.SessionReplayPipeline
 import com.datadog.benchmark.sample.config.SyntheticsScenario
 import com.datadog.benchmark.sample.config.isInstrumentedRun
 import com.datadog.benchmark.sample.config.isLogsScenario
@@ -74,7 +77,7 @@ internal class DatadogFeaturesInitializer @Inject constructor(
         }
 
         if (needToEnableSessionReplay(config)) {
-            enableSessionReplay()
+            enableSessionReplay(config)
         }
 
         if (needToEnableTracing(config)) {
@@ -104,7 +107,8 @@ internal class DatadogFeaturesInitializer @Inject constructor(
         return config.isInstrumentedRun() && config.isSessionReplayScenario()
     }
 
-    private fun enableSessionReplay() {
+    @OptIn(ExperimentalSessionReplayApi::class)
+    private fun enableSessionReplay(config: BenchmarkConfig) {
         val sessionReplayConfig = SessionReplayConfiguration
             .Builder(SAMPLE_IN_ALL_SESSIONS)
             .setImagePrivacy(ImagePrivacy.MASK_NONE)
@@ -112,6 +116,7 @@ internal class DatadogFeaturesInitializer @Inject constructor(
             .setTextAndInputPrivacy(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS)
             .addExtensionSupport(MaterialExtensionSupport())
             .addExtensionSupport(ComposeExtensionSupport())
+            .setCompositionTreeRecordingEnabled(config.sessionReplayPipeline == SessionReplayPipeline.Composition)
             .build()
 
         SessionReplay.enable(sessionReplayConfig, sdkCore.get())
@@ -136,7 +141,7 @@ internal class DatadogFeaturesInitializer @Inject constructor(
 
     @OptIn(ExperimentalRumApi::class)
     private fun createRumConfiguration(config: BenchmarkConfig): RumConfiguration {
-        return RumConfiguration.Builder(BuildConfig.BENCHMARK_RUM_APPLICATION_ID).apply {
+        return RumConfiguration.Builder(rumApplicationId(config)).apply {
             useViewTrackingStrategy(rumViewTrackingStrategy(config))
             setTelemetrySampleRate(SAMPLE_RATE_TELEMETRY)
             trackUserInteractions()
@@ -178,9 +183,18 @@ internal class DatadogFeaturesInitializer @Inject constructor(
         }.build()
     }
 
+    private fun rumApplicationId(config: BenchmarkConfig): String {
+        val configured = BuildConfig.BENCHMARK_RUM_APPLICATION_ID
+        // Macrobenchmark runs record without uploading, so they can run without credentials. The
+        // placeholder must not be the all-zero UUID: Session Replay treats that as no RUM context.
+        return if (config.isMacrobenchmark && configured.isBlank()) PLACEHOLDER_RUM_APPLICATION_ID else configured
+    }
+
     private fun rumViewTrackingStrategy(config: BenchmarkConfig): ViewTrackingStrategy? {
         return when (config.scenario) {
             SyntheticsScenario.RumManual -> null
+            SyntheticsScenario.SessionReplayFeed,
+            SyntheticsScenario.SessionReplayComposeFeed -> ActivityViewTrackingStrategy(trackExtras = false)
             SyntheticsScenario.Profiling,
             SyntheticsScenario.SessionReplay,
             SyntheticsScenario.SessionReplayCompose,
@@ -225,6 +239,7 @@ internal class DatadogFeaturesInitializer @Inject constructor(
         private const val ATTR_IS_MAPPED = "is_mapped"
         private const val SAMPLE_RATE_TELEMETRY = 100f
         private const val THRESHOLD_LONG_TASK_INTERVAL = 250L
+        private const val PLACEHOLDER_RUM_APPLICATION_ID = "f0000000-0000-4000-8000-000000000000"
     }
 }
 

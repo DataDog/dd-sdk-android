@@ -78,6 +78,14 @@ android {
                 signingConfig = signingConfigs.findByName("debug")
             }
         }
+
+        // Release code (minified, not debuggable) for the :sample:benchmark-macro Macrobenchmark.
+        // src/benchmark/AndroidManifest.xml marks it profileable so the benchmark can trace it.
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 }
 
@@ -96,6 +104,9 @@ dependencies {
     implementation(libs.androidXAppCompat)
     implementation(libs.androidXConstraintLayout)
     implementation(libs.androidXLifecycleCompose)
+    implementation(libs.androidXRecyclerView)
+    // Macrobenchmark installs baseline profiles through this; API 34+ devices need 1.4.0 or newer.
+    implementation(libs.androidXProfileInstaller)
     implementation(libs.googleMaterial)
     implementation(libs.bundles.glide)
     implementation(libs.timber)
@@ -126,6 +137,7 @@ dependencies {
     implementation(project(":integrations:dd-sdk-android-glide"))
     implementation(project(":integrations:dd-sdk-android-okhttp"))
     implementation(project(":tools:benchmark"))
+    implementation(project(":dd-sdk-android-internal"))
 
     testImplementation(libs.bundles.jUnit5)
     testImplementation(libs.bundles.testTools)

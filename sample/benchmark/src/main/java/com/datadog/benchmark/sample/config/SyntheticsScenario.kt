@@ -14,6 +14,10 @@ internal enum class SyntheticsScenario(val value: String) {
 
     SessionReplayCompose("sr_compose"),
 
+    SessionReplayFeed("sr_feed"),
+
+    SessionReplayComposeFeed("sr_compose_feed"),
+
     RumManual("rum_manual"),
 
     RumAuto("rum_auto"),

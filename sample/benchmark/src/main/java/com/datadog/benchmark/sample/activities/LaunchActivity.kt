@@ -11,15 +11,19 @@ import android.content.Intent
 import android.os.Bundle
 import coil.Coil
 import coil.ImageLoader
+import com.datadog.android.internal.profiler.GlobalBenchmark
 import com.datadog.benchmark.sample.BenchmarkConfigHolder
 import com.datadog.benchmark.sample.DatadogFeaturesInitializer
 import com.datadog.benchmark.sample.activities.scenarios.DefaultScenarioActivity
 import com.datadog.benchmark.sample.activities.scenarios.RumAutoScenarioActivity
+import com.datadog.benchmark.sample.activities.scenarios.SessionReplayComposeFeedScenarioActivity
 import com.datadog.benchmark.sample.activities.scenarios.SessionReplayComposeScenarioActivity
+import com.datadog.benchmark.sample.activities.scenarios.SessionReplayFeedScenarioActivity
 import com.datadog.benchmark.sample.activities.scenarios.SessionReplayScenarioActivity
 import com.datadog.benchmark.sample.benchmarkAppComponent
 import com.datadog.benchmark.sample.config.BenchmarkConfig
 import com.datadog.benchmark.sample.config.SyntheticsScenario
+import com.datadog.benchmark.sample.macrobenchmark.TraceSectionBenchmarkProfiler
 import dagger.Lazy
 import okhttp3.OkHttpClient
 import javax.inject.Inject
@@ -42,6 +46,9 @@ internal class LaunchActivity : BaseBenchmarkActivity() {
 
         val config = BenchmarkConfig.resolveSyntheticsBundle(intent.extras)
         benchmarkConfigHolder.config = config
+        if (config.isMacrobenchmark) {
+            GlobalBenchmark.register(TraceSectionBenchmarkProfiler())
+        }
 
         /*
          * The general recommendation is to initialize Datadog SDK at the Application.onCreate
@@ -69,6 +76,8 @@ internal class LaunchActivity : BaseBenchmarkActivity() {
 
             SyntheticsScenario.SessionReplayCompose -> SessionReplayComposeScenarioActivity::class.java
             SyntheticsScenario.SessionReplay -> SessionReplayScenarioActivity::class.java
+            SyntheticsScenario.SessionReplayFeed -> SessionReplayFeedScenarioActivity::class.java
+            SyntheticsScenario.SessionReplayComposeFeed -> SessionReplayComposeFeedScenarioActivity::class.java
             SyntheticsScenario.Profiling,
             SyntheticsScenario.RumManual,
             SyntheticsScenario.Trace,

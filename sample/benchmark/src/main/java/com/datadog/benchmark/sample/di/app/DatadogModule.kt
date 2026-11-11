@@ -27,6 +27,7 @@ import com.datadog.benchmark.DatadogVitalsMeter
 import com.datadog.benchmark.sample.config.BenchmarkConfig
 import com.datadog.benchmark.sample.config.SyntheticsRun
 import com.datadog.benchmark.sample.config.SyntheticsScenario
+import com.datadog.benchmark.sample.macrobenchmark.NoOpDatadogMeter
 import com.datadog.sample.benchmark.BuildConfig
 import dagger.Module
 import dagger.Provides
@@ -41,10 +42,12 @@ internal interface DatadogModule {
             context: Context,
             config: BenchmarkConfig
         ): SdkCore {
-            // Session Replay (Compose) and Timeseries Baselines need RUM
+            // Session Replay and Timeseries Baselines need RUM
             val baselineRequiresRum = when (config.scenario) {
                 SyntheticsScenario.SessionReplay,
                 SyntheticsScenario.SessionReplayCompose,
+                SyntheticsScenario.SessionReplayFeed,
+                SyntheticsScenario.SessionReplayComposeFeed,
                 SyntheticsScenario.Timeseries -> true
 
                 SyntheticsScenario.Profiling,
@@ -60,13 +63,9 @@ internal interface DatadogModule {
                 return Datadog.getInstance() // returns NoOpInternalSdkCore under the hood
             }
 
-            return checkNotNull(
-                Datadog.initialize(
-                    context,
-                    createDatadogConfiguration(),
-                    TrackingConsent.GRANTED
-                )
-            ) {
+            // Macrobenchmark runs keep their batches on the device, so uploads don't add network noise.
+            val consent = if (config.isMacrobenchmark) TrackingConsent.PENDING else TrackingConsent.GRANTED
+            return checkNotNull(Datadog.initialize(context, createDatadogConfiguration(), consent)) {
                 "Datadog SDK initialization failed for the benchmark"
             }
         }
@@ -74,6 +73,9 @@ internal interface DatadogModule {
         @Provides
         @Singleton
         fun provideDatadogMeter(config: BenchmarkConfig, sdkCore: SdkCore): DatadogBaseMeter {
+            // Macrobenchmark measures frames itself; the synthetics meter would export from the device.
+            if (config.isMacrobenchmark) return NoOpDatadogMeter()
+
             val exporterConfig = DatadogExporterConfiguration.Builder(BuildConfig.BENCHMARK_API_KEY)
                 .setApplicationId(BuildConfig.APPLICATION_ID)
                 .setApplicationName(BENCHMARK_APPLICATION_NAME)

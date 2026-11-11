@@ -48,6 +48,8 @@ internal class NavigationGraphInitializer @Inject constructor() {
             SyntheticsScenario.Upload -> R.id.fragment_session_replay_material
 
             SyntheticsScenario.SessionReplayCompose -> error("Using fragments for SessionReplayCompose scenario")
+            SyntheticsScenario.SessionReplayFeed,
+            SyntheticsScenario.SessionReplayComposeFeed -> error("Using fragments for $scenario scenario")
             SyntheticsScenario.LogsCustom -> R.id.logs_fragment
             SyntheticsScenario.LogsHeavyTraffic -> R.id.logs_heavy_traffic_fragment
             SyntheticsScenario.RumAuto,
@@ -65,6 +67,8 @@ internal class NavigationGraphInitializer @Inject constructor() {
             SyntheticsScenario.Upload -> navGraphSessionReplay()
 
             SyntheticsScenario.SessionReplayCompose -> error("Using fragments for SessionReplayCompose scenario")
+            SyntheticsScenario.SessionReplayFeed,
+            SyntheticsScenario.SessionReplayComposeFeed -> error("Using fragments for $scenario scenario")
             SyntheticsScenario.LogsCustom -> navGraphLogs()
             SyntheticsScenario.LogsHeavyTraffic -> navGraphLogsHeavyTraffic()
             SyntheticsScenario.RumAuto,

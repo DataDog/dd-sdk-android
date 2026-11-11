@@ -59,6 +59,11 @@ androidXExtJunit = "1.1.5"
 androidXJunitCore = "1.5.0"
 espresso = "3.7.0"
 
+# Macrobenchmark
+androidXBenchmark = "1.5.0"
+androidXUiAutomator = "2.4.0"
+androidXProfileInstaller = "1.4.1"
+
 # Tests Tools
 assertJ = "3.27.7"
 elmyr = "1.3.1"
@@ -213,6 +218,10 @@ androidXEspressoCore = { module = "androidx.test.espresso:espresso-core", versio
 androidXEspressoContrib = { module = "androidx.test.espresso:espresso-contrib", version.ref = "espresso" }
 androidXEspressoIntents = { module = "androidx.test.espresso:espresso-intents", version.ref = "espresso" }
 androidXEspressoWeb = { module = "androidx.test.espresso:espresso-web", version.ref = "espresso" }
+# Macrobenchmark
+androidXBenchmarkMacroJunit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "androidXBenchmark" }
+androidXUiAutomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "androidXUiAutomator" }
+androidXProfileInstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "androidXProfileInstaller" }
 
 # Test tools
 elmyr = { module = "com.github.xgouchet.Elmyr:core", version.ref = "elmyr" }
