@@ -71,6 +71,7 @@ import com.datadog.android.sessionreplay.internal.composition.CompositionHostDec
 import com.datadog.android.sessionreplay.internal.composition.DefaultCapturedIdentityFactory
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
+import com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Before
 import org.junit.Rule
@@ -603,7 +604,11 @@ internal class ComposeVisualParityRegressionTest {
                     File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "visual-parity")
                 evidence.mkdirs()
                 File(evidence, "$name-model.txt").writeText("${result.wireframes}\n${result.nodes}")
-                if (name == "decorative-icon") assertThat(captures.count { it.isSourceImage }).isEqualTo(1)
+                if (name ==
+                    "decorative-icon"
+                ) {
+                    assertThat(captures.count { it.kind == PixelCaptureKind.SOURCE_IMAGE }).isEqualTo(1)
+                }
                 verify(result)
                 rendered = render(result, captures, host, actual.width, actual.height)
             }

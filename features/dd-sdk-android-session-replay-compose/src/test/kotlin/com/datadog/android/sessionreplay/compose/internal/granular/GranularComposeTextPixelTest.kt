@@ -21,6 +21,7 @@ import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayCompose
 import com.datadog.android.sessionreplay.internal.composition.CompositionTextResources
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
+import com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -79,9 +80,8 @@ internal class GranularComposeTextPixelTest : GranularComposeTestFixture() {
         val capture = registered.single()
         assertThat(capture.bitmap).isSameAs(fakeBitmap)
         assertThat(capture.wireframeIdentity).isEqualTo(pixel.identity)
-        assertThat(capture.isTextOnly).isTrue()
+        assertThat(capture.kind).isEqualTo(PixelCaptureKind.TEXT_ONLY)
         assertThat(capture.skipsTextDetection).isFalse()
-        assertThat(capture.isSourceImage).isFalse()
     }
 
     @Test

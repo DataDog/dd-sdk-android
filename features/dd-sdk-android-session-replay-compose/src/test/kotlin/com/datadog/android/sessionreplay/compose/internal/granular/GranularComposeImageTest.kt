@@ -24,6 +24,7 @@ import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayCompose
 import com.datadog.android.sessionreplay.internal.composition.CompositionSourceImageResources
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
+import com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -233,7 +234,7 @@ internal class GranularComposeImageTest : GranularComposeTestFixture() {
                 never()
             ).resolveCompositionPainter(any(), any(), anyOrNull(), any(), anyOrNull(), any(), any())
         } else {
-            assertThat(captures.single().isSourceImage).isTrue()
+            assertThat(captures.single().kind).isEqualTo(PixelCaptureKind.SOURCE_IMAGE)
             assertThat(captures.single().bitmap).isSameAs(if (fakeSameBounds) mockClippedBitmap else stubBitmap)
             if (fakeSameBounds) {
                 assertThat(result.wireframes.single().bounds).isEqualTo(CapturedBounds(32, 32, 160, 160))

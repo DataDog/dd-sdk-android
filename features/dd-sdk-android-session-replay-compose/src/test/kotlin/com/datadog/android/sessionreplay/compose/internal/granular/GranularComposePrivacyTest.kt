@@ -27,6 +27,7 @@ import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayCompose
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeResult
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
+import com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
 import com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -339,7 +340,7 @@ internal class GranularComposePrivacyTest : GranularComposeTestFixture() {
 
         // Then
         assertThat(checkNotNull(result).wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
-        assertThat(fakeCaptures.single().isSourceImage).isTrue()
+        assertThat(fakeCaptures.single().kind).isEqualTo(PixelCaptureKind.SOURCE_IMAGE)
         assertThat(fakeCaptures.single().skipsTextDetection).isFalse()
     }
 

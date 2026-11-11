@@ -32,6 +32,7 @@ import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.utils.densityNormalized
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
+import com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
 import com.datadog.android.sessionreplay.internal.composition.toCaptured
 import com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
 import com.datadog.android.sessionreplay.recorder.mapper.TextViewMapper.Companion.FIXED_INPUT_MASK
@@ -171,7 +172,7 @@ internal open class CapturedTextViewMapper<T : TextView>(
         val textOwner = mappingContext.identityFactory.layer(mappingContext.ownerIdentity, TEXT_PIXELS_LAYER_ID)
         val identity = mappingContext.identityFactory.imageWireframe(textOwner)
         mappingContext.pendingPixelCaptureSink.register(
-            PendingPixelCapture(identity, mappingContext.ownerIdentity, bitmap, isTextOnly = true)
+            PendingPixelCapture(identity, mappingContext.ownerIdentity, bitmap, kind = PixelCaptureKind.TEXT_ONLY)
         )
         return CapturedWireframe.Pixel(identity, bounds, resource = PixelResource.Unresolved)
     }

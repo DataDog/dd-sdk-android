@@ -23,8 +23,8 @@ import com.datadog.android.lint.InternalApi
  * any other capture could have readable text baked into it, so it fails closed when a detector cannot
  * verify it. [failure] says what stands in for a capture that fails closed, and [placeholderBounds] where a
  * placeholder goes when that is not over the wireframe's own bounds, as when the raster covers more than the view.
- * [isSourceImage] marks a source image, which image privacy alone governs, so it is resolved without detection too.
- * [isTextOnly] marks the glyphs of text that text privacy shows, which are resolved without detection as well.
+ * [kind] says what the pixels can contain: a source image, which image privacy governs, and the glyphs of text that
+ * text privacy shows are resolved without detection too.
  *
  * Public (rather than `internal`) so it can cross the Gradle module boundary into the optional
  * `dd-sdk-android-session-replay-compose` module, the same reason
@@ -42,9 +42,7 @@ import com.datadog.android.lint.InternalApi
  * an image without text-region detection
  * @param failure what stands in for the capture when it fails closed
  * @param placeholderBounds where a placeholder goes when it is not over the wireframe's own bounds
- * @param isSourceImage true only for a source image allowed by image privacy, never mixed UI pixels
- * @param isTextOnly true only for glyphs drawn from an unmasked, noneditable text layout after
- * checking text privacy. Never use this for a screenshot or a crop of a UI hierarchy.
+ * @param kind what the pixels can contain, which decides whether text detection is needed
  */
 @InternalApi
 data class PendingPixelCapture(
@@ -54,9 +52,24 @@ data class PendingPixelCapture(
     val skipsTextDetection: Boolean = false,
     val failure: PixelFailure = PixelFailure.PLACEHOLDER,
     val placeholderBounds: CapturedBounds? = null,
-    val isSourceImage: Boolean = false,
-    val isTextOnly: Boolean = false
+    val kind: PixelCaptureKind = PixelCaptureKind.MIXED
 )
+
+/** What a [PendingPixelCapture] can contain. Every kind but [MIXED] is privacy-resolved at capture time. */
+@InternalApi
+enum class PixelCaptureKind {
+    /** An arbitrary view or host raster that may contain readable text. */
+    MIXED,
+
+    /** A source image allowed by image privacy, never mixed UI pixels. */
+    SOURCE_IMAGE,
+
+    /**
+     * Glyphs drawn from an unmasked, noneditable text layout after checking text privacy. Never a
+     * raster or a crop of a UI hierarchy.
+     */
+    TEXT_ONLY
+}
 
 /** What stands in for a [PendingPixelCapture] that cannot be resolved safely. */
 @InternalApi

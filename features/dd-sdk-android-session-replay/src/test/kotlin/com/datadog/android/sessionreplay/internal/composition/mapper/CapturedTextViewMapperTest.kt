@@ -33,6 +33,7 @@ import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.DefaultCapturedIdentityFactory
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
+import com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
 import com.datadog.android.sessionreplay.internal.composition.toCaptured
 import com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
 import com.datadog.android.sessionreplay.recorder.mapper.TextViewMapper.Companion.FIXED_INPUT_MASK
@@ -368,7 +369,7 @@ internal class CapturedTextViewMapperTest {
         val capture = registered.single()
         assertThat(capture.wireframeIdentity).isEqualTo(pixel.identity)
         assertThat(capture.bitmap).isSameAs(mockBitmap)
-        assertThat(capture.isTextOnly).isTrue()
+        assertThat(capture.kind).isEqualTo(PixelCaptureKind.TEXT_ONLY)
     }
 
     @ParameterizedTest
@@ -399,7 +400,7 @@ internal class CapturedTextViewMapperTest {
         // Then
         if (fakeExpectsPixels) {
             assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
-            assertThat(registered.single().isTextOnly).isTrue()
+            assertThat(registered.single().kind).isEqualTo(PixelCaptureKind.TEXT_ONLY)
         } else {
             assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Text::class.java)
             assertThat(registered).isEmpty()

@@ -59,6 +59,7 @@ import com.datadog.android.sessionreplay.internal.composition.CompositionHostDec
 import com.datadog.android.sessionreplay.internal.composition.DefaultCapturedIdentityFactory
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
+import com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Before
 import org.junit.Rule
@@ -108,7 +109,11 @@ internal class ComposeHomeCaptureRegressionTest {
             viewportHeight = 24f
         ).apply {
             path(fill = SolidColor(Color.Black)) {
-                moveTo(4f, 4f); lineTo(20f, 4f); lineTo(20f, 20f); lineTo(4f, 20f); close()
+                moveTo(4f, 4f)
+                lineTo(20f, 4f)
+                lineTo(20f, 20f)
+                lineTo(4f, 20f)
+                close()
             }
         }.build()
         composeRule.setContent {
@@ -128,7 +133,7 @@ internal class ComposeHomeCaptureRegressionTest {
         composeRule.runOnIdle {
             val (_, captures) = capture()
             try {
-                val images = captures.filter { it.isSourceImage }.map { it.bitmap }
+                val images = captures.filter { it.kind == PixelCaptureKind.SOURCE_IMAGE }.map { it.bitmap }
                 assertThat(images).hasSize(3)
                 images.forEach {
                     assertThat(it.config).isEqualTo(Bitmap.Config.ARGB_8888)
@@ -157,7 +162,7 @@ internal class ComposeHomeCaptureRegressionTest {
         composeRule.runOnIdle {
             val (_, captures) = capture()
             try {
-                val bitmap = captures.single { it.isSourceImage }.bitmap
+                val bitmap = captures.single { it.kind == PixelCaptureKind.SOURCE_IMAGE }.bitmap
                 assertThat(bitmap.width).isEqualTo(64)
                 assertThat(bitmap.height).isEqualTo(64)
                 assertThat(bitmap.getPixel(0, 0)).isZero()

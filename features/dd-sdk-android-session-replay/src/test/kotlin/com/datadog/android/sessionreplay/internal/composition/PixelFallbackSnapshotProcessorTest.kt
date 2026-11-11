@@ -157,7 +157,8 @@ internal class PixelFallbackSnapshotProcessorTest {
         val pending = PendingPixelCapture(pixelIdentity, ownerIdentity, bitmap)
         val pendingSkippingDetection =
             PendingPixelCapture(pixelIdentity, ownerIdentity, bitmap, skipsTextDetection = true)
-        val pendingSourceImage = PendingPixelCapture(pixelIdentity, ownerIdentity, bitmap, isSourceImage = true)
+        val pendingSourceImage =
+            PendingPixelCapture(pixelIdentity, ownerIdentity, bitmap, kind = PixelCaptureKind.SOURCE_IMAGE)
         val pendingOmittedOnFailure = pending.copy(failure = PixelFailure.OMIT)
 
         val otherBitmap: Bitmap = mock()
@@ -364,7 +365,8 @@ internal class PixelFallbackSnapshotProcessorTest {
         val detector = textDetector { _, _ -> detections++ }
 
         // When
-        val processed = process(fixture, detector, captures = listOf(fixture.pending.copy(isTextOnly = true)))
+        val processed =
+            process(fixture, detector, captures = listOf(fixture.pending.copy(kind = PixelCaptureKind.TEXT_ONLY)))
 
         // Then
         assertResolved(processed.snapshot, fakeResourceId)
@@ -386,9 +388,12 @@ internal class PixelFallbackSnapshotProcessorTest {
         val testedProcessor = createProcessor(textDetector = null)
         val stubSource = prepareSource(testedProcessor, fixture.bitmap)
         val fakeCapture = fixture.pending.copy(
-            isSourceImage = fakeKind == "source",
             skipsTextDetection = fakeKind == "skipsDetection",
-            isTextOnly = fakeKind == "textOnly"
+            kind = when (fakeKind) {
+                "source" -> PixelCaptureKind.SOURCE_IMAGE
+                "textOnly" -> PixelCaptureKind.TEXT_ONLY
+                else -> PixelCaptureKind.MIXED
+            }
         )
 
         // When
@@ -463,7 +468,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fakeKey = CompositionTextResourceKey()
         testedProcessor.textResources.registerCapture(fakeKey, fixture.bitmap)
         val fakeCapture = fixture.pending.copy(
-            isTextOnly = fakeKind != "nonText",
+            kind = if (fakeKind == "nonText") PixelCaptureKind.MIXED else PixelCaptureKind.TEXT_ONLY,
             skipsTextDetection = fakeKind == "nonText"
         )
         if (fakeKind == "hit") {
@@ -503,7 +508,7 @@ internal class PixelFallbackSnapshotProcessorTest {
             null
         }.whenever(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
         val fakeSecondBitmap: Bitmap = if (fakeShared) fixture.bitmap else mock()
-        val fakeSecond = fixture.otherPending.copy(bitmap = fakeSecondBitmap, isTextOnly = true)
+        val fakeSecond = fixture.otherPending.copy(bitmap = fakeSecondBitmap, kind = PixelCaptureKind.TEXT_ONLY)
         val fakeRequest = SnapshotProcessingRequest(
             generationContext(FAKE_DEADLINE_NS),
             fixture.twoPixelSnapshot,

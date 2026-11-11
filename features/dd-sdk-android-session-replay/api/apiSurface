@@ -106,7 +106,11 @@ interface com.datadog.android.sessionreplay.internal.composition.CompositionText
   fun findResourceId(key: CompositionTextResourceKey): String?
   fun registerCapture(key: CompositionTextResourceKey, bitmap: android.graphics.Bitmap)
 data class com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
-  constructor(wireframeIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, ownerIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, bitmap: android.graphics.Bitmap, skipsTextDetection: Boolean = false, failure: PixelFailure = PixelFailure.PLACEHOLDER, placeholderBounds: com.datadog.android.internal.sessionreplay.composition.CapturedBounds? = null, isSourceImage: Boolean = false, isTextOnly: Boolean = false)
+  constructor(wireframeIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, ownerIdentity: com.datadog.android.internal.sessionreplay.composition.CapturedIdentity, bitmap: android.graphics.Bitmap, skipsTextDetection: Boolean = false, failure: PixelFailure = PixelFailure.PLACEHOLDER, placeholderBounds: com.datadog.android.internal.sessionreplay.composition.CapturedBounds? = null, kind: PixelCaptureKind = PixelCaptureKind.MIXED)
+enum com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
+  - MIXED
+  - SOURCE_IMAGE
+  - TEXT_ONLY
 enum com.datadog.android.sessionreplay.internal.composition.PixelFailure
   - PLACEHOLDER
   - OMIT

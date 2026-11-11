@@ -69,6 +69,7 @@ import com.datadog.android.sessionreplay.internal.composition.CompositionHostDec
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeResult
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposer
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
+import com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
 import com.datadog.android.sessionreplay.utils.ColorStringFormatter
 import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
 import com.datadog.android.sessionreplay.utils.GlobalBounds
@@ -706,7 +707,7 @@ internal class GranularComposeDecomposer(
             val resource = captured.resourceId?.let { PixelResource.Resolved(it, "image/webp") } ?: run {
                 val pixels = captured.bitmap ?: return null
                 request.pendingPixelCaptureSink.register(
-                    PendingPixelCapture(pixelIdentity, nodeIdentity, pixels, isTextOnly = true)
+                    PendingPixelCapture(pixelIdentity, nodeIdentity, pixels, kind = PixelCaptureKind.TEXT_ONLY)
                 )
                 PixelResource.Unresolved
             }
@@ -807,7 +808,7 @@ internal class GranularComposeDecomposer(
             val resourceId = image.sourceResourceId
             if (resourceId != null) return PixelResource.Resolved(resourceId, "image/webp")
             request.pendingPixelCaptureSink.register(
-                PendingPixelCapture(pixelIdentity, ownerIdentity, pixels, isSourceImage = true)
+                PendingPixelCapture(pixelIdentity, ownerIdentity, pixels, kind = PixelCaptureKind.SOURCE_IMAGE)
             )
             return PixelResource.Unresolved
         }

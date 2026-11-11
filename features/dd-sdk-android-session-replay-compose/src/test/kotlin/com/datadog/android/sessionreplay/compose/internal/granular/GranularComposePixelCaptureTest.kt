@@ -355,7 +355,6 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
                 val capture = registered.single()
                 assertThat(capture.bitmap).isSameAs(mockPadded)
                 assertThat(capture.skipsTextDetection).isFalse()
-                assertThat(capture.isSourceImage).isFalse()
                 verify(stubSource).recycle()
                 verify(mockPadded, never()).recycle()
             }

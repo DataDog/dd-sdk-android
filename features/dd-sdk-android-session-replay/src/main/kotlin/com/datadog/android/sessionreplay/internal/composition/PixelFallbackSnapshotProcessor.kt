@@ -319,8 +319,11 @@ internal class PixelFallbackSnapshotProcessor(
 
         // Only source images and glyphs have resources that the Compose decomposer reuses.
         private fun publishReusableResource(signature: Long) {
-            if (capture.isSourceImage) sourceImageResources.onSourceResolved(capture.bitmap, signature)
-            if (capture.isTextOnly) textResources.onTextResolved(capture.bitmap, signature)
+            when (capture.kind) {
+                PixelCaptureKind.SOURCE_IMAGE -> sourceImageResources.onSourceResolved(capture.bitmap, signature)
+                PixelCaptureKind.TEXT_ONLY -> textResources.onTextResolved(capture.bitmap, signature)
+                PixelCaptureKind.MIXED -> Unit
+            }
         }
 
         private fun resolveUndetected() {
@@ -450,7 +453,6 @@ internal class PixelFallbackSnapshotProcessor(
                 started?.end(resourceId = null)
             }
         }
-
 
         private fun encode(signature: Long?, forThisCapture: Boolean) {
             resourceResolver.resolveResourceIdFromBitmap(
@@ -621,7 +623,7 @@ internal class PixelFallbackSnapshotProcessor(
 
 // A source image is governed by image privacy alone, as in the legacy recorder, and glyphs by text privacy.
 private val PendingPixelCapture.isResolvedWithoutDetection: Boolean
-    get() = skipsTextDetection || isSourceImage || isTextOnly
+    get() = skipsTextDetection || kind != PixelCaptureKind.MIXED
 
 // Construction drops occluded views' wireframes but keeps their pending captures.
 private fun SnapshotProcessingRequest.capturesInSnapshot(): List<PendingPixelCapture> {
