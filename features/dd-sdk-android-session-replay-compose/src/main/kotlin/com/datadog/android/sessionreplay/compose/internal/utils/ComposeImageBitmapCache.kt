@@ -42,10 +42,16 @@ internal class ComposeImageBitmapCache<K>(
 
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Guard bitmap metadata and an owned weak map.
     fun getOrCreate(source: Bitmap, key: K, create: () -> Bitmap?): Bitmap? =
-        getOrCreate(source, key, shouldCache = { true }, create = create)
+        getOrCreate(source, key, shouldCache = { true }, onCached = {}, create = create)
 
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Additional rendering state is checked after drawing.
-    fun getOrCreate(source: Bitmap, key: K, shouldCache: () -> Boolean, create: () -> Bitmap?): Bitmap? {
+    fun getOrCreate(
+        source: Bitmap,
+        key: K,
+        shouldCache: () -> Boolean,
+        onCached: (Bitmap) -> Unit,
+        create: () -> Bitmap?
+    ): Bitmap? {
         if (source.isRecycled || source.width <= 0 || source.height <= 0) return null
         if (source.isMutable && !allowMutableSources) return create()
         val state = stateOf(source)
@@ -60,6 +66,7 @@ internal class ComposeImageBitmapCache<K>(
             shouldCache()
         ) {
             remember(source, Entry(state, key, WeakReference(pixels)))
+            onCached(pixels)
         }
         return pixels
     }

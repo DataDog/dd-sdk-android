@@ -27,6 +27,7 @@ internal class ComposeVectorPainterBitmapCacheTest {
     private var source = sourceBitmap()
     private var state: VectorPainterState? = rendererState()
     private val tints = mutableMapOf<ColorFilter, VectorPainterTint>()
+    private val signatures = mutableMapOf<Bitmap, Long>()
     private val testedCache = cache()
 
     @Test
@@ -34,7 +35,10 @@ internal class ComposeVectorPainterBitmapCacheTest {
         // Given
         val pixels: Bitmap = mock()
         var rendered = 0
-        val render = { rendered++; pixels }
+        val render = {
+            rendered++
+            pixels
+        }
 
         // When
         val first = capture(render = render)
@@ -197,6 +201,93 @@ internal class ComposeVectorPainterBitmapCacheTest {
     }
 
     @Test
+    fun `M reuse pixels drawn by another painter W capture { same cached image and paint }`() {
+        // Given: two list rows' painters drew the same vector into their own cached images.
+        val pixels: Bitmap = mock()
+        signatures[source] = 42L
+        capture { pixels }
+        source = sourceBitmap().also { signatures[it] = 42L }
+
+        // When
+        val first = capture(mock<VectorPainter>()) { error("Identical content must be reused") }
+        val second = capture(painter) { error("Identical content must be reused") }
+
+        // Then
+        assertThat(first?.bitmap).isSameAs(pixels)
+        assertThat(first?.isShared).isTrue()
+        assertThat(second?.bitmap).isSameAs(pixels)
+        verify(pixels, never()).recycle()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["signature", "unsigned", "alpha", "size", "config", "recycled"])
+    fun `M draw again W capture { different cached image or paint }`(changed: String) {
+        // Given
+        val first: Bitmap = mock()
+        signatures[source] = 42L
+        capture { first }
+        var alpha = 1f
+        source = when (changed) {
+            "size" -> sourceBitmap(width = 96)
+            "config" -> sourceBitmap(config = Bitmap.Config.ALPHA_8)
+            else -> sourceBitmap()
+        }
+        when (changed) {
+            "signature" -> signatures[source] = 43L
+            "unsigned" -> Unit
+            "alpha" -> alpha = .5f
+            "recycled" -> whenever(first.isRecycled).thenReturn(true)
+        }
+        if (changed != "signature" && changed != "unsigned") signatures[source] = 42L
+        val drawn: Bitmap = mock()
+
+        // When
+        val result = capture(mock<VectorPainter>(), alpha) { drawn }
+
+        // Then
+        assertThat(result?.bitmap).isSameAs(drawn)
+    }
+
+    @Test
+    fun `M not share pixels it did not cache W capture { renderer changed while drawing }`() {
+        // Given
+        val before = state
+        signatures[source] = 42L
+        capture {
+            state = state!!.copy(autoMirror = true)
+            mock()
+        }
+        state = before
+        val drawn: Bitmap = mock()
+
+        // When
+        val result = capture(mock<VectorPainter>()) { drawn }
+
+        // Then
+        assertThat(result?.bitmap).isSameAs(drawn)
+    }
+
+    @Test
+    fun `M bound shared pixels W capture`() {
+        // Given
+        val cache = cache(1)
+        val first: Bitmap = mock()
+        signatures[source] = 1L
+        cache.capture(mock(), source, 1f, null, Density(3f), LayoutDirection.Ltr) { first }
+        source = sourceBitmap().also { signatures[it] = 2L }
+        cache.capture(mock(), source, 1f, null, Density(3f), LayoutDirection.Ltr) { mock() }
+        source = sourceBitmap().also { signatures[it] = 1L }
+        val drawn: Bitmap = mock()
+
+        // When
+        val result = cache.capture(mock(), source, 1f, null, Density(3f), LayoutDirection.Ltr) { drawn }
+
+        // Then
+        assertThat(result?.bitmap).isSameAs(drawn)
+        verify(first, never()).recycle()
+    }
+
+    @Test
     fun `M keep failures out of the cache W capture`() {
         // When + Then
         assertThrows<IllegalStateException> { capture { error("render failed") } }
@@ -211,21 +302,32 @@ internal class ComposeVectorPainterBitmapCacheTest {
         density: Density = Density(3f),
         direction: LayoutDirection = LayoutDirection.Ltr,
         render: () -> Bitmap?
+    ): VectorPainterPixels? = capture(painter, alpha, filter, density, direction, render)
+
+    private fun capture(
+        painter: VectorPainter,
+        alpha: Float = 1f,
+        filter: ColorFilter? = null,
+        density: Density = Density(3f),
+        direction: LayoutDirection = LayoutDirection.Ltr,
+        render: () -> Bitmap?
     ): VectorPainterPixels? = testedCache.capture(painter, source, alpha, filter, density, direction, render)
 
     private fun cache(limit: Int = 64): ComposeVectorPainterBitmapCache = ComposeVectorPainterBitmapCache(
         stateOf = { state },
         sourceOf = { source },
         tintOf = { tints[it] },
+        signatureOf = { signatures[it] },
         maxEntries = limit
     )
 
     private fun rendererState(): VectorPainterState = VectorPainterState(false, Size(24f, 24f), 123L, null, null)
 
-    private fun sourceBitmap(): Bitmap = mock<Bitmap>().also {
-        whenever(it.width).thenReturn(72)
-        whenever(it.height).thenReturn(72)
-        whenever(it.generationId).thenReturn(1)
-        whenever(it.config).thenReturn(Bitmap.Config.ARGB_8888)
-    }
+    private fun sourceBitmap(width: Int = 72, config: Bitmap.Config = Bitmap.Config.ARGB_8888): Bitmap =
+        mock<Bitmap>().also {
+            whenever(it.width).thenReturn(width)
+            whenever(it.height).thenReturn(72)
+            whenever(it.generationId).thenReturn(1)
+            whenever(it.config).thenReturn(config)
+        }
 }

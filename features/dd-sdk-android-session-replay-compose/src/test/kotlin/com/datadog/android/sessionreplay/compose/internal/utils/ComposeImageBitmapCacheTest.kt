@@ -26,7 +26,10 @@ internal class ComposeImageBitmapCacheTest {
         val source = sourceBitmap()
         val pixels: Bitmap = mock()
         var copies = 0
-        val copy = { copies++; pixels }
+        val copy = {
+            copies++
+            pixels
+        }
 
         // When
         val first = testedCache.getOrCreate(source, 1, copy)
@@ -51,7 +54,12 @@ internal class ComposeImageBitmapCacheTest {
         var copies = 0
 
         // When
-        repeat(2) { testedMutableCache.getOrCreate(source, 1) { copies++; pixels } }
+        repeat(2) {
+            testedMutableCache.getOrCreate(source, 1) {
+                copies++
+                pixels
+            }
+        }
 
         // Then
         assertThat(copies).isEqualTo(if (allowMutableSources) 1 else 2)
@@ -141,7 +149,10 @@ internal class ComposeImageBitmapCacheTest {
         var copies = 0
 
         // When
-        val result = testedCache.getOrCreate(source, 1) { copies++; null }
+        val result = testedCache.getOrCreate(source, 1) {
+            copies++
+            null
+        }
 
         // Then
         assertThat(result).isNull()
@@ -182,12 +193,31 @@ internal class ComposeImageBitmapCacheTest {
         val stable: Bitmap = mock()
 
         // When
-        val first = testedCache.getOrCreate(source, 1, shouldCache = { false }) { unstable }
+        val first = testedCache.getOrCreate(source, 1, shouldCache = { false }, onCached = {}) { unstable }
         val second = testedCache.getOrCreate(source, 1) { stable }
 
         // Then
         assertThat(first).isSameAs(unstable)
         assertThat(second).isSameAs(stable)
         verify(unstable, never()).recycle()
+    }
+
+    @Test
+    fun `M report only the pixels it caches W getOrCreate`() {
+        // Given
+        val source = sourceBitmap()
+        val unstable: Bitmap = mock()
+        val stable: Bitmap = mock()
+        val fakeCached = mutableListOf<Bitmap>()
+
+        // When
+        testedCache.getOrCreate(source, 1, shouldCache = { false }, onCached = { fakeCached += it }) { unstable }
+        testedCache.getOrCreate(source, 1, shouldCache = { true }, onCached = { fakeCached += it }) { stable }
+        testedCache.getOrCreate(source, 1, shouldCache = { true }, onCached = { fakeCached += it }) {
+            error("Cached pixels must be reused")
+        }
+
+        // Then
+        assertThat(fakeCached).containsExactly(stable)
     }
 }
