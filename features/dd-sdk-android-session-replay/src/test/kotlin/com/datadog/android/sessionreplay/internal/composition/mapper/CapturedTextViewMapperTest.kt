@@ -373,18 +373,27 @@ internal class CapturedTextViewMapperTest {
     }
 
     @ParameterizedTest
-    @CsvSource("true,0.0,false", "false,0.0,false", "false,0.05,true", "true,0.05,true")
-    fun `M capture glyph pixels only for letter spacing W map() { regular font }`(
-        fakeFontPadding: Boolean,
-        fakeLetterSpacing: Float,
+    @CsvSource(
+        // Material subtitle1 (16sp) and body2 (14sp) at density 3: within the 0.5sp structured limit.
+        "0.009375,48.0,false",
+        "0.0178571,42.0,false",
+        "0.0,48.0,false",
+        "0.05,48.0,true",
+        "-0.05,48.0,true"
+    )
+    fun `M capture glyph pixels only for wide letter spacing W map() { regular font }`(
+        fakeLetterSpacingEm: Float,
+        fakeTextSizePx: Float,
         fakeExpectsPixels: Boolean
     ) {
         // Given: font padding is on by default, so it alone must not turn every TextView into an image.
         val stubView = mockTextView {
             on { typeface } doReturn mock()
-            on { includeFontPadding } doReturn fakeFontPadding
-            on { letterSpacing } doReturn fakeLetterSpacing
+            on { includeFontPadding } doReturn true
+            on { letterSpacing } doReturn fakeLetterSpacingEm
+            on { textSize } doReturn fakeTextSizePx
         }
+        stubDisplayMetrics(stubView, screenWidth = 1000, screenHeight = 1000, scaledDensity = 3f)
         val registered = mutableListOf<PendingPixelCapture>()
         val fakeContext = mappingContext(
             "native-metrics",
@@ -1926,11 +1935,13 @@ internal class CapturedTextViewMapperTest {
         return mockDrawable
     }
 
-    private fun stubDisplayMetrics(view: TextView, screenWidth: Int, screenHeight: Int) {
+    @Suppress("DEPRECATION") // The mapper reads scaledDensity to convert the letter-spacing limit to pixels.
+    private fun stubDisplayMetrics(view: TextView, screenWidth: Int, screenHeight: Int, scaledDensity: Float = 1f) {
         val resources: Resources = mock()
         val displayMetrics = DisplayMetrics().apply {
             widthPixels = screenWidth
             heightPixels = screenHeight
+            this.scaledDensity = scaledDensity
         }
         whenever(view.resources).thenReturn(resources)
         whenever(resources.displayMetrics).thenReturn(displayMetrics)

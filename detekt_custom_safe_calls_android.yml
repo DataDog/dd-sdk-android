@@ -273,6 +273,7 @@ datadog:
       - "android.graphics.RectF.height()"
       - "android.graphics.RectF.toRect()"
       - "android.graphics.Typeface.create(android.graphics.Typeface?, kotlin.Int)"
+      - "android.graphics.Typeface.create(kotlin.String?, kotlin.Int)"
       - "android.os.Handler.sendMessageAtFrontOfQueue(android.os.Message)"
       - "android.os.Message.obtain(android.os.Handler?, java.lang.Runnable?)"
       # endregion

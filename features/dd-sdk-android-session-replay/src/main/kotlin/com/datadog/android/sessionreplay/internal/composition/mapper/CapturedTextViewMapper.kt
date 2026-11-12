@@ -41,6 +41,7 @@ import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
 import com.datadog.android.sessionreplay.utils.DefaultViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
+import kotlin.math.abs
 
 /**
  * Copies text and styling on the UI thread for worker-side construction.
@@ -156,10 +157,12 @@ internal open class CapturedTextViewMapper<T : TextView>(
         bounds: CapturedBounds
     ): CapturedWireframe.Pixel? {
         val typeface = view.typeface ?: return null
-        val customTypeface = !isStandardTypeface(typeface) || typeface.isBold || typeface.isItalic
-        // The wire font model has no letter-spacing field. Font padding, on by default, only shifts
-        // glyphs inside the layout that the text position already approximates, so it stays structured.
-        if (!customTypeface && view.letterSpacing == 0f) return null
+        val unsupportedFont = !isStandardTypeface(typeface) || typeface.isBold || typeface.isItalic
+        // The wire font model has no weight or letter-spacing field. As for Compose text, Material's
+        // type scale (medium weight, letter spacing up to 0.5sp) stays structured: rasterizing it would
+        // turn nearly every TextView into an image. Font padding, on by default, only shifts glyphs
+        // inside the layout that the text position already approximates, so it stays structured too.
+        if (!unsupportedFont && !hasWideLetterSpacing(view)) return null
         val input = view is EditText || view.transformationMethod is PasswordTransformationMethod
         val protectedText = mappingContext.textAndInputPrivacy == TextAndInputPrivacy.MASK_ALL ||
             mappingContext.hasOptionSelectorParent || input
@@ -505,9 +508,19 @@ private data class CapturedTextViewData(
 }
 
 private fun isStandardTextTypeface(typeface: Typeface): Boolean = when (typeface) {
-    Typeface.DEFAULT, Typeface.SANS_SERIF, Typeface.SERIF, Typeface.MONOSPACE -> true
+    Typeface.DEFAULT, Typeface.SANS_SERIF, Typeface.SERIF, Typeface.MONOSPACE, MEDIUM_SANS_SERIF -> true
     else -> false
 }
+
+// TextView resolves the `sans-serif-medium` family to this cached instance, as Material titles use it.
+private val MEDIUM_SANS_SERIF: Typeface? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    Typeface.create(MEDIUM_SANS_SERIF_FAMILY, Typeface.NORMAL)
+}
+
+// The sp-to-px scale of the view's text size; non-linear font scaling barely moves a 0.5sp threshold.
+@Suppress("DEPRECATION")
+private fun hasWideLetterSpacing(view: TextView): Boolean = abs(view.letterSpacing * view.textSize) >
+    MAX_STRUCTURED_LETTER_SPACING_SP * view.resources.displayMetrics.scaledDensity
 
 private fun relativeAlignment(isRtl: Boolean, isEnd: Boolean): CapturedHorizontalAlignment =
     if (isRtl != isEnd) CapturedHorizontalAlignment.RIGHT else CapturedHorizontalAlignment.LEFT
@@ -534,6 +547,10 @@ private val Drawable.boundsWidthPx: Int get() = bounds.right - bounds.left
 private val Drawable.boundsHeightPx: Int get() = bounds.bottom - bounds.top
 
 private const val TEXT_PIXELS_LAYER_ID = "text-pixels"
+private const val MEDIUM_SANS_SERIF_FAMILY = "sans-serif-medium"
+
+// Matches the Compose decomposer's limit for keeping letter-spaced text structured.
+private const val MAX_STRUCTURED_LETTER_SPACING_SP = 0.5f
 
 /** [android.widget.TextView.getCompoundDrawables] is always ordered [left, top, right, bottom]. */
 private const val LEFT_DRAWABLE_INDEX = 0
