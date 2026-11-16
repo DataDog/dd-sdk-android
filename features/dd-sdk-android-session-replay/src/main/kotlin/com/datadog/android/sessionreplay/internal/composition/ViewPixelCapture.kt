@@ -38,6 +38,7 @@ import java.util.IdentityHashMap
  *
  * A view's raster may contain readable text, so it only survives when [canMaskText]. Otherwise it
  * always ends as a placeholder, and is not drawn at all rather than drawn on the UI thread to be discarded.
+ * Text-free rasters, such as decorations, are always drawn.
  */
 @Suppress("ReturnCount") // Privacy and size guards must exit before allocating or reading pixels.
 internal class ViewPixelCapture(
@@ -77,6 +78,26 @@ internal class ViewPixelCapture(
         return result ?: placeholder(context, bounds)
     }
 
+    /**
+     * Foreground chrome has no native children of its own and follows background image privacy, so a
+     * [decoration] that is a large image is dropped under `MASK_LARGE_ONLY`.
+     * Rendered on its own, like a background, it cannot contain the view's text. A drawable can paint text of its
+     * own, so with [canMaskText] it goes through text detection, and without one it is uploaded as an image.
+     */
+    @UiThread
+    fun captureDecoration(
+        view: View,
+        decoration: Drawable,
+        context: CapturedMappingContext,
+        rasterize: () -> Bitmap?
+    ): CapturedWireframe? {
+        if (PixelCaptureEligibility.isBackgroundMasked(context.imagePrivacy, decoration, context.screenDensity)) {
+            return null
+        }
+        val bounds = context.bounds ?: return null
+        return captureBitmap(view, context, bounds, view.pixelSize(), rasterize, skipsTextDetection = !canMaskText)
+    }
+
     @UiThread
     private fun captureSubtree(
         view: View,
@@ -94,7 +115,10 @@ internal class ViewPixelCapture(
             return if (view is ViewGroup && !isMaskedContainerTerminal) null else placeholder(context, bounds, label)
         }
         if (containsRestrictedContent(view, context, bounds)) return null
-        val wireframe = captureBitmap(view, context, bounds, pixels, rasterize) ?: return null
+        // Never skips detection: the raster of an arbitrary view may contain readable text, so the
+        // snapshot processor has to treat it as sensitive rather than resolve it as is.
+        val wireframe =
+            captureBitmap(view, context, bounds, pixels, rasterize, skipsTextDetection = false) ?: return null
         return CapturedViewMapperResult.Wireframes(wireframe, isTerminal = true)
     }
 
@@ -104,16 +128,15 @@ internal class ViewPixelCapture(
         context: CapturedMappingContext,
         bounds: CapturedBounds,
         pixels: GlobalBounds,
-        rasterize: () -> Bitmap?
+        rasterize: () -> Bitmap?,
+        skipsTextDetection: Boolean
     ): CapturedWireframe? {
         if (!isCapturable(pixels, view)) return null
-        if (!canMaskText) return placeholderWireframe(context, bounds)
+        if (!skipsTextDetection && !canMaskText) return placeholderWireframe(context, bounds)
         val bitmap = rasterize() ?: return null
         val identity = context.identityFactory.imageWireframe(context.ownerIdentity)
-        // Never skips detection: the raster of an arbitrary view may contain readable text, so the
-        // snapshot processor has to treat it as sensitive rather than resolve it as is.
         context.pendingPixelCaptureSink.register(
-            PendingPixelCapture(identity, context.ownerIdentity, bitmap, skipsTextDetection = false)
+            PendingPixelCapture(identity, context.ownerIdentity, bitmap, skipsTextDetection = skipsTextDetection)
         )
         return CapturedWireframe.Pixel(identity, bounds, resource = PixelResource.Unresolved)
     }
@@ -178,8 +201,7 @@ internal class ViewPixelCapture(
                         ?: viewBoundsResolver.resolveViewGlobalBounds(view, density).toCaptured()
                 val boundsDp = GlobalBounds(bounds.x, bounds.y, bounds.width, bounds.height)
                 placeholderLabelFor(view, privacy.imagePrivacy, boundsDp, density) != null ||
-                    isBackgroundMasked(view, privacy.imagePrivacy, density) ||
-                    isCompoundDrawableMasked(view, privacy.imagePrivacy, density)
+                    hasMaskedDrawable(view, privacy.imagePrivacy, density)
             }
         }
     }
@@ -204,10 +226,24 @@ internal class ViewPixelCapture(
     }
 }
 
+// A raster draws the drawables a view holds as well, so each is judged like an ordinary image by its own size.
+@UiThread
+private fun hasMaskedDrawable(view: View, imagePrivacy: ImagePrivacy, density: Float): Boolean =
+    isBackgroundMasked(view, imagePrivacy, density) ||
+        isForegroundMasked(view, imagePrivacy, density) ||
+        isCompoundDrawableMasked(view, imagePrivacy, density)
+
 @UiThread
 private fun isBackgroundMasked(view: View, imagePrivacy: ImagePrivacy, density: Float): Boolean {
     val background = view.background ?: return false
     return PixelCaptureEligibility.isBackgroundMasked(imagePrivacy, background, density)
+}
+
+// A raster of the view draws its foreground too, which is judged like its background.
+@UiThread
+private fun isForegroundMasked(view: View, imagePrivacy: ImagePrivacy, density: Float): Boolean {
+    val foreground = view.foreground ?: return false
+    return PixelCaptureEligibility.isBackgroundMasked(imagePrivacy, foreground, density)
 }
 
 // A raster of a TextView draws its compound drawables too, and a CompoundButton its button, each judged by its own size.
