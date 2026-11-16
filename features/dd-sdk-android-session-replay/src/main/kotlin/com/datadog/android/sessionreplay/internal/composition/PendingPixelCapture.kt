@@ -18,15 +18,25 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
  * `CapturedWireframe.PrivacyPlaceholder` identity and fix up the owner's child reference.
  * [skipsTextDetection] skips text-region detection and resolves the raster as an image, as the legacy
  * recorder does for a drawable. It is only for captures that no text detector is there to check;
- * any other capture could have readable text baked into it, so it fails closed to a placeholder
- * when a detector cannot verify it.
+ * any other capture could have readable text baked into it, so it fails closed when a detector cannot
+ * verify it. [failure] says what stands in for a capture that fails closed.
  */
 internal data class PendingPixelCapture(
     val wireframeIdentity: CapturedIdentity,
     val ownerIdentity: CapturedIdentity,
     val bitmap: Bitmap,
-    val skipsTextDetection: Boolean = false
+    val skipsTextDetection: Boolean = false,
+    val failure: PixelFailure = PixelFailure.PLACEHOLDER
 )
+
+/** What stands in for a [PendingPixelCapture] that cannot be resolved safely. */
+internal enum class PixelFailure {
+    /** A `CapturedWireframe.PrivacyPlaceholder` over the capture's bounds. */
+    PLACEHOLDER,
+
+    /** Nothing, for a decoration that is painted over other content, which a placeholder would hide. */
+    OMIT
+}
 
 /** Where a mapper deposits a [PendingPixelCapture] it can't resolve synchronously. */
 internal fun interface PendingPixelCaptureSink {
