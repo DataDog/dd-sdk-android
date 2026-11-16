@@ -66,7 +66,9 @@ internal class AndroidWindowTraversal(
     compositionHostDecomposer: CompositionHostDecomposer? = null,
     private val drawingOrderResolver: ViewGroupDrawingOrderResolver = ViewGroupDrawingOrderResolver(internalLogger),
     private val rootImagePrivacy: ImagePrivacy = ImagePrivacy.MASK_ALL,
-    private val pixelCapture: ViewPixelCapture = ViewPixelCapture(internalLogger)
+    private val pixelCapture: ViewPixelCapture = ViewPixelCapture(internalLogger),
+    private val foregroundCapture: ViewForegroundCapture =
+        ViewForegroundCapture(internalLogger, pixelCapture = pixelCapture)
 ) {
     private val occlusionDetector = ViewOcclusionDetector(drawableToColorMapper, viewUtilsInternal, internalLogger)
     private val compositionHostCapture = compositionHostDecomposer?.let {
@@ -172,15 +174,9 @@ internal class AndroidWindowTraversal(
         val pixels = if (hasTransform) transform?.pixelBounds else resolvePixelBounds(view, state.locationOnScreen)
         val bounds = resolveCapturedBounds(view, pixels, hasTransform, state.density)
         val ownPrivacy = resolveEffectivePrivacy(view, item.inheritedPrivacy, internalLogger)
-        val mappingContext = mappingContext(
-            state,
-            identity,
-            bounds,
-            ownPrivacy,
-            viewScale = viewScale,
-            isCompositionHost = kind == CapturedLayerKind.COMPOSE_HOST
-        )
-        val composition = if (kind == CapturedLayerKind.COMPOSE_HOST && !hasTransform) {
+        val isHost = kind == CapturedLayerKind.COMPOSE_HOST
+        val mappingContext = mappingContext(state, identity, bounds, ownPrivacy, viewScale, isCompositionHost = isHost)
+        val composition = if (isHost && !hasTransform) {
             captureComposition(view, mappingContext, state, context)
         } else {
             null
@@ -189,8 +185,8 @@ internal class AndroidWindowTraversal(
         val viewData = captureViewData(item, mappingContext, hidden, requiresRaster, transform)
         // A Compose host without a decomposition keeps its embedded native views out of the replay:
         // walking them would bypass the Compose privacy modifiers around them.
-        val isUndecomposedHost = kind == CapturedLayerKind.COMPOSE_HOST && composition == null
-        val nativeChildren = if (hidden || kind == CapturedLayerKind.COMPOSE_HOST || viewData.isTerminal) {
+        val isUndecomposedHost = isHost && composition == null
+        val nativeChildren = if (hidden || isHost || viewData.isTerminal) {
             null
         } else {
             view as? ViewGroup
@@ -216,6 +212,7 @@ internal class AndroidWindowTraversal(
             isGeometryReliable = geometryIsReliable,
             kind = kind,
             composition = composition,
+            foreground = captureForeground(view, mappingContext, viewData, hidden),
             viewScale = viewScale
         )
         val index = state.views.size
@@ -241,6 +238,15 @@ internal class AndroidWindowTraversal(
         isCompositionHost = isCompositionHost,
         viewScale = viewScale
     )
+
+    @UiThread
+    private fun captureForeground(
+        view: View,
+        context: CapturedMappingContext,
+        viewData: CapturedViewData,
+        hidden: Boolean
+    ): CapturedForeground? =
+        if (hidden || viewData.isPixelFallbackTerminal) null else foregroundCapture.capture(view, context)
 
     private fun requiresRasterCapture(
         transformed: Boolean,

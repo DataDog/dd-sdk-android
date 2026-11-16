@@ -109,6 +109,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val pending = PendingPixelCapture(pixelIdentity, ownerIdentity, bitmap)
         val pendingSkippingDetection =
             PendingPixelCapture(pixelIdentity, ownerIdentity, bitmap, skipsTextDetection = true)
+        val pendingOmittedOnFailure = pending.copy(failure = PixelFailure.OMIT)
 
         val otherBitmap: Bitmap = mock()
         val otherOwner = identityFactory.view(identityFactory.window("window"), "other-owner")
@@ -166,6 +167,53 @@ internal class PixelFallbackSnapshotProcessorTest {
         assertThat(placeholder.bounds).isEqualTo(fixture.bounds)
         val ownerLayer = processed.snapshot.layers.single { it.identity == fixture.ownerIdentity }
         assertThat(ownerLayer.children).containsExactly(CapturedChild.Wireframe(placeholder.identity))
+    }
+
+    @Test
+    fun `M drop the wireframe and its reference W process { omitted capture, detector reports Unavailable }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+
+        // When
+        val processed = process(
+            fixture,
+            TextDetector { _, onComplete -> onComplete(TextDetectionOutcome.Unavailable) },
+            captures = listOf(fixture.pendingOmittedOnFailure)
+        )
+
+        // Then
+        assertThat(processed.snapshot.wireframes).isEmpty()
+        val ownerLayer = processed.snapshot.layers.single { it.identity == fixture.ownerIdentity }
+        assertThat(ownerLayer.children).isEmpty()
+        verify(mockResourceResolver, never()).resolveResourceIdFromBitmap(any(), any())
+    }
+
+    @Test
+    fun `M drop only the omitted capture W process { the timeout passes before the captures start }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+
+        // When
+        val processed = process(
+            fixture,
+            TextDetector { _, _ -> fakeScheduler.scheduled.single().second() },
+            captures = listOf(
+                fixture.pendingOmittedOnFailure,
+                PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)
+            ),
+            snapshot = fixture.twoPixelSnapshot
+        )
+
+        // Then
+        val placeholder = processed.snapshot.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.identity).isNotEqualTo(fixture.pixelIdentity)
+        val ownerLayer = processed.snapshot.layers.single { it.identity == fixture.ownerIdentity }
+        assertThat(ownerLayer.children).isEmpty()
+        verify(mockResourceResolver, never()).resolveResourceIdFromBitmap(any(), any())
     }
 
     @Test

@@ -121,6 +121,7 @@ internal class PixelFallbackSnapshotProcessor(
 
         val wireframesById = snapshot.wireframes.associateBy { it.identity.wireId }.toMutableMap()
         val childRewrites = mutableMapOf<Long, CapturedIdentity>()
+        val omittedWireIds = mutableSetOf<Long>()
 
         outcomes.forEach { (wireId, outcome) ->
             val original = wireframesById[wireId] as? CapturedWireframe.Pixel ?: return@forEach
@@ -141,27 +142,38 @@ internal class PixelFallbackSnapshotProcessor(
                     )
                     childRewrites[wireId] = outcome.identity
                 }
+
+                is PixelOutcome.Omitted -> {
+                    wireframesById.remove(wireId)
+                    omittedWireIds += wireId
+                }
             }
         }
 
-        val layers = if (childRewrites.isEmpty()) {
+        val layers = if (childRewrites.isEmpty() && omittedWireIds.isEmpty()) {
             snapshot.layers
         } else {
-            snapshot.layers.map { it.withRewrittenChildren(childRewrites) }
+            snapshot.layers.map { it.withRewrittenChildren(childRewrites, omittedWireIds) }
         }
 
         return snapshot.copy(wireframes = wireframesById.values.toList(), layers = layers)
     }
 
-    private fun CapturedLayer.withRewrittenChildren(rewrites: Map<Long, CapturedIdentity>): CapturedLayer {
-        val hasRewrite = children.any { it is CapturedChild.Wireframe && rewrites.containsKey(it.identity.wireId) }
+    private fun CapturedLayer.withRewrittenChildren(
+        rewrites: Map<Long, CapturedIdentity>,
+        omittedWireIds: Set<Long>
+    ): CapturedLayer {
+        val hasRewrite = children.any { child ->
+            child is CapturedChild.Wireframe &&
+                (child.identity.wireId in rewrites || child.identity.wireId in omittedWireIds)
+        }
         if (!hasRewrite) return this
         return copy(
-            children = children.map { child ->
-                if (child is CapturedChild.Wireframe) {
-                    rewrites[child.identity.wireId]?.let { CapturedChild.Wireframe(it) } ?: child
-                } else {
-                    child
+            children = children.mapNotNull { child ->
+                when {
+                    child !is CapturedChild.Wireframe -> child
+                    child.identity.wireId in omittedWireIds -> null
+                    else -> rewrites[child.identity.wireId]?.let { CapturedChild.Wireframe(it) } ?: child
                 }
             }
         )
@@ -196,7 +208,7 @@ internal class PixelFallbackSnapshotProcessor(
         // Also ends a capture that has not started, so that it never calls the detector after the deadline.
         fun failClosedIfUndetected() {
             if (advance(Stage.PENDING, Stage.DONE) || advance(Stage.DETECTING, Stage.DONE)) {
-                onOutcome(placeholder())
+                onOutcome(failedOutcome())
             }
         }
 
@@ -249,11 +261,15 @@ internal class PixelFallbackSnapshotProcessor(
         }
 
         private fun failClosed() {
-            resolve(placeholder())
+            resolve(failedOutcome())
         }
 
-        private fun placeholder() =
-            PixelOutcome.Placeholder(identityFactory.placeholderWireframe(capture.ownerIdentity))
+        private fun failedOutcome(): PixelOutcome = when (capture.failure) {
+            PixelFailure.PLACEHOLDER ->
+                PixelOutcome.Placeholder(identityFactory.placeholderWireframe(capture.ownerIdentity))
+
+            PixelFailure.OMIT -> PixelOutcome.Omitted()
+        }
 
         private fun resolve(outcome: PixelOutcome) {
             @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
@@ -315,6 +331,8 @@ internal class PixelFallbackSnapshotProcessor(
     private sealed interface PixelOutcome {
         data class Resolved(val resourceId: String) : PixelOutcome
         data class Placeholder(val identity: CapturedIdentity) : PixelOutcome
+
+        class Omitted : PixelOutcome
     }
 
     internal companion object {
