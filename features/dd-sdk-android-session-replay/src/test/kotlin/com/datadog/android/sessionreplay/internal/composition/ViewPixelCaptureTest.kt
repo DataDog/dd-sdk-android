@@ -104,6 +104,7 @@ internal class ViewPixelCaptureTest {
         assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
         assertThat(fakePending.single().bitmap).isSameAs(mockBitmap)
         assertThat(fakePending.single().skipsTextDetection).isFalse()
+        assertThat(fakePending.single().failure).isEqualTo(PixelFailure.PLACEHOLDER)
     }
 
     @Test
@@ -420,6 +421,47 @@ internal class ViewPixelCaptureTest {
 
         // When
         val result = testedMapper.capture(stubView, smallLargeOnlyContext())
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockRasterizer)
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
+    fun `M leave the view to the fallback W capture() { foreground is large by its intrinsic size }`() {
+        // Given
+        val stubView = view()
+        val stubForeground = stubDrawable(intrinsicSizeDp = 300)
+        whenever(stubView.foreground).thenReturn(stubForeground)
+
+        // When
+        val result = testedMapper.capture(stubView, smallLargeOnlyContext())
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockRasterizer)
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
+    fun `M leave the container to the fallback W capture() { descendant foreground is large by its intrinsic size }`() {
+        // Given
+        val stubParent: ViewGroup = mock()
+        val stubChild = view()
+        val stubForeground = stubDrawable(intrinsicSizeDp = 300)
+        val stubResources = resources()
+        whenever(stubChild.width).thenReturn(20)
+        whenever(stubChild.height).thenReturn(20)
+        whenever(stubChild.foreground).thenReturn(stubForeground)
+        whenever(stubParent.resources).thenReturn(stubResources)
+        whenever(stubParent.width).thenReturn(50)
+        whenever(stubParent.height).thenReturn(50)
+        whenever(stubParent.childCount).thenReturn(1)
+        whenever(stubParent.getChildAt(0)).thenReturn(stubChild)
+
+        // When
+        val result = testedMapper.capture(stubParent, smallLargeOnlyContext())
 
         // Then
         assertThat(result).isNull()

@@ -11,6 +11,7 @@ import android.graphics.Matrix
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
@@ -93,6 +94,7 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
         }
         whenever(stubRoot.matrix).thenReturn(stubMatrix)
         whenever(stubRoot.alpha).thenReturn(0.5f)
+        whenever(stubRoot.foreground).thenReturn(mock<ColorDrawable>())
         if (stubRoot is ViewGroup) {
             val stubChild = mockView(GlobalBounds(20, 10, 20, 20))
             whenever(stubChild.parent).thenReturn(stubRoot)
@@ -126,6 +128,7 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
         // Then
         assertThat(fakeCopy.window.views).hasSize(1)
         assertThat(fakeCopy.window.views.single().isGeometryReliable).isFalse()
+        assertThat(fakeCopy.window.views.single().foreground).isNull()
         assertThat(fakeCopy.window.pendingPixelCaptures).hasSize(1)
         assertThat(fakeWindow.wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
         assertThat(fakeWindow.wireframes.single().bounds).isEqualTo(fakeWindow.rootLayer.bounds)
@@ -347,6 +350,50 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
         val fakeRootContext = checkNotNull(fakeContexts[mockRoot])
         assertThat(fakeRootContext.imagePrivacy).isEqualTo(fakeImagePrivacy)
         assertThat(fakeRootContext.textAndInputPrivacy).isEqualTo(fakeTextPrivacy)
+    }
+
+    @Test
+    fun `M capture the foreground with the pixel capture W traverseWindow() {foreground drawable}`(
+        @Forgery fakeRootBounds: GlobalBounds
+    ) {
+        // Given
+        val stubForeground: Drawable = mock()
+        val stubRoot = mockViewWithDefaults<View>(fakeRootBounds) { on { foreground } doReturn stubForeground }
+        val mockPixelCapture: ViewPixelCapture = mock()
+
+        // When
+        traversal(pixelCapture = mockPixelCapture, rootImagePrivacy = ImagePrivacy.MASK_NONE)
+            .traverseWindow(stubRoot, identityFactory.window("window"), identityFactory, fakeContext)
+
+        // Then
+        verify(mockPixelCapture).captureDecoration(eq(stubRoot), eq(stubForeground), any(), any(), any())
+    }
+
+    @Test
+    fun `M capture the foreground with the pixel capture W traverseWindow() {WebView foreground drawable}`(
+        @Forgery fakeBounds: GlobalBounds
+    ) {
+        // Given
+        val stubForeground: Drawable = mock()
+        val stubWebView: WebView = mockViewWithDefaults(fakeBounds) { on { foreground } doReturn stubForeground }
+        val mockRoot = mockViewGroup(fakeBounds)
+        mockRoot.withChildren(stubWebView)
+        val mockPixelCapture: ViewPixelCapture = mock()
+
+        // When
+        traversal(
+            typedMappers = listOf(
+                CapturedMapperTypeWrapper(
+                    WebView::class.java,
+                    CapturedWebViewMapper(mockViewIdentifierResolver, mockViewBoundsResolver)
+                )
+            ),
+            pixelCapture = mockPixelCapture,
+            rootImagePrivacy = ImagePrivacy.MASK_NONE
+        ).traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext)
+
+        // Then
+        verify(mockPixelCapture).captureDecoration(eq(stubWebView), eq(stubForeground), any(), any(), any())
     }
 
     @Test
