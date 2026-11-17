@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
@@ -47,6 +48,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -68,6 +71,41 @@ import java.util.IdentityHashMap
 @MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(ForgeConfigurator::class)
 internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() {
+
+    @ParameterizedTest
+    @EnumSource(TouchPrivacy::class)
+    fun `M mask rotated touches conservatively W traverseWindow`(fakePrivacy: TouchPrivacy) {
+        // Given
+        val stubRoot = mockView(GlobalBounds(0, 0, 100, 100))
+        val stubMatrix: Matrix = mock()
+        whenever(stubMatrix.getValues(any())).thenAnswer {
+            floatArrayOf(0.70710677f, -0.70710677f, 0f, 0.70710677f, 0.70710677f, 0f, 0f, 0f, 1f)
+                .copyInto(it.getArgument(0))
+            null
+        }
+        whenever(stubRoot.matrix).thenReturn(stubMatrix)
+        whenever(stubRoot.getTag(R.id.datadog_touch_privacy)).thenReturn(fakePrivacy.name)
+
+        // When
+        val fakeCopy = traversal().traverseWindow(
+            stubRoot,
+            identityFactory.window("window"),
+            identityFactory,
+            fakeContext
+        ) as WindowCopyResult.Present
+
+        // Then
+        if (fakePrivacy == TouchPrivacy.HIDE) {
+            assertThat(fakeCopy.touchOverrideAreas).containsEntry(Rect(-71, 0, 71, 142), TouchPrivacy.HIDE)
+        } else {
+            assertThat(fakeCopy.touchOverrideAreas).isEmpty()
+        }
+        val testedPrivacyReader = WindowTouchPrivacyReader(
+            timeProvider = CaptureTimeProvider { 0L },
+            isMainThreadWindow = { true }
+        )
+        assertThat(testedPrivacyReader.read(stubRoot)).isEqualTo(fakeCopy.touchOverrideAreas)
+    }
 
     @Test
     fun `M retain exact pixel geometry W traverseWindow { coordinates exceed float precision }`() {
