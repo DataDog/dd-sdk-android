@@ -134,7 +134,8 @@ internal class SnapshotCompletionQueue(
                 InternalLogger.Level.ERROR,
                 InternalLogger.Target.TELEMETRY,
                 { COMPLETION_PROCESSING_FAILED_MESSAGE },
-                e
+                e,
+                onlyOnce = true
             )
         } finally {
             clearProcessingCapture(capture)

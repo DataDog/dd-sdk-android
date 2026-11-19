@@ -169,9 +169,10 @@ internal fun collectTouchOverrideArea(
     } catch (e: IllegalArgumentException) {
         internalLogger.log(
             InternalLogger.Level.ERROR,
-            listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+            InternalLogger.Target.USER,
             { INVALID_PRIVACY_LEVEL_ERROR },
-            e
+            e,
+            onlyOnce = true
         )
     }
 }

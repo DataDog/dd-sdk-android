@@ -52,7 +52,7 @@ internal open class CapturedTextViewMapper<T : TextView>(
     private val viewBoundsResolver: ViewBoundsResolver = DefaultViewBoundsResolver,
     private val colorStringFormatter: ColorStringFormatter = DefaultColorStringFormatter,
     private val backgroundShapeStyleResolver: CapturedBackgroundShapeStyleResolver,
-    private val internalLogger: InternalLogger,
+    internalLogger: InternalLogger,
     private val backgroundRasterizer: ViewBackgroundRasterizer = DefaultViewBackgroundRasterizer(internalLogger),
     private val compoundDrawableRasterizer: CompoundDrawableRasterizer =
         DefaultCompoundDrawableRasterizer(internalLogger),
@@ -61,9 +61,6 @@ internal open class CapturedTextViewMapper<T : TextView>(
     private val textRasterizer: TextViewTextRasterizer = DefaultTextViewTextRasterizer(internalLogger),
     private val isStandardTypeface: (Typeface) -> Boolean = ::isStandardTextTypeface
 ) : CapturedViewMapper<T> {
-
-    // The mapper belongs to one recording session and is accessed by UI-thread traversal.
-    private var hasReportedUnsupportedFont = false
 
     override fun map(view: T, mappingContext: CapturedMappingContext): CapturedViewMapperResult =
         capture(view, mappingContext).map(mappingContext)
@@ -130,23 +127,8 @@ internal open class CapturedTextViewMapper<T : TextView>(
             Typeface.SANS_SERIF -> SANS_SERIF_FAMILY_NAME
             Typeface.MONOSPACE -> MONOSPACE_FAMILY_NAME
             Typeface.SERIF -> SERIF_FAMILY_NAME
-            null, Typeface.DEFAULT, Typeface.DEFAULT_BOLD -> SANS_SERIF_FAMILY_NAME
-            else -> {
-                @Suppress("UnsafeThirdPartyFunctionCall") // Typeface.style is a valid defaultFromStyle index.
-                val shouldReportFallback = !hasReportedUnsupportedFont &&
-                    typeface != Typeface.defaultFromStyle(typeface.style)
-                if (shouldReportFallback) {
-                    // Guard before logging so later frames create no messages or telemetry properties.
-                    hasReportedUnsupportedFont = true
-                    internalLogger.log(
-                        level = InternalLogger.Level.INFO,
-                        target = InternalLogger.Target.TELEMETRY,
-                        messageBuilder = { UNSUPPORTED_FONT_FAMILY_MESSAGE },
-                        onlyOnce = true
-                    )
-                }
-                SANS_SERIF_FAMILY_NAME
-            }
+            // The wire model has no custom font families, so the default and custom typefaces fall back alike.
+            else -> SANS_SERIF_FAMILY_NAME
         }
     }
 
@@ -414,7 +396,6 @@ internal open class CapturedTextViewMapper<T : TextView>(
     protected class CapturedText(val value: String, val isMasked: Boolean)
 
     private companion object {
-        const val UNSUPPORTED_FONT_FAMILY_MESSAGE = "Unable to resolve text font family; using sans-serif fallback"
         const val SANS_SERIF_FAMILY_NAME = "roboto, sans-serif"
         const val SERIF_FAMILY_NAME = "serif"
         const val MONOSPACE_FAMILY_NAME = "monospace"

@@ -1172,9 +1172,10 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
         assertThat((result.doneValue() as WindowWalkResult.Present).touchOverrideAreas).isEmpty()
         mockInternalLogger.verifyLog(
             InternalLogger.Level.ERROR,
-            listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+            InternalLogger.Target.USER,
             "Invalid privacy level",
-            throwableClass = IllegalArgumentException::class.java
+            throwableClass = IllegalArgumentException::class.java,
+            onlyOnce = true
         )
     }
 

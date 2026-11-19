@@ -15,7 +15,9 @@ import java.util.Locale
 /**
  * First-match-wins lookup, mirroring the legacy `TreeViewTraversal.findMapperForView` registry.
  * Falls back to [fallbackMapper] for any view with no dedicated mapper, logging telemetry once per
- * unmapped view type so unsupported views are visible without spamming logs every frame.
+ * unmapped framework view type so unsupported views are visible without spamming logs every frame.
+ * Application view classes are not reported: no mapper can be added for them, and each class name
+ * would otherwise become a distinct telemetry message.
  */
 internal class CapturedViewMapperRegistry(
     private val mappers: List<CapturedMapperTypeWrapper<*>>,
@@ -38,6 +40,10 @@ internal class CapturedViewMapperRegistry(
     @UiThread
     private fun reportUnmappedViewType(view: View) {
         val viewType = view.javaClass.canonicalName ?: view.javaClass.name
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // Prefix checks over an owned, non-null list.
+        val isFrameworkView = FRAMEWORK_PACKAGE_PREFIXES.any { viewType.startsWith(it) }
+        if (!isFrameworkView) return
         // Deduplicate before constructing telemetry properties or its message builder.
         if (!reportedViewTypes.add(viewType)) return
         internalLogger.log(
@@ -52,5 +58,6 @@ internal class CapturedViewMapperRegistry(
 
     private companion object {
         const val UNMAPPED_VIEW_MESSAGE = "No mapper found for view %s"
+        val FRAMEWORK_PACKAGE_PREFIXES = listOf("android.", "androidx.", "com.google.android.")
     }
 }

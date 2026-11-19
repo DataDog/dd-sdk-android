@@ -322,7 +322,8 @@ internal class SnapshotCompletionQueueTest {
             InternalLogger.Level.ERROR,
             InternalLogger.Target.TELEMETRY,
             "Composition snapshot completion processing threw an exception",
-            fakeFailure
+            fakeFailure,
+            onlyOnce = true
         )
     }
 

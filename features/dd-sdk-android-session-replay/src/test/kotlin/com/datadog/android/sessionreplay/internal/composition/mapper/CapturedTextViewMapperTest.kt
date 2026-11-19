@@ -41,7 +41,6 @@ import com.datadog.android.sessionreplay.utils.ColorStringFormatter
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
-import com.datadog.android.utils.verifyLog
 import com.datadog.tools.unit.setStaticValue
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.FloatForgery
@@ -72,7 +71,6 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
 import org.mockito.kotlin.verifyNoInteractions
-import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
@@ -205,29 +203,17 @@ internal class CapturedTextViewMapperTest {
     }
 
     @Test
-    fun `M report font fallback once W map { null then unsupported fonts across views and frames }`() {
+    fun `M fall back to sans-serif without telemetry W map { custom typeface }`() {
         // Given
         val mockTextView = mockTextView()
-        val mockTypeface: Typeface = mock()
-        whenever(mockTextView.typeface).thenReturn(mockTypeface)
-        val mockOtherTextView = mockTextView()
-        whenever(mockOtherTextView.typeface).thenReturn(mock<Typeface>())
+        whenever(mockTextView.typeface).thenReturn(mock<Typeface>())
 
         // When
-        val first = testedMapper.map(mockTextView, fakeDefaultMappingContext)
-        val repeated = testedMapper.map(mockTextView, fakeDefaultMappingContext)
-        val other = testedMapper.map(mockOtherTextView, fakeDefaultMappingContext)
+        val result = testedMapper.map(mockTextView, fakeDefaultMappingContext)
 
         // Then
-        assertThat(listOf(first, repeated, other).map { it.textWireframe().textStyle.family })
-            .containsOnly("roboto, sans-serif")
-        mockInternalLogger.verifyLog(
-            InternalLogger.Level.INFO,
-            InternalLogger.Target.TELEMETRY,
-            "Unable to resolve text font family; using sans-serif fallback",
-            onlyOnce = true
-        )
-        verifyNoMoreInteractions(mockInternalLogger)
+        assertThat(result.textWireframe().textStyle.family).isEqualTo("roboto, sans-serif")
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @ParameterizedTest

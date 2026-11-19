@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.composition.mapper
 
+import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -101,6 +102,19 @@ internal class CapturedViewMapperRegistryTest {
     }
 
     @Test
+    fun `M resolve the fallback without logging W resolve { unmapped application view }`() {
+        // Given
+        val fakeApplicationView = FakeApplicationView(mock())
+
+        // When
+        val resolved = testedRegistry.resolve(fakeApplicationView)
+
+        // Then
+        assertThat(resolved).isEqualTo(mockFallbackMapper)
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
     fun `M resolve the fallback without logging W resolve { unmapped ViewGroup }`() {
         // Given
         val mockViewGroup: ViewGroup = mock()
@@ -112,4 +126,6 @@ internal class CapturedViewMapperRegistryTest {
         assertThat(resolved).isEqualTo(mockFallbackMapper)
         verifyNoInteractions(mockInternalLogger)
     }
+
+    private class FakeApplicationView(context: Context) : View(context)
 }
