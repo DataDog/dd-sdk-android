@@ -435,6 +435,7 @@ internal class CapturedTextViewMapperTest {
         assertThat(pixels).hasSize(2)
         assertThat(pixels.map { it.identity.wireId }.distinct()).hasSize(2)
         assertThat(registered.map { it.wireframeIdentity }).isEqualTo(pixels.map { it.identity })
+        assertThat(registered.map { it.ownerIdentity }.distinct()).hasSize(2)
     }
 
     @Test

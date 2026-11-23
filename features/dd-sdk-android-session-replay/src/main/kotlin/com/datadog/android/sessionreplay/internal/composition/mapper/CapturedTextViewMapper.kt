@@ -153,11 +153,12 @@ internal open class CapturedTextViewMapper<T : TextView>(
         val screenArea = displayMetrics.widthPixels.toLong() * displayMetrics.heightPixels.toLong()
         if (PixelCaptureEligibility.isTooLargeToCapture(view.width.toLong() * view.height, screenArea)) return null
         val bitmap = textRasterizer.rasterize(view) ?: return null
-        // A dedicated owner keeps this image distinct from the background's imageWireframe(ownerIdentity).
+        // A dedicated owner keeps this image, and the placeholder it falls back to when its pixels cannot be
+        // resolved, distinct from the background's.
         val textOwner = mappingContext.identityFactory.layer(mappingContext.ownerIdentity, TEXT_PIXELS_LAYER_ID)
         val identity = mappingContext.identityFactory.imageWireframe(textOwner)
         mappingContext.pendingPixelCaptureSink.register(
-            PendingPixelCapture(identity, mappingContext.ownerIdentity, bitmap, kind = PixelCaptureKind.TEXT_ONLY)
+            PendingPixelCapture(identity, textOwner, bitmap, kind = PixelCaptureKind.TEXT_ONLY)
         )
         return CapturedWireframe.Pixel(identity, bounds, resource = PixelResource.Unresolved)
     }

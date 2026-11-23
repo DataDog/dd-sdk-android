@@ -534,6 +534,39 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
+    fun `M keep a distinct placeholder per capture W process { two resolutions fail, distinct owners }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val fakeOwners = listOf("first", "second").map { fixture.identityFactory.layer(fixture.ownerIdentity, it) }
+        val fakeIdentities = fakeOwners.map { fixture.identityFactory.imageWireframe(it) }
+        val fakeSnapshot = fixture.snapshot.copy(
+            wireframes = fakeIdentities.map {
+                CapturedWireframe.Pixel(identity = it, bounds = fixture.bounds, resource = PixelResource.Unresolved)
+            },
+            layers = listOf(fixture.ownerLayer.copy(children = fakeIdentities.map { CapturedChild.Wireframe(it) }))
+        )
+        val fakeCaptures = fakeIdentities.zip(fakeOwners) { identity, owner ->
+            PendingPixelCapture(identity, owner, fixture.bitmap, kind = PixelCaptureKind.TEXT_ONLY)
+        }
+        stubResolution(null)
+
+        // When
+        val processed = process(fixture, textDetector = null, captures = fakeCaptures, snapshot = fakeSnapshot)
+
+        // Then
+        val placeholderIds = processed.snapshot.wireframes
+            .filterIsInstance<CapturedWireframe.PrivacyPlaceholder>()
+            .map { it.identity.wireId }
+        val childIds = processed.snapshot.layers.single().children
+            .filterIsInstance<CapturedChild.Wireframe>()
+            .map { it.identity.wireId }
+        assertThat(placeholderIds.toSet()).hasSize(2)
+        assertThat(childIds).containsExactlyInAnyOrderElementsOf(placeholderIds)
+    }
+
+    @Test
     fun `M take the remembered resource without encoding again W process { the same source image resolved before }`(
         @StringForgery fakeScope: String,
         @LongForgery fakeSignature: Long,
