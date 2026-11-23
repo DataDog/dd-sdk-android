@@ -77,6 +77,8 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
                 """
                 datadog:
                   active: false
+                libraries:
+                  active: false
                 datadog-test-pyramid:
                   active: true
                   ApiSurface:

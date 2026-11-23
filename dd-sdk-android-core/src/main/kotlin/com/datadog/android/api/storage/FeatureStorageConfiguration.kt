@@ -14,6 +14,7 @@ package com.datadog.android.api.storage
  * @property oldBatchThreshold the duration (in milliseconds) after which a batch is considered too
  * old to be uploaded (usually because it'll be discarded at ingestion by the backend)
  */
+@Suppress("ForbiddenPublicDataClass")
 data class FeatureStorageConfiguration(
     val maxItemSize: Long,
     val maxItemsPerBatch: Int,

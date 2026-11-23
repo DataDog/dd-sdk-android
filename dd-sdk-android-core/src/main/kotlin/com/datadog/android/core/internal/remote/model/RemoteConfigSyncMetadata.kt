@@ -32,6 +32,7 @@ import kotlin.jvm.JvmStatic
  * repeat sessions from the same device without a persistent identifier.
  */
 @InternalApi
+@Suppress("ForbiddenPublicDataClass")
 data class RemoteConfigSyncMetadata(
     val configId: String,
     val versionId: String?,

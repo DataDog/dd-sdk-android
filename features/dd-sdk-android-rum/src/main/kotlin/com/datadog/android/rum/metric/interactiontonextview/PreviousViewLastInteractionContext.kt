@@ -15,6 +15,7 @@ import com.datadog.android.rum.model.ActionEvent
  * @property currentViewCreationTimestamp The timestamp (in nanoseconds) when the current view was created,
  * or null if not applicable.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class PreviousViewLastInteractionContext(
     val actionType: ActionEvent.ActionEventActionType,
     val eventCreatedAtNanos: Long,

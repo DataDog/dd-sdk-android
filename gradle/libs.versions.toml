@@ -230,6 +230,7 @@ systemStubsJupiter = { module = "uk.org.webcompere:system-stubs-jupiter", versio
 
 # Tools
 detektApi = { module = "dev.detekt:detekt-api", version.ref = "detekt" }
+detektRulesLibraries = { module = "dev.detekt:detekt-rules-libraries", version.ref = "detekt" }
 detektTest = { module = "dev.detekt:detekt-test", version.ref = "detekt" }
 ktlintGradlePlugin = { module = "org.jlleitschuh.gradle.ktlint:org.jlleitschuh.gradle.ktlint.gradle.plugin", version.ref = "ktlintGradlePlugin" }
 s3BuildCache = { module = "com.github.burrunan.s3-build-cache:com.github.burrunan.s3-build-cache.gradle.plugin", version.ref = "s3BuildCache" }

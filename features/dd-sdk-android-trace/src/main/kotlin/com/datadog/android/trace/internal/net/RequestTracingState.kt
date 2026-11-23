@@ -26,6 +26,7 @@ import com.datadog.android.trace.api.span.DatadogSpan
  * @property isDefaultTracer whether the tracer is the SDK's built-in implementation
  */
 @InternalApi
+@Suppress("ForbiddenPublicDataClass")
 data class RequestTracingState(
     val requestInfoBuilder: HttpRequestInfoBuilder,
     val isSampled: Boolean = false,

@@ -13,6 +13,7 @@ import com.datadog.android.lint.InternalApi
  */
 @InternalApi
 // TODO RUM-13441: this class should be internal after refactor of TracingInterceptor.
+@Suppress("ForbiddenPublicDataClass")
 data class TraceContext(
     /**
      * The trace id.

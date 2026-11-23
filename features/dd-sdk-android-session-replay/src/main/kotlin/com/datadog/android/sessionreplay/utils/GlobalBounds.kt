@@ -17,6 +17,7 @@ package com.datadog.android.sessionreplay.utils
  * @param width as the width
  * @param height as the height
  */
+@Suppress("ForbiddenPublicDataClass")
 data class GlobalBounds(
     val x: Long,
     val y: Long,

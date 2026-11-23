@@ -14,6 +14,7 @@ import androidx.annotation.RequiresApi
  * Describes configuration to be used for the Profiling feature.
  */
 @ExposedCopyVisibility
+@Suppress("ForbiddenPublicDataClass")
 data class ProfilingConfiguration internal constructor(
     internal val customEndpointUrl: String?,
     internal val applicationLaunchSampleRate: Float,

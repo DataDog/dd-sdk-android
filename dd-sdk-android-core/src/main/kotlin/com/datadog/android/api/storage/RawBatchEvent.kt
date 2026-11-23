@@ -12,6 +12,7 @@ package com.datadog.android.api.storage
  * @property data Raw data to write.
  * @property metadata Optional metadata to write for this event.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class RawBatchEvent(
     val data: ByteArray,
     val metadata: ByteArray = EMPTY_BYTE_ARRAY

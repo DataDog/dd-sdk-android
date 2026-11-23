@@ -10,4 +10,5 @@ package com.datadog.android.api.context
  * Holds information about the current process.
  * @property isMainProcess whether this is the main or a secondary process for the app
  */
+@Suppress("ForbiddenPublicDataClass")
 data class ProcessInfo(val isMainProcess: Boolean)

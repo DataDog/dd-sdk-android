@@ -15,6 +15,7 @@ private const val DEFAULT_INITIALIZATION_TIMEOUT_MS = 5_000L
  * Describes configuration to be used for the Flags feature.
  */
 @ConsistentCopyVisibility
+@Suppress("ForbiddenPublicDataClass")
 data class FlagsConfiguration internal constructor(
     internal val trackExposures: Boolean,
     internal val trackEvaluations: Boolean,

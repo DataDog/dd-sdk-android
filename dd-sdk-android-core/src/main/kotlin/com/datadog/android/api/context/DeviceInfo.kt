@@ -25,6 +25,7 @@ package com.datadog.android.api.context
  * @property totalRam Total RAM available on the device in Megabytes.
  * @property isLowRam Whether the device is considered a low RAM device by the OS.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class DeviceInfo(
     val deviceName: String,
     val deviceBrand: String,

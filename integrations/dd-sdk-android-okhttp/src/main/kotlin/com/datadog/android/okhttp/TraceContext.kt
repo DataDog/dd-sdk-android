@@ -21,6 +21,7 @@ import com.datadog.android.lint.InternalApi
     )
 )
 // TODO RUM-13454 Remove with SDK v4 release.
+@Suppress("ForbiddenPublicDataClass")
 data class TraceContext(
     /**
      * The trace id.

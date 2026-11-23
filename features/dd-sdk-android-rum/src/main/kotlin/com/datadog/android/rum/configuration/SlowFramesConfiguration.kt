@@ -39,6 +39,7 @@ package com.datadog.android.rum.configuration
  * for monitoring. The default value is 1,000,000,000 ns (1 s).
  */
 
+@Suppress("ForbiddenPublicDataClass")
 data class SlowFramesConfiguration(
     internal val maxSlowFramesAmount: Int = DEFAULT_SLOW_FRAME_RECORDS_MAX_AMOUNT,
     internal val maxSlowFrameThresholdNs: Long = DEFAULT_FROZEN_FRAME_THRESHOLD_NS,

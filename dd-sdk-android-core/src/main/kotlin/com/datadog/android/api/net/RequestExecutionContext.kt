@@ -15,6 +15,7 @@ package com.datadog.android.api.net
  * @param previousResponseCode the response code of the previous request failure code in case of a retry.
  * In case of the initial request, this value will be null.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class RequestExecutionContext(
     val attemptNumber: Int = 0,
     val previousResponseCode: Int? = null

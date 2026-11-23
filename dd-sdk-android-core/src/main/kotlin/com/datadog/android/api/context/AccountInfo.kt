@@ -12,6 +12,7 @@ package com.datadog.android.api.context
  * @property name the name of the account, or null.
  * @property extraInfo a dictionary of extra information to the current account.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class AccountInfo(
     val id: String,
     val name: String? = null,

@@ -33,9 +33,6 @@ datadog:
       - '.*TimeProvider.*'
       - '.*Time\.kt'
       - '.*DdRumContentProvider.*'
-  PublicDataClass:
-    active: true
-    excludes: ['**/dd-sdk-android-internal/**']
   RequireInternal:
     active: true
   ThreadSafety:
@@ -59,6 +56,30 @@ datadog:
     active: true
     internalPackagePrefix: 'com.datadog'
     treatUnknownFunctionAsThrowing: true
+
+# Public API checks also cover generated sources.
+libraries:
+  active: true
+  excludes:
+    - '**/build-logic/**'
+    - '**/test/**'
+    - '**/testDebug/**'
+    - '**/testRelease/**'
+    - '**/androidTest/**'
+    - '**/testFixtures/**'
+    - '**/*.kts'
+    - '**/instrumented/**'
+    - '**/reliability/**'
+    - '**/sample/**'
+    - '**/tools/**'
+  ForbiddenPublicDataClass:
+    active: true
+    ignorePackages: []
+    excludes: ['**/dd-sdk-android-internal/**']
+  LibraryCodeMustSpecifyReturnType:
+    active: false
+  LibraryEntitiesShouldNotBePublic:
+    active: false
 
 datadog-test-pyramid:
   active: false

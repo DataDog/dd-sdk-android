@@ -14,6 +14,7 @@ import com.datadog.android.lint.InternalApi
  * FOR INTERNAL USAGE ONLY.
  */
 @InternalApi
+@Suppress("ForbiddenPublicDataClass")
 data class ResourceTiming(
     /**
      * Timestamp (in nanoseconds) of DNS lookup start.

@@ -16,6 +16,7 @@ import com.datadog.android.sessionreplay.recorder.mapper.WireframeMapper
  * @param type the [Class] representing the view type
  * @param mapper the [WireframeMapper]
  */
+@Suppress("ForbiddenPublicDataClass")
 data class MapperTypeWrapper<T : View>(
     internal val type: Class<T>,
     internal val mapper: WireframeMapper<T>

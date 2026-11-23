@@ -13,6 +13,7 @@ package com.datadog.android.api.context
  * @property currentLocale The user's current locale as a language tag (language + region), computed from their preferences and the app's supported languages, e.g. 'es-FR'.
  * @property timeZone The device’s current time zone identifier, e.g. 'Europe/Berlin'.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class LocaleInfo(
     val locales: List<String>,
     val currentLocale: String,

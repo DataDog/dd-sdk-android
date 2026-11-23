@@ -13,6 +13,7 @@ package com.datadog.android.rum.metric.networksettled
  * @property eventCreatedAtNanos The timestamp (in nanoseconds) when the event was created.
  * @property viewCreatedTimestamp The timestamp (in nanoseconds) when the view was created, or null if not applicable.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class NetworkSettledResourceContext(
     val resourceId: String,
     val eventCreatedAtNanos: Long,

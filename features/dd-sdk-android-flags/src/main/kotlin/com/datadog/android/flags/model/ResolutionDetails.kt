@@ -20,6 +20,7 @@ package com.datadog.android.flags.model
  * @property errorMessage Optional human-readable error message providing additional context about failures.
  * @property flagMetadata Map of arbitrary metadata associated with the flag (string keys, primitive values). Empty if no metadata.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class ResolutionDetails<T : Any>(
     val value: T,
     val variant: String? = null,

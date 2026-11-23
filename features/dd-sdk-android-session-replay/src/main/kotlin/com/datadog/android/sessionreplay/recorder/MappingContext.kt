@@ -25,6 +25,7 @@ import com.datadog.android.sessionreplay.utils.ImageWireframeHelper
  * @param interopViewCallback the callback for Jetpack Compose semantics tree to call
  * when there is an interop view to map.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class MappingContext(
     val systemInformation: SystemInformation,
     val imageWireframeHelper: ImageWireframeHelper,

@@ -51,6 +51,7 @@ class ViewTarget(
  * @property customAttributes the custom attributes that the target node may have.
  */
 @InternalApi
+@Suppress("ForbiddenPublicDataClass")
 data class Node(
     val name: String,
     val customAttributes: Map<String, Any?> = mapOf()
