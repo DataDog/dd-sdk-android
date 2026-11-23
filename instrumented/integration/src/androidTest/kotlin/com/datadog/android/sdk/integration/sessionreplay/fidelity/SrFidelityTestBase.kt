@@ -141,11 +141,22 @@ internal abstract class SrFidelityTestBase<R : Activity> : BaseSessionReplayTest
             coverRects = visibleBounds.values.filter { it.width() * it.height() < regionArea * BACKGROUND_AREA_RATIO }
         )
         val viewReports = attributeToViews(views, result.cells, fullSnapshot.wireframes, density)
+        val checker = ViewPropertyChecker(density, resources)
+        val propertyIssues = views.flatMap { checker.check(it, fullSnapshot.wireframes) }
         screenshot.recycle()
         rendered.bitmap.recycle()
 
         // Then
-        writeReport(screenName, fullSnapshot, rendered.unresolvedImageCount, region, density, result, viewReports)
+        writeReport(
+            screenName,
+            fullSnapshot,
+            rendered.unresolvedImageCount,
+            region,
+            density,
+            result,
+            viewReports,
+            propertyIssues
+        )
         result.sideBySide.recycle()
         assertThat(fullSnapshot.wireframes).isNotEmpty
         assertThat(fullSnapshot.problems).isEmpty()
@@ -258,7 +269,8 @@ internal abstract class SrFidelityTestBase<R : Activity> : BaseSessionReplayTest
         region: Rect,
         density: Float,
         result: FidelityComparator.Result,
-        viewReports: List<ViewReport>
+        viewReports: List<ViewReport>,
+        propertyIssues: List<PropertyIssue>
     ) {
         val wireframeTypes = JsonObject()
         snapshot.wireframes
@@ -298,9 +310,17 @@ internal abstract class SrFidelityTestBase<R : Activity> : BaseSessionReplayTest
                     }
                 }
             )
+            add("propertyIssueCounts", propertyIssueCounts(propertyIssues))
+            add(
+                "propertyIssues",
+                JsonArray().apply { propertyIssues.take(MAX_REPORTED_ISSUES).forEach { add(issueToJson(it, density)) } }
+            )
             add("legend", legend)
         }
         Log.i(TAG, report.toString())
+        propertyIssues.take(LOGGED_ISSUES).forEach {
+            Log.i(TAG, "$screenName property issue: ${issueToJson(it, density)}")
+        }
         worstViews.take(LOGGED_VIEWS).forEach {
             Log.i(TAG, "$screenName worst view: ${viewToJson(it, density)}")
         }
@@ -332,6 +352,23 @@ internal abstract class SrFidelityTestBase<R : Activity> : BaseSessionReplayTest
         }
     }
 
+    private fun propertyIssueCounts(issues: List<PropertyIssue>): JsonObject {
+        return JsonObject().apply {
+            issues.groupingBy { it.property }.eachCount().forEach { (property, count) -> addProperty(property, count) }
+        }
+    }
+
+    private fun issueToJson(issue: PropertyIssue, density: Float): JsonObject {
+        return JsonObject().apply {
+            addProperty("class", issue.view.className)
+            addProperty("wireframeId", issue.view.wireframeId)
+            add("frameDp", rectToJson(issue.view.properties.frame, density))
+            addProperty("property", issue.property)
+            addProperty("expected", issue.expected)
+            addProperty("actual", issue.actual)
+        }
+    }
+
     private fun rectToJson(rect: Rect, density: Float): JsonArray {
         return JsonArray().apply {
             listOf(rect.left, rect.top, rect.right, rect.bottom).forEach { add(it / density) }
@@ -357,6 +394,8 @@ internal abstract class SrFidelityTestBase<R : Activity> : BaseSessionReplayTest
         private const val BACKGROUND_AREA_RATIO = 0.9
         private const val MAX_REPORTED_VIEWS = 10
         private const val LOGGED_VIEWS = 5
+        private const val MAX_REPORTED_ISSUES = 40
+        private const val LOGGED_ISSUES = 10
         private const val PNG_QUALITY = 100
         private val ANIMATION_SCALE_SETTINGS = listOf(
             "window_animation_scale",
