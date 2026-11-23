@@ -33,6 +33,9 @@ datadog:
       - '.*TimeProvider.*'
       - '.*Time\.kt'
       - '.*DdRumContentProvider.*'
+  PublicDataClass:
+    active: true
+    excludes: ['**/dd-sdk-android-internal/**']
   RequireInternal:
     active: true
   ThreadSafety:

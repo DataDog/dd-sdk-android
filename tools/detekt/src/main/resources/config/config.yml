@@ -13,6 +13,8 @@ datadog:
     allowedFiles:
       - '.*DdRumContentProvider.*'
       - '.*TimeProvider.*'
+  PublicDataClass:
+    active: false
   RequireInternal:
     active: false
   ThreadSafety:

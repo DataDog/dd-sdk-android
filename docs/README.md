@@ -10,6 +10,7 @@ SDK users start with the root README and the guide for their product or integrat
 | SDK capabilities and customer documentation | [SDK overview](../README.md) |
 | Developer setup and contribution process | [Contributor guide](../CONTRIBUTING.md) |
 | Module ownership, code conventions, and validation commands | [Agent guide](../AGENTS.md) |
+| Custom static analysis rules | [Detekt rules](../tools/detekt/README.md) |
 | SDK initialization and multiple instances | [Core SDK guide](../dd-sdk-android-core/README.md) |
 | RUM setup | [RUM guide](../features/dd-sdk-android-rum/README.md) |
 | Log collection | [Logs guide](../features/dd-sdk-android-logs/README.md) |

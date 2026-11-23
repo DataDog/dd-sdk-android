@@ -10,6 +10,7 @@ import com.datadog.tools.detekt.rules.sdk.CheckInternal
 import com.datadog.tools.detekt.rules.sdk.InvalidStringFormat
 import com.datadog.tools.detekt.rules.sdk.PackageNameVisibility
 import com.datadog.tools.detekt.rules.sdk.PreferTimeProvider
+import com.datadog.tools.detekt.rules.sdk.PublicDataClass
 import com.datadog.tools.detekt.rules.sdk.RequireInternal
 import com.datadog.tools.detekt.rules.sdk.ThreadSafety
 import com.datadog.tools.detekt.rules.sdk.ThrowingInternalException
@@ -36,6 +37,7 @@ class DatadogProvider : RuleSetProvider {
                 ::InvalidStringFormat,
                 ::PackageNameVisibility,
                 ::PreferTimeProvider,
+                ::PublicDataClass,
                 ::RequireInternal,
                 ::ThreadSafety,
                 ::ThrowingInternalException,
