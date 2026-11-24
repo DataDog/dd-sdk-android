@@ -48,7 +48,7 @@ internal class CapturedListViewMapper(
         val masked = context.textAndInputPrivacy != TextAndInputPrivacy.MASK_SENSITIVE_INPUTS ||
             PixelCaptureEligibility.placeholderLabelForBackground(context.imagePrivacy) != null
         if (masked || !context.shouldContinue()) return null
-        val selector = selectorRasterizer.rasterize(view) ?: return null
+        val selector = selectorRasterizer.rasterize(view, context.rasterBudget) ?: return null
         val density = if (context.screenDensity > 0f) context.screenDensity else 1f
         val location = viewBoundsResolver.resolveViewGlobalBounds(view, density)
         val owner = context.identityFactory.layer(context.ownerIdentity, "list-selector")

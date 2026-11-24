@@ -58,7 +58,6 @@ internal class CapturedListViewMapperTest {
         val stubPixels: Bitmap = mock()
         val stubSelector: ListSelectorRasterizer = mock()
         whenever(stubBounds.resolveViewGlobalBounds(stubList, 2f)).thenReturn(GlobalBounds(10, 20, 100, 200))
-        whenever(stubSelector.rasterize(stubList)).thenReturn(RasterizedListSelector(stubPixels, Rect(0, 0, 200, 60)))
         listOf(true, false).forEach { fakeCanMaskText ->
             val fakeCaptures = mutableListOf<PendingPixelCapture>()
             val fakeVisibleContext = fakeContext.copy(
@@ -66,6 +65,8 @@ internal class CapturedListViewMapperTest {
                 textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
                 pendingPixelCaptureSink = PendingPixelCaptureSink(fakeCaptures::add)
             )
+            whenever(stubSelector.rasterize(stubList, fakeVisibleContext.rasterBudget))
+                .thenReturn(RasterizedListSelector(stubPixels, Rect(0, 0, 200, 60)))
             val testedSelectorMapper = CapturedListViewMapper(
                 mockBackgroundMapper,
                 canMaskText = fakeCanMaskText,

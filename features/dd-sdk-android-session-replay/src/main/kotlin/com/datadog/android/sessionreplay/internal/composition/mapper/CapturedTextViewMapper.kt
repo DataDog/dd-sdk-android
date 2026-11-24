@@ -152,7 +152,9 @@ internal open class CapturedTextViewMapper<T : TextView>(
         val displayMetrics = view.resources.displayMetrics
         val screenArea = displayMetrics.widthPixels.toLong() * displayMetrics.heightPixels.toLong()
         if (PixelCaptureEligibility.isTooLargeToCapture(view.width.toLong() * view.height, screenArea)) return null
-        val bitmap = textRasterizer.rasterize(view) ?: return null
+        val bitmap = mappingContext.rasterBudget.reserveAndRasterize(
+            PixelCaptureEligibility.rasterBytes(view.width, view.height)
+        ) { textRasterizer.rasterize(view) } ?: return null
         // A dedicated owner keeps this image, and the placeholder it falls back to when its pixels cannot be
         // resolved, distinct from the background's.
         val textOwner = mappingContext.identityFactory.layer(mappingContext.ownerIdentity, TEXT_PIXELS_LAYER_ID)
@@ -187,7 +189,9 @@ internal open class CapturedTextViewMapper<T : TextView>(
             return listOf(undetectablePlaceholder(mappingContext, mappingContext.ownerIdentity, capturedBounds))
         }
 
-        val bitmap = backgroundRasterizer.rasterize(view) ?: return emptyList()
+        val bitmap = mappingContext.rasterBudget.reserveAndRasterize(
+            PixelCaptureEligibility.scaledRasterBytes(view.width, view.height)
+        ) { backgroundRasterizer.rasterize(view) } ?: return emptyList()
         val identity = mappingContext.identityFactory.imageWireframe(mappingContext.ownerIdentity)
         mappingContext.pendingPixelCaptureSink.register(
             PendingPixelCapture(
@@ -312,11 +316,11 @@ internal open class CapturedTextViewMapper<T : TextView>(
             return undetectablePlaceholder(mappingContext, slotOwner, iconBounds)
         }
 
-        val bitmap = compoundDrawableRasterizer.rasterize(
-            drawable,
-            drawable.boundsWidthPx,
-            drawable.boundsHeightPx
-        ) ?: return null
+        val bitmap = mappingContext.rasterBudget.reserveAndRasterize(
+            PixelCaptureEligibility.scaledRasterBytes(drawable.boundsWidthPx, drawable.boundsHeightPx)
+        ) {
+            compoundDrawableRasterizer.rasterize(drawable, drawable.boundsWidthPx, drawable.boundsHeightPx)
+        } ?: return null
         val identity = mappingContext.identityFactory.imageWireframe(slotOwner)
         mappingContext.pendingPixelCaptureSink.register(
             PendingPixelCapture(

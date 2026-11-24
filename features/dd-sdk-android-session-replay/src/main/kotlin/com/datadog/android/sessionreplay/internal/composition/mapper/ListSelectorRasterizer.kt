@@ -9,16 +9,18 @@ package com.datadog.android.sessionreplay.internal.composition.mapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.widget.ListView
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.sessionreplay.internal.composition.PixelRasterBudget
 import com.datadog.android.sessionreplay.internal.composition.callApplication
 
 internal data class RasterizedListSelector(val bitmap: Bitmap, val bounds: Rect)
 
 internal fun interface ListSelectorRasterizer {
     @UiThread
-    fun rasterize(view: ListView): RasterizedListSelector?
+    fun rasterize(view: ListView, rasterBudget: PixelRasterBudget): RasterizedListSelector?
 }
 
 /** Draws only selection chrome; no row or other child content is read or drawn. */
@@ -26,13 +28,22 @@ internal class DefaultListSelectorRasterizer(
     private val internalLogger: InternalLogger = InternalLogger.UNBOUND
 ) : ListSelectorRasterizer {
     @UiThread
-    // Owned bitmap and a selector already laid out by ListView.
+    // A selector already laid out by ListView.
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
-    override fun rasterize(view: ListView): RasterizedListSelector? {
+    override fun rasterize(view: ListView, rasterBudget: PixelRasterBudget): RasterizedListSelector? {
         if (!view.isPressed && (!view.hasFocus() || view.isInTouchMode)) return null
         val selector = view.selector ?: return null
         val bounds = Rect(selector.bounds)
         if (bounds.isEmpty || bounds.width().toLong() * bounds.height() > MAX_SELECTOR_PIXELS) return null
+        return rasterBudget.reserveAndRasterize(PixelCaptureEligibility.rasterBytes(bounds.width(), bounds.height())) {
+            draw(selector, bounds)
+        }
+    }
+
+    // Owned bitmap and a selector already laid out by ListView.
+    @UiThread
+    @Suppress("UnsafeThirdPartyFunctionCall")
+    private fun draw(selector: Drawable, bounds: Rect): RasterizedListSelector? {
         val bitmap = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888)
         var completed = false
         return try {

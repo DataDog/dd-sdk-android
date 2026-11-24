@@ -196,7 +196,9 @@ internal class ViewPixelCapture(
                 PixelFailure.OMIT -> null
             }
         }
-        val bitmap = rasterize() ?: return null
+        // A raster drawn smaller than its region reserves only what it allocates; capturable pixels fit an Int.
+        val bytes = PixelCaptureEligibility.scaledRasterBytes(pixels.width.toInt(), pixels.height.toInt())
+        val bitmap = context.rasterBudget.reserveAndRasterize(bytes, rasterize) ?: return null
         val identity = context.identityFactory.imageWireframe(context.ownerIdentity)
         context.pendingPixelCaptureSink.register(
             PendingPixelCapture(

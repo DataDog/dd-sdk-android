@@ -34,6 +34,7 @@ import com.datadog.android.sessionreplay.internal.composition.DefaultCapturedIde
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
+import com.datadog.android.sessionreplay.internal.composition.PixelRasterBudget
 import com.datadog.android.sessionreplay.internal.composition.toCaptured
 import com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
 import com.datadog.android.sessionreplay.recorder.mapper.TextViewMapper.Companion.FIXED_INPUT_MASK
@@ -505,7 +506,8 @@ internal class CapturedTextViewMapperTest {
         fakeScope: String,
         fakeDensity: Float,
         imagePrivacy: ImagePrivacy = ImagePrivacy.MASK_NONE,
-        sink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp
+        sink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
+        rasterBudget: PixelRasterBudget = PixelRasterBudget()
     ): CapturedMappingContext {
         val factory = DefaultCapturedIdentityFactory(RumViewIdentityScope(fakeScope))
         val owner = factory.view(factory.window("window"), "text-owner")
@@ -515,7 +517,8 @@ internal class CapturedTextViewMapperTest {
             screenDensity = fakeDensity,
             imagePrivacy = imagePrivacy,
             textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
-            pendingPixelCaptureSink = sink
+            pendingPixelCaptureSink = sink,
+            rasterBudget = rasterBudget
         )
     }
 
@@ -1872,6 +1875,100 @@ internal class CapturedTextViewMapperTest {
         // Then
         assertThat(result.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>()).hasSize(1)
         assertThat(result.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).isEmpty()
+        assertThat(registered).isEmpty()
+    }
+
+    @Test
+    fun `M emit no icon W map { compound drawable icon, raster budget exhausted }`(
+        @StringForgery fakeScope: String,
+        @StringForgery fakeText: String,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeTextColor: Int,
+        @StringForgery(regex = "#[0-9A-F]{8}") fakeTextColorHexString: String,
+        @Forgery fakeBounds: GlobalBounds
+    ) {
+        // Given
+        val mockTextView = stubTextView(fakeText, fakeTextColor, fakeTextColorHexString, fakeDensity = 1f, fakeBounds)
+        stubCompoundDrawable(mockTextView, index = 0, widthPx = 20, heightPx = 20)
+        stubDisplayMetrics(mockTextView, screenWidth = 1000, screenHeight = 1000)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val mappingContext = mappingContext(
+            fakeScope,
+            fakeDensity = 1f,
+            sink = PendingPixelCaptureSink { registered += it },
+            rasterBudget = PixelRasterBudget(limitBytes = 0)
+        )
+
+        // When
+        val result = testedMapper.map(mockTextView, mappingContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).isEmpty()
+        assertThat(registered).isEmpty()
+    }
+
+    @Test
+    fun `M emit no background W map { non-solid background, raster budget exhausted }`(
+        @StringForgery fakeScope: String,
+        @StringForgery fakeText: String,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeTextColor: Int,
+        @StringForgery(regex = "#[0-9A-F]{8}") fakeTextColorHexString: String,
+        @Forgery fakeBounds: GlobalBounds
+    ) {
+        // Given
+        val mockTextView = stubTextView(
+            fakeText,
+            fakeTextColor,
+            fakeTextColorHexString,
+            fakeDensity = 1f,
+            fakeBounds,
+            width = 100,
+            height = 100
+        )
+        val mockDrawable: Drawable = mock()
+        whenever(mockTextView.background).thenReturn(mockDrawable)
+        whenever(mockDrawableToColorMapper.mapDrawableToColor(mockDrawable, mockInternalLogger)).thenReturn(null)
+        stubDisplayMetrics(mockTextView, screenWidth = 1000, screenHeight = 1000)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val mappingContext = mappingContext(
+            fakeScope,
+            fakeDensity = 1f,
+            sink = PendingPixelCaptureSink { registered += it },
+            rasterBudget = PixelRasterBudget(limitBytes = 0)
+        )
+
+        // When
+        val result = testedMapper.map(mockTextView, mappingContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).isEmpty()
+        assertThat(registered).isEmpty()
+    }
+
+    @Test
+    fun `M keep the structured text W map() { glyph pixels, raster budget exhausted }`() {
+        // Given
+        val stubView = mockTextView {
+            on { typeface } doReturn mock()
+            on { includeFontPadding } doReturn true
+            on { letterSpacing } doReturn 0.05f
+            on { textSize } doReturn 48f
+        }
+        stubDisplayMetrics(stubView, screenWidth = 1000, screenHeight = 1000, scaledDensity = 3f)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val fakeContext = mappingContext(
+            "native-metrics",
+            1f,
+            ImagePrivacy.MASK_ALL,
+            PendingPixelCaptureSink { registered += it },
+            PixelRasterBudget(limitBytes = 0)
+        )
+        val testedMetricsMapper = textPixelMapper(TextViewTextRasterizer { mockBitmap }, isStandardTypeface = { true })
+
+        // When
+        val result = testedMetricsMapper.map(stubView, fakeContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Text::class.java)
         assertThat(registered).isEmpty()
     }
 

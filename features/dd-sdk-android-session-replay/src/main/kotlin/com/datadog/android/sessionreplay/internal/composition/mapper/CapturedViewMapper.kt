@@ -18,6 +18,7 @@ import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.internal.composition.CapturedIdentityFactory
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
+import com.datadog.android.sessionreplay.internal.composition.PixelRasterBudget
 
 /**
  * Deliberately narrower than the legacy `MappingContext`: instead of image helpers, mappers deposit
@@ -39,6 +40,8 @@ internal data class CapturedMappingContext(
     val textAndInputPrivacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
     val pendingPixelCaptureSink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
     val isCompositionHost: Boolean = false,
+    // Shared by every view of a snapshot, so that the rasters they register fit in memory together.
+    val rasterBudget: PixelRasterBudget = PixelRasterBudget(),
     val viewScale: Float = 1f,
     val hasOptionSelectorParent: Boolean = false,
     val shouldContinue: () -> Boolean = { true },

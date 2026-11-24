@@ -321,6 +321,7 @@ internal class AndroidWindowTraversal(
         textAndInputPrivacy = privacy.textAndInputPrivacy,
         pendingPixelCaptureSink = state.pendingPixelCaptureSink,
         isCompositionHost = isCompositionHost,
+        rasterBudget = state.rasterBudget,
         viewScale = viewScale,
         hasOptionSelectorParent = privacy.hasOptionSelectorParent,
         shouldContinue = state.shouldContinue,
@@ -678,9 +679,11 @@ internal class AndroidWindowTraversal(
             return views.lastIndex
         }
 
-        // Shared by every view's mapping context in this copy; each appends to an owned, unbounded list.
+        // Shared by every view's mapping context in this copy; each appends to an owned list, whose
+        // rasters the budget keeps within memory together.
         @Suppress("UnsafeThirdPartyFunctionCall")
         val pendingPixelCaptureSink = PendingPixelCaptureSink { pendingPixelCaptures.add(it) }
+        val rasterBudget = PixelRasterBudget()
 
         @Suppress("UnsafeThirdPartyFunctionCall")
         val pendingMappingSink: (PendingViewMapping) -> Unit = { pendingMappings.add(it) }

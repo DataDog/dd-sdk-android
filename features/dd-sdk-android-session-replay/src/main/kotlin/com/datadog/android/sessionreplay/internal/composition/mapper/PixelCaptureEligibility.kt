@@ -98,9 +98,17 @@ internal object PixelCaptureEligibility {
         return candidateAreaPx > MAX_CAPTURABLE_AREA_IN_SCREENS * screenAreaPx
     }
 
+    /** The bytes of an `ARGB_8888` raster of [widthPx] x [heightPx]. */
+    fun rasterBytes(widthPx: Int, heightPx: Int): Long = widthPx.toLong() * heightPx * ARGB_8888_BYTES_PER_PIXEL
+
+    /** The bytes of the raster [rasterSize] draws a [widthPx] x [heightPx] region at. */
+    fun scaledRasterBytes(widthPx: Int, heightPx: Int): Long {
+        val (width, height) = rasterSize(widthPx, heightPx)
+        return rasterBytes(width, height)
+    }
+
     /** Whether an `ARGB_8888` raster of [widthPx] x [heightPx] is over [MAX_RASTER_BYTES]. */
-    fun exceedsRasterBudget(widthPx: Int, heightPx: Int): Boolean =
-        widthPx.toLong() * heightPx * ARGB_8888_BYTES_PER_PIXEL > MAX_RASTER_BYTES
+    fun exceedsRasterBudget(widthPx: Int, heightPx: Int): Boolean = rasterBytes(widthPx, heightPx) > MAX_RASTER_BYTES
 
     /**
      * The size to draw a [widthPx] x [heightPx] region at: unchanged within [MAX_RASTER_BYTES],
@@ -109,7 +117,7 @@ internal object PixelCaptureEligibility {
      */
     fun rasterSize(widthPx: Int, heightPx: Int): Pair<Int, Int> {
         if (!exceedsRasterBudget(widthPx, heightPx)) return widthPx to heightPx
-        val scale = sqrt(MAX_RASTER_BYTES.toDouble() / (widthPx.toLong() * heightPx * ARGB_8888_BYTES_PER_PIXEL))
+        val scale = sqrt(MAX_RASTER_BYTES.toDouble() / rasterBytes(widthPx, heightPx))
         return max(1, (widthPx * scale).toInt()) to max(1, (heightPx * scale).toInt())
     }
 

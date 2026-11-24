@@ -33,11 +33,13 @@ import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
 import com.datadog.android.sessionreplay.internal.composition.mapper.DefaultViewRasterizer
+import com.datadog.android.sessionreplay.internal.composition.mapper.PixelCaptureEligibility
 import com.datadog.android.sessionreplay.internal.composition.mapper.ViewRasterizer
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.FloatForgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -88,6 +90,9 @@ internal class ViewPixelCaptureTest {
 
     @Mock
     lateinit var mockRasterizer: ViewRasterizer
+
+    @Mock
+    lateinit var mockDecoration: Drawable
 
     @BeforeEach
     fun `set up`() {
@@ -199,6 +204,134 @@ internal class ViewPixelCaptureTest {
         assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
         verifyNoInteractions(mockRasterizer)
         assertThat(fakePending).isEmpty()
+    }
+
+    @Test
+    fun `M skip drawing W captureDecoration() { large image, MASK_LARGE_ONLY }`(
+        @IntForgery(min = 100, max = 2000) fakeLargeSide: Int
+    ) {
+        // Given
+        val stubView = view()
+        val mockBitmap: Bitmap = mock()
+        whenever(mockDecoration.intrinsicWidth).thenReturn(fakeLargeSide)
+        whenever(mockDecoration.intrinsicHeight).thenReturn(fakeLargeSide)
+        var isRasterized = false
+
+        // When
+        val result = testedMapper.captureDecoration(
+            stubView,
+            mockDecoration,
+            fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY),
+            paintsViewContent = false
+        ) {
+            isRasterized = true
+            mockBitmap
+        }
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(isRasterized).isFalse()
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
+    fun `M skip drawing W captureDecoration() { raster budget exhausted }`() {
+        // Given
+        val stubView = view()
+        val mockBitmap: Bitmap = mock()
+        var isRasterized = false
+
+        // When
+        val result = testedMapper.captureDecoration(
+            stubView,
+            mockDecoration,
+            fakeContext.copy(rasterBudget = PixelRasterBudget(limitBytes = 0)),
+            paintsViewContent = false
+        ) {
+            isRasterized = true
+            mockBitmap
+        }
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(isRasterized).isFalse()
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
+    fun `M draw only what fits the budget W captureDecoration() { shared across captures }`() {
+        // Given: the budget holds exactly one 100 x 50 raster.
+        val stubView = view()
+        val mockBitmap: Bitmap = mock()
+        val fakeBudgetContext = fakeContext.copy(
+            rasterBudget = PixelRasterBudget(limitBytes = PixelCaptureEligibility.rasterBytes(100, 50))
+        )
+
+        // When
+        val first = testedMapper.captureDecoration(
+            stubView,
+            mockDecoration,
+            fakeBudgetContext,
+            paintsViewContent = false
+        ) {
+            mockBitmap
+        }
+        val second = testedMapper.captureDecoration(
+            stubView,
+            mockDecoration,
+            fakeBudgetContext,
+            paintsViewContent = false
+        ) {
+            mockBitmap
+        }
+
+        // Then
+        assertThat(first).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        assertThat(second).isNull()
+        assertThat(fakePending).hasSize(1)
+    }
+
+    @Test
+    fun `M leave the view to the fallback without drawing W capture() { raster budget exhausted }`() {
+        // When
+        val result = testedMapper.capture(view(), fakeContext.copy(rasterBudget = PixelRasterBudget(limitBytes = 0)))
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(fakePending).isEmpty()
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
+    fun `M free the budget W captureDecoration() { rasterization fails }`() {
+        // Given: the budget holds exactly one 100 x 50 raster.
+        val stubView = view()
+        val mockBitmap: Bitmap = mock()
+        val fakeBudgetContext = fakeContext.copy(
+            rasterBudget = PixelRasterBudget(limitBytes = PixelCaptureEligibility.rasterBytes(100, 50))
+        )
+
+        // When
+        val failed = testedMapper.captureDecoration(
+            stubView,
+            mockDecoration,
+            fakeBudgetContext,
+            paintsViewContent = false
+        ) {
+            null
+        }
+        val retried = testedMapper.captureDecoration(
+            stubView,
+            mockDecoration,
+            fakeBudgetContext,
+            paintsViewContent = false
+        ) {
+            mockBitmap
+        }
+
+        // Then
+        assertThat(failed).isNull()
+        assertThat(retried).isInstanceOf(CapturedWireframe.Pixel::class.java)
     }
 
     @Test

@@ -22,7 +22,6 @@ import android.widget.ImageView
 import android.widget.ScrollView
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.internal.composition.ViewOutlineClip
 import com.datadog.android.sessionreplay.internal.composition.ViewPixelCapture
@@ -142,20 +141,8 @@ internal class CapturedPixelFallbackMapper(
         background: Drawable,
         context: CapturedMappingContext
     ): CapturedViewMapperResult? {
+        // Image privacy judges the drawable itself: a placeholder over the container would hide its children.
         val bounds = resolveBounds(view, context)
-        val label = PixelCaptureEligibility.placeholderLabelFor(context.imagePrivacy, bounds)
-        if (label != null) {
-            return CapturedViewMapperResult.Wireframes(
-                listOf(
-                    CapturedWireframe.PrivacyPlaceholder(
-                        context.identityFactory.placeholderWireframe(context.ownerIdentity),
-                        bounds.toCaptured(),
-                        label = label
-                    )
-                ),
-                isTerminal = true
-            )
-        }
         val wireframe = if (containsHardwareSurface(view)) {
             null
         } else {

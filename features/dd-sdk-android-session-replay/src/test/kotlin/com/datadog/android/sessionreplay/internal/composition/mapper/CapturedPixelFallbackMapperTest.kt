@@ -32,12 +32,14 @@ import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.DefaultCapturedIdentityFactory
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
+import com.datadog.android.sessionreplay.internal.composition.PixelRasterBudget
 import com.datadog.android.sessionreplay.utils.ColorStringFormatter
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -127,6 +129,25 @@ internal class CapturedPixelFallbackMapperTest {
         }
         return mockView
     }
+
+    // A themed container: a background that is not a solid color, and a child captured on its own.
+    private fun eligibleViewGroup(width: Int, height: Int): ViewGroup {
+        val mockViewGroup = eligibleView(width, height, mock<ViewGroup>()) as ViewGroup
+        whenever(mockViewGroup.background).thenReturn(mock<Drawable>())
+        whenever(mockViewGroup.childCount).thenReturn(1)
+        whenever(mockViewGroup.getChildAt(0)).thenReturn(mock<View>())
+        whenever(mockViewBoundsResolver.resolveViewGlobalBounds(mockViewGroup, 1f))
+            .thenReturn(GlobalBounds(0, 0, width.toLong(), height.toLong()))
+        return mockViewGroup
+    }
+
+    private fun backgroundOnlyMapper(backgroundRasterizer: ViewBackgroundRasterizer) = CapturedPixelFallbackMapper(
+        fallbackMapper = mockFallbackMapper,
+        internalLogger = mockInternalLogger,
+        viewBoundsResolver = mockViewBoundsResolver,
+        viewRasterizer = ViewRasterizer { error("the whole-view rasterizer must not be used here") },
+        backgroundRasterizer = backgroundRasterizer
+    )
 
     private fun emptyLeaf(kind: EmptyLeafKind): View {
         val mockLeaf: View = when (kind) {
@@ -792,6 +813,107 @@ internal class CapturedPixelFallbackMapperTest {
         assertThat(registered).hasSize(1)
         assertThat(registered.single().bitmap).isSameAs(mockBackgroundOnlyBitmap)
         assertThat(registered.single().skipsTextDetection).isEqualTo(!fakeCanMaskText)
+    }
+
+    @Test
+    fun `M keep a non-terminal background capture W map { ViewGroup, children, MASK_LARGE_ONLY and large bounds }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val mockViewGroup = eligibleViewGroup(width = 300, height = 300)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val testedMapperWithBackgroundRasterizer = backgroundOnlyMapper(ViewBackgroundRasterizer { mock() })
+        val mappingContext = mappingContext(
+            ImagePrivacy.MASK_LARGE_ONLY,
+            sink = PendingPixelCaptureSink { registered += it },
+            scope = fakeScope
+        )
+
+        // When
+        val result = testedMapperWithBackgroundRasterizer.map(mockViewGroup, mappingContext)
+            as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.isTerminal).isFalse()
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        assertThat(registered).hasSize(1)
+    }
+
+    @Test
+    fun `M delegate to fallback without drawing W map { ViewGroup, children, background, MASK_ALL }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val mockViewGroup = eligibleViewGroup(width = 100, height = 100)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val testedMapperWithoutRasterizers =
+            backgroundOnlyMapper(ViewBackgroundRasterizer { error("a masked background must not be drawn") })
+        val mappingContext = mappingContext(
+            ImagePrivacy.MASK_ALL,
+            sink = PendingPixelCaptureSink { registered += it },
+            scope = fakeScope
+        )
+        whenever(mockFallbackMapper.map(mockViewGroup, mappingContext)).thenReturn(CapturedViewMapperResult.None)
+
+        // When
+        val result = testedMapperWithoutRasterizers.map(mockViewGroup, mappingContext)
+
+        // Then
+        assertThat(result).isSameAs(CapturedViewMapperResult.None)
+        assertThat(registered).isEmpty()
+    }
+
+    @Test
+    fun `M delegate to fallback without drawing W map { ViewGroup, children, large image background, MASK_LARGE_ONLY }`(
+        @StringForgery fakeScope: String,
+        @IntForgery(min = 100, max = 2000) fakeLargeSide: Int
+    ) {
+        // Given
+        val mockViewGroup = eligibleViewGroup(width = 100, height = 100)
+        val mockPhoto: Drawable = mock()
+        whenever(mockPhoto.intrinsicWidth).thenReturn(fakeLargeSide)
+        whenever(mockPhoto.intrinsicHeight).thenReturn(fakeLargeSide)
+        whenever(mockViewGroup.background).thenReturn(mockPhoto)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val testedMapperWithoutRasterizers =
+            backgroundOnlyMapper(ViewBackgroundRasterizer { error("a masked background must not be drawn") })
+        val mappingContext = mappingContext(
+            ImagePrivacy.MASK_LARGE_ONLY,
+            sink = PendingPixelCaptureSink { registered += it },
+            scope = fakeScope
+        )
+        whenever(mockFallbackMapper.map(mockViewGroup, mappingContext)).thenReturn(CapturedViewMapperResult.None)
+
+        // When
+        val result = testedMapperWithoutRasterizers.map(mockViewGroup, mappingContext)
+
+        // Then
+        assertThat(result).isSameAs(CapturedViewMapperResult.None)
+        assertThat(registered).isEmpty()
+    }
+
+    @Test
+    fun `M delegate to fallback without drawing W map { ViewGroup, children, background, raster budget exhausted }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val mockViewGroup = eligibleViewGroup(width = 100, height = 100)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val testedMapperWithoutRasterizers =
+            backgroundOnlyMapper(ViewBackgroundRasterizer { error("a background over budget must not be drawn") })
+        val mappingContext = mappingContext(
+            ImagePrivacy.MASK_NONE,
+            sink = PendingPixelCaptureSink { registered += it },
+            scope = fakeScope
+        ).copy(rasterBudget = PixelRasterBudget(limitBytes = 0))
+        whenever(mockFallbackMapper.map(mockViewGroup, mappingContext)).thenReturn(CapturedViewMapperResult.None)
+
+        // When
+        val result = testedMapperWithoutRasterizers.map(mockViewGroup, mappingContext)
+
+        // Then
+        assertThat(result).isSameAs(CapturedViewMapperResult.None)
+        assertThat(registered).isEmpty()
     }
 
     @Test
