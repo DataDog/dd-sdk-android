@@ -8,7 +8,11 @@ package com.datadog.android.sessionreplay.recorder.wrappers
 
 import android.graphics.Bitmap
 import android.graphics.Bitmap.Config
+import android.graphics.Picture
+import android.graphics.Rect
+import android.os.Build
 import android.util.DisplayMetrics
+import androidx.annotation.RequiresApi
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.lint.InternalApi
 
@@ -86,8 +90,48 @@ class BitmapWrapper(
         }
     }
 
+    // Records a hardware bitmap without reading it back, filling the recording whatever the bitmap's density. The
+    // recording holds the bitmap's buffer, so it can be drawn on another thread after the application recycles its
+    // bitmap, until the garbage collector releases it.
+    @RequiresApi(Build.VERSION_CODES.P)
+    @Suppress("TooGenericExceptionCaught") // A Canvas rejects a recycled bitmap with a RuntimeException.
+    internal fun recordBitmap(bitmap: Bitmap): Picture? {
+        return try {
+            val picture = Picture()
+            val bounds = Rect(0, 0, bitmap.width, bitmap.height)
+            picture.beginRecording(bitmap.width, bitmap.height).drawBitmap(bitmap, null, bounds, null)
+            picture.endRecording()
+            picture
+        } catch (e: RuntimeException) {
+            logPictureFailure(e)
+            null
+        }
+    }
+
+    // Draws a recording on the GPU into a hardware bitmap of the given size, scaled to fill it.
+    @RequiresApi(Build.VERSION_CODES.P)
+    internal fun createBitmap(picture: Picture, width: Int, height: Int): Bitmap? {
+        return try {
+            Bitmap.createBitmap(picture, width, height, Config.HARDWARE)
+        } catch (e: IllegalArgumentException) {
+            logPictureFailure(e)
+            null
+        }
+    }
+
+    private fun logPictureFailure(error: RuntimeException) {
+        logger.log(
+            level = InternalLogger.Level.ERROR,
+            target = InternalLogger.Target.MAINTAINER,
+            messageBuilder = { FAILED_TO_DRAW_HARDWARE_BITMAP },
+            throwable = error,
+            onlyOnce = true
+        )
+    }
+
     private companion object {
         private const val FAILED_TO_CREATE_BITMAP = "Failed to create bitmap"
         private const val FAILED_TO_CREATE_SCALED_BITMAP = "Failed to create scaled bitmap"
+        private const val FAILED_TO_DRAW_HARDWARE_BITMAP = "Failed to draw a hardware bitmap"
     }
 }

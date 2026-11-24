@@ -174,8 +174,8 @@ internal class SemanticsUtils(
         val contentScale = reflectionUtils.getContentScale(semanticsNode)
         val alignment = reflectionUtils.getAlignment(semanticsNode)
 
-        // The resource resolver copies the bitmap once the capture is admitted, so unchanged or refused images are
-        // never copied.
+        // The resource resolver copies the bitmap, or records it when it is a hardware bitmap from API 28, only once
+        // the capture is admitted, so unchanged or refused images are never copied.
         return bitmap?.let {
             BitmapInfo(
                 bitmap = it,
