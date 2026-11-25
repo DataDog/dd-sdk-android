@@ -12,6 +12,9 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableContainer
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
 import android.util.DisplayMetrics
 import android.view.View
 import androidx.annotation.MainThread
@@ -104,6 +107,7 @@ internal class ResourceResolver(
                 isAlpha8 = isAlpha8,
                 isHardware = isHardware
             ),
+            bitmaps = emptySet(),
             callback = resourceResolverCallback,
             findPublishedResource = { bitmapCachesManager.getFromResourceCache(resourceKey) }
         ) ?: return
@@ -205,9 +209,9 @@ internal class ResourceResolver(
         }
 
         // Queued work holds a drawable attached to a view weakly, so work for a drawable the application has since
-        // replaced is skipped, unless the copier itself holds the drawable or its view. A detached drawable, such as one
-        // a custom mapper creates for the capture, or the child of one, has nothing else holding it, so it is held
-        // strongly, and the number of those held is limited.
+        // replaced is skipped, unless the copier itself holds the drawable or its view, and it reserves nothing. A
+        // detached drawable, such as one a custom mapper creates for the capture, or the child of one, has nothing else
+        // holding it, so it is held strongly and reserves the bitmaps it holds, and the number of those held is limited.
         val isAttached = isAttachedToView(originalDrawable)
         // The worker reads the drawable when it starts, so a capture joins queued work only until then, and only when
         // the work holds and copies the same drawable the same way, at the same size.
@@ -223,6 +227,7 @@ internal class ResourceResolver(
                 holdsDrawableStrongly = !isAttached
             ),
             reservedBytes = 0L,
+            bitmaps = if (isAttached) emptySet() else heldBitmapsOf(originalDrawable),
             callback = resourceResolverCallback,
             findPublishedResource = { bitmapCachesManager.getFromResourceCache(resourceKey) }
         ) ?: return
@@ -750,6 +755,32 @@ internal class ResourceResolver(
             drawable.bitmap.height > 0
     }
 
+    // The bitmaps a detached drawable holds when its capture is admitted, which its capture keeps alive while it waits:
+    // its own when it is a bitmap drawable, and those of the wrappers and layers in it and of the state a container has
+    // selected. Other drawables, such as the other states of a container, a nine-patch or a custom drawable, are not
+    // walked, so the bitmaps they hold are limited only by the number of detached drawables held.
+    private fun heldBitmapsOf(drawable: Drawable): Set<Bitmap> {
+        val bitmaps = mutableSetOf<Bitmap>()
+        addHeldBitmaps(drawable, depth = 0, bitmaps = bitmaps)
+        return bitmaps
+    }
+
+    private fun addHeldBitmaps(drawable: Drawable?, depth: Int, bitmaps: MutableSet<Bitmap>) {
+        if (drawable == null || depth >= MAX_WRAPPER_DEPTH) return
+        when (drawable) {
+            is BitmapDrawable -> {
+                val bitmap = drawable.bitmap
+                if (bitmap != null && !bitmap.isRecycled) bitmaps.add(bitmap)
+            }
+            is DrawableContainer -> addHeldBitmaps(drawable.current, depth + 1, bitmaps)
+            is DrawableWrapper -> addHeldBitmaps(drawable.drawable, depth + 1, bitmaps)
+            is LayerDrawable -> repeat(drawable.numberOfLayers) { index ->
+                @Suppress("UnsafeThirdPartyFunctionCall") // The index is within the layers.
+                addHeldBitmaps(drawable.getDrawable(index), depth + 1, bitmaps)
+            }
+        }
+    }
+
     // A wrapper such as a LayerDrawable or an InsetDrawable is the callback of the drawables it holds, and the drawable
     // captured can be one of those, so a drawable is attached to a view only when its callbacks, followed through the
     // drawables holding it, end at a view.
@@ -784,7 +815,8 @@ internal class ResourceResolver(
         private const val RESOURCE_TASK_REJECTED = "Unable to schedule $RESOURCE_RESOLVER_ALIAS task on the executor"
         private const val DRAWABLE_COPY_FAILED = "Unable to copy a drawable for Session Replay"
 
-        // Deeper wrapper chains, or a cycle of callbacks, are treated as detached, which holds the drawable strongly.
+        // Deeper wrapper chains, or a cycle of callbacks, are treated as detached, which holds the drawable strongly, and
+        // the bitmaps deeper in a drawable are not reserved, so that a cycle of drawables cannot loop.
         private const val MAX_WRAPPER_DEPTH = 16
 
         // Built-in drawable keys hold only digits, dashes and drawable states, so they never start with this prefix,
