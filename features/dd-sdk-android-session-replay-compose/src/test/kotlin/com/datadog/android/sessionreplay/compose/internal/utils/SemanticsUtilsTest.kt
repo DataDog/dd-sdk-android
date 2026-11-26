@@ -56,6 +56,7 @@ import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayCompose
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
@@ -69,8 +70,6 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
-import org.junit.jupiter.params.provider.CsvSource
-import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -1562,66 +1561,51 @@ internal class SemanticsUtilsTest {
         )
     }
 
-    @ParameterizedTest
-    @CsvSource("true,true,false", "true,false,true", "false,true,true", "false,false,true")
+    @Test
     fun `M check layout availability W isNodePositionUnavailable { leaf at origin }`(
-        isAttached: Boolean,
-        isPlaced: Boolean,
-        expectedUnavailable: Boolean,
+        @BoolForgery fakeIsAttached: Boolean,
+        @BoolForgery fakeIsPlaced: Boolean,
         @IntForgery(min = 1, max = 1000) fakeWidth: Int,
         @IntForgery(min = 1, max = 1000) fakeHeight: Int
     ) {
         // Given
-        whenever(mockSemanticsNode.children) doReturn emptyList()
-        whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
-        whenever(mockLayoutInfo.isAttached) doReturn isAttached
-        whenever(mockLayoutInfo.isPlaced) doReturn isPlaced
-        whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn Role.Image
-        val fakeBounds = Rect(0f, 0f, fakeWidth.toFloat(), fakeHeight.toFloat())
-        val stubRoot = mock<SemanticsNode> {
-            on { boundsInRoot } doReturn fakeBounds
-            on { config } doReturn SemanticsConfiguration()
-        }
-        whenever(mockSemanticsNode.parent) doReturn stubRoot
-        whenever(mockSemanticsNode.boundsInRoot) doReturn fakeBounds
+        val fakeBounds = rectOf(fakeWidth, fakeHeight)
+        stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds))
+        whenever(mockLayoutInfo.isAttached) doReturn fakeIsAttached
+        whenever(mockLayoutInfo.isPlaced) doReturn fakeIsPlaced
 
         // When
         val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
 
         // Then
-        assertThat(result).isEqualTo(expectedUnavailable)
+        assertThat(result).isEqualTo(!(fakeIsAttached && fakeIsPlaced))
     }
 
-    @ParameterizedTest
-    @EnumSource(RootImageMismatch::class)
+    @Test
     fun `M keep leaf at origin unavailable W isNodePositionUnavailable { not a root-filling image }`(
-        mismatch: RootImageMismatch,
+        forge: Forge,
         @IntForgery(min = 1, max = 1000) fakeWidth: Int,
         @IntForgery(min = 1, max = 1000) fakeHeight: Int
     ) {
         // Given
-        val fakeBounds = if (mismatch == RootImageMismatch.EMPTY_BOUNDS) {
+        val fakeMismatch = forge.aValueFrom(RootImageMismatch::class.java)
+        val fakeBounds = if (fakeMismatch == RootImageMismatch.EMPTY_BOUNDS) {
             Rect.Zero
         } else {
-            Rect(0f, 0f, fakeWidth.toFloat(), fakeHeight.toFloat())
+            rectOf(fakeWidth, fakeHeight)
         }
-        val fakeRootBounds = if (mismatch == RootImageMismatch.SMALLER_THAN_ROOT) {
-            Rect(0f, 0f, fakeWidth.toFloat(), fakeHeight * 2f)
+        val fakeRootBounds = if (fakeMismatch == RootImageMismatch.SMALLER_THAN_ROOT) {
+            rectOf(fakeWidth, fakeHeight * 2)
         } else {
             fakeBounds
         }
-        val stubRoot = mock<SemanticsNode> {
-            on { boundsInRoot } doReturn fakeRootBounds
-            on { config } doReturn SemanticsConfiguration()
+        stubImageLeafAtOrigin(
+            fakeBounds,
+            if (fakeMismatch == RootImageMismatch.NO_PARENT) null else stubAncestor(fakeRootBounds)
+        )
+        if (fakeMismatch == RootImageMismatch.NOT_IMAGE) {
+            whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn null
         }
-        whenever(mockSemanticsNode.children) doReturn emptyList()
-        whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
-        whenever(mockSemanticsNode.boundsInRoot) doReturn fakeBounds
-        whenever(mockSemanticsNode.parent) doReturn if (mismatch == RootImageMismatch.NO_PARENT) null else stubRoot
-        whenever(mockLayoutInfo.isAttached) doReturn true
-        whenever(mockLayoutInfo.isPlaced) doReturn true
-        whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn
-            if (mismatch == RootImageMismatch.NOT_IMAGE) null else Role.Image
 
         // When
         val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
@@ -1630,40 +1614,29 @@ internal class SemanticsUtilsTest {
         assertThat(result).isTrue()
     }
 
-    @ParameterizedTest
-    @CsvSource("true,false", "false,false", "false,true")
+    @Test
     fun `M skip full root image inside scroll container W isNodePositionUnavailable`(
-        vertical: Boolean,
-        actionOnly: Boolean,
+        @BoolForgery fakeIsVertical: Boolean,
+        @BoolForgery fakeIsActionOnly: Boolean,
         @IntForgery(min = 1, max = 100) fakeDimension: Int
     ) {
         // Given
-        val fakeBounds = Rect(0f, 0f, fakeDimension.toFloat(), fakeDimension.toFloat())
-        val fakeRootConfig = SemanticsConfiguration()
-        if (actionOnly) {
-            fakeRootConfig[SemanticsActions.ScrollBy] = AccessibilityAction(
+        val fakeBounds = rectOf(fakeDimension, fakeDimension)
+        val fakeScrollConfig = SemanticsConfiguration()
+        if (fakeIsActionOnly) {
+            fakeScrollConfig[SemanticsActions.ScrollBy] = AccessibilityAction(
                 label = null,
                 action = { _: Float, _: Float -> true }
             )
         } else {
-            val fakeScrollKey = if (vertical) {
+            val fakeScrollKey = if (fakeIsVertical) {
                 SemanticsProperties.VerticalScrollAxisRange
             } else {
                 SemanticsProperties.HorizontalScrollAxisRange
             }
-            fakeRootConfig[fakeScrollKey] = ScrollAxisRange({ 0f }, { 1f }, false)
+            fakeScrollConfig[fakeScrollKey] = ScrollAxisRange({ 0f }, { 1f }, false)
         }
-        val stubRoot = mock<SemanticsNode> {
-            on { boundsInRoot } doReturn fakeBounds
-            on { config } doReturn fakeRootConfig
-        }
-        whenever(mockSemanticsNode.children) doReturn emptyList()
-        whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
-        whenever(mockSemanticsNode.boundsInRoot) doReturn fakeBounds
-        whenever(mockSemanticsNode.parent) doReturn stubRoot
-        whenever(mockLayoutInfo.isAttached) doReturn true
-        whenever(mockLayoutInfo.isPlaced) doReturn true
-        whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn Role.Image
+        stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds, fakeConfig = fakeScrollConfig))
 
         // When
         val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
@@ -1672,23 +1645,43 @@ internal class SemanticsUtilsTest {
         assertThat(result).isTrue()
     }
 
-    @ParameterizedTest
-    @CsvSource("true,false", "false,true")
+    @Test
     fun `M preserve nodes outside origin leaf guard W isNodePositionUnavailable`(
-        isLeaf: Boolean,
-        isAtOrigin: Boolean,
+        @BoolForgery fakeIsLeaf: Boolean,
         @FloatForgery(min = 1f, max = 1000f) fakeX: Float,
         @FloatForgery(min = 1f, max = 1000f) fakeY: Float
     ) {
         // Given
-        whenever(mockSemanticsNode.children) doReturn if (isLeaf) emptyList() else listOf(mock())
-        whenever(mockSemanticsNode.positionInRoot) doReturn if (isAtOrigin) Offset.Zero else Offset(fakeX, fakeY)
+        whenever(mockSemanticsNode.children) doReturn if (fakeIsLeaf) emptyList() else listOf(mock())
+        whenever(mockSemanticsNode.positionInRoot) doReturn if (fakeIsLeaf) Offset(fakeX, fakeY) else Offset.Zero
 
         // When
         val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
 
         // Then
         assertThat(result).isFalse()
+    }
+
+    private fun rectOf(width: Int, height: Int) = Rect(0f, 0f, width.toFloat(), height.toFloat())
+
+    private fun stubImageLeafAtOrigin(fakeBounds: Rect, fakeParent: SemanticsNode?) {
+        whenever(mockSemanticsNode.children) doReturn emptyList()
+        whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
+        whenever(mockSemanticsNode.boundsInRoot) doReturn fakeBounds
+        whenever(mockSemanticsNode.parent) doReturn fakeParent
+        whenever(mockLayoutInfo.isAttached) doReturn true
+        whenever(mockLayoutInfo.isPlaced) doReturn true
+        whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn Role.Image
+    }
+
+    private fun stubAncestor(
+        fakeBounds: Rect,
+        fakeParent: SemanticsNode? = null,
+        fakeConfig: SemanticsConfiguration = SemanticsConfiguration()
+    ): SemanticsNode = mock {
+        on { boundsInRoot } doReturn fakeBounds
+        on { config } doReturn fakeConfig
+        on { parent } doReturn fakeParent
     }
 
     @Test
