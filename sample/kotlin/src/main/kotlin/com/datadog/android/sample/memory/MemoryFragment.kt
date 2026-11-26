@@ -6,11 +6,13 @@
 package com.datadog.android.sample.memory
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Debug
 import android.os.Handler
@@ -19,6 +21,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
 import androidx.fragment.app.Fragment
 import com.datadog.android.sample.R
@@ -28,10 +31,10 @@ import java.util.Locale
 /**
  * Memory pressure playground. Every onTrimMemory callback logs a memory snapshot via Timber.
  *
- * Other triggers: press Home (TRIM_MEMORY_UI_HIDDEN), or
+ * Other triggers: the "send app to background" button or Home (TRIM_MEMORY_UI_HIDDEN), or
  * `adb shell am send-trim-memory com.datadog.android.sample RUNNING_CRITICAL`.
  * On API 34+ the system no longer delivers TRIM_MEMORY_RUNNING_* levels, so the allocation
- * scenario may not trigger a callback there: use the simulate button or adb instead.
+ * scenario stops itself when system memory gets low instead of waiting for lmkd to kill the app.
  */
 @Suppress("MagicNumber")
 internal class MemoryFragment :
@@ -41,13 +44,27 @@ internal class MemoryFragment :
     private val mainHandler = Handler(Looper.getMainLooper())
     private val retainedChunks = mutableListOf<Bitmap>()
     private lateinit var statusView: TextView
+    private lateinit var activityManager: ActivityManager
 
     private val allocationStep = object : Runnable {
         override fun run() {
             // Bitmap pixels live in native memory (API 26+), so this pressures the system without
             // hitting the Java heap limit. eraseColor touches every page so it is really committed.
             retainedChunks.add(createBitmap(CHUNK_WIDTH, CHUNK_HEIGHT).apply { eraseColor(Color.RED) })
-            updateStatus("Allocating… retained ${retainedChunks.size * CHUNK_MB} MB")
+            val retainedMb = retainedChunks.size * CHUNK_MB
+            val memoryInfo = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+            if (memoryInfo.lowMemory || memoryInfo.availMem <= memoryInfo.threshold * LOW_MEMORY_MARGIN) {
+                updateStatus("Memory pressure reached at $retainedMb MB retained, stopped allocating")
+                logSnapshot(
+                    "memory pressure reached, stopping before lmkd kill (no onTrimMemory delivered) " +
+                        "retained=$retainedMb MB"
+                )
+                return
+            }
+            updateStatus("Allocating… retained $retainedMb MB, availMem ${memoryInfo.availMem.toMb()} MB")
+            if (retainedMb % SNAPSHOT_EVERY_MB == 0) {
+                logSnapshot("allocation step retained=$retainedMb MB")
+            }
             mainHandler.postDelayed(this, ALLOCATION_DELAY_MS)
         }
     }
@@ -67,7 +84,13 @@ internal class MemoryFragment :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requireContext().applicationContext.registerComponentCallbacks(trimCallbacks)
+        val appContext = requireContext().applicationContext
+        activityManager = appContext.getSystemService(ActivityManager::class.java)
+        appContext.registerComponentCallbacks(trimCallbacks)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val packageName = appContext.packageName
+            Thread { logPreviousExits(packageName) }.start()
+        }
     }
 
     override fun onCreateView(
@@ -79,6 +102,7 @@ internal class MemoryFragment :
         rootView.findViewById<View>(R.id.action_allocate).setOnClickListener(this)
         rootView.findViewById<View>(R.id.action_release).setOnClickListener(this)
         rootView.findViewById<View>(R.id.action_simulate_trim).setOnClickListener(this)
+        rootView.findViewById<View>(R.id.action_background).setOnClickListener(this)
         statusView = rootView.findViewById(R.id.memory_status)
         return rootView
     }
@@ -107,6 +131,7 @@ internal class MemoryFragment :
                 @Suppress("DEPRECATION")
                 handleTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
             }
+            R.id.action_background -> requireActivity().moveTaskToBack(true)
         }
     }
 
@@ -117,9 +142,7 @@ internal class MemoryFragment :
     private fun handleTrimMemory(level: Int) {
         mainHandler.removeCallbacks(allocationStep)
         mainHandler.post { updateStatus("onTrimMemory(${levelName(level)}) received, see logcat") }
-        val appContext = context?.applicationContext ?: return
-        // Debug.getMemoryInfo can take tens of ms, keep it off the main thread.
-        Thread { logMemorySnapshot(appContext, level) }.start()
+        logSnapshot("onTrimMemory level=${levelName(level)}")
     }
 
     private fun releaseMemory() {
@@ -132,45 +155,72 @@ internal class MemoryFragment :
         if (::statusView.isInitialized) statusView.text = text
     }
 
-    private fun logMemorySnapshot(context: Context, level: Int) {
-        val activityManager = context.getSystemService(ActivityManager::class.java)
+    private fun logSnapshot(label: String) {
+        // Debug.getMemoryInfo can take tens of ms, keep it off the main thread.
+        Thread { Timber.i("%s | %s", label, buildSnapshot()) }.start()
+    }
+
+    private fun buildSnapshot(): String {
         val memoryInfo = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
         val processInfo = ActivityManager.RunningAppProcessInfo()
             .also { ActivityManager.getMyMemoryState(it) }
         val runtime = Runtime.getRuntime()
         val debugInfo = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
 
-        Timber.i(
-            String.format(
-                Locale.US,
-                "onTrimMemory level=%s | " +
-                    "MemoryInfo availMem=%dMB totalMem=%dMB threshold=%dMB lowMemory=%b | " +
-                    "MyMemoryState lastTrimLevel=%s importance=%d | " +
-                    "Runtime max=%dMB total=%dMB free=%dMB | " +
-                    "memoryClass=%dMB largeMemoryClass=%dMB isLowRamDevice=%b | " +
-                    "nativeHeapAllocated=%dMB | " +
-                    "Debug.MemoryInfo totalPss=%dKB java-heap=%sKB native-heap=%sKB graphics=%sKB total-pss=%sKB",
-                levelName(level),
-                memoryInfo.availMem.toMb(),
-                memoryInfo.totalMem.toMb(),
-                memoryInfo.threshold.toMb(),
-                memoryInfo.lowMemory,
-                levelName(processInfo.lastTrimLevel),
-                processInfo.importance,
-                runtime.maxMemory().toMb(),
-                runtime.totalMemory().toMb(),
-                runtime.freeMemory().toMb(),
-                activityManager.memoryClass,
-                activityManager.largeMemoryClass,
-                activityManager.isLowRamDevice,
-                Debug.getNativeHeapAllocatedSize().toMb(),
-                debugInfo.totalPss,
-                debugInfo.getMemoryStat("summary.java-heap"),
-                debugInfo.getMemoryStat("summary.native-heap"),
-                debugInfo.getMemoryStat("summary.graphics"),
-                debugInfo.getMemoryStat("summary.total-pss")
-            )
+        return String.format(
+            Locale.US,
+            "MemoryInfo availMem=%dMB totalMem=%dMB threshold=%dMB lowMemory=%b | " +
+                "MyMemoryState lastTrimLevel=%s importance=%d | " +
+                "Runtime max=%dMB total=%dMB free=%dMB | " +
+                "memoryClass=%dMB largeMemoryClass=%dMB isLowRamDevice=%b | " +
+                "nativeHeapAllocated=%dMB | " +
+                "Debug.MemoryInfo totalPss=%dKB java-heap=%sKB native-heap=%sKB graphics=%sKB total-pss=%sKB",
+            memoryInfo.availMem.toMb(),
+            memoryInfo.totalMem.toMb(),
+            memoryInfo.threshold.toMb(),
+            memoryInfo.lowMemory,
+            levelName(processInfo.lastTrimLevel),
+            processInfo.importance,
+            runtime.maxMemory().toMb(),
+            runtime.totalMemory().toMb(),
+            runtime.freeMemory().toMb(),
+            activityManager.memoryClass,
+            activityManager.largeMemoryClass,
+            activityManager.isLowRamDevice,
+            Debug.getNativeHeapAllocatedSize().toMb(),
+            debugInfo.totalPss,
+            debugInfo.getMemoryStat("summary.java-heap"),
+            debugInfo.getMemoryStat("summary.native-heap"),
+            debugInfo.getMemoryStat("summary.graphics"),
+            debugInfo.getMemoryStat("summary.total-pss")
         )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun logPreviousExits(packageName: String) {
+        Timber.i("previous exit: isLowMemoryKillReportSupported=%b", ActivityManager.isLowMemoryKillReportSupported())
+        activityManager.getHistoricalProcessExitReasons(packageName, 0, PREVIOUS_EXITS_COUNT)
+            .filter {
+                it.reason == ApplicationExitInfo.REASON_LOW_MEMORY ||
+                    (
+                        it.reason == ApplicationExitInfo.REASON_CRASH &&
+                            it.description?.contains("OutOfMemory") == true
+                        )
+            }
+            .forEach {
+                Timber.i(
+                    String.format(
+                        Locale.US,
+                        "previous exit: reason=%d timestamp=%d importance=%d pss=%dKB rss=%dKB description=%s",
+                        it.reason,
+                        it.timestamp,
+                        it.importance,
+                        it.pss,
+                        it.rss,
+                        it.description
+                    )
+                )
+            }
     }
 
     private fun Long.toMb(): Long = this / BYTES_IN_MB
@@ -193,7 +243,10 @@ internal class MemoryFragment :
         const val CHUNK_WIDTH = 2048
         const val CHUNK_HEIGHT = 1024
         const val CHUNK_MB = 8 // ARGB_8888: 2048 * 1024 * 4 bytes
+        const val SNAPSHOT_EVERY_MB = 64
         const val ALLOCATION_DELAY_MS = 50L
         const val BYTES_IN_MB = 1024L * 1024L
+        const val LOW_MEMORY_MARGIN = 1.5
+        const val PREVIOUS_EXITS_COUNT = 5
     }
 }

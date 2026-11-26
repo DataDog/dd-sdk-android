@@ -42,6 +42,13 @@
             android:layout_margin="8dp"
             android:text="@string/button_memory_simulate_trim" />
 
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/action_background"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_margin="8dp"
+            android:text="@string/button_memory_background" />
+
         <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/memory_status"
             android:layout_width="match_parent"
