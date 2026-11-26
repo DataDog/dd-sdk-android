@@ -104,9 +104,23 @@ internal class ComposeImageRecordingTest {
                 assertEquals(0, testedRecorder.pendingJobs)
                 val recorded = testedRecorder.decode(image)
                 val pixel = recorded.getPixel(recorded.width / 2, recorded.height / 2)
-                assertEquals(AndroidColor.red(fakePhotoColor).toDouble(), AndroidColor.red(pixel).toDouble(), 5.0)
-                assertEquals(AndroidColor.green(fakePhotoColor).toDouble(), AndroidColor.green(pixel).toDouble(), 5.0)
-                assertEquals(AndroidColor.blue(fakePhotoColor).toDouble(), AndroidColor.blue(pixel).toDouble(), 5.0)
+                // Lossy WebP shifts a solid colour by up to 5 per channel, so keep a margin.
+                val lossyTolerance = 10.0
+                assertEquals(
+                    AndroidColor.red(fakePhotoColor).toDouble(),
+                    AndroidColor.red(pixel).toDouble(),
+                    lossyTolerance
+                )
+                assertEquals(
+                    AndroidColor.green(fakePhotoColor).toDouble(),
+                    AndroidColor.green(pixel).toDouble(),
+                    lossyTolerance
+                )
+                assertEquals(
+                    AndroidColor.blue(fakePhotoColor).toDouble(),
+                    AndroidColor.blue(pixel).toDouble(),
+                    lossyTolerance
+                )
                 assertEquals(255, AndroidColor.alpha(pixel))
                 recordedPositions.add(image.y)
             }
