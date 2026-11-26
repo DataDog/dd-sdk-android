@@ -163,15 +163,16 @@ internal class AndroidWindowTraversal(
         val kind = resolveLayerKind(item, state, hidden)
         val identity = resolveIdentity(item, kind, state)
         // Read geometry once. Retain the original pixels for coverage and derive the same replay bounds.
-        val pixels = resolvePixelBounds(view, state.locationOnScreen)
-        val bounds = pixels?.toNormalizedBounds(state.density)
-            ?: viewBoundsResolver.resolveViewGlobalBounds(view, state.density).toCaptured()
+        val transform = resolveUniformScale(view, item.inheritedScale)
+        val pixels = transform?.pixelBounds ?: resolvePixelBounds(view, state.locationOnScreen)
+        val bounds = resolveCapturedBounds(view, pixels, transform != null, state.density)
         val ownPrivacy = resolveEffectivePrivacy(view, item.inheritedPrivacy, internalLogger)
         val mappingContext = mappingContext(
             state,
             identity,
             bounds,
             ownPrivacy,
+            viewScale = transform?.uniformScale ?: 1f,
             isCompositionHost = kind == CapturedLayerKind.COMPOSE_HOST
         )
         val composition = if (kind == CapturedLayerKind.COMPOSE_HOST) {
@@ -193,12 +194,11 @@ internal class AndroidWindowTraversal(
             view as? ViewGroup
         }
         val clippingViewGroup = if (composition != null) view as? ViewGroup else nativeChildren
-        val pixelPaddingClip = clippingViewGroup?.let { pixels?.paddingClip(it) }
+        val pixelPaddingClip = clippingViewGroup?.let { pixels?.paddingClip(it, transform) }
         val paddingClip = resolvePaddingClip(clippingViewGroup, pixelPaddingClip, state.density)
-        val pixelClip = pixels?.explicitClip(view)
+        val pixelClip = resolvePixelClip(view, pixels, transform)
         val clip = resolveExplicitClip(view, pixels, pixelClip, state.density)
-        val geometryIsReliable = item.isGeometryReliable &&
-            view.hasReliableGeometry(if (kind == CapturedLayerKind.WINDOW_ROOT) -1 else 0)
+        val geometryIsReliable = view.hasReliableGeometry(kind, item.isGeometryReliable, transform != null)
         val copied = CapturedNativeView(
             identity = identity,
             parentIndex = item.parentIndex,
@@ -213,7 +213,8 @@ internal class AndroidWindowTraversal(
             pixelChildPaddingClip = pixelPaddingClip,
             isGeometryReliable = geometryIsReliable,
             kind = kind,
-            composition = composition
+            composition = composition,
+            viewScale = transform?.uniformScale ?: 1f
         )
         val index = state.views.size
         state.views += copied
@@ -225,6 +226,7 @@ internal class AndroidWindowTraversal(
         identity: CapturedIdentity,
         bounds: CapturedBounds,
         privacy: EffectivePrivacy,
+        viewScale: Float,
         isCompositionHost: Boolean
     ) = CapturedMappingContext(
         state.identityFactory,
@@ -234,8 +236,30 @@ internal class AndroidWindowTraversal(
         imagePrivacy = privacy.imagePrivacy,
         textAndInputPrivacy = privacy.textAndInputPrivacy,
         pendingPixelCaptureSink = state.pendingPixelCaptureSink,
-        isCompositionHost = isCompositionHost
+        isCompositionHost = isCompositionHost,
+        viewScale = viewScale
     )
+
+    // Only a uniform scale can be represented by native bounds and scalar text metrics.
+    @UiThread
+    private fun resolveUniformScale(view: View, inheritedScale: Float): ViewTransform? =
+        if (ViewTransformResolver.hasSpatialTransform(view, inheritedScale)) {
+            ViewTransformResolver.resolve(view)?.takeIf { it.uniformScale != null }
+        } else {
+            null
+        }
+
+    @UiThread
+    private fun resolveCapturedBounds(
+        view: View,
+        pixels: GlobalBounds?,
+        transformed: Boolean,
+        density: Float
+    ): CapturedBounds = when {
+        pixels == null -> viewBoundsResolver.resolveViewGlobalBounds(view, density).toCaptured()
+        transformed -> pixels.toTransformedReplayBounds(density)
+        else -> pixels.toNormalizedBounds(density)
+    }
 
     @UiThread
     private fun pushNativeChildren(
@@ -369,6 +393,18 @@ internal class AndroidWindowTraversal(
     ): CapturedBounds? = if (pixels != null) clip?.toNormalizedClip(density) else view.clipBoundsOnScreen(density)
 
     @UiThread
+    private fun resolvePixelClip(view: View, pixels: GlobalBounds?, transform: ViewTransform?): GlobalBounds? =
+        if (transform != null) {
+            view.clipBounds?.let {
+                transform.mapBounds(
+                    GlobalBounds(it.left.toLong(), it.top.toLong(), it.width().toLong(), it.height().toLong())
+                )
+            }
+        } else {
+            pixels?.explicitClip(view)
+        }
+
+    @UiThread
     private fun pushChildren(
         viewGroup: ViewGroup,
         parentIndex: Int,
@@ -390,7 +426,8 @@ internal class AndroidWindowTraversal(
                     clipToBounds = clipChildren,
                     touchOnly = i in occluded,
                     isGeometryReliable = parent.isGeometryReliable,
-                    inheritedPrivacy = inheritedPrivacy
+                    inheritedPrivacy = inheritedPrivacy,
+                    inheritedScale = parent.viewScale
                 )
             )
         }
@@ -431,7 +468,8 @@ internal class AndroidWindowTraversal(
         val touchOnly: Boolean = false,
         val isGeometryReliable: Boolean = true,
         val expectedParent: ViewParent? = view.parent,
-        val inheritedPrivacy: EffectivePrivacy = EffectivePrivacy(ImagePrivacy.MASK_ALL, TextAndInputPrivacy.MASK_ALL)
+        val inheritedPrivacy: EffectivePrivacy = EffectivePrivacy(ImagePrivacy.MASK_ALL, TextAndInputPrivacy.MASK_ALL),
+        val inheritedScale: Float = 1f
     )
 }
 
@@ -492,8 +530,21 @@ private fun GlobalBounds.explicitClip(view: View): GlobalBounds? = view.clipBoun
 
 private fun View.sharesNativePaintOrder(): Boolean = this !is SurfaceView && this !is TextureView
 
-private fun View.hasReliableGeometry(parentIndex: Int): Boolean =
-    (parentIndex < 0 || !clipToOutline) && hasStableGeometry()
+private fun View.hasReliableGeometry(
+    kind: CapturedLayerKind,
+    parentIsReliable: Boolean,
+    transformed: Boolean
+): Boolean = !transformed && parentIsReliable &&
+    (kind == CapturedLayerKind.WINDOW_ROOT || !clipToOutline) && hasStableGeometry()
 
-private fun GlobalBounds.paddingClip(view: ViewGroup): GlobalBounds? =
-    if (view.clipToPadding && view.hasNonZeroPadding()) paddedBounds(view) else null
+private fun GlobalBounds.paddingClip(view: ViewGroup, transform: ViewTransform?): GlobalBounds? {
+    if (!view.clipToPadding || !view.hasNonZeroPadding()) return null
+    return transform?.mapBounds(
+        GlobalBounds(
+            view.paddingLeft.toLong(),
+            view.paddingTop.toLong(),
+            (view.width - view.paddingLeft - view.paddingRight).toLong(),
+            (view.height - view.paddingTop - view.paddingBottom).toLong()
+        )
+    ) ?: paddedBounds(view)
+}
