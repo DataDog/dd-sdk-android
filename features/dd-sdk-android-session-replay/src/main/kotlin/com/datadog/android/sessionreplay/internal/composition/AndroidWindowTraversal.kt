@@ -26,6 +26,7 @@ import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedHiddenViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
+import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewData
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.putTouchOverrideArea
@@ -64,7 +65,8 @@ internal class AndroidWindowTraversal(
     private val viewUtilsInternal: ViewUtilsInternal = ViewUtilsInternal(),
     compositionHostDecomposer: CompositionHostDecomposer? = null,
     private val drawingOrderResolver: ViewGroupDrawingOrderResolver = ViewGroupDrawingOrderResolver(internalLogger),
-    private val rootImagePrivacy: ImagePrivacy = ImagePrivacy.MASK_ALL
+    private val rootImagePrivacy: ImagePrivacy = ImagePrivacy.MASK_ALL,
+    private val pixelCapture: ViewPixelCapture = ViewPixelCapture(internalLogger)
 ) {
     private val occlusionDetector = ViewOcclusionDetector(drawableToColorMapper, viewUtilsInternal, internalLogger)
     private val compositionHostCapture = compositionHostDecomposer?.let {
@@ -163,30 +165,30 @@ internal class AndroidWindowTraversal(
         val kind = resolveLayerKind(item, state, hidden)
         val identity = resolveIdentity(item, kind, state)
         // Read geometry once. Retain the original pixels for coverage and derive the same replay bounds.
-        val transform = resolveUniformScale(view, item.inheritedScale)
-        val pixels = transform?.pixelBounds ?: resolvePixelBounds(view, state.locationOnScreen)
-        val bounds = resolveCapturedBounds(view, pixels, transform != null, state.density)
+        val hasTransform = ViewTransformResolver.hasSpatialTransform(view, item.inheritedScale)
+        val transform = if (hasTransform) ViewTransformResolver.resolve(view) else null
+        val viewScale = transform?.uniformScale ?: 1f
+        val requiresRaster = requiresRasterCapture(hasTransform, transform, kind)
+        val pixels = if (hasTransform) transform?.pixelBounds else resolvePixelBounds(view, state.locationOnScreen)
+        val bounds = resolveCapturedBounds(view, pixels, hasTransform, state.density)
         val ownPrivacy = resolveEffectivePrivacy(view, item.inheritedPrivacy, internalLogger)
         val mappingContext = mappingContext(
             state,
             identity,
             bounds,
             ownPrivacy,
-            viewScale = transform?.uniformScale ?: 1f,
+            viewScale = viewScale,
             isCompositionHost = kind == CapturedLayerKind.COMPOSE_HOST
         )
-        val composition = if (kind == CapturedLayerKind.COMPOSE_HOST) {
+        val composition = if (kind == CapturedLayerKind.COMPOSE_HOST && !hasTransform) {
             captureComposition(view, mappingContext, state, context)
         } else {
             null
         }
         if (!context.shouldContinue()) return
-        val viewData = when {
-            hidden -> hiddenViewMapper.capture(view, mappingContext)
-            else -> mapperRegistry.resolve(view).capture(view, mappingContext)
-        }
-        // A failed decomposition keeps the host's embedded native views out of the replay: walking
-        // them would bypass the Compose privacy modifiers around them.
+        val viewData = captureViewData(item, mappingContext, hidden, requiresRaster, transform)
+        // A Compose host without a decomposition keeps its embedded native views out of the replay:
+        // walking them would bypass the Compose privacy modifiers around them.
         val isUndecomposedHost = kind == CapturedLayerKind.COMPOSE_HOST && composition == null
         val nativeChildren = if (hidden || kind == CapturedLayerKind.COMPOSE_HOST || viewData.isTerminal) {
             null
@@ -197,8 +199,8 @@ internal class AndroidWindowTraversal(
         val pixelPaddingClip = clippingViewGroup?.let { pixels?.paddingClip(it, transform) }
         val paddingClip = resolvePaddingClip(clippingViewGroup, pixelPaddingClip, state.density)
         val pixelClip = resolvePixelClip(view, pixels, transform)
-        val clip = resolveExplicitClip(view, pixels, pixelClip, state.density)
-        val geometryIsReliable = view.hasReliableGeometry(kind, item.isGeometryReliable, transform != null)
+        val clip = resolveExplicitClip(view, pixels, pixelClip, state.density, requiresRaster)
+        val geometryIsReliable = view.hasReliableGeometry(kind, item.isGeometryReliable, hasTransform)
         val copied = CapturedNativeView(
             identity = identity,
             parentIndex = item.parentIndex,
@@ -214,7 +216,7 @@ internal class AndroidWindowTraversal(
             isGeometryReliable = geometryIsReliable,
             kind = kind,
             composition = composition,
-            viewScale = transform?.uniformScale ?: 1f
+            viewScale = viewScale
         )
         val index = state.views.size
         state.views += copied
@@ -240,14 +242,11 @@ internal class AndroidWindowTraversal(
         viewScale = viewScale
     )
 
-    // Only a uniform scale can be represented by native bounds and scalar text metrics.
-    @UiThread
-    private fun resolveUniformScale(view: View, inheritedScale: Float): ViewTransform? =
-        if (ViewTransformResolver.hasSpatialTransform(view, inheritedScale)) {
-            ViewTransformResolver.resolve(view)?.takeIf { it.uniformScale != null }
-        } else {
-            null
-        }
+    private fun requiresRasterCapture(
+        transformed: Boolean,
+        transform: ViewTransform?,
+        kind: CapturedLayerKind
+    ): Boolean = transformed && (transform?.uniformScale == null || kind == CapturedLayerKind.COMPOSE_HOST)
 
     @UiThread
     private fun resolveCapturedBounds(
@@ -259,6 +258,21 @@ internal class AndroidWindowTraversal(
         pixels == null -> viewBoundsResolver.resolveViewGlobalBounds(view, density).toCaptured()
         transformed -> pixels.toTransformedReplayBounds(density)
         else -> pixels.toNormalizedBounds(density)
+    }
+
+    @UiThread
+    private fun captureViewData(
+        item: WorkItem,
+        context: CapturedMappingContext,
+        hidden: Boolean,
+        transformed: Boolean,
+        transform: ViewTransform?
+    ): CapturedViewData = when {
+        hidden -> hiddenViewMapper.capture(item.view, context)
+        transformed -> CapturedViewData.Mapped(
+            pixelCapture.captureTransformed(item.view, context, transform, item.clipToBounds)
+        )
+        else -> mapperRegistry.resolve(item.view).capture(item.view, context)
     }
 
     @UiThread
@@ -384,25 +398,30 @@ internal class AndroidWindowTraversal(
         }
     }
 
+    // Rounded outwards for a rasterized view, whose bitmap has the clip baked in, so that this never trims it.
     @UiThread
     private fun resolveExplicitClip(
         view: View,
         pixels: GlobalBounds?,
         clip: GlobalBounds?,
-        density: Float
-    ): CapturedBounds? = if (pixels != null) clip?.toNormalizedClip(density) else view.clipBoundsOnScreen(density)
+        density: Float,
+        rasterized: Boolean
+    ): CapturedBounds? = when {
+        rasterized -> clip?.toTransformedReplayBounds(density)
+        pixels != null -> clip?.toNormalizedClip(density)
+        else -> view.clipBoundsOnScreen(density)
+    }
 
+    // A placeholder has no bitmap to bake the clip into, so every transformed view keeps its clip.
     @UiThread
-    private fun resolvePixelClip(view: View, pixels: GlobalBounds?, transform: ViewTransform?): GlobalBounds? =
-        if (transform != null) {
-            view.clipBounds?.let {
-                transform.mapBounds(
-                    GlobalBounds(it.left.toLong(), it.top.toLong(), it.width().toLong(), it.height().toLong())
-                )
-            }
-        } else {
-            pixels?.explicitClip(view)
-        }
+    private fun resolvePixelClip(
+        view: View,
+        pixels: GlobalBounds?,
+        transform: ViewTransform?
+    ): GlobalBounds? = when {
+        transform != null -> view.clipBounds?.let { transform.mapBoundingBox(it.toGlobalBounds()) }
+        else -> pixels?.explicitClip(view)
+    }
 
     @UiThread
     private fun pushChildren(
@@ -527,6 +546,8 @@ private fun GlobalBounds.paddedBounds(view: View): GlobalBounds = GlobalBounds(
 private fun GlobalBounds.explicitClip(view: View): GlobalBounds? = view.clipBounds?.let {
     GlobalBounds(x + it.left, y + it.top, it.right.toLong() - it.left, it.bottom.toLong() - it.top)
 }
+
+private fun Rect.toGlobalBounds() = GlobalBounds(left.toLong(), top.toLong(), width().toLong(), height().toLong())
 
 private fun View.sharesNativePaintOrder(): Boolean = this !is SurfaceView && this !is TextureView
 

@@ -38,6 +38,13 @@ internal class ViewTransform(val matrix: FloatArray, val pixelBounds: GlobalBoun
         return GlobalBounds(left, top, right - left, bottom - top)
     }
 
+    /**
+     * Projects a local rectangle under any transform, or null when its corners cannot be bounded.
+     * A rectangle with inverted edges is empty and stays empty: sorting its corners would give it an area.
+     */
+    fun mapBoundingBox(bounds: GlobalBounds): GlobalBounds? =
+        if (bounds.width < 0 || bounds.height < 0) GlobalBounds(0, 0, 0, 0) else projectedBounds(matrix, bounds)
+
     val isAxisAligned: Boolean
         get() = matrix[Matrix.MPERSP_0] == 0f && matrix[Matrix.MPERSP_1] == 0f &&
             (
@@ -120,25 +127,8 @@ internal object ViewTransformResolver {
             )
         }
         if (matrix.any { !it.isFinite() }) return null
-        val xs = doubleArrayOf(0.0, view.width.toDouble(), view.width.toDouble(), 0.0)
-        val ys = doubleArrayOf(0.0, 0.0, view.height.toDouble(), view.height.toDouble())
-        for (index in xs.indices) {
-            val x = xs[index]
-            val y = ys[index]
-            val w = matrix[Matrix.MPERSP_0] * x + matrix[Matrix.MPERSP_1] * y + matrix[Matrix.MPERSP_2]
-            // A perspective plane crossing the camera cannot be bounded by its four corners.
-            if (w <= 0.0 || !w.isFinite()) return null
-            xs[index] = (matrix[Matrix.MSCALE_X] * x + matrix[Matrix.MSKEW_X] * y + matrix[Matrix.MTRANS_X]) / w
-            ys[index] = (matrix[Matrix.MSKEW_Y] * x + matrix[Matrix.MSCALE_Y] * y + matrix[Matrix.MTRANS_Y]) / w
-        }
-        val left = floor(xs.min()).toLong()
-        val top = floor(ys.min()).toLong()
-        val right = ceil(xs.max()).toLong()
-        val bottom = ceil(ys.max()).toLong()
-        val fitsHorizontally = left >= Int.MIN_VALUE && right <= Int.MAX_VALUE
-        val fitsVertically = top >= Int.MIN_VALUE && bottom <= Int.MAX_VALUE
-        if (!fitsHorizontally || !fitsVertically) return null
-        return ViewTransform(matrix, GlobalBounds(left, top, right - left, bottom - top))
+        val bounds = projectedBounds(matrix, GlobalBounds(0, 0, view.width.toLong(), view.height.toLong()))
+        return bounds?.let { ViewTransform(matrix, it) }
     }
 
     @UiThread
@@ -162,6 +152,32 @@ internal object ViewTransformResolver {
                 right[it * MATRIX_DIMENSION + column]
         }.toFloat()
     }
+}
+
+/** The box around the corners [matrix] maps the local [bounds] to, or null when they cannot be bounded. */
+@Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Owned arrays; invalid matrices fail closed.
+private fun projectedBounds(matrix: FloatArray, bounds: GlobalBounds): GlobalBounds? {
+    val right = (bounds.x + bounds.width).toDouble()
+    val bottom = (bounds.y + bounds.height).toDouble()
+    val xs = doubleArrayOf(bounds.x.toDouble(), right, right, bounds.x.toDouble())
+    val ys = doubleArrayOf(bounds.y.toDouble(), bounds.y.toDouble(), bottom, bottom)
+    for (index in xs.indices) {
+        val x = xs[index]
+        val y = ys[index]
+        val w = matrix[Matrix.MPERSP_0] * x + matrix[Matrix.MPERSP_1] * y + matrix[Matrix.MPERSP_2]
+        // A perspective plane crossing the camera cannot be bounded by its four corners.
+        if (w <= 0.0 || !w.isFinite()) return null
+        xs[index] = (matrix[Matrix.MSCALE_X] * x + matrix[Matrix.MSKEW_X] * y + matrix[Matrix.MTRANS_X]) / w
+        ys[index] = (matrix[Matrix.MSKEW_Y] * x + matrix[Matrix.MSCALE_Y] * y + matrix[Matrix.MTRANS_Y]) / w
+    }
+    val left = floor(xs.min()).toLong()
+    val top = floor(ys.min()).toLong()
+    val projectedRight = ceil(xs.max()).toLong()
+    val projectedBottom = ceil(ys.max()).toLong()
+    val fitsHorizontally = left >= Int.MIN_VALUE && projectedRight <= Int.MAX_VALUE
+    val fitsVertically = top >= Int.MIN_VALUE && projectedBottom <= Int.MAX_VALUE
+    if (!fitsHorizontally || !fitsVertically) return null
+    return GlobalBounds(left, top, projectedRight - left, projectedBottom - top)
 }
 
 private const val MATRIX_DIMENSION = 3

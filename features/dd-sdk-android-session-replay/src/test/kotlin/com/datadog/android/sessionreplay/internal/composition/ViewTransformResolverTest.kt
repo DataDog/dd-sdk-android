@@ -100,6 +100,43 @@ internal class ViewTransformResolverTest {
         assertThat(ViewTransformResolver.resolve(stubView)).isNull()
     }
 
+    @Test
+    fun `M bound the corners W mapBoundingBox {rotated transform}`() {
+        // Given: a 90-degree rotation, as resolved for a view at (125, 175).
+        val fakeTransform = ViewTransform(
+            floatArrayOf(0f, -1f, 175f, 1f, 0f, 175f, 0f, 0f, 1f),
+            GlobalBounds(125, 175, 50, 100)
+        )
+
+        // When / Then
+        assertThat(fakeTransform.mapBoundingBox(GlobalBounds(10, 5, 50, 20))).isEqualTo(GlobalBounds(150, 185, 20, 50))
+    }
+
+    @Test
+    fun `M keep the rectangle empty W mapBoundingBox {inverted edges}`() {
+        // Given: a uniform 2x scale.
+        val fakeTransform = ViewTransform(
+            floatArrayOf(2f, 0f, 0f, 0f, 2f, 0f, 0f, 0f, 1f),
+            GlobalBounds(0, 0, 200, 100)
+        )
+
+        // When / Then
+        assertThat(fakeTransform.mapBoundingBox(GlobalBounds(80, 0, -60, 40))).isEqualTo(GlobalBounds(0, 0, 0, 0))
+        assertThat(fakeTransform.mapBoundingBox(GlobalBounds(0, 40, 80, -30))).isEqualTo(GlobalBounds(0, 0, 0, 0))
+    }
+
+    @Test
+    fun `M return null W mapBoundingBox {corner crosses the camera}`() {
+        // Given
+        val fakeTransform = ViewTransform(
+            floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, -0.02f, 0f, 1f),
+            GlobalBounds(0, 0, 100, 50)
+        )
+
+        // When / Then
+        assertThat(fakeTransform.mapBoundingBox(GlobalBounds(0, 0, 100, 50))).isNull()
+    }
+
     private fun view(width: Int, height: Int, x: Int, y: Int, values: FloatArray? = null): ViewGroup {
         val stubView: ViewGroup = mock()
         whenever(stubView.width).thenReturn(width)

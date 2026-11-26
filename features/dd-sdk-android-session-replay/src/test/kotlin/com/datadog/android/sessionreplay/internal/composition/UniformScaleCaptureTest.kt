@@ -164,7 +164,8 @@ internal class UniformScaleCaptureTest {
             internalLogger = mock(),
             textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
             viewIdentifierResolver = mockIdentifiers,
-            rootImagePrivacy = ImagePrivacy.MASK_ALL
+            rootImagePrivacy = ImagePrivacy.MASK_ALL,
+            pixelCapture = fakePixelCapture
         )
         return testedTraversal.traverseWindow(stubRoot, fakeFactory.window("window"), fakeFactory, fakeGeneration)
             as WindowCopyResult.Present
