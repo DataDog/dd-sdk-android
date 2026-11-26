@@ -54,7 +54,7 @@ def main() -> int:
             emulator_for_api_level(
                 label="api-37",
                 api_level=37,
-                runs=(core_it_run, flags_privacy_run, compose_replay_run, ndk_run),
+                runs=(core_it_run, flags_privacy_run, ndk_run, compose_replay_run),
             ),
         ),
         dry_run_only=arguments.dry_run,
