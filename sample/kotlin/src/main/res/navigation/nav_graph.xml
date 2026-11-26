@@ -42,6 +42,11 @@
             android:label="@string/title_vitals"/>
 
     <fragment
+        android:id="@+id/fragment_memory"
+        android:name="com.datadog.android.sample.memory.MemoryFragment"
+        android:label="@string/title_memory"/>
+
+    <fragment
         android:id="@+id/fragment_webview"
         android:name="com.datadog.android.sample.webview.WebFragment"
         android:label="@string/title_webview"/>

@@ -112,6 +112,16 @@
                 app:layout_constraintTop_toBottomOf="@id/rum_section"/>
 
         <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/navigation_memory"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_margin="8dp"
+                android:text="@string/title_memory"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/navigation_vitals"/>
+
+        <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/navigation_webview"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -120,7 +130,7 @@
                 android:drawableStart="@drawable/ic_webview_black_24dp"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/navigation_vitals"/>
+                app:layout_constraintTop_toBottomOf="@id/navigation_memory"/>
 
         <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/navigation_data_list"
