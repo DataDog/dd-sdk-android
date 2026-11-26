@@ -50,6 +50,8 @@ internal class ComposeRecordingTestFixture(context: Context, imagePrivacy: Image
     fun decode(wireframe: MobileSegment.Wireframe.ImageWireframe): Bitmap = recordingFixture.decode(wireframe)
 }
 
-internal fun Forge.aSolidBitmap(color: Int): Bitmap =
-    Bitmap.createBitmap(anInt(min = 16, max = 64), anInt(min = 16, max = 64), Bitmap.Config.ARGB_8888)
-        .apply { eraseColor(color) }
+internal fun Forge.aSolidBitmap(
+    color: Int,
+    width: Int = anInt(min = 16, max = 64),
+    height: Int = anInt(min = 16, max = 64)
+): Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }

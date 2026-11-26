@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils.Companion.COLOR_UNSPECIFIED
@@ -84,6 +85,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.stream.Stream
+import kotlin.math.ceil
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -1508,10 +1510,15 @@ internal class SemanticsUtilsTest {
     }
 
     @Test
-    fun `M return async bitmap W resolveSemanticsPainter { async image }`() {
+    fun `M return async bitmap W resolveSemanticsPainter { async image }`(
+        @IntForgery(min = 1000, max = 5000) fakeSizePx: Int
+    ) {
         // Given
         val mockBitmapPainter = mock<BitmapPainter>()
-        val mockBitmap = mock<Bitmap>()
+        val mockBitmap = mock<Bitmap> {
+            on { width } doReturn fakeSizePx
+            on { height } doReturn fakeSizePx
+        }
         val fakeContentScale = ContentScale.FillWidth
         val fakeAlignment = Alignment.BottomEnd
         whenever(mockReflectionUtils.getAsyncImagePainter(mockSemanticsNode)) doReturn mockBitmapPainter
@@ -1533,6 +1540,47 @@ internal class SemanticsUtilsTest {
             )
         )
         verify(mockBitmap, never()).copy(any(), any())
+    }
+
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M mark contextual W resolveSemanticsPainter { image of 100dp or more }`(
+        forge: Forge,
+        @BoolForgery fakeIsWidthLarge: Boolean
+    ) {
+        // Given
+        val fakeThresholdPx = ceil(IMAGE_DIMEN_CONSIDERED_PII_IN_DP * fakeDensity).toInt()
+        val fakeSmallPx = forge.anInt(min = 1, max = fakeThresholdPx)
+        val fakeLargePx = fakeThresholdPx + forge.anInt(min = 0, max = 1000)
+        val fakeBitmap = stubImagePainter(
+            forge.aValueFrom(PainterKind::class.java),
+            if (fakeIsWidthLarge) fakeLargePx else fakeSmallPx,
+            if (fakeIsWidthLarge) fakeSmallPx else fakeLargePx
+        )
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, mockInternalLogger)
+
+        // Then
+        assertThat(result).isEqualTo(BitmapInfo(bitmap = fakeBitmap, isContextualImage = true))
+    }
+
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M not mark contextual W resolveSemanticsPainter { image under 100dp }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeMaxPx = ceil(IMAGE_DIMEN_CONSIDERED_PII_IN_DP * fakeDensity).toInt()
+        val fakeBitmap = stubImagePainter(
+            forge.aValueFrom(PainterKind::class.java),
+            forge.anInt(min = 1, max = fakeMaxPx),
+            forge.anInt(min = 1, max = fakeMaxPx)
+        )
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, mockInternalLogger)
+
+        // Then
+        assertThat(result).isEqualTo(BitmapInfo(bitmap = fakeBitmap, isContextualImage = false))
     }
 
     @Test
@@ -1793,6 +1841,39 @@ internal class SemanticsUtilsTest {
         on { boundsInRoot } doReturn fakeBounds
         on { config } doReturn fakeConfig
         on { parent } doReturn fakeParent
+    }
+
+    private fun stubImagePainter(kind: PainterKind, fakeWidth: Int, fakeHeight: Int): Bitmap {
+        val mockBitmap = mock<Bitmap> {
+            on { width } doReturn fakeWidth
+            on { height } doReturn fakeHeight
+        }
+        when (kind) {
+            PainterKind.LOCAL_BITMAP -> {
+                val mockPainter = mock<BitmapPainter>()
+                whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn mockPainter
+                whenever(mockReflectionUtils.getBitmapInBitmapPainter(mockPainter)) doReturn mockBitmap
+            }
+
+            PainterKind.LOCAL_VECTOR -> {
+                val mockPainter = mock<VectorPainter>()
+                whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn mockPainter
+                whenever(mockReflectionUtils.getBitmapInVectorPainter(mockPainter)) doReturn mockBitmap
+            }
+
+            PainterKind.ASYNC -> {
+                val mockPainter = mock<BitmapPainter>()
+                whenever(mockReflectionUtils.getAsyncImagePainter(mockSemanticsNode)) doReturn mockPainter
+                whenever(mockReflectionUtils.getBitmapInBitmapPainter(mockPainter)) doReturn mockBitmap
+            }
+        }
+        return mockBitmap
+    }
+
+    internal enum class PainterKind {
+        LOCAL_BITMAP,
+        LOCAL_VECTOR,
+        ASYNC
     }
 
     internal enum class RootImageMismatch {

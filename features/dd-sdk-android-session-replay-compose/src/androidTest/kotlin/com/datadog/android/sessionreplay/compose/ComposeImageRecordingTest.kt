@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose
 
+import android.graphics.Bitmap
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.compose.foundation.Image
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.platform.app.InstrumentationRegistry
+import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.model.MobileSegment
 import fr.xgouchet.elmyr.junit4.ForgeRule
@@ -113,19 +115,33 @@ internal class ComposeImageRecordingTest {
 
     @Test
     fun `M_maskRootFillingPhoto_W_map_imagePrivacyMaskAll`() {
+        assertRootFillingPhotoIsMasked(ImagePrivacy.MASK_ALL, forge.aSolidBitmap(forge.anInt() or AndroidColor.BLACK))
+    }
+
+    @Test
+    fun `M_maskLargeRootFillingPhoto_W_map_imagePrivacyMaskLargeOnly`() {
+        val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        val largePx = ((IMAGE_DIMEN_CONSIDERED_PII_IN_DP + 50) * density).toInt()
+
+        assertRootFillingPhotoIsMasked(
+            ImagePrivacy.MASK_LARGE_ONLY,
+            forge.aSolidBitmap(forge.anInt() or AndroidColor.BLACK, largePx, largePx)
+        )
+    }
+
+    private fun assertRootFillingPhotoIsMasked(imagePrivacy: ImagePrivacy, bitmap: Bitmap) {
         // Given
-        val bitmap = forge.aSolidBitmap(forge.anInt() or AndroidColor.BLACK).asImageBitmap()
         lateinit var card: ComposeView
         val testedRecorder = ComposeRecordingTestFixture(
             InstrumentationRegistry.getInstrumentation().targetContext,
-            ImagePrivacy.MASK_ALL
+            imagePrivacy
         )
         composeTestRule.setContent {
             AndroidView(
                 factory = { context ->
                     ComposeView(context).apply {
                         card = this
-                        setContent { Image(bitmap, "photo", Modifier.fillMaxSize()) }
+                        setContent { Image(bitmap.asImageBitmap(), "photo", Modifier.fillMaxSize()) }
                     }
                 }
             )

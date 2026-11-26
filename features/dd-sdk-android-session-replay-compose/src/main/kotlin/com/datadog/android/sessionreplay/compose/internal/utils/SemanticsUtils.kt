@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.sampling.RateBasedSampler
+import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
@@ -159,10 +160,12 @@ internal class SemanticsUtils(
         semanticsNode: SemanticsNode,
         internalLogger: InternalLogger
     ): BitmapInfo? {
-        val (painter, isContextualImage) = resolvePainter(semanticsNode)
-        if (painter == null) return null
+        val painter = resolvePainter(semanticsNode) ?: return null
 
         val bitmap = resolveBitmapFromPainter(painter, internalLogger)
+        // Compose cannot tell a bundled image from user content, so, as for an ImageView, size is the
+        // only signal, whatever the painter.
+        val isContextualImage = bitmap?.isLargeImage(semanticsNode.layoutInfo.density.density) == true
 
         bitmap?.let {
             sendBitmapInfoTelemetry(it, isContextualImage, internalLogger)
@@ -183,25 +186,27 @@ internal class SemanticsUtils(
         }
     }
 
-    private fun resolvePainter(semanticsNode: SemanticsNode): Pair<Painter?, Boolean> {
-        var isContextualImage = false
+    private fun resolvePainter(semanticsNode: SemanticsNode): Painter? {
         var painter = reflectionUtils.getLocalImagePainter(semanticsNode)
 
         // Try to resolve Coil AsyncImagePainter.
         if (painter == null) {
-            isContextualImage = true
             painter = reflectionUtils.getAsyncImagePainter(semanticsNode)
         }
         // In some versions of Coil, bitmap painter is nested in `AsyncImagePainter`
         if (painter != null && reflectionUtils.isAsyncImagePainter(painter)) {
-            isContextualImage = true
             painter = reflectionUtils.getNestedPainter(painter)
         }
         // Try to resolve Coil3 painter if is still null.
         if (painter == null) {
             painter = reflectionUtils.getCoil3AsyncImagePainter(semanticsNode)
         }
-        return painter to isContextualImage
+        return painter
+    }
+
+    private fun Bitmap.isLargeImage(density: Float): Boolean {
+        return width / density >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
+            height / density >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
     }
 
     private fun resolveBitmapFromPainter(painter: Painter, internalLogger: InternalLogger): Bitmap? {
