@@ -93,7 +93,6 @@ dependencies {
     }
     testImplementation(libs.coilCompose)
     androidTestImplementation(testFixtures(project(":features:dd-sdk-android-session-replay")))
-    androidTestImplementation(platform(libs.androidXComposeTestBom))
     androidTestImplementation(libs.androidXComposeUiTestJUnit4)
     androidTestImplementation(libs.androidXComposeUiTestManifest)
     androidTestImplementation(libs.bundles.integrationTests)
