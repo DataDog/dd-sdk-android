@@ -1681,6 +1681,20 @@ internal class SemanticsUtilsTest {
     }
 
     @Test
+    fun `M not resolve bounds W isNodePositionUnavailable { leaf at origin is not an image }`() {
+        // Given
+        whenever(mockSemanticsNode.children) doReturn emptyList()
+        whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isTrue()
+        verify(mockSemanticsNode, never()).boundsInRoot
+    }
+
+    @Test
     fun `M preserve nodes outside origin leaf guard W isNodePositionUnavailable`(
         @BoolForgery fakeIsLeaf: Boolean,
         @FloatForgery(min = 1f, max = 1000f) fakeX: Float,

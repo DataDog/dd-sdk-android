@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.compose.internal
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -34,8 +35,9 @@ internal fun SemanticsNode.isPositionedAtOrigin(): Boolean {
 internal fun SemanticsNode.isImageFillingNonScrollableRoot(): Boolean {
     val isPlacedImage = config.getOrNull(SemanticsProperties.Role) == Role.Image &&
         layoutInfo.isAttached && layoutInfo.isPlaced
-    val bounds = boundsInRoot
-    if (!isPlacedImage || bounds.isEmpty) {
+    // This runs for every leaf at the origin, so only resolve the bounds of placed images.
+    val bounds = if (isPlacedImage) boundsInRoot else Rect.Zero
+    if (bounds.isEmpty) {
         return false
     }
     // RUM-9030's scrolling guard must also cover viewport-sized images in lazy lists.
