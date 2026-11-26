@@ -16,6 +16,7 @@ import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.Root
 import com.datadog.android.sessionreplay.fixtures.SessionReplayRecordingTestFixture
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
+import fr.xgouchet.elmyr.Forge
 
 /** Runs production Compose mappers and retains the encoded image resources. */
 internal class ComposeRecordingTestFixture(context: Context, imagePrivacy: ImagePrivacy = ImagePrivacy.MASK_NONE) {
@@ -48,3 +49,7 @@ internal class ComposeRecordingTestFixture(context: Context, imagePrivacy: Image
 
     fun decode(wireframe: MobileSegment.Wireframe.ImageWireframe): Bitmap = recordingFixture.decode(wireframe)
 }
+
+internal fun Forge.aSolidBitmap(color: Int): Bitmap =
+    Bitmap.createBitmap(anInt(min = 16, max = 64), anInt(min = 16, max = 64), Bitmap.Config.ARGB_8888)
+        .apply { eraseColor(color) }

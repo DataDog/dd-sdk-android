@@ -50,11 +50,7 @@ internal class ComposeScrollingRecordingTest(orientation: Orientation) {
     @Test
     fun `M_omitOriginDuplicates_W_createComposeWireframes_duringAnimatedScroll`() {
         // Given
-        val bitmap = Bitmap.createBitmap(
-            forge.anInt(min = 16, max = 64),
-            forge.anInt(min = 16, max = 64),
-            Bitmap.Config.ARGB_8888
-        ).apply { eraseColor(forge.anInt() or Color.BLACK) }.asImageBitmap()
+        val bitmap = forge.aSolidBitmap(forge.anInt() or Color.BLACK).asImageBitmap()
         val testedRecorder = ComposeRecordingTestFixture(InstrumentationRegistry.getInstrumentation().targetContext)
         lateinit var animateTo: (Int) -> Job
         lateinit var listState: LazyListState

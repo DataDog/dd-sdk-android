@@ -40,11 +40,7 @@ internal class ComposeImageRecordingTest {
     fun `M_recordRootFillingPhotosAtScreenCoordinates_W_map_beforeAndAfterNativeScroll`() {
         // Given
         val fakePhotoColor = forge.anInt() or AndroidColor.BLACK
-        val bitmap = Bitmap.createBitmap(
-            forge.anInt(min = 16, max = 64),
-            forge.anInt(min = 16, max = 64),
-            Bitmap.Config.ARGB_8888
-        ).apply { eraseColor(fakePhotoColor) }.asImageBitmap()
+        val bitmap = forge.aSolidBitmap(fakePhotoColor).asImageBitmap()
         val cards = mutableListOf<ComposeView>()
         lateinit var scrollView: ScrollView
         val testedRecorder = ComposeRecordingTestFixture(InstrumentationRegistry.getInstrumentation().targetContext)
@@ -106,23 +102,9 @@ internal class ComposeImageRecordingTest {
                 assertEquals(0, testedRecorder.pendingJobs)
                 val recorded = testedRecorder.decode(image)
                 val pixel = recorded.getPixel(recorded.width / 2, recorded.height / 2)
-                // Lossy WebP shifts a solid colour by up to 5 per channel, so keep a margin.
-                val lossyTolerance = 10.0
-                assertEquals(
-                    AndroidColor.red(fakePhotoColor).toDouble(),
-                    AndroidColor.red(pixel).toDouble(),
-                    lossyTolerance
-                )
-                assertEquals(
-                    AndroidColor.green(fakePhotoColor).toDouble(),
-                    AndroidColor.green(pixel).toDouble(),
-                    lossyTolerance
-                )
-                assertEquals(
-                    AndroidColor.blue(fakePhotoColor).toDouble(),
-                    AndroidColor.blue(pixel).toDouble(),
-                    lossyTolerance
-                )
+                assertSimilar(AndroidColor.red(fakePhotoColor), AndroidColor.red(pixel))
+                assertSimilar(AndroidColor.green(fakePhotoColor), AndroidColor.green(pixel))
+                assertSimilar(AndroidColor.blue(fakePhotoColor), AndroidColor.blue(pixel))
                 assertEquals(255, AndroidColor.alpha(pixel))
                 recordedPositions.add(image.y)
             }
@@ -133,11 +115,7 @@ internal class ComposeImageRecordingTest {
     @Test
     fun `M_maskRootFillingPhoto_W_map_imagePrivacyMaskAll`() {
         // Given
-        val bitmap = Bitmap.createBitmap(
-            forge.anInt(min = 16, max = 64),
-            forge.anInt(min = 16, max = 64),
-            Bitmap.Config.ARGB_8888
-        ).apply { eraseColor(forge.anInt() or AndroidColor.BLACK) }.asImageBitmap()
+        val bitmap = forge.aSolidBitmap(forge.anInt() or AndroidColor.BLACK).asImageBitmap()
         lateinit var card: ComposeView
         val testedRecorder = ComposeRecordingTestFixture(
             InstrumentationRegistry.getInstrumentation().targetContext,
@@ -165,4 +143,8 @@ internal class ComposeImageRecordingTest {
             assertTrue(testedRecorder.resources.isEmpty())
         }
     }
+
+    // Lossy WebP shifts a solid colour by up to 5 per channel, so keep a margin.
+    private fun assertSimilar(expectedChannel: Int, actualChannel: Int) =
+        assertEquals(expectedChannel.toDouble(), actualChannel.toDouble(), 10.0)
 }
