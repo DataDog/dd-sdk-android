@@ -65,6 +65,7 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
@@ -1561,7 +1562,7 @@ internal class SemanticsUtilsTest {
         )
     }
 
-    @Test
+    @RepeatedTest(REPEAT_COUNT)
     fun `M check layout availability W isNodePositionUnavailable { leaf at origin }`(
         @BoolForgery fakeIsAttached: Boolean,
         @BoolForgery fakeIsPlaced: Boolean,
@@ -1581,7 +1582,7 @@ internal class SemanticsUtilsTest {
         assertThat(result).isEqualTo(!(fakeIsAttached && fakeIsPlaced))
     }
 
-    @Test
+    @RepeatedTest(REPEAT_COUNT)
     fun `M keep leaf at origin unavailable W isNodePositionUnavailable { not a root-filling image }`(
         forge: Forge,
         @IntForgery(min = 1, max = 1000) fakeWidth: Int,
@@ -1614,7 +1615,7 @@ internal class SemanticsUtilsTest {
         assertThat(result).isTrue()
     }
 
-    @Test
+    @RepeatedTest(REPEAT_COUNT)
     fun `M skip full root image inside scroll container W isNodePositionUnavailable`(
         @BoolForgery fakeIsVertical: Boolean,
         @BoolForgery fakeIsActionOnly: Boolean,
@@ -1681,6 +1682,22 @@ internal class SemanticsUtilsTest {
     }
 
     @Test
+    fun `M skip full root image W isNodePositionUnavailable { image is a scroll container itself }`(
+        @IntForgery(min = 1, max = 100) fakeDimension: Int
+    ) {
+        // Given
+        val fakeBounds = rectOf(fakeDimension, fakeDimension)
+        stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds))
+        whenever(mockConfig.contains(SemanticsProperties.VerticalScrollAxisRange)) doReturn true
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isTrue()
+    }
+
+    @Test
     fun `M not resolve bounds W isNodePositionUnavailable { leaf at origin is not an image }`() {
         // Given
         whenever(mockSemanticsNode.children) doReturn emptyList()
@@ -1694,7 +1711,7 @@ internal class SemanticsUtilsTest {
         verify(mockSemanticsNode, never()).boundsInRoot
     }
 
-    @Test
+    @RepeatedTest(REPEAT_COUNT)
     fun `M preserve nodes outside origin leaf guard W isNodePositionUnavailable`(
         @BoolForgery fakeIsLeaf: Boolean,
         @FloatForgery(min = 1f, max = 1000f) fakeX: Float,
@@ -1799,6 +1816,9 @@ internal class SemanticsUtilsTest {
          * 11px / 10f = 1.1 → toLong() = 1 > 0, so 11 is the minimum safe span.
          */
         private const val MIN_VISIBLE_PX = 11
+
+        /** Repetitions that let forged booleans and enums reach every branch of a guard. */
+        private const val REPEAT_COUNT = 16
 
         /**
          * Constant representing an unknown/unsupported TextOverflow Int value.
