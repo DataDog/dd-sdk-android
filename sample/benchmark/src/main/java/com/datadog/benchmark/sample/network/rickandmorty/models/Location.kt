@@ -59,3 +59,9 @@ internal data class LocationResponse(
         val prev: String?
     )
 }
+
+@Serializable
+class TestFoo private constructor(
+    val x: Int,
+    val y: Int
+)
