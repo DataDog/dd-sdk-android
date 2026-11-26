@@ -1646,6 +1646,41 @@ internal class SemanticsUtilsTest {
     }
 
     @Test
+    fun `M keep leaf at origin unavailable W isNodePositionUnavailable { fills its parent not the root }`(
+        @IntForgery(min = 1, max = 1000) fakeWidth: Int,
+        @IntForgery(min = 1, max = 1000) fakeHeight: Int
+    ) {
+        // Given
+        val fakeBounds = rectOf(fakeWidth, fakeHeight)
+        val fakeRoot = stubAncestor(rectOf(fakeWidth * 2, fakeHeight))
+        stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds, fakeRoot))
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isTrue()
+    }
+
+    @Test
+    fun `M skip full root image W isNodePositionUnavailable { scroll container above the parent }`(
+        @IntForgery(min = 1, max = 100) fakeDimension: Int
+    ) {
+        // Given
+        val fakeBounds = rectOf(fakeDimension, fakeDimension)
+        val fakeScrollConfig = SemanticsConfiguration()
+        fakeScrollConfig[SemanticsProperties.VerticalScrollAxisRange] = ScrollAxisRange({ 0f }, { 1f }, false)
+        val fakeScrollContainer = stubAncestor(fakeBounds, fakeConfig = fakeScrollConfig)
+        stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds, fakeScrollContainer))
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isTrue()
+    }
+
+    @Test
     fun `M preserve nodes outside origin leaf guard W isNodePositionUnavailable`(
         @BoolForgery fakeIsLeaf: Boolean,
         @FloatForgery(min = 1f, max = 1000f) fakeX: Float,
