@@ -101,6 +101,7 @@ internal class ComposeScrollingRecordingTest(orientation: Orientation) {
                 CapturedFrame(
                     wireframes = testedRecorder.map(root),
                     originIds = imageNodes.filter { it.positionInRoot == Offset.Zero }.map { it.id.toLong() },
+                    hasUnplacedOrigin = imageNodes.any { it.positionInRoot == Offset.Zero && !it.layoutInfo.isPlaced },
                     positions = imageNodes.mapNotNull { node ->
                         val index = checkNotNull(node.config.getOrNull(SemanticsProperties.ContentDescription))
                             .single().removePrefix("photo-").toInt()
@@ -134,7 +135,7 @@ internal class ComposeScrollingRecordingTest(orientation: Orientation) {
             "Check recorded coordinates against visible list layout positions",
             frames.sumOf { frame -> frame.wireframes.count { frame.positions.containsKey(it.id) } } > 1
         )
-        assertTrue("Exercise the origin guard during scrolling", frames.flatMap { it.originIds }.isNotEmpty())
+        assertTrue("Capture unplaced images at the origin while scrolling", frames.any { it.hasUnplacedOrigin })
         frames.forEachIndexed { index, frame ->
             val wireframes = frame.wireframes
             val ids = wireframes.map { it.id }
@@ -166,6 +167,7 @@ internal class ComposeScrollingRecordingTest(orientation: Orientation) {
     private class CapturedFrame(
         val wireframes: List<MobileSegment.Wireframe.ImageWireframe>,
         val originIds: List<Long>,
+        val hasUnplacedOrigin: Boolean,
         val positions: Map<Long, Long>
     )
 
