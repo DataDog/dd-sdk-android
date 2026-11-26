@@ -40,7 +40,7 @@ import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.TimeUnit
 
 /** Captures production image resources synchronously for recorder integration tests. */
-class SessionReplayRecordingTestFixture(context: Context) {
+class SessionReplayRecordingTestFixture(context: Context, imagePrivacy: ImagePrivacy = ImagePrivacy.MASK_NONE) {
     val resources = mutableMapOf<String, ByteArray>()
     var pendingJobs = 0
         private set
@@ -104,7 +104,7 @@ class SessionReplayRecordingTestFixture(context: Context) {
             screenDensity = displayMetrics.density
         ),
         imageWireframeHelper = helper,
-        imagePrivacy = ImagePrivacy.MASK_NONE,
+        imagePrivacy = imagePrivacy,
         textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
         touchPrivacyManager = TouchPrivacyManager(TouchPrivacy.SHOW),
         interopViewCallback = object : InteropViewCallback {

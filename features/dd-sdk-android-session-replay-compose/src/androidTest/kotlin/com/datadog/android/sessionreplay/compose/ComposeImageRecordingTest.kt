@@ -20,6 +20,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.platform.app.InstrumentationRegistry
+import com.datadog.android.sessionreplay.ImagePrivacy
+import com.datadog.android.sessionreplay.model.MobileSegment
 import fr.xgouchet.elmyr.junit4.ForgeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -126,5 +128,41 @@ internal class ComposeImageRecordingTest {
             }
         }
         assertTrue(recordedPositions[1] < recordedPositions[0])
+    }
+
+    @Test
+    fun `M_maskRootFillingPhoto_W_map_imagePrivacyMaskAll`() {
+        // Given
+        val bitmap = Bitmap.createBitmap(
+            forge.anInt(min = 16, max = 64),
+            forge.anInt(min = 16, max = 64),
+            Bitmap.Config.ARGB_8888
+        ).apply { eraseColor(forge.anInt() or AndroidColor.BLACK) }.asImageBitmap()
+        lateinit var card: ComposeView
+        val testedRecorder = ComposeRecordingTestFixture(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            ImagePrivacy.MASK_ALL
+        )
+        composeTestRule.setContent {
+            AndroidView(
+                factory = { context ->
+                    ComposeView(context).apply {
+                        card = this
+                        setContent { Image(bitmap, "photo", Modifier.fillMaxSize()) }
+                    }
+                }
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnIdle {
+            // When
+            val wireframes = testedRecorder.mapWireframes(card)
+
+            // Then
+            assertTrue(wireframes.any { it is MobileSegment.Wireframe.PlaceholderWireframe })
+            assertTrue(wireframes.none { it is MobileSegment.Wireframe.ImageWireframe })
+            assertTrue(testedRecorder.resources.isEmpty())
+        }
     }
 }

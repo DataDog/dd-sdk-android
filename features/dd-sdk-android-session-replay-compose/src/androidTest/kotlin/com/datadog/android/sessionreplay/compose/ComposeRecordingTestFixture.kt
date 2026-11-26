@@ -11,27 +11,31 @@ import android.graphics.Bitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.RootSemanticsNodeMapper
 import com.datadog.android.sessionreplay.fixtures.SessionReplayRecordingTestFixture
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
 
 /** Runs production Compose mappers and retains the encoded image resources. */
-internal class ComposeRecordingTestFixture(context: Context) {
-    private val recordingFixture = SessionReplayRecordingTestFixture(context)
+internal class ComposeRecordingTestFixture(context: Context, imagePrivacy: ImagePrivacy = ImagePrivacy.MASK_NONE) {
+    private val recordingFixture = SessionReplayRecordingTestFixture(context, imagePrivacy)
     private val rootMapper = RootSemanticsNodeMapper(DefaultColorStringFormatter)
     private val viewMappers = ComposeExtensionSupport().getCustomViewMappers()
 
     val resources: Map<String, ByteArray> get() = recordingFixture.resources
     val pendingJobs: Int get() = recordingFixture.pendingJobs
 
-    fun map(view: ComposeView): List<MobileSegment.Wireframe.ImageWireframe> =
+    fun mapWireframes(view: ComposeView): List<MobileSegment.Wireframe> =
         viewMappers.first { it.supportsView(view) }.getUnsafeMapper().map(
             view,
             recordingFixture.mappingContext,
             recordingFixture.callback,
             InternalLogger.UNBOUND
-        ).filterIsInstance<MobileSegment.Wireframe.ImageWireframe>()
+        )
+
+    fun map(view: ComposeView): List<MobileSegment.Wireframe.ImageWireframe> =
+        mapWireframes(view).filterIsInstance<MobileSegment.Wireframe.ImageWireframe>()
 
     fun map(root: SemanticsNode): List<MobileSegment.Wireframe.ImageWireframe> =
         rootMapper.createComposeWireframes(
