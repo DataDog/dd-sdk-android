@@ -497,6 +497,9 @@ class SampleApplication : Application() {
         logger.addTag("build_type", BuildConfig.BUILD_TYPE)
 
         Timber.plant(DatadogTree(logger))
+        if (BuildConfig.DEBUG) {
+            Timber.plant(Timber.DebugTree())
+        }
     }
 
     companion object {
