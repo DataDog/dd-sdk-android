@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.internal.composition
 import android.graphics.Matrix
 import android.view.View
 import androidx.annotation.UiThread
+import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import java.util.IdentityHashMap
 import kotlin.math.ceil
@@ -16,6 +17,27 @@ import kotlin.math.floor
 
 /** UI-owned matrix values; no live hierarchy is retained by the resulting pixel capture. */
 internal class ViewTransform(val matrix: FloatArray, val pixelBounds: GlobalBounds) {
+    /** Only a positive uniform scale can be represented by native bounds and scalar text metrics. */
+    val uniformScale: Float?
+        get() {
+            val scale = matrix[Matrix.MSCALE_X]
+            val supported = scale > 0f && scale == matrix[Matrix.MSCALE_Y] && matrix[Matrix.MSKEW_X] == 0f &&
+                matrix[Matrix.MSKEW_Y] == 0f && matrix[Matrix.MPERSP_0] == 0f &&
+                matrix[Matrix.MPERSP_1] == 0f && matrix[Matrix.MPERSP_2] == 1f
+            return if (supported) scale else null
+        }
+
+    /** Projects local rectangular clips for the uniform-scale semantic path. */
+    @Suppress("UnsafeThirdPartyFunctionCall") // Finite primitive arithmetic over a validated uniform matrix.
+    fun mapBounds(bounds: GlobalBounds): GlobalBounds {
+        val scale = matrix[Matrix.MSCALE_X].toDouble()
+        val left = floor(matrix[Matrix.MTRANS_X] + bounds.x * scale).toLong()
+        val top = floor(matrix[Matrix.MTRANS_Y] + bounds.y * scale).toLong()
+        val right = ceil(matrix[Matrix.MTRANS_X] + (bounds.x + bounds.width) * scale).toLong()
+        val bottom = ceil(matrix[Matrix.MTRANS_Y] + (bounds.y + bounds.height) * scale).toLong()
+        return GlobalBounds(left, top, right - left, bottom - top)
+    }
+
     val isAxisAligned: Boolean
         get() = matrix[Matrix.MPERSP_0] == 0f && matrix[Matrix.MPERSP_1] == 0f &&
             (
@@ -24,10 +46,22 @@ internal class ViewTransform(val matrix: FloatArray, val pixelBounds: GlobalBoun
                 )
 }
 
+@Suppress("UnsafeThirdPartyFunctionCall") // floor/ceil on primitive doubles cannot throw.
+internal fun GlobalBounds.toTransformedReplayBounds(density: Float): CapturedBounds {
+    val scale = if (density == 0f) 1.0 else 1.0 / density
+    val left = floor(x * scale).toLong()
+    val top = floor(y * scale).toLong()
+    val right = ceil((x + width) * scale).toLong()
+    val bottom = ceil((y + height) * scale).toLong()
+    return CapturedBounds(left, top, right - left, bottom - top)
+}
+
 /** Equivalent to concatenating View matrices through the hierarchy, also on API 23–28. */
 internal object ViewTransformResolver {
     @UiThread
-    fun hasSpatialTransform(view: View): Boolean {
+    @Suppress("ReturnCount") // Known inherited scale and identity matrices avoid an unnecessary matrix read.
+    fun hasSpatialTransform(view: View, inheritedScale: Float = 1f): Boolean {
+        if (inheritedScale != 1f) return true
         val ownMatrix = view.matrix
         if (ownMatrix == null || ownMatrix.isIdentity) return false
         val matrix = identity()
