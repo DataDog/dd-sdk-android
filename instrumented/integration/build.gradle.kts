@@ -40,6 +40,9 @@ android {
         vectorDrawables.useSupportLibrary = true
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // the fidelity tests are not run by connectedCheck
+        testInstrumentationRunnerArguments["notPackage"] = "com.datadog.android.sdk.integration.sessionreplay.fidelity"
     }
 
     namespace = "com.datadog.android.sdk.integration"
