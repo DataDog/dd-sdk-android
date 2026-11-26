@@ -6,7 +6,6 @@
 
 package com.datadog.android.sessionreplay.compose
 
-import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize

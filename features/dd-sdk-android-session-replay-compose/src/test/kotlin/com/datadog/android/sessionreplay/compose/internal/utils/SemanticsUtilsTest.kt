@@ -1599,8 +1599,9 @@ internal class SemanticsUtilsTest {
             fakeBounds,
             if (fakeMismatch == RootImageMismatch.NO_PARENT) null else stubAncestor(fakeBounds)
         )
-        if (fakeMismatch == RootImageMismatch.NOT_IMAGE) {
-            whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn null
+        if (fakeMismatch == RootImageMismatch.OTHER_ROLE) {
+            whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn
+                forge.anElementFrom(Role.Button, Role.Checkbox, Role.Switch, Role.RadioButton, Role.Tab)
         }
 
         // When
@@ -1795,7 +1796,7 @@ internal class SemanticsUtilsTest {
     }
 
     internal enum class RootImageMismatch {
-        NOT_IMAGE,
+        OTHER_ROLE,
         EMPTY_BOUNDS,
         NO_PARENT
     }
@@ -1811,8 +1812,8 @@ internal class SemanticsUtilsTest {
          */
         private const val MIN_VISIBLE_PX = 11
 
-        /** Repetitions that let forged booleans and enums reach every branch of a guard. */
-        private const val REPEAT_COUNT = 16
+        /** Repetitions that make forged booleans and enums reach each branch of a guard in practice. */
+        private const val REPEAT_COUNT = 32
 
         /**
          * Constant representing an unknown/unsupported TextOverflow Int value.

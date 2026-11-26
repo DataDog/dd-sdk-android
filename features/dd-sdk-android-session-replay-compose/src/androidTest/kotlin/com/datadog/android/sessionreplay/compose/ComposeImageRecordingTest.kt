@@ -6,7 +6,6 @@
 
 package com.datadog.android.sessionreplay.compose
 
-import android.graphics.Bitmap
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.compose.foundation.Image
