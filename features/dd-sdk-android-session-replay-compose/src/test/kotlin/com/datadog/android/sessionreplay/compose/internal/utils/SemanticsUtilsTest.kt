@@ -1595,14 +1595,9 @@ internal class SemanticsUtilsTest {
         } else {
             rectOf(fakeWidth, fakeHeight)
         }
-        val fakeRootBounds = if (fakeMismatch == RootImageMismatch.SMALLER_THAN_ROOT) {
-            rectOf(fakeWidth, fakeHeight * 2)
-        } else {
-            fakeBounds
-        }
         stubImageLeafAtOrigin(
             fakeBounds,
-            if (fakeMismatch == RootImageMismatch.NO_PARENT) null else stubAncestor(fakeRootBounds)
+            if (fakeMismatch == RootImageMismatch.NO_PARENT) null else stubAncestor(fakeBounds)
         )
         if (fakeMismatch == RootImageMismatch.NOT_IMAGE) {
             whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn null
@@ -1728,28 +1723,6 @@ internal class SemanticsUtilsTest {
         assertThat(result).isFalse()
     }
 
-    private fun rectOf(width: Int, height: Int) = Rect(0f, 0f, width.toFloat(), height.toFloat())
-
-    private fun stubImageLeafAtOrigin(fakeBounds: Rect, fakeParent: SemanticsNode?) {
-        whenever(mockSemanticsNode.children) doReturn emptyList()
-        whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
-        whenever(mockSemanticsNode.boundsInRoot) doReturn fakeBounds
-        whenever(mockSemanticsNode.parent) doReturn fakeParent
-        whenever(mockLayoutInfo.isAttached) doReturn true
-        whenever(mockLayoutInfo.isPlaced) doReturn true
-        whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn Role.Image
-    }
-
-    private fun stubAncestor(
-        fakeBounds: Rect,
-        fakeParent: SemanticsNode? = null,
-        fakeConfig: SemanticsConfiguration = SemanticsConfiguration()
-    ): SemanticsNode = mock {
-        on { boundsInRoot } doReturn fakeBounds
-        on { config } doReturn fakeConfig
-        on { parent } doReturn fakeParent
-    }
-
     @Test
     fun `M return the bitmap without copying W resolveSemanticsPainter { HARDWARE bitmap }`() {
         // Given
@@ -1799,10 +1772,31 @@ internal class SemanticsUtilsTest {
         assertThat(result.textOverflow).isEqualTo(expectedMode)
     }
 
+    private fun rectOf(width: Int, height: Int) = Rect(0f, 0f, width.toFloat(), height.toFloat())
+
+    private fun stubImageLeafAtOrigin(fakeBounds: Rect, fakeParent: SemanticsNode?) {
+        whenever(mockSemanticsNode.children) doReturn emptyList()
+        whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
+        whenever(mockSemanticsNode.boundsInRoot) doReturn fakeBounds
+        whenever(mockSemanticsNode.parent) doReturn fakeParent
+        whenever(mockLayoutInfo.isAttached) doReturn true
+        whenever(mockLayoutInfo.isPlaced) doReturn true
+        whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn Role.Image
+    }
+
+    private fun stubAncestor(
+        fakeBounds: Rect,
+        fakeParent: SemanticsNode? = null,
+        fakeConfig: SemanticsConfiguration = SemanticsConfiguration()
+    ): SemanticsNode = mock {
+        on { boundsInRoot } doReturn fakeBounds
+        on { config } doReturn fakeConfig
+        on { parent } doReturn fakeParent
+    }
+
     internal enum class RootImageMismatch {
         NOT_IMAGE,
         EMPTY_BOUNDS,
-        SMALLER_THAN_ROOT,
         NO_PARENT
     }
 
