@@ -196,7 +196,7 @@ internal open class CapturedTextViewMapper<T : TextView>(
         val drawables = view.compoundDrawables
         if (drawables.all { it == null }) return emptyList()
 
-        val density = mappingContext.screenDensity
+        val density = mappingContext.screenDensity / mappingContext.viewScale
         // The slots are absolute, so they take the physical paddings: start and end swap sides in RTL.
         val paddingLeft = view.paddingLeft.densityNormalized(density).toLong()
         val paddingTop = view.paddingTop.densityNormalized(density).toLong()
@@ -380,7 +380,7 @@ private data class CapturedTextViewData(
             )
         }
         wireframes += backgroundWireframes
-        val density = mappingContext.screenDensity
+        val density = mappingContext.screenDensity / mappingContext.viewScale
         wireframes += CapturedWireframe.Text(
             identity = mappingContext.identityFactory.textWireframe(mappingContext.ownerIdentity),
             bounds = bounds,

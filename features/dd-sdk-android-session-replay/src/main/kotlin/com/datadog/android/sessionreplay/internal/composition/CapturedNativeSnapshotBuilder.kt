@@ -165,7 +165,9 @@ internal class CapturedNativeSnapshotBuilder(
         children: MutableList<CapturedChild>,
         wireframes: MutableList<CapturedWireframe>
     ) {
-        val mapping = view.viewData.map(CapturedMappingContext(identityFactory, view.identity, density))
+        val mapping = view.viewData.map(
+            CapturedMappingContext(identityFactory, view.identity, density, viewScale = view.viewScale)
+        )
         if (mapping !is CapturedViewMapperResult.Wireframes) return
         for (wireframe in mapping.wireframes) {
             val clipped = wireframe.withClip(wireframe.clip.intersectWith(clip?.clip(wireframe.bounds)))

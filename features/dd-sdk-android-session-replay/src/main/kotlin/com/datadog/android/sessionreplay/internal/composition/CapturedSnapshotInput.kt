@@ -49,7 +49,8 @@ internal data class CapturedNativeView(
     val pixelChildPaddingClip: GlobalBounds? = null,
     val isGeometryReliable: Boolean = false,
     val kind: CapturedLayerKind = if (parentIndex < 0) CapturedLayerKind.WINDOW_ROOT else CapturedLayerKind.NATIVE_VIEW,
-    val composition: CapturedComposition? = null
+    val composition: CapturedComposition? = null,
+    val viewScale: Float = 1f
 )
 
 /**
