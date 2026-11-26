@@ -53,7 +53,7 @@ internal class ComposeOriginLeafGuardTest(private val scenario: Scenario) {
     private val testedSemanticsUtils = SemanticsUtils()
 
     @Test
-    fun `M_preserveScrollingGuard_W_isNodePositionUnavailable`() {
+    fun `M_skipOnlyInsideComposeScroll_W_isNodePositionUnavailable`() {
         // Given
         composeTestRule.setContent {
             when (scenario) {

@@ -17,7 +17,7 @@ from run_instrumented_apks import (
 
 
 def main() -> int:
-    arguments = parse_arguments(__doc__ or "Run core-it and NDK instrumented tests.")
+    arguments = parse_arguments(__doc__ or "Run core-it, Flags privacy, Compose replay and NDK tests.")
     core_it_run = InstrumentationRun(
         label="core-it",
         app_apk_directory="reliability/core-it/build/outputs/apk/debug",
