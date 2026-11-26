@@ -31,8 +31,9 @@ import java.util.Locale
 /**
  * Memory pressure playground. Every onTrimMemory callback logs a memory snapshot via Timber.
  *
- * Other triggers: the "send app to background" button or Home (TRIM_MEMORY_UI_HIDDEN), or
- * `adb shell am send-trim-memory com.datadog.android.sample RUNNING_CRITICAL`.
+ * Only `onTrimMemory source=system` lines prove the system really called the callback; the
+ * simulate button logs `source=simulated`. System triggers: the "send app to background" button
+ * or Home (TRIM_MEMORY_UI_HIDDEN), or `adb shell am send-trim-memory com.datadog.android.sample RUNNING_LOW`.
  * On API 34+ the system no longer delivers TRIM_MEMORY_RUNNING_* levels, so the allocation
  * scenario stops itself when system memory gets low instead of waiting for lmkd to kill the app.
  */
@@ -71,7 +72,7 @@ internal class MemoryFragment :
 
     private val trimCallbacks = object : ComponentCallbacks2 {
         override fun onTrimMemory(level: Int) {
-            handleTrimMemory(level)
+            handleTrimMemory(level, source = "system")
         }
 
         override fun onConfigurationChanged(newConfig: Configuration) = Unit
@@ -129,7 +130,7 @@ internal class MemoryFragment :
             }
             R.id.action_simulate_trim -> {
                 @Suppress("DEPRECATION")
-                handleTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+                handleTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, source = "simulated")
             }
             R.id.action_background -> requireActivity().moveTaskToBack(true)
         }
@@ -139,10 +140,10 @@ internal class MemoryFragment :
 
     // region Internal
 
-    private fun handleTrimMemory(level: Int) {
+    private fun handleTrimMemory(level: Int, source: String) {
         mainHandler.removeCallbacks(allocationStep)
-        mainHandler.post { updateStatus("onTrimMemory(${levelName(level)}) received, see logcat") }
-        logSnapshot("onTrimMemory level=${levelName(level)}")
+        mainHandler.post { updateStatus("onTrimMemory(${levelName(level)}) received from $source, see logcat") }
+        logSnapshot("onTrimMemory source=$source level=${levelName(level)}")
     }
 
     private fun releaseMemory() {

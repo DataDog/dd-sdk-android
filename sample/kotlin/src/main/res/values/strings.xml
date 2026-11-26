@@ -26,7 +26,7 @@
     <string name="title_account_info">Account Info</string>
     <string name="title_vitals">Mobile Vitals</string>
     <string name="title_memory">Memory Pressure</string>
-    <string name="msg_memory">Each onTrimMemory callback logs a memory snapshot to logcat (tag MemoryFragment). Allocation logs a snapshot every 64 MB and stops when system memory gets low. On API 34+ running-level trims are not delivered: send the app to background (UI_HIDDEN), use the simulate button, or run adb shell am send-trim-memory com.datadog.android.sample RUNNING_CRITICAL.</string>
+    <string name="msg_memory">Each onTrimMemory callback logs a memory snapshot to logcat (tag MemoryFragment). Only source=system lines prove a real system call; the simulate button logs source=simulated. Allocation logs a snapshot every 64 MB and stops when system memory gets low. On API 34+ running-level trims are not delivered: send the app to background (UI_HIDDEN), use the simulate button, or run adb shell am send-trim-memory com.datadog.android.sample RUNNING_LOW.</string>
     <string name="button_memory_allocate">Allocate memory (until onTrimMemory or low memory)</string>
     <string name="button_memory_background">Send app to background</string>
     <string name="button_memory_release">Release memory</string>
