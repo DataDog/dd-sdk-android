@@ -8,11 +8,12 @@ package com.datadog.android.profiling.internal.perfetto
 
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ProfilingResult
 import androidx.annotation.RequiresApi
 import androidx.core.os.ProfilingRequest
-import androidx.core.os.StackSamplingRequestBuilder
+import androidx.core.os.SystemTraceRequestBuilder
 import androidx.core.os.requestProfiling
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.internal.utils.scheduleSafe
@@ -171,13 +172,38 @@ internal class PerfettoProfiler(
         profilingSamplingRateHz = samplingRateHz
         return CancellationSignal().let {
             this.stopSignal = it
-            StackSamplingRequestBuilder()
+
+            val requestBuilder = SystemTraceRequestBuilder()
                 .setCancellationSignal(it)
                 .setTag(startReason.value)
-                .setSamplingFrequencyHz(samplingRateHz)
                 .setBufferSizeKb(BUFFER_SIZE_KB)
                 .setDurationMs(durationMs)
-                .build()
+
+            // SystemTraceRequestBuilder does not expose its underlying params Bundle, so we reach
+            // the private `mParams` field via reflection to enable stack sampling on the trace.
+            requestBuilder.systemTraceParams()?.apply {
+                putBoolean(KEY_COLLECT_STACK_SAMPLING, true)
+                putInt(KEY_FREQUENCY_HZ, samplingRateHz)
+            }
+
+            requestBuilder.build()
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun SystemTraceRequestBuilder.systemTraceParams(): Bundle? {
+        return try {
+            val field = SystemTraceRequestBuilder::class.java.getDeclaredField(FIELD_NAME_PARAMS)
+            field.isAccessible = true
+            field.get(this) as? Bundle
+        } catch (e: Exception) {
+            internalLogger?.log(
+                level = InternalLogger.Level.ERROR,
+                target = InternalLogger.Target.MAINTAINER,
+                messageBuilder = { "Failed to access SystemTraceRequestBuilder params via reflection" },
+                throwable = e
+            )
+            null
         }
     }
 
@@ -416,9 +442,9 @@ internal class PerfettoProfiler(
         // Duration for continuous profiling cycles (1-minute active window per cycle).
         private const val PROFILING_MAX_DURATION_MS_CONTINUOUS = 60_000
 
-        // Currently we give an estimated maximum size of profiling result to 5MB, it can be
+        // Currently we give an estimated maximum size of profiling result to ~148MB, it can be
         // increased or configurable if needed.
-        private const val BUFFER_SIZE_KB = 5120 // 5MB
+        private const val BUFFER_SIZE_KB = 151200 // ~148MB
 
         // 201Hz for app launch: higher accuracy to capture startup behavior.
         internal const val PROFILING_SAMPLING_RATE_APP_LAUNCH = 201
@@ -432,6 +458,13 @@ internal class PerfettoProfiler(
 
         private const val OPERATION_NAME_APP_LAUNCH_PROFILING_SCHEDULE =
             "app_launch_profiling_schedule"
+
+        // Private Bundle field inside SystemTraceRequestBuilder reached via reflection.
+        private const val FIELD_NAME_PARAMS = "mParams"
+
+        // Params Bundle keys used to enable callstack sampling on a system trace request.
+        private const val KEY_COLLECT_STACK_SAMPLING = "KEY_COLLECT_STACK_SAMPLING"
+        private const val KEY_FREQUENCY_HZ = "KEY_FREQUENCY_HZ"
 
         private val EMPTY_TRACE_CHECKED_START_REASONS = setOf(
             ProfilingStartReason.APPLICATION_LAUNCH,
