@@ -25,7 +25,7 @@ dependencies {
     detektPlugins(project(":tools:detekt"))
 }
 
-// This plugin only uses Detekt as an engine: these modules aren't linted, so keep the root `detekt` task away from them
+// Disable Detekt's default analysis. The convention plugins attach the type-aware lint tasks.
 tasks.detekt {
     isEnabled = false
 }
@@ -98,7 +98,10 @@ fun configureApiUsageVariant(variant: Variant, bootClasspath: Provider<List<Regu
     }
 }
 
-rootProject.dependencies.add("testPyramidApiUsageAggregation", project(project.path))
+rootProject.dependencies.add(
+    "testPyramidApiUsageAggregation",
+    rootProject.dependencies.project(project.path)
+)
 
 extensions.findByType<LibraryAndroidComponentsExtension>()?.let { components ->
     components.onVariants(components.selector().withBuildType("debug")) {
