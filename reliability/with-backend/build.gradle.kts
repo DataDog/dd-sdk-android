@@ -15,6 +15,7 @@ plugins {
 
     // Analysis tools
     id("ktlint")
+    id("detekt-common")
 }
 
 android {
@@ -67,6 +68,11 @@ dependencies {
         coreLibraryDesugaring(libs.androidDesugaringSdk)
     }
     implementation(libs.kotlinRuntime)
+    constraints {
+        implementation(libs.jetbrainsAnnotations) {
+            because("AndroidX Test and the app must use the same annotations version")
+        }
+    }
 
     // Testing
     androidTestImplementation(libs.assertJ)
