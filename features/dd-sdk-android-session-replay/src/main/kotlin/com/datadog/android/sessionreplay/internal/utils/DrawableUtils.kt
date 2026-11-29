@@ -161,18 +161,25 @@ internal class DrawableUtils(
                 drawable.setBounds(0, 0, canvas.width, canvas.height)
                 drawable.draw(canvas)
             } catch (e: RuntimeException) {
-                internalLogger.log(
-                    InternalLogger.Level.ERROR,
-                    InternalLogger.Target.TELEMETRY,
-                    { "$DRAWABLE_DRAW_FINISHED_WITH_RUNTIME_EXCEPTION ${drawable.resolveClassName()}" },
-                    e
-                )
+                logDrawableDrawException(drawable, e)
                 failDrawing(bitmap, bitmapCreationCallback)
                 return
             }
 
             bitmapCreationCallback.onReady(bitmap)
         }
+    }
+
+    private fun logDrawableDrawException(
+        drawable: Drawable,
+        runtimeException: RuntimeException
+    ) {
+        internalLogger.log(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.TELEMETRY,
+            { "$DRAWABLE_DRAW_FINISHED_WITH_RUNTIME_EXCEPTION ${drawable.resolveClassName()}" },
+            runtimeException
+        )
     }
 
     // The raster goes back to the pool, which reuses or releases it, before the capture fails and returns its budget.

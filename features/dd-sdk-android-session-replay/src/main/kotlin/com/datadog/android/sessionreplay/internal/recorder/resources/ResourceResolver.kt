@@ -651,6 +651,23 @@ internal class ResourceResolver(
         }
     }
 
+    // A copier can be application code, whose exceptions are unknown, so one that throws fails the capture.
+    @Suppress("TooGenericExceptionCaught")
+    private fun copyDrawable(drawableCopier: DrawableCopier, drawable: Drawable, resources: Resources): Drawable? {
+        return try {
+            drawableCopier.copy(drawable, resources)
+        } catch (e: Exception) {
+            logger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.USER,
+                { DRAWABLE_COPY_FAILED },
+                e,
+                onlyOnce = true
+            )
+            null
+        }
+    }
+
     // Every bitmap the SDK owns for the capture is released before the request completes and returns its budget.
     @WorkerThread
     private fun processCapturedBitmap(
@@ -711,23 +728,6 @@ internal class ResourceResolver(
         if (copiedDrawable !is BitmapDrawable || !shouldUseDrawableBitmap(copiedDrawable)) return null
         val bitmap = copiedDrawable.bitmap // cannot be null - we already checked in shouldUseDrawableBitmap
         return if (reservationEstimator.isDrawableBitmapTooLargeToCapture(bitmap)) null else bitmap
-    }
-
-    // A copier can be application code, whose exceptions are unknown, so one that throws fails the capture.
-    @Suppress("TooGenericExceptionCaught")
-    private fun copyDrawable(drawableCopier: DrawableCopier, drawable: Drawable, resources: Resources): Drawable? {
-        return try {
-            drawableCopier.copy(drawable, resources)
-        } catch (e: Exception) {
-            logger.log(
-                InternalLogger.Level.ERROR,
-                InternalLogger.Target.USER,
-                { DRAWABLE_COPY_FAILED },
-                e,
-                onlyOnce = true
-            )
-            null
-        }
     }
 
     // A software Canvas cannot draw a recycled bitmap or a hardware one, nor, outside a tiling shader, one with

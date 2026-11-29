@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.recorder.resources
 
+import androidx.annotation.MainThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 
@@ -59,6 +60,7 @@ internal class PendingImageRequests(
      * @return the request to resolve, or null when the capture joined in-flight work, used the published resource or
      * was refused; the [callback] of a capture that used the resource or was refused has already been called.
      */
+    @MainThread
     fun start(
         key: CaptureKey,
         reservedBytes: Long,
