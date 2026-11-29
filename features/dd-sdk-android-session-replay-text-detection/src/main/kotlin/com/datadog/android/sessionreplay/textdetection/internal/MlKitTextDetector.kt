@@ -36,7 +36,8 @@ import java.util.concurrent.atomic.AtomicReference
  * on the main thread while the app configures the SDK, so the client is created on the first
  * [detectTextRegions] call instead, on the background thread that processes pixel captures.
  *
- * Results are reported on [executor], which must run one task at a time.
+ * Recognition results are reported on [executor], which must run one task at a time. A failure
+ * while starting recognition is reported inline, on the calling thread.
  */
 internal class MlKitTextDetector(
     private val executor: ScheduledExecutorService,
@@ -78,6 +79,7 @@ internal class MlKitTextDetector(
             textRecognizer.process(image)
                 .addOnSuccessListener(executor) { visionText -> complete(visionText.toOutcome()) }
                 .addOnFailureListener(executor) { complete(TextDetectionOutcome.Unavailable) }
+                .addOnCanceledListener(executor) { complete(TextDetectionOutcome.Unavailable) }
         } catch (@Suppress("SwallowedException") e: Exception) {
             complete(TextDetectionOutcome.Unavailable)
         } catch (@Suppress("SwallowedException") e: LinkageError) {

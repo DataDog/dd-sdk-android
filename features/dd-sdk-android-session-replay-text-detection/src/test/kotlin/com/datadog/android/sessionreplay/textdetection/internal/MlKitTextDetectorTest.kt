@@ -117,6 +117,18 @@ internal class MlKitTextDetectorTest {
     }
 
     @Test
+    fun `M report Unavailable W detectTextRegions() {recognition is cancelled}`() {
+        // Given
+        whenever(mockRecognizer.process(any<InputImage>())) doReturn Tasks.forCanceled<Text>()
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+    }
+
+    @Test
     fun `M report Unavailable W detectTextRegions() {bitmap is rejected}`() {
         // When
         createDetector(imageFactory = { throw IllegalArgumentException() })
