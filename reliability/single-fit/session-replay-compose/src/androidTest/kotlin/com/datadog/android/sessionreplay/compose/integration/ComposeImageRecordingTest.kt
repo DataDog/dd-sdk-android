@@ -4,7 +4,7 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-package com.datadog.android.sessionreplay.compose
+package com.datadog.android.sessionreplay.compose.integration
 
 import android.graphics.Bitmap
 import android.widget.LinearLayout
@@ -22,6 +22,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.platform.app.InstrumentationRegistry
 import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
 import com.datadog.android.sessionreplay.ImagePrivacy
+import com.datadog.android.sessionreplay.compose.fixtures.ComposeRecordingTestFixture
 import com.datadog.android.sessionreplay.model.MobileSegment
 import fr.xgouchet.elmyr.junit4.ForgeRule
 import org.junit.Assert.assertEquals

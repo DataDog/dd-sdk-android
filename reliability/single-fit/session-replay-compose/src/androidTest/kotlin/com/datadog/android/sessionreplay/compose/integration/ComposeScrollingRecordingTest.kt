@@ -4,7 +4,7 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-package com.datadog.android.sessionreplay.compose
+package com.datadog.android.sessionreplay.compose.integration
 
 import android.graphics.Color
 import androidx.compose.foundation.Image
@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.platform.app.InstrumentationRegistry
+import com.datadog.android.sessionreplay.compose.fixtures.ComposeRecordingTestFixture
 import com.datadog.android.sessionreplay.model.MobileSegment
 import fr.xgouchet.elmyr.junit4.ForgeRule
 import kotlinx.coroutines.Job

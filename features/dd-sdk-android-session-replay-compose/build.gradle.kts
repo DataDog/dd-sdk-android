@@ -54,6 +54,9 @@ android {
     testOptions {
         targetSdk = AndroidConfig.TARGET_SDK
     }
+    testFixtures {
+        enable = true
+    }
 }
 
 // Lint lacks this attribute and otherwise selects Compose desktop test artifacts.
@@ -92,10 +95,13 @@ dependencies {
         isTransitive = false
     }
     testImplementation(libs.coilCompose)
-    androidTestImplementation(testFixtures(project(":features:dd-sdk-android-session-replay")))
     androidTestImplementation(libs.androidXComposeUiTestJUnit4)
     androidTestImplementation(libs.androidXComposeUiTestManifest)
     androidTestImplementation(libs.bundles.integrationTests)
+    testFixturesImplementation(testFixtures(project(":features:dd-sdk-android-session-replay")))
+    testFixturesImplementation(platform(libs.androidXComposeBom))
+    testFixturesImplementation(libs.androidXComposeUi)
+    testFixturesImplementation(libs.kotlinRuntime)
     unmock(libs.robolectric)
 }
 
