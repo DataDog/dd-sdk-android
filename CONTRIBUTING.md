@@ -69,6 +69,10 @@ This project hosts the following modules:
     - `tools/lint`: a custom [Lint](https://developer.android.com/studio/write/lint) static analysis rule;
     - `tools/noopfactory`: an annotation processor generating no-op implementation of interfaces;
     - `tools/unit`: a utility library with code to help writing unit tests;
+  - `ci/`: CI configuration and scripts (not a Gradle module):
+    - `ci/pipelines`: the GitLab pipeline definitions;
+    - `ci/scripts`: helper scripts for CI jobs;
+    - `ci/feature-flags-precomputed-fixtures.json`: the pinned commit of the shared feature flags fixtures, with `ci/sync-feature-flags-precomputed-fixtures.py` to fetch them and its tests;
   - `sample/***`: a few sample applications showcasing how to use the library features in production code;
     - `sample/kotlin`: a sample mobile application;
     - `sample/kotlin/sqldelight`: the SQLDelight 1.x sample database, generated in a JVM module;
@@ -90,6 +94,23 @@ You can build the SDK using the following Gradle command:
 
 ```shell script
 ./gradlew assembleLibraries
+```
+
+### Reviewing dependency requirements
+
+A module's `transitiveDependencies` report lists external artifacts on its
+release compile and runtime classpaths. Check other SDK modules' reports for
+their dependencies. Entries show the resolved version, classpath, and any
+declared `minCompileSdk`.
+
+When changing a dependency, compare the consumer's resolved compile and runtime
+classpaths and check the highest declared `minCompileSdk` across both. Use
+`runtimeOnly` for dependencies needed solely at runtime.
+
+Regenerate reports after dependency or generator changes:
+
+```shell
+./gradlew generateTransitiveDependenciesList
 ```
 
 ### Running the tests
@@ -228,6 +249,10 @@ To execute Detekt check, run:
 ```shell
 ./gradlew detekt
 ```
+
+Both Detekt convention plugins load the shared `detekt.yml` rules. SDK modules opt in to
+the additional `detekt-sdk.yml` rules with `detekt-conventions`. Sample apps and benchmark
+modules use `detekt-common` to run the shared rules.
 
 ### Code style
 

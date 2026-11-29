@@ -1,5 +1,5 @@
 variables:
-  CURRENT_CI_IMAGE: "31"
+  CURRENT_CI_IMAGE: "35"
   CI_IMAGE_DOCKER: registry.ddbuild.io/ci/dd-sdk-android:$CURRENT_CI_IMAGE
   GIT_DEPTH: 5
 
@@ -22,10 +22,12 @@ variables:
   ORG_GRADLE_PROJECT_mavenRepositoryProxy: "https://depot-read-api-java.us1.ddbuild.io/magicmirror/magicmirror/@current/"
   ORG_GRADLE_PROJECT_gradlePluginProxy: "https://depot-read-api-java.us1.ddbuild.io/magicmirror/magicmirror/@current/"
 
+  GRADLE_DISTRIBUTION_MIRROR: "https://depot-read-api-github-releases.us1.ddbuild.io/internal/mirror/github-releases/gradle/gradle-distributions/releases/download"
+
 include:
   - local: 'ci/pipelines/default-pipeline.yml'
     rules:
-      - if: '$CI_PIPELINE_KEY == null'
+      - if: '$CI_PIPELINE_KEY == null && $ANDROID_PIPELINE_KEY == null'
   - local: 'ci/pipelines/check-release-pipeline.yml'
     rules:
-      - if: '$CI_PIPELINE_KEY == "check-release"'
+      - if: '$CI_PIPELINE_KEY == "check-release" || $ANDROID_PIPELINE_KEY == "check-release"'
