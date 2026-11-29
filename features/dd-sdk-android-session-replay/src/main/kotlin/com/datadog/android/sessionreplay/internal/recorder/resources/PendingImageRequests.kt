@@ -6,7 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.recorder.resources
 
-import androidx.annotation.MainThread
+import androidx.annotation.AnyThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 
@@ -43,7 +43,7 @@ internal class PendingImageRequests(
      * @return the request to resolve, or null when the capture joined in-flight work or was refused; a refused
      * capture's [callback] has already failed.
      */
-    @MainThread
+    @AnyThread
     fun start(key: CaptureKey, byteCount: Long, callback: ResourceResolverCallback): Request? {
         var isRefused = false
         val request = synchronized(lock) {

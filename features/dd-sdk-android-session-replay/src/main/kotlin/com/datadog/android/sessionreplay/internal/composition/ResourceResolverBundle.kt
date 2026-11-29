@@ -52,8 +52,7 @@ internal fun buildResourceResolver(
     rumContextProvider: RumContextProvider,
     embeddedContentSlotRegistry: EmbeddedContentSlotRegistry,
     timeProvider: TimeProvider,
-    eventProcessingExecutorName: String,
-    drawablesExecutorName: String
+    eventProcessingExecutorName: String
 ): ResourceResolverBundle {
     val internalLogger = sdkCore.internalLogger
 
@@ -87,11 +86,7 @@ internal fun buildResourceResolver(
         recordedDataQueueHandler = recordedDataQueueHandler,
         pathUtils = PathUtils(internalLogger, bitmapCachesManager),
         bitmapCachesManager = bitmapCachesManager,
-        drawableUtils = DrawableUtils(
-            internalLogger,
-            bitmapCachesManager,
-            sdkCore.createSingleThreadExecutorService(drawablesExecutorName)
-        ),
+        drawableUtils = DrawableUtils(internalLogger, bitmapCachesManager),
         logger = internalLogger,
         md5HashGenerator = MD5HashGenerator(internalLogger),
         webPImageCompression = WebPImageCompression(internalLogger),
