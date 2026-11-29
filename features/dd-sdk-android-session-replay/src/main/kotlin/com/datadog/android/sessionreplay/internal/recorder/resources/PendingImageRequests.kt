@@ -33,7 +33,7 @@ import com.datadog.android.internal.system.BuildSdkVersionProvider
  * bitmap, which is copied when the capture is admitted, until the work completes, and one of a drawable, which the
  * worker reads when it starts, only until then, so that it never shows an image older than its own snapshot. A capture
  * of an image whose resource was published since it was looked up uses that resource. Each of the captures waiting on
- * the same work receives its result even when another one's callback throws.
+ * the same work receives its result even when another one's callback throws an exception.
  */
 internal class PendingImageRequests(
     private val internalLogger: InternalLogger,
