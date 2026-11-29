@@ -73,8 +73,9 @@ internal class MlKitTextDetector(
             )
             if (alreadyCompleted.get()) timeout.get()?.cancel(false)
             val image = imageFactory(bitmap)
+            val textRecognizer = recognizer.value
             if (alreadyCompleted.get()) return
-            recognizer.value.process(image)
+            textRecognizer.process(image)
                 .addOnSuccessListener(executor) { visionText -> complete(visionText.toOutcome()) }
                 .addOnFailureListener(executor) { complete(TextDetectionOutcome.Unavailable) }
         } catch (@Suppress("SwallowedException") e: Exception) {

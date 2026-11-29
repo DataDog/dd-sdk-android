@@ -27,6 +27,7 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -178,6 +179,24 @@ internal class MlKitTextDetectorTest {
         // Then
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
         verifyNoInteractions(mockRecognizer)
+    }
+
+    @Test
+    fun `M skip recognition W detectTextRegions() {timeout expires while the recognizer is created}`() {
+        // Given
+        val timeoutTask = argumentCaptor<Runnable>()
+        whenever(mockExecutor.schedule(timeoutTask.capture(), any(), any())) doReturn mockTimeout
+        val slowRecognizer = lazy {
+            timeoutTask.firstValue.run()
+            mockRecognizer
+        }
+
+        // When
+        createDetector(slowRecognizer).detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        verify(mockRecognizer, never()).process(any<InputImage>())
     }
 
     @Test
