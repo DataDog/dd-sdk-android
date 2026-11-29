@@ -103,7 +103,7 @@ class BitmapWrapper(
             picture.endRecording()
             picture
         } catch (e: RuntimeException) {
-            logPictureFailure(e)
+            logPictureFailure(e) { FAILED_TO_RECORD_HARDWARE_BITMAP }
             null
         }
     }
@@ -116,7 +116,7 @@ class BitmapWrapper(
             picture.beginRecording(1, 1)
             picture.endRecording()
         } catch (e: IllegalStateException) {
-            logPictureFailure(e)
+            logPictureFailure(e) { FAILED_TO_DISCARD_RECORDING }
         }
     }
 
@@ -126,16 +126,16 @@ class BitmapWrapper(
         return try {
             Bitmap.createBitmap(picture, width, height, Config.HARDWARE)
         } catch (e: IllegalArgumentException) {
-            logPictureFailure(e)
+            logPictureFailure(e) { FAILED_TO_DRAW_RECORDING }
             null
         }
     }
 
-    private fun logPictureFailure(error: RuntimeException) {
+    private fun logPictureFailure(error: RuntimeException, message: () -> String) {
         logger.log(
             level = InternalLogger.Level.ERROR,
             target = InternalLogger.Target.MAINTAINER,
-            messageBuilder = { FAILED_TO_DRAW_HARDWARE_BITMAP },
+            messageBuilder = message,
             throwable = error,
             onlyOnce = true
         )
@@ -144,6 +144,8 @@ class BitmapWrapper(
     private companion object {
         private const val FAILED_TO_CREATE_BITMAP = "Failed to create bitmap"
         private const val FAILED_TO_CREATE_SCALED_BITMAP = "Failed to create scaled bitmap"
-        private const val FAILED_TO_DRAW_HARDWARE_BITMAP = "Failed to draw a hardware bitmap"
+        private const val FAILED_TO_RECORD_HARDWARE_BITMAP = "Failed to record a hardware bitmap"
+        private const val FAILED_TO_DISCARD_RECORDING = "Failed to discard the recording of a hardware bitmap"
+        private const val FAILED_TO_DRAW_RECORDING = "Failed to draw the recording of a hardware bitmap"
     }
 }

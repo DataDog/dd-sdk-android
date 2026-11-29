@@ -104,7 +104,7 @@ internal class BitmapWrapperTest {
             mockLogger.verifyLog(
                 InternalLogger.Level.ERROR,
                 InternalLogger.Target.MAINTAINER,
-                "Failed to draw a hardware bitmap",
+                "Failed to record a hardware bitmap",
                 throwable = fakeError,
                 onlyOnce = true
             )
@@ -144,7 +144,7 @@ internal class BitmapWrapperTest {
         mockLogger.verifyLog(
             InternalLogger.Level.ERROR,
             InternalLogger.Target.MAINTAINER,
-            "Failed to draw a hardware bitmap",
+            "Failed to discard the recording of a hardware bitmap",
             throwable = fakeError,
             onlyOnce = true
         )
@@ -191,7 +191,7 @@ internal class BitmapWrapperTest {
             mockLogger.verifyLog(
                 InternalLogger.Level.ERROR,
                 InternalLogger.Target.MAINTAINER,
-                "Failed to draw a hardware bitmap",
+                "Failed to draw the recording of a hardware bitmap",
                 throwable = fakeError,
                 onlyOnce = true
             )
