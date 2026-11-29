@@ -21,8 +21,8 @@ import com.datadog.android.internal.system.BuildSdkVersionProvider
  *
  * New work is refused while the reservations of pending captures would exceed the budget, but a capture is always
  * admitted while no other pending capture holds pixels, so that a large image can still be captured. Each of its
- * operations is bounded instead: a full-size readback, conversion or copy is skipped when it alone would exceed the
- * budget, and any other copy or raster is at most the 10 MB drawing limit.
+ * operations is bounded instead: a full-size readback, conversion, which also holds the copy it converts, or copy is
+ * skipped when it alone would exceed the budget, and any other copy or raster is at most the 10 MB drawing limit.
  *
  * A capture of a drawable that is not attached to a view is held until it is processed, so no more than
  * [MAX_HELD_DRAWABLES] are held at once; their pixels belong to the application and are not counted, so they are

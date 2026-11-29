@@ -261,7 +261,7 @@ internal class ImageReservationEstimatorTest {
         // Given
         useUnscaledBitmap(fakeIsAlpha8)
         useLongBitmapSize(DrawableUtils.MAX_WEBP_DIMENSION, fakeShortEdge, fakeIsPortrait)
-        useBudget(argbBytesOf(DrawableUtils.MAX_WEBP_DIMENSION, fakeShortEdge))
+        useBudget(heldBytesOf(DrawableUtils.MAX_WEBP_DIMENSION, fakeShortEdge, fakeIsAlpha8))
 
         // When / Then
         assertThat(testedEstimator.isTooLargeToCapture(mockBitmap)).isFalse()
@@ -273,7 +273,17 @@ internal class ImageReservationEstimatorTest {
     ) {
         // Given
         useUnscaledBitmap(fakeIsAlpha8)
-        useBudget(argbBytesOf(fakeBitmapWidth, fakeBitmapHeight) - 1)
+        useBudget(heldBytesOf(fakeBitmapWidth, fakeBitmapHeight, fakeIsAlpha8) - 1)
+
+        // When / Then
+        assertThat(testedEstimator.isTooLargeToCapture(mockBitmap)).isTrue()
+    }
+
+    @Test
+    fun `M return true W isTooLargeToCapture() { ALPHA_8 bitmap, conversion at the budget, copy over it }`() {
+        // Given
+        useAlpha8Bitmap()
+        useBudget(argbBytesOf(fakeBitmapWidth, fakeBitmapHeight))
 
         // When / Then
         assertThat(testedEstimator.isTooLargeToCapture(mockBitmap)).isTrue()
@@ -288,7 +298,7 @@ internal class ImageReservationEstimatorTest {
         // Given
         useUnscaledBitmap(fakeIsAlpha8)
         useLongBitmapSize(DrawableUtils.MAX_WEBP_DIMENSION + 1, fakeShortEdge, fakeIsPortrait)
-        useBudget(argbBytesOf(DrawableUtils.MAX_WEBP_DIMENSION + 1, fakeShortEdge))
+        useBudget(heldBytesOf(DrawableUtils.MAX_WEBP_DIMENSION + 1, fakeShortEdge, fakeIsAlpha8))
 
         // When / Then
         assertThat(testedEstimator.isTooLargeToCapture(mockBitmap)).isTrue()
@@ -526,6 +536,10 @@ internal class ImageReservationEstimatorTest {
     }
 
     private fun argbBytesOf(width: Int, height: Int): Long = width.toLong() * height * 4
+
+    // An ALPHA_8 bitmap's copy is held while it is converted to ARGB_8888.
+    private fun heldBytesOf(width: Int, height: Int, isAlpha8: Boolean): Long =
+        argbBytesOf(width, height) + if (isAlpha8) width.toLong() * height else 0L
 
     private companion object {
         private const val MAX_COPY_SIZE_BYTES = DrawableUtils.MAX_BITMAP_SIZE_BYTES_WITH_RESOURCE_ENDPOINT.toLong()

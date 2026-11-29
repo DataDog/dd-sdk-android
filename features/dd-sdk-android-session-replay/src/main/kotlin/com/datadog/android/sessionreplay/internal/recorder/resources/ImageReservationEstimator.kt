@@ -36,14 +36,17 @@ internal class ImageReservationEstimator(
         argbByteCount > MAX_COPY_SIZE_BYTES || maxOf(bitmap.width, bitmap.height) > DrawableUtils.MAX_WEBP_DIMENSION
 
     // A full-size operation that alone would exceed the budget is skipped rather than risk its allocation: converting
-    // an ALPHA_8 bitmap, which happens at full size, copying an unpremultiplied one, which a Canvas cannot scale, and
-    // below API 28 reading back a hardware bitmap, which also holds a temporary copy of its buffer. Neither an ALPHA_8
-    // nor an unpremultiplied bitmap is scaled to fit the WebP encoder either, so one too long to encode is skipped.
+    // an ALPHA_8 bitmap, which happens at full size while its copy is still held, copying an unpremultiplied one,
+    // which a Canvas cannot scale, and below API 28 reading back a hardware bitmap, which also holds a temporary copy
+    // of its buffer. Neither an ALPHA_8 nor an unpremultiplied bitmap is scaled to fit the WebP encoder either, so one
+    // too long to encode is skipped.
     fun isTooLargeToCapture(bitmap: Bitmap): Boolean {
         val isAlpha8 = bitmap.config == Bitmap.Config.ALPHA_8
         return when {
-            isAlpha8 || isUnpremultiplied(bitmap) -> argbBytes(bitmap) > maxPendingBytes ||
-                maxOf(bitmap.width, bitmap.height) > DrawableUtils.MAX_WEBP_DIMENSION
+            isAlpha8 || isUnpremultiplied(bitmap) -> {
+                val heldBytes = argbBytes(bitmap) + if (isAlpha8) bitmap.width.toLong() * bitmap.height else 0L
+                heldBytes > maxPendingBytes || maxOf(bitmap.width, bitmap.height) > DrawableUtils.MAX_WEBP_DIMENSION
+            }
 
             isHardwareBitmap(bitmap) && !buildSdkVersionProvider.isAtLeastP ->
                 argbBytes(bitmap) + bitmap.allocationByteCount > maxPendingBytes
