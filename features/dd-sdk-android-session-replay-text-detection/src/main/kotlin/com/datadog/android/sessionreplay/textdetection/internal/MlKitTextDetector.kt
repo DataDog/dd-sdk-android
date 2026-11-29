@@ -11,6 +11,7 @@ import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -40,7 +41,8 @@ internal class MlKitTextDetector(
     // issues (missing/outdated Play Services), which are outside this class's control and are
     // surfaced as a normal recognition failure via the try/catch and timeout below, not thrown here.
     private val recognizer: Lazy<TextRecognizer> =
-        lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+        lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) },
+    private val imageFactory: (Bitmap) -> InputImage = { InputImage.fromBitmap(it, NO_ROTATION) }
 ) : TextDetector {
 
     @Suppress("UnsafeThirdPartyFunctionCall", "SwallowedException")
@@ -60,9 +62,8 @@ internal class MlKitTextDetector(
             TimeUnit.MILLISECONDS
         )
 
-        val noRotation = 0
         val image = try {
-            InputImage.fromBitmap(bitmap, noRotation)
+            imageFactory(bitmap)
         } catch (e: IllegalArgumentException) {
             complete(TextDetectionOutcome.Unavailable)
             return
@@ -70,15 +71,21 @@ internal class MlKitTextDetector(
 
         recognizer.value.process(image)
             .addOnSuccessListener(callbackExecutor) { visionText ->
-                val regions = visionText.textBlocks.mapNotNull { it.boundingBox }
-                complete(TextDetectionOutcome.Detected(regions))
+                complete(visionText.toOutcome())
             }
             .addOnFailureListener(callbackExecutor) {
                 complete(TextDetectionOutcome.Unavailable)
             }
     }
 
+    // A block without a bounding box is text that cannot be masked, so the whole result is unusable.
+    private fun Text.toOutcome(): TextDetectionOutcome {
+        val regions = textBlocks.map { it.boundingBox ?: return TextDetectionOutcome.Unavailable }
+        return TextDetectionOutcome.Detected(regions)
+    }
+
     private companion object {
         const val DEFAULT_TIMEOUT_MS = 2_000L
+        const val NO_ROTATION = 0
     }
 }
