@@ -44,11 +44,9 @@ dependencies {
     implementation(project(":features:dd-sdk-android-session-replay-compose"))
     implementation(libs.kotlinRuntime)
 
-    implementation(platform(libs.androidXComposeBom))
-    implementation(libs.bundles.androidXCompose)
-
     // Testing
-    androidTestImplementation(testFixtures(project(":features:dd-sdk-android-session-replay")))
+    androidTestImplementation(platform(libs.androidXComposeBom))
+    androidTestImplementation(libs.bundles.androidXCompose)
     androidTestImplementation(testFixtures(project(":features:dd-sdk-android-session-replay-compose")))
     androidTestImplementation(libs.androidXComposeUiTestJUnit4)
     androidTestImplementation(libs.androidXComposeUiTestManifest)
