@@ -111,12 +111,11 @@ class BitmapWrapper(
     // A Picture cannot be closed, but recording an empty one over it releases what it recorded, and with it the buffer
     // of a hardware bitmap, instead of waiting for the garbage collector to finalize it.
     @RequiresApi(Build.VERSION_CODES.P)
-    @Suppress("TooGenericExceptionCaught") // Recording a Picture that is being finalized throws a RuntimeException.
     internal fun discardRecording(picture: Picture) {
         try {
             picture.beginRecording(1, 1)
             picture.endRecording()
-        } catch (e: RuntimeException) {
+        } catch (e: IllegalStateException) {
             logPictureFailure(e)
         }
     }
