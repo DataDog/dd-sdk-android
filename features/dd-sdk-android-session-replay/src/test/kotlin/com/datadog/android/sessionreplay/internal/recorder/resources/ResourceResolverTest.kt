@@ -1174,6 +1174,23 @@ internal class ResourceResolverTest {
     }
 
     @Test
+    fun `M keep the bitmap and draw the drawable W resolveResourceIdFromDrawable() { compression fails, no copy }`() {
+        // Given
+        whenever(mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware = false)).thenReturn(mockBitmap)
+        whenever(mockWebPImageCompression.compressBitmap(mockBitmap))
+            .thenReturn(ByteArray(0))
+            .thenReturn(fakeImageCompressionByteArray)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verify(mockBitmap, never()).recycle()
+        verifyDrawn(mockBitmapDrawable)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
     fun `M draw the drawable instead W resolveResourceIdFromDrawable() { scaling its bitmap fails }`() {
         // Given
         whenever(mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware = false)).thenReturn(null)
