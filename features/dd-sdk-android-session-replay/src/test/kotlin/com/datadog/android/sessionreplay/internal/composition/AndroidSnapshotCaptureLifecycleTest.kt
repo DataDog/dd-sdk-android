@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import android.app.Activity
 import android.app.Application
 import android.os.Handler
 import android.view.Display
@@ -36,6 +37,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.isA
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -485,7 +487,7 @@ internal class AndroidSnapshotCaptureLifecycleTest {
         testedLifecycle.onWindowsAdded(listOf(mockWindow))
 
         // Then
-        verify(mockInterceptor, org.mockito.kotlin.times(2)).intercept(listOf(mockDecorView))
+        verify(mockInterceptor, times(2)).intercept(listOf(mockDecorView))
     }
 
     @Test
@@ -516,7 +518,7 @@ internal class AndroidSnapshotCaptureLifecycleTest {
         testedLifecycle.onWindowsAdded(emptyList())
 
         // Then
-        verify(mockInterceptor, org.mockito.kotlin.times(2)).intercept(listOf(mockDecorView))
+        verify(mockInterceptor, times(2)).intercept(listOf(mockDecorView))
     }
 
     @Test
@@ -552,7 +554,7 @@ internal class AndroidSnapshotCaptureLifecycleTest {
         val mockActivityDecorView = mock<View>()
         val mockActivityWindow = mock<Window>()
         whenever(mockActivityWindow.peekDecorView()).thenReturn(mockActivityDecorView)
-        val mockActivity = mock<android.app.Activity>().also { whenever(it.window).thenReturn(mockActivityWindow) }
+        val mockActivity = mock<Activity>().also { whenever(it.window).thenReturn(mockActivityWindow) }
         val mockDialogDecorView = mock<View>()
         val mockDialogWindow = mock<Window>()
         val mockTouchInterceptor = mock<CompositionWindowTouchInterceptor>()
@@ -698,7 +700,7 @@ internal class AndroidSnapshotCaptureLifecycleTest {
         testedLifecycle.start()
 
         // Then
-        verify(mockHandler).postDelayed(isA<Runnable>(), org.mockito.kotlin.eq(1_000L))
+        verify(mockHandler).postDelayed(isA<Runnable>(), eq(1_000L))
     }
 
     @Test
@@ -750,7 +752,7 @@ internal class AndroidSnapshotCaptureLifecycleTest {
         fakeDelayedRunnable.firstValue.run()
 
         // Then
-        verify(mockHandler, org.mockito.kotlin.times(2)).postDelayed(isA<Runnable>(), eq(1_000L))
+        verify(mockHandler, times(2)).postDelayed(isA<Runnable>(), eq(1_000L))
     }
 
     @Test
@@ -771,7 +773,7 @@ internal class AndroidSnapshotCaptureLifecycleTest {
         testedLifecycle.start()
         verify(mockHandler).postDelayed(fakeDelayedRunnable.capture(), eq(1_000L))
         testedLifecycle.stop()
-        org.mockito.kotlin.clearInvocations(mockInterceptor, mockHandler)
+        clearInvocations(mockInterceptor, mockHandler)
 
         // When
         fakeDelayedRunnable.firstValue.run()
@@ -864,10 +866,10 @@ internal class AndroidSnapshotCaptureLifecycleTest {
         )
     }
 
-    private fun mockActivityShowing(decorView: View): android.app.Activity {
+    private fun mockActivityShowing(decorView: View): Activity {
         val mockWindow = mock<Window>()
         whenever(mockWindow.peekDecorView()).thenReturn(decorView)
-        return mock<android.app.Activity>().also { whenever(it.window).thenReturn(mockWindow) }
+        return mock<Activity>().also { whenever(it.window).thenReturn(mockWindow) }
     }
 
     private fun mockImmediateHandler(): Handler = mock<Handler>().also { mockHandler ->
