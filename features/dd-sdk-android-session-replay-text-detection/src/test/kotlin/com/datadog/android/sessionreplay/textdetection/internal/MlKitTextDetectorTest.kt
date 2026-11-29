@@ -9,30 +9,41 @@ package com.datadog.android.sessionreplay.textdetection.internal
 import android.graphics.Bitmap
 import android.graphics.Rect
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognizer
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
-import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 
 @ExtendWith(MockitoExtension::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 internal class MlKitTextDetectorTest {
 
     @Mock
-    lateinit var mockTimeoutScheduler: ScheduledExecutorService
+    lateinit var mockExecutor: ScheduledExecutorService
+
+    @Mock
+    lateinit var mockTimeout: ScheduledFuture<*>
 
     @Mock
     lateinit var mockRecognizer: TextRecognizer
@@ -40,8 +51,13 @@ internal class MlKitTextDetectorTest {
     @Mock
     lateinit var mockBitmap: Bitmap
 
-    private val directExecutor: Executor = Executor { it.run() }
     private val outcomes = mutableListOf<TextDetectionOutcome>()
+
+    @BeforeEach
+    fun `set up`() {
+        whenever(mockExecutor.execute(any())) doAnswer { (it.arguments[0] as Runnable).run() }
+        whenever(mockExecutor.schedule(any<Runnable>(), any(), any())) doReturn mockTimeout
+    }
 
     @Test
     fun `M not construct the recognizer W initialized`() {
@@ -109,12 +125,98 @@ internal class MlKitTextDetectorTest {
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
     }
 
+    @Test
+    fun `M report Unavailable W detectTextRegions() {recognition setup throws}`() {
+        // Given
+        val failingRecognizer = lazy<TextRecognizer> { throw IllegalStateException() }
+
+        // When
+        createDetector(failingRecognizer).detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+    }
+
+    @Test
+    fun `M report Unavailable W detectTextRegions() {recognition setup throws a LinkageError}`() {
+        // Given
+        val failingRecognizer = lazy<TextRecognizer> { throw NoClassDefFoundError() }
+
+        // When
+        createDetector(failingRecognizer).detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+    }
+
+    @Test
+    fun `M report Unavailable W detectTextRegions() {the executor rejects the timeout}`() {
+        // Given
+        whenever(mockExecutor.schedule(any<Runnable>(), any(), any())) doThrow RejectedExecutionException()
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        verifyNoInteractions(mockRecognizer)
+    }
+
+    @Test
+    fun `M report Unavailable and skip recognition W detectTextRegions() {timeout expires first}`() {
+        // Given
+        val timeoutTask = argumentCaptor<Runnable>()
+        whenever(mockExecutor.schedule(timeoutTask.capture(), any(), any())) doReturn mockTimeout
+        val imageFactory: (Bitmap) -> InputImage = {
+            timeoutTask.firstValue.run()
+            mock()
+        }
+
+        // When
+        createDetector(imageFactory = imageFactory).detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        verifyNoInteractions(mockRecognizer)
+    }
+
+    @Test
+    fun `M ignore a late result W detectTextRegions() {timeout expires before recognition ends}`() {
+        // Given
+        val timeoutTask = argumentCaptor<Runnable>()
+        whenever(mockExecutor.schedule(timeoutTask.capture(), any(), any())) doReturn mockTimeout
+        val pending = TaskCompletionSource<Text>()
+        whenever(mockRecognizer.process(any<InputImage>())) doReturn pending.task
+        val text: Text = mock()
+        val lateBlock = block(mock())
+        whenever(text.textBlocks) doReturn listOf(lateBlock)
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+        timeoutTask.firstValue.run()
+        pending.setResult(text)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+    }
+
+    @Test
+    fun `M cancel the timeout W detectTextRegions() {recognition succeeds}`() {
+        // Given
+        givenRecognized(block(mock()))
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        verify(mockTimeout).cancel(false)
+    }
+
     private fun createDetector(
         recognizer: Lazy<TextRecognizer> = lazyOf(mockRecognizer),
         imageFactory: (Bitmap) -> InputImage = { mock() }
     ) = MlKitTextDetector(
-        callbackExecutor = directExecutor,
-        timeoutScheduler = mockTimeoutScheduler,
+        executor = mockExecutor,
         recognizer = recognizer,
         imageFactory = imageFactory
     )

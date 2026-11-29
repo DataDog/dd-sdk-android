@@ -15,67 +15,75 @@ import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import java.util.concurrent.Executor
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * [TextDetector] backed by ML Kit's on-device text recognizer. Only ever consumes bounding boxes
  * from the recognition result - [com.google.mlkit.vision.text.Text.TextBlock.getText] is never
- * read, so recognized text can never flow through this class. A hung or slow recognition is
- * bounded by [timeoutMs], after which the result resolves to
- * [TextDetectionOutcome.Unavailable] exactly as a thrown exception would.
+ * read, so recognized text can never flow through this class. Any failure, and a recognition
+ * slower than [timeoutMs], resolves to [TextDetectionOutcome.Unavailable]. The timeout is
+ * cancelled as soon as a result is reported, so it never keeps a finished capture reachable.
  *
- * [recognizer] is a [Lazy] because [TextRecognition.getClient] loads Google Play Services'
- * on-device OCR module, which can block for a second or more. [TextDetectionExtensionSupport] is
- * usually built on the main thread while the app configures the SDK, so the client is created on
- * the first [detectTextRegions] call instead, on the background thread that processes pixel
- * captures.
+ * This recognizer reads Latin script only: text in other scripts is not found, and that is
+ * reported as [TextDetectionOutcome.Detected] with no region for it, not as a failure.
+ *
+ * [recognizer] is a [Lazy] because [TextRecognition.getClient] initializes ML Kit's on-device
+ * model, which can block for a second or more. [TextDetectionExtensionSupport] is usually built
+ * on the main thread while the app configures the SDK, so the client is created on the first
+ * [detectTextRegions] call instead, on the background thread that processes pixel captures.
+ *
+ * Results are reported on [executor], which must run one task at a time.
  */
 internal class MlKitTextDetector(
-    private val callbackExecutor: Executor,
-    private val timeoutScheduler: ScheduledExecutorService,
+    private val executor: ScheduledExecutorService,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
-    @Suppress("UnsafeThirdPartyFunctionCall") // getClient's failure modes are Play Services setup
-    // issues (missing/outdated Play Services), which are outside this class's control and are
-    // surfaced as a normal recognition failure via the try/catch and timeout below, not thrown here.
-    private val recognizer: Lazy<TextRecognizer> =
-        lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) },
-    private val imageFactory: (Bitmap) -> InputImage = { InputImage.fromBitmap(it, NO_ROTATION) }
+    private val recognizer: Lazy<TextRecognizer> = lazy {
+        @Suppress("UnsafeThirdPartyFunctionCall") // failures are caught in detectTextRegions
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    },
+    private val imageFactory: (Bitmap) -> InputImage = {
+        @Suppress("UnsafeThirdPartyFunctionCall") // failures are caught in detectTextRegions
+        InputImage.fromBitmap(it, NO_ROTATION)
+    }
 ) : TextDetector {
 
-    @Suppress("UnsafeThirdPartyFunctionCall", "SwallowedException")
-    // schedule/fromBitmap/process/mapNotNull/addOnSuccessListener/addOnFailureListener can only
-    // throw for programmer errors (bad arguments, shutdown executor) that would be bugs here, not
-    // recoverable conditions; the IllegalArgumentException from fromBitmap is deliberately
-    // swallowed since it already resolves to TextDetectionOutcome.Unavailable, same as a timeout.
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
         val alreadyCompleted = AtomicBoolean(false)
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // a constructor that takes a null initial value can't throw
+        val timeout = AtomicReference<ScheduledFuture<*>?>(null)
         val complete = { outcome: TextDetectionOutcome ->
-            if (alreadyCompleted.compareAndSet(false, true)) onComplete(outcome)
+            if (alreadyCompleted.compareAndSet(false, true)) {
+                timeout.get()?.cancel(false)
+                onComplete(outcome)
+            }
         }
 
-        timeoutScheduler.schedule(
-            { complete(TextDetectionOutcome.Unavailable) },
-            timeoutMs,
-            TimeUnit.MILLISECONDS
-        )
-
-        val image = try {
-            imageFactory(bitmap)
-        } catch (e: IllegalArgumentException) {
+        // Armed before anything that can block or throw, so the capture is always bounded.
+        @Suppress("TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall")
+        // Anything thrown while setting up recognition, a recoverable Error included, only means that
+        // text presence can't be verified, so it resolves to Unavailable.
+        try {
+            timeout.set(
+                executor.schedule({ complete(TextDetectionOutcome.Unavailable) }, timeoutMs, TimeUnit.MILLISECONDS)
+            )
+            if (alreadyCompleted.get()) timeout.get()?.cancel(false)
+            val image = imageFactory(bitmap)
+            if (alreadyCompleted.get()) return
+            recognizer.value.process(image)
+                .addOnSuccessListener(executor) { visionText -> complete(visionText.toOutcome()) }
+                .addOnFailureListener(executor) { complete(TextDetectionOutcome.Unavailable) }
+        } catch (@Suppress("SwallowedException") e: Exception) {
             complete(TextDetectionOutcome.Unavailable)
-            return
+        } catch (@Suppress("SwallowedException") e: LinkageError) {
+            complete(TextDetectionOutcome.Unavailable)
+        } catch (@Suppress("SwallowedException") e: AssertionError) {
+            complete(TextDetectionOutcome.Unavailable)
         }
-
-        recognizer.value.process(image)
-            .addOnSuccessListener(callbackExecutor) { visionText ->
-                complete(visionText.toOutcome())
-            }
-            .addOnFailureListener(callbackExecutor) {
-                complete(TextDetectionOutcome.Unavailable)
-            }
     }
 
     // A block without a bounding box is text that cannot be masked, so the whole result is unusable.

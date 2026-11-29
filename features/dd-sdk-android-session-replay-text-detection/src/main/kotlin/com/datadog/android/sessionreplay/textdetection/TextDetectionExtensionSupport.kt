@@ -13,7 +13,8 @@ import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.textdetection.internal.MlKitTextDetector
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
-import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * On-device text detection extension support implementation to be used in the Session Replay
@@ -23,10 +24,7 @@ import java.util.concurrent.Executors
  */
 class TextDetectionExtensionSupport : TextDetectorProvider {
 
-    private val textDetector: TextDetector = MlKitTextDetector(
-        callbackExecutor = Executors.newSingleThreadExecutor(),
-        timeoutScheduler = Executors.newSingleThreadScheduledExecutor()
-    )
+    private val textDetector: TextDetector = MlKitTextDetector(createExecutor())
 
     override fun getCustomViewMappers(): List<MapperTypeWrapper<*>> = emptyList()
 
@@ -41,5 +39,17 @@ class TextDetectionExtensionSupport : TextDetectorProvider {
 
     internal companion object {
         internal const val TEXT_DETECTION_EXTENSION_SUPPORT_NAME = "TextDetectionExtensionSupport"
+        private const val THREAD_NAME = "dd-sr-text-detection"
+        private const val IDLE_THREAD_TIMEOUT_SECONDS = 10L
+
+        // A daemon thread that exits when idle: nothing stops this extension, so it can't hold a thread forever.
+        @Suppress("UnsafeThirdPartyFunctionCall") // constant, valid arguments
+        private fun createExecutor() = ScheduledThreadPoolExecutor(1) { task ->
+            Thread(task, THREAD_NAME).apply { isDaemon = true }
+        }.apply {
+            setKeepAliveTime(IDLE_THREAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            allowCoreThreadTimeOut(true)
+            removeOnCancelPolicy = true
+        }
     }
 }
