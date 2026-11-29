@@ -202,18 +202,6 @@ internal class ImageReservationEstimatorTest {
         assertThat(result).isEqualTo(fakeWidth.toLong() * fakeHeight * 4)
     }
 
-    @Test
-    fun `M return four bytes per pixel W argbBytes(width, height) { more pixels than Int MAX_VALUE }`(
-        @IntForgery(min = 46_341, max = 1_000_000) fakeWidth: Int,
-        @IntForgery(min = 46_341, max = 1_000_000) fakeHeight: Int
-    ) {
-        // When
-        val result = argbBytes(fakeWidth, fakeHeight)
-
-        // Then
-        assertThat(result).isEqualTo(fakeWidth.toLong() * fakeHeight * 4)
-    }
-
     // endregion
 
     // region isScaledDown

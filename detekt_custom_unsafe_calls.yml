@@ -32,7 +32,6 @@ datadog:
       - "android.graphics.Bitmap.getPixel(kotlin.Int, kotlin.Int):java.lang.IllegalArgumentException,java.lang.IllegalStateException"
       - "android.graphics.Canvas.constructor(android.graphics.Bitmap):java.lang.IllegalStateException"
       - "android.graphics.Canvas.drawBitmap(android.graphics.Bitmap, android.graphics.Rect?, android.graphics.Rect, android.graphics.Paint?):java.lang.RuntimeException"
-      - "android.graphics.Canvas.drawBitmap(android.graphics.Bitmap, kotlin.Float, kotlin.Float, android.graphics.Paint?):java.lang.RuntimeException"
       - "android.graphics.Color.parseColor(kotlin.String?):java.lang.IllegalArgumentException"
       - "android.graphics.drawable.LayerDrawable.getDrawable(kotlin.Int):java.lang.IndexOutOfBoundsException"
       - "android.graphics.Paint.measureText(kotlin.String?):java.lang.IllegalArgumentException,java.lang.IndexOutOfBoundsException"

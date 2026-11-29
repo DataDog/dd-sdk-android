@@ -74,5 +74,5 @@ internal class ImageReservationEstimator(
 }
 
 /** The bytes of an ARGB_8888 bitmap of the given size, which every captured image is processed as. */
-internal fun argbBytes(width: Int, height: Int): Long =
+private fun argbBytes(width: Int, height: Int): Long =
     width.toLong() * height * DrawableUtils.ARGB_8888_PIXEL_SIZE_BYTES
