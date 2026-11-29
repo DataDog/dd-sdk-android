@@ -46,6 +46,9 @@ internal class CapturedBitmapTest {
     @Mock
     lateinit var mockDraw: () -> Bitmap?
 
+    @Mock
+    lateinit var mockDiscard: () -> Unit
+
     // region Copy
 
     @Test
@@ -129,29 +132,51 @@ internal class CapturedBitmapTest {
     // region Recording
 
     @Test
-    fun `M return the drawn bitmap W prepare() { Recording }`(forge: Forge) {
+    fun `M return the drawn bitmap and discard the recording W prepare() { Recording }`(forge: Forge) {
         // Given
         val fakeDrawnBitmap = forge.aNullable { mockBitmap }
         whenever(mockDraw.invoke()).thenReturn(fakeDrawnBitmap)
-        val testedCapture = CapturedBitmap.Recording(mockDraw)
+        val testedCapture = CapturedBitmap.Recording(mockDraw, mockDiscard)
 
         // When
         val result = testedCapture.prepare()
 
         // Then
         assertThat(result).isSameAs(fakeDrawnBitmap)
+        inOrder(mockDraw, mockDiscard) {
+            verify(mockDraw).invoke()
+            verify(mockDiscard).invoke()
+        }
         verifyNoInteractions(mockBitmap)
     }
 
     @Test
-    fun `M not draw W release() { Recording }`() {
+    fun `M discard the recording and rethrow W prepare() { Recording, draw throws }`(
+        @StringForgery fakeMessage: String
+    ) {
         // Given
-        val testedCapture = CapturedBitmap.Recording(mockDraw)
+        val fakeError = IllegalStateException(fakeMessage)
+        whenever(mockDraw.invoke()).thenThrow(fakeError)
+        val testedCapture = CapturedBitmap.Recording(mockDraw, mockDiscard)
+
+        // When
+        val error = assertThrows<IllegalStateException> { testedCapture.prepare() }
+
+        // Then
+        assertThat(error).isSameAs(fakeError)
+        verify(mockDiscard).invoke()
+    }
+
+    @Test
+    fun `M discard the recording without drawing W release() { Recording }`() {
+        // Given
+        val testedCapture = CapturedBitmap.Recording(mockDraw, mockDiscard)
 
         // When
         testedCapture.release()
 
         // Then
+        verify(mockDiscard).invoke()
         verifyNoInteractions(mockDraw)
     }
 

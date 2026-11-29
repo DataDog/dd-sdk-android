@@ -113,6 +113,45 @@ internal class BitmapWrapperTest {
 
     // endregion
 
+    // region discardRecording
+
+    @Test
+    fun `M record an empty picture over it W discardRecording()`(
+        @Mock mockPicture: Picture
+    ) {
+        // When
+        testedWrapper.discardRecording(mockPicture)
+
+        // Then
+        inOrder(mockPicture) {
+            verify(mockPicture).beginRecording(1, 1)
+            verify(mockPicture).endRecording()
+        }
+    }
+
+    @Test
+    fun `M log W discardRecording() { picture cannot record }`(
+        @Mock mockPicture: Picture
+    ) {
+        // Given
+        val fakeError = IllegalStateException("Picture is destroyed")
+        doThrow(fakeError).whenever(mockPicture).beginRecording(1, 1)
+
+        // When
+        testedWrapper.discardRecording(mockPicture)
+
+        // Then
+        mockLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            "Failed to draw a hardware bitmap",
+            throwable = fakeError,
+            onlyOnce = true
+        )
+    }
+
+    // endregion
+
     // region createBitmap(Picture)
 
     @Test

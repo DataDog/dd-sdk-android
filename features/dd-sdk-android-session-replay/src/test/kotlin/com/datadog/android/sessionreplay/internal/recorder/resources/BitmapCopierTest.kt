@@ -132,6 +132,21 @@ internal class BitmapCopierTest {
     }
 
     @Test
+    fun `M discard the recording W captureBitmap() + prepare() or release() { hardware bitmap, API 28+ }`(
+        @BoolForgery fakeIsPrepared: Boolean
+    ) {
+        // Given
+        useRecordedHardwareBitmap()
+        val captured = testedCopier.captureBitmap(mockBitmap, fakeArgbByteCount, isAlpha8 = false, isHardware = true)
+
+        // When
+        if (fakeIsPrepared) captured?.prepare() else captured?.release()
+
+        // Then
+        verify(mockBitmapWrapper).discardRecording(mockPicture)
+    }
+
+    @Test
     fun `M return null without drawing W captureBitmap() { hardware bitmap, API 28+, recording fails }`() {
         // Given
         whenever(mockBuildSdkVersionProvider.isAtLeastP).thenReturn(true)

@@ -80,7 +80,10 @@ internal class BitmapCopier(
         val width = bitmap.width
         val height = bitmap.height
         val picture = bitmapWrapper.recordBitmap(bitmap) ?: return null
-        return CapturedBitmap.Recording { drawableUtils.createScaledHardwareBitmap(picture, width, height) }
+        return CapturedBitmap.Recording(
+            draw = { drawableUtils.createScaledHardwareBitmap(picture, width, height) },
+            discard = { bitmapWrapper.discardRecording(picture) }
+        )
     }
 
     @RequiresApi(Build.VERSION_CODES.P)

@@ -92,7 +92,7 @@ class BitmapWrapper(
 
     // Records a hardware bitmap without reading it back, filling the recording whatever the bitmap's density. The
     // recording holds the bitmap's buffer, so it can be drawn on another thread after the application recycles its
-    // bitmap, until the garbage collector releases it.
+    // bitmap, until it is discarded.
     @RequiresApi(Build.VERSION_CODES.P)
     @Suppress("TooGenericExceptionCaught") // A Canvas rejects a recycled bitmap with a RuntimeException.
     internal fun recordBitmap(bitmap: Bitmap): Picture? {
@@ -105,6 +105,19 @@ class BitmapWrapper(
         } catch (e: RuntimeException) {
             logPictureFailure(e)
             null
+        }
+    }
+
+    // A Picture cannot be closed, but recording an empty one over it releases what it recorded, and with it the buffer
+    // of a hardware bitmap, instead of waiting for the garbage collector to finalize it.
+    @RequiresApi(Build.VERSION_CODES.P)
+    @Suppress("TooGenericExceptionCaught") // Recording a Picture that is being finalized throws a RuntimeException.
+    internal fun discardRecording(picture: Picture) {
+        try {
+            picture.beginRecording(1, 1)
+            picture.endRecording()
+        } catch (e: RuntimeException) {
+            logPictureFailure(e)
         }
     }
 

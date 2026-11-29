@@ -44,15 +44,21 @@ internal sealed interface CapturedBitmap {
 
     /**
      * A recording of a hardware bitmap, which holds its buffer without reading it back, and which [draw] turns into the
-     * bitmap to compress.
+     * bitmap to compress. The recording is [discard]ed, which releases the buffer, once it is drawn or released.
      */
-    class Recording(private val draw: () -> Bitmap?) : CapturedBitmap {
+    class Recording(private val draw: () -> Bitmap?, private val discard: () -> Unit) : CapturedBitmap {
 
         @WorkerThread
-        override fun prepare(): Bitmap? = draw()
+        override fun prepare(): Bitmap? {
+            return try {
+                draw()
+            } finally {
+                discard()
+            }
+        }
 
         override fun release() {
-            // A recording cannot be released explicitly; the garbage collector releases it and the buffer it holds.
+            discard()
         }
     }
 }

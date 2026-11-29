@@ -14,11 +14,10 @@ import com.datadog.android.internal.system.BuildSdkVersionProvider
  * Tracks the image captures waiting to be resolved and bounds the pixels they hold.
  *
  * Each capture reserves, from admission until it completes, the bitmap pixels its queued work keeps alive: its copy or
- * scaled copy or full readback of a bitmap, or the buffer of a hardware bitmap it records. A recording keeps its buffer
- * alive until it is garbage collected, which can be after the capture completes, since a Picture cannot be released
- * explicitly. Captures are processed one at a time, so the working memory of the one being processed, such as a raster,
- * a conversion, a scaled copy or compression buffers, is not counted. Each Session Replay instance has a budget of its
- * own.
+ * scaled copy or full readback of a bitmap, or the buffer of a hardware bitmap it records, which is released before the
+ * capture completes. Captures are processed one at a time, so the working memory of the one being processed, such as a
+ * raster, a conversion, a scaled copy or compression buffers, is not counted. Each Session Replay instance has a budget
+ * of its own.
  *
  * New work is refused while the reservations of pending captures would exceed the budget, but a capture is always
  * admitted while no other pending capture holds pixels, so that a large image can still be captured. Each of its
