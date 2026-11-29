@@ -21,6 +21,10 @@ import java.util.concurrent.TimeUnit
  * configuration. Adding this to a [com.datadog.android.sessionreplay.SessionReplayConfiguration]
  * lets the experimental composition-tree pipeline's pixel-fallback captures mask visible text
  * before upload; without it, those captures fail closed to a placeholder instead.
+ *
+ * Detection reads Latin script only: text in other scripts (for example Chinese, Japanese, Korean,
+ * Devanagari or Arabic) is not found, so a capture that shows it is uploaded without that text
+ * masked. The artifact bundles ML Kit's recognition model, which adds about 17 MB to the app.
  */
 class TextDetectionExtensionSupport : TextDetectorProvider {
 
