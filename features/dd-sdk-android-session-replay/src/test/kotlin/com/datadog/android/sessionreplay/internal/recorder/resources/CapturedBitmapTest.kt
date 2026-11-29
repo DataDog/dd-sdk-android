@@ -168,6 +168,22 @@ internal class CapturedBitmapTest {
     }
 
     @Test
+    fun `M not draw and discard once W release() + prepare() + release() { Recording }`() {
+        // Given
+        val testedCapture = CapturedBitmap.Recording(mockDraw, mockDiscard)
+
+        // When
+        testedCapture.release()
+        val result = testedCapture.prepare()
+        testedCapture.release()
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockDiscard).invoke()
+        verifyNoInteractions(mockDraw)
+    }
+
+    @Test
     fun `M discard the recording without drawing W release() { Recording }`() {
         // Given
         val testedCapture = CapturedBitmap.Recording(mockDraw, mockDiscard)

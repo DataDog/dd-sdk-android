@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.internal.recorder.resources
 
 import android.graphics.Bitmap
 import androidx.annotation.WorkerThread
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * What a capture keeps of an application's bitmap from the main thread until the resource worker processes it, so that
@@ -44,21 +45,29 @@ internal sealed interface CapturedBitmap {
 
     /**
      * A recording of a hardware bitmap, which holds its buffer without reading it back, and which [draw] turns into the
-     * bitmap to compress. The recording is [discard]ed, which releases the buffer, once it is drawn or released.
+     * bitmap to compress. The recording is [discard]ed once, which releases the buffer, when it is drawn or released,
+     * and a discarded recording has nothing left to draw.
      */
     class Recording(private val draw: () -> Bitmap?, private val discard: () -> Unit) : CapturedBitmap {
 
+        private val isDiscarded = AtomicBoolean(false)
+
         @WorkerThread
         override fun prepare(): Bitmap? {
+            if (isDiscarded.get()) return null
             return try {
                 draw()
             } finally {
-                discard()
+                discardOnce()
             }
         }
 
         override fun release() {
-            discard()
+            discardOnce()
+        }
+
+        private fun discardOnce() {
+            if (!isDiscarded.getAndSet(true)) discard()
         }
     }
 }
