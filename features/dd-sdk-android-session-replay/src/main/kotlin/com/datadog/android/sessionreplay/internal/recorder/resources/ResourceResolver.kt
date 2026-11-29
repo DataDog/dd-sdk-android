@@ -116,13 +116,9 @@ internal class ResourceResolver(
         }
         val capturedBitmap = captured ?: return
 
-        val isScheduled = executeImageTask(request) {
+        executeImageTask(request, onNotScheduled = { capturedBitmap.release() }) {
             @Suppress("ThreadSafety") // This task runs on the resource executor.
             processCapturedBitmap(capturedBitmap, resourceKey, request)
-        }
-        if (!isScheduled) {
-            capturedBitmap.release()
-            request.onFailure()
         }
     }
 
@@ -238,7 +234,7 @@ internal class ResourceResolver(
         val detachedDrawable = if (drawableReference == null) originalDrawable else null
 
         // do in the background
-        val isScheduled = executeImageTask(request) {
+        executeImageTask(request) {
             request.begin()
             val capturedDrawable = drawableReference?.get() ?: detachedDrawable
             if (capturedDrawable == null) {
@@ -278,7 +274,6 @@ internal class ResourceResolver(
                 }
             )
         }
-        if (!isScheduled) request.onFailure()
     }
 
     // endregion
@@ -618,8 +613,13 @@ internal class ResourceResolver(
         }
     }
 
-    // Returns false when the task was rejected, so the caller can release what it holds before failing the capture.
-    private fun executeImageTask(request: ResourceResolverCallback, action: () -> Unit): Boolean {
+    // A task the executor does not take, because it rejects it or throws, releases what the caller holds and fails the
+    // capture, so that it does not wait forever; a throwable other than a rejection still propagates.
+    private fun executeImageTask(
+        request: ResourceResolverCallback,
+        onNotScheduled: () -> Unit = {},
+        action: () -> Unit
+    ) {
         val task = Runnable {
             var isHandedOff = false
             try {
@@ -630,12 +630,12 @@ internal class ResourceResolver(
                 if (!isHandedOff) request.onFailure()
             }
         }
-        // What executeSafe does for this plain executor, whose tasks it does not name, and the caller learns of a
-        // rejection.
-        return try {
+        // What executeSafe does for this plain executor, whose tasks it does not name.
+        var isScheduled = false
+        try {
             @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here; rejection is handled below.
             threadPoolExecutor.execute(task)
-            true
+            isScheduled = true
         } catch (e: RejectedExecutionException) {
             logger.log(
                 InternalLogger.Level.ERROR,
@@ -643,7 +643,11 @@ internal class ResourceResolver(
                 { RESOURCE_TASK_REJECTED },
                 e
             )
-            false
+        } finally {
+            if (!isScheduled) {
+                onNotScheduled()
+                request.onFailure()
+            }
         }
     }
 

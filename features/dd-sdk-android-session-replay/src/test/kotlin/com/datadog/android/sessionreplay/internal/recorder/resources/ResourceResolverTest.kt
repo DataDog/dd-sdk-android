@@ -34,6 +34,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -848,6 +849,17 @@ internal class ResourceResolverTest {
     }
 
     @Test
+    fun `M fail the capture and rethrow W resolveResourceIdFromDrawable() { executor throws }`() {
+        // Given
+        val fakeError = OutOfMemoryError()
+        whenever(mockExecutorService.execute(any())).thenThrow(fakeError)
+
+        // When / Then
+        assertThatThrownBy { resolveDrawable(mockSerializerCallback) }.isSameAs(fakeError)
+        verify(mockSerializerCallback).onFailure()
+    }
+
+    @Test
     fun `M return failure W resolveResourceIdFromDrawable() { createBitmapOfApproxSizeFromDrawable failed }`() {
         // Given
         whenever(
@@ -1402,6 +1414,20 @@ internal class ResourceResolverTest {
             "Unable to schedule resolveResourceId task on the executor",
             throwable = fakeRejection
         )
+    }
+
+    @Test
+    fun `M release the capture, fail and rethrow W resolveResourceIdFromBitmap() { executor throws }`() {
+        // Given
+        val fakeError = OutOfMemoryError()
+        whenever(mockExecutorService.execute(any())).thenThrow(fakeError)
+
+        // When / Then
+        assertThatThrownBy { resolveBitmap(mockSerializerCallback) }.isSameAs(fakeError)
+        inOrder(mockCapturedBitmap, mockSerializerCallback) {
+            verify(mockCapturedBitmap).release()
+            verify(mockSerializerCallback).onFailure()
+        }
     }
 
     @Test
