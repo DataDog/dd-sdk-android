@@ -12,7 +12,9 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
 internal class ViewTransformResolverTest {
@@ -62,17 +64,7 @@ internal class ViewTransformResolverTest {
     @Test
     fun `M concatenate ancestor transforms and scrolling W resolve child`() {
         // Given
-        val stubRoot = view(400, 600, 100, 200)
-        val stubParent = view(100, 50, 0, 0, floatArrayOf(2f, 0f, -50f, 0f, 2f, -25f, 0f, 0f, 1f))
-        whenever(stubParent.parent).thenReturn(stubRoot)
-        whenever(stubParent.left).thenReturn(10)
-        whenever(stubParent.top).thenReturn(20)
-        whenever(stubParent.scrollX).thenReturn(3)
-        whenever(stubParent.scrollY).thenReturn(4)
-        val stubChild = view(20, 10, 0, 0, floatArrayOf(0f, -1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f))
-        whenever(stubChild.parent).thenReturn(stubParent)
-        whenever(stubChild.left).thenReturn(7)
-        whenever(stubChild.top).thenReturn(9)
+        val (_, _, stubChild) = nestedViews()
 
         // When
         val result = checkNotNull(ViewTransformResolver.resolve(stubChild))
@@ -80,6 +72,46 @@ internal class ViewTransformResolverTest {
         // Then
         assertThat(result.pixelBounds).isEqualTo(GlobalBounds(48, 205, 20, 40))
         assertThat(ViewTransformResolver.hasTransformedAncestor(stubChild)).isTrue()
+    }
+
+    @Test
+    fun `M match the full resolution W resolveChild() {parent transform resolved}`() {
+        // Given
+        val (_, stubParent, stubChild) = nestedViews()
+        val fakeParentTransform = checkNotNull(ViewTransformResolver.resolve(stubParent))
+
+        // When
+        val result = checkNotNull(ViewTransformResolver.resolveChild(stubChild, stubParent, fakeParentTransform))
+
+        // Then
+        val fakeFullTransform = checkNotNull(ViewTransformResolver.resolve(stubChild))
+        assertThat(result.matrix).isEqualTo(fakeFullTransform.matrix)
+        assertThat(result.pixelBounds).isEqualTo(fakeFullTransform.pixelBounds)
+    }
+
+    @Test
+    fun `M not read the root W resolveChild() {parent transform resolved}`() {
+        // Given
+        val (stubRoot, stubParent, stubChild) = nestedViews()
+        val fakeParentTransform = checkNotNull(ViewTransformResolver.resolve(stubParent))
+        clearInvocations(stubRoot)
+
+        // When
+        ViewTransformResolver.resolveChild(stubChild, stubParent, fakeParentTransform)
+
+        // Then
+        verifyNoInteractions(stubRoot)
+    }
+
+    @Test
+    fun `M return null W resolveChild() {child plane crosses the camera}`() {
+        // Given
+        val (_, stubParent, _) = nestedViews()
+        val fakeParentTransform = checkNotNull(ViewTransformResolver.resolve(stubParent))
+        val stubChild = view(100, 50, 0, 0, floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, -0.02f, 0f, 1f))
+
+        // When / Then
+        assertThat(ViewTransformResolver.resolveChild(stubChild, stubParent, fakeParentTransform)).isNull()
     }
 
     @Test
@@ -135,6 +167,21 @@ internal class ViewTransformResolverTest {
 
         // When / Then
         assertThat(fakeTransform.mapBoundingBox(GlobalBounds(0, 0, 100, 50))).isNull()
+    }
+
+    private fun nestedViews(): Triple<ViewGroup, ViewGroup, ViewGroup> {
+        val stubRoot = view(400, 600, 100, 200)
+        val stubParent = view(100, 50, 0, 0, floatArrayOf(2f, 0f, -50f, 0f, 2f, -25f, 0f, 0f, 1f))
+        whenever(stubParent.parent).thenReturn(stubRoot)
+        whenever(stubParent.left).thenReturn(10)
+        whenever(stubParent.top).thenReturn(20)
+        whenever(stubParent.scrollX).thenReturn(3)
+        whenever(stubParent.scrollY).thenReturn(4)
+        val stubChild = view(20, 10, 0, 0, floatArrayOf(0f, -1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f))
+        whenever(stubChild.parent).thenReturn(stubParent)
+        whenever(stubChild.left).thenReturn(7)
+        whenever(stubChild.top).thenReturn(9)
+        return Triple(stubRoot, stubParent, stubChild)
     }
 
     private fun view(width: Int, height: Int, x: Int, y: Int, values: FloatArray? = null): ViewGroup {

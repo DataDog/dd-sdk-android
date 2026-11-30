@@ -291,6 +291,134 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
+    fun `M leave a placeholder W captureTransformed() { descendant image is large once scaled }`() {
+        // Given
+        val stubParent: ViewGroup = mock()
+        val stubResources = resources()
+        val stubChild = imageView(stubDrawable(intrinsicSizeDp = 10))
+        val mockBitmap: Bitmap = mock()
+        whenever(stubParent.resources).thenReturn(stubResources)
+        whenever(stubChild.parent).thenReturn(stubParent)
+        whenever(stubParent.childCount).thenReturn(1)
+        whenever(stubParent.getChildAt(0)).thenReturn(stubChild)
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+        val fakeSmallTransform = ViewTransform(fakeTransform.matrix, GlobalBounds(50, 175, 90, 90))
+        val fakeLargeContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
+
+        // When
+        val result = testedMapper.captureTransformed(
+            stubParent,
+            fakeLargeContext,
+            fakeSmallTransform,
+            true
+        ) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        verifyNoInteractions(mockRasterizer)
+        verify(stubParent, never()).getLocationOnScreen(any())
+    }
+
+    @Test
+    fun `M not resolve descendant transforms W captureTransformed() { image privacy lets every image through }`() {
+        // Given
+        val stubParent: ViewGroup = mock()
+        val stubResources = resources()
+        val stubChild = view()
+        val mockBitmap: Bitmap = mock()
+        whenever(stubParent.resources).thenReturn(stubResources)
+        whenever(stubParent.childCount).thenReturn(1)
+        whenever(stubParent.getChildAt(0)).thenReturn(stubChild)
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+
+        // When
+        testedMapper.captureTransformed(stubParent, fakeContext, fakeTransform, true)
+
+        // Then
+        verify(stubChild, never()).matrix
+    }
+
+    @Test
+    fun `M not resolve a hidden descendant W captureTransformed() { image privacy masks large views }`() {
+        // Given
+        val stubParent: ViewGroup = mock()
+        val stubResources = resources()
+        val stubChild = view()
+        whenever(stubParent.resources).thenReturn(stubResources)
+        whenever(stubChild.visibility).thenReturn(View.GONE)
+        whenever(stubParent.childCount).thenReturn(1)
+        whenever(stubParent.getChildAt(0)).thenReturn(stubChild)
+        val fakeSmallTransform = ViewTransform(fakeTransform.matrix, GlobalBounds(50, 175, 90, 90))
+        val fakeLargeContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
+
+        // When
+        testedMapper.captureTransformed(stubParent, fakeLargeContext, fakeSmallTransform, true)
+
+        // Then
+        verify(stubChild, never()).matrix
+    }
+
+    @Test
+    fun `M leave a placeholder W captureTransformed() { descendant transform cannot be resolved }`() {
+        // Given
+        val stubParent: ViewGroup = mock()
+        val stubResources = resources()
+        val stubChild = imageView(stubDrawable(intrinsicSizeDp = 10))
+        val stubMatrix = matrixOf(1f, 0f, 0f, 0f, 1f, 0f, -0.04f, 0f, 1f)
+        val mockBitmap: Bitmap = mock()
+        whenever(stubParent.resources).thenReturn(stubResources)
+        whenever(stubChild.matrix).thenReturn(stubMatrix)
+        whenever(stubParent.childCount).thenReturn(1)
+        whenever(stubParent.getChildAt(0)).thenReturn(stubChild)
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+        val fakeSmallTransform = ViewTransform(fakeTransform.matrix, GlobalBounds(50, 175, 90, 90))
+        val fakeLargeContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
+
+        // When
+        val result = testedMapper.captureTransformed(
+            stubParent,
+            fakeLargeContext,
+            fakeSmallTransform,
+            true
+        ) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
+    fun `M resolve a descendant from the root W captureTransformed() { no ancestor transform was needed }`() {
+        // Given
+        val stubRoot: ViewGroup = mock()
+        val stubMiddle: ViewGroup = mock()
+        val stubResources = resources()
+        val stubChild = imageView(stubDrawable(intrinsicSizeDp = 10))
+        val mockBitmap: Bitmap = mock()
+        whenever(stubRoot.resources).thenReturn(stubResources)
+        whenever(stubRoot.childCount).thenReturn(1)
+        whenever(stubRoot.getChildAt(0)).thenReturn(stubMiddle)
+        whenever(stubMiddle.parent).thenReturn(stubRoot)
+        whenever(stubMiddle.childCount).thenReturn(1)
+        whenever(stubMiddle.getChildAt(0)).thenReturn(stubChild)
+        whenever(stubChild.parent).thenReturn(stubMiddle)
+        whenever(stubChild.getTag(R.id.datadog_image_privacy)).thenReturn(ImagePrivacy.MASK_LARGE_ONLY.name)
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+
+        // When
+        val result = testedMapper.captureTransformed(
+            stubRoot,
+            fakeContext,
+            fakeTransform,
+            true
+        ) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        verify(stubRoot).getLocationOnScreen(any())
+    }
+
+    @Test
     fun `M retain overflow capture placement W capture without parent clipping`() {
         // Given
         val stubView = view()
@@ -594,6 +722,15 @@ internal class ViewPixelCaptureTest {
         imagePrivacy = forge.anElementFrom(ImagePrivacy.MASK_ALL, ImagePrivacy.MASK_LARGE_ONLY),
         bounds = CapturedBounds(0, 0, 1000, 500)
     )
+
+    private fun matrixOf(vararg values: Float): Matrix {
+        val stubMatrix: Matrix = mock()
+        whenever(stubMatrix.getValues(any())).thenAnswer {
+            values.copyInto(it.getArgument(0))
+            null
+        }
+        return stubMatrix
+    }
 
     private fun view(): View {
         val stubView: View = mock()
