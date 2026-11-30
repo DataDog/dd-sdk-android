@@ -317,9 +317,12 @@ internal class AndroidWindowTraversal(
     @UiThread
     private fun resolveLayerKind(item: WorkItem, state: CopyState, hidden: Boolean): CapturedLayerKind = when {
         item.parentIndex < 0 -> state.rootKind
-        !hidden && compositionHostCapture?.canDecompose(item.view) == true -> CapturedLayerKind.COMPOSE_HOST
+        !hidden && canDecomposeHost(item.view) -> CapturedLayerKind.COMPOSE_HOST
         else -> CapturedLayerKind.NATIVE_VIEW
     }
+
+    @UiThread
+    private fun canDecomposeHost(view: View): Boolean = compositionHostCapture?.canDecompose(view) == true
 
     @UiThread
     private fun resolveIdentity(item: WorkItem, kind: CapturedLayerKind, state: CopyState): CapturedIdentity {
