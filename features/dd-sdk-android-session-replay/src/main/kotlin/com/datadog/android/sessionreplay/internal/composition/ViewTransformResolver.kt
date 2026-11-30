@@ -116,16 +116,32 @@ internal object ViewTransformResolver {
             rootMatrix
         )
         for (index in ancestors.lastIndex - 1 downTo 0) {
-            val child = ancestors[index]
-            val parent = ancestors[index + 1]
-            matrix = multiply(
-                multiply(
-                    matrix,
-                    translation((child.left - parent.scrollX).toFloat(), (child.top - parent.scrollY).toFloat())
-                ),
-                values(child)
-            )
+            matrix = childMatrix(matrix, ancestors[index], ancestors[index + 1])
         }
+        return transformOf(view, matrix)
+    }
+
+    /**
+     * The transform [resolve] gives [view], computed from the one it gave [parent], which must be
+     * the parent of [view]. A walk down a transformed subtree then costs one product per view
+     * instead of one walk to the root per view.
+     */
+    @UiThread
+    fun resolveChild(view: View, parent: View, parentTransform: ViewTransform): ViewTransform? =
+        transformOf(view, childMatrix(parentTransform.matrix, view, parent))
+
+    @UiThread
+    private fun childMatrix(parentMatrix: FloatArray, child: View, parent: View): FloatArray = multiply(
+        multiply(
+            parentMatrix,
+            translation((child.left - parent.scrollX).toFloat(), (child.top - parent.scrollY).toFloat())
+        ),
+        values(child)
+    )
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // Owned arrays; invalid matrices fail closed.
+    @UiThread
+    private fun transformOf(view: View, matrix: FloatArray): ViewTransform? {
         if (matrix.any { !it.isFinite() }) return null
         val bounds = projectedBounds(matrix, GlobalBounds(0, 0, view.width.toLong(), view.height.toLong()))
         return bounds?.let { ViewTransform(matrix, it) }
@@ -144,13 +160,18 @@ internal object ViewTransformResolver {
     private fun translation(x: Float, y: Float) = floatArrayOf(1f, 0f, x, 0f, 1f, y, 0f, 0f, 1f)
 
     @Suppress("UnsafeThirdPartyFunctionCall") // Fixed-size owned matrix arrays and primitive arithmetic.
-    private fun multiply(left: FloatArray, right: FloatArray): FloatArray = FloatArray(MATRIX_ELEMENTS) { index ->
-        val row = index / MATRIX_DIMENSION
-        val column = index % MATRIX_DIMENSION
-        (0 until MATRIX_DIMENSION).sumOf {
-            left[row * MATRIX_DIMENSION + it].toDouble() *
-                right[it * MATRIX_DIMENSION + column]
-        }.toFloat()
+    private fun multiply(left: FloatArray, right: FloatArray): FloatArray {
+        val product = FloatArray(MATRIX_ELEMENTS)
+        for (row in 0 until MATRIX_DIMENSION) {
+            for (column in 0 until MATRIX_DIMENSION) {
+                var sum = 0.0
+                for (index in 0 until MATRIX_DIMENSION) {
+                    sum += left[row * MATRIX_DIMENSION + index].toDouble() * right[index * MATRIX_DIMENSION + column]
+                }
+                product[row * MATRIX_DIMENSION + column] = sum.toFloat()
+            }
+        }
+        return product
     }
 }
 

@@ -35,6 +35,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
@@ -137,6 +138,18 @@ internal class UniformScaleCaptureTest {
         assertThat(fakeWireframe.bounds).isEqualTo(CapturedBounds(10, 20, 40, 20))
         assertThat(fakeWireframe.textStyle.size).isEqualTo(16L)
         assertThat(fakeWireframe.textPosition?.padding?.left).isEqualTo(4L)
+    }
+
+    @Test
+    fun `M resolve a scaled descendant from its parent W traverseWindow`() {
+        // Given
+        defaults()
+
+        // When
+        capture()
+
+        // Then
+        verify(stubRoot).getLocationOnScreen(any())
     }
 
     private fun capture(): WindowCopyResult.Present {
