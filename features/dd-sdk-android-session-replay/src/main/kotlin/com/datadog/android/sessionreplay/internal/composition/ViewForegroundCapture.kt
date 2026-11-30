@@ -193,29 +193,33 @@ internal fun interface ForegroundColorResolver {
     fun resolve(drawable: ColorDrawable): Int?
 }
 
-/** Sampling a uniform drawable preserves tint and drawable alpha without multiplying the view alpha. */
+/**
+ * Sampling a uniform drawable preserves tint and drawable alpha without multiplying the view alpha.
+ * It samples a copy, since resizing the live drawable invalidates its view and every capture
+ * would then request the next one. The copy keeps a color filter only where the platform lets it be
+ * read, which API 24 and below do not.
+ */
 internal class DefaultForegroundColorResolver(private val internalLogger: InternalLogger) : ForegroundColorResolver {
     @UiThread
     @Suppress("TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall") // Draw failures caught below.
     override fun resolve(drawable: ColorDrawable): Int? {
         var bitmap: Bitmap? = null
         return try {
+            val sample = drawable.constantState?.newDrawable()?.mutate() ?: return null
+            sample.setState(drawable.state)
+            sample.colorFilter = drawable.colorFilter
+            sample.setBounds(0, 0, 1, 1)
             val captured = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
             bitmap = captured
-            val originalBounds = drawable.copyBounds()
-            try {
-                drawable.setBounds(0, 0, 1, 1)
-                drawable.draw(Canvas(captured))
-                captured.getPixel(0, 0)
-            } finally {
-                drawable.bounds = originalBounds
-            }
+            sample.draw(Canvas(captured))
+            captured.getPixel(0, 0)
         } catch (e: Exception) {
             internalLogger.log(
                 InternalLogger.Level.WARN,
                 InternalLogger.Target.TELEMETRY,
                 { "Failed to resolve foreground color" },
-                e
+                e,
+                onlyOnce = true
             )
             null
         } finally {
