@@ -64,6 +64,7 @@ mockitoKotlin = "5.1.0"
 mockito = "5.22.0"
 msgPackCore = "0.9.12"
 protobufJava = "4.35.0"
+protobufGradlePlugin = "0.10.0"
 sketchesJava = "0.8.3"
 kover = "0.9.8"
 kspTesting = "0.12.1"
@@ -220,6 +221,8 @@ mockitoAndroid = { module = "org.mockito:mockito-android", version.ref = "mockit
 mockitoKotlin = { module = "org.mockito.kotlin:mockito-kotlin", version.ref = "mockitoKotlin" }
 msgPackCore = { module = "org.msgpack:msgpack-core", version.ref = "msgPackCore" }
 protobufJava = { module = "com.google.protobuf:protobuf-java", version.ref = "protobufJava" }
+protobufJavalite = { module = "com.google.protobuf:protobuf-javalite", version.ref = "protobufJava" }
+protobufProtoc = { module = "com.google.protobuf:protoc", version.ref = "protobufJava" }
 sketchesJava = { module = "com.datadoghq:sketches-java", version.ref = "sketchesJava" }
 kotlinReflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlinRuntime" }
 kspTesting = { module = "dev.zacsweers.kctfork:ksp", version.ref = "kspTesting" }
@@ -414,3 +417,4 @@ koverPlugin = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 ktlintGradlePlugin = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradlePlugin" }
 detektGradlePlugin = { id = "dev.detekt", version.ref = "detekt" }
 unmockGradlePlugin = { id = "de.mobilej.unmock", version.ref = "unmock" }
+protobufGradlePlugin = { id = "com.google.protobuf", version.ref = "protobufGradlePlugin" }

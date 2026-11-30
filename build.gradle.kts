@@ -28,6 +28,7 @@ plugins {
     alias(libs.plugins.dokkaGradlePlugin) apply false
     alias(libs.plugins.detektGradlePlugin) apply false
     alias(libs.plugins.unmockGradlePlugin) apply false
+    alias(libs.plugins.protobufGradlePlugin) apply false
 }
 
 version = AndroidConfig.VERSION.name
