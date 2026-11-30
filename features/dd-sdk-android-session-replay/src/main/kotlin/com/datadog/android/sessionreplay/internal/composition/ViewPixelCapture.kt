@@ -59,19 +59,25 @@ internal class ViewPixelCapture(
             bounds,
             view.pixelSize(),
             null,
+            isCompositionHost = { false },
             isMaskedContainerTerminal = false
         ) {
             rasterizer.rasterize(view)
         }
     }
 
-    /** Unrepresentable transforms are terminal: dropping the raster must not expose untransformed children. */
+    /**
+     * Unrepresentable transforms are terminal: dropping the raster must not expose untransformed children.
+     * A composition host, or a view holding one, ends as a placeholder: a raster of the host would bypass
+     * the privacy modifiers inside it.
+     */
     @UiThread
     fun captureTransformed(
         view: View,
         context: CapturedMappingContext,
         transform: ViewTransform?,
-        clipToBounds: Boolean
+        clipToBounds: Boolean,
+        isCompositionHost: (View) -> Boolean
     ): CapturedViewMapperResult {
         val bounds = transform?.pixelBounds?.toTransformedReplayBounds(context.screenDensity)
             ?: context.bounds ?: CapturedBounds(0, 0, 0, 0)
@@ -79,9 +85,18 @@ internal class ViewPixelCapture(
         // bounds, so that overflow is rasterized, over the window, only when every image is let through.
         val rastersOverflow = !clipToBounds && context.imagePrivacy == ImagePrivacy.MASK_NONE
         val raster = transform?.let { if (rastersOverflow) windowBounds(view) ?: it.pixelBounds else it.pixelBounds }
-        val result = if (transform != null && raster != null) {
+        val result = if (transform != null && raster != null && !context.isCompositionHost) {
             val rasterBounds = raster.toTransformedReplayBounds(context.screenDensity)
-            captureSubtree(view, context, bounds, rasterBounds, raster, transform, isMaskedContainerTerminal = true) {
+            captureSubtree(
+                view,
+                context,
+                bounds,
+                rasterBounds,
+                raster,
+                transform,
+                isCompositionHost,
+                isMaskedContainerTerminal = true
+            ) {
                 rasterizer.rasterize(view, ViewTransform(transform.matrix, raster), clipToBounds = !rastersOverflow)
             }
         } else {
@@ -126,6 +141,7 @@ internal class ViewPixelCapture(
         rasterBounds: CapturedBounds,
         pixels: GlobalBounds,
         transform: ViewTransform?,
+        isCompositionHost: (View) -> Boolean,
         isMaskedContainerTerminal: Boolean,
         rasterize: () -> Bitmap?
     ): CapturedViewMapperResult? {
@@ -136,7 +152,7 @@ internal class ViewPixelCapture(
         if (label != null) {
             return if (view is ViewGroup && !isMaskedContainerTerminal) null else placeholder(context, bounds, label)
         }
-        if (containsRestrictedContent(view, context, bounds, transform)) return null
+        if (containsRestrictedContent(view, context, bounds, transform, isCompositionHost)) return null
         // Never skips detection: the raster of an arbitrary view may contain readable text, so the
         // snapshot processor has to treat it as sensitive rather than resolve it as is.
         val wireframe = captureBitmap(
@@ -197,7 +213,8 @@ internal class ViewPixelCapture(
         view: View,
         context: CapturedMappingContext,
         bounds: CapturedBounds,
-        transform: ViewTransform?
+        transform: ViewTransform?,
+        isCompositionHost: (View) -> Boolean
     ): Boolean {
         val stack = ArrayDeque<RestrictionCheck>()
         val rootPrivacy = EffectivePrivacy(context.imagePrivacy, context.textAndInputPrivacy)
@@ -217,13 +234,15 @@ internal class ViewPixelCapture(
                 else -> null
             }
             val copiedBounds = bounds.takeIf { current === view }
+            val isHost = isCompositionHost(current)
             val restricted = isRestricted(
                 current,
                 privacy,
                 context.screenDensity,
                 copiedBounds,
                 currentTransform,
-                isInsideTransformedSubtree
+                isInsideTransformedSubtree,
+                isHost
             )
             if (restricted) return true
             if (current is ViewGroup) {
@@ -242,9 +261,10 @@ internal class ViewPixelCapture(
         density: Float,
         copiedBounds: CapturedBounds?,
         transform: ViewTransform?,
-        isInsideTransformedSubtree: Boolean
+        isInsideTransformedSubtree: Boolean,
+        isCompositionHost: Boolean
     ): Boolean {
-        val unsupported = view is SurfaceView || view is TextureView || view is WebView
+        val unsupported = view is SurfaceView || view is TextureView || view is WebView || isCompositionHost
         if (unsupported || view.getTag(R.id.datadog_hidden) == true) return true
         return when (privacy.imagePrivacy) {
             ImagePrivacy.MASK_ALL -> true

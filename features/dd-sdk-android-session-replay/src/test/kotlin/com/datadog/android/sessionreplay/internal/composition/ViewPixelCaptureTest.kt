@@ -387,6 +387,56 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
+    fun `M emit a placeholder without drawing W captureTransformed() { view is a composition host }`() {
+        // Given
+        val mockBitmap: Bitmap = mock()
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+        val fakeHostContext = fakeContext.copy(isCompositionHost = true)
+
+        // When
+        val result = testedMapper.captureTransformed(
+            view(),
+            fakeHostContext,
+            fakeTransform,
+            true
+        ) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.isTerminal).isTrue()
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        verifyNoInteractions(mockRasterizer)
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
+    fun `M emit a placeholder without drawing W captureTransformed() { descendant is a composition host }`() {
+        // Given
+        val stubParent: ViewGroup = mock()
+        val stubResources = resources()
+        val stubHost = view()
+        val mockBitmap: Bitmap = mock()
+        whenever(stubParent.resources).thenReturn(stubResources)
+        whenever(stubParent.childCount).thenReturn(1)
+        whenever(stubParent.getChildAt(0)).thenReturn(stubHost)
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+
+        // When
+        val result = testedMapper.captureTransformed(
+            stubParent,
+            fakeContext,
+            fakeTransform,
+            true,
+            isCompositionHost = { it === stubHost }
+        ) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.isTerminal).isTrue()
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        verifyNoInteractions(mockRasterizer)
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
     fun `M place the placeholder at the view W captureTransformed() { parent does not clip, text cannot be masked }`() {
         // Given
         val stubView = viewInWindow()
@@ -776,6 +826,13 @@ internal class ViewPixelCaptureTest {
         whenever(stubView.height).thenReturn(50)
         return stubView
     }
+
+    private fun ViewPixelCapture.captureTransformed(
+        view: View,
+        context: CapturedMappingContext,
+        transform: ViewTransform?,
+        clipToBounds: Boolean
+    ) = captureTransformed(view, context, transform, clipToBounds, isCompositionHost = { false })
 
     private fun viewInWindow(): View {
         val stubView = view()
