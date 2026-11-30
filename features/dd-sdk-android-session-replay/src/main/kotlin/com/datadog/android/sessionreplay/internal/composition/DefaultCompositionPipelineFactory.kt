@@ -99,8 +99,7 @@ internal class DefaultCompositionPipelineFactory(
             rumContextProvider = rumContextProvider,
             embeddedContentSlotRegistry = embeddedContentSlotRegistry,
             timeProvider = sdkCore.timeProvider,
-            eventProcessingExecutorName = "sr-composition-event-processing",
-            drawablesExecutorName = "sr-composition-drawables"
+            eventProcessingExecutorName = "sr-composition-event-processing"
         )
         val completionQueue = SnapshotCompletionQueue(
             executorService = completionExecutor,

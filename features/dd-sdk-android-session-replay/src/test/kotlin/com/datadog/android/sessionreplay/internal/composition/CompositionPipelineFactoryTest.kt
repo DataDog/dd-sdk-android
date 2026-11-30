@@ -24,6 +24,7 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplayInternalCallback
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
@@ -65,6 +66,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.ScheduledExecutorService
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -85,9 +87,9 @@ internal class CompositionPipelineFactoryTest {
     @BeforeEach
     fun `set up`() {
         val mockLogger = mock<InternalLogger>()
-        val mockClock = mock<com.datadog.android.internal.time.TimeProvider>()
+        val mockClock = mock<TimeProvider>()
         val mockExecutor = mock<ExecutorService>()
-        val mockScheduledExecutor = mock<java.util.concurrent.ScheduledExecutorService>()
+        val mockScheduledExecutor = mock<ScheduledExecutorService>()
         mockSdkCore = mock {
             on { internalLogger } doReturn mockLogger
             on { timeProvider } doReturn mockClock
