@@ -13,6 +13,7 @@ import android.graphics.Rect
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
+import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
@@ -188,6 +189,52 @@ internal class PixelFallbackSnapshotProcessorTest {
         val ownerLayer = processed.snapshot.layers.single { it.identity == fixture.ownerIdentity }
         assertThat(ownerLayer.children).isEmpty()
         verify(mockResourceResolver, never()).resolveResourceIdFromBitmap(any(), any())
+    }
+
+    @Test
+    fun `M cover the placeholder bounds with the visible area W process { placeholder bounds are set }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val fakePlaceholderBounds = CapturedBounds(5, 5, 50, 50)
+        val fakeSnapshot = fixture.snapshot.copy(
+            wireframes = listOf(fixture.pixelWireframe.copy(clip = CapturedClip(top = 20, left = 10)))
+        )
+
+        // When
+        val processed = process(
+            fixture,
+            textDetector = null,
+            captures = listOf(fixture.pending.copy(placeholderBounds = fakePlaceholderBounds)),
+            snapshot = fakeSnapshot
+        )
+
+        // Then
+        val placeholder = processed.snapshot.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.bounds).isEqualTo(fakePlaceholderBounds)
+        assertThat(placeholder.clip).isEqualTo(CapturedClip(top = 15, left = 5))
+    }
+
+    @Test
+    fun `M leave the placeholder unclipped W process { placeholder bounds are inside the unclipped wireframe }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val fakePlaceholderBounds = CapturedBounds(5, 5, 50, 50)
+
+        // When
+        val processed = process(
+            fixture,
+            textDetector = null,
+            captures = listOf(fixture.pending.copy(placeholderBounds = fakePlaceholderBounds))
+        )
+
+        // Then
+        val placeholder = processed.snapshot.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.bounds).isEqualTo(fakePlaceholderBounds)
+        assertThat(placeholder.clip).isNull()
     }
 
     @Test

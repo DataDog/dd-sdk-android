@@ -253,7 +253,7 @@ private fun CapturedWireframe.withClip(clip: CapturedClip?): CapturedWireframe {
  * Right/bottom may be at or before left/top: keeping those inverted edges preserves empty clips
  * through further intersections. Null in a work item means unbounded, never empty.
  */
-private class ClipBounds private constructor(
+internal class ClipBounds private constructor(
     private val left: Long,
     private val top: Long,
     private val right: Long,

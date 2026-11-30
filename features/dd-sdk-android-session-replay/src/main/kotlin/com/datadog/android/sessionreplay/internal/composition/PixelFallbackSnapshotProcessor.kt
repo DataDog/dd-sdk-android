@@ -11,7 +11,9 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
+import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
@@ -134,10 +136,11 @@ internal class PixelFallbackSnapshotProcessor(
 
                 is PixelOutcome.Placeholder -> {
                     wireframesById.remove(wireId)
+                    val bounds = outcome.bounds
                     wireframesById[outcome.identity.wireId] = CapturedWireframe.PrivacyPlaceholder(
                         identity = outcome.identity,
-                        bounds = original.bounds,
-                        clip = original.clip,
+                        bounds = bounds ?: original.bounds,
+                        clip = if (bounds == null) original.clip else original.clipOver(bounds),
                         label = MASK_ALL_CONTENT_LABEL
                     )
                     childRewrites[wireId] = outcome.identity
@@ -265,8 +268,10 @@ internal class PixelFallbackSnapshotProcessor(
         }
 
         private fun failedOutcome(): PixelOutcome = when (capture.failure) {
-            PixelFailure.PLACEHOLDER ->
-                PixelOutcome.Placeholder(identityFactory.placeholderWireframe(capture.ownerIdentity))
+            PixelFailure.PLACEHOLDER -> PixelOutcome.Placeholder(
+                identityFactory.placeholderWireframe(capture.ownerIdentity),
+                capture.placeholderBounds
+            )
 
             PixelFailure.OMIT -> PixelOutcome.Omitted()
         }
@@ -330,7 +335,7 @@ internal class PixelFallbackSnapshotProcessor(
 
     private sealed interface PixelOutcome {
         data class Resolved(val resourceId: String) : PixelOutcome
-        data class Placeholder(val identity: CapturedIdentity) : PixelOutcome
+        data class Placeholder(val identity: CapturedIdentity, val bounds: CapturedBounds?) : PixelOutcome
 
         class Omitted : PixelOutcome
     }
@@ -358,4 +363,13 @@ private fun SnapshotProcessingRequest.capturesInSnapshot(): List<PendingPixelCap
         .filterIsInstance<CapturedWireframe.Pixel>()
         .mapTo(mutableSetOf()) { it.identity.wireId }
     return pendingPixelCaptures.filter { it.wireframeIdentity.wireId in pixelWireIds }
+}
+
+// A clip is a set of offsets into the wireframe it is on, so the same visible area is expressed over other bounds.
+private fun CapturedWireframe.clipOver(other: CapturedBounds): CapturedClip? {
+    val left = bounds.x + (clip?.left ?: 0)
+    val top = bounds.y + (clip?.top ?: 0)
+    val right = bounds.x + bounds.width - (clip?.right ?: 0)
+    val bottom = bounds.y + bounds.height - (clip?.bottom ?: 0)
+    return ClipBounds(CapturedBounds(left, top, right - left, bottom - top)).clip(other)
 }
