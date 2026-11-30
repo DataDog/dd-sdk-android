@@ -4,16 +4,28 @@ Read and follow all guidance in [CONTRIBUTING.md](CONTRIBUTING.md).
 Use the [documentation map](docs/README.md) to select current SDK guidance and
 Foundation validation commands. Follow the module rules and validation tasks below.
 
-Include necessary documentation with each implementation change. Review accuracy,
-reader purpose, navigation, and instruction scope. Record actual validation evidence
-in task output or reports. Include validation in PR descriptions only when relevant
-to review, following the [PR preparation skill](ai/skills/sdk-pr-prepare/SKILL.md).
-For staged documentation validation, use a provisioned FactoryKit environment:
+Assess documentation impact from changed behavior and reader needs. Include necessary
+documentation with each implementation change. Code-only or test-only fixes with no
+reader impact can require no documentation change. Record the reason and keep correct
+explanations unchanged. Revise a README or map only for a concrete reader need or
+navigation gap. Review accuracy, reader purpose, navigation, and instruction scope
+for affected documentation. Do not require diagrams, design documents, or a prose
+review exercise for an internal code or test fix. Literate conventions apply only
+after explicit adoption.
+
+Record actual validation evidence in task output or reports. Include validation in
+PR descriptions only when relevant to review, following the
+[PR preparation skill](ai/skills/sdk-pr-prepare/SKILL.md).
+Before a Foundation command, follow the [runtime selection route](docs/README.md#factorykit-runtime).
+Use the verified exact executable without shell activation. For staged documentation validation:
 
 ```sh
-python ci/scripts/foundation_check.py --snapshot index --against HEAD --format json
+"$factorykit_executable" --root . foundation gate \
+  --entry-point ci/scripts/foundation_check.py --snapshot index --against HEAD --format json
 ```
 
+Report an unavailable runtime as not-run evidence and follow the same installation
+route. Retain existing installation authority without another permission question.
 This manual gate supplements the existing module validation tasks.
 
 # Module Map
@@ -24,6 +36,7 @@ This manual gate supplements the existing module validation tasks.
 - `integrations/*` — integrations with third-party libraries (OkHttp, Cronet, Compose, Coil, Glide, Apollo, …).
 - `reliability/` — integration tests; `reliability/single-fit/*` holds per-feature E2E tests.
 - `instrumented/integration` — legacy integration test suite.
+- `ci/` — CI configuration and scripts: GitLab pipelines, helper scripts, and the shared feature flags fixture pin (`feature-flags-precomputed-fixtures.json`) with its importer and tests.
 - `tools/*` — custom detekt and lint rules, `noopfactory` code generator, shared unit test utilities (`tools/unit`).
 - `sample/*` — sample apps (`sample/kotlin` is the main one).
 
@@ -92,7 +105,7 @@ Run these for every module you changed before considering the work done:
 
 ```bash
 ./gradlew :<module>:ktlintFormat
-./gradlew :<module>:detekt              # only modules applying `detekt-conventions` (not tools/*, sample/*, reliability/*, instrumented/*)
+./gradlew :<module>:detekt              # modules applying `detekt-conventions` or `detekt-common`
 ./gradlew :<module>:testDebugUnitTest   # Android modules; JVM modules (tools/detekt, tools/lint, tools/noopfactory) use :<module>:test, build-logic uses :build-logic:test
 ./gradlew checkGeneratedFiles   # if public API, dependencies or Kotlin/AAR metadata may have changed
 ```
@@ -131,7 +144,7 @@ These are rules that reviewers repeatedly enforce. Follow them when writing code
 
 ## Public API
 
-Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementation` dependency of core and features; its cross-module types may be `public` (including data classes) without being customer API. Changes are allowed without customer-facing deprecation. Before changing signatures or removing members, check usages in SDK modules and cross-platform repositories (`dd-sdk-reactnative`, `dd-sdk-flutter`, `dd-sdk-unity`).
+Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementation` dependency of core and features; its cross-module types may be `public` (including data classes) without being customer API. Changes are allowed without customer-facing deprecation. Before changing signatures or removing members, check usages in SDK modules and cross-platform repositories (`dd-sdk-reactnative`, `dd-sdk-flutter`, `dd-sdk-unity`, `dd-sdk-maui`).
 
 - Keep everything `internal` unless it is meant for customers. Check the `api/apiSurface` diff for anything leaked by accident.
 - Don't expose `Impl` classes, internal types in public signatures, or internal classes in public KDoc. Cross-module internal access goes through `_RumInternalProxy`-style proxies or a cast inside the function body.
@@ -164,7 +177,7 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 ## Static Analysis and Compatibility
 
 - `MIN_SDK` is 23. Guard newer APIs with `BuildSdkVersionProvider` (it is annotated with `@ChecksSdkIntAtLeast`). Don't use `@SuppressLint("NewApi")`: it hides crashes on older API levels, while `BuildSdkVersionProvider` can be mocked in tests to cover both branches.
-- Android and third-party calls that can throw must be declared in `detekt_custom_unsafe_calls.yml` and handled. Only genuinely non-throwing calls go into the `detekt_custom_safe_calls_*.yml` files. Keep these files sorted. The `UnsafeThirdPartyFunctionCall` rule skips the SDK's own `com.datadog.*` calls, so handle exceptions thrown by SDK code explicitly; listing them in these files has no effect.
+- Android and third-party calls that can throw must be declared in `detekt_custom_unsafe_calls.yml` and handled. Only genuinely non-throwing calls go into the `detekt_custom_safe_calls_*.yml` files. Put each entry in the `# region` for its library or API group, ordered by fully qualified name: compare the dot-separated parts left to right, so a class comes before a longer class name that starts with it. Add a new entry at its sorted position, not next to a related call or at the end of the region. Some existing entries are out of order; don't reorder them in unrelated changes. The `UnsafeThirdPartyFunctionCall` rule skips the SDK's own `com.datadog.*` calls, so handle exceptions thrown by SDK code explicitly; listing them in these files has no effect.
 - Place `@Suppress(...)` on the narrowest scope: the call site, not the whole method or class.
 - Use `Locale.US` for case conversions and formatting. The default locale gives wrong results in some locales (e.g. Turkish dotless `i`).
 - Dependencies go in `gradle/libs.versions.toml`. Prefer `implementation` over `api`. In a module's `dependencies { }` block, declare the main source set dependencies first (`api`, `implementation`, `compileOnly`, …), then test dependencies (`testImplementation`, …), then test fixtures dependencies (`testFixturesImplementation`, …). A new module must be registered in `settings.gradle.kts`. To make it publishable, apply the `maven-publish` and `signing` plugins and call `applyPublishingConfig(...)` in its `datadogBuild { }` block (see `integrations/dd-sdk-android-cronet/build.gradle.kts`). CI publishing (`publishToSonatype`) picks it up automatically. Internal-only modules skip Sonatype and are published to binaries.ddbuild.io instead: `tools/benchmark` passes `destination = PublishingDestination.INTERNAL` and is uploaded by the `publish:benchmark-internal` CI job, to `releases` or, for `-SNAPSHOT` versions, `snapshots`. A new internal module also needs its own CI publish job, since `publishToSonatype` doesn't upload it.
@@ -197,7 +210,7 @@ Unit test conventions (class boilerplate, naming, test rules, Elmyr Forge config
 
 `instrumented/integration`, `reliability/core-it` and `reliability/with-backend` contain instrumented tests that run on a connected device or emulator.
 
-`reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedReleaseAndroidTest`. Its README documents the exact-AAR option.
+`reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedReleaseAndroidTest`. Its README documents the exact-AAR option. Its shared conformance fixtures are git-ignored: Gradle runs `ci/sync-feature-flags-precomputed-fixtures.py` to fetch the commit pinned in `ci/feature-flags-precomputed-fixtures.json` before unit tests.
 
 ```bash
 ./gradlew instrumentTestAll                                        # all integration tests
