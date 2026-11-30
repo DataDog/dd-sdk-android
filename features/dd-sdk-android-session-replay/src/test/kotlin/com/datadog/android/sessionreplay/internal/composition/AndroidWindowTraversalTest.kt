@@ -80,7 +80,7 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `M capture transformed typed view or subtree once W traverseWindow`(fakeGroup: Boolean) {
+    fun `M capture a transformed typed view once and decline a container W traverseWindow`(fakeGroup: Boolean) {
         // Given
         val stubRoot = if (fakeGroup) {
             mockViewGroup(GlobalBounds(0, 0, 100, 50))
@@ -129,9 +129,15 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
         assertThat(fakeCopy.window.views).hasSize(1)
         assertThat(fakeCopy.window.views.single().isGeometryReliable).isFalse()
         assertThat(fakeCopy.window.views.single().foreground).isNull()
-        assertThat(fakeCopy.window.pendingPixelCaptures).hasSize(1)
-        assertThat(fakeWindow.wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
-        assertThat(fakeWindow.wireframes.single().bounds).isEqualTo(fakeWindow.rootLayer.bounds)
+        val fakeWireframe = fakeWindow.wireframes.single()
+        if (fakeGroup) {
+            assertThat(fakeCopy.window.pendingPixelCaptures).isEmpty()
+            assertThat(fakeWireframe).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        } else {
+            assertThat(fakeCopy.window.pendingPixelCaptures).hasSize(1)
+            assertThat(fakeWireframe).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        }
+        assertThat(fakeWireframe.bounds).isEqualTo(fakeWindow.rootLayer.bounds)
         assertThat(fakeWindow.rootLayer.modifiers).containsExactly(CapturedModifier.Opacity(0.5))
         verify(mockNormalMapper, never()).capture(any(), any())
         if (fakeGroup) assertThat(fakeCopy.touchOverrideAreas).containsEntry(Rect(40, 30, 80, 90), TouchPrivacy.HIDE)
