@@ -16,6 +16,7 @@ import com.datadog.android.flags.FlagsAssignmentAuthorizationException
 import com.datadog.android.flags.FlagsContextSupersededException
 import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
+import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.FlagsStateManager
 import com.datadog.android.flags.internal.diagnostics.UUIDv7Generator
 import com.datadog.android.flags.internal.model.PrecomputedAssignments
@@ -193,7 +194,7 @@ internal class EvaluationsManager(
         val context = request.context
         val sequence = fetchSequence.incrementAndGet()
         val diagnostics = Diagnostics(
-            Sdk(instanceId),
+            Sdk(instanceId, "openfeature".takeIf { _FlagsInternalProxy.usesOpenFeatureProvider }),
             Fetch(sequence, if (sequence == 1L) Trigger.INITIALIZATION else Trigger.CONTEXT_CHANGE)
         )
         val cachedContext = AtomicReference<EvaluationContext?>()

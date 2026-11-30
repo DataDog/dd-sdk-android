@@ -21,6 +21,7 @@ import com.datadog.android.flags.FlagsContextSupersededException
 import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
 import com.datadog.android.flags.FlagsStateListener
+import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.FlagsStateManager
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.FlagsStateEntry
@@ -342,6 +343,30 @@ internal class EvaluationsManagerTest {
             Diagnostics(Sdk(instanceId), Fetch(1, Trigger.INITIALIZATION)),
             Diagnostics(Sdk(instanceId), Fetch(2, Trigger.CONTEXT_CHANGE))
         )
+    }
+
+    @Test
+    fun `M report the OpenFeature API W updateEvaluationsForContext() {provider in use}`(
+        @Forgery fakeContext: EvaluationContext
+    ) {
+        // Given
+        val diagnostics = argumentCaptor<Diagnostics>()
+        _FlagsInternalProxy.usesOpenFeatureProvider = true
+
+        // When
+        try {
+            evaluationsManager.updateEvaluationsForContext(fakeContext)
+        } finally {
+            _FlagsInternalProxy.usesOpenFeatureProvider = false
+        }
+
+        // Then
+        verify(mockAssignmentsDownloader).readPrecomputedFlags(
+            eq(fakeContext),
+            eq(fakeDatadogContext),
+            diagnostics.capture()
+        )
+        assertThat(diagnostics.firstValue.sdk.api).isEqualTo("openfeature")
     }
 
     @Test

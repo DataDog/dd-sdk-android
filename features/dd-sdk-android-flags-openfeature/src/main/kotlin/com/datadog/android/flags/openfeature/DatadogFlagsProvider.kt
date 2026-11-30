@@ -97,6 +97,8 @@ class DatadogFlagsProvider private constructor(
     FeatureProvider {
 
     private val contextUpdateAdmission = ContextUpdateAdmission(this)
+    init { _FlagsInternalProxy.usesOpenFeatureProvider = true }
+
     private val experimentationOptOutEnabled = _FlagsInternalProxy(flagsClient).isExperimentationOptOutEnabled()
     private val evaluationTelemetryOptOutParameterEnabled =
         _FlagsInternalProxy(flagsClient).isEvaluationTelemetryOptOutParameterEnabled()

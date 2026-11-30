@@ -56,6 +56,8 @@ interface com.datadog.android.flags.StateObservable
   fun removeListener(listener: FlagsStateListener)
 class com.datadog.android.flags._FlagsInternalProxy
   constructor(client: FlagsClient)
+  companion object 
+    var usesOpenFeatureProvider: Boolean
   fun getInternalLogger(): com.datadog.android.api.InternalLogger
   fun isExperimentationOptOutEnabled(): Boolean
   fun setEvaluationContextWithOutcome(context: com.datadog.android.flags.model.EvaluationContext, telemetryOptedOut: Boolean?, completion: (com.datadog.android.flags.model.FlagsClientState, Throwable?) -> Unit)

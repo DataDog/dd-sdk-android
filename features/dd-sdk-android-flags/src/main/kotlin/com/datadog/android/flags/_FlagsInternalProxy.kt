@@ -29,6 +29,11 @@ import com.datadog.android.lint.InternalApi
 @InternalApi
 @Suppress("ClassName", "ClassNaming", "UndocumentedPublicFunction", "TooManyFunctions")
 class _FlagsInternalProxy(private val client: FlagsClient) {
+    companion object {
+        /** Set by the Datadog OpenFeature provider. Flag requests then send `diagnostics.sdk.api` as `openfeature`. */
+        @Volatile var usesOpenFeatureProvider: Boolean = false
+    }
+
     /**
      * Returns the logger of the SDK core that the client was created for. A [FlagsClient] that the application
      * implements gets [InternalLogger.UNBOUND].

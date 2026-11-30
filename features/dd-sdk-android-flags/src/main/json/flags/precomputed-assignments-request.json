@@ -112,6 +112,9 @@
           "properties": {
             "instance_id": {
               "type": "string"
+            },
+            "api": {
+              "type": "string"
             }
           },
           "required": [
