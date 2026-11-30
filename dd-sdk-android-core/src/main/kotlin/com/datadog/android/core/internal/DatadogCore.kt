@@ -44,6 +44,7 @@ import com.datadog.android.core.internal.utils.safeOnContextUpdate
 import com.datadog.android.core.internal.utils.safeTryWithLock
 import com.datadog.android.core.internal.utils.safeWithLock
 import com.datadog.android.core.internal.utils.scheduleSafe
+import com.datadog.android.core.internal.utils.submitOnContextThread
 import com.datadog.android.core.internal.utils.submitSafe
 import com.datadog.android.core.thread.FlushableExecutorService
 import com.datadog.android.error.internal.CrashReportsFeature
@@ -289,8 +290,8 @@ internal class DatadogCore(
             }.orEmpty()
         }
         return if (useContextThread) {
-            coreFeature.contextExecutorService
-                .submitSafe(
+            coreFeature
+                .submitOnContextThread(
                     "DatadogCore.getFeatureContext-$featureName",
                     internalLogger,
                     callable
@@ -480,8 +481,8 @@ internal class DatadogCore(
     }
 
     override fun getDatadogContextFuture(withFeatureContexts: Set<String>): Future<DatadogContext?>? {
-        return coreFeature.contextExecutorService
-            .submitSafe(
+        return coreFeature
+            .submitOnContextThread(
                 "getDatadogContextFuture",
                 internalLogger,
                 Callable {

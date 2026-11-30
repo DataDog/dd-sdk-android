@@ -76,6 +76,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -588,6 +589,28 @@ internal class SdkFeatureTest {
         // Then
         verify(callback).invoke(fakeContext, mockEventWriteScope)
         assertThat(result).isTrue()
+    }
+
+    @Test
+    fun `M run the callback inline W withWriteContextSync(callback) { on the context thread }`(
+        @Forgery fakeContext: DatadogContext,
+        @StringForgery fakeWithFeatureContexts: Set<String>,
+        @Mock mockEventWriteScope: EventWriteScope
+    ) {
+        // Given
+        testedFeature.storage = mockStorage
+        whenever(coreFeature.mockInstance.isOnContextThread()) doReturn true
+        whenever(mockContextProvider.getContext(fakeWithFeatureContexts)) doReturn fakeContext
+        whenever(mockStorage.getEventWriteScope(fakeContext)) doReturn mockEventWriteScope
+        val callback = mock<(DatadogContext, EventWriteScope) -> Unit>()
+
+        // When
+        val result = testedFeature.withWriteContextSync(fakeWithFeatureContexts, callback = callback)
+
+        // Then
+        assertThat(result).isTrue()
+        verify(callback).invoke(fakeContext, mockEventWriteScope)
+        verify(coreFeature.mockInstance.contextExecutorService, never()).submit(any<Callable<Boolean>>())
     }
 
     @Test

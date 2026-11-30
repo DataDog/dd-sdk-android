@@ -1203,6 +1203,72 @@ internal class DatadogCoreTest {
     }
 
     @Test
+    fun `M not deadlock W setContextUpdateReceiver() { listener reads context during replay }`(
+        @StringForgery(type = StringForgeryType.HEXADECIMAL) userId: String,
+        @StringForgery featureName: String
+    ) {
+        // Given
+        val realContextExecutor = givenRealContextExecutor()
+        testedCore.coreFeature.userInfoProvider = DatadogUserInfoProvider()
+        testedCore.setUserInfo(userId, null, null)
+        val contextRead = CountDownLatch(1)
+        val mockContextUpdateListener = mock<FeatureContextUpdateReceiver>()
+        whenever(mockContextUpdateListener.onContextUpdate(any(), any())) doAnswer {
+            testedCore.getFeatureContext(featureName)
+            testedCore.getDatadogContext()
+            contextRead.countDown()
+            null
+        }
+
+        // When
+        try {
+            testedCore.setContextUpdateReceiver(mockContextUpdateListener)
+            realContextExecutor.submit {}.get(LATCH_TIMEOUT_S, TimeUnit.SECONDS)
+        } finally {
+            realContextExecutor.shutdownNow()
+        }
+
+        // Then
+        assertThat(contextRead.await(LATCH_TIMEOUT_S, TimeUnit.SECONDS)).isTrue()
+    }
+
+    @Test
+    fun `M not deadlock W setUserInfo() { listener reads context during notification }`(
+        @StringForgery(type = StringForgeryType.HEXADECIMAL) userId: String,
+        @StringForgery featureName: String
+    ) {
+        // Given
+        val realContextExecutor = givenRealContextExecutor()
+        testedCore.coreFeature.userInfoProvider = DatadogUserInfoProvider()
+        val contextRead = CountDownLatch(1)
+        val mockContextUpdateListener = mock<FeatureContextUpdateReceiver>()
+        whenever(mockContextUpdateListener.onContextUpdate(any(), any())) doAnswer {
+            testedCore.getFeatureContext(featureName)
+            testedCore.getDatadogContext()
+            contextRead.countDown()
+            null
+        }
+        testedCore.featureContextUpdateReceivers += mockContextUpdateListener
+
+        // When
+        try {
+            testedCore.setUserInfo(userId, null, null)
+            realContextExecutor.submit {}.get(LATCH_TIMEOUT_S, TimeUnit.SECONDS)
+        } finally {
+            realContextExecutor.shutdownNow()
+        }
+
+        // Then
+        assertThat(contextRead.await(LATCH_TIMEOUT_S, TimeUnit.SECONDS)).isTrue()
+    }
+
+    private fun givenRealContextExecutor(): ThreadPoolExecutor {
+        return ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue()) { runnable ->
+            Thread(runnable).also { testedCore.coreFeature.contextThread = it }
+        }.also { testedCore.coreFeature.contextExecutorService = it }
+    }
+
+    @Test
     fun `M remove context update listener W removeContextUpdateReceiver()`() {
         // Given
         val mockContextUpdateListener: FeatureContextUpdateReceiver = mock<FeatureContextUpdateReceiver>()
