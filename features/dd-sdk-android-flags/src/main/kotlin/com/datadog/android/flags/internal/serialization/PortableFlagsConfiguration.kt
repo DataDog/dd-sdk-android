@@ -14,7 +14,8 @@ internal class PortableFlagsConfiguration(
     val precomputed: Precomputed?,
     val failure: Failure?
 ) {
-    enum class Failure { INVALID_ENVELOPE, INVALID_PRECOMPUTED }
+    /** [UNSUPPORTED_RULES]: the configuration has only a rules entry, which this codec does not decode yet. */
+    enum class Failure { INVALID_ENVELOPE, INVALID_PRECOMPUTED, UNSUPPORTED_RULES }
 
     class Precomputed(
         val response: String,

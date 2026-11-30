@@ -33,7 +33,12 @@ internal class PortableFlagsConfigurationCodec {
         } catch (_: JsonParseException) {
             null
         }
-        val failure = if (entry != null && precomputed == null) Failure.INVALID_PRECOMPUTED else null
+        val failure = when {
+            entry != null && precomputed == null -> Failure.INVALID_PRECOMPUTED
+            // Like the browser, fail when the configuration has entries but none of them can be used.
+            entry == null && envelope?.has(RULES) == true -> Failure.UNSUPPORTED_RULES
+            else -> null
+        }
         return PortableFlagsConfiguration(precomputed, failure)
     }
 
@@ -194,6 +199,7 @@ internal class PortableFlagsConfigurationCodec {
         const val CONTEXT = "context"
         const val FETCHED_AT = "fetchedAt"
         const val ETAG = "etag"
+        const val RULES = "rules"
         const val VARIATION_TYPE = "variationType"
         const val EXTRA_LOGGING = "extraLogging"
         const val MAX_JSON_DEPTH = 255
