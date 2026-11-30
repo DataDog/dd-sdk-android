@@ -19,6 +19,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -38,10 +39,16 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * Recognition results are reported on [executor], which must run one task at a time. A failure
  * while starting recognition is reported inline, on the calling thread.
+ *
+ * At most [maxInFlight] recognitions are unfinished at once, and a request beyond that resolves to
+ * [TextDetectionOutcome.Unavailable] without starting recognition. The timeout does not cancel
+ * ML Kit's work, so a recognition counts until ML Kit ends it, even after its timeout has fired;
+ * otherwise captures arriving faster than ML Kit recognizes would queue bitmaps without bound.
  */
 internal class MlKitTextDetector(
     private val executor: ScheduledExecutorService,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    private val maxInFlight: Int = DEFAULT_MAX_IN_FLIGHT,
     private val recognizer: Lazy<TextRecognizer> = lazy {
         @Suppress("UnsafeThirdPartyFunctionCall") // failures are caught in detectTextRegions
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -52,7 +59,18 @@ internal class MlKitTextDetector(
     }
 ) : TextDetector {
 
+    private val inFlight = AtomicInteger(0)
+
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
+        if (inFlight.incrementAndGet() > maxInFlight) {
+            inFlight.decrementAndGet()
+            onComplete(TextDetectionOutcome.Unavailable)
+            return
+        }
+        val slotReleased = AtomicBoolean(false)
+        val releaseSlot = {
+            if (slotReleased.compareAndSet(false, true)) inFlight.decrementAndGet()
+        }
         val alreadyCompleted = AtomicBoolean(false)
 
         @Suppress("UnsafeThirdPartyFunctionCall") // a constructor that takes a null initial value can't throw
@@ -63,6 +81,8 @@ internal class MlKitTextDetector(
                 onComplete(outcome)
             }
         }
+
+        var recognitionStarted = false
 
         // Armed before anything that can block or throw, so the capture is always bounded.
         @Suppress("TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall")
@@ -77,15 +97,19 @@ internal class MlKitTextDetector(
             val textRecognizer = recognizer.value
             if (alreadyCompleted.get()) return
             textRecognizer.process(image)
+                .addOnCompleteListener(executor) { releaseSlot() }
                 .addOnSuccessListener(executor) { visionText -> complete(visionText.toOutcome()) }
                 .addOnFailureListener(executor) { complete(TextDetectionOutcome.Unavailable) }
                 .addOnCanceledListener(executor) { complete(TextDetectionOutcome.Unavailable) }
+            recognitionStarted = true
         } catch (@Suppress("SwallowedException") e: Exception) {
             complete(TextDetectionOutcome.Unavailable)
         } catch (@Suppress("SwallowedException") e: LinkageError) {
             complete(TextDetectionOutcome.Unavailable)
         } catch (@Suppress("SwallowedException") e: AssertionError) {
             complete(TextDetectionOutcome.Unavailable)
+        } finally {
+            if (!recognitionStarted) releaseSlot()
         }
     }
 
@@ -97,6 +121,7 @@ internal class MlKitTextDetector(
 
     private companion object {
         const val DEFAULT_TIMEOUT_MS = 2_000L
+        const val DEFAULT_MAX_IN_FLIGHT = 8
         const val NO_ROTATION = 0
     }
 }

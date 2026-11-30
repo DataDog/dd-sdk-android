@@ -28,6 +28,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -243,11 +244,122 @@ internal class MlKitTextDetectorTest {
         verify(mockTimeout).cancel(false)
     }
 
+    @Test
+    fun `M report Unavailable and skip recognition W detectTextRegions() {in-flight limit reached}`() {
+        // Given
+        val pending = TaskCompletionSource<Text>()
+        whenever(mockRecognizer.process(any<InputImage>())) doReturn pending.task
+        val detector = createDetector(maxInFlight = 1)
+        detector.detectTextRegions(mockBitmap, {})
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        verify(mockRecognizer).process(any<InputImage>())
+    }
+
+    @Test
+    fun `M admit a new request W detectTextRegions() {an earlier recognition succeeded}`() {
+        // Given
+        val pending = TaskCompletionSource<Text>()
+        whenever(mockRecognizer.process(any<InputImage>())) doReturn pending.task
+        val text: Text = mock()
+        whenever(text.textBlocks) doReturn emptyList()
+        val detector = createDetector(maxInFlight = 1)
+        detector.detectTextRegions(mockBitmap, {})
+        pending.setResult(text)
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat((outcomes.single() as TextDetectionOutcome.Detected).regions).isEmpty()
+        verify(mockRecognizer, times(2)).process(any<InputImage>())
+    }
+
+    @Test
+    fun `M admit a new request W detectTextRegions() {an earlier recognition failed}`() {
+        // Given
+        val text: Text = mock()
+        whenever(text.textBlocks) doReturn emptyList()
+        whenever(mockRecognizer.process(any<InputImage>()))
+            .doReturn(Tasks.forException<Text>(IllegalStateException()))
+            .doReturn(Tasks.forResult(text))
+        val detector = createDetector(maxInFlight = 1)
+        detector.detectTextRegions(mockBitmap, {})
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        verify(mockRecognizer, times(2)).process(any<InputImage>())
+    }
+
+    @Test
+    fun `M admit a new request W detectTextRegions() {an earlier recognition was cancelled}`() {
+        // Given
+        val text: Text = mock()
+        whenever(text.textBlocks) doReturn emptyList()
+        whenever(mockRecognizer.process(any<InputImage>()))
+            .doReturn(Tasks.forCanceled<Text>())
+            .doReturn(Tasks.forResult(text))
+        val detector = createDetector(maxInFlight = 1)
+        detector.detectTextRegions(mockBitmap, {})
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        verify(mockRecognizer, times(2)).process(any<InputImage>())
+    }
+
+    @Test
+    fun `M admit a new request W detectTextRegions() {an earlier request failed to start}`() {
+        // Given
+        var calls = 0
+        val imageFactory: (Bitmap) -> InputImage = {
+            require(calls++ > 0)
+            mock()
+        }
+        givenRecognized(block(mock()))
+        val detector = createDetector(maxInFlight = 1, imageFactory = imageFactory)
+        detector.detectTextRegions(mockBitmap, {})
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes.single()).isInstanceOf(TextDetectionOutcome.Detected::class.java)
+    }
+
+    @Test
+    fun `M keep counting the request W detectTextRegions() {timeout expired, recognition unfinished}`() {
+        // Given
+        val timeoutTask = argumentCaptor<Runnable>()
+        whenever(mockExecutor.schedule(timeoutTask.capture(), any(), any())) doReturn mockTimeout
+        val pending = TaskCompletionSource<Text>()
+        whenever(mockRecognizer.process(any<InputImage>())) doReturn pending.task
+        val detector = createDetector(maxInFlight = 1)
+        detector.detectTextRegions(mockBitmap, {})
+        timeoutTask.firstValue.run()
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        verify(mockRecognizer).process(any<InputImage>())
+    }
+
     private fun createDetector(
         recognizer: Lazy<TextRecognizer> = lazyOf(mockRecognizer),
-        imageFactory: (Bitmap) -> InputImage = { mock() }
+        imageFactory: (Bitmap) -> InputImage = { mock() },
+        maxInFlight: Int = Int.MAX_VALUE
     ) = MlKitTextDetector(
         executor = mockExecutor,
+        maxInFlight = maxInFlight,
         recognizer = recognizer,
         imageFactory = imageFactory
     )
