@@ -51,7 +51,11 @@ internal class PortableFlagsConfigurationCodec {
                 JsonObject().apply {
                     addProperty(RESPONSE, precomputed.response)
                     precomputed.context?.let { add(CONTEXT, it) }
-                    precomputed.fetchedAt?.let { if (it.isFinite()) addProperty(FETCHED_AT, it) }
+                    precomputed.fetchedAt?.let {
+                        // Write whole milliseconds as an integer, as the browser does, not as `1.7E12`.
+                        val whole = it % 1.0 == 0.0 && it >= -MAX_SAFE_INTEGER && it <= MAX_SAFE_INTEGER
+                        if (it.isFinite()) addProperty(FETCHED_AT, if (whole) it.toLong() else it)
+                    }
                     precomputed.etag?.let { addProperty(ETAG, it) }
                 }
             )
@@ -200,6 +204,7 @@ internal class PortableFlagsConfigurationCodec {
         const val FETCHED_AT = "fetchedAt"
         const val ETAG = "etag"
         const val RULES = "rules"
+        const val MAX_SAFE_INTEGER = 9_007_199_254_740_991.0
         const val VARIATION_TYPE = "variationType"
         const val EXTRA_LOGGING = "extraLogging"
         const val MAX_JSON_DEPTH = 255
