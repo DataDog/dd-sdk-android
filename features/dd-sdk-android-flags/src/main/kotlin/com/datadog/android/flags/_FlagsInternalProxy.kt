@@ -71,7 +71,7 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
         val complete: (SnapshotExposureDecision) -> Unit = { decision ->
             try {
                 onDecision(decision)
-            } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
                 getInternalLogger().log(
                     InternalLogger.Level.ERROR,
                     InternalLogger.Target.MAINTAINER,

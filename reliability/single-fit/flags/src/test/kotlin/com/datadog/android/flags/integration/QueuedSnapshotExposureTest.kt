@@ -32,10 +32,12 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -203,13 +205,15 @@ internal class QueuedSnapshotExposureTest {
         }
     }
 
-    @Test
-    fun `M settle remaining requests when one completion throws W stopFeatures()`(forge: Forge) {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M settle remaining requests when one completion throws W stopFeatures()`(checked: Boolean, forge: Forge) {
         FlagsTelemetryTestFixture(forge).use { fixture ->
             // Given
             val proxy = fixture.client()
             val scope = fixture.pause()
-            proxy.admitSnapshotExposure("first", flag, context, true) { throw IllegalStateException() }
+            val failure = if (checked) IOException("callback") else IllegalStateException("callback")
+            proxy.admitSnapshotExposure("first", flag, context, true) { throw failure }
             proxy.admitSnapshotExposure("second", flag, context, true, decisions::add)
 
             // When
@@ -219,6 +223,20 @@ internal class QueuedSnapshotExposureTest {
             // Then
             assertThat(decisions).containsExactly(UNAVAILABLE)
             assertThat(scope.disk).isEmpty()
+        }
+    }
+
+    @Test
+    fun `M propagate a completion Error W admitSnapshotExposure()`(forge: Forge) {
+        FlagsTelemetryTestFixture(forge).use { fixture ->
+            // Given
+            val proxy = fixture.client()
+            val error = AssertionError("callback")
+
+            // When + Then
+            assertThatThrownBy {
+                proxy.admitSnapshotExposure("key", flag, null, true) { throw error }
+            }.isSameAs(error)
         }
     }
 
