@@ -27,11 +27,13 @@ import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.recorder.MappingContext
 import com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback
 import com.datadog.android.sessionreplay.utils.ColorStringFormatter
+import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -42,6 +44,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -512,6 +515,64 @@ class RootSemanticsNodeMapperTest {
         assertThat(areaCaptor.firstValue.top).isEqualTo(expectedArea.top)
         assertThat(areaCaptor.firstValue.right).isEqualTo(expectedArea.right)
         assertThat(areaCaptor.firstValue.bottom).isEqualTo(expectedArea.bottom)
+    }
+
+    @Test
+    fun `M return no wireframes and log W createComposeWireframes() { semantics read throws LinkageError }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeMessage = forge.anAlphabeticalString()
+        val fakeError = forge.anElementFrom(
+            NoSuchMethodError(fakeMessage),
+            NoClassDefFoundError(fakeMessage),
+            AbstractMethodError(fakeMessage)
+        )
+        val mockSemanticsNode = mockSemanticsNodeFailingWith(fakeError)
+
+        // When
+        val result = testedRootSemanticsNodeMapper.createComposeWireframes(
+            mockSemanticsNode,
+            fakeMappingContext.systemInformation.screenDensity,
+            fakeMappingContext,
+            mockAsyncJobStatusCallback,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isEmpty()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.USER, InternalLogger.Target.MAINTAINER),
+            RootSemanticsNodeMapper.SEMANTICS_READ_FAILURE_MESSAGE,
+            throwable = fakeError,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M propagate error W createComposeWireframes() { semantics read throws a non LinkageError }`() {
+        // Given
+        val fakeError = StackOverflowError()
+        val mockSemanticsNode = mockSemanticsNodeFailingWith(fakeError)
+
+        // When / Then
+        assertThatThrownBy {
+            testedRootSemanticsNodeMapper.createComposeWireframes(
+                mockSemanticsNode,
+                fakeMappingContext.systemInformation.screenDensity,
+                fakeMappingContext,
+                mockAsyncJobStatusCallback,
+                mockInternalLogger
+            )
+        }.isSameAs(fakeError)
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    private fun mockSemanticsNodeFailingWith(error: Throwable): SemanticsNode {
+        return mock {
+            whenever(it.config) doThrow error
+        }
     }
 
     private fun mockSemanticsNode(role: Role?): SemanticsNode {

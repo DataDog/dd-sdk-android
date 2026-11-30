@@ -70,29 +70,47 @@ internal class RootSemanticsNodeMapper(
         windowOffset: ComposeWindowOffset = ComposeWindowOffset.NONE
     ): List<MobileSegment.Wireframe> {
         val wireframes = mutableListOf<MobileSegment.Wireframe>()
-        withinComposeBenchmarkSpan(ROOT_NODE_SPAN_NAME, true) {
-            createComposerWireframes(
-                semanticsNode = semanticsNode,
-                wireframes = wireframes,
-                touchPrivacyManager = mappingContext.touchPrivacyManager,
-                // Positions must be correct from creation (see UiContext.windowOffset), since
-                // wireframes can be mutated in place later by async resource resolution (e.g.
-                // ImageWireframe.resourceId); translating them after the fact would silently
-                // detach those updates. See RUM-16362.
-                parentUiContext = UiContext(
-                    parentContentColor = null,
-                    density = density,
-                    imagePrivacy = mappingContext.imagePrivacy,
-                    textAndInputPrivacy = mappingContext.textAndInputPrivacy,
-                    imageWireframeHelper = mappingContext.imageWireframeHelper,
-                    windowOffset = windowOffset
-                ),
-                asyncJobStatusCallback = asyncJobStatusCallback,
-                mappingContext = mappingContext,
-                internalLogger = internalLogger
-            )
+        return try {
+            withinComposeBenchmarkSpan(ROOT_NODE_SPAN_NAME, true) {
+                createComposerWireframes(
+                    semanticsNode = semanticsNode,
+                    wireframes = wireframes,
+                    touchPrivacyManager = mappingContext.touchPrivacyManager,
+                    // Positions must be correct from creation (see UiContext.windowOffset), since
+                    // wireframes can be mutated in place later by async resource resolution (e.g.
+                    // ImageWireframe.resourceId); translating them after the fact would silently
+                    // detach those updates. See RUM-16362.
+                    parentUiContext = UiContext(
+                        parentContentColor = null,
+                        density = density,
+                        imagePrivacy = mappingContext.imagePrivacy,
+                        textAndInputPrivacy = mappingContext.textAndInputPrivacy,
+                        imageWireframeHelper = mappingContext.imageWireframeHelper,
+                        windowOffset = windowOffset
+                    ),
+                    asyncJobStatusCallback = asyncJobStatusCallback,
+                    mappingContext = mappingContext,
+                    internalLogger = internalLogger
+                )
+            }
+            wireframes
+        } catch (e: LinkageError) {
+            // Reading semantics runs the app's Compose code, which throws NoSuchMethodError when
+            // Compose artifacts of incompatible versions are mixed. Skip the Compose content
+            // rather than crashing the host app from the UI thread.
+            logSemanticsReadFailure(internalLogger, e)
+            emptyList()
         }
-        return wireframes
+    }
+
+    private fun logSemanticsReadFailure(internalLogger: InternalLogger, error: LinkageError) {
+        internalLogger.log(
+            level = InternalLogger.Level.ERROR,
+            targets = listOf(InternalLogger.Target.USER, InternalLogger.Target.MAINTAINER),
+            messageBuilder = { SEMANTICS_READ_FAILURE_MESSAGE },
+            throwable = error,
+            onlyOnce = true
+        )
     }
 
     @Suppress("ReturnCount")
@@ -222,5 +240,9 @@ internal class RootSemanticsNodeMapper(
 
     companion object {
         private const val ROOT_NODE_SPAN_NAME = "RootNode"
+
+        internal const val SEMANTICS_READ_FAILURE_MESSAGE =
+            "Session Replay could not read the Compose semantics tree, so Compose content is not recorded. " +
+                "The app likely mixes incompatible Compose library versions, for example ui and foundation."
     }
 }
