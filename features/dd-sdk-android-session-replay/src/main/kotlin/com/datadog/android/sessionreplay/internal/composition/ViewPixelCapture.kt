@@ -52,7 +52,15 @@ internal class ViewPixelCapture(
     fun capture(view: View, context: CapturedMappingContext): CapturedViewMapperResult? {
         val bounds =
             context.bounds ?: viewBoundsResolver.resolveViewGlobalBounds(view, context.screenDensity).toCaptured()
-        return captureSubtree(view, context, bounds, view.pixelSize(), null, isMaskedContainerTerminal = false) {
+        return captureSubtree(
+            view,
+            context,
+            bounds,
+            bounds,
+            view.pixelSize(),
+            null,
+            isMaskedContainerTerminal = false
+        ) {
             rasterizer.rasterize(view)
         }
     }
@@ -65,12 +73,16 @@ internal class ViewPixelCapture(
         transform: ViewTransform?,
         clipToBounds: Boolean
     ): CapturedViewMapperResult {
-        val pixels = transform?.let { if (clipToBounds) it.pixelBounds else windowBounds(view) ?: it.pixelBounds }
-        val bounds = pixels?.toTransformedReplayBounds(context.screenDensity)
+        val bounds = transform?.pixelBounds?.toTransformedReplayBounds(context.screenDensity)
             ?: context.bounds ?: CapturedBounds(0, 0, 0, 0)
-        val result = if (transform != null && pixels != null) {
-            captureSubtree(view, context, bounds, pixels, transform, isMaskedContainerTerminal = true) {
-                rasterizer.rasterize(view, ViewTransform(transform.matrix, pixels), clipToBounds)
+        // A view its parent does not clip may draw outside its own bounds. Image privacy judges a view by its own
+        // bounds, so that overflow is rasterized, over the window, only when every image is let through.
+        val rastersOverflow = !clipToBounds && context.imagePrivacy == ImagePrivacy.MASK_NONE
+        val raster = transform?.let { if (rastersOverflow) windowBounds(view) ?: it.pixelBounds else it.pixelBounds }
+        val result = if (transform != null && raster != null) {
+            val rasterBounds = raster.toTransformedReplayBounds(context.screenDensity)
+            captureSubtree(view, context, bounds, rasterBounds, raster, transform, isMaskedContainerTerminal = true) {
+                rasterizer.rasterize(view, ViewTransform(transform.matrix, raster), clipToBounds = !rastersOverflow)
             }
         } else {
             null
@@ -105,6 +117,7 @@ internal class ViewPixelCapture(
             view,
             context,
             bounds,
+            bounds,
             view.pixelSize(),
             rasterize,
             skipsTextDetection = !canMaskText,
@@ -117,6 +130,7 @@ internal class ViewPixelCapture(
         view: View,
         context: CapturedMappingContext,
         bounds: CapturedBounds,
+        rasterBounds: CapturedBounds,
         pixels: GlobalBounds,
         transform: ViewTransform?,
         isMaskedContainerTerminal: Boolean,
@@ -136,6 +150,7 @@ internal class ViewPixelCapture(
             view,
             context,
             bounds,
+            rasterBounds,
             pixels,
             rasterize,
             skipsTextDetection = false,
@@ -149,6 +164,7 @@ internal class ViewPixelCapture(
         view: View,
         context: CapturedMappingContext,
         bounds: CapturedBounds,
+        rasterBounds: CapturedBounds,
         pixels: GlobalBounds,
         rasterize: () -> Bitmap?,
         skipsTextDetection: Boolean,
@@ -164,10 +180,11 @@ internal class ViewPixelCapture(
                 context.ownerIdentity,
                 bitmap,
                 skipsTextDetection = skipsTextDetection,
-                failure = failure
+                failure = failure,
+                placeholderBounds = bounds.takeIf { it != rasterBounds }
             )
         )
-        return CapturedWireframe.Pixel(identity, bounds, resource = PixelResource.Unresolved)
+        return CapturedWireframe.Pixel(identity, rasterBounds, resource = PixelResource.Unresolved)
     }
 
     private fun placeholder(
