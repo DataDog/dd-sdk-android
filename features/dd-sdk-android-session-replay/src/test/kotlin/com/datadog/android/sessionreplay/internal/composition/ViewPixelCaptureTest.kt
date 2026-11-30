@@ -387,6 +387,21 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
+    fun `M place the placeholder at the view W captureTransformed() { parent does not clip, text cannot be masked }`() {
+        // Given
+        val stubView = viewInWindow()
+
+        // When
+        val result = ViewPixelCapture(mock(), rasterizer = mockRasterizer)
+            .captureTransformed(stubView, fakeContext, fakeTransform, false) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        val fakePlaceholder = result.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(fakePlaceholder.bounds).isEqualTo(CapturedBounds(50, 175, 200, 100))
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
     fun `M resolve a descendant from the root W captureTransformed() { no ancestor transform was needed }`() {
         // Given
         val stubRoot: ViewGroup = mock()
@@ -418,13 +433,35 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
+    fun `M rasterize only the view W captureTransformed() { parent does not clip, large views masked }`() {
+        // Given
+        val stubView = viewInWindow()
+        val mockBitmap: Bitmap = mock()
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+        val fakeSmallTransform = ViewTransform(fakeTransform.matrix, GlobalBounds(50, 175, 90, 90))
+        val fakeLargeContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
+
+        // When
+        val result = testedMapper.captureTransformed(
+            stubView,
+            fakeLargeContext,
+            fakeSmallTransform,
+            false
+        ) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        val fakePixel = result.wireframes.single() as CapturedWireframe.Pixel
+        assertThat(fakePixel.bounds).isEqualTo(CapturedBounds(50, 175, 90, 90))
+        assertThat(fakePending.single().bitmap).isSameAs(mockBitmap)
+        val fakeRaster = argumentCaptor<ViewTransform>()
+        verify(mockRasterizer).rasterize(any(), fakeRaster.capture(), eq(true))
+        assertThat(fakeRaster.firstValue.pixelBounds).isEqualTo(GlobalBounds(50, 175, 90, 90))
+    }
+
+    @Test
     fun `M retain overflow capture placement W capture without parent clipping`() {
         // Given
-        val stubView = view()
-        val stubWindow = view()
-        whenever(stubWindow.width).thenReturn(1000)
-        whenever(stubWindow.height).thenReturn(800)
-        whenever(stubView.rootView).thenReturn(stubWindow)
+        val stubView = viewInWindow()
         val mockBitmap: Bitmap = mock()
         whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
 
@@ -737,6 +774,15 @@ internal class ViewPixelCaptureTest {
         whenever(stubView.resources).thenReturn(stubResources)
         whenever(stubView.width).thenReturn(100)
         whenever(stubView.height).thenReturn(50)
+        return stubView
+    }
+
+    private fun viewInWindow(): View {
+        val stubView = view()
+        val stubWindow = view()
+        whenever(stubWindow.width).thenReturn(1000)
+        whenever(stubWindow.height).thenReturn(800)
+        whenever(stubView.rootView).thenReturn(stubWindow)
         return stubView
     }
 
