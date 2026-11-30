@@ -242,6 +242,7 @@ build,org.freemarker,Apache-2.0,"Copyright 2015-2018 The Apache Software Foundat
 build,org.fusesource.jansi,Apache-2.0,"Copyright Jansi authors"
 build,org.glassfish.jaxb,"Eclipse Distribution License - v 1.0","Copyright (c) 2018 Oracle and/or its affiliates"
 build,org.jcommander,Apache-2.0,"Copyright (C) 2010 the original author or authors"
+build,org.jetbrains.androidx.savedstate,Apache-2.0,Copyright 2025 The Android Open Source Project
 build,org.jetbrains.dokka,Apache-2.0,"Copyright 2014-2019 JetBrains s.r.o. and Dokka project contributors."
 build,org.jetbrains.intellij.deps,LGPL-2.1-only,"Copyright (c) 2001-2002, Eric D. Friedman, Jason Baldridge, Copyright (c) 1999 CERN - European Organization for Nuclear Research"
 build,org.jetbrains.intellij.deps.kotlinx,Apache-2.0,Copyright 2010-2019 JetBrains s.r.o. and Kotlin Programming Language contributors
