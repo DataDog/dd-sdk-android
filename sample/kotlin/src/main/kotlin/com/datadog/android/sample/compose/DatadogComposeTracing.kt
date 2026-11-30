@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import com.datadog.android.rum.ExperimentalRumApi
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumMonitor
@@ -27,6 +28,7 @@ import com.datadog.android.sessionreplay.compose.datadogComposeTag
 import com.datadog.android.trace.GlobalDatadogTracer
 import com.datadog.android.trace.api.span.DatadogSpan
 import com.datadog.android.trace.api.tracer.DatadogTracer
+import java.util.UUID
 
 /**
  * PoC Phases 1-2 — Compose initial-display span waterfall for Datadog.
@@ -46,6 +48,11 @@ import com.datadog.android.trace.api.tracer.DatadogTracer
  *
  * Spans are not opened inline during composition/draw: children must be parented under a root
  * whose bounds are only known at the end, and buffering keeps the draw path allocation-light.
+ *
+ * The first render is also recorded as a `firstRendered` RUM operation, from the moment the
+ * screen starts composing to its first full draw. Its OPERATION vital is the profiling gating
+ * event: the profile captured during it is uploaded with `vital.label = "firstRendered"` and the
+ * screen's `view.id`, which is how the `firstRendered` resource finds its profile.
  *
  * Not production code — a sample-app PoC.
  */
@@ -70,7 +77,11 @@ private data class RecordedInterval(
  * Collects composition/render intervals while the first frame is being produced, then emits the
  * span tree + linked RUM resource from [onFirstRenderComplete]. Once completed, nothing further
  * is recorded or emitted.
+ *
+ * Also starts a `firstRendered` RUM operation on creation and succeeds it once in
+ * [onFirstRenderComplete]; that operation is the profiling gating event for the first render.
  */
+@OptIn(ExperimentalRumApi::class)
 internal class FirstRenderController(
     private val rum: RumMonitor,
     private val tracer: DatadogTracer,
@@ -81,9 +92,16 @@ internal class FirstRenderController(
     private val anchorNanos = System.nanoTime()
     private val anchorMicros = System.currentTimeMillis() * MICROS_PER_MILLI
 
+    // Unique per controller: the root trace id isn't known until the first render completes.
+    private val operationKey = UUID.randomUUID().toString()
+
     private val compositions = mutableListOf<RecordedInterval>()
     private val renders = mutableListOf<RecordedInterval>()
     private var completed = false
+
+    init {
+        rum.startOperation(name = OPERATION_NAME, operationKey = operationKey)
+    }
 
     fun recordComposition(tag: String, startNanos: Long, endNanos: Long) {
         if (!completed) compositions += RecordedInterval(tag, startNanos, endNanos)
@@ -100,6 +118,7 @@ internal class FirstRenderController(
     fun onFirstRenderComplete(endNanos: Long) {
         if (completed) return
         completed = true
+        rum.succeedOperation(OPERATION_NAME, operationKey)
 
         val recorded = compositions + renders
         if (recorded.isEmpty()) {
@@ -198,6 +217,10 @@ internal class FirstRenderController(
     internal companion object {
         private const val TAG = "DDFirstRender"
         private const val RESOURCE_NAME = "firstRendered"
+
+        // Shared with the resource on purpose: the profile's vital.label must match the
+        // resource name so the frontend can find the profile from the resource.
+        private const val OPERATION_NAME = RESOURCE_NAME
         private const val MICROS_PER_MILLI = 1_000L
         private const val NANOS_PER_MICRO = 1_000L
         private const val NANOS_PER_MILLI = 1_000_000L
