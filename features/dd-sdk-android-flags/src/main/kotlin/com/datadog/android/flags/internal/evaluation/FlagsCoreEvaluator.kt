@@ -1,0 +1,197 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.flags.internal.evaluation
+
+import com.datadog.android.flags.internal.FlagValueConverter
+import com.datadog.android.flags.internal.PrecomputedFlagResolution
+import com.datadog.android.flags.internal.model.lookupKey
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Failure
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
+import com.datadog.android.flags.model.ErrorCode
+import com.datadog.android.flags.model.ResolutionDetails
+import com.google.gson.JsonObject
+
+/**
+ * Evaluates a portable precomputed configuration that the application provides, like the browser SDK's
+ * `DatadogCoreProvider`.
+ *
+ * It only evaluates: it does no I/O or fetching, and it sends no exposures, evaluation events, logs or telemetry.
+ * It does not evaluate rules or apply experimentation opt-out.
+ *
+ * Thread safety: all methods are thread-safe. [onEvent] runs on the thread that calls [setConfiguration], while the
+ * evaluator holds its lock, so events arrive in installation order. It must be fast, and it must not wait for
+ * another thread that uses this evaluator.
+ *
+ * @param codec decodes the portable configuration.
+ * @param onEvent receives the events that a configuration installation causes.
+ */
+internal class FlagsCoreEvaluator(
+    private val codec: PortableFlagsConfigurationCodec = PortableFlagsConfigurationCodec(),
+    private val onEvent: (Event) -> Unit
+) {
+    private val lock = Any()
+    private var installed: Installed? = null
+    private var context: JsonObject? = null
+
+    /**
+     * Installs the portable configuration [wire].
+     *
+     * When a context is set, the installation emits [Event.Error] if the configuration cannot evaluate that context.
+     * Otherwise it emits [Event.Ready], if the evaluator could not evaluate the context before, then
+     * [Event.ConfigurationChanged].
+     *
+     * @return null when [wire] is installed, or an [ErrorCode.PARSE_ERROR] error when it cannot be decoded. A rejected
+     * [wire] keeps the previous configuration and emits no event.
+     */
+    fun setConfiguration(wire: String): ConfigurationError? {
+        val decoded = codec.decode(wire)
+        val failure = decoded.failure
+        if (failure == null) install(Installed(decoded.precomputed))
+        return failure?.let { ConfigurationError(ErrorCode.PARSE_ERROR, rejectionMessage(it)) }
+    }
+
+    /**
+     * Sets the evaluation context, for the OpenFeature `initialize` and `onContextChange` calls. It emits no event.
+     *
+     * @param context the targeting key and the attributes at the top level, like a saved precomputed context.
+     * @return why the installed configuration cannot evaluate [context], or null when it can.
+     */
+    fun setContext(context: JsonObject): ConfigurationError? {
+        val detached = context.deepCopy()
+        return synchronized(lock) {
+            this.context = detached
+            (select(installed, detached) as? Selection.Unavailable)?.error
+        }
+    }
+
+    /**
+     * Resolves [flagKey] as the type of [defaultValue], with the same types and results as
+     * [com.datadog.android.flags.FlagsClient.resolve].
+     */
+    fun <T : Any> resolve(flagKey: String, defaultValue: T): ResolutionDetails<T> {
+        val (current, currentContext) = synchronized(lock) { installed to context }
+        val selection = currentContext?.let { select(current, it) } ?: Selection.Unavailable(NO_CONTEXT)
+        return when (selection) {
+            is Selection.Evaluable -> resolveFlag(selection.precomputed, flagKey, defaultValue)
+            is Selection.Unavailable -> PrecomputedFlagResolution.error(
+                flagKey,
+                defaultValue,
+                selection.error.errorCode,
+                selection.error.errorMessage,
+                observeFullEvaluationData = false
+            )
+        }
+    }
+
+    private fun install(next: Installed) {
+        synchronized(lock) {
+            val previous = installed
+            installed = next
+            val currentContext = context ?: return
+            val couldEvaluate = select(previous, currentContext) is Selection.Evaluable
+            when (val selection = select(next, currentContext)) {
+                is Selection.Unavailable -> onEvent(Event.Error(selection.error.errorCode))
+                is Selection.Evaluable -> {
+                    if (!couldEvaluate) onEvent(Event.Ready)
+                    onEvent(Event.ConfigurationChanged)
+                }
+            }
+        }
+    }
+
+    /** Like the browser's `selectFlagsConfiguration`, without rules or experimentation opt-out. */
+    private fun select(configuration: Installed?, requested: JsonObject): Selection {
+        val precomputed = configuration?.precomputed
+        return when {
+            configuration == null -> Selection.Unavailable(NO_CONFIGURATION)
+            precomputed == null -> Selection.Unavailable(NO_USABLE_CAPABILITY)
+            // JavaScript number equality (30 == 30.0) and Gson's NaN equality are open question C9, not handled yet.
+            configuration.savedContext != null && configuration.savedContext != requested ->
+                Selection.Unavailable(CONTEXT_MISMATCH)
+
+            else -> Selection.Evaluable(precomputed)
+        }
+    }
+
+    private fun <T : Any> resolveFlag(
+        precomputed: Precomputed,
+        flagKey: String,
+        defaultValue: T
+    ): ResolutionDetails<T> {
+        val assignments = precomputed.assignments
+        val consent = assignments.observeFullEvaluationData
+        val key = assignments.obfuscation.lookupKey(flagKey)
+        val flagError = key?.let { precomputed.flagErrors[it] }
+        val flag = key?.let { assignments.flags[it] }
+        return when {
+            flagError != null ->
+                PrecomputedFlagResolution.error(flagKey, defaultValue, ErrorCode.PARSE_ERROR, flagError, consent)
+
+            flag == null ->
+                PrecomputedFlagResolution.error(flagKey, defaultValue, ErrorCode.FLAG_NOT_FOUND, NOT_FOUND, consent)
+
+            else -> FlagValueConverter.convert(flag.variationValue, flag.variationType, defaultValue::class).fold(
+                onSuccess = { PrecomputedFlagResolution.success(flag, it, consent, internalLogger = null) },
+                onFailure = { exception ->
+                    val error = PrecomputedFlagResolution.readError(
+                        flagKey,
+                        defaultValue,
+                        flag.variationValue,
+                        exception,
+                        internalLogger = null
+                    )
+                    PrecomputedFlagResolution.error(flagKey, defaultValue, error.errorCode, error.errorMessage, consent)
+                }
+            )
+        }
+    }
+
+    private fun rejectionMessage(failure: Failure): String = when (failure) {
+        Failure.INVALID_ENVELOPE -> "Invalid portable flags configuration"
+        Failure.INVALID_PRECOMPUTED -> "Invalid precomputed flags configuration"
+        Failure.UNSUPPORTED_RULES -> "Rules flags configurations are not supported"
+    }
+
+    /** An event that a configuration installation causes. */
+    sealed class Event {
+        /** The evaluator can now evaluate the current context, and could not before this installation. */
+        data object Ready : Event()
+
+        /** A configuration that can evaluate the current context was installed. */
+        data object ConfigurationChanged : Event()
+
+        /** The installed configuration cannot evaluate the current context, for the reason in [errorCode]. */
+        data class Error(val errorCode: ErrorCode) : Event()
+    }
+
+    /** Why the evaluator rejected a configuration, or why it cannot evaluate the current context. */
+    data class ConfigurationError(val errorCode: ErrorCode, val errorMessage: String)
+
+    private class Installed(val precomputed: Precomputed?) {
+        // Precomputed.context returns a new copy on each read, so read it once.
+        val savedContext: JsonObject? = precomputed?.context
+    }
+
+    private sealed class Selection {
+        class Evaluable(val precomputed: Precomputed) : Selection()
+
+        class Unavailable(val error: ConfigurationError) : Selection()
+    }
+
+    private companion object {
+        const val NOT_FOUND = "Flag not found"
+        val NO_CONTEXT = ConfigurationError(ErrorCode.PROVIDER_NOT_READY, "No evaluation context has been set")
+        val NO_CONFIGURATION = ConfigurationError(ErrorCode.PROVIDER_NOT_READY, "No flags configuration has been set")
+        val NO_USABLE_CAPABILITY =
+            ConfigurationError(ErrorCode.PARSE_ERROR, "Flags configuration contains no usable capability")
+        val CONTEXT_MISMATCH = ConfigurationError(
+            ErrorCode.INVALID_CONTEXT,
+            "Precomputed flags configuration does not match the current context"
+        )
+    }
+}

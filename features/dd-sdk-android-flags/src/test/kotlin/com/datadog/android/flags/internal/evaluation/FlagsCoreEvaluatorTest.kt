@@ -1,0 +1,570 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.flags.internal.evaluation
+
+import com.datadog.android.flags.internal.evaluation.FlagsCoreEvaluator.ConfigurationError
+import com.datadog.android.flags.internal.evaluation.FlagsCoreEvaluator.Event
+import com.datadog.android.flags.internal.model.FlagKeyObfuscation
+import com.datadog.android.flags.internal.toMap
+import com.datadog.android.flags.model.ErrorCode
+import com.datadog.android.flags.model.ResolutionDetails
+import com.datadog.android.flags.model.ResolutionReason
+import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
+import fr.xgouchet.elmyr.annotation.StringForgery
+import fr.xgouchet.elmyr.junit5.ForgeConfiguration
+import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.clearInvocations
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.quality.Strictness
+
+@Extensions(
+    ExtendWith(MockitoExtension::class),
+    ExtendWith(ForgeExtension::class)
+)
+@MockitoSettings(strictness = Strictness.LENIENT)
+@ForgeConfiguration(ForgeConfigurator::class)
+internal class FlagsCoreEvaluatorTest {
+
+    @Mock
+    lateinit var mockOnEvent: (Event) -> Unit
+
+    @StringForgery
+    lateinit var fakeFlagKey: String
+
+    @StringForgery
+    lateinit var fakeTargetingKey: String
+
+    @StringForgery
+    lateinit var fakePlan: String
+
+    @StringForgery
+    lateinit var fakeDefaultValue: String
+
+    private lateinit var fakeContext: JsonObject
+
+    private lateinit var testedEvaluator: FlagsCoreEvaluator
+
+    @BeforeEach
+    fun `set up`() {
+        fakeContext = context(fakeTargetingKey, fakePlan)
+        testedEvaluator = FlagsCoreEvaluator(onEvent = mockOnEvent)
+    }
+
+    // region Not ready
+
+    @Test
+    fun `M return PROVIDER_NOT_READY W setContext() and resolve() {no configuration}`() {
+        // When
+        val error = testedEvaluator.setContext(fakeContext)
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(error?.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
+        assertThat(result).isEqualTo(
+            errorResult(fakeDefaultValue, ErrorCode.PROVIDER_NOT_READY, "No flags configuration has been set")
+        )
+        verifyNoInteractions(mockOnEvent)
+    }
+
+    @Test
+    fun `M return PROVIDER_NOT_READY and emit nothing W resolve() {no context}`() {
+        // When
+        val error = testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(error).isNull()
+        assertThat(result).isEqualTo(
+            errorResult(fakeDefaultValue, ErrorCode.PROVIDER_NOT_READY, "No evaluation context has been set")
+        )
+        verifyNoInteractions(mockOnEvent)
+    }
+
+    // endregion
+
+    // region Events
+
+    @Test
+    fun `M emit Ready then ConfigurationChanged W setConfiguration() {first install with a context}`() {
+        // Given
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val error = testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+
+        // Then
+        assertThat(error).isNull()
+        verifyEvents(Event.Ready, Event.ConfigurationChanged)
+    }
+
+    @Test
+    fun `M emit only ConfigurationChanged W setConfiguration() {second install}`() {
+        // Given
+        testedEvaluator.setContext(fakeContext)
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("first")), fakeContext))
+        clearInvocations(mockOnEvent)
+
+        // When
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("second")), fakeContext))
+
+        // Then
+        verifyEvents(Event.ConfigurationChanged)
+        assertThat(testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue).value).isEqualTo("second")
+    }
+
+    @Test
+    fun `M emit only ConfigurationChanged W setConfiguration() {context set after the first install}`() {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+        val contextError = testedEvaluator.setContext(fakeContext)
+
+        // When
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+
+        // Then
+        assertThat(contextError).isNull()
+        verifyEvents(Event.ConfigurationChanged)
+    }
+
+    @Test
+    fun `M emit Error(INVALID_CONTEXT) W setConfiguration() {install does not match the context}`(
+        @StringForgery otherTargetingKey: String
+    ) {
+        // Given
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val error = testedEvaluator.setConfiguration(
+            wire(mapOf(fakeFlagKey to stringFlag()), context(fakeTargetingKey + otherTargetingKey, fakePlan))
+        )
+
+        // Then
+        assertThat(error).isNull()
+        verifyEvents(Event.Error(ErrorCode.INVALID_CONTEXT))
+    }
+
+    @Test
+    fun `M emit Ready again W setConfiguration() {matching install after an error}`(
+        @StringForgery otherTargetingKey: String
+    ) {
+        // Given
+        testedEvaluator.setContext(fakeContext)
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+        testedEvaluator.setConfiguration(
+            wire(mapOf(fakeFlagKey to stringFlag()), context(fakeTargetingKey + otherTargetingKey, fakePlan))
+        )
+        clearInvocations(mockOnEvent)
+
+        // When
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+
+        // Then
+        verifyEvents(Event.Ready, Event.ConfigurationChanged)
+    }
+
+    // endregion
+
+    // region Context match
+
+    @Test
+    fun `M return INVALID_CONTEXT W setContext() and resolve() {targetingKey mismatch}`(
+        @StringForgery otherTargetingKey: String
+    ) {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+
+        // When
+        val error = testedEvaluator.setContext(context(fakeTargetingKey + otherTargetingKey, fakePlan))
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(error).isEqualTo(CONTEXT_MISMATCH)
+        assertThat(result).isEqualTo(
+            errorResult(fakeDefaultValue, CONTEXT_MISMATCH.errorCode, CONTEXT_MISMATCH.errorMessage)
+        )
+    }
+
+    @Test
+    fun `M return INVALID_CONTEXT W setContext() and resolve() {attribute mismatch}`(
+        @StringForgery otherPlan: String
+    ) {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+
+        // When
+        val error = testedEvaluator.setContext(context(fakeTargetingKey, fakePlan + otherPlan))
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(error).isEqualTo(CONTEXT_MISMATCH)
+        assertThat(result.errorCode).isEqualTo(ErrorCode.INVALID_CONTEXT)
+        assertThat(result.value).isEqualTo(fakeDefaultValue)
+    }
+
+    @Test
+    fun `M match any context W setContext() and resolve() {saved configuration without context}`(
+        @StringForgery otherTargetingKey: String
+    ) {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("served")), context = null))
+
+        // When
+        val firstError = testedEvaluator.setContext(fakeContext)
+        val firstResult = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+        val secondError = testedEvaluator.setContext(context(otherTargetingKey, null))
+        val secondResult = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(firstError).isNull()
+        assertThat(secondError).isNull()
+        assertThat(firstResult.value).isEqualTo("served")
+        assertThat(secondResult.value).isEqualTo("served")
+    }
+
+    @Test
+    fun `M keep the context it was given W setContext() {caller changes the context afterwards}`() {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("served")), fakeContext))
+        val callerContext = fakeContext.deepCopy()
+        testedEvaluator.setContext(callerContext)
+
+        // When
+        callerContext.addProperty("targetingKey", "changed-$fakeTargetingKey")
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(result.value).isEqualTo("served")
+    }
+
+    // endregion
+
+    // region Resolution
+
+    @Test
+    fun `M report the same details as the client W resolve() {served flag}`() {
+        // Given
+        val flag = stringFlag("served").apply {
+            add("extraLogging", JsonObject().apply { addProperty("experiment", "checkout") })
+        }
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to flag), fakeContext, consent = true))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(result).isEqualTo(
+            ResolutionDetails(
+                value = "served",
+                variant = "variant-served",
+                reason = ResolutionReason.TARGETING_MATCH,
+                errorCode = null,
+                errorMessage = null,
+                flagMetadata = mapOf(
+                    "experiment" to "checkout",
+                    "allocationKey" to "allocation",
+                    OBSERVE_FULL_EVALUATION_DATA to true
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `M return PARSE_ERROR and serve siblings W resolve() {malformed flag next to valid flags}`(
+        @StringForgery fakeBadKey: String
+    ) {
+        // Given
+        val badKey = "$fakeFlagKey.$fakeBadKey"
+        val flags = mapOf(fakeFlagKey to stringFlag("served"), badKey to JsonObject(), "$badKey.on" to booleanFlag())
+        testedEvaluator.setConfiguration(wire(flags, fakeContext))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val bad = testedEvaluator.resolve(badKey, fakeDefaultValue)
+        val sibling = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+        val otherSibling = testedEvaluator.resolve("$badKey.on", false)
+
+        // Then
+        assertThat(bad).isEqualTo(
+            errorResult(fakeDefaultValue, ErrorCode.PARSE_ERROR, "Invalid precomputed flag configuration", badKey)
+        )
+        assertThat(sibling.value).isEqualTo("served")
+        assertThat(sibling.errorCode).isNull()
+        assertThat(otherSibling.value).isTrue()
+        assertThat(otherSibling.errorCode).isNull()
+    }
+
+    @Test
+    fun `M return FLAG_NOT_FOUND W resolve() {missing flag}`(
+        @StringForgery fakeMissingKey: String
+    ) {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+        testedEvaluator.setContext(fakeContext)
+        val missingKey = "$fakeFlagKey.$fakeMissingKey"
+
+        // When
+        val result = testedEvaluator.resolve(missingKey, fakeDefaultValue)
+
+        // Then
+        assertThat(result).isEqualTo(
+            errorResult(fakeDefaultValue, ErrorCode.FLAG_NOT_FOUND, "Flag not found", missingKey)
+        )
+    }
+
+    @Test
+    fun `M return TYPE_MISMATCH W resolve() {value does not convert}`() {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val result = testedEvaluator.resolve(fakeFlagKey, 42)
+
+        // Then
+        assertThat(result).isEqualTo(
+            errorResult(42, ErrorCode.TYPE_MISMATCH, "Flag has type 'string' but Int was requested")
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["all-types-success", "type-mismatch-all-types"])
+    fun `M report shared corpus results W resolve()`(fixture: String) {
+        // Given
+        val fixtureJson = requireNotNull(javaClass.getResourceAsStream("/precomputed/$fixture.json"))
+            .bufferedReader().use { JsonParser.parseString(it.readText()).asJsonObject }
+        // The portable context has the attributes at the top level, not under "attributes".
+        val fixtureContext = fixtureJson.getAsJsonObject("context")
+        val portableContext = JsonObject().apply {
+            add("targetingKey", fixtureContext.get("targetingKey"))
+            fixtureContext.getAsJsonObject("attributes").entrySet().forEach { (key, value) -> add(key, value) }
+        }
+        testedEvaluator.setConfiguration(envelope(fixtureJson.getAsJsonObject("response"), portableContext))
+        testedEvaluator.setContext(portableContext)
+
+        fixtureJson.getAsJsonArray("evaluations").map { it.asJsonObject }.forEach { evaluation ->
+            val flagKey = evaluation.get("flag").asString
+            val type = evaluation.get("variationType").asString
+            val expected = evaluation.getAsJsonObject("expectedResult")
+
+            // When
+            val result = testedEvaluator.resolve(flagKey, typedValue(type, evaluation.get("defaultValue")))
+
+            // Then
+            if (flagKey == ANDROID_INTEGER_TO_DOUBLE_FLAG) {
+                // Android reads a whole number of any numeric type as a Double, like the browser.
+                assertThat(result.value).isEqualTo(7.0)
+                assertThat(result.errorCode).isNull()
+            } else {
+                assertThat(result.value).isEqualTo(typedValue(type, expected.get("value")))
+                assertThat(result.reason?.name).isEqualTo(expected.get("reason").asString)
+                assertThat(result.errorCode?.name).isEqualTo(optionalString(expected.get("errorCode")))
+                assertThat(result.variant).isEqualTo(optionalString(expected.get("variantKey")))
+            }
+        }
+    }
+
+    @Test
+    fun `M serve hashed keys W resolve() {version 2 obfuscated configuration}`(
+        @StringForgery fakeBadKey: String,
+        @StringForgery fakeMissingKey: String
+    ) {
+        // Given
+        val obfuscation = FlagKeyObfuscation.fromSalt(SALT)
+        val badKey = "$fakeFlagKey.$fakeBadKey"
+        val flags = mapOf(
+            checkNotNull(obfuscation.encode(fakeFlagKey)) to stringFlag("served"),
+            checkNotNull(obfuscation.encode(badKey)) to JsonObject()
+        )
+        val encoding = JsonObject().apply {
+            addProperty("obfuscated", true)
+            add(
+                "obfuscation",
+                JsonObject().apply {
+                    addProperty("scheme", FlagKeyObfuscation.SCHEME)
+                    addProperty("salt", SALT)
+                }
+            )
+        }
+        testedEvaluator.setConfiguration(wire(flags, fakeContext, version = 2, attributes = encoding))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val served = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+        val bad = testedEvaluator.resolve(badKey, fakeDefaultValue)
+        val missing = testedEvaluator.resolve("$fakeFlagKey.$fakeMissingKey", fakeDefaultValue)
+
+        // Then
+        assertThat(served.value).isEqualTo("served")
+        assertThat(served.errorCode).isNull()
+        assertThat(bad.errorCode).isEqualTo(ErrorCode.PARSE_ERROR)
+        assertThat(missing.errorCode).isEqualTo(ErrorCode.FLAG_NOT_FOUND)
+    }
+
+    // endregion
+
+    // region Invalid configurations
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "not JSON", "{\"version\":999}", "{\"version\":1,\"precomputed\":{\"response\":\"not JSON\"}}",
+            "{\"version\":1,\"rules\":{}}"
+        ]
+    )
+    fun `M reject the wire and keep the previous configuration W setConfiguration() {invalid wire}`(wire: String) {
+        // Given
+        testedEvaluator.setContext(fakeContext)
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("served")), fakeContext))
+        val before = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+        clearInvocations(mockOnEvent)
+
+        // When
+        val error = testedEvaluator.setConfiguration(wire)
+
+        // Then
+        assertThat(error?.errorCode).isEqualTo(ErrorCode.PARSE_ERROR)
+        assertThat(testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)).isEqualTo(before)
+        assertThat(before.value).isEqualTo("served")
+        verifyNoInteractions(mockOnEvent)
+    }
+
+    @Test
+    fun `M return PARSE_ERROR W setConfiguration(), setContext() and resolve() {no precomputed entry}`() {
+        // Given
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val installError = testedEvaluator.setConfiguration("{\"version\":1}")
+        val contextError = testedEvaluator.setContext(fakeContext)
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(installError).isNull()
+        verifyEvents(Event.Error(ErrorCode.PARSE_ERROR))
+        assertThat(contextError).isEqualTo(
+            ConfigurationError(ErrorCode.PARSE_ERROR, "Flags configuration contains no usable capability")
+        )
+        assertThat(result).isEqualTo(
+            errorResult(fakeDefaultValue, ErrorCode.PARSE_ERROR, "Flags configuration contains no usable capability")
+        )
+    }
+
+    // endregion
+
+    private fun verifyEvents(vararg expected: Event) {
+        argumentCaptor<Event> {
+            verify(mockOnEvent, times(expected.size)).invoke(capture())
+            assertThat(allValues).containsExactly(*expected)
+        }
+    }
+
+    private fun <T : Any> errorResult(
+        defaultValue: T,
+        errorCode: ErrorCode,
+        message: String,
+        flagKey: String = fakeFlagKey
+    ) = ResolutionDetails(
+        value = defaultValue,
+        variant = null,
+        reason = ResolutionReason.ERROR,
+        errorCode = errorCode,
+        errorMessage = "Flag '$flagKey': $message",
+        flagMetadata = mapOf(OBSERVE_FULL_EVALUATION_DATA to false)
+    )
+
+    private fun optionalString(value: JsonElement): String? = value.takeUnless { it.isJsonNull }?.asString
+
+    private fun typedValue(type: String, value: JsonElement): Any = when (type) {
+        "boolean" -> value.asBoolean
+        "string" -> value.asString
+        "integer" -> value.asInt
+        "float" -> value.asDouble
+        else -> value.toString().toMap()
+    }
+
+    private fun context(targetingKey: String, plan: String?) = JsonObject().apply {
+        addProperty("targetingKey", targetingKey)
+        plan?.let { addProperty("plan", it) }
+    }
+
+    private fun stringFlag(value: String = "value") = flag("string", JsonPrimitive(value), "variant-$value")
+
+    private fun booleanFlag() = flag("boolean", JsonPrimitive(true), "on")
+
+    private fun flag(type: String, value: JsonElement, variationKey: String) = JsonObject().apply {
+        addProperty("allocationKey", "allocation")
+        addProperty("variationKey", variationKey)
+        addProperty("variationType", type)
+        add("variationValue", value)
+        addProperty("reason", "TARGETING_MATCH")
+        addProperty("doLog", true)
+    }
+
+    private fun wire(
+        flags: Map<String, JsonElement>,
+        context: JsonObject?,
+        version: Int = 1,
+        consent: Boolean = false,
+        attributes: JsonObject = JsonObject()
+    ): String {
+        val response = JsonObject().apply {
+            add(
+                "data",
+                JsonObject().apply {
+                    add(
+                        "attributes",
+                        attributes.deepCopy().apply {
+                            addProperty("createdAt", "2026-01-01T00:00:00Z")
+                            addProperty("observeFullEvaluationData", consent)
+                            add("flags", JsonObject().apply { flags.forEach { (key, flag) -> add(key, flag) } })
+                        }
+                    )
+                }
+            )
+        }
+        return envelope(response, context, version)
+    }
+
+    private fun envelope(response: JsonObject, context: JsonObject?, version: Int = 1): String = JsonObject().apply {
+        addProperty("version", version)
+        add(
+            "precomputed",
+            JsonObject().apply {
+                addProperty("response", response.toString())
+                context?.let { add("context", it) }
+            }
+        )
+    }.toString()
+
+    private companion object {
+        const val OBSERVE_FULL_EVALUATION_DATA = "__dd_observe_full_evaluation_data"
+        const val ANDROID_INTEGER_TO_DOUBLE_FLAG = "fixture.mismatch.int-as-float"
+        const val SALT = "000102030405060708090a0b0c0d0e0f"
+        val CONTEXT_MISMATCH = ConfigurationError(
+            ErrorCode.INVALID_CONTEXT,
+            "Precomputed flags configuration does not match the current context"
+        )
+    }
+}
