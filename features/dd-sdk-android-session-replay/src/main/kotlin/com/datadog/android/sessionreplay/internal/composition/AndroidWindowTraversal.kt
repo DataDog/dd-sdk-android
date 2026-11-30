@@ -168,7 +168,7 @@ internal class AndroidWindowTraversal(
         val identity = resolveIdentity(item, kind, state)
         // Read geometry once. Retain the original pixels for coverage and derive the same replay bounds.
         val hasTransform = ViewTransformResolver.hasSpatialTransform(view, item.inheritedScale)
-        val transform = if (hasTransform) ViewTransformResolver.resolve(view) else null
+        val transform = if (hasTransform) resolveTransform(view, item.inheritedTransform) else null
         val viewScale = transform?.uniformScale ?: 1f
         val requiresRaster = requiresRasterCapture(hasTransform, transform, kind)
         val pixels = if (hasTransform) transform?.pixelBounds else resolvePixelBounds(view, state.locationOnScreen)
@@ -218,7 +218,19 @@ internal class AndroidWindowTraversal(
         )
         val index = state.views.size
         state.views += copied
-        pushNativeChildren(view, nativeChildren, hidden || isUndecomposedHost, index, copied, ownPrivacy, stack, state)
+        val isTouchOnly = hidden || isUndecomposedHost
+        pushNativeChildren(view, nativeChildren, isTouchOnly, index, copied, transform, ownPrivacy, stack, state)
+    }
+
+    // The parent was resolved in this same UI turn, so the child's transform follows from it.
+    @UiThread
+    private fun resolveTransform(view: View, parentTransform: ViewTransform?): ViewTransform? {
+        val parent = view.parent as? View
+        return if (parentTransform != null && parent != null) {
+            ViewTransformResolver.resolveChild(view, parent, parentTransform)
+        } else {
+            ViewTransformResolver.resolve(view)
+        }
     }
 
     private fun mappingContext(
@@ -289,12 +301,13 @@ internal class AndroidWindowTraversal(
         isTouchOnly: Boolean,
         parentIndex: Int,
         parent: CapturedNativeView,
+        parentTransform: ViewTransform?,
         inheritedPrivacy: EffectivePrivacy,
         stack: ArrayDeque<WorkItem>,
         state: CopyState
     ) {
         if (children != null) {
-            pushChildren(children, parentIndex, parent, inheritedPrivacy, stack, state)
+            pushChildren(children, parentIndex, parent, parentTransform, inheritedPrivacy, stack, state)
         } else if ((isTouchOnly || parent.viewData.isPixelFallbackTerminal) && view is ViewGroup) {
             // Content left out of the replay or baked into a pixel capture still allows descendant touch
             // overrides; WebView internals remain opaque.
@@ -439,6 +452,7 @@ internal class AndroidWindowTraversal(
         viewGroup: ViewGroup,
         parentIndex: Int,
         parent: CapturedNativeView,
+        parentTransform: ViewTransform?,
         inheritedPrivacy: EffectivePrivacy,
         stack: ArrayDeque<WorkItem>,
         state: CopyState
@@ -457,7 +471,7 @@ internal class AndroidWindowTraversal(
                     touchOnly = i in occluded,
                     isGeometryReliable = parent.isGeometryReliable,
                     inheritedPrivacy = inheritedPrivacy,
-                    inheritedScale = parent.viewScale
+                    inheritedTransform = parentTransform
                 )
             )
         }
@@ -499,8 +513,10 @@ internal class AndroidWindowTraversal(
         val isGeometryReliable: Boolean = true,
         val expectedParent: ViewParent? = view.parent,
         val inheritedPrivacy: EffectivePrivacy = EffectivePrivacy(ImagePrivacy.MASK_ALL, TextAndInputPrivacy.MASK_ALL),
-        val inheritedScale: Float = 1f
-    )
+        val inheritedTransform: ViewTransform? = null
+    ) {
+        val inheritedScale: Float get() = inheritedTransform?.uniformScale ?: 1f
+    }
 }
 
 /** Explicit view clips apply to the view and its whole subtree, regardless of clipChildren. */

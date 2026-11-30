@@ -52,7 +52,7 @@ internal class ViewPixelCapture(
     fun capture(view: View, context: CapturedMappingContext): CapturedViewMapperResult? {
         val bounds =
             context.bounds ?: viewBoundsResolver.resolveViewGlobalBounds(view, context.screenDensity).toCaptured()
-        return captureSubtree(view, context, bounds, view.pixelSize(), isMaskedContainerTerminal = false) {
+        return captureSubtree(view, context, bounds, view.pixelSize(), null, isMaskedContainerTerminal = false) {
             rasterizer.rasterize(view)
         }
     }
@@ -69,7 +69,7 @@ internal class ViewPixelCapture(
         val bounds = pixels?.toTransformedReplayBounds(context.screenDensity)
             ?: context.bounds ?: CapturedBounds(0, 0, 0, 0)
         val result = if (transform != null && pixels != null) {
-            captureSubtree(view, context, bounds, pixels, isMaskedContainerTerminal = true) {
+            captureSubtree(view, context, bounds, pixels, transform, isMaskedContainerTerminal = true) {
                 rasterizer.rasterize(view, ViewTransform(transform.matrix, pixels), clipToBounds)
             }
         } else {
@@ -104,6 +104,7 @@ internal class ViewPixelCapture(
         context: CapturedMappingContext,
         bounds: CapturedBounds,
         pixels: GlobalBounds,
+        transform: ViewTransform?,
         isMaskedContainerTerminal: Boolean,
         rasterize: () -> Bitmap?
     ): CapturedViewMapperResult? {
@@ -114,7 +115,7 @@ internal class ViewPixelCapture(
         if (label != null) {
             return if (view is ViewGroup && !isMaskedContainerTerminal) null else placeholder(context, bounds, label)
         }
-        if (containsRestrictedContent(view, context, bounds)) return null
+        if (containsRestrictedContent(view, context, bounds, transform)) return null
         // Never skips detection: the raster of an arbitrary view may contain readable text, so the
         // snapshot processor has to treat it as sensitive rather than resolve it as is.
         val wireframe =
@@ -166,18 +167,40 @@ internal class ViewPixelCapture(
     private fun containsRestrictedContent(
         view: View,
         context: CapturedMappingContext,
-        bounds: CapturedBounds
+        bounds: CapturedBounds,
+        transform: ViewTransform?
     ): Boolean {
-        val stack = ArrayDeque<Pair<View, EffectivePrivacy>>()
-        stack.addLast(view to EffectivePrivacy(context.imagePrivacy, context.textAndInputPrivacy))
+        val stack = ArrayDeque<RestrictionCheck>()
+        val rootPrivacy = EffectivePrivacy(context.imagePrivacy, context.textAndInputPrivacy)
+        stack.addLast(RestrictionCheck(view, rootPrivacy, parent = null, parentTransform = null))
+        val isInsideTransformedSubtree = transform != null
         val visited = IdentityHashMap<View, Boolean>()
         while (stack.isNotEmpty()) {
-            val (current, parentPrivacy) = stack.removeLast()
+            val check = stack.removeLast()
+            val current = check.view
             if (visited.put(current, true) != null || current.visibility != View.VISIBLE) continue
-            val privacy = resolveEffectivePrivacy(current, parentPrivacy, internalLogger)
-            if (isRestricted(current, privacy, context.screenDensity, bounds.takeIf { current === view })) return true
+            val privacy = resolveEffectivePrivacy(current, check.parentPrivacy, internalLogger)
+            // Only a view judged by its size needs its transform, so no other privacy level pays for it.
+            val currentTransform = when {
+                current === view -> transform
+                isInsideTransformedSubtree && privacy.imagePrivacy == ImagePrivacy.MASK_LARGE_ONLY ->
+                    descendantTransform(current, check.parent, check.parentTransform)
+                else -> null
+            }
+            val copiedBounds = bounds.takeIf { current === view }
+            val restricted = isRestricted(
+                current,
+                privacy,
+                context.screenDensity,
+                copiedBounds,
+                currentTransform,
+                isInsideTransformedSubtree
+            )
+            if (restricted) return true
             if (current is ViewGroup) {
-                for (index in 0 until current.childCount) stack.addLast(current.getChildAt(index) to privacy)
+                for (index in 0 until current.childCount) {
+                    stack.addLast(RestrictionCheck(current.getChildAt(index), privacy, current, currentTransform))
+                }
             }
         }
         return false
@@ -188,7 +211,9 @@ internal class ViewPixelCapture(
         view: View,
         privacy: EffectivePrivacy,
         density: Float,
-        copiedBounds: CapturedBounds?
+        copiedBounds: CapturedBounds?,
+        transform: ViewTransform?,
+        isInsideTransformedSubtree: Boolean
     ): Boolean {
         val unsupported = view is SurfaceView || view is TextureView || view is WebView
         if (unsupported || view.getTag(R.id.datadog_hidden) == true) return true
@@ -196,11 +221,15 @@ internal class ViewPixelCapture(
             ImagePrivacy.MASK_ALL -> true
             ImagePrivacy.MASK_NONE -> false
             ImagePrivacy.MASK_LARGE_ONLY -> {
-                val bounds =
-                    copiedBounds ?: ViewTransformResolver.resolve(view)?.pixelBounds?.toTransformedReplayBounds(density)
-                        ?: viewBoundsResolver.resolveViewGlobalBounds(view, density).toCaptured()
-                val boundsDp = GlobalBounds(bounds.x, bounds.y, bounds.width, bounds.height)
-                placeholderLabelFor(view, privacy.imagePrivacy, boundsDp, density) != null ||
+                val bounds = copiedBounds ?: transform?.pixelBounds?.toTransformedReplayBounds(density)
+                    ?: if (isInsideTransformedSubtree) {
+                        null
+                    } else {
+                        viewBoundsResolver.resolveViewGlobalBounds(view, density).toCaptured()
+                    }
+                val boundsDp = bounds?.let { GlobalBounds(it.x, it.y, it.width, it.height) }
+                // Inside a transformed subtree a view whose transform cannot be resolved cannot be sized.
+                boundsDp == null || placeholderLabelFor(view, privacy.imagePrivacy, boundsDp, density) != null ||
                     hasMaskedDrawable(view, privacy.imagePrivacy, density)
             }
         }
@@ -273,3 +302,19 @@ private fun placeholderLabelFor(
 
 @UiThread
 private fun View.pixelSize() = GlobalBounds(0, 0, width.toLong(), height.toLong())
+
+// A descendant follows from its parent's transform when that was needed, and is resolved from the root otherwise.
+@UiThread
+private fun descendantTransform(child: View, parent: View?, parentTransform: ViewTransform?): ViewTransform? =
+    if (parent != null && parentTransform != null) {
+        ViewTransformResolver.resolveChild(child, parent, parentTransform)
+    } else {
+        ViewTransformResolver.resolve(child)
+    }
+
+private data class RestrictionCheck(
+    val view: View,
+    val parentPrivacy: EffectivePrivacy,
+    val parent: View?,
+    val parentTransform: ViewTransform?
+)
