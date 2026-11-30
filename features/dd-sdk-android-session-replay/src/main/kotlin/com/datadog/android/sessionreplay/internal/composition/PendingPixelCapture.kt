@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import android.graphics.Bitmap
+import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 
 /**
@@ -19,14 +20,16 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
  * [skipsTextDetection] skips text-region detection and resolves the raster as an image, as the legacy
  * recorder does for a drawable. It is only for captures that no text detector is there to check;
  * any other capture could have readable text baked into it, so it fails closed when a detector cannot
- * verify it. [failure] says what stands in for a capture that fails closed.
+ * verify it. [failure] says what stands in for a capture that fails closed, and [placeholderBounds] where a
+ * placeholder goes when that is not over the wireframe's own bounds, as when the raster covers more than the view.
  */
 internal data class PendingPixelCapture(
     val wireframeIdentity: CapturedIdentity,
     val ownerIdentity: CapturedIdentity,
     val bitmap: Bitmap,
     val skipsTextDetection: Boolean = false,
-    val failure: PixelFailure = PixelFailure.PLACEHOLDER
+    val failure: PixelFailure = PixelFailure.PLACEHOLDER,
+    val placeholderBounds: CapturedBounds? = null
 )
 
 /** What stands in for a [PendingPixelCapture] that cannot be resolved safely. */
