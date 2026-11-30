@@ -7,24 +7,31 @@
 package com.datadog.android.flags.internal
 
 import androidx.collection.LruCache
+import com.datadog.android.api.feature.EventWriteScope
+import com.datadog.android.api.feature.FeatureScope
+import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
 import com.datadog.android.flags.internal.model.ExposureEvent
 import com.datadog.android.flags.internal.model.SplitFeature
 import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.storage.RecordWriter
+import com.datadog.android.flags.internal.storage.writeExposure
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.UnparsedFlag
 import com.datadog.android.flags.model.UnparsedFlagWithFeatures
 import com.datadog.android.internal.time.TimeProvider
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * @param writer receives the exposure events to send.
  * @param timeProvider provides event timestamps.
  * @param writeEvents false to record exposures in the cache without building or writing events.
+ * @param admissions owns pending snapshot decisions for this feature generation.
  */
 internal class ExposureEventsProcessor(
     private val writer: RecordWriter,
     private val timeProvider: TimeProvider,
-    private val writeEvents: Boolean = true
+    val writeEvents: Boolean = true,
+    val admissions: SnapshotAdmissionQueue? = null
 ) : EventsProcessor {
 
     private data class CacheKey(
@@ -41,28 +48,44 @@ internal class ExposureEventsProcessor(
     @Suppress("UnsafeThirdPartyFunctionCall") // maxSize > 0
     private val exposuresSentCache = LruCache<CacheKey, CacheValue>(MAX_CACHE_ENTRIES)
 
-    override fun processEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): Boolean =
-        recordExposure(flagKey, context, data, sendToDatadog = true)
-
-    fun recordExposure(
-        flagKey: String,
-        context: EvaluationContext,
-        data: UnparsedFlag,
-        sendToDatadog: Boolean
-    ): Boolean {
-        val cacheKey = CacheKey(targetingKey = context.targetingKey, flagKey = flagKey)
-        val cacheValue = data.toCacheValue()
-
-        synchronized(exposuresSentCache) {
-            val isRecorded = exposuresSentCache[cacheKey] == cacheValue
-            if (!isRecorded) {
-                if (writeEvents && sendToDatadog) writeExposureEvent(buildExposureEvent(flagKey, context, data))
-                @Suppress("UnsafeThirdPartyFunctionCall") // safe - non-null key and value
-                exposuresSentCache.put(cacheKey, cacheValue)
-            }
-            return isRecorded
+    override fun processEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): Boolean {
+        val assignment = data.toCacheValue()
+        return record(CacheKey(context.targetingKey, flagKey), assignment) {
+            if (writeEvents) writer.write(buildExposureEvent(flagKey, context, assignment, data.exposureFeatures()))
         }
     }
+
+    fun captureExposure(
+        flagKey: String,
+        context: EvaluationContext,
+        data: UnparsedFlag
+    ): (EventWriteScope?) -> SnapshotExposureDecision {
+        val key = CacheKey(context.targetingKey, flagKey)
+        val assignment = data.toCacheValue()
+        val features = data.exposureFeatures()
+        return { writer ->
+            val duplicate = record(key, assignment) {
+                try {
+                    writer?.writeExposure(buildExposureEvent(flagKey, context, assignment, features))
+                } catch (_: RejectedExecutionException) {
+                    // The cache already admitted this exposure; a stopped I/O worker only affects delivery.
+                }
+            }
+            if (duplicate) SnapshotExposureDecision.DUPLICATE else SnapshotExposureDecision.ADMITTED
+        }
+    }
+
+    private inline fun record(key: CacheKey, assignment: CacheValue, onAdmission: () -> Unit): Boolean =
+        synchronized(exposuresSentCache) {
+            if (exposuresSentCache[key] == assignment) {
+                true
+            } else {
+                @Suppress("UnsafeThirdPartyFunctionCall") // safe - non-null key and value
+                exposuresSentCache.put(key, assignment)
+                onAdmission()
+                false
+            }
+        }
 
     private fun UnparsedFlag.toCacheValue() = CacheValue(
         allocationKey = allocationKey,
@@ -70,7 +93,15 @@ internal class ExposureEventsProcessor(
         serialId = serialId
     )
 
-    private fun buildExposureEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): ExposureEvent {
+    private fun UnparsedFlag.exposureFeatures() =
+        (this as? UnparsedFlagWithFeatures)?.features?.forDestination(SplitFeature.DESTINATION_EXPOSURE).orEmpty()
+
+    private fun buildExposureEvent(
+        flagKey: String,
+        context: EvaluationContext,
+        data: CacheValue,
+        features: Map<String, Any>
+    ): ExposureEvent {
         val now = timeProvider.getDeviceTimestampMillis()
         return ExposureEvent(
             timestamp = now,
@@ -84,15 +115,8 @@ internal class ExposureEventsProcessor(
                 )
             ),
             serialId = data.serialId,
-            features = (data as? UnparsedFlagWithFeatures)?.features
-                ?.forDestination(SplitFeature.DESTINATION_EXPOSURE)
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { ExposureEvent.Features(it.toMutableMap<String, Any?>()) }
+            features = features.takeIf { it.isNotEmpty() }?.let { ExposureEvent.Features(it.toMutableMap()) }
         )
-    }
-
-    private fun writeExposureEvent(record: ExposureEvent) {
-        writer.write(record)
     }
 
     companion object {
@@ -101,4 +125,22 @@ internal class ExposureEventsProcessor(
         // so entry count is easier to reason about than object-size estimates.
         private const val MAX_CACHE_ENTRIES = 5_000
     }
+}
+
+internal fun ExposureEventsProcessor?.submitSnapshot(
+    scope: FeatureScope?,
+    key: String,
+    flag: UnparsedFlag,
+    context: EvaluationContext,
+    sendToDatadog: Boolean,
+    onDecision: (SnapshotExposureDecision) -> Unit,
+    ifAuthorized: (() -> SnapshotExposureDecision) -> SnapshotExposureDecision
+) {
+    val queue = this?.admissions
+    if (queue == null || scope == null) {
+        onDecision(SnapshotExposureDecision.UNAVAILABLE)
+        return
+    }
+    val record = captureExposure(key, context, flag)
+    queue.submit(scope, sendToDatadog && writeEvents, onDecision) { writer -> ifAuthorized { record(writer) } }
 }

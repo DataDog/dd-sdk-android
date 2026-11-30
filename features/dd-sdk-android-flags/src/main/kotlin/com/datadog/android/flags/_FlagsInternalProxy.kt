@@ -57,22 +57,33 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
     /**
      * Records a successful evaluation of the supplied assignment. Pass null for a missing subject;
      * an explicitly empty targeting key is a subject. Record-only calls share the delivery cache.
+     * Completion runs once, possibly inline for an ineligible or unavailable client.
+     * An admitted result acknowledges cache admission, independently of disk or network delivery.
      */
     fun admitSnapshotExposure(
         flagKey: String,
         flag: UnparsedFlag,
         context: EvaluationContext?,
-        sendToDatadog: Boolean
-    ): SnapshotExposureDecision {
+        sendToDatadog: Boolean,
+        onDecision: (SnapshotExposureDecision) -> Unit
+    ) {
         val hasAssignment = flag.doLog && flag.allocationKey.isNotBlank() && flag.variationKey.isNotBlank()
-        return when {
-            client !is DatadogFlagsClient -> SnapshotExposureDecision.UNAVAILABLE
-            context == null || !hasAssignment -> SnapshotExposureDecision.INELIGIBLE
-            else -> when (client.recordSnapshotExposure(flagKey, flag, context, sendToDatadog)) {
-                true -> SnapshotExposureDecision.DUPLICATE
-                false -> SnapshotExposureDecision.ADMITTED
-                null -> SnapshotExposureDecision.UNAVAILABLE
+        val complete: (SnapshotExposureDecision) -> Unit = { decision ->
+            try {
+                onDecision(decision)
+            } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
+                getInternalLogger().log(
+                    InternalLogger.Level.ERROR,
+                    InternalLogger.Target.MAINTAINER,
+                    { "Snapshot exposure completion failed." },
+                    e
+                )
             }
+        }
+        when {
+            client !is DatadogFlagsClient -> complete(SnapshotExposureDecision.UNAVAILABLE)
+            context == null || !hasAssignment -> complete(SnapshotExposureDecision.INELIGIBLE)
+            else -> client.recordSnapshotExposure(flagKey, flag, context, sendToDatadog, complete)
         }
     }
 

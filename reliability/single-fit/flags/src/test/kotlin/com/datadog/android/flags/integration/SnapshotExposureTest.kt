@@ -10,6 +10,7 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags._FlagsInternalProxy
+import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision.ADMITTED
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision.DUPLICATE
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision.UNAVAILABLE
@@ -50,14 +51,15 @@ internal class SnapshotExposureTest {
             val changed = flag.copy(serialId = 9_007_199_254_740_993L)
 
             // When
-            val first = proxy.admitSnapshotExposure(KEY, flag, context, false)
+            val first = proxy.decide(KEY, flag, context, false)
             proxy.trackFlagExposure(KEY, flag, context)
-            val repeat = proxy.admitSnapshotExposure(KEY, flag, context, true)
-            val next = proxy.admitSnapshotExposure(KEY, changed, context, true)
+            val repeat = proxy.decide(KEY, flag, context, true)
+            val next = proxy.decide(KEY, changed, context, true)
+            val variant = proxy.decide(KEY, changed.copy(variationKey = "other"), context, false)
             fixture.flush()
 
             // Then
-            assertThat(listOf(first, repeat, next)).containsExactly(ADMITTED, DUPLICATE, ADMITTED)
+            assertThat(listOf(first, repeat, next, variant)).containsExactly(ADMITTED, DUPLICATE, ADMITTED, ADMITTED)
             val events = fixture.events(Feature.FLAGS_FEATURE_NAME)
             if (trackExposures) {
                 assertThat(events).hasSize(1)
@@ -80,9 +82,9 @@ internal class SnapshotExposureTest {
             fixture.stubCore.setTrackingConsent(consent)
 
             // When
-            val unavailable = proxy.admitSnapshotExposure(KEY, flag, context, true)
+            val unavailable = proxy.decide(KEY, flag, context, true)
             fixture.stubCore.setTrackingConsent(TrackingConsent.GRANTED)
-            val admitted = proxy.admitSnapshotExposure(KEY, flag, context, false)
+            val admitted = proxy.decide(KEY, flag, context, false)
             fixture.flush()
 
             // Then
@@ -104,8 +106,8 @@ internal class SnapshotExposureTest {
             client.setEvaluationContext(protected)
 
             // When
-            val marked = proxy.admitSnapshotExposure(KEY, flag, protected, true)
-            val stale = proxy.admitSnapshotExposure(KEY, flag, EvaluationContext("subject"), true)
+            val marked = proxy.decide(KEY, flag, protected, true)
+            val stale = proxy.decide(KEY, flag, EvaluationContext("subject"), true)
             fixture.flush()
 
             // Then
@@ -130,7 +132,7 @@ internal class SnapshotExposureTest {
             )
 
             // When
-            val admitted = proxy.admitSnapshotExposure(KEY, featured, captured, true)
+            val admitted = proxy.decide(KEY, featured, captured, true)
             proxy.trackFlagEvaluationEvent(KEY, featured, captured, null)
             fixture.flush()
 
@@ -151,12 +153,23 @@ internal class SnapshotExposureTest {
         }
     }
 
-    private data class Snapshot(
-        override val serialId: Long = 0L,
+    private fun _FlagsInternalProxy.decide(
+        key: String,
+        flag: Snapshot,
+        context: EvaluationContext,
+        send: Boolean
+    ): SnapshotExposureDecision {
+        val decisions = mutableListOf<SnapshotExposureDecision>()
+        admitSnapshotExposure(key, flag, context, send, decisions::add)
+        return decisions.single()
+    }
+
+    internal data class Snapshot(
+        override var serialId: Long = 0L,
+        override val variationKey: String = "variant",
         override val features: List<FlagSnapshotFeature> = emptyList()
     ) : UnparsedFlagWithFeatures {
         override val allocationKey = "allocation"
-        override val variationKey = "variant"
         override val doLog = true
         override val reason = "TARGETING_MATCH"
         override val extraLogging = JSONObject()

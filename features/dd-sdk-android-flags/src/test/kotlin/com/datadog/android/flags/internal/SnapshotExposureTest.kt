@@ -6,7 +6,9 @@
 
 package com.datadog.android.flags.internal
 
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.flags._FlagsInternalProxy
+import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision.INELIGIBLE
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision.UNAVAILABLE
 import com.datadog.android.flags.internal.model.PrecomputedFlag
@@ -23,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verifyNoInteractions
+import java.util.concurrent.RejectedExecutionException
 
 @ExtendWith(ForgeExtension::class)
 @ForgeConfiguration(ForgeConfigurator::class)
@@ -46,11 +49,27 @@ internal class SnapshotExposureTest {
         val context = if (condition == "missing subject") null else EvaluationContext(flagKey)
 
         // When
-        val decision = _FlagsInternalProxy(client).admitSnapshotExposure(flagKey, flag, context, true)
+        val decisions = mutableListOf<SnapshotExposureDecision>()
+        _FlagsInternalProxy(client).admitSnapshotExposure(flagKey, flag, context, true, decisions::add)
 
         // Then
-        assertThat(decision).isEqualTo(INELIGIBLE)
+        assertThat(decisions).containsExactly(INELIGIBLE)
         verifyNoInteractions(client)
+    }
+
+    @Test
+    fun `M skip context submission when the deadline cannot start W submit()`() {
+        // Given
+        val queue = SnapshotAdmissionQueue { throw RejectedExecutionException() }
+        val scope = mock<FeatureScope>()
+        val decisions = mutableListOf<SnapshotExposureDecision>()
+
+        // When
+        queue.submit(scope, true, decisions::add) { SnapshotExposureDecision.ADMITTED }
+
+        // Then
+        assertThat(decisions).containsExactly(UNAVAILABLE)
+        verifyNoInteractions(scope)
     }
 
     @Test
@@ -59,9 +78,10 @@ internal class SnapshotExposureTest {
         val client = _FlagsInternalProxy(mock())
 
         // When
-        val decision = client.admitSnapshotExposure(flagKey, assignment, EvaluationContext(flagKey), true)
+        val decisions = mutableListOf<SnapshotExposureDecision>()
+        client.admitSnapshotExposure(flagKey, assignment, EvaluationContext(flagKey), true, decisions::add)
 
         // Then
-        assertThat(decision).isEqualTo(UNAVAILABLE)
+        assertThat(decisions).containsExactly(UNAVAILABLE)
     }
 }

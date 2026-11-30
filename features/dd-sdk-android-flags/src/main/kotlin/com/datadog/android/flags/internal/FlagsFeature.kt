@@ -141,11 +141,15 @@ internal class FlagsFeature(
         processor = ExposureEventsProcessor(
             writer = dataWriter,
             timeProvider = sdkCore.timeProvider,
-            writeEvents = flagsConfiguration.trackExposures
+            writeEvents = flagsConfiguration.trackExposures,
+            admissions = SnapshotAdmissionQueue {
+                sdkCore.createScheduledExecutorService("flags-exposure-deadline")
+            }
         )
     }
 
     override fun onStop() {
+        (processor as? ExposureEventsProcessor)?.admissions?.close()
         dataWriter = NoOpRecordWriter()
         isInitialized = false // Allow re-initialization if feature is restarted
         synchronized(registeredClients) {

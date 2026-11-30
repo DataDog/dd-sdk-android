@@ -7,8 +7,8 @@
 package com.datadog.android.flags.internal
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
 import com.datadog.android.api.feature.FeatureSdkCore
-import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsClientEventListener
@@ -16,6 +16,7 @@ import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.FlagsSubscription
 import com.datadog.android.flags.StateObservable
 import com.datadog.android.flags._FlagsInternalProxy
+import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
 import com.datadog.android.flags.internal.aggregation.EvaluationPrivacy
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKeyCache
@@ -815,13 +816,18 @@ internal class DatadogFlagsClient(
         key: String,
         flag: UnparsedFlag,
         context: EvaluationContext,
-        sendToDatadog: Boolean
-    ): Boolean? {
-        val target = assignmentAuthorization.targetingContext(context)
-        val granted = (featureSdkCore as? InternalSdkCore)?.hasAppliedTrackingConsent == true
-        val protected = experimentationOptOut.enabled && ExperimentationOptOut.ATTRIBUTE in target.attributes
-        if (!granted || protected || !isCurrentResolutionContext(target)) return null
-        return (exposureProcessor as? ExposureEventsProcessor)?.recordExposure(key, target, flag, sendToDatadog)
+        sendToDatadog: Boolean,
+        onDecision: (SnapshotExposureDecision) -> Unit
+    ) {
+        val scope = featureSdkCore.getFeature(FLAGS_FEATURE_NAME)
+        val processor = exposureProcessor as? ExposureEventsProcessor
+        val target = assignmentAuthorization.targetingContext(context.copy(attributes = context.attributes.toMap()))
+        processor.submitSnapshot(scope, key, flag, target, sendToDatadog, onDecision) { record ->
+            synchronized(telemetryLock) {
+                val protected = experimentationOptOut.enabled && ExperimentationOptOut.ATTRIBUTE in target.attributes
+                if (protected || !isCurrentResolutionContext(target)) SnapshotExposureDecision.UNAVAILABLE else record()
+            }
+        }
     }
 
     /** Records the exposure, and sends it unless exposure tracking is off. */
