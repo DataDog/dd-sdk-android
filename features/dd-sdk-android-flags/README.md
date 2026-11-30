@@ -93,7 +93,10 @@ val previewClient = FlagsClient.Builder("preview")
     .build()
 ```
 
-With `trackExposures(false)`, evaluations through this client are not exposures. The SDK sends no exposure events for them and records nothing for deduplication, so a later evaluation through another client still sends its exposure. With `trackEvaluations(false)`, the client sends no evaluation telemetry and adds no RUM feature flag evaluations. These options can only narrow the `FlagsConfiguration` settings. Set them before you build the client: an existing named client keeps its original options, so use a separate client name for each set of options.
+- `trackExposures(false)`: Evaluations through this client are not exposures. The SDK sends no exposure events for them and records nothing for deduplication, so a later evaluation through another client still sends its exposure.
+- `trackEvaluations(false)`: The client sends no evaluation telemetry and adds no RUM feature flag evaluations.
+
+These options can turn off tracking that `FlagsConfiguration` turns on, but they never turn on tracking that `FlagsConfiguration` turns off. Set them before you build the client. A client name that is already registered keeps its original options, so use a separate client name for each set of options.
 
 #### Configure custom endpoints
 
