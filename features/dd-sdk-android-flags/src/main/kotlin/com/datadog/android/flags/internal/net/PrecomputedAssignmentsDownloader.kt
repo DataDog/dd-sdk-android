@@ -129,7 +129,14 @@ internal class PrecomputedAssignmentsDownloader(
                     else -> state.verification(prepared, response.code, response.headers, bytes)
                 }
                 val proof = verification.proof
-                if (prepared != null) state.report(verification.failure, verification.rule)
+                if (prepared != null) {
+                    // Never trusted: the header only explains an unsigned answer in logs and OBSERVE telemetry.
+                    state.report(
+                        verification.failure,
+                        verification.rule,
+                        response.header(ResponseSigningState.SIGNING_SKIPPED_HEADER)
+                    )
+                }
                 if (prepared != null && !required &&
                     !ResponseSigningVerifier.matchesRequest(prepared, response.request)
                 ) {

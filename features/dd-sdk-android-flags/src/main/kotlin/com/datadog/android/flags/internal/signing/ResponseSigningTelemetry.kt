@@ -30,8 +30,16 @@ internal class ResponseSigningTelemetry(
     private val site: String,
     private val sdkVersion: String
 ) {
-    /** [rule] is a v2 rule code; it is a property only, so it adds no telemetry identity. */
-    fun report(mode: ResponseSigningMode, failure: ResponseSigningFailureReason?, rule: String? = null) {
+    /**
+     * [rule] is a v2 rule code, and [skipped] the sanitized `signing-skipped` reason of an unsigned response. Both are
+     * properties only, so they add no telemetry identity. [skipped] is reported in OBSERVE only.
+     */
+    fun report(
+        mode: ResponseSigningMode,
+        failure: ResponseSigningFailureReason?,
+        rule: String? = null,
+        skipped: String? = null
+    ) {
         val modeName = when (mode) {
             ResponseSigningMode.OFF -> null
             ResponseSigningMode.OBSERVE -> "observe"
@@ -47,6 +55,11 @@ internal class ResponseSigningTelemetry(
         )
         failure?.let { properties["reason"] = it.code }
         if (failure != null && rule != null) properties["rule"] = rule
+        if (failure != null && skipped != null &&
+            mode == ResponseSigningMode.OBSERVE
+        ) {
+            properties["signing_skipped"] = skipped
+        }
         logger.log(
             InternalLogger.Level.INFO,
             InternalLogger.Target.TELEMETRY,

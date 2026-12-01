@@ -216,10 +216,21 @@ internal class ResponseSigningState(
     /**
      * The shared telemetry event for every outcome; a failure also logs the user message (an error when required).
      * [rule] is the v2 rule code of the failure; it goes to telemetry and the maintainer log, never to the user message.
+     * [skipped] is the unauthenticated `x-datadog-feature-flags-signing-skipped` value of an unverified response; it is a
+     * diagnostic only, for the maintainer log and OBSERVE telemetry, and never changes a decision.
      */
-    fun report(failure: ResponseSigningFailureReason?, rule: String? = null) {
-        telemetry.report(configuration.mode, failure, rule)
+    fun report(failure: ResponseSigningFailureReason?, rule: String? = null, skipped: String? = null) {
+        val skippedReason = skipped?.takeIf { failure != null }?.let { sanitizeSkipped(it) }
+        telemetry.report(configuration.mode, failure, rule, skippedReason)
         if (failure == null) return
+        if (skippedReason != null) {
+            logger.log(
+                InternalLogger.Level.INFO,
+                InternalLogger.Target.MAINTAINER,
+                { "Flag response signing: the edge did not sign ($skippedReason, unauthenticated)" },
+                onlyOnce = true
+            )
+        }
         if (rule != null) {
             logger.log(
                 InternalLogger.Level.INFO,
@@ -240,7 +251,13 @@ internal class ResponseSigningState(
         )
     }
     companion object {
+        const val SIGNING_SKIPPED_HEADER = ResponseSigningVerifier.PREFIX + "signing-skipped"
         private const val NONCE_BYTES = 16
+        private const val MAX_SKIPPED_LENGTH = 64
+        private val SKIPPED_REASON = Regex("[a-z0-9_-]{1,$MAX_SKIPPED_LENGTH}")
+
+        /** A bounded reason token; any other value is `invalid`, so a response cannot put free text in telemetry. */
+        fun sanitizeSkipped(value: String): String = value.trim().takeIf { it.matches(SKIPPED_REASON) } ?: "invalid"
         private const val MILLIS_PER_SECOND = 1000L
 
         /** A backward clock step up to this size keeps a proof valid; the same as the issued-at allowance. */

@@ -70,6 +70,39 @@ internal class ResponseSigningTelemetryTest {
     }
 
     @Test
+    fun `M report the skipped reason in observe only W report() {unsigned response}`() {
+        // When
+        testedTelemetry.report(
+            ResponseSigningMode.OBSERVE,
+            ResponseSigningFailureReason.MISSING_PROOF,
+            skipped = "request_digest_mismatch"
+        )
+        testedTelemetry.report(
+            ResponseSigningMode.REQUIRED,
+            ResponseSigningFailureReason.MISSING_PROOF,
+            skipped = "request_digest_mismatch"
+        )
+
+        // Then
+        assertThat(events().map { it.first }).containsExactly(
+            "flags.response_signing observe unverified missing-proof",
+            "flags.response_signing required unverified missing-proof"
+        )
+        assertThat(events()[0].second["signing_skipped"]).isEqualTo("request_digest_mismatch")
+        assertThat(events()[1].second).doesNotContainKey("signing_skipped")
+    }
+
+    @Test
+    fun `M keep only a bounded reason token W sanitizeSkipped()`() {
+        // When / Then
+        assertThat(
+            ResponseSigningState.sanitizeSkipped(" request_digest_mismatch ")
+        ).isEqualTo("request_digest_mismatch")
+        assertThat(ResponseSigningState.sanitizeSkipped("token=pub123 user@example")).isEqualTo("invalid")
+        assertThat(ResponseSigningState.sanitizeSkipped("a".repeat(65))).isEqualTo("invalid")
+    }
+
+    @Test
     fun `M send nothing W report() {required verified, or off}`() {
         // When
         testedTelemetry.report(ResponseSigningMode.REQUIRED, null)
