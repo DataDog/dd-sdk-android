@@ -27,6 +27,7 @@ import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
 import dev.openfeature.kotlin.sdk.ImmutableContext
+import dev.openfeature.kotlin.sdk.OpenFeatureAPI
 import dev.openfeature.kotlin.sdk.Value
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
@@ -34,6 +35,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -66,6 +68,7 @@ internal class EvaluationTelemetryTest {
 
     @AfterEach
     fun `tear down`() {
+        runBlocking { OpenFeatureAPI.shutdown() }
         fixture.close()
     }
 
@@ -247,10 +250,14 @@ internal class EvaluationTelemetryTest {
     ) = runBlocking<Unit> {
         // Given
         val provider = newClient(activated).asOpenFeatureProvider()
-        provider.initialize(context(Value.Boolean(true)))
+        OpenFeatureAPI.setProviderAndWait(
+            provider,
+            context(Value.Boolean(true)),
+            Dispatchers.Unconfined
+        )
 
         // When
-        val result = provider.getBooleanEvaluationWithHooks("enabled", false)
+        val result = OpenFeatureAPI.getClient().getBooleanDetails("enabled", false)
         fixture.flush()
 
         // Then
@@ -271,10 +278,10 @@ internal class EvaluationTelemetryTest {
     ) = runBlocking<Unit> {
         // Given
         val provider = newClient().asOpenFeatureProvider()
-        provider.initialize(context(fakeControl))
+        OpenFeatureAPI.setProviderAndWait(provider, context(fakeControl), Dispatchers.Unconfined)
 
         // When
-        val result = provider.getBooleanEvaluationWithHooks("enabled", false)
+        val result = OpenFeatureAPI.getClient().getBooleanDetails("enabled", false)
         fixture.flush()
 
         // Then
@@ -624,13 +631,13 @@ internal class EvaluationTelemetryTest {
         val provider = newClient().asOpenFeatureProvider()
         val original = context(Value.Boolean(false))
         fixture.assignments(enabled = false)
-        provider.initialize(original)
-        val previous = provider.getBooleanEvaluationWithHooks("enabled", true)
+        OpenFeatureAPI.setProviderAndWait(provider, original, Dispatchers.Unconfined)
+        val previous = OpenFeatureAPI.getClient().getBooleanDetails("enabled", true)
         fixture.assignments(enabled = true)
 
         // When
-        provider.onContextSet(original, context(Value.Boolean(true)))
-        val result = provider.getBooleanEvaluationWithHooks("enabled", false)
+        OpenFeatureAPI.setEvaluationContextAndWait(context(Value.Boolean(true)))
+        val result = OpenFeatureAPI.getClient().getBooleanDetails("enabled", false)
         fixture.flush()
 
         // Then
