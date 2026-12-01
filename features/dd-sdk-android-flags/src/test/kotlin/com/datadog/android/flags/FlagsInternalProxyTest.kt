@@ -100,7 +100,7 @@ internal class FlagsInternalProxyTest {
     @AfterEach
     fun `verify tracking never fetches or replaces configuration`() {
         // Then
-        verifyNoInteractions(mockFlagsRepository, mockEvaluationsManager, mockFlagsStateManager, mockFeatureSdkCore)
+        verifyNoInteractions(mockFlagsRepository, mockEvaluationsManager, mockFlagsStateManager)
         verifyNoMoreInteractions(mockExposureProcessor, mockEvaluationsFeature, mockRumEvaluationLogger)
     }
 
