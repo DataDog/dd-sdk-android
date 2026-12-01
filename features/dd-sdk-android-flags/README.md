@@ -70,7 +70,7 @@ The SDK does not send `X-stream`. Signed and unsigned requests keep their ordina
 The edge buffers the responses that it signs, because a proof covers the whole body.
 
 The protocol is response signing v1: the FFE profile of RFC 9421 HTTP Message Signatures (ffe-system-test-data
-`response-signing/v1s/PROFILE.md`; the internal name is v1s). An earlier draft with a custom binary transcript
+`response-signing` profile, `PROFILE.md`). An earlier draft with a custom binary transcript
 was removed before release.
 
 - A signed request sends `Accept-Signature` with label `ffe`, exactly the profile required set, a new
@@ -100,7 +100,7 @@ was removed before release.
 
 A failure has the cross-SDK reason code of the table below and a rule code. The rule code goes to the
 `rule` telemetry property and to the maintainer log. It is never in the user message, and it adds no
-telemetry identity. The codes are the corpus rule codes of `response-signing/v1s/README.md`, in check order:
+telemetry identity. The codes are the rule codes of the shared corpus `README.md`, in check order:
 
 | Rule code | Reason |
 | --- | --- |
@@ -299,18 +299,18 @@ iOS API review, production anchor provisioning, and operational rollout approval
 release prerequisites.
 
 The signing fixtures come from ffe-system-test-data through the shared fixture pipeline. Two sources in
-`ci/feature-flags-precomputed-fixtures.json` pin `response-signing/v1s/` (the RFC 9421 profile corpus) and
-`response-signing/chain/`. The fetch writes them to the git-ignored `src/test/resources/response-signing-v1s/` and
+`ci/feature-flags-precomputed-fixtures.json` pin the RFC 9421 profile corpus and
+`response-signing/chain/`. The fetch writes them to the git-ignored `src/test/resources/response-signing-v1/` and
 `src/test/resources/response-signing-chain/` folders before unit tests and instrumented test assets are built.
 `SOURCE.json` in each folder records the commit and file checksums.
 A case `anchor_der_base64` replaces the file anchor for that case.
 Clients do not run the `signing_cases`, because they hold no signing keys.
 `rejection_reason` is a rule code; the tests do not compare native error messages.
-`ResponseSigningV1sConformanceTest` runs every response case. It asserts the decision, the `sdk_reason`, the
+`ResponseSigningV1ConformanceTest` runs every response case. It asserts the decision, the `sdk_reason`, the
 exact signature base of each accepted case, and the rule code outside the chain rules. OkHttp keeps repeated
 field lines apart, so the test also asserts the `rule_code_informative` codes. A `platform_dependent` case must only
 reject. The Android instrumented test checks the corpus checksum and counts and asserts each decision and
-`sdk_reason` with the device crypto providers. `ResponseSigningV1sTest` tests each verifier rule with responses
+`sdk_reason` with the device crypto providers. `ResponseSigningV1Test` tests each verifier rule with responses
 that it signs with the chain credentials.
 `ResponseSigningChainTest` adds test-CA-issued chains and minted profile cases, including
 nonminimal KeyUsage named bits, with the fetched test-only credentials in `src/test/resources/response-signing-chain/`.

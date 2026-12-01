@@ -23,10 +23,10 @@ internal class ResponseSigningInstrumentedTest {
     @Test
     fun mustMatchCentralCorpus_whenVerifyingOnAndroid() {
         // Given
-        val manifest = json(asset("response-signing-v1s/manifest.json"))
+        val manifest = json(asset("response-signing-v1/manifest.json"))
         assertEquals(1, manifest["schema_version"].asInt)
         val metadata = manifest.getAsJsonObject("files").getAsJsonObject("corpus.json")
-        val raw = asset("response-signing-v1s/corpus.json")
+        val raw = asset("response-signing-v1/corpus.json")
         assertEquals(metadata["sha256"].asString, raw.toByteString().sha256().hex())
         val corpus = json(raw)
         val cases = corpus.getAsJsonArray("cases")

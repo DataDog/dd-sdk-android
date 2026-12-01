@@ -15,21 +15,21 @@ import okhttp3.Request
 import okio.Buffer
 import java.io.IOException
 
-internal fun v1sFailure(rule: String): Nothing = signingFailure(ResponseSigningV1s.reason(rule), rule = rule)
+internal fun v1Failure(rule: String): Nothing = signingFailure(ResponseSigningV1.reason(rule), rule = rule)
 
-internal fun v1sCheck(condition: Boolean, rule: String) {
-    if (!condition) v1sFailure(rule)
+internal fun v1Check(condition: Boolean, rule: String) {
+    if (!condition) v1Failure(rule)
 }
 
 /**
- * Response signing (public name v1, internal name v1s): the FFE profile of RFC 9421 HTTP Message Signatures, from
- * ffe-system-test-data `response-signing/v1s/PROFILE.md`. The checks run in the order of the profile rule codes, so each failure carries the
+ * Response signing v1: the FFE profile of RFC 9421 HTTP Message Signatures, from the ffe-system-test-data
+ * response-signing `PROFILE.md`. The checks run in the order of the profile rule codes, so each failure carries the
  * first rule code that the response breaks. The chain, time and client state rules are the v1 rules of [verifier].
  *
  * The signature base contains the client token and authorization in clear text, so it is never logged.
  */
 @Suppress("MagicNumber") // Rule numbers and wire sizes are frozen protocol constants.
-internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier) {
+internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) {
 
     /** A covered component: [name] is a derived component (`@status`) or a lowercase field name. */
     data class Component(val name: String, val request: Boolean)
@@ -60,13 +60,13 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
             ResponseSigningFailureReason.RESPONSE_TOO_LARGE
         )
         val sent = signedRequest(request)
-        v1sCheck(status == 200, RESPONSE_STATUS)
+        v1Check(status == 200, RESPONSE_STATUS)
         val proof = proof(headers)
         val covered = covered(proof.input, sent, request)
         val parameters = parameters(proof.input, sent.nonce)
         val leaf = certificateBytes(proof.certificate, CERTIFICATE_BASE64)
         val chain = chain(proof.chain)
-        v1sCheck(parameters.keyid == leaf.signingBytes().sha256().hex(), PARAMETER_KEYID_RULE)
+        v1Check(parameters.keyid == leaf.signingBytes().sha256().hex(), PARAMETER_KEYID_RULE)
         val responseValues = responseValues(covered, request, headers)
         val base = signatureBase(covered, proof.input, request, status, responseValues)
         val minimum = responseValues[MINIMUM_LEAF_NOT_BEFORE_HEADER]?.let { minimumLeafNotBefore(it) }
@@ -80,8 +80,8 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
             signingFailure(exception.reason, exception, rule)
         }
         val digest = digest(proof.digest, RESPONSE_DIGEST_SYNTAX)
-        v1sCheck(digest.contentEquals(body.signingBytes().sha256().toByteArray()), RESPONSE_DIGEST)
-        v1sCheck(
+        v1Check(digest.contentEquals(body.signingBytes().sha256().toByteArray()), RESPONSE_DIGEST)
+        v1Check(
             verifySignature(verifiedChain.leaf.publicKey, base.toByteArray(Charsets.US_ASCII), der(proof.signature)),
             SIGNATURE_MISMATCH
         )
@@ -110,29 +110,29 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
     private fun proof(headers: Headers): Proof {
         val inputs = ffeMembers(headers.values(SIGNATURE_INPUT_HEADER), SIGNATURE_INPUT_SYNTAX).map { member ->
             val inner = member as? SfMember.InnerList
-            v1sCheck(inner?.items?.all { it.value is SfBareItem.Text } == true, SIGNATURE_INPUT_SYNTAX)
-            inner ?: v1sFailure(SIGNATURE_INPUT_SYNTAX)
+            v1Check(inner?.items?.all { it.value is SfBareItem.Text } == true, SIGNATURE_INPUT_SYNTAX)
+            inner ?: v1Failure(SIGNATURE_INPUT_SYNTAX)
         }
         // Rule 6: the signature member has no parameters.
         val signatures = ffeMembers(headers.values(SIGNATURE_HEADER), SIGNATURE_SYNTAX).map { member ->
-            v1sCheck(member.parameters.isEmpty(), SIGNATURE_SYNTAX)
-            ((member as? SfMember.Item)?.value as? SfBareItem.Bytes)?.value ?: v1sFailure(SIGNATURE_SYNTAX)
+            v1Check(member.parameters.isEmpty(), SIGNATURE_SYNTAX)
+            ((member as? SfMember.Item)?.value as? SfBareItem.Bytes)?.value ?: v1Failure(SIGNATURE_SYNTAX)
         }
         val proofLines = PROOF_HEADERS.map { headers.values(it) }
-        v1sCheck(
+        v1Check(
             inputs.isNotEmpty() && signatures.isNotEmpty() && proofLines.all { it.isNotEmpty() },
             MISSING_PROOF
         )
-        v1sCheck(inputs.size == 1 && signatures.size == 1 && proofLines.all { it.size == 1 }, DUPLICATE_PROOF)
+        v1Check(inputs.size == 1 && signatures.size == 1 && proofLines.all { it.size == 1 }, DUPLICATE_PROOF)
         return Proof(inputs[0], signatures[0], proofLines[0][0], proofLines[1][0], proofLines[2][0])
     }
 
     // Rule codes 4: rules 1, 2 and 3.
     private fun covered(input: SfMember.InnerList, sent: SignedRequest, request: Request): List<Component> {
         val covered = components(input, COMPONENT_NOT_ALLOWED)
-        v1sCheck(covered.distinct().size == covered.size, COMPONENT_DUPLICATE)
-        v1sCheck(covered.containsAll(sent.required), REQUIRED_COMPONENT_MISSING)
-        v1sCheck(
+        v1Check(covered.distinct().size == covered.size, COMPONENT_DUPLICATE)
+        v1Check(covered.containsAll(sent.required), REQUIRED_COMPONENT_MISSING)
+        v1Check(
             REQUEST_HEADERS.all { request.headers.values(it).isEmpty() || Component(it, true) in covered },
             REQUEST_HEADER_NOT_COVERED
         )
@@ -142,53 +142,53 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
     // Rule codes 5: rule 6. `keyid` has the hex form here; the caller compares it with the leaf.
     private fun parameters(input: SfMember.InnerList, nonce: String): Parameters {
         val parameters = input.parameters.toMap()
-        v1sCheck(parameters[PARAMETER_ALG] == SfBareItem.Text(ALG), "parameter-$PARAMETER_ALG")
-        v1sCheck(parameters[PARAMETER_TAG] == SfBareItem.Text(TAG), "parameter-$PARAMETER_TAG")
-        v1sCheck(parameters[PARAMETER_NONCE] == SfBareItem.Text(nonce), "parameter-$PARAMETER_NONCE")
+        v1Check(parameters[PARAMETER_ALG] == SfBareItem.Text(ALG), "parameter-$PARAMETER_ALG")
+        v1Check(parameters[PARAMETER_TAG] == SfBareItem.Text(TAG), "parameter-$PARAMETER_TAG")
+        v1Check(parameters[PARAMETER_NONCE] == SfBareItem.Text(nonce), "parameter-$PARAMETER_NONCE")
         val keyid = (parameters[PARAMETER_KEYID] as? SfBareItem.Text)?.value?.takeIf { it.matches(KEYID) }
-            ?: v1sFailure(PARAMETER_KEYID_RULE)
+            ?: v1Failure(PARAMETER_KEYID_RULE)
         val (created, expires) = listOf(PARAMETER_CREATED, PARAMETER_EXPIRES).map { key ->
-            (parameters[key] as? SfBareItem.Integer)?.value?.takeIf { it >= 0 } ?: v1sFailure("parameter-$key")
+            (parameters[key] as? SfBareItem.Integer)?.value?.takeIf { it >= 0 } ?: v1Failure("parameter-$key")
         }
-        v1sCheck(input.parameters.all { it.first in SIGNATURE_PARAMETERS }, PARAMETER_UNKNOWN)
+        v1Check(input.parameters.all { it.first in SIGNATURE_PARAMETERS }, PARAMETER_UNKNOWN)
         return Parameters(created, expires, keyid)
     }
 
     // Rule codes 6: the v1 leaf and chain header rules.
     private fun chain(value: String): List<ByteArray> {
         val maxEntry = ((ResponseSigningVerifier.MAX_CERTIFICATE_BYTES + 2) / 3) * 4
-        v1sCheck(value.length <= ResponseSigningVerifier.MAX_INTERMEDIATES * (maxEntry + 1), CHAIN_COUNT)
+        v1Check(value.length <= ResponseSigningVerifier.MAX_INTERMEDIATES * (maxEntry + 1), CHAIN_COUNT)
         val entries = value.split(',')
-        v1sCheck(entries.size in 1..ResponseSigningVerifier.MAX_INTERMEDIATES, CHAIN_COUNT)
+        v1Check(entries.size in 1..ResponseSigningVerifier.MAX_INTERMEDIATES, CHAIN_COUNT)
         return entries.map { certificateBytes(it, CHAIN_ENCODING) }
     }
 
     // An oversized entry is `certificate-size` before any decoding work beyond twice the limit.
     private fun certificateBytes(value: String, rule: String): ByteArray {
         val max = ResponseSigningVerifier.MAX_CERTIFICATE_BYTES
-        v1sCheck(value.length <= ((2 * max + 2) / 3) * 4, CERTIFICATE_SIZE)
+        v1Check(value.length <= ((2 * max + 2) / 3) * 4, CERTIFICATE_SIZE)
         val bytes = try {
             ResponseSigningVerifier.base64(value, 2 * max)
         } catch (_: SigningCheckException) {
-            v1sFailure(rule)
+            v1Failure(rule)
         }
-        v1sCheck(bytes.size <= max, CERTIFICATE_SIZE)
+        v1Check(bytes.size <= max, CERTIFICATE_SIZE)
         return bytes
     }
 
     // Rule codes 7: rule 5. Each covered response header, with its one value.
     private fun responseValues(covered: List<Component>, request: Request, headers: Headers): Map<String, String> {
-        v1sCheck(
+        v1Check(
             covered.filter { !it.name.startsWith('@') }
                 .all { (if (it.request) request.headers else headers).values(it.name).isNotEmpty() },
             COVERED_COMPONENT_ABSENT
         )
         val values = covered.filter { !it.name.startsWith('@') && !it.request }
             .associate { it.name to headers.values(it.name) }
-        v1sCheck(values.values.all { it.size == 1 }, MULTIPLE_FIELD_LINES)
-        v1sCheck(values.values.all { printable(it[0]) }, HEADER_VALUE_NOT_ASCII)
+        v1Check(values.values.all { it.size == 1 }, MULTIPLE_FIELD_LINES)
+        v1Check(values.values.all { printable(it[0]) }, HEADER_VALUE_NOT_ASCII)
         // A stack that joins two field lines gives one value with a comma; only the chain is a list.
-        v1sCheck(
+        v1Check(
             values.all { (name, found) -> name == SIGNING_CHAIN_HEADER || ',' !in found[0] },
             COMBINED_RESPONSE_HEADER
         )
@@ -198,7 +198,7 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
     private fun minimumLeafNotBefore(value: String): Long = try {
         ResponseSigningVerifier.seconds(value)
     } catch (_: SigningCheckException) {
-        v1sFailure(MINIMUM_LEAF_NOT_BEFORE)
+        v1Failure(MINIMUM_LEAF_NOT_BEFORE)
     }
 
     private fun signatureBase(
@@ -214,7 +214,7 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
                 component.name.startsWith('@') -> derived(component.name, request)
                 component.request -> request.headers.values(component.name).firstOrNull()
                 else -> responseValues[component.name]
-            } ?: v1sFailure(COVERED_COMPONENT_ABSENT)
+            } ?: v1Failure(COVERED_COMPONENT_ABSENT)
             StructuredFields.serialize(SfBareItem.Text(component.name)) + (if (component.request) ";$REQ" else "") +
                 ": " + value
         }
@@ -223,12 +223,12 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
 
     // Rule codes 11: rule 11. JCA verifies DER on every API level; P1363 is not on all of them.
     private fun der(raw: ByteArray): ByteArray {
-        v1sCheck(raw.size == 64, SIGNATURE_LENGTH)
+        v1Check(raw.size == 64, SIGNATURE_LENGTH)
         val r = signingSlice(raw, 0, 32)
         val s = signingSlice(raw, 32, 64)
-        v1sCheck(inScalarRange(r) && inScalarRange(s), SIGNATURE_ENCODING)
+        v1Check(inScalarRange(r) && inScalarRange(s), SIGNATURE_ENCODING)
         // Low-s only, so that each proof has one signature encoding.
-        v1sCheck(compareUnsigned(s, P256_HALF_N) <= 0, SIGNATURE_HIGH_S)
+        v1Check(compareUnsigned(s, P256_HALF_N) <= 0, SIGNATURE_HIGH_S)
         val integers = derInteger(r) + derInteger(s)
         return byteArrayOf(0x30, integers.size.toByte()) + integers
     }
@@ -325,7 +325,7 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
         // floor(n / 2), big-endian: the largest low-s value.
         private val P256_HALF_N = signingHex("7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8")
 
-        // region Rule codes (ffe-system-test-data response-signing/v1s/README.md "Rule codes"), in check order.
+        // region Rule codes (ffe-system-test-data response-signing corpus README "Rule codes"), in check order.
         const val ACCEPT_SIGNATURE = "accept-signature"
         const val REQUEST_DIGEST = "request-digest"
         const val DUPLICATE_REQUEST_HEADER = "duplicate-request-header"
@@ -420,25 +420,25 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
         /** Rule codes 1: the SDK's own request. A failure means the SDK cannot verify any response to it. */
         fun signedRequest(request: Request): SignedRequest {
             val url = request.url
-            v1sCheck(
+            v1Check(
                 request.method == "POST" && url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
                     url.fragment == null,
                 REQUEST_SHAPE
             )
             val body = requestBody(request)
-            v1sCheck(body.size <= ResponseSigningVerifier.MAX_REQUEST_BYTES, REQUEST_SHAPE)
+            v1Check(body.size <= ResponseSigningVerifier.MAX_REQUEST_BYTES, REQUEST_SHAPE)
             val sent = acceptSignature(request.headers)
             val digests = request.headers.values(CONTENT_DIGEST_HEADER)
-            v1sCheck(digests.size == 1, REQUEST_DIGEST)
-            v1sCheck(
+            v1Check(digests.size == 1, REQUEST_DIGEST)
+            v1Check(
                 digest(digests[0], REQUEST_DIGEST).contentEquals(body.signingBytes().sha256().toByteArray()),
                 REQUEST_DIGEST
             )
             val values = REQUEST_HEADERS.associateWith { request.headers.values(it) }
-            v1sCheck(values.values.all { it.size <= 1 }, DUPLICATE_REQUEST_HEADER)
-            v1sCheck(values.values.all { found -> found.all { printable(it) } }, REQUEST_HEADER_NOT_ASCII)
+            v1Check(values.values.all { it.size <= 1 }, DUPLICATE_REQUEST_HEADER)
+            v1Check(values.values.all { found -> found.all { printable(it) } }, REQUEST_HEADER_NOT_ASCII)
             // Only the capabilities header is a comma-separated list; a comma elsewhere means combined lines.
-            v1sCheck(
+            v1Check(
                 values.all { (name, found) -> name == CAPABILITIES_HEADER || found.none { ',' in it } },
                 COMBINED_SEMANTIC_HEADER
             )
@@ -458,32 +458,32 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
 
         private fun acceptSignature(headers: Headers): SignedRequest {
             val lines = headers.values(ACCEPT_SIGNATURE_HEADER)
-            v1sCheck(lines.size == 1, ACCEPT_SIGNATURE)
+            v1Check(lines.size == 1, ACCEPT_SIGNATURE)
             // Exactly one member, label `ffe`; another label is a reject.
             val members = StructuredFields.dictionary(lines[0], ACCEPT_SIGNATURE)
-            v1sCheck(members.size == 1 && members[0].first == LABEL, ACCEPT_SIGNATURE)
-            val inner = members[0].second as? SfMember.InnerList ?: v1sFailure(ACCEPT_SIGNATURE)
+            v1Check(members.size == 1 && members[0].first == LABEL, ACCEPT_SIGNATURE)
+            val inner = members[0].second as? SfMember.InnerList ?: v1Failure(ACCEPT_SIGNATURE)
             val required = components(inner, ACCEPT_SIGNATURE)
             // Exactly the required set, each component once, and exactly the parameters nonce, tag and alg.
-            v1sCheck(
+            v1Check(
                 required.distinct().size == required.size && required.toSet() == REQUIRED.toSet(),
                 ACCEPT_SIGNATURE
             )
-            v1sCheck(inner.parameters.map { it.first }.sorted() == ACCEPT_PARAMETERS, ACCEPT_SIGNATURE)
+            v1Check(inner.parameters.map { it.first }.sorted() == ACCEPT_PARAMETERS, ACCEPT_SIGNATURE)
             val parameters = inner.parameters.toMap()
             val nonce = (parameters[PARAMETER_NONCE] as? SfBareItem.Text)?.value
-            v1sCheck(nonce?.matches(NONCE) == true, ACCEPT_SIGNATURE)
-            v1sCheck(parameters[PARAMETER_TAG] == SfBareItem.Text(TAG), ACCEPT_SIGNATURE)
-            v1sCheck(parameters[PARAMETER_ALG] == SfBareItem.Text(ALG), ACCEPT_SIGNATURE)
-            return SignedRequest(required, nonce ?: v1sFailure(ACCEPT_SIGNATURE))
+            v1Check(nonce?.matches(NONCE) == true, ACCEPT_SIGNATURE)
+            v1Check(parameters[PARAMETER_TAG] == SfBareItem.Text(TAG), ACCEPT_SIGNATURE)
+            v1Check(parameters[PARAMETER_ALG] == SfBareItem.Text(ALG), ACCEPT_SIGNATURE)
+            return SignedRequest(required, nonce ?: v1Failure(ACCEPT_SIGNATURE))
         }
 
         /** Rule 2 for each component: a string, only the bare `;req` parameter, and a name of the allowed set. */
         private fun components(inner: SfMember.InnerList, rule: String): List<Component> = inner.items.map { item ->
-            val name = (item.value as? SfBareItem.Text)?.value ?: v1sFailure(rule)
-            v1sCheck(item.parameters.all { it == REQ to SfBareItem.Bool(true) }, rule)
+            val name = (item.value as? SfBareItem.Text)?.value ?: v1Failure(rule)
+            v1Check(item.parameters.all { it == REQ to SfBareItem.Bool(true) }, rule)
             val request = item.parameters.isNotEmpty()
-            v1sCheck(name in (if (request) REQUEST_ALLOWED else RESPONSE_ALLOWED), rule)
+            v1Check(name in (if (request) REQUEST_ALLOWED else RESPONSE_ALLOWED), rule)
             Component(name, request)
         }
 
@@ -495,11 +495,11 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
         /** `sha-256=:<32 bytes>:`: a dictionary of exactly one member, with no parameters. */
         private fun digest(value: String, rule: String): ByteArray {
             val members = StructuredFields.dictionary(value, rule)
-            v1sCheck(members.size == 1 && members[0].first == "sha-256", rule)
+            v1Check(members.size == 1 && members[0].first == "sha-256", rule)
             val item = members[0].second as? SfMember.Item
             val bytes = (item?.value as? SfBareItem.Bytes)?.value
-            v1sCheck(item?.parameters?.isEmpty() == true && bytes?.size == 32, rule)
-            return bytes ?: v1sFailure(rule)
+            v1Check(item?.parameters?.isEmpty() == true && bytes?.size == 32, rule)
+            return bytes ?: v1Failure(rule)
         }
 
         /** `@method` as sent, `@authority` as v1, `@path` with its escaping, and `@query` as `?` plus the query. */
@@ -508,7 +508,7 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
             AUTHORITY -> ResponseSigningVerifier.authority(request.url)
             PATH -> request.url.encodedPath
             QUERY -> "?" + (request.url.encodedQuery ?: "")
-            else -> v1sFailure(COMPONENT_NOT_ALLOWED)
+            else -> v1Failure(COMPONENT_NOT_ALLOWED)
         }
 
         private fun requestBody(request: Request): ByteArray {
@@ -516,7 +516,7 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
             try {
                 request.body?.writeTo(body)
             } catch (_: IOException) {
-                v1sFailure(REQUEST_SHAPE)
+                v1Failure(REQUEST_SHAPE)
             }
             return body.signingBytes()
         }

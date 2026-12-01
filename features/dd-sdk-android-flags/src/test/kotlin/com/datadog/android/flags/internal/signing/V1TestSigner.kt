@@ -17,11 +17,11 @@ import java.security.PrivateKey
 import java.security.Signature
 
 /**
- * Test-only signer of the RFC 9421 profile (internal name v1s). It builds the signature base with its own code, as the
+ * Test-only signer of the RFC 9421 profile (response signing v1). It builds the signature base with its own code, as the
  * edge does, so it does not reuse SDK encoding. It covers the profile required set, then each request header of the
  * allowed set that the request has, then [minimumNotBefore] when it is set.
  */
-internal object V1sTestSigner {
+internal object V1TestSigner {
     const val NONCE = "00112233445566778899aabbccddeeff"
     const val RESPONSE_CONTENT_TYPE = "application/json"
     private const val PREFIX = "x-datadog-feature-flags-"

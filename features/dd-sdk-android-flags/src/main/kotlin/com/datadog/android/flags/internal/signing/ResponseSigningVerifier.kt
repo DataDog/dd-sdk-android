@@ -52,7 +52,7 @@ internal data class VerifiedResponse(
  * 0 turns it off for fixtures that run at older times
  * @param report receives [REVOKED_CERTIFICATE] and [MINIMUM_NOT_BEFORE_IGNORED]
  */
-// Time windows, DER OIDs and integer widths are frozen protocol constants; v1s shares the chain and state functions.
+// Time windows, DER OIDs and integer widths are frozen protocol constants; v1 shares the chain and state functions.
 @Suppress("MagicNumber", "TooManyFunctions")
 internal class ResponseSigningVerifier(
     anchors: List<String>,
@@ -71,7 +71,7 @@ internal class ResponseSigningVerifier(
         }
     }
 
-    private val v1s = ResponseSigningV1s(this)
+    private val v1 = ResponseSigningV1(this)
 
     /**
      * The proof, or the reason that verification failed; exactly one is set. [rule] is the rule code of the failure,
@@ -120,7 +120,7 @@ internal class ResponseSigningVerifier(
         elapsedMs: Long
     ): VerifiedResponse {
         signingCheck(anchors.isNotEmpty(), ResponseSigningFailureReason.MISSING_ANCHOR)
-        return v1s.verify(request, status, headers, body, now, elapsedMs)
+        return v1.verify(request, status, headers, body, now, elapsedMs)
     }
 
     /** The proof window before the anchor is known; the chain checks it again at that anchor's clock. */
@@ -392,7 +392,7 @@ internal class ResponseSigningVerifier(
 
         /** Longest leaf validity (`notAfter - notBefore`): 120 h plus a 5 min backdate, as the edge and issuance. */
         const val MAX_LEAF_LIFETIME_SECONDS = 432300L
-        private const val PROOF_TIME_RULE = ResponseSigningV1s.RESPONSE_TIME
+        private const val PROOF_TIME_RULE = ResponseSigningV1.RESPONSE_TIME
 
         // Domain of the local cache and admission scope only; no signature covers it.
         private const val SCOPE_DOMAIN = "datadog.feature-flags.precomputed-assignments.v1"
@@ -427,14 +427,14 @@ internal class ResponseSigningVerifier(
             listOf(CONTENT_TYPE_HEADER, APPLICATION_ID_HEADER, CAPABILITIES_HEADER, "x-rkyv", "x-use-cache")
 
         fun matchesRequest(expected: Request, actual: Request): Boolean =
-            ResponseSigningV1s.matchesRequest(expected, actual)
+            ResponseSigningV1.matchesRequest(expected, actual)
 
         /**
          * Cache and admission scope; omits the RUM application ID, which each signature still covers. A signed request
          * and the unsigned request that it came from share the scope, so it does not depend on the nonce.
          */
         fun scope(request: Request): String {
-            ResponseSigningV1s.signedRequest(request)
+            ResponseSigningV1.signedRequest(request)
             return scopeTranscript(request).signingBytes().signingBytes().sha256().hex()
         }
 

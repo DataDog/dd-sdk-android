@@ -22,16 +22,16 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
 /**
- * Response signing v2 conformance: every response case of the shared corpus, fetched from ffe-system-test-data
- * `response-signing/v1s/` at the pin in `ci/feature-flags-precomputed-fixtures.json`.
+ * Response signing v1 conformance: every response case of the shared corpus, fetched from ffe-system-test-data
+ * the response-signing corpus at the pin in `ci/feature-flags-precomputed-fixtures.json`.
  *
  * The corpus `sdk_reason` is normative. A `platform_dependent` case must only reject. The Android verifier reports one
  * rule code for every v1 chain rule, so the test compares the rule code only outside the v1 chain rules.
  */
-internal class ResponseSigningV1sConformanceTest {
+internal class ResponseSigningV1ConformanceTest {
 
     @TestFactory
-    fun `M match the corpus W verification() {v2 response cases}`(): List<DynamicTest> =
+    fun `M match the corpus W verification() {corpus response cases}`(): List<DynamicTest> =
         corpus.getAsJsonArray("cases").map { it.asJsonObject }.map { case ->
             DynamicTest.dynamicTest(case["id"].asString) {
                 // Given
@@ -66,7 +66,7 @@ internal class ResponseSigningV1sConformanceTest {
                             .isEqualTo(case["sdk_reason"].asString)
                     }
                     // OkHttp keeps repeated field lines apart, so the informative rule codes also match.
-                    if (result.rule != ResponseSigningV1s.CHAIN) {
+                    if (result.rule != ResponseSigningV1.CHAIN) {
                         assertThat(result.rule).isEqualTo(case["rejection_reason"].asString)
                     }
                 }
@@ -82,7 +82,7 @@ internal class ResponseSigningV1sConformanceTest {
         // When
         val bases = accepted.associate { case ->
             val response = case.getAsJsonObject("response")
-            case["id"].asString to ResponseSigningV1s(ResponseSigningVerifier(emptyList())).signatureBase(
+            case["id"].asString to ResponseSigningV1(ResponseSigningVerifier(emptyList())).signatureBase(
                 request(case.getAsJsonObject("request")),
                 response["status"].asInt,
                 headers(response.getAsJsonArray("headers"))
@@ -108,7 +108,7 @@ internal class ResponseSigningV1sConformanceTest {
         val nonce = Regex("nonce=\"([0-9a-f]{32})\"").find(sent)?.groupValues?.get(1)
 
         // When
-        val value = ResponseSigningV1s.acceptSignature(checkNotNull(nonce))
+        val value = ResponseSigningV1.acceptSignature(checkNotNull(nonce))
 
         // Then
         assertThat(value).isEqualTo(sent)
@@ -136,8 +136,8 @@ internal class ResponseSigningV1sConformanceTest {
         private val PROFILE_OVERRIDES = emptyMap<String, String>()
 
         private val corpus: JsonObject by lazy {
-            val stream = checkNotNull(ResponseSigningV1sConformanceTest::class.java.classLoader)
-                .getResourceAsStream("response-signing-v1s/corpus.json")
+            val stream = checkNotNull(ResponseSigningV1ConformanceTest::class.java.classLoader)
+                .getResourceAsStream("response-signing-v1/corpus.json")
             JsonParser.parseString(checkNotNull(stream).use { it.readBytes() }.toString(Charsets.UTF_8)).asJsonObject
         }
     }

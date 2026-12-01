@@ -40,7 +40,7 @@ import java.security.spec.PKCS8EncodedKeySpec
 
 /**
  * Response signing with a certificate chain (1 to 3 intermediates in `x-datadog-feature-flags-signing-chain`).
- * The test signs synthetic responses with [V1sTestSigner], an independent signer, so it does not reuse SDK encoding.
+ * The test signs synthetic responses with [V1TestSigner], an independent signer, so it does not reuse SDK encoding.
  *
  * `response-signing-chain/` holds test-only credentials from a local test CA. They are fetched from
  * ffe-system-test-data `response-signing/chain/` at the pin in `ci/feature-flags-precomputed-fixtures.json`.
@@ -893,7 +893,7 @@ internal class ResponseSigningChainTest {
 
     private data class Credential(val key: PrivateKey, val leaf: ByteArray, val chain: List<ByteArray>) {
         fun sign(request: Request, body: ByteArray, now: Long, minimumNotBefore: Long? = null): Headers =
-            V1sTestSigner.sign(key, leaf, chain, request, body, now, minimumNotBefore)
+            V1TestSigner.sign(key, leaf, chain, request, body, now, minimumNotBefore)
     }
 
     private data class MintedChain(val root: String, val credential: Credential) {
@@ -1005,7 +1005,7 @@ internal class ResponseSigningChainTest {
         .getResourceAsStream("response-signing-chain/$name").let { checkNotNull(it) }.use { it.readBytes() }
 
     private fun request(url: String = "https://preview.ff-cdn.datad0g.com/precompute-assignments"): Request =
-        V1sTestSigner.request(url)
+        V1TestSigner.request(url)
 
     companion object {
         private const val PREFIX = "x-datadog-feature-flags-"

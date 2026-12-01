@@ -28,12 +28,12 @@ import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
 
 /**
- * Response signing v2 verifier rules 1 to 12 of ffe-system-test-data `response-signing/v1s/PROFILE.md`.
+ * Response signing v1 verifier rules 1 to 12 of the ffe-system-test-data response-signing `PROFILE.md`.
  *
  * The test signs responses with its own signature base builder and its own raw `r || s` encoder, so it does not reuse
  * SDK encoding. The key is the test-only `response-signing-chain/one-intermediate.json` credential under `root-a`.
  */
-internal class ResponseSigningV1sTest {
+internal class ResponseSigningV1Test {
 
     private lateinit var testedVerifier: ResponseSigningVerifier
     private lateinit var store: InMemoryMinimumNotBeforeStore
@@ -86,7 +86,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, sign(request, extraParameters = ";x-extra=:AQI=:"))
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.PARAMETER_UNKNOWN)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.PARAMETER_UNKNOWN)
     }
 
     @Test
@@ -100,7 +100,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, headers)
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.SIGNATURE_SYNTAX)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.SIGNATURE_SYNTAX)
     }
 
     @Test
@@ -116,7 +116,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, headers)
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.SIGNATURE_HIGH_S)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.SIGNATURE_HIGH_S)
     }
 
     @Test
@@ -142,7 +142,7 @@ internal class ResponseSigningV1sTest {
     @Test
     fun `M reject the request W verification() {Accept-Signature is not exactly the profile list}`() {
         // Given
-        val accept = ResponseSigningV1s.acceptSignature(NONCE)
+        val accept = ResponseSigningV1.acceptSignature(NONCE)
         val invalid = listOf(
             accept.replace(" \"dd-client-token\";req", ""),
             accept.replace("\"dd-client-token\";req", "\"dd-client-token\";req \"dd-service\";req"),
@@ -155,7 +155,7 @@ internal class ResponseSigningV1sTest {
 
         // Then
         results.forEach {
-            assertFailure(it, ResponseSigningFailureReason.UNSUPPORTED_REQUEST, ResponseSigningV1s.ACCEPT_SIGNATURE)
+            assertFailure(it, ResponseSigningFailureReason.UNSUPPORTED_REQUEST, ResponseSigningV1.ACCEPT_SIGNATURE)
         }
     }
 
@@ -169,7 +169,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, sign(request, components = covered))
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.REQUIRED_COMPONENT_MISSING)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.REQUIRED_COMPONENT_MISSING)
     }
 
     // endregion
@@ -196,7 +196,7 @@ internal class ResponseSigningV1sTest {
 
         // Then
         results.forEach {
-            assertFailure(it, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.COMPONENT_NOT_ALLOWED)
+            assertFailure(it, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.COMPONENT_NOT_ALLOWED)
         }
     }
 
@@ -209,7 +209,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, sign(request, components = defaultComponents(request) + "\"@status\""))
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.COMPONENT_DUPLICATE)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.COMPONENT_DUPLICATE)
     }
 
     // endregion
@@ -226,7 +226,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, sign(request, components = covered))
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.REQUEST_HEADER_NOT_COVERED)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.REQUEST_HEADER_NOT_COVERED)
     }
 
     // endregion
@@ -267,7 +267,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, sign(request, components = defaultComponents(request) + "\"$SELECTION_IGNORED\""))
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.COVERED_COMPONENT_ABSENT)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.COVERED_COMPONENT_ABSENT)
     }
 
     // endregion
@@ -284,7 +284,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, headers)
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.MULTIPLE_FIELD_LINES)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.MULTIPLE_FIELD_LINES)
     }
 
     @Test
@@ -297,7 +297,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, headers)
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.COMBINED_RESPONSE_HEADER)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.COMBINED_RESPONSE_HEADER)
     }
 
     @Test
@@ -309,7 +309,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, sign(request, contentType = "application/jsön"))
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.HEADER_VALUE_NOT_ASCII)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.HEADER_VALUE_NOT_ASCII)
     }
 
     @Test
@@ -326,12 +326,12 @@ internal class ResponseSigningV1sTest {
         assertFailure(
             commaResult,
             ResponseSigningFailureReason.UNSUPPORTED_REQUEST,
-            ResponseSigningV1s.COMBINED_SEMANTIC_HEADER
+            ResponseSigningV1.COMBINED_SEMANTIC_HEADER
         )
         assertFailure(
             twiceResult,
             ResponseSigningFailureReason.UNSUPPORTED_REQUEST,
-            ResponseSigningV1s.DUPLICATE_REQUEST_HEADER
+            ResponseSigningV1.DUPLICATE_REQUEST_HEADER
         )
     }
 
@@ -347,7 +347,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, sign(request))
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.UNSUPPORTED_REQUEST, ResponseSigningV1s.REQUEST_DIGEST)
+        assertFailure(result, ResponseSigningFailureReason.UNSUPPORTED_REQUEST, ResponseSigningV1.REQUEST_DIGEST)
     }
 
     // endregion
@@ -382,7 +382,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, sign(request, extraParameters = ";alg=\"$ALG\""))
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.SIGNATURE_INPUT_SYNTAX)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.SIGNATURE_INPUT_SYNTAX)
     }
 
     // endregion
@@ -400,7 +400,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, headers)
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1s.DUPLICATE_PROOF)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV1.DUPLICATE_PROOF)
     }
 
     @Test
@@ -413,7 +413,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, headers)
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.MISSING_PROOF, ResponseSigningV1s.MISSING_PROOF)
+        assertFailure(result, ResponseSigningFailureReason.MISSING_PROOF, ResponseSigningV1.MISSING_PROOF)
     }
 
     // endregion
@@ -430,11 +430,11 @@ internal class ResponseSigningV1sTest {
         val result = otherVerifier.verification(request, 200, sign(request), BODY, now)
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_CERTIFICATE, ResponseSigningV1s.CHAIN)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_CERTIFICATE, ResponseSigningV1.CHAIN)
     }
 
     @Test
-    fun `M report an expired proof W verification() {v2, root not yet valid}`() {
+    fun `M report an expired proof W verification() {root not yet valid}`() {
         // Given
         now = ROOT_A_NOT_BEFORE - 60
         val request = request()
@@ -443,7 +443,7 @@ internal class ResponseSigningV1sTest {
         val result = verify(request, sign(request))
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.EXPIRED_PROOF, ResponseSigningV1s.CERTIFICATE_TIME)
+        assertFailure(result, ResponseSigningFailureReason.EXPIRED_PROOF, ResponseSigningV1.CERTIFICATE_TIME)
     }
 
     @Test
@@ -455,7 +455,7 @@ internal class ResponseSigningV1sTest {
         val result = testedVerifier.verification(request, 200, sign(request), BODY, now + 300)
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.EXPIRED_PROOF, ResponseSigningV1s.RESPONSE_TIME)
+        assertFailure(result, ResponseSigningFailureReason.EXPIRED_PROOF, ResponseSigningV1.RESPONSE_TIME)
     }
 
     @Test
@@ -471,7 +471,7 @@ internal class ResponseSigningV1sTest {
 
         // Then
         assertThat(newerResult.failure).isNull()
-        assertFailure(olderResult, ResponseSigningFailureReason.EXPIRED_PROOF, ResponseSigningV1s.RESPONSE_TIME)
+        assertFailure(olderResult, ResponseSigningFailureReason.EXPIRED_PROOF, ResponseSigningV1.RESPONSE_TIME)
     }
 
     // endregion
@@ -483,10 +483,10 @@ internal class ResponseSigningV1sTest {
         // Given
         val request = request()
         val cases = listOf<Pair<String, (ByteArray) -> ByteArray>>(
-            ResponseSigningV1s.SIGNATURE_LENGTH to { it.copyOf(63) },
-            ResponseSigningV1s.SIGNATURE_ENCODING to { it.copyOf(32) + ByteArray(32) },
-            ResponseSigningV1s.SIGNATURE_ENCODING to { unsigned(P256_N) + it.copyOfRange(32, 64) },
-            ResponseSigningV1s.SIGNATURE_MISMATCH to { it.copyOf().also { raw -> raw[5] = (raw[5] + 1).toByte() } }
+            ResponseSigningV1.SIGNATURE_LENGTH to { it.copyOf(63) },
+            ResponseSigningV1.SIGNATURE_ENCODING to { it.copyOf(32) + ByteArray(32) },
+            ResponseSigningV1.SIGNATURE_ENCODING to { unsigned(P256_N) + it.copyOfRange(32, 64) },
+            ResponseSigningV1.SIGNATURE_MISMATCH to { it.copyOf().also { raw -> raw[5] = (raw[5] + 1).toByte() } }
         )
 
         // When
@@ -505,7 +505,7 @@ internal class ResponseSigningV1sTest {
         val result = testedVerifier.verification(request, 200, sign(request), BODY + ' '.code.toByte(), now)
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_SIGNATURE, ResponseSigningV1s.RESPONSE_DIGEST)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_SIGNATURE, ResponseSigningV1.RESPONSE_DIGEST)
     }
 
     @Test
@@ -531,14 +531,14 @@ internal class ResponseSigningV1sTest {
         val original = baseRequest().build()
 
         // When
-        val prepared = ResponseSigningV1s.prepare(original, NONCE)
+        val prepared = ResponseSigningV1.prepare(original, NONCE)
 
         // Then
-        assertThat(prepared.header("Accept-Signature")).isEqualTo(ResponseSigningV1s.acceptSignature(NONCE))
+        assertThat(prepared.header("Accept-Signature")).isEqualTo(ResponseSigningV1.acceptSignature(NONCE))
         assertThat(
             prepared.header("Content-Digest")
         ).isEqualTo("sha-256=:${sha(REQUEST_BODY).toByteString().base64()}:")
-        assertThat(ResponseSigningV1s.signedRequest(prepared).nonce).isEqualTo(NONCE)
+        assertThat(ResponseSigningV1.signedRequest(prepared).nonce).isEqualTo(NONCE)
     }
 
     @Test
@@ -553,12 +553,12 @@ internal class ResponseSigningV1sTest {
     }
 
     @Test
-    fun `M share the unverified scope W scope() {v2 request}`() {
+    fun `M share the unverified scope W scope() {signed request}`() {
         // Given
         val original = baseRequest().build()
 
         // When
-        val scope = ResponseSigningVerifier.scope(ResponseSigningV1s.prepare(original, NONCE))
+        val scope = ResponseSigningVerifier.scope(ResponseSigningV1.prepare(original, NONCE))
 
         // Then
         assertThat(scope).isEqualTo(ResponseSigningVerifier.unverifiedScope(original))
@@ -572,7 +572,7 @@ internal class ResponseSigningV1sTest {
         val nonce: String = NONCE,
         val keyid: String? = null,
         val alg: String = ALG,
-        val tag: String = ResponseSigningV1s.TAG
+        val tag: String = ResponseSigningV1.TAG
     )
 
     private fun verify(request: Request, headers: Headers): ResponseSigningVerifier.Verification =
@@ -595,7 +595,7 @@ internal class ResponseSigningV1sTest {
         .post(REQUEST_BODY.toRequestBody(null))
 
     private fun request(
-        acceptSignature: String = ResponseSigningV1s.acceptSignature(NONCE),
+        acceptSignature: String = ResponseSigningV1.acceptSignature(NONCE),
         extraHeaders: List<Pair<String, String>> = emptyList()
     ): Request {
         val builder = baseRequest()

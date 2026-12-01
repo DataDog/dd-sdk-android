@@ -164,7 +164,7 @@ internal class ResponseSigningState(
     fun prepare(original: Request, requestGeneration: Long): Preparation = try {
         val nonce = ByteArray(NONCE_BYTES)
         SecureRandom().nextBytes(nonce)
-        val request = ResponseSigningV1s.prepare(original, nonce.signingBytes().hex())
+        val request = ResponseSigningV1.prepare(original, nonce.signingBytes().hex())
         val scope = ResponseSigningVerifier.scope(request)
         admit(requestGeneration) { expectedScope = scope }
         Preparation(request, null)

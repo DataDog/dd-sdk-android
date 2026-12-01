@@ -41,7 +41,7 @@ internal class StructuredFields private constructor(private val text: String, pr
 
     private fun take(): Char = peek()?.also { index++ } ?: fail()
 
-    private fun fail(): Nothing = v1sFailure(rule)
+    private fun fail(): Nothing = v1Failure(rule)
 
     private fun check(condition: Boolean) {
         if (!condition) fail()
@@ -219,7 +219,7 @@ internal class StructuredFields private constructor(private val text: String, pr
 
         /** Parses one field line; an empty line is an empty dictionary. */
         fun dictionary(text: String, rule: String): List<Pair<String, SfMember>> {
-            v1sCheck(text.all { it.code in PRINTABLE || it == '\t' }, rule)
+            v1Check(text.all { it.code in PRINTABLE || it == '\t' }, rule)
             val parser = StructuredFields(text, rule)
             val members = parser.parseDictionary()
             parser.skipSpaces()
