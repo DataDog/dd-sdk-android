@@ -120,15 +120,19 @@ class BitmapWrapper(
         }
     }
 
-    // Draws a recording on the GPU into a hardware bitmap of the given size, scaled to fill it.
+    // Draws a recording on the GPU into a hardware bitmap of the given size, scaled to fill it. A failure loses the
+    // image, so it is reported to the user, and to telemetry to find the devices whose GPU cannot draw it.
     @RequiresApi(Build.VERSION_CODES.P)
     internal fun createBitmap(picture: Picture, width: Int, height: Int): Bitmap? {
-        return try {
+        val bitmap: Bitmap? = try {
             Bitmap.createBitmap(picture, width, height, Config.HARDWARE)
         } catch (e: IllegalArgumentException) {
-            logPictureFailure(e) { FAILED_TO_DRAW_RECORDING }
-            null
+            logDrawFailure(e) { FAILED_TO_DRAW_RECORDING }
+            return null
         }
+        // The platform returns null when the GPU cannot allocate the bitmap, although its signature says otherwise.
+        if (bitmap == null) logDrawFailure(error = null) { DRAWING_RECORDING_RETURNED_NO_BITMAP }
+        return bitmap
     }
 
     private fun logPictureFailure(error: RuntimeException, message: () -> String) {
@@ -141,11 +145,24 @@ class BitmapWrapper(
         )
     }
 
+    private fun logDrawFailure(error: IllegalArgumentException?, message: () -> String) {
+        logger.log(
+            level = InternalLogger.Level.ERROR,
+            targets = listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+            messageBuilder = message,
+            throwable = error,
+            onlyOnce = true
+        )
+    }
+
     private companion object {
         private const val FAILED_TO_CREATE_BITMAP = "Failed to create bitmap"
         private const val FAILED_TO_CREATE_SCALED_BITMAP = "Failed to create scaled bitmap"
         private const val FAILED_TO_RECORD_HARDWARE_BITMAP = "Failed to record a hardware bitmap"
         private const val FAILED_TO_DISCARD_RECORDING = "Failed to discard the recording of a hardware bitmap"
-        private const val FAILED_TO_DRAW_RECORDING = "Failed to draw the recording of a hardware bitmap"
+        private const val FAILED_TO_DRAW_RECORDING =
+            "Session Replay failed to draw a hardware bitmap, so the image is missing from the replay"
+        private const val DRAWING_RECORDING_RETURNED_NO_BITMAP =
+            "Session Replay got no hardware bitmap to draw an image into, so the image is missing from the replay"
     }
 }

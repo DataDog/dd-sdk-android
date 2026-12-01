@@ -31,6 +31,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.isNull
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
@@ -169,11 +170,12 @@ internal class BitmapWrapperTest {
 
             // Then
             assertThat(result).isSameAs(mockBitmap)
+            verifyNoInteractions(mockLogger)
         }
     }
 
     @Test
-    fun `M return null and log W createBitmap(picture) { invalid size }`(
+    fun `M return null and report it W createBitmap(picture) { invalid size }`(
         @Mock mockPicture: Picture
     ) {
         // Given
@@ -190,9 +192,33 @@ internal class BitmapWrapperTest {
             assertThat(result).isNull()
             mockLogger.verifyLog(
                 InternalLogger.Level.ERROR,
-                InternalLogger.Target.MAINTAINER,
-                "Failed to draw the recording of a hardware bitmap",
+                listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+                "Session Replay failed to draw a hardware bitmap, so the image is missing from the replay",
                 throwable = fakeError,
+                onlyOnce = true
+            )
+        }
+    }
+
+    @Test
+    fun `M return null and report it W createBitmap(picture) { no bitmap allocated }`(
+        @Mock mockPicture: Picture
+    ) {
+        // Given
+        Mockito.mockStatic(Bitmap::class.java).use { mockedBitmap ->
+            mockedBitmap.`when`<Bitmap?> {
+                Bitmap.createBitmap(mockPicture, fakeWidth, fakeHeight, Bitmap.Config.HARDWARE)
+            }.thenReturn(null)
+
+            // When
+            val result = testedWrapper.createBitmap(mockPicture, fakeWidth, fakeHeight)
+
+            // Then
+            assertThat(result).isNull()
+            mockLogger.verifyLog(
+                InternalLogger.Level.ERROR,
+                listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+                "Session Replay got no hardware bitmap to draw an image into, so the image is missing from the replay",
                 onlyOnce = true
             )
         }
