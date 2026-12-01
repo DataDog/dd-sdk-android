@@ -60,7 +60,7 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         val parameters = parameters(proof.input, sent.nonce)
         val leaf = certificateBytes(proof.headers.getValue(SIGNING_CERTIFICATE_HEADER), CERTIFICATE_BASE64)
         val chain = chain(proof.headers.getValue(SIGNING_CHAIN_HEADER))
-        v2Check(parameters.keyid == leaf.signingBytes().sha256().hex(), PARAMETER_KEYID)
+        v2Check(parameters.keyid == leaf.signingBytes().sha256().hex(), PARAMETER_KEYID_RULE)
         val responseValues = responseValues(covered, request, headers)
         val base = signatureBase(covered, proof.input, request, status, responseValues)
         val minimum = responseValues[MINIMUM_LEAF_NOT_BEFORE_HEADER]?.let { minimumLeafNotBefore(it) }
@@ -89,6 +89,14 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
             verifiedEffectiveAt = maxOf(verifiedChain.verifiedAt, created),
             verifiedElapsedMs = elapsedMs
         )
+    }
+
+    /** The signature base of a response, after the checks of rule codes 1 to 7; for conformance tests only. */
+    fun signatureBase(request: Request, status: Int, headers: Headers): String {
+        val sent = signedRequest(request)
+        val proof = proof(headers)
+        val covered = covered(proof.input, sent, request)
+        return signatureBase(covered, proof.input, request, status, responseValues(covered, request, headers))
     }
 
     // Rule codes 3: proof field syntax, presence and uniqueness (rule 7).
@@ -126,13 +134,13 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
     // Rule codes 5: rule 6. `keyid` has the hex form here; the caller compares it with the leaf.
     private fun parameters(input: SfMember.InnerList, nonce: String): Parameters {
         val parameters = input.parameters.toMap()
-        v2Check(parameters[PARAMETER_ALG] == SfBareItem.Text(ALG), PARAMETER_ALG)
-        v2Check(parameters[PARAMETER_TAG] == SfBareItem.Text(TAG), PARAMETER_TAG)
-        v2Check(parameters[PARAMETER_NONCE] == SfBareItem.Text(nonce), PARAMETER_NONCE)
+        v2Check(parameters[PARAMETER_ALG] == SfBareItem.Text(ALG), "parameter-$PARAMETER_ALG")
+        v2Check(parameters[PARAMETER_TAG] == SfBareItem.Text(TAG), "parameter-$PARAMETER_TAG")
+        v2Check(parameters[PARAMETER_NONCE] == SfBareItem.Text(nonce), "parameter-$PARAMETER_NONCE")
         val keyid = (parameters[PARAMETER_KEYID] as? SfBareItem.Text)?.value?.takeIf { it.matches(KEYID) }
-            ?: v2Failure(PARAMETER_KEYID)
+            ?: v2Failure(PARAMETER_KEYID_RULE)
         val (created, expires) = listOf(PARAMETER_CREATED, PARAMETER_EXPIRES).map { key ->
-            (parameters[key] as? SfBareItem.Integer)?.value?.takeIf { it >= 0 } ?: v2Failure(key)
+            (parameters[key] as? SfBareItem.Integer)?.value?.takeIf { it >= 0 } ?: v2Failure("parameter-$key")
         }
         return Parameters(created, expires, keyid)
     }
@@ -146,13 +154,17 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         return entries.map { certificateBytes(it, CHAIN_ENCODING) }
     }
 
+    // An oversized entry is `certificate-size` before any decoding work beyond twice the limit.
     private fun certificateBytes(value: String, rule: String): ByteArray {
-        v2Check(value.length <= ((ResponseSigningVerifier.MAX_CERTIFICATE_BYTES + 2) / 3) * 4, CERTIFICATE_SIZE)
-        return try {
-            ResponseSigningVerifier.base64(value, ResponseSigningVerifier.MAX_CERTIFICATE_BYTES)
+        val max = ResponseSigningVerifier.MAX_CERTIFICATE_BYTES
+        v2Check(value.length <= ((2 * max + 2) / 3) * 4, CERTIFICATE_SIZE)
+        val bytes = try {
+            ResponseSigningVerifier.base64(value, 2 * max)
         } catch (_: SigningCheckException) {
             v2Failure(rule)
         }
+        v2Check(bytes.size <= max, CERTIFICATE_SIZE)
+        return bytes
     }
 
     // Rule codes 7: rule 5. Each covered response header, with its one value.
@@ -297,6 +309,7 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         const val COMPONENT_DUPLICATE = "component-duplicate"
         const val REQUIRED_COMPONENT_MISSING = "required-component-missing"
         const val REQUEST_HEADER_NOT_COVERED = "request-header-not-covered"
+        const val PARAMETER_KEYID_RULE = "parameter-keyid"
         const val CERTIFICATE_BASE64 = "certificate-base64"
         const val CERTIFICATE_SIZE = "certificate-size"
         const val CHAIN_COUNT = "chain-count"

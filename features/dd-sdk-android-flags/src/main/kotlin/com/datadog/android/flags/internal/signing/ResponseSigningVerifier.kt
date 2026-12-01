@@ -232,13 +232,15 @@ internal class ResponseSigningVerifier(
         leaf.restrictLeaf()
         intermediates.forEachIndexed { index, intermediate -> intermediate.restrictIntermediate(index) }
         val last = intermediates[intermediates.size - 1]
+        // A root that issued the chain but is outside its validity at this clock is a time failure, not a path failure.
+        var outsideValidity = false
         val anchor = anchors.asSequence().mapNotNull { root ->
             try {
                 val rootBytes = base64(root, 4096)
                 val rootId = rootBytes.signingBytes().sha256().hex()
                 certificate(rootBytes).takeIf { parent ->
-                    parent.covers(effectiveNow(rootId, now), issued, expires) &&
-                        parent.admitsChain(intermediates.size) && last.issuedBy(parent)
+                    parent.admitsChain(intermediates.size) && last.issuedBy(parent) &&
+                        parent.covers(effectiveNow(rootId, now), issued, expires).also { outsideValidity = !it }
                 }?.let { rootId }
             } catch (_: GeneralSecurityException) {
                 null
@@ -246,6 +248,7 @@ internal class ResponseSigningVerifier(
                 null
             }
         }.firstOrNull()
+        signingCheck(anchor != null || !outsideValidity, ResponseSigningFailureReason.EXPIRED_PROOF)
         signingCheck(anchor != null && leaf.issuedBy(intermediates[0]))
         signingCheck(intermediates.zipWithNext().all { (child, parent) -> child.issuedBy(parent) })
         val anchorId = anchor ?: signingFailure()
