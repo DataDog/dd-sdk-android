@@ -8,7 +8,9 @@ package com.datadog.android.sessionreplay.textdetection.internal
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
+import com.datadog.android.utils.verifyLog
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
@@ -51,6 +53,9 @@ internal class MlKitTextDetectorTest {
 
     @Mock
     lateinit var mockBitmap: Bitmap
+
+    @Mock
+    lateinit var mockInternalLogger: InternalLogger
 
     private val outcomes = mutableListOf<TextDetectionOutcome>()
 
@@ -189,19 +194,103 @@ internal class MlKitTextDetectorTest {
     }
 
     @Test
-    fun `M report Unavailable on the calling thread W detectTextRegions() {limit reached, executor rejects}`() {
+    fun `M log the exception W detectTextRegions() {recognition setup throws}`() {
         // Given
-        val pending = TaskCompletionSource<Text>()
-        whenever(mockRecognizer.process(any<InputImage>())) doReturn pending.task
-        val detector = createDetector(maxInFlight = 1)
-        detector.detectTextRegions(mockBitmap, {})
-        whenever(mockExecutor.execute(any())) doThrow RejectedExecutionException()
+        val fakeException = IllegalStateException()
+        val failingRecognizer = lazy<TextRecognizer> { throw fakeException }
 
         // When
-        detector.detectTextRegions(mockBitmap, outcomes::add)
+        createDetector(failingRecognizer).detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
-        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            MlKitTextDetector.RECOGNITION_FAILED_MESSAGE,
+            throwable = fakeException,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M log the error W detectTextRegions() {recognition setup throws a LinkageError}`() {
+        // Given
+        val fakeError = NoClassDefFoundError()
+        val failingRecognizer = lazy<TextRecognizer> { throw fakeError }
+
+        // When
+        createDetector(failingRecognizer).detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            MlKitTextDetector.RECOGNITION_FAILED_MESSAGE,
+            throwable = fakeError,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M log the error W detectTextRegions() {recognition setup throws an AssertionError}`() {
+        // Given
+        val fakeError = AssertionError()
+        val failingRecognizer = lazy<TextRecognizer> { throw fakeError }
+
+        // When
+        createDetector(failingRecognizer).detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            MlKitTextDetector.RECOGNITION_FAILED_MESSAGE,
+            throwable = fakeError,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M log the exception W detectTextRegions() {recognition fails}`() {
+        // Given
+        val fakeException = IllegalStateException()
+        whenever(mockRecognizer.process(any<InputImage>())) doReturn Tasks.forException(fakeException)
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            MlKitTextDetector.RECOGNITION_FAILED_MESSAGE,
+            throwable = fakeException,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M not log W detectTextRegions() {recognition is cancelled}`() {
+        // Given
+        whenever(mockRecognizer.process(any<InputImage>())) doReturn Tasks.forCanceled<Text>()
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M not log W detectTextRegions() {recognition succeeds}`() {
+        // Given
+        givenRecognized(block(mock()))
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @Test
@@ -253,7 +342,7 @@ internal class MlKitTextDetectorTest {
     }
 
     @Test
-    fun `M report Unavailable on the executor W detectTextRegions() {in-flight limit reached}`() {
+    fun `M report Unavailable without queueing anything W detectTextRegions() {in-flight limit reached}`() {
         // Given
         val queued = givenQueuedExecutor()
         val pending = TaskCompletionSource<Text>()
@@ -261,15 +350,13 @@ internal class MlKitTextDetectorTest {
         val detector = createDetector(maxInFlight = 1)
         detector.detectTextRegions(mockBitmap, {})
         queued.runAll()
-        detector.detectTextRegions(mockBitmap, outcomes::add)
-        val reportedBeforeTheExecutorRan = outcomes.toList()
 
         // When
-        queued.runAll()
+        detector.detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
-        assertThat(reportedBeforeTheExecutorRan).isEmpty()
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        assertThat(queued).isEmpty()
     }
 
     @Test
@@ -438,7 +525,8 @@ internal class MlKitTextDetectorTest {
         executor = mockExecutor,
         maxInFlight = maxInFlight,
         recognizer = recognizer,
-        imageFactory = imageFactory
+        imageFactory = imageFactory,
+        internalLogger = mockInternalLogger
     )
 
     private fun givenQueuedExecutor(): ArrayDeque<Runnable> {

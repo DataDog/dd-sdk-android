@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.textdetection.internal
 
 import android.graphics.Bitmap
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
@@ -37,16 +38,22 @@ import java.util.concurrent.atomic.AtomicInteger
  * built while the app configures the SDK.
  *
  * Everything after the in-flight check runs on [executor], which must run one task at a time:
- * starting the recognition, the timeout and ML Kit's callbacks, so every result is reported there.
- * The one exception is an executor that rejects the work, whose result is reported on the calling
- * thread, the only place left. The timeout runs on [executor] too, so work that blocks it, such as
- * making the recognizer, delays the timeout until it returns.
+ * starting the recognition, the timeout and ML Kit's callbacks, so every result of a recognition
+ * is reported there. Two results are reported on the calling thread instead: a request turned away
+ * by the in-flight limit, and one that an executor rejects. A turned-away request is never queued,
+ * because its callback holds its capture, and an executor that stalls, for example while making the
+ * recognizer, would then keep an unbounded number of them. The timeout runs on [executor] too, so
+ * work that blocks it, such as making the recognizer, delays the timeout until it returns.
  *
  * At most [maxInFlight] recognitions are unfinished at once, counted on the calling thread before
  * anything is queued, and a request beyond that resolves to [TextDetectionOutcome.Unavailable]
  * without starting recognition. The timeout does not cancel ML Kit's work, so a recognition counts
  * until ML Kit ends it, even after its timeout has fired; otherwise captures arriving faster than
  * ML Kit recognizes would queue bitmaps without bound.
+ *
+ * A failure while setting up or running a recognition is logged to [internalLogger], once, before
+ * it resolves to [TextDetectionOutcome.Unavailable]. [TextDetectionExtensionSupport] is built before
+ * any SDK core exists, so this is [InternalLogger.UNBOUND] unless the caller passes another.
  */
 internal class MlKitTextDetector(
     private val executor: ScheduledExecutorService,
@@ -59,27 +66,22 @@ internal class MlKitTextDetector(
     private val imageFactory: (Bitmap) -> InputImage = {
         @Suppress("UnsafeThirdPartyFunctionCall") // failures are caught in Detection.start
         InputImage.fromBitmap(it, NO_ROTATION)
-    }
+    },
+    private val internalLogger: InternalLogger = InternalLogger.UNBOUND
 ) : TextDetector {
 
     private val inFlight = AtomicInteger(0)
 
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
         if (!tryAcquireSlot()) {
-            reportUnavailable(onComplete)
+            onComplete(TextDetectionOutcome.Unavailable)
             return
         }
         val detection = Detection(onComplete)
         if (!post { detection.start(bitmap) }) detection.reject()
     }
 
-    // The bitmap is left out of the task, so that a request that is turned away never keeps it queued.
-    private fun reportUnavailable(onComplete: (TextDetectionOutcome) -> Unit) {
-        val report = { onComplete(TextDetectionOutcome.Unavailable) }
-        if (!post(report)) report()
-    }
-
-    // False when the executor rejects the task, which is the only case left to the calling thread.
+    // False when the executor rejects the task, which the caller then has to report itself.
     private fun post(task: () -> Unit): Boolean = try {
         @Suppress("UnsafeThirdPartyFunctionCall") // the task is never null; rejection is handled here
         executor.execute(task)
@@ -126,15 +128,15 @@ internal class MlKitTextDetector(
                 recognizer.value.process(image)
                     .addOnCompleteListener(executor) { releaseSlot() }
                     .addOnSuccessListener(executor) { visionText -> complete(visionText.toOutcome()) }
-                    .addOnFailureListener(executor) { complete(TextDetectionOutcome.Unavailable) }
+                    .addOnFailureListener(executor) { error -> fail(error) }
                     .addOnCanceledListener(executor) { complete(TextDetectionOutcome.Unavailable) }
                 recognitionStarted = true
-            } catch (@Suppress("SwallowedException") e: Exception) {
-                complete(TextDetectionOutcome.Unavailable)
-            } catch (@Suppress("SwallowedException") e: LinkageError) {
-                complete(TextDetectionOutcome.Unavailable)
-            } catch (@Suppress("SwallowedException") e: AssertionError) {
-                complete(TextDetectionOutcome.Unavailable)
+            } catch (e: Exception) {
+                fail(e)
+            } catch (e: LinkageError) {
+                fail(e)
+            } catch (e: AssertionError) {
+                fail(e)
             } finally {
                 if (!recognitionStarted) releaseSlot()
             }
@@ -142,6 +144,17 @@ internal class MlKitTextDetector(
 
         fun reject() {
             releaseSlot()
+            complete(TextDetectionOutcome.Unavailable)
+        }
+
+        private fun fail(error: Throwable) {
+            internalLogger.log(
+                level = InternalLogger.Level.WARN,
+                target = InternalLogger.Target.MAINTAINER,
+                messageBuilder = { RECOGNITION_FAILED_MESSAGE },
+                throwable = error,
+                onlyOnce = true
+            )
             complete(TextDetectionOutcome.Unavailable)
         }
 
@@ -159,9 +172,11 @@ internal class MlKitTextDetector(
         }
     }
 
-    private companion object {
-        const val DEFAULT_TIMEOUT_MS = 2_000L
-        const val DEFAULT_MAX_IN_FLIGHT = 8
-        const val NO_ROTATION = 0
+    internal companion object {
+        internal const val RECOGNITION_FAILED_MESSAGE =
+            "ML Kit text recognition failed, so text presence can't be verified"
+        private const val DEFAULT_TIMEOUT_MS = 2_000L
+        private const val DEFAULT_MAX_IN_FLIGHT = 8
+        private const val NO_ROTATION = 0
     }
 }
