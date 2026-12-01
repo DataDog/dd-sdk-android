@@ -23,6 +23,7 @@ import com.datadog.android.internal.rum.RumViewType
 import com.datadog.android.rum.RumActionType
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumErrorSource
+import com.datadog.android.rum.RumResourceMethod
 import com.datadog.android.rum.RumSessionType
 import com.datadog.android.rum.assertj.ActionEventAssert.Companion.assertThat
 import com.datadog.android.rum.assertj.ErrorEventAssert.Companion.assertThat
@@ -74,6 +75,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -824,6 +826,96 @@ internal class RumViewScopeAttributePropagationTest {
     )
 
     // endregion
+
+    @Test
+    fun `M not leak view attributes W addViewAttributes after StopView, resource pending`() {
+        // Given
+        testedScope = newRumViewScope(initialAttributes = emptyMap())
+        val resourceKey = Any()
+        testedScope.handleEvent(
+            RumRawEvent.StartResource(
+                resourceKey,
+                "https://example.com/slow",
+                RumResourceMethod.GET,
+                emptyMap(),
+                eventTime = fakeEventTime
+            ),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            RumRawEvent.StopView(testedScope.key, emptyMap(), eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.AddViewAttributes(fakeViewAttributes, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            RumRawEvent.ResourceSent(testedScope.viewId, "id", 1L, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        argumentCaptor<ViewEvent> {
+            verify(mockWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(lastValue).containsExactlyContextAttributes(fakeParentAttributes)
+        }
+    }
+
+    @Test
+    fun `M not remove view attributes W removeViewAttributes after StopView, resource pending`() {
+        // Given
+        testedScope = newRumViewScope(initialAttributes = fakeViewAttributes)
+        testedScope.handleEvent(
+            RumRawEvent.StartResource(
+                Any(),
+                "https://example.com/slow",
+                RumResourceMethod.GET,
+                emptyMap(),
+                eventTime = fakeEventTime
+            ),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            RumRawEvent.StopView(testedScope.key, emptyMap(), eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.RemoveViewAttributes(fakeViewAttributes.keys, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            RumRawEvent.ResourceSent(testedScope.viewId, "id", 1L, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        argumentCaptor<ViewEvent> {
+            verify(mockWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(lastValue)
+                .containsExactlyContextAttributes(fakeParentAttributes + fakeViewAttributes)
+        }
+    }
 
     companion object {
         val rumMonitor = GlobalRumMonitorTestConfiguration()
