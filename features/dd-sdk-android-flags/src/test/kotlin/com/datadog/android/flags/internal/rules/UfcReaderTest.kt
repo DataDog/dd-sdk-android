@@ -100,13 +100,13 @@ internal class UfcReaderTest {
     }
 
     @Test
-    fun `M skip an unknown field W skipField() {field numbers of the message}`() {
+    fun `M skip an unknown field W skipField() {last field of the message}`() {
         // Given
         // Field 3 as a varint, then field 1 as a varint, for a message with the fields 1 and 2.
         val testedReader = UfcReader(bytesOf(0x18, 0x05, 0x08, 0x07))
 
         // When
-        testedReader.skipField(testedReader.nextTag(), knownFields = 1..2)
+        testedReader.skipField(testedReader.nextTag(), lastField = 2)
         val nextTag = testedReader.nextTag()
 
         // Then
@@ -121,7 +121,7 @@ internal class UfcReaderTest {
         val testedReader = UfcReader(bytesOf(0x15, 1, 2, 3, 4))
 
         // When
-        testedReader.skipField(testedReader.nextTag(), knownFields = 1..2)
+        testedReader.skipField(testedReader.nextTag(), lastField = 2)
 
         // Then
         assertThat(testedReader.isMalformed).isTrue()

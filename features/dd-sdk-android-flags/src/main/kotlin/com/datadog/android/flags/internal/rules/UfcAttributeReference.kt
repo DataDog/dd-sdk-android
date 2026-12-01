@@ -16,7 +16,7 @@ internal data class UfcAttributeReference(val kind: Kind?) {
     internal companion object {
         private const val TARGETING_KEY = (1 shl FIELD_SHIFT) or WIRE_LEN
         private const val ATTRIBUTE_PATH = (2 shl FIELD_SHIFT) or WIRE_LEN
-        private val FIELD_NUMBERS = 1..2
+        private const val LAST_FIELD = 2
 
         fun decode(reader: UfcReader): UfcAttributeReference {
             var kind: Kind? = null
@@ -26,7 +26,7 @@ internal data class UfcAttributeReference(val kind: Kind?) {
                     ATTRIBUTE_PATH -> kind = Kind.AttributePath(
                         reader.message { UfcAttributePath.decode(it, (kind as? Kind.AttributePath)?.path) }
                     )
-                    else -> reader.skipField(tag, FIELD_NUMBERS)
+                    else -> reader.skipField(tag, LAST_FIELD)
                 }
             }
             return UfcAttributeReference(kind)
@@ -38,14 +38,14 @@ internal data class UfcAttributeReference(val kind: Kind?) {
 internal data class UfcAttributePath(val segments: List<UfcAttributePathSegment>) {
     internal companion object {
         private const val SEGMENTS = (1 shl FIELD_SHIFT) or WIRE_LEN
-        private val FIELD_NUMBERS = 1..1
+        private const val LAST_FIELD = 1
 
         fun decode(reader: UfcReader, base: UfcAttributePath?): UfcAttributePath {
             val segments = base?.segments.orEmpty().toMutableList()
             reader.forEachField { tag ->
                 when (tag) {
                     SEGMENTS -> segments.add(reader.message { UfcAttributePathSegment.decode(it) })
-                    else -> reader.skipField(tag, FIELD_NUMBERS)
+                    else -> reader.skipField(tag, LAST_FIELD)
                 }
             }
             return UfcAttributePath(segments)
@@ -63,7 +63,7 @@ internal data class UfcAttributePathSegment(val kind: Kind?) {
     internal companion object {
         private const val OBJECT_KEY_STRING_INDEX = (1 shl FIELD_SHIFT) or WIRE_VARINT
         private const val ARRAY_INDEX = (2 shl FIELD_SHIFT) or WIRE_VARINT
-        private val FIELD_NUMBERS = 1..2
+        private const val LAST_FIELD = 2
 
         fun decode(reader: UfcReader): UfcAttributePathSegment {
             var kind: Kind? = null
@@ -71,7 +71,7 @@ internal data class UfcAttributePathSegment(val kind: Kind?) {
                 when (tag) {
                     OBJECT_KEY_STRING_INDEX -> kind = Kind.ObjectKeyStringIndex(reader.int32())
                     ARRAY_INDEX -> kind = Kind.ArrayIndex(reader.int32())
-                    else -> reader.skipField(tag, FIELD_NUMBERS)
+                    else -> reader.skipField(tag, LAST_FIELD)
                 }
             }
             return UfcAttributePathSegment(kind)

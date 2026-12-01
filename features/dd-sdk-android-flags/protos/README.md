@@ -11,8 +11,8 @@ The Flags feature decodes it with the hand-written decoder in `com.datadog.andro
 
 1. Copy the new `ufc.proto` here.
 2. Update the matching `Ufc*` type: each message has a Kotlin type, and each field a tag constant
-   (`field number shl FIELD_SHIFT or wire type`), a branch in its `decode` function, and its number in
-   `FIELD_NUMBERS`.
+   (`field number shl FIELD_SHIFT or wire type`) and a branch in its `decode` function. `LAST_FIELD` is the largest
+   field number of the message.
 3. Add the new fields to `src/test/resources/rules/all-fields.txtpb`, encode it again with `protoc` (see the command
    in the file), and check the new fields in `RulesConfigurationDecoderTest`.
 4. Build the schema for `RulesConfigurationDecoderProtobufJavaTest` again. This test compares the decoder with

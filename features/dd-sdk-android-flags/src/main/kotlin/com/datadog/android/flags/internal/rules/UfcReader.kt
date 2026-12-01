@@ -6,8 +6,8 @@
 
 package com.datadog.android.flags.internal.rules
 
-// A tag is `field number shl FIELD_SHIFT or wire type`. Each decoder matches whole tags, and gives its field numbers
-// to `UfcReader.skipField`, so that a known field with another wire type is malformed.
+// A tag is `field number shl FIELD_SHIFT or wire type`. Each decoder matches whole tags, and gives its last field
+// number to `UfcReader.skipField`, so that a known field with another wire type is malformed.
 internal const val FIELD_SHIFT = 3
 internal const val WIRE_VARINT = 0
 internal const val WIRE_I64 = 1
@@ -66,12 +66,12 @@ internal class UfcReader(bytes: ByteArray) {
      * Skips the value of a field that a message decoder does not match, so that a newer schema does not break this
      * decoder.
      *
-     * [knownFields] are the field numbers of that message. Such a field comes here only with another wire type than
-     * the one of its schema type, and that is malformed. protobuf-java skips it like an unknown field instead, but the
-     * value can then be lost without an error.
+     * The fields of that message are 1 to [lastField] (0 for a message without fields). Such a field comes here only
+     * with another wire type than the one of its schema type, and that is malformed. protobuf-java skips it like an
+     * unknown field instead, but the value can then be lost without an error.
      */
-    fun skipField(tag: Int, knownFields: IntRange = IntRange.EMPTY) {
-        if (tag ushr FIELD_SHIFT in knownFields) {
+    fun skipField(tag: Int, lastField: Int = 0) {
+        if (tag ushr FIELD_SHIFT in 1..lastField) {
             input.isMalformed = true
             return
         }
