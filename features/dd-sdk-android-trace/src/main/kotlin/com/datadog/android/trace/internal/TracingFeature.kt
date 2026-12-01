@@ -13,7 +13,8 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
-import com.datadog.android.core.internal.utils.executeSafe
+import com.datadog.android.core.internal.utils.scheduleSafe
+import com.datadog.android.core.internal.utils.submitSafe
 import com.datadog.android.trace.DatadogTracing
 import com.datadog.android.trace.InternalCoreWriterProvider
 import com.datadog.android.trace.api.tracer.DatadogTracer
@@ -25,7 +26,10 @@ import com.datadog.android.trace.internal.domain.event.SpanEventSerializer
 import com.datadog.android.trace.internal.net.TracesRequestFactory
 import com.datadog.trace.common.writer.NoOpWriter
 import com.datadog.trace.common.writer.Writer
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Tracing feature class, which needs to be registered with Datadog SDK instance.
@@ -35,7 +39,8 @@ internal class TracingFeature(
     customEndpointUrl: String?,
     internal val spanEventMapper: SpanEventMapper,
     internal val networkInfoEnabled: Boolean,
-    private val clientSideStatsEnabled: Boolean
+    private val clientSideStatsEnabled: Boolean,
+    private val tracerCloseTimeoutMs: Long = DEFAULT_TRACER_CLOSE_TIMEOUT_MS
 ) : InternalCoreWriterProvider, StorageBackedFeature {
 
     internal var coreTracerDataWriter: Writer = NoOpWriter()
@@ -69,18 +74,48 @@ internal class TracingFeature(
 
     override fun onStop() {
         initialized.set(false)
+        stopDefaultTracer()
+    }
+
+    internal fun stopDefaultTracer() {
         val tracerToClose = synchronized(defaultTracerLock) {
             isDefaultTracerActive = false
             defaultTracer.also { defaultTracer = null }
         }
         val delegateToClose = (tracerToClose as? DatadogTracerAdapter)?.delegate ?: return
-        val shutdownExecutor = sdkCore.createSingleThreadExecutorService(TRACER_SHUTDOWN_EXECUTOR_CONTEXT)
-        try {
-            shutdownExecutor.executeSafe(CLOSE_DEFAULT_TRACER_OPERATION, sdkCore.internalLogger) {
-                delegateToClose.close()
+        val closeExecutor = sdkCore.createSingleThreadExecutorService(TRACER_SHUTDOWN_EXECUTOR_CONTEXT)
+        val timeoutExecutor = sdkCore.createScheduledExecutorService(TRACER_SHUTDOWN_TIMEOUT_EXECUTOR_CONTEXT)
+        val closeFutureRef = AtomicReference<Future<*>?>()
+        val timeoutFuture = timeoutExecutor.scheduleSafe(
+            CLOSE_DEFAULT_TRACER_TIMEOUT_OPERATION,
+            tracerCloseTimeoutMs,
+            TimeUnit.MILLISECONDS,
+            sdkCore.internalLogger
+        ) {
+            closeFutureRef.get()?.cancel(true)
+            closeExecutor.shutdownNow()
+            timeoutExecutor.shutdown()
+        }
+        val closeFuture = closeExecutor.submitSafe(
+            CLOSE_DEFAULT_TRACER_OPERATION,
+            sdkCore.internalLogger,
+            Runnable {
+                try {
+                    delegateToClose.close()
+                } finally {
+                    timeoutFuture?.cancel(false)
+                    timeoutExecutor.shutdownNow()
+                }
             }
-        } finally {
-            shutdownExecutor.shutdown()
+        )
+        closeFutureRef.set(closeFuture)
+        if (closeFuture == null) {
+            timeoutFuture?.cancel(false)
+            timeoutExecutor.shutdownNow()
+        }
+        closeExecutor.shutdown()
+        if (timeoutFuture == null) {
+            timeoutExecutor.shutdown()
         }
     }
 
@@ -117,6 +152,9 @@ internal class TracingFeature(
 
     internal companion object {
         internal const val TRACER_SHUTDOWN_EXECUTOR_CONTEXT = "tracing-default-tracer-shutdown"
+        internal const val TRACER_SHUTDOWN_TIMEOUT_EXECUTOR_CONTEXT = "tracing-default-tracer-shutdown-timeout"
         internal const val CLOSE_DEFAULT_TRACER_OPERATION = "close-default-tracer"
+        internal const val CLOSE_DEFAULT_TRACER_TIMEOUT_OPERATION = "close-default-tracer-timeout"
+        internal const val DEFAULT_TRACER_CLOSE_TIMEOUT_MS = 2_000L
     }
 }

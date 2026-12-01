@@ -7,11 +7,14 @@
 package com.datadog.android.trace
 
 import com.datadog.android.api.feature.Feature
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.trace.internal.ClientStatsFeature
+import com.datadog.android.trace.internal.DatadogTracerAdapter
 import com.datadog.android.trace.internal.TracingFeature
 import com.datadog.android.trace.internal.net.TracesRequestFactory
 import com.datadog.android.utils.forge.Configurator
+import com.datadog.trace.bootstrap.instrumentation.api.AgentTracer
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -24,13 +27,18 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -98,6 +106,71 @@ internal class TraceTest {
             val statsFeature = allValues.filterIsInstance<ClientStatsFeature>().first()
             assertThat(statsFeature.requestFactory.customStatsEndpointUrl)
                 .isEqualTo(config.customStatsEndpointUrl)
+        }
+    }
+
+    @Test
+    fun `M stop prior tracing feature default tracer W enable() { tracing feature already registered }`(
+        @Forgery fakeTraceConfiguration: TraceConfiguration
+    ) {
+        // Given
+        val config = fakeTraceConfiguration.copy(statsComputationEnabled = false)
+        val closeExecutor = Executors.newSingleThreadExecutor()
+        val timeoutExecutor = Executors.newSingleThreadScheduledExecutor()
+        whenever(
+            mockSdkCore.createSingleThreadExecutorService(TracingFeature.TRACER_SHUTDOWN_EXECUTOR_CONTEXT)
+        ) doReturn closeExecutor
+        whenever(
+            mockSdkCore.createScheduledExecutorService(TracingFeature.TRACER_SHUTDOWN_TIMEOUT_EXECUTOR_CONTEXT)
+        ) doReturn timeoutExecutor
+
+        val priorFeature = TracingFeature(
+            sdkCore = mockSdkCore,
+            customEndpointUrl = config.customEndpointUrl,
+            spanEventMapper = config.eventMapper,
+            networkInfoEnabled = config.networkInfoEnabled,
+            clientSideStatsEnabled = config.statsComputationEnabled
+        )
+        priorFeature.onInitialize(mock())
+
+        val closeLatch = CountDownLatch(1)
+        val mockDelegate = mock<AgentTracer.TracerAPI> {
+            on { close() } doAnswer { closeLatch.countDown() }
+        }
+        priorFeature.getOrCreateDefaultTracer {
+            DatadogTracerAdapter(
+                sdkCore = mockSdkCore,
+                delegate = mockDelegate,
+                bundleWithRumEnabled = false,
+                spanLogger = mock()
+            )
+        }
+
+        val mockFeatureScope = mock<FeatureScope> {
+            on { unwrap<TracingFeature>() } doReturn priorFeature
+        }
+        whenever(mockSdkCore.getFeature(Feature.TRACING_FEATURE_NAME)) doReturn mockFeatureScope
+
+        try {
+            // When
+            Trace.enable(config, mockSdkCore)
+
+            // Then
+            var postReplaceFactoryCalls = 0
+            assertThat(
+                priorFeature.getOrCreateDefaultTracer {
+                    postReplaceFactoryCalls++
+                    mock()
+                }
+            ).isNull()
+            assertThat(postReplaceFactoryCalls).isZero()
+            assertThat(closeLatch.await(2, TimeUnit.SECONDS)).isTrue()
+            assertThat(closeExecutor.awaitTermination(2, TimeUnit.SECONDS)).isTrue()
+            assertThat(timeoutExecutor.awaitTermination(2, TimeUnit.SECONDS)).isTrue()
+            verify(mockSdkCore).registerFeature(any())
+        } finally {
+            closeExecutor.shutdownNow()
+            timeoutExecutor.shutdownNow()
         }
     }
 }

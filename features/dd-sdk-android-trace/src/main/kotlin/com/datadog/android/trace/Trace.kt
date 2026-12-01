@@ -8,6 +8,7 @@ package com.datadog.android.trace
 
 import com.datadog.android.Datadog
 import com.datadog.android.api.SdkCore
+import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.trace.internal.ClientStatsFeature
 import com.datadog.android.trace.internal.TracingFeature
@@ -27,25 +28,30 @@ object Trace {
     @JvmOverloads
     @JvmStatic
     fun enable(traceConfiguration: TraceConfiguration, sdkCore: SdkCore = Datadog.getInstance()) {
+        val featureSdkCore = sdkCore as FeatureSdkCore
+        featureSdkCore.getFeature(Feature.TRACING_FEATURE_NAME)
+            ?.unwrap<TracingFeature>()
+            ?.stopDefaultTracer()
+
         val tracingFeature = TracingFeature(
-            sdkCore = sdkCore as FeatureSdkCore,
+            sdkCore = featureSdkCore,
             customEndpointUrl = traceConfiguration.customEndpointUrl,
             spanEventMapper = traceConfiguration.eventMapper,
             networkInfoEnabled = traceConfiguration.networkInfoEnabled,
             clientSideStatsEnabled = traceConfiguration.statsComputationEnabled
         )
 
-        sdkCore.registerFeature(tracingFeature)
+        featureSdkCore.registerFeature(tracingFeature)
 
         if (traceConfiguration.statsComputationEnabled) {
             val stats = ClientStatsFeature(
-                sdkCore = sdkCore,
+                sdkCore = featureSdkCore,
                 customEndpointUrl = traceConfiguration.customStatsEndpointUrl,
                 spanEventMapper = traceConfiguration.eventMapper,
                 networkInfoEnabled = traceConfiguration.networkInfoEnabled
             )
 
-            sdkCore.registerFeature(stats)
+            featureSdkCore.registerFeature(stats)
         }
     }
 }

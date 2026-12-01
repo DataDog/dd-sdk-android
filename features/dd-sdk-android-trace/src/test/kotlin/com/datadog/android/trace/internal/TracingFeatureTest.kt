@@ -32,7 +32,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
-import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
@@ -41,8 +41,13 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -204,52 +209,134 @@ internal class TracingFeatureTest {
     @Test
     fun `M dispatch async close and refuse new tracers W onStop()`() {
         // Given
-        testedFeature.onInitialize(mock())
-        val mockExecutor = mock<ExecutorService>()
+        val closeExecutor = Executors.newSingleThreadExecutor()
+        val timeoutExecutor = Executors.newSingleThreadScheduledExecutor()
         whenever(
             mockSdkCore.createSingleThreadExecutorService(TracingFeature.TRACER_SHUTDOWN_EXECUTOR_CONTEXT)
-        ) doReturn mockExecutor
-        val mockDelegate = mock<AgentTracer.TracerAPI>()
+        ) doReturn closeExecutor
+        whenever(
+            mockSdkCore.createScheduledExecutorService(TracingFeature.TRACER_SHUTDOWN_TIMEOUT_EXECUTOR_CONTEXT)
+        ) doReturn timeoutExecutor
+
+        val callingThread = Thread.currentThread()
+        val closeThread = AtomicReference<Thread?>()
+        val allowCloseToFinish = CountDownLatch(1)
+        val closeCompleted = CountDownLatch(1)
+        val mockDelegate = mock<AgentTracer.TracerAPI> {
+            on { close() } doAnswer {
+                closeThread.set(Thread.currentThread())
+                allowCloseToFinish.await(2, TimeUnit.SECONDS)
+                closeCompleted.countDown()
+            }
+        }
         val cachedAdapter = DatadogTracerAdapter(
             sdkCore = mockSdkCore,
             delegate = mockDelegate,
             bundleWithRumEnabled = false,
             spanLogger = mock()
         )
+        testedFeature.onInitialize(mock())
         testedFeature.getOrCreateDefaultTracer { cachedAdapter }
         var postStopFactoryCalls = 0
 
-        // When
-        testedFeature.onStop()
-        val afterStop = testedFeature.getOrCreateDefaultTracer {
-            postStopFactoryCalls++
-            mock()
-        }
+        try {
+            // When
+            testedFeature.onStop()
+            val afterStop = testedFeature.getOrCreateDefaultTracer {
+                postStopFactoryCalls++
+                mock()
+            }
 
-        // Then
-        assertThat(afterStop).isNull()
-        assertThat(postStopFactoryCalls).isZero()
-        // Close must not run synchronously on the calling thread of onStop()
-        verify(mockDelegate, never()).close()
-        verify(mockExecutor).shutdown()
+            // Then: onStop returned without waiting for close() to complete
+            assertThat(afterStop).isNull()
+            assertThat(postStopFactoryCalls).isZero()
+            assertThat(closeCompleted.count).isEqualTo(1)
 
-        argumentCaptor<Runnable> {
-            verify(mockExecutor).execute(capture())
-            firstValue.run()
+            allowCloseToFinish.countDown()
+            assertThat(closeCompleted.await(2, TimeUnit.SECONDS)).isTrue()
+            assertThat(closeThread.get()).isNotNull().isNotSameAs(callingThread)
+            assertThat(closeExecutor.awaitTermination(2, TimeUnit.SECONDS)).isTrue()
+            assertThat(timeoutExecutor.awaitTermination(2, TimeUnit.SECONDS)).isTrue()
+        } finally {
+            allowCloseToFinish.countDown()
+            closeExecutor.shutdownNow()
+            timeoutExecutor.shutdownNow()
         }
-        verify(mockDelegate).close()
     }
 
     @Test
-    fun `M log error and shutdown executor W onStop() { shutdown task rejected }`() {
+    fun `M interrupt blocked close and terminate executors within deadline W onStop()`() {
+        // Given
+        val shortTimeoutFeature = TracingFeature(
+            sdkCore = mockSdkCore,
+            customEndpointUrl = fakeEndpointUrl,
+            spanEventMapper = mockSpanEventMapper,
+            networkInfoEnabled = fakeNetworkInfoEnabled,
+            clientSideStatsEnabled = fakeClientStatsEnabled,
+            tracerCloseTimeoutMs = 150L
+        )
+        val closeExecutor = Executors.newSingleThreadExecutor()
+        val timeoutExecutor = Executors.newSingleThreadScheduledExecutor()
+        whenever(
+            mockSdkCore.createSingleThreadExecutorService(TracingFeature.TRACER_SHUTDOWN_EXECUTOR_CONTEXT)
+        ) doReturn closeExecutor
+        whenever(
+            mockSdkCore.createScheduledExecutorService(TracingFeature.TRACER_SHUTDOWN_TIMEOUT_EXECUTOR_CONTEXT)
+        ) doReturn timeoutExecutor
+
+        val closeStarted = CountDownLatch(1)
+        val closeInterrupted = CountDownLatch(1)
+        val blockForever = CountDownLatch(1)
+        val mockDelegate = mock<AgentTracer.TracerAPI> {
+            on { close() } doAnswer {
+                closeStarted.countDown()
+                try {
+                    blockForever.await()
+                } catch (_: InterruptedException) {
+                    closeInterrupted.countDown()
+                }
+            }
+        }
+        val cachedAdapter = DatadogTracerAdapter(
+            sdkCore = mockSdkCore,
+            delegate = mockDelegate,
+            bundleWithRumEnabled = false,
+            spanLogger = mock()
+        )
+        shortTimeoutFeature.onInitialize(mock())
+        shortTimeoutFeature.getOrCreateDefaultTracer { cachedAdapter }
+
+        try {
+            // When
+            shortTimeoutFeature.onStop()
+
+            // Then: onStop returned immediately while close is still blocked; deadline interrupts it
+            assertThat(closeInterrupted.count).isEqualTo(1)
+            assertThat(closeStarted.await(2, TimeUnit.SECONDS)).isTrue()
+            assertThat(closeInterrupted.await(2, TimeUnit.SECONDS)).isTrue()
+            assertThat(closeExecutor.awaitTermination(2, TimeUnit.SECONDS)).isTrue()
+            assertThat(timeoutExecutor.awaitTermination(2, TimeUnit.SECONDS)).isTrue()
+        } finally {
+            blockForever.countDown()
+            closeExecutor.shutdownNow()
+            timeoutExecutor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `M log error and shutdown executors W onStop() { shutdown task rejected }`() {
         // Given
         testedFeature.onInitialize(mock())
-        val mockExecutor = mock<ExecutorService>()
+        val mockCloseExecutor = mock<ExecutorService>()
+        val mockTimeoutExecutor = mock<ScheduledExecutorService>()
         val rejection = RejectedExecutionException("rejected")
         whenever(
             mockSdkCore.createSingleThreadExecutorService(TracingFeature.TRACER_SHUTDOWN_EXECUTOR_CONTEXT)
-        ) doReturn mockExecutor
-        whenever(mockExecutor.execute(any())) doThrow rejection
+        ) doReturn mockCloseExecutor
+        whenever(
+            mockSdkCore.createScheduledExecutorService(TracingFeature.TRACER_SHUTDOWN_TIMEOUT_EXECUTOR_CONTEXT)
+        ) doReturn mockTimeoutExecutor
+        whenever(mockCloseExecutor.submit(any<Runnable>())) doThrow rejection
         val cachedAdapter = DatadogTracerAdapter(
             sdkCore = mockSdkCore,
             delegate = mock(),
@@ -262,7 +349,8 @@ internal class TracingFeatureTest {
         testedFeature.onStop()
 
         // Then
-        verify(mockExecutor).shutdown()
+        verify(mockCloseExecutor).shutdown()
+        verify(mockTimeoutExecutor).shutdownNow()
         mockInternalLogger.verifyLog(
             InternalLogger.Level.ERROR,
             listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
@@ -281,6 +369,7 @@ internal class TracingFeatureTest {
 
         // Then
         verify(mockSdkCore, never()).createSingleThreadExecutorService(any())
+        verify(mockSdkCore, never()).createScheduledExecutorService(any())
         verifyNoInteractions(mockInternalLogger)
     }
 }
