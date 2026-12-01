@@ -110,11 +110,12 @@ internal class FlagsCoreEvaluator(
     /** Like the browser's `selectFlagsConfiguration`, without rules or experimentation opt-out. */
     private fun select(configuration: Installed?, requested: JsonObject): Selection {
         val precomputed = configuration?.precomputed
+        val savedContext = configuration?.savedContext
         return when {
             configuration == null -> Selection.Unavailable(NO_CONFIGURATION)
             precomputed == null -> Selection.Unavailable(NO_USABLE_CAPABILITY)
-            // JavaScript number equality (30 == 30.0) and Gson's NaN equality are open question C9, not handled yet.
-            configuration.savedContext != null && configuration.savedContext != requested ->
+            // A saved configuration with no context matches any context.
+            savedContext != null && !JavaScriptContextEquality.equal(savedContext, requested) ->
                 Selection.Unavailable(CONTEXT_MISMATCH)
 
             else -> Selection.Evaluable(precomputed)

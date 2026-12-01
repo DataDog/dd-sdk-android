@@ -260,6 +260,90 @@ internal class FlagsCoreEvaluatorTest {
         assertThat(callerContext.get("dd_assignment_token").asString).isEqualTo(fakeToken)
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["30", "30.0", "3e1", "9007199254740993"])
+    fun `M match numbers by their double value W setContext() {saved number in another form}`(saved: String) {
+        // Given
+        val savedContext = JsonParser.parseString("""{"targetingKey":"$fakeTargetingKey","age":$saved}""").asJsonObject
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("served")), savedContext))
+        val current = JsonParser.parseString(saved).asDouble
+
+        // When
+        val error = testedEvaluator.setContext(
+            JsonObject().apply {
+                addProperty("targetingKey", fakeTargetingKey)
+                addProperty("age", if (current == current.toLong().toDouble()) current.toLong() else current)
+            }
+        )
+
+        // Then
+        assertThat(error).isNull()
+        assertThat(testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue).value).isEqualTo("served")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["\"30\"", "null", "[30]", "{\"value\":30}", "true"])
+    fun `M return INVALID_CONTEXT W setContext() {saved value of another type}`(saved: String) {
+        // Given
+        val savedContext = JsonParser.parseString("""{"targetingKey":"$fakeTargetingKey","age":$saved}""").asJsonObject
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), savedContext))
+
+        // When
+        val error = testedEvaluator.setContext(
+            JsonObject().apply {
+                addProperty("targetingKey", fakeTargetingKey)
+                addProperty("age", 30)
+            }
+        )
+
+        // Then
+        assertThat(error).isEqualTo(CONTEXT_MISMATCH)
+    }
+
+    @Test
+    fun `M return INVALID_CONTEXT W setContext() {NaN in the current context}`() {
+        // Given
+        // A saved string holds null where the app's context had NaN, and NaN equals nothing in JavaScript.
+        val savedContext = JsonParser.parseString("""{"targetingKey":"$fakeTargetingKey","score":null}""").asJsonObject
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), savedContext))
+
+        // When
+        val error = testedEvaluator.setContext(
+            JsonObject().apply {
+                addProperty("targetingKey", fakeTargetingKey)
+                addProperty("score", Double.NaN)
+            }
+        )
+
+        // Then
+        assertThat(error).isEqualTo(CONTEXT_MISMATCH)
+    }
+
+    @Test
+    fun `M compare lists and objects deeply W setContext() {nested attributes}`() {
+        // Given
+        val savedContext = JsonParser.parseString(
+            """{"targetingKey":"$fakeTargetingKey","profile":{"tags":["a",1.0,{"b":true}],"plan":"pro"}}"""
+        ).asJsonObject
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("served")), savedContext))
+
+        // When
+        val sameError = testedEvaluator.setContext(
+            JsonParser.parseString(
+                """{"profile":{"plan":"pro","tags":["a",1,{"b":true}]},"targetingKey":"$fakeTargetingKey"}"""
+            ).asJsonObject
+        )
+        val reorderedError = testedEvaluator.setContext(
+            JsonParser.parseString(
+                """{"targetingKey":"$fakeTargetingKey","profile":{"tags":[1,"a",{"b":true}],"plan":"pro"}}"""
+            ).asJsonObject
+        )
+
+        // Then
+        assertThat(sameError).isNull()
+        assertThat(reorderedError).isEqualTo(CONTEXT_MISMATCH)
+    }
+
     @Test
     fun `M keep the context it was given W setContext() {caller changes the context afterwards}`() {
         // Given
