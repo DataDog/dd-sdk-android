@@ -74,6 +74,8 @@ dependencies {
     testImplementation(testFixtures(project(":dd-sdk-android-internal")))
     testImplementation(testFixtures(project(":features:dd-sdk-android-rum")))
     testImplementation(libs.okHttpMock)
+    // Only the decoder tests compare with protobuf-java: the SDK has no protobuf dependency.
+    testImplementation(libs.protobufJava)
     unmock(libs.robolectric)
 }
 
