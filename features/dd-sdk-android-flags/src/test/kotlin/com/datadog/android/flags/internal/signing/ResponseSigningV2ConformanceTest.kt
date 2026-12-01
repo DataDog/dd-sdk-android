@@ -94,7 +94,9 @@ internal class ResponseSigningV2ConformanceTest {
     @Test
     fun `M send the corpus Accept-Signature W acceptSignature()`() {
         // Given
-        val valid = corpus.getAsJsonArray("cases").map { it.asJsonObject }.first { it["id"].asString == "valid-current" }
+        val valid = corpus.getAsJsonArray("cases").map {
+            it.asJsonObject
+        }.first { it["id"].asString == "valid-current" }
         val sent = valid.getAsJsonObject("request").getAsJsonArray("headers").map { it.asJsonArray }
             .first { it[0].asString == "accept-signature" }[1].asString
         val nonce = Regex("nonce=\"([0-9a-f]{32})\"").find(sent)?.groupValues?.get(1)

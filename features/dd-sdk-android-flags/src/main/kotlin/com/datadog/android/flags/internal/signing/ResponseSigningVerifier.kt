@@ -52,7 +52,8 @@ internal data class VerifiedResponse(
  * 0 turns it off for fixtures that run at older times
  * @param report receives [REVOKED_CERTIFICATE] and [MINIMUM_NOT_BEFORE_IGNORED]
  */
-@Suppress("MagicNumber") // Time windows, DER OIDs and integer widths are frozen protocol constants.
+// Time windows, DER OIDs and integer widths are frozen protocol constants; v2 shares the chain and state functions.
+@Suppress("MagicNumber", "TooManyFunctions")
 internal class ResponseSigningVerifier(
     anchors: List<String>,
     private val minimumNotBefore: MinimumNotBeforeStore = InMemoryMinimumNotBeforeStore(),
@@ -97,7 +98,7 @@ internal class ResponseSigningVerifier(
         try {
             Verification(verifyProof(request, status, headers, body, now, elapsedMs), null)
         } catch (exception: SigningCheckException) {
-            Verification(null, exception.reason, exception.rule)
+            Verification(null, exception.reason, exception.rule?.takeIf { ResponseSigningV2.isV2(request) })
         } catch (_: NoSuchAlgorithmException) {
             Verification(null, ResponseSigningFailureReason.UNAVAILABLE_CRYPTO)
         } catch (_: ProviderException) {
@@ -215,7 +216,8 @@ internal class ResponseSigningVerifier(
             } else {
                 exception.reason
             },
-            exception
+            exception,
+            exception.rule
         )
     }
 
@@ -253,9 +255,10 @@ internal class ResponseSigningVerifier(
         signingCheck(intermediates.zipWithNext().all { (child, parent) -> child.issuedBy(parent) })
         val anchorId = anchor ?: signingFailure()
         val at = effectiveNow(anchorId, now)
+        // The proof window again, at the anchor clock that the high-water mark raised.
+        signingCheck(inWindow(at, issued, expires), ResponseSigningFailureReason.EXPIRED_PROOF, PROOF_TIME_RULE)
         signingCheck(
-            inWindow(at, issued, expires) && leaf.covers(at, issued, expires) &&
-                intermediates.all { it.covers(at, issued, expires) },
+            leaf.covers(at, issued, expires) && intermediates.all { it.covers(at, issued, expires) },
             ResponseSigningFailureReason.EXPIRED_PROOF
         )
         return VerifiedChain(leaf, intermediates, anchorId, at)
@@ -415,6 +418,7 @@ internal class ResponseSigningVerifier(
 
         /** Longest leaf validity (`notAfter - notBefore`): 120 h plus a 5 min backdate, as the edge and issuance. */
         const val MAX_LEAF_LIFETIME_SECONDS = 432300L
+        private const val PROOF_TIME_RULE = ResponseSigningV2.RESPONSE_TIME
         private const val NONCE_HEADER = PREFIX + "request-nonce"
         private const val SIGNATURE_VERSION_HEADER = PREFIX + "signature-version"
         private const val SIGNING_CERTIFICATE_HEADER = PREFIX + "signing-certificate"

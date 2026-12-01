@@ -37,7 +37,13 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
     /** What the SDK sent: the required set and nonce of its own `Accept-Signature`. */
     class SignedRequest(val required: List<Component>, val nonce: String)
 
-    private class Proof(val input: SfMember.InnerList, val signature: ByteArray, val headers: Map<String, String>)
+    private class Proof(
+        val input: SfMember.InnerList,
+        val signature: ByteArray,
+        val certificate: String,
+        val chain: String,
+        val digest: String
+    )
 
     private class Parameters(val created: Long, val expires: Long, val keyid: String)
 
@@ -58,8 +64,8 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         val proof = proof(headers)
         val covered = covered(proof.input, sent, request)
         val parameters = parameters(proof.input, sent.nonce)
-        val leaf = certificateBytes(proof.headers.getValue(SIGNING_CERTIFICATE_HEADER), CERTIFICATE_BASE64)
-        val chain = chain(proof.headers.getValue(SIGNING_CHAIN_HEADER))
+        val leaf = certificateBytes(proof.certificate, CERTIFICATE_BASE64)
+        val chain = chain(proof.chain)
         v2Check(parameters.keyid == leaf.signingBytes().sha256().hex(), PARAMETER_KEYID_RULE)
         val responseValues = responseValues(covered, request, headers)
         val base = signatureBase(covered, proof.input, request, status, responseValues)
@@ -69,10 +75,11 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         val verifiedChain = try {
             verifier.chain(leaf, chain, now, created, parameters.expires)
         } catch (exception: SigningCheckException) {
-            val rule = if (exception.reason == ResponseSigningFailureReason.EXPIRED_PROOF) CERTIFICATE_TIME else CHAIN
+            val rule = exception.rule
+                ?: if (exception.reason == ResponseSigningFailureReason.EXPIRED_PROOF) CERTIFICATE_TIME else CHAIN
             signingFailure(exception.reason, exception, rule)
         }
-        val digest = digest(proof.headers.getValue(RESPONSE_DIGEST_HEADER), RESPONSE_DIGEST_SYNTAX)
+        val digest = digest(proof.digest, RESPONSE_DIGEST_SYNTAX)
         v2Check(digest.contentEquals(body.signingBytes().sha256().toByteArray()), RESPONSE_DIGEST)
         v2Check(
             verifySignature(verifiedChain.leaf.publicKey, base.toByteArray(Charsets.US_ASCII), der(proof.signature)),
@@ -110,13 +117,13 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         val signatures = ffeMembers(headers.values(SIGNATURE_HEADER), SIGNATURE_SYNTAX).map { member ->
             ((member as? SfMember.Item)?.value as? SfBareItem.Bytes)?.value ?: v2Failure(SIGNATURE_SYNTAX)
         }
-        val proofLines = PROOF_HEADERS.associateWith { headers.values(it) }
+        val proofLines = PROOF_HEADERS.map { headers.values(it) }
         v2Check(
-            inputs.isNotEmpty() && signatures.isNotEmpty() && proofLines.values.all { it.isNotEmpty() },
+            inputs.isNotEmpty() && signatures.isNotEmpty() && proofLines.all { it.isNotEmpty() },
             MISSING_PROOF
         )
-        v2Check(inputs.size == 1 && signatures.size == 1 && proofLines.values.all { it.size == 1 }, DUPLICATE_PROOF)
-        return Proof(inputs[0], signatures[0], proofLines.mapValues { it.value[0] })
+        v2Check(inputs.size == 1 && signatures.size == 1 && proofLines.all { it.size == 1 }, DUPLICATE_PROOF)
+        return Proof(inputs[0], signatures[0], proofLines[0][0], proofLines[1][0], proofLines[2][0])
     }
 
     // Rule codes 4: rules 1, 2 and 3.
@@ -198,12 +205,12 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
     ): String {
         val lines = covered.map { component ->
             val value = when {
-                component.name == "@status" -> status.toString().padStart(3, '0')
+                component.name == STATUS -> status.toString().padStart(3, '0')
                 component.name.startsWith('@') -> derived(component.name, request)
                 component.request -> request.headers.values(component.name).firstOrNull()
                 else -> responseValues[component.name]
             } ?: v2Failure(COVERED_COMPONENT_ABSENT)
-            StructuredFields.serialize(SfBareItem.Text(component.name)) + (if (component.request) ";req" else "") +
+            StructuredFields.serialize(SfBareItem.Text(component.name)) + (if (component.request) ";$REQ" else "") +
                 ": " + value
         }
         return (lines + ("\"@signature-params\": " + StructuredFields.serialize(input))).joinToString("\n")
@@ -234,6 +241,14 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         private const val RESPONSE_DIGEST_HEADER = PREFIX + "content-digest"
         private const val MINIMUM_LEAF_NOT_BEFORE_HEADER = PREFIX + "minimum-leaf-not-before"
         private const val CAPABILITIES_HEADER = "x-dd-feature-flags-capabilities"
+        private const val CONTENT_TYPE_HEADER = "content-type"
+        private const val CLIENT_TOKEN_HEADER = "dd-client-token"
+        private const val STATUS = "@status"
+        private const val METHOD = "@method"
+        private const val AUTHORITY = "@authority"
+        private const val PATH = "@path"
+        private const val QUERY = "@query"
+        private const val REQ = "req"
         private val PROOF_HEADERS = listOf(SIGNING_CERTIFICATE_HEADER, SIGNING_CHAIN_HEADER, RESPONSE_DIGEST_HEADER)
 
         /** Rule 4: the response headers that the SDK acts on, only when the signature covers them. */
@@ -243,19 +258,19 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         /** Rule 2: the allowed request headers, in profile order. */
         val REQUEST_HEADERS = listOf(
             CONTENT_DIGEST_HEADER,
-            "dd-client-token",
+            CLIENT_TOKEN_HEADER,
             "authorization",
-            "content-type",
+            CONTENT_TYPE_HEADER,
             "dd-application-id",
             "dd-assignment-token",
             "dd-service",
             "x-rkyv",
             CAPABILITIES_HEADER
         )
-        private val REQUEST_ALLOWED = listOf("@method", "@authority", "@path", "@query") + REQUEST_HEADERS
+        private val REQUEST_ALLOWED = listOf(METHOD, AUTHORITY, PATH, QUERY) + REQUEST_HEADERS
         private val RESPONSE_ALLOWED = listOf(
-            "@status",
-            "content-type",
+            STATUS,
+            CONTENT_TYPE_HEADER,
             RESPONSE_DIGEST_HEADER,
             SIGNING_CERTIFICATE_HEADER,
             SIGNING_CHAIN_HEADER,
@@ -265,17 +280,17 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
 
         /** Rule 1: the fixed required set of the profile "Request" section, in its order. */
         val REQUIRED = listOf(
-            Component("@status", false),
-            Component("content-type", false),
+            Component(STATUS, false),
+            Component(CONTENT_TYPE_HEADER, false),
             Component(RESPONSE_DIGEST_HEADER, false),
             Component(SIGNING_CERTIFICATE_HEADER, false),
             Component(SIGNING_CHAIN_HEADER, false),
-            Component("@method", true),
-            Component("@authority", true),
-            Component("@path", true),
-            Component("@query", true),
+            Component(METHOD, true),
+            Component(AUTHORITY, true),
+            Component(PATH, true),
+            Component(QUERY, true),
             Component(CONTENT_DIGEST_HEADER, true),
-            Component("dd-client-token", true)
+            Component(CLIENT_TOKEN_HEADER, true)
         )
 
         private const val PARAMETER_CREATED = "created"
@@ -361,7 +376,7 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
                 REQUIRED.map { component ->
                     SfMember.Item(
                         SfBareItem.Text(component.name),
-                        if (component.request) listOf("req" to SfBareItem.Bool(true)) else emptyList()
+                        if (component.request) listOf(REQ to SfBareItem.Bool(true)) else emptyList()
                     )
                 },
                 listOf(
@@ -375,6 +390,8 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         /** [original] with `Accept-Signature` and a `Content-Digest` over the exact body bytes that it sends. */
         fun prepare(original: Request, nonce: String): Request {
             val digest = requestBody(original).signingBytes().sha256().base64()
+            // The caller handles IllegalStateException as an unsupported request.
+            @Suppress("UnsafeThirdPartyFunctionCall")
             return original.newBuilder()
                 .header("Accept-Signature", acceptSignature(nonce))
                 .header("Content-Digest", "sha-256=:$digest:")
@@ -424,7 +441,8 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
             val lines = headers.values(ACCEPT_SIGNATURE_HEADER)
             v2Check(lines.size == 1, ACCEPT_SIGNATURE)
             val members = StructuredFields.dictionary(lines[0], ACCEPT_SIGNATURE).filter { it.first == LABEL }
-            val inner = members.singleOrNull()?.second as? SfMember.InnerList ?: v2Failure(ACCEPT_SIGNATURE)
+            v2Check(members.size == 1, ACCEPT_SIGNATURE)
+            val inner = members[0].second as? SfMember.InnerList ?: v2Failure(ACCEPT_SIGNATURE)
             val required = components(inner, ACCEPT_SIGNATURE)
             v2Check(required.distinct().size == required.size && required.containsAll(REQUIRED), ACCEPT_SIGNATURE)
             val parameters = inner.parameters.toMap()
@@ -438,7 +456,7 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         /** Rule 2 for each component: a string, only the bare `;req` parameter, and a name of the allowed set. */
         private fun components(inner: SfMember.InnerList, rule: String): List<Component> = inner.items.map { item ->
             val name = (item.value as? SfBareItem.Text)?.value ?: v2Failure(rule)
-            v2Check(item.parameters.all { it == "req" to SfBareItem.Bool(true) }, rule)
+            v2Check(item.parameters.all { it == REQ to SfBareItem.Bool(true) }, rule)
             val request = item.parameters.isNotEmpty()
             v2Check(name in (if (request) REQUEST_ALLOWED else RESPONSE_ALLOWED), rule)
             Component(name, request)
@@ -451,9 +469,9 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
 
         /** `sha-256=:<32 bytes>:`: a dictionary of exactly one member, with no parameters. */
         private fun digest(value: String, rule: String): ByteArray {
-            val member = StructuredFields.dictionary(value, rule).singleOrNull()
-            v2Check(member?.first == "sha-256", rule)
-            val item = member?.second as? SfMember.Item
+            val members = StructuredFields.dictionary(value, rule)
+            v2Check(members.size == 1 && members[0].first == "sha-256", rule)
+            val item = members[0].second as? SfMember.Item
             val bytes = (item?.value as? SfBareItem.Bytes)?.value
             v2Check(item?.parameters?.isEmpty() == true && bytes?.size == 32, rule)
             return bytes ?: v2Failure(rule)
@@ -461,10 +479,10 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
 
         /** `@method` as sent, `@authority` as v1, `@path` with its escaping, and `@query` as `?` plus the query. */
         private fun derived(name: String, request: Request): String = when (name) {
-            "@method" -> request.method
-            "@authority" -> ResponseSigningVerifier.authority(request.url)
-            "@path" -> request.url.encodedPath
-            "@query" -> "?" + (request.url.encodedQuery ?: "")
+            METHOD -> request.method
+            AUTHORITY -> ResponseSigningVerifier.authority(request.url)
+            PATH -> request.url.encodedPath
+            QUERY -> "?" + (request.url.encodedQuery ?: "")
             else -> v2Failure(COMPONENT_NOT_ALLOWED)
         }
 
@@ -482,17 +500,17 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
 
         /** `1 <= x < n` for a 32-byte big-endian scalar. */
         private fun inScalarRange(value: ByteArray): Boolean {
-            if (value.all { it == 0.toByte() }) return false
+            var comparison = 0
             for (index in value.indices) {
-                val difference = (value[index].toInt() and 255) - (P256_N[index].toInt() and 255)
-                if (difference != 0) return difference < 0
+                if (comparison == 0) comparison = (value[index].toInt() and 255) - (P256_N[index].toInt() and 255)
             }
-            return false
+            return comparison < 0 && value.any { it != 0.toByte() }
         }
 
         /** Minimal DER INTEGER of an unsigned big-endian value. */
         private fun derInteger(value: ByteArray): ByteArray {
-            val start = value.indexOfFirst { it != 0.toByte() }
+            var start = 0
+            while (start < value.size - 1 && value[start] == 0.toByte()) start++
             val magnitude = signingSlice(value, start, value.size)
             val content = if (magnitude[0].toInt() and 128 != 0) byteArrayOf(0) + magnitude else magnitude
             return byteArrayOf(2, content.size.toByte()) + content

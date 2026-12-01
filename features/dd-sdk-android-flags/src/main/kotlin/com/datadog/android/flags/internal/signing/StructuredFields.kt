@@ -7,7 +7,6 @@
 package com.datadog.android.flags.internal.signing
 
 import okio.ByteString.Companion.decodeBase64
-import okio.ByteString.Companion.toByteString
 
 /** An RFC 8941 bare item. */
 internal sealed class SfBareItem {
@@ -137,6 +136,7 @@ internal class StructuredFields private constructor(private val text: String, pr
         }
     }
 
+    @Suppress("CyclomaticComplexMethod") // One branch for each RFC 8941 section 4.2.4 step.
     private fun number(): SfBareItem {
         val negative = peek() == '-'
         if (negative) index++
@@ -199,7 +199,7 @@ internal class StructuredFields private constructor(private val text: String, pr
         check(encoded.all { it.isAsciiLetter() || it in '0'..'9' || it == '+' || it == '/' || it == '=' })
         val body = encoded.trimEnd('=')
         check('=' !in body && encoded.length - body.length <= 2 && body.length % 4 != 1)
-        val padded = body + "=".repeat((4 - body.length % 4) % 4)
+        val padded = body.padEnd(body.length + (4 - body.length % 4) % 4, '=')
         return SfBareItem.Bytes((padded.decodeBase64() ?: fail()).toByteArray())
     }
 
@@ -237,7 +237,7 @@ internal class StructuredFields private constructor(private val text: String, pr
             is SfBareItem.Decimal -> decimal(value.thousandths)
             is SfBareItem.Text -> "\"" + value.value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
             is SfBareItem.Token -> value.value
-            is SfBareItem.Bytes -> ":" + value.value.toByteString().base64() + ":"
+            is SfBareItem.Bytes -> ":" + value.value.signingBytes().base64() + ":"
             is SfBareItem.Bool -> if (value.value) "?1" else "?0"
         }
 

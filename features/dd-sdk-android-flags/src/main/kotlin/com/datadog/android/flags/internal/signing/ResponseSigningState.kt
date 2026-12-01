@@ -177,6 +177,8 @@ internal class ResponseSigningState(
         prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNAVAILABLE_CRYPTO)
     }
 
+    // prepare() handles the IllegalStateException of each build().
+    @Suppress("UnsafeThirdPartyFunctionCall")
     private fun prepareV1(original: Request, nonce: ByteArray): Request {
         val capabilities = original.header("x-dd-feature-flags-capabilities")
             ?.split(',')?.map { it.trim() }?.toMutableSet() ?: mutableSetOf()

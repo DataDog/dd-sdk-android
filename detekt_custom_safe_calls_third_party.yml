@@ -1283,3 +1283,15 @@ datadog:
       - "okio.ByteString.sha256()"
       - "okio.ByteString.toByteArray()"
       # endregion
+      # region Response signing v2
+      - "kotlin.String.padEnd(kotlin.Int, kotlin.Char)"
+      - "kotlin.String.replace(kotlin.String, kotlin.String, kotlin.Boolean)"
+      - "kotlin.String.startsWith(kotlin.Char, kotlin.Boolean)"
+      - "kotlin.collections.Collection.all(kotlin.Function1)"
+      - "kotlin.collections.List.containsAll(kotlin.collections.Collection)"
+      - "kotlin.collections.List.none(kotlin.Function1)"
+      - "kotlin.collections.Map.all(kotlin.Function1)"
+      - "kotlin.collections.MutableList.add(com.datadog.android.flags.internal.signing.SfMember.Item)"
+      - "kotlin.collections.MutableList.add(kotlin.Pair)"
+      - "kotlin.collections.listOf(kotlin.Pair)"
+      # endregion
