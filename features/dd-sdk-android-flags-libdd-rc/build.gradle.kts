@@ -5,6 +5,7 @@
  */
 
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.time.Duration
 
 // SPIKE, not published. libdd-rc (Rust) verifier for signed precomputed assignments. See README.md.
 
@@ -26,6 +27,20 @@ val rustDir = file("rust")
 val hostTargetDir = rustDir.resolve("target-host")
 val fixturesDir = file("fixtures")
 
+// The vectors are git-ignored. Fetch the snapshot pinned in ci/feature-flags-precomputed-fixtures.json
+// (source "rc-detached-signing", from DataDog/ffe-system-test-data response-signing/rc-detached/, without keys/).
+val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixtures") {
+    group = "verification"
+    description = "Fetches shared feature flags fixtures at the pinned commit."
+    workingDir = rootDir
+    commandLine("python3", "ci/sync-feature-flags-precomputed-fixtures.py")
+    timeout.set(Duration.ofMinutes(10))
+}
+
+tasks.named { it.startsWith("merge") && it.endsWith("AndroidTestAssets") }.configureEach {
+    dependsOn(pullFeatureFlagsFixturesTask)
+}
+
 android {
     namespace = "com.datadog.android.flags.libddrc"
 
@@ -43,7 +58,7 @@ android {
 
     testOptions {
         unitTests.all {
-            it.dependsOn("cargoHostBuild")
+            it.dependsOn("cargoHostBuild", pullFeatureFlagsFixturesTask)
             it.systemProperty("java.library.path", hostTargetDir.resolve("release").absolutePath)
             it.systemProperty("fixtures.dir", fixturesDir.absolutePath)
         }

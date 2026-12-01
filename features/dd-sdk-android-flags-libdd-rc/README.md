@@ -2,6 +2,15 @@
 
 **SPIKE. Not published. Not for production.** The certificates in `fixtures/` are a test PKI. Their private keys are not in this repository.
 
+## Test vectors
+
+The vectors come from [DataDog/ffe-system-test-data](https://github.com/DataDog/ffe-system-test-data), folder `response-signing/rc-detached/`, at commit `b2dac16410b67cb4d286386109751ed4b3cdff3b` (branch `leo.romanovsky/rc-detached-signing-vectors`). All mobile prototypes use the same files.
+
+- `ci/feature-flags-precomputed-fixtures.json` pins them as the source `rc-detached-signing`, with `exclude: ["keys/"]`.
+- `ci/sync-feature-flags-precomputed-fixtures.py` fetches them into the git-ignored `fixtures/`. The Gradle task `pullFeatureFlagsFixtures` runs it before the unit tests and before the test assets merge.
+- `exclude` is a new option of the `tree` format, added on this branch, so that the private keys never enter the SDK tree.
+
+
 This module verifies signed precomputed assignments with [libdd-rc](https://github.com/DataDog/libdd-rc) (`rc-x509-trust` `TrustStore::verify`), compiled for Android with the NDK and called through JNI.
 
 The standalone prototype, with the full size study, is in the `libdd-rc-mobile-spike` repository, folder `android-libdd-rc/`.
@@ -36,7 +45,7 @@ class LibddRcResponseVerifier(verifier: SignedPayloadVerifier) { fun verify(body
 
 ## Build and test
 
-Prerequisites: Rust 1.97.1 (`rust/rust-toolchain.toml`), `cargo install cargo-ndk`, NDK `28.2.13676358`.
+Prerequisites: Python 3 and network access for the vector fetch, Rust 1.97.1 (`rust/rust-toolchain.toml`), `cargo install cargo-ndk`, NDK `28.2.13676358`.
 
 ```bash
 features/dd-sdk-android-flags-libdd-rc/rust/build-android.sh nonfips-small
@@ -56,7 +65,8 @@ Results on this branch:
 | `VectorsJvmTest` (JVM) | 4 tests pass. 20/20 vectors. |
 | `VectorsInstrumentedTest` (API 36 `arm64-v8a` emulator, `nonfips-small`) | 1 test passes. 20/20 vectors. |
 | `PrecomputedAssignmentsDownloaderTest` | 30 tests pass (2 new for the seam). |
-| Rust host tests (`cargo test --no-default-features --features non-fips`) | 4 tests pass. |
+| Rust host tests (`cargo test --no-default-features --features non-fips`, after the fetch) | 4 tests pass. 20/20 vectors. |
+| `ci/test-sync-feature-flags-precomputed-fixtures.py` | 16 tests pass (1 new for `exclude`). |
 
 ## Size
 
