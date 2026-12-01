@@ -7,6 +7,8 @@
 package com.datadog.android.sessionreplay.textdetection.internal
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
@@ -58,6 +60,13 @@ import java.util.concurrent.atomic.AtomicInteger
  * be discarded. A large capture without text, which would have finished in time, is given up as
  * well: its size is all that can be checked beforehand.
  *
+ * ML Kit rejects an input with a side under 32 pixels, so a smaller capture is recognized as a copy
+ * padded with transparent pixels at the right and bottom, which keeps the capture's coordinates.
+ * The copy is kept until ML Kit is done with it, even after the timeout has fired, and the regions
+ * are clipped to the capture. Recognition is least reliable on such a copy, so a result without
+ * regions there resolves to [TextDetectionOutcome.Unavailable] rather than to
+ * [TextDetectionOutcome.Detected].
+ *
  * A failure while setting up or running a recognition is logged to [internalLogger], once, before
  * it resolves to [TextDetectionOutcome.Unavailable]. [TextDetectionExtensionSupport] is built before
  * any SDK core exists, so this is [InternalLogger.UNBOUND] unless the caller passes another.
@@ -107,10 +116,47 @@ internal class MlKitTextDetector(
         return false
     }
 
-    // A block without a bounding box is text that cannot be masked, so the whole result is unusable.
-    private fun Text.toOutcome(): TextDetectionOutcome {
-        val regions = textBlocks.map { it.boundingBox ?: return TextDetectionOutcome.Unavailable }
-        return TextDetectionOutcome.Detected(regions)
+    // ML Kit rejects a side under MIN_INPUT_SIZE_PX. A new bitmap is transparent, so the padding keeps the
+    // capture's contrast, and drawing the capture at the top left keeps its coordinates.
+    @Suppress("UnsafeThirdPartyFunctionCall") // Positive dimensions; the unfinished copy is recycled.
+    private fun padToMinimumSize(bitmap: Bitmap): Bitmap {
+        if (bitmap.width >= MIN_INPUT_SIZE_PX && bitmap.height >= MIN_INPUT_SIZE_PX) return bitmap
+        val padded = Bitmap.createBitmap(
+            bitmap.width.coerceAtLeast(MIN_INPUT_SIZE_PX),
+            bitmap.height.coerceAtLeast(MIN_INPUT_SIZE_PX),
+            Bitmap.Config.ARGB_8888
+        )
+        var drawn = false
+        try {
+            Canvas(padded).drawBitmap(bitmap, 0f, 0f, null)
+            drawn = true
+        } finally {
+            if (!drawn) padded.recycle()
+        }
+        return padded
+    }
+
+    // A block without a bounding box is text that cannot be masked, so the whole result is unusable. On a
+    // padded copy the boxes are clipped to the capture and a block inside the padding is dropped. Recognition
+    // is least reliable on such a copy, so finding nothing there does not show that the capture has no text.
+    private fun Text.toOutcome(width: Int, height: Int, padded: Boolean): TextDetectionOutcome {
+        val boxes = textBlocks.map { it.boundingBox ?: return TextDetectionOutcome.Unavailable }
+        val regions = if (padded) boxes.mapNotNull { it.clippedTo(width, height) } else boxes
+        return if (padded && regions.isEmpty()) {
+            TextDetectionOutcome.Unavailable
+        } else {
+            TextDetectionOutcome.Detected(regions)
+        }
+    }
+
+    private fun Rect.clippedTo(width: Int, height: Int): Rect? {
+        val clipped = Rect(
+            left.coerceAtLeast(0).coerceAtMost(width),
+            top.coerceAtLeast(0).coerceAtMost(height),
+            right.coerceAtLeast(0).coerceAtMost(width),
+            bottom.coerceAtLeast(0).coerceAtMost(height)
+        )
+        return if (clipped.left < clipped.right && clipped.top < clipped.bottom) clipped else null
     }
 
     /**
@@ -122,6 +168,9 @@ internal class MlKitTextDetector(
         private var completed = false
         private var holdsSlot = true
         private var timeout: ScheduledFuture<*>? = null
+
+        // The copy of an undersized capture that ML Kit reads, until ML Kit is done with it.
+        private var padded: Bitmap? = null
 
         // Armed before anything that can block or throw, so the capture is always bounded.
         // Anything thrown while setting up recognition, a recoverable Error included, only means that
@@ -135,10 +184,20 @@ internal class MlKitTextDetector(
                     timeoutMs,
                     TimeUnit.MILLISECONDS
                 )
-                val image = imageFactory(bitmap)
+                val width = bitmap.width
+                val height = bitmap.height
+                val input = padToMinimumSize(bitmap)
+                val isPadded = input !== bitmap
+                if (isPadded) padded = input
+                val image = imageFactory(input)
                 recognizer.value.process(image)
-                    .addOnCompleteListener(executor) { releaseSlot() }
-                    .addOnSuccessListener(executor) { visionText -> complete(visionText.toOutcome()) }
+                    .addOnCompleteListener(executor) {
+                        releaseSlot()
+                        recyclePadded()
+                    }
+                    .addOnSuccessListener(executor) { visionText ->
+                        complete(visionText.toOutcome(width, height, isPadded))
+                    }
                     .addOnFailureListener(executor) { error -> fail(error) }
                     .addOnCanceledListener(executor) { complete(TextDetectionOutcome.Unavailable) }
                 recognitionStarted = true
@@ -149,7 +208,10 @@ internal class MlKitTextDetector(
             } catch (e: AssertionError) {
                 fail(e)
             } finally {
-                if (!recognitionStarted) releaseSlot()
+                if (!recognitionStarted) {
+                    releaseSlot()
+                    recyclePadded()
+                }
             }
         }
 
@@ -181,6 +243,12 @@ internal class MlKitTextDetector(
             holdsSlot = false
             inFlight.decrementAndGet()
         }
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // Recycling a bitmap that this request owns.
+        private fun recyclePadded() {
+            padded?.recycle()
+            padded = null
+        }
     }
 
     internal companion object {
@@ -193,5 +261,6 @@ internal class MlKitTextDetector(
         // is given at most: 30 ms at 0.16 MP and 63 ms at 1.3 MP. Slower phones reach it sooner.
         private const val DEFAULT_MAX_PIXELS = 600_000L
         private const val NO_ROTATION = 0
+        private const val MIN_INPUT_SIZE_PX = 32
     }
 }

@@ -63,6 +63,7 @@ internal class MlKitTextDetectorTest {
     fun `set up`() {
         whenever(mockExecutor.execute(any())) doAnswer { (it.arguments[0] as Runnable).run() }
         whenever(mockExecutor.schedule(any<Runnable>(), any(), any())) doReturn mockTimeout
+        givenBitmapSize(width = 100, height = 100)
     }
 
     @Test
