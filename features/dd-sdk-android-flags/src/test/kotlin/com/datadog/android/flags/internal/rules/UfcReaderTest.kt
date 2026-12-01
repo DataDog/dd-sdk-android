@@ -52,53 +52,80 @@ internal class UfcReaderTest {
     }
 
     @Test
-    fun `M skip a group up to its end-group tag W skipField() {nested groups}`() {
+    fun `M mark the input as malformed W nextTag() {wire type 3, 4, 6 or 7}`() {
         // Given
-        // Field 1000 as a group, holding a varint and a nested group (field 2), then field 2 as a varint.
-        val testedReader = UfcReader(bytesOf(0xC3, 0x3E, 0x08, 0x05, 0x13, 0x08, 0x01, 0x14, 0xC4, 0x3E, 0x10, 0x07))
-        val tags = mutableListOf<Int>()
+        // Field 1 with the group wire types (proto3 has no groups), then with the wire types 6 and 7, which do not
+        // exist. Each tag is followed by a valid varint.
+        val readers = listOf(0x0B, 0x0C, 0x0E, 0x0F).map { UfcReader(bytesOf(it, 0x01)) }
 
         // When
-        testedReader.forEachField { tag ->
-            tags.add(tag)
-            testedReader.skipField(tag)
-        }
+        val tags = readers.map { it.nextTag() }
 
         // Then
-        assertThat(
-            tags
-        ).isEqualTo(listOf((1000 shl FIELD_SHIFT) or WIRE_START_GROUP, (2 shl FIELD_SHIFT) or WIRE_VARINT))
+        assertThat(tags).containsOnly(END)
+        assertThat(readers).allMatch { it.isMalformed }
+    }
+
+    @Test
+    fun `M read the largest field number W nextTag()`() {
+        // Given
+        // The tag of field 2^29 - 1 with the varint wire type: the varint 2^32 - 8.
+        val testedReader = UfcReader(bytesOf(0xF8, 0xFF, 0xFF, 0xFF, 0x0F, 0x01))
+
+        // When
+        val tag = testedReader.nextTag()
+
+        // Then
+        assertThat(tag ushr FIELD_SHIFT).isEqualTo((1 shl 29) - 1)
+        assertThat(tag and 0x07).isEqualTo(WIRE_VARINT)
         assertThat(testedReader.isMalformed).isFalse()
     }
 
     @Test
-    fun `M mark the input as malformed W skipField() {unterminated group or lone end group}`() {
+    fun `M mark the input as malformed W nextTag() {tag above 32 bits}`() {
         // Given
-        // Field 1 with wire type 3 (start group) and no end, then field 1 with wire type 4 (end group) alone.
-        val unterminatedReader = UfcReader(bytesOf(0x0B, 0x10, 0x07))
-        val endGroupReader = UfcReader(bytesOf(0x0C))
+        // The varints 2^32 (field 2^29) and 2^32 + 8. The low 32 bits of the second one are the tag of field 1, which
+        // protobuf-java reads.
+        val testedReaders = listOf(
+            UfcReader(bytesOf(0x80, 0x80, 0x80, 0x80, 0x10, 0x01)),
+            UfcReader(bytesOf(0x88, 0x80, 0x80, 0x80, 0x10, 0x01))
+        )
 
         // When
-        unterminatedReader.skipField(unterminatedReader.nextTag())
-        endGroupReader.skipField(endGroupReader.nextTag())
+        val tags = testedReaders.map { it.nextTag() }
 
         // Then
-        assertThat(unterminatedReader.isMalformed).isTrue()
-        assertThat(endGroupReader.isMalformed).isTrue()
-        assertThat(unterminatedReader.nextTag()).isEqualTo(END)
+        assertThat(tags).containsOnly(END)
+        assertThat(testedReaders).allMatch { it.isMalformed }
     }
 
     @Test
-    fun `M mark the input as malformed W skipField() {groups nested deeper than the limit}`() {
+    fun `M skip an unknown field W skipField() {field numbers of the message}`() {
         // Given
-        val depth = 1_000
-        val testedReader = UfcReader(ByteArray(depth) { 0x0B } + ByteArray(depth) { 0x0C })
+        // Field 3 as a varint, then field 1 as a varint, for a message with the fields 1 and 2.
+        val testedReader = UfcReader(bytesOf(0x18, 0x05, 0x08, 0x07))
 
         // When
-        testedReader.skipField(testedReader.nextTag())
+        testedReader.skipField(testedReader.nextTag(), knownFields = 1..2)
+        val nextTag = testedReader.nextTag()
+
+        // Then
+        assertThat(nextTag).isEqualTo((1 shl FIELD_SHIFT) or WIRE_VARINT)
+        assertThat(testedReader.isMalformed).isFalse()
+    }
+
+    @Test
+    fun `M mark the input as malformed W skipField() {known field number}`() {
+        // Given
+        // Field 2 as a fixed32, for a message with the fields 1 and 2: the decoder of that message matched no tag.
+        val testedReader = UfcReader(bytesOf(0x15, 1, 2, 3, 4))
+
+        // When
+        testedReader.skipField(testedReader.nextTag(), knownFields = 1..2)
 
         // Then
         assertThat(testedReader.isMalformed).isTrue()
+        assertThat(testedReader.nextTag()).isEqualTo(END)
     }
 
     @Test
@@ -166,6 +193,20 @@ internal class UfcReaderTest {
     }
 
     @Test
+    fun `M mark the input as malformed W string() {length above 32 bits}`() {
+        // Given
+        // The length 2^32 + 1, then 1 byte. protobuf-java keeps the low 32 bits of the length, so it reads 1 byte.
+        val testedReader = UfcReader(bytesOf(0x81, 0x80, 0x80, 0x80, 0x10, 0x61))
+
+        // When
+        val value = testedReader.string()
+
+        // Then
+        assertThat(value).isEmpty()
+        assertThat(testedReader.isMalformed).isTrue()
+    }
+
+    @Test
     fun `M mark the input as malformed W bytes() {length past the end}`() {
         // Given
         val testedReader = UfcReader(bytesOf(0x05, 0x01))
@@ -220,17 +261,16 @@ internal class UfcReaderTest {
     }
 
     @Test
-    fun `M skip a known field with another wire type W decode()`() {
+    fun `M mark the input as malformed W decode() {known field with another wire type}`() {
         // Given
-        // `seconds` (field 1) as a fixed32, an unknown field 3, then `nanos` 7.
-        val testedReader = UfcReader(bytesOf(0x0D, 1, 2, 3, 4, 0x18, 0x05, 0x10, 0x07))
+        // `seconds` (field 1) as a fixed32, then `nanos` 7. protobuf-java skips the first field like an unknown field.
+        val testedReader = UfcReader(bytesOf(0x0D, 1, 2, 3, 4, 0x10, 0x07))
 
         // When
-        val timestamp = UfcTimestamp.decode(testedReader, base = null)
+        UfcTimestamp.decode(testedReader, base = null)
 
         // Then
-        assertThat(timestamp).isEqualTo(UfcTimestamp(seconds = 0, nanos = 7))
-        assertThat(testedReader.isMalformed).isFalse()
+        assertThat(testedReader.isMalformed).isTrue()
     }
 
     private fun bytesOf(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }

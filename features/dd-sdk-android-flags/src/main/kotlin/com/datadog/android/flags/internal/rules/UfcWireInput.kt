@@ -14,7 +14,8 @@ import java.nio.charset.CoderMalfunctionError
  * The protobuf wire format of [buffer]: varints, fixed-size values and length-delimited values, read up to the limit
  * of the current message.
  *
- * It never throws: a read past the limit, a varint longer than 10 bytes or invalid UTF-8 sets [isMalformed].
+ * It never throws: a read past the limit, a varint longer than 10 bytes, a length past the end of the current message
+ * or invalid UTF-8 sets [isMalformed].
  */
 internal class UfcWireInput(private val buffer: ByteArray) {
 
@@ -56,11 +57,15 @@ internal class UfcWireInput(private val buffer: ByteArray) {
         return result
     }
 
-    /** Reads the length of a length-delimited value. Like protobuf-java, the length keeps the low 32 bits. */
+    /**
+     * Reads the length of a length-delimited value: the whole varint, which must fit in the rest of the current message.
+     * protobuf-java keeps only the low 32 bits of a length, so it accepts some lengths that are too big. This decoder
+     * rejects them, as the iOS decoder does.
+     */
     fun readLength(): Int {
-        val length = readVarint().toInt()
+        val length = readVarint()
         if (length < 0 || length > limit - position) isMalformed = true
-        return if (isMalformed) 0 else length
+        return if (isMalformed) 0 else length.toInt()
     }
 
     fun skip(count: Int) {

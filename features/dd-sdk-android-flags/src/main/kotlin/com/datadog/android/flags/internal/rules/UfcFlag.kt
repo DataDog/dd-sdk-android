@@ -18,6 +18,7 @@ internal data class UfcFlag(
         private const val VARIATION_TYPE = (2 shl FIELD_SHIFT) or WIRE_VARINT
         private const val VARIATIONS = (3 shl FIELD_SHIFT) or WIRE_LEN
         private const val ALLOCATIONS = (4 shl FIELD_SHIFT) or WIRE_LEN
+        private val FIELD_NUMBERS = 1..4
 
         val EMPTY: UfcFlag = UfcFlag(0, UfcVariationType.UNSPECIFIED, emptyList(), emptyList())
 
@@ -32,7 +33,7 @@ internal data class UfcFlag(
                     VARIATION_TYPE -> variationType = UfcVariationType(reader.int32())
                     VARIATIONS -> variations.add(reader.message { UfcVariation.decode(it) })
                     ALLOCATIONS -> allocations.add(reader.message { UfcAllocation.decode(it) })
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcFlag(minimumFeatureLevel, variationType, variations, allocations)
@@ -57,6 +58,7 @@ internal data class UfcVariation(val keyStringIndex: Int, val value: Value?) {
         private const val NUMERIC_VALUE = (4 shl FIELD_SHIFT) or WIRE_I64
         private const val BOOLEAN_VALUE = (5 shl FIELD_SHIFT) or WIRE_VARINT
         private const val JSON_STRING_INDEX = (6 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..6
 
         fun decode(reader: UfcReader): UfcVariation {
             var keyStringIndex = 0
@@ -69,7 +71,7 @@ internal data class UfcVariation(val keyStringIndex: Int, val value: Value?) {
                     NUMERIC_VALUE -> value = Value.NumericValue(reader.double())
                     BOOLEAN_VALUE -> value = Value.BooleanValue(reader.bool())
                     JSON_STRING_INDEX -> value = Value.JsonStringIndex(reader.int32())
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcVariation(keyStringIndex, value)
@@ -93,6 +95,7 @@ internal data class UfcAllocation(
         private const val SPLITS = (4 shl FIELD_SHIFT) or WIRE_LEN
         private const val LOG_EXPOSURE_EVENT = (5 shl FIELD_SHIFT) or WIRE_VARINT
         private const val RANDOMIZATION_ACTIVATED_AT = (6 shl FIELD_SHIFT) or WIRE_LEN
+        private val FIELD_NUMBERS = 1..6
 
         fun decode(reader: UfcReader): UfcAllocation {
             var key = ""
@@ -110,7 +113,7 @@ internal data class UfcAllocation(
                     LOG_EXPOSURE_EVENT -> logExposureEvent = reader.bool()
                     RANDOMIZATION_ACTIVATED_AT ->
                         randomizationActivatedAt = reader.message { UfcTimestamp.decode(it, randomizationActivatedAt) }
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcAllocation(
@@ -135,6 +138,7 @@ internal data class UfcPartitionKey(val kind: Kind?) {
     internal companion object {
         private const val TIME = (1 shl FIELD_SHIFT) or WIRE_LEN
         private const val SHARD_MD5 = (2 shl FIELD_SHIFT) or WIRE_LEN
+        private val FIELD_NUMBERS = 1..2
 
         fun decode(reader: UfcReader): UfcPartitionKey {
             var kind: Kind? = null
@@ -144,7 +148,7 @@ internal data class UfcPartitionKey(val kind: Kind?) {
                     SHARD_MD5 -> kind = Kind.ShardMd5(
                         reader.message { UfcMd5ShardPartitionKey.decode(it, (kind as? Kind.ShardMd5)?.key) }
                     )
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcPartitionKey(kind)
@@ -158,6 +162,7 @@ internal data class UfcMd5ShardPartitionKey(val salt: String, val attributeIndex
         private const val SALT = (1 shl FIELD_SHIFT) or WIRE_LEN
         private const val ATTRIBUTE_INDEX = (2 shl FIELD_SHIFT) or WIRE_VARINT
         private const val TOTAL_SHARDS = (3 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..3
 
         fun decode(reader: UfcReader, base: UfcMd5ShardPartitionKey?): UfcMd5ShardPartitionKey {
             var salt = base?.salt ?: ""
@@ -168,7 +173,7 @@ internal data class UfcMd5ShardPartitionKey(val salt: String, val attributeIndex
                     SALT -> salt = reader.string()
                     ATTRIBUTE_INDEX -> attributeIndex = reader.int32()
                     TOTAL_SHARDS -> totalShards = reader.int64()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcMd5ShardPartitionKey(salt, attributeIndex, totalShards)
@@ -190,6 +195,7 @@ internal data class UfcSplit(
         private const val SERIAL_ID = (3 shl FIELD_SHIFT) or WIRE_VARINT
         private const val REASON = (4 shl FIELD_SHIFT) or WIRE_VARINT
         private const val FEATURES = (5 shl FIELD_SHIFT) or WIRE_LEN
+        private val FIELD_NUMBERS = 1..5
 
         fun decode(reader: UfcReader): UfcSplit {
             val ranges = mutableListOf<UfcPartitionRange>()
@@ -204,7 +210,7 @@ internal data class UfcSplit(
                     SERIAL_ID -> serialId = reader.int32()
                     REASON -> reason = UfcReason(reader.int32())
                     FEATURES -> features.add(reader.message { UfcFeature.decode(it) })
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcSplit(ranges, variationIndex, serialId, reason, features)
@@ -217,6 +223,7 @@ internal data class UfcPartitionRange(val from: Long?, val to: Long?) {
     internal companion object {
         private const val FROM = (1 shl FIELD_SHIFT) or WIRE_VARINT
         private const val TO = (2 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..2
 
         fun decode(reader: UfcReader): UfcPartitionRange {
             var from: Long? = null
@@ -225,7 +232,7 @@ internal data class UfcPartitionRange(val from: Long?, val to: Long?) {
                 when (tag) {
                     FROM -> from = reader.int64()
                     TO -> to = reader.int64()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcPartitionRange(from, to)
@@ -247,6 +254,7 @@ internal data class UfcFeature(val key: String, val value: Value?, val destinati
         private const val NUMBER_VALUE = (3 shl FIELD_SHIFT) or WIRE_I64
         private const val BOOL_VALUE = (4 shl FIELD_SHIFT) or WIRE_VARINT
         private const val DESTINATIONS = (5 shl FIELD_SHIFT) or WIRE_LEN
+        private val FIELD_NUMBERS = 1..5
 
         fun decode(reader: UfcReader): UfcFeature {
             var key = ""
@@ -259,7 +267,7 @@ internal data class UfcFeature(val key: String, val value: Value?, val destinati
                     NUMBER_VALUE -> value = Value.NumberValue(reader.double())
                     BOOL_VALUE -> value = Value.BoolValue(reader.bool())
                     DESTINATIONS -> destinations.add(reader.string())
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcFeature(key, value, destinations)

@@ -215,16 +215,46 @@ internal class RulesConfigurationDecoderTest {
     }
 
     @Test
-    fun `M skip an unknown field in the group encoding W decode()`() {
+    fun `M return null W decode() {unknown field in the group encoding}`() {
         // Given
-        // Field 1000 as a group, holding a varint and a string, as a newer schema with delimited encoding could send.
+        // Field 1000 as a group, holding a varint and a string. proto3 has no groups: protobuf-java skips it, but the
+        // iOS decoder rejects it, so this decoder rejects it too.
         val unknownGroup = bytesOf(0xC3, 0x3E, 0x08, 0x05, 0x12, 0x01, 0x61, 0xC4, 0x3E)
 
         // When
         val configuration = RulesConfigurationDecoder.decode(readFixture(BROWSER_RULES_FIXTURE) + unknownGroup)
 
         // Then
-        assertThat(configuration).isEqualTo(decodeFixture(BROWSER_RULES_FIXTURE))
+        assertThat(configuration).isNull()
+    }
+
+    @Test
+    fun `M return null W decode() {known field with another wire type}`() {
+        // Given
+        // `environment_name` (field 2) as a varint, a map entry key (field 1) as a varint, and
+        // `minimum_feature_level` (field 1 of a flag) as a fixed32. protobuf-java skips each one like an unknown field.
+        val inputs = listOf(
+            bytesOf(0x10, 0x01),
+            bytesOf(0x1A, 0x02, 0x08, 0x01),
+            bytesOf(0x1A, 0x07, 0x12, 0x05, 0x0D, 1, 2, 3, 4)
+        )
+
+        // When
+        val configurations = inputs.map { RulesConfigurationDecoder.decode(it) }
+
+        // Then
+        assertThat(configurations).containsOnlyNulls()
+    }
+
+    @Test
+    fun `M return null W decode() {packed run of a field that is not repeated}`() {
+        // Given
+        // `minimum_feature_level` (field 1 of a flag) as a length-delimited value. Only a repeated number field
+        // accepts the packed encoding.
+        val bytes = bytesOf(0x1A, 0x06, 0x12, 0x04, 0x0A, 0x02, 0x01, 0x02)
+
+        // When / Then
+        assertThat(RulesConfigurationDecoder.decode(bytes)).isNull()
     }
 
     @Test

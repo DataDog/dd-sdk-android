@@ -37,6 +37,7 @@ internal data class UfcCondition(val kind: Kind?) {
         private const val STRING_COMPARISON = (9 shl FIELD_SHIFT) or WIRE_LEN
         private const val SHA256_STRING_COMPARISON = (10 shl FIELD_SHIFT) or WIRE_LEN
         private const val FLAG_EVALUATION_STRING_MEMBERSHIP = (11 shl FIELD_SHIFT) or WIRE_LEN
+        private val FIELD_NUMBERS = 1..11
 
         fun decode(reader: UfcReader): UfcCondition {
             var kind: Kind? = null
@@ -94,7 +95,7 @@ internal data class UfcCondition(val kind: Kind?) {
                             )
                         }
                     )
-                    else -> kind.also { reader.skipField(tag) }
+                    else -> kind.also { reader.skipField(tag, FIELD_NUMBERS) }
                 }
             }
             return UfcCondition(kind)
@@ -107,6 +108,7 @@ internal data class UfcConditionOperands(val conditionIndexes: List<Int>) {
     internal companion object {
         private const val CONDITION_INDEXES = (1 shl FIELD_SHIFT) or WIRE_VARINT
         private const val CONDITION_INDEXES_PACKED = (1 shl FIELD_SHIFT) or WIRE_LEN
+        private val FIELD_NUMBERS = 1..1
 
         fun decode(reader: UfcReader, base: UfcConditionOperands?): UfcConditionOperands {
             val conditionIndexes = base?.conditionIndexes.orEmpty().toMutableList()
@@ -114,7 +116,7 @@ internal data class UfcConditionOperands(val conditionIndexes: List<Int>) {
                 when (tag) {
                     CONDITION_INDEXES -> conditionIndexes.add(reader.int32())
                     CONDITION_INDEXES_PACKED -> reader.input.readPackedInt32s(conditionIndexes)
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcConditionOperands(conditionIndexes)
@@ -133,6 +135,7 @@ internal data class UfcFlagEvaluationStringMembershipCondition(
         private const val VARIANT_KEY_STRING_INDEXES = (2 shl FIELD_SHIFT) or WIRE_VARINT
         private const val VARIANT_KEY_STRING_INDEXES_PACKED = (2 shl FIELD_SHIFT) or WIRE_LEN
         private const val NEGATE = (3 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..3
 
         fun decode(
             reader: UfcReader,
@@ -147,7 +150,7 @@ internal data class UfcFlagEvaluationStringMembershipCondition(
                     VARIANT_KEY_STRING_INDEXES -> variantKeyStringIndexes.add(reader.int32())
                     VARIANT_KEY_STRING_INDEXES_PACKED -> reader.input.readPackedInt32s(variantKeyStringIndexes)
                     NEGATE -> negate = reader.bool()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcFlagEvaluationStringMembershipCondition(flagKeyStringIndex, variantKeyStringIndexes, negate)
@@ -165,6 +168,7 @@ internal data class UfcNumericCondition(
         private const val ATTRIBUTE_INDEX = (1 shl FIELD_SHIFT) or WIRE_VARINT
         private const val COMPARATOR = (2 shl FIELD_SHIFT) or WIRE_VARINT
         private const val COMPARAND = (3 shl FIELD_SHIFT) or WIRE_I64
+        private val FIELD_NUMBERS = 1..3
 
         fun decode(reader: UfcReader, base: UfcNumericCondition?): UfcNumericCondition {
             var attributeIndex = base?.attributeIndex ?: 0
@@ -175,7 +179,7 @@ internal data class UfcNumericCondition(
                     ATTRIBUTE_INDEX -> attributeIndex = reader.int32()
                     COMPARATOR -> comparator = UfcNumericComparator(reader.int32())
                     COMPARAND -> comparand = reader.double()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcNumericCondition(attributeIndex, comparator, comparand)
@@ -189,6 +193,7 @@ internal data class UfcRegexCondition(val attributeIndex: Int, val regexIndex: I
         private const val ATTRIBUTE_INDEX = (1 shl FIELD_SHIFT) or WIRE_VARINT
         private const val REGEX_INDEX = (2 shl FIELD_SHIFT) or WIRE_VARINT
         private const val NEGATE = (3 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..3
 
         fun decode(reader: UfcReader, base: UfcRegexCondition?): UfcRegexCondition {
             var attributeIndex = base?.attributeIndex ?: 0
@@ -199,7 +204,7 @@ internal data class UfcRegexCondition(val attributeIndex: Int, val regexIndex: I
                     ATTRIBUTE_INDEX -> attributeIndex = reader.int32()
                     REGEX_INDEX -> regexIndex = reader.int32()
                     NEGATE -> negate = reader.bool()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcRegexCondition(attributeIndex, regexIndex, negate)
@@ -218,6 +223,7 @@ internal data class UfcStringMembershipCondition(
         private const val STRING_INDEXES = (2 shl FIELD_SHIFT) or WIRE_VARINT
         private const val STRING_INDEXES_PACKED = (2 shl FIELD_SHIFT) or WIRE_LEN
         private const val NEGATE = (3 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..3
 
         fun decode(reader: UfcReader, base: UfcStringMembershipCondition?): UfcStringMembershipCondition {
             var attributeIndex = base?.attributeIndex ?: 0
@@ -229,7 +235,7 @@ internal data class UfcStringMembershipCondition(
                     STRING_INDEXES -> stringIndexes.add(reader.int32())
                     STRING_INDEXES_PACKED -> reader.input.readPackedInt32s(stringIndexes)
                     NEGATE -> negate = reader.bool()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcStringMembershipCondition(attributeIndex, stringIndexes, negate)
@@ -249,6 +255,7 @@ internal data class UfcStringComparisonCondition(
         private const val COMPARATOR = (2 shl FIELD_SHIFT) or WIRE_VARINT
         private const val STRING_INDEX = (3 shl FIELD_SHIFT) or WIRE_VARINT
         private const val NEGATE = (4 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..4
 
         fun decode(reader: UfcReader, base: UfcStringComparisonCondition?): UfcStringComparisonCondition {
             var attributeIndex = base?.attributeIndex ?: 0
@@ -261,7 +268,7 @@ internal data class UfcStringComparisonCondition(
                     COMPARATOR -> comparator = UfcStringComparator(reader.int32())
                     STRING_INDEX -> stringIndex = reader.int32()
                     NEGATE -> negate = reader.bool()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcStringComparisonCondition(attributeIndex, comparator, stringIndex, negate)
@@ -288,6 +295,7 @@ internal class UfcSha256StringComparisonCondition(
         private const val LENGTH = (4 shl FIELD_SHIFT) or WIRE_VARINT
         private const val SHA256 = (5 shl FIELD_SHIFT) or WIRE_LEN
         private const val NEGATE = (6 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..6
 
         fun decode(reader: UfcReader, base: UfcSha256StringComparisonCondition?): UfcSha256StringComparisonCondition {
             var attributeIndex = base?.attributeIndex ?: 0
@@ -304,7 +312,7 @@ internal class UfcSha256StringComparisonCondition(
                     LENGTH -> length = reader.int32()
                     SHA256 -> sha256 = reader.bytes()
                     NEGATE -> negate = reader.bool()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcSha256StringComparisonCondition(attributeIndex, salt, comparator, length, sha256, negate)
@@ -327,6 +335,7 @@ internal class UfcSha256MembershipCondition(
         private const val SALT = (2 shl FIELD_SHIFT) or WIRE_LEN
         private const val SHA256 = (3 shl FIELD_SHIFT) or WIRE_LEN
         private const val NEGATE = (4 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..4
 
         fun decode(reader: UfcReader, base: UfcSha256MembershipCondition?): UfcSha256MembershipCondition {
             var attributeIndex = base?.attributeIndex ?: 0
@@ -339,7 +348,7 @@ internal class UfcSha256MembershipCondition(
                     SALT -> salt = reader.bytes()
                     SHA256 -> sha256.add(reader.bytes())
                     NEGATE -> negate = reader.bool()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcSha256MembershipCondition(attributeIndex, salt, sha256, negate)
@@ -352,6 +361,7 @@ internal data class UfcAttributePresenceCondition(val attributeIndex: Int, val e
     internal companion object {
         private const val ATTRIBUTE_INDEX = (1 shl FIELD_SHIFT) or WIRE_VARINT
         private const val EXPECT_NULL = (2 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..2
 
         fun decode(reader: UfcReader, base: UfcAttributePresenceCondition?): UfcAttributePresenceCondition {
             var attributeIndex = base?.attributeIndex ?: 0
@@ -360,7 +370,7 @@ internal data class UfcAttributePresenceCondition(val attributeIndex: Int, val e
                 when (tag) {
                     ATTRIBUTE_INDEX -> attributeIndex = reader.int32()
                     EXPECT_NULL -> expectNull = reader.bool()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcAttributePresenceCondition(attributeIndex, expectNull)
@@ -378,6 +388,7 @@ internal data class UfcVersionCondition(
         private const val ATTRIBUTE_INDEX = (1 shl FIELD_SHIFT) or WIRE_VARINT
         private const val COMPARATOR = (2 shl FIELD_SHIFT) or WIRE_VARINT
         private const val VERSION_INDEX = (3 shl FIELD_SHIFT) or WIRE_VARINT
+        private val FIELD_NUMBERS = 1..3
 
         fun decode(reader: UfcReader, base: UfcVersionCondition?): UfcVersionCondition {
             var attributeIndex = base?.attributeIndex ?: 0
@@ -388,7 +399,7 @@ internal data class UfcVersionCondition(
                     ATTRIBUTE_INDEX -> attributeIndex = reader.int32()
                     COMPARATOR -> comparator = UfcVersionComparator(reader.int32())
                     VERSION_INDEX -> versionIndex = reader.int32()
-                    else -> reader.skipField(tag)
+                    else -> reader.skipField(tag, FIELD_NUMBERS)
                 }
             }
             return UfcVersionCondition(attributeIndex, comparator, versionIndex)

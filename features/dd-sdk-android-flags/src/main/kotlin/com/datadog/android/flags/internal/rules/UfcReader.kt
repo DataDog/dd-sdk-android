@@ -6,14 +6,12 @@
 
 package com.datadog.android.flags.internal.rules
 
-// A tag is `field number shl FIELD_SHIFT or wire type`. Each decoder matches whole tags, so a known field with an
-// unexpected wire type is skipped like an unknown field, as protobuf-java does.
+// A tag is `field number shl FIELD_SHIFT or wire type`. Each decoder matches whole tags, and gives its field numbers
+// to `UfcReader.skipField`, so that a known field with another wire type is malformed.
 internal const val FIELD_SHIFT = 3
 internal const val WIRE_VARINT = 0
 internal const val WIRE_I64 = 1
 internal const val WIRE_LEN = 2
-internal const val WIRE_START_GROUP = 3
-internal const val WIRE_END_GROUP = 4
 internal const val WIRE_I32 = 5
 
 /** Returned by [UfcReader.nextTag] at the end of the current message. No valid tag is 0. */
@@ -23,8 +21,12 @@ internal const val END = 0
  * Reads the fields of the rules-based configuration (`ufc.proto`). It only decodes: the SDK never encodes this
  * format.
  *
- * It never throws. Malformed input (see [UfcWireInput]), a field number 0 or an unmatched group sets [isMalformed],
- * and then [nextTag] returns [END] so every decode loop stops.
+ * It never throws. Malformed input (see [UfcWireInput]) sets [isMalformed], and then [nextTag] returns [END] so every
+ * decode loop stops. The reader is strict, with the same rules as the iOS decoder, so that both SDKs accept and reject
+ * the same bytes:
+ * - a tag must be a varint of up to 10 bytes, with a field number from 1 to 2^29 - 1;
+ * - the wire type must be 0, 1, 2 or 5: proto3 has no groups (3 and 4), and 6 and 7 do not exist;
+ * - a known field must have the wire type of its schema type (see [skipField]).
  *
  * The value types are the ones of protobuf-java: `uint32` and enums are an [Int], `uint64` is a [Long], each with
  * the bit pattern of the unsigned value.
@@ -34,20 +36,21 @@ internal class UfcReader(bytes: ByteArray) {
     @PublishedApi
     internal val input: UfcWireInput = UfcWireInput(bytes)
 
-    private var groupDepth = 0
-
     val isMalformed: Boolean
         get() = input.isMalformed
 
     /**
      * Reads the next field tag, or returns [END] at the end of the current message or after malformed input.
-     * Like protobuf-java, the tag keeps the low 32 bits of its varint.
+     * The tag is the whole varint: protobuf-java keeps only its low 32 bits, but the iOS decoder cannot.
      */
     fun nextTag(): Int {
         if (!input.hasRemaining) return END
-        val tag = input.readVarint().toInt()
-        if (tag ushr FIELD_SHIFT == 0) input.isMalformed = true
-        return if (input.isMalformed) END else tag
+        val tag = input.readVarint()
+        val fieldNumber = tag ushr FIELD_SHIFT
+        if (fieldNumber < 1 || fieldNumber > MAX_FIELD_NUMBER || !isSupportedWireType(tag.toInt() and WIRE_TYPE_MASK)) {
+            input.isMalformed = true
+        }
+        return if (input.isMalformed) END else tag.toInt()
     }
 
     /** Calls [onField] with the tag of each field of the current message, in order. */
@@ -59,15 +62,25 @@ internal class UfcReader(bytes: ByteArray) {
         }
     }
 
-    /** Skips the value of a field, so that a newer schema does not break this decoder. */
-    fun skipField(tag: Int) {
+    /**
+     * Skips the value of a field that a message decoder does not match, so that a newer schema does not break this
+     * decoder.
+     *
+     * [knownFields] are the field numbers of that message. Such a field comes here only with another wire type than
+     * the one of its schema type, and that is malformed. protobuf-java skips it like an unknown field instead, but the
+     * value can then be lost without an error.
+     */
+    fun skipField(tag: Int, knownFields: IntRange = IntRange.EMPTY) {
+        if (tag ushr FIELD_SHIFT in knownFields) {
+            input.isMalformed = true
+            return
+        }
         when (tag and WIRE_TYPE_MASK) {
             WIRE_VARINT -> input.readVarint()
             WIRE_I64 -> input.skip(FIXED64_SIZE)
             WIRE_LEN -> input.skip(input.readLength())
-            WIRE_START_GROUP -> skipGroup(tag)
             WIRE_I32 -> input.skip(FIXED32_SIZE)
-            // An end-group tag outside its group, or the wire types 6 and 7, which do not exist.
+            // `nextTag` never returns another wire type.
             else -> input.isMalformed = true
         }
     }
@@ -94,27 +107,16 @@ internal class UfcReader(bytes: ByteArray) {
         return value
     }
 
-    /**
-     * Skips a group, up to its end-group tag. The schema has no groups, but an unknown field from a newer schema can
-     * use the group encoding (protobuf editions call it delimited). Like protobuf-java, groups nest up to 100 levels.
-     */
-    private fun skipGroup(startTag: Int) {
-        val endTag = startTag - WIRE_START_GROUP + WIRE_END_GROUP
-        groupDepth++
-        if (groupDepth > MAX_GROUP_DEPTH) input.isMalformed = true
-        var tag = nextTag()
-        while (tag != END && tag != endTag) {
-            skipField(tag)
-            tag = nextTag()
-        }
-        if (tag != endTag) input.isMalformed = true
-        groupDepth--
+    private fun isSupportedWireType(wireType: Int): Boolean {
+        return wireType == WIRE_VARINT || wireType == WIRE_I64 || wireType == WIRE_LEN || wireType == WIRE_I32
     }
 
     private companion object {
         private const val WIRE_TYPE_MASK = 0x07
         private const val FIXED64_SIZE = 8
         private const val FIXED32_SIZE = 4
-        private const val MAX_GROUP_DEPTH = 100
+
+        // The largest field number of protobuf: 2^29 - 1.
+        private const val MAX_FIELD_NUMBER = (1L shl 29) - 1
     }
 }
