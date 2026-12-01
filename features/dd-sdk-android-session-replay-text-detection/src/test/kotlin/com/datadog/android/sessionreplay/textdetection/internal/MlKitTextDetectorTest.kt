@@ -27,7 +27,6 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -177,17 +176,12 @@ internal class MlKitTextDetectorTest {
     }
 
     @Test
-    fun `M report Unavailable and skip recognition W detectTextRegions() {timeout expires first}`() {
+    fun `M report Unavailable on the calling thread W detectTextRegions() {the executor rejects the work}`() {
         // Given
-        val timeoutTask = argumentCaptor<Runnable>()
-        whenever(mockExecutor.schedule(timeoutTask.capture(), any(), any())) doReturn mockTimeout
-        val imageFactory: (Bitmap) -> InputImage = {
-            timeoutTask.firstValue.run()
-            mock()
-        }
+        whenever(mockExecutor.execute(any())) doThrow RejectedExecutionException()
 
         // When
-        createDetector(imageFactory = imageFactory).detectTextRegions(mockBitmap, outcomes::add)
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
@@ -195,21 +189,104 @@ internal class MlKitTextDetectorTest {
     }
 
     @Test
-    fun `M skip recognition W detectTextRegions() {timeout expires while the recognizer is created}`() {
+    fun `M report Unavailable on the calling thread W detectTextRegions() {limit reached, executor rejects}`() {
         // Given
-        val timeoutTask = argumentCaptor<Runnable>()
-        whenever(mockExecutor.schedule(timeoutTask.capture(), any(), any())) doReturn mockTimeout
-        val slowRecognizer = lazy {
-            timeoutTask.firstValue.run()
-            mockRecognizer
-        }
+        val pending = TaskCompletionSource<Text>()
+        whenever(mockRecognizer.process(any<InputImage>())) doReturn pending.task
+        val detector = createDetector(maxInFlight = 1)
+        detector.detectTextRegions(mockBitmap, {})
+        whenever(mockExecutor.execute(any())) doThrow RejectedExecutionException()
 
         // When
-        createDetector(slowRecognizer).detectTextRegions(mockBitmap, outcomes::add)
+        detector.detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
-        verify(mockRecognizer, never()).process(any<InputImage>())
+    }
+
+    @Test
+    fun `M not touch the recognizer W detectTextRegions() {the executor has not run the work}`() {
+        // Given
+        givenQueuedExecutor()
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).isEmpty()
+        verifyNoInteractions(mockRecognizer)
+    }
+
+    @Test
+    fun `M construct the recognizer on the executor W detectTextRegions()`() {
+        // Given
+        val queued = givenQueuedExecutor()
+        var recognizerConstructed = false
+        val lazyRecognizer = lazy {
+            recognizerConstructed = true
+            mockRecognizer
+        }
+        givenRecognized(block(mock()))
+        createDetector(lazyRecognizer).detectTextRegions(mockBitmap, outcomes::add)
+        val constructedBeforeTheExecutorRan = recognizerConstructed
+
+        // When
+        queued.runAll()
+
+        // Then
+        assertThat(constructedBeforeTheExecutorRan).isFalse()
+        assertThat(recognizerConstructed).isTrue()
+    }
+
+    @Test
+    fun `M report the result on the executor W detectTextRegions()`() {
+        // Given
+        val queued = givenQueuedExecutor()
+        givenRecognized(block(mock()))
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+
+        // When
+        queued.runAll()
+
+        // Then
+        assertThat(outcomes.single()).isInstanceOf(TextDetectionOutcome.Detected::class.java)
+    }
+
+    @Test
+    fun `M report Unavailable on the executor W detectTextRegions() {in-flight limit reached}`() {
+        // Given
+        val queued = givenQueuedExecutor()
+        val pending = TaskCompletionSource<Text>()
+        whenever(mockRecognizer.process(any<InputImage>())) doReturn pending.task
+        val detector = createDetector(maxInFlight = 1)
+        detector.detectTextRegions(mockBitmap, {})
+        queued.runAll()
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+        val reportedBeforeTheExecutorRan = outcomes.toList()
+
+        // When
+        queued.runAll()
+
+        // Then
+        assertThat(reportedBeforeTheExecutorRan).isEmpty()
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+    }
+
+    @Test
+    fun `M admit a new request W detectTextRegions() {an earlier request was rejected by the executor}`() {
+        // Given
+        whenever(mockExecutor.execute(any()))
+            .doThrow(RejectedExecutionException())
+            .doAnswer { (it.arguments[0] as Runnable).run() }
+        givenRecognized(block(mock()))
+        val detector = createDetector(maxInFlight = 1)
+        detector.detectTextRegions(mockBitmap, {})
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes.single()).isInstanceOf(TextDetectionOutcome.Detected::class.java)
     }
 
     @Test
@@ -363,6 +440,16 @@ internal class MlKitTextDetectorTest {
         recognizer = recognizer,
         imageFactory = imageFactory
     )
+
+    private fun givenQueuedExecutor(): ArrayDeque<Runnable> {
+        val queued = ArrayDeque<Runnable>()
+        whenever(mockExecutor.execute(any())) doAnswer { queued.addLast(it.arguments[0] as Runnable) }
+        return queued
+    }
+
+    private fun ArrayDeque<Runnable>.runAll() {
+        while (isNotEmpty()) removeFirst().run()
+    }
 
     private fun givenRecognized(vararg blocks: Text.TextBlock) {
         val text: Text = mock()
