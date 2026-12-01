@@ -279,6 +279,7 @@ datadog:
       - "androidx.compose.runtime.rememberUpdatedState(com.datadog.android.rum.tracking.ComponentPredicate)"
       - "androidx.compose.runtime.rememberUpdatedState(kotlin.Boolean)"
       - "androidx.compose.runtime.rememberUpdatedState(kotlin.Function0)"
+      - "androidx.compose.runtime.staticCompositionLocalOf(kotlin.Function0)"
       - "androidx.compose.runtime.tooling.CompositionGroup.parameters(com.datadog.android.sessionreplay.compose.internal.data.ComposeContext)"
       - "androidx.compose.runtime.tooling.CompositionGroup.stableId()"
       - "androidx.compose.ui.graphics.Color(kotlin.Long)"

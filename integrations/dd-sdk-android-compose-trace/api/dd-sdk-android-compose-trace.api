@@ -1,5 +1,12 @@
 public final class com/datadog/android/compose/trace/DatadogComposeTracingKt {
 	public static final fun DatadogFirstRenderRoot (Landroidx/compose/ui/Modifier;Ljava/lang/String;Lcom/datadog/android/api/SdkCore;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
 	public static final fun DatadogTrace (Ljava/lang/String;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;II)V
+	public static final fun instrumentedDatadogTraceCompositionEnd (Ljava/lang/String;JLandroidx/compose/runtime/Composer;I)V
+	public static final fun instrumentedDatadogTraceCompositionStart (Landroidx/compose/runtime/Composer;I)J
+	public static final fun instrumentedDatadogTraceRender (Landroidx/compose/ui/Modifier;Ljava/lang/String;Landroidx/compose/runtime/Composer;I)Landroidx/compose/ui/Modifier;
+}
+
+public abstract interface annotation class com/datadog/android/compose/trace/DatadogTrace : java/lang/annotation/Annotation {
+	public abstract fun tag ()Ljava/lang/String;
 }
 

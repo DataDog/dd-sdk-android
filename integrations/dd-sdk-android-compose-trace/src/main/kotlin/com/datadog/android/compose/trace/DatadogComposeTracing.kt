@@ -6,6 +6,7 @@
 
 package com.datadog.android.compose.trace
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -107,30 +108,80 @@ fun DatadogTrace(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val controller = LocalDatadogFirstRender.current
-    val firstRendered = remember(controller) { ImmutableHolder(false) }
-    val compositionStartNs = controller?.nowNs() ?: 0L
+    val compositionStartNs = instrumentedDatadogTraceCompositionStart()
 
     Box(
-        modifier = modifier
-            .datadogComposeTagSemantics(tag)
-            // A tagged Box that draws nothing of its own produces zero wireframes in Session
-            // Replay for Compose, leaving nothing to attach permanentId to. A transparent
-            // background registers a BackgroundElement in the modifier chain so Session Replay
-            // emits one stampable wireframe without drawing anything visible.
-            .background(Color.Transparent)
-            .drawWithContent {
-                val renderStartNs = if (!firstRendered.item) controller?.nowNs() ?: 0L else 0L
-                drawContent()
-                if (!firstRendered.item) {
-                    firstRendered.item = true
-                    controller?.let { it.recordRender(tag, renderStartNs, it.nowNs()) }
-                }
-            },
+        modifier = modifier.instrumentedDatadogTraceRender(tag),
         propagateMinConstraints = true
     ) {
         content()
     }
 
-    controller?.let { it.recordComposition(tag, compositionStartNs, it.nowNs()) }
+    instrumentedDatadogTraceCompositionEnd(tag, compositionStartNs)
+}
+
+/**
+ * Internal entry point reserved for the Datadog Kotlin Compiler Plugin to capture the start
+ * timestamp of a traced composable's composition.
+ *
+ * Returns `0L` when invoked outside a [DatadogFirstRenderRoot].
+ */
+@ExperimentalTraceApi
+@Composable
+fun instrumentedDatadogTraceCompositionStart(): Long {
+    return LocalDatadogFirstRender.current?.nowNs() ?: 0L
+}
+
+/**
+ * Internal entry point reserved for the Datadog Kotlin Compiler Plugin to record the completed
+ * composition interval of a traced composable.
+ *
+ * No-ops when [startNs] is `<= 0L` or when invoked outside a [DatadogFirstRenderRoot].
+ *
+ * @param tag stable identifier for the traced composable.
+ * @param startNs monotonic timestamp in nanoseconds returned by
+ *   [instrumentedDatadogTraceCompositionStart].
+ */
+@ExperimentalTraceApi
+@Composable
+// Lowercase name is intentional: matches the KCP auto-instrumentation hook naming convention.
+@SuppressLint("ComposableNaming")
+fun instrumentedDatadogTraceCompositionEnd(tag: String, startNs: Long) {
+    if (startNs > 0L) {
+        LocalDatadogFirstRender.current?.let { it.recordComposition(tag, startNs, it.nowNs()) }
+    }
+}
+
+/**
+ * Internal entry point reserved for the Datadog Kotlin Compiler Plugin to record a traced
+ * composable's first draw interval and attach the shared Compose tag semantics property and
+ * transparent background for Session Replay wireframe correlation.
+ *
+ * No-ops render recording gracefully when used outside a [DatadogFirstRenderRoot].
+ *
+ * @param tag stable identifier for the traced composable.
+ */
+@ExperimentalTraceApi
+@Composable
+// Intentional @Composable Modifier hook so KCP-instrumented call sites read LocalDatadogFirstRender
+// and remember(controller) directly without allocating a ComposedModifier wrapper.
+@SuppressLint("ComposableModifierFactory")
+fun Modifier.instrumentedDatadogTraceRender(tag: String): Modifier {
+    val controller = LocalDatadogFirstRender.current
+    val firstRendered = remember(controller) { ImmutableHolder(false) }
+    return this
+        .datadogComposeTagSemantics(tag)
+        // A tagged node that draws nothing of its own produces zero wireframes in Session
+        // Replay for Compose, leaving nothing to attach permanentId to. A transparent
+        // background registers a BackgroundElement in the modifier chain so Session Replay
+        // emits one stampable wireframe without drawing anything visible.
+        .background(Color.Transparent)
+        .drawWithContent {
+            val renderStartNs = if (!firstRendered.item) controller?.nowNs() ?: 0L else 0L
+            drawContent()
+            if (!firstRendered.item) {
+                firstRendered.item = true
+                controller?.let { it.recordRender(tag, renderStartNs, it.nowNs()) }
+            }
+        }
 }

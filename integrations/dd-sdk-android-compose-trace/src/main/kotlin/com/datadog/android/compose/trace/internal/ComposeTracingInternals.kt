@@ -6,13 +6,13 @@
 
 package com.datadog.android.compose.trace.internal
 
-import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import com.datadog.android.internal.compose.ComposeTag
 
-internal val LocalDatadogFirstRender = compositionLocalOf<FirstRenderController?> { null }
+internal val LocalDatadogFirstRender = staticCompositionLocalOf<FirstRenderController?> { null }
 
 internal val DatadogComposeTagPropertyKey: SemanticsPropertyKey<String> = SemanticsPropertyKey(
     name = ComposeTag.SEMANTICS_PROPERTY_NAME
