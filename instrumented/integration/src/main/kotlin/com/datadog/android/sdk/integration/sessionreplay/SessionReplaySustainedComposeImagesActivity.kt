@@ -22,12 +22,13 @@ import com.datadog.android.sessionreplay.SessionReplayConfiguration
 import com.datadog.android.sessionreplay.compose.ComposeExtensionSupport
 
 /**
- * A carousel of images that moves on every tick, under a countdown, like a screen whose content rotates while a
- * timer runs. The images themselves never change, so each one only needs to be recorded once.
+ * A carousel of images that moves on every images tick, under a countdown, like a screen whose content rotates while
+ * a timer runs. The images themselves never change, so each one only needs to be recorded once.
  */
 internal class SessionReplaySustainedComposeImagesActivity : BaseSessionReplaySustainedImagesActivity() {
 
-    private val tick = mutableIntStateOf(0)
+    private val countdownTick = mutableIntStateOf(0)
+    private val imagesTick = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,13 +37,13 @@ internal class SessionReplaySustainedComposeImagesActivity : BaseSessionReplaySu
         setContentView(
             ComposeView(this).apply {
                 setContent {
-                    val tickCount = tick.intValue
+                    val imagesTickCount = imagesTick.intValue
                     // Session Replay skips leaf nodes at the origin, so keep the content away from it.
                     Column(modifier = Modifier.padding(IMAGE_PADDING_DP.dp)) {
-                        Text(text = countdownText(tickCount))
+                        Text(text = countdownText(countdownTick.intValue))
                         repeat(SLOT_COUNT) { slot ->
                             Image(
-                                bitmap = images[(tickCount + slot) % images.size],
+                                bitmap = images[(imagesTickCount + slot) % images.size],
                                 contentDescription = "Carousel image $slot",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxWidth().weight(1f)
@@ -54,8 +55,12 @@ internal class SessionReplaySustainedComposeImagesActivity : BaseSessionReplaySu
         )
     }
 
-    override fun onTick(tickCount: Int) {
-        tick.intValue = tickCount
+    override fun onCountdownTick(tickCount: Int) {
+        countdownTick.intValue = tickCount
+    }
+
+    override fun onImagesTick(imagesTickCount: Int) {
+        imagesTick.intValue = imagesTickCount
     }
 
     override fun configure(builder: SessionReplayConfiguration.Builder) {

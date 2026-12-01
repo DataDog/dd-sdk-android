@@ -12,7 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Rows of images that are all replaced by newly loaded ones on every tick, under a countdown, like a launcher
+ * Rows of images that are all replaced by newly loaded ones on every images tick, under a countdown, like a launcher
  * loading new artwork. The application drops each image it replaces.
  */
 internal class SessionReplaySustainedViewImagesActivity : BaseSessionReplaySustainedImagesActivity() {
@@ -42,10 +42,13 @@ internal class SessionReplaySustainedViewImagesActivity : BaseSessionReplaySusta
         setContentView(layout)
     }
 
-    override fun onTick(tickCount: Int) {
+    override fun onCountdownTick(tickCount: Int) {
         countdownView.text = countdownText(tickCount)
+    }
+
+    override fun onImagesTick(imagesTickCount: Int) {
         imageViews.forEachIndexed { slot, imageView ->
-            imageView.setImageBitmap(createImage(tickCount * SLOT_COUNT + slot))
+            imageView.setImageBitmap(createImage(imagesTickCount * SLOT_COUNT + slot))
         }
     }
 }

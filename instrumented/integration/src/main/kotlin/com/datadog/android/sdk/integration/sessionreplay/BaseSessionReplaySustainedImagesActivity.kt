@@ -20,25 +20,39 @@ import com.datadog.android.sessionreplay.SessionReplayConfiguration
 import com.datadog.android.sessionreplay.SessionReplayPrivacy
 
 /**
- * Shows large images that keep changing alongside a countdown, as a carousel or a launcher does, once the test
+ * Shows large images under a countdown, as a carousel or a launcher does, and keeps changing the images once the test
  * calls [startChangingImages], so that Session Replay captures new images faster than it can process them.
+ *
+ * Session Replay drops a snapshot whose images are not processed within a second, and snapshots a screen only when it
+ * is drawn again, so the countdown ticks from the start to record the first images even on a slow device.
  */
 internal abstract class BaseSessionReplaySustainedImagesActivity : BaseSessionReplayActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickCount = 0
+    private var imagesTickCount = 0
+    private var isChangingImages = false
 
     private val ticker = object : Runnable {
         override fun run() {
             tickCount++
-            onTick(tickCount)
+            onCountdownTick(tickCount)
+            if (isChangingImages) {
+                imagesTickCount++
+                onImagesTick(imagesTickCount)
+            }
             handler.postDelayed(this, TICK_MS)
         }
     }
 
-    override fun onDestroy() {
+    override fun onResume() {
+        super.onResume()
+        handler.postDelayed(ticker, TICK_MS)
+    }
+
+    override fun onPause() {
         handler.removeCallbacks(ticker)
-        super.onDestroy()
+        super.onPause()
     }
 
     @Suppress("DEPRECATION")
@@ -55,12 +69,14 @@ internal abstract class BaseSessionReplaySustainedImagesActivity : BaseSessionRe
 
     @MainThread
     fun startChangingImages() {
-        handler.removeCallbacks(ticker)
-        handler.postDelayed(ticker, TICK_MS)
+        isChangingImages = true
     }
 
     @MainThread
-    abstract fun onTick(tickCount: Int)
+    abstract fun onCountdownTick(tickCount: Int)
+
+    @MainThread
+    abstract fun onImagesTick(imagesTickCount: Int)
 
     open fun configure(builder: SessionReplayConfiguration.Builder) {}
 
