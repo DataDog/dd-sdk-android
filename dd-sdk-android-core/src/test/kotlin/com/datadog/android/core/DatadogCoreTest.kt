@@ -1216,6 +1216,7 @@ internal class DatadogCoreTest {
         whenever(mockContextUpdateListener.onContextUpdate(any(), any())) doAnswer {
             testedCore.getFeatureContext(featureName)
             testedCore.getDatadogContext()
+            testedCore.trackingConsent
             contextRead.countDown()
             null
         }
@@ -1245,6 +1246,7 @@ internal class DatadogCoreTest {
         whenever(mockContextUpdateListener.onContextUpdate(any(), any())) doAnswer {
             testedCore.getFeatureContext(featureName)
             testedCore.getDatadogContext()
+            testedCore.trackingConsent
             contextRead.countDown()
             null
         }

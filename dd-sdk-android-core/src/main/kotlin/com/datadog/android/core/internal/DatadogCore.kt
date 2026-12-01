@@ -45,7 +45,6 @@ import com.datadog.android.core.internal.utils.safeTryWithLock
 import com.datadog.android.core.internal.utils.safeWithLock
 import com.datadog.android.core.internal.utils.scheduleSafe
 import com.datadog.android.core.internal.utils.submitOnContextThread
-import com.datadog.android.core.internal.utils.submitSafe
 import com.datadog.android.core.thread.FlushableExecutorService
 import com.datadog.android.error.internal.CrashReportsFeature
 import com.datadog.android.internal.FeatureContextKeys
@@ -414,7 +413,7 @@ internal class DatadogCore(
 
     override val trackingConsent: TrackingConsent
         get() {
-            return coreFeature.contextExecutorService.submitSafe(
+            return coreFeature.submitOnContextThread(
                 "getTrackingConsent",
                 internalLogger,
                 Callable {
