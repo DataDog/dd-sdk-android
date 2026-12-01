@@ -7,8 +7,8 @@
 package com.datadog.android.flags.internal
 
 import com.datadog.android.api.context.DatadogContext
-import com.datadog.android.api.feature.EventWriteScope
-import com.datadog.android.api.feature.FeatureScope
+import com.datadog.android.api.feature.EventWriteSubmission
+import com.datadog.android.api.feature.FeatureScopeWithSubmissionResult
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
 import com.datadog.android.privacy.TrackingConsent
 import java.util.concurrent.RejectedExecutionException
@@ -17,7 +17,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-private typealias Admission = (DatadogContext?, EventWriteScope?) -> Unit
+private typealias Admission = (DatadogContext?, EventWriteSubmission?) -> Unit
 
 internal class SnapshotAdmissionQueue(createTimer: () -> ScheduledExecutorService) {
     // Queued scope callbacks keep just a ticket. Timeout or stop releases the bridge completion and assignment.
@@ -28,7 +28,7 @@ internal class SnapshotAdmissionQueue(createTimer: () -> ScheduledExecutorServic
             claim()?.invoke(null, null)
         }
 
-        fun finish(context: DatadogContext?, writer: EventWriteScope?) {
+        fun finish(context: DatadogContext?, writer: EventWriteSubmission?) {
             val action = claim() ?: return
             deadline?.cancel(false)
             action(context, writer)
@@ -50,13 +50,13 @@ internal class SnapshotAdmissionQueue(createTimer: () -> ScheduledExecutorServic
     private var closed = false
 
     fun submit(
-        scope: FeatureScope,
+        flagsFeatureScope: FeatureScopeWithSubmissionResult,
         send: Boolean,
         onDecision: (SnapshotExposureDecision) -> Unit,
-        record: (EventWriteScope?) -> SnapshotExposureDecision
+        record: (EventWriteSubmission?) -> SnapshotExposureDecision
     ) {
         val ticket = register { context, writer ->
-            val decision = if (context?.trackingConsent == TrackingConsent.GRANTED) {
+            val decision = if (context?.trackingConsent == TrackingConsent.GRANTED && (!send || writer != null)) {
                 record(writer)
             } else {
                 SnapshotExposureDecision.UNAVAILABLE
@@ -67,23 +67,17 @@ internal class SnapshotAdmissionQueue(createTimer: () -> ScheduledExecutorServic
             onDecision(SnapshotExposureDecision.UNAVAILABLE)
             return
         }
-        try {
-            if (send) {
-                scope.withWriteContext(callback = ticket::finish)
-            } else {
-                scope.withContext { context -> ticket.finish(context, null) }
-            }
-        } catch (_: RejectedExecutionException) {
-            ticket.finish(null, null)
-        }
+        flagsFeatureScope.withContextOrUnavailable(send, ticket::finish)
     }
 
     private fun register(action: Admission): Ticket? = synchronized(pending) {
         if (closed || pending.size >= MAX_PENDING) return null
         val ticket = Ticket()
         try {
+            val executor = timer.value
+            if (executor.isShutdown) return null
             @Suppress("UnsafeThirdPartyFunctionCall") // Positive deadline; rejected submissions fail closed.
-            ticket.deadline = timer.value.schedule(ticket, TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            ticket.deadline = executor.schedule(ticket, TIMEOUT_SECONDS, TimeUnit.SECONDS)
         } catch (_: RejectedExecutionException) {
             return null
         }
@@ -95,6 +89,7 @@ internal class SnapshotAdmissionQueue(createTimer: () -> ScheduledExecutorServic
         val canceled = synchronized(pending) {
             closed = true
             val actions = pending.values.toList()
+            pending.keys.forEach { it.deadline?.cancel(false) }
             pending.clear()
             @Suppress("UnsafeThirdPartyFunctionCall") // The feature owns this executor and its delayed tasks.
             if (timer.isInitialized()) timer.value.shutdown()

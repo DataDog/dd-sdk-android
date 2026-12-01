@@ -82,13 +82,14 @@ internal class SnapshotExposureTest {
             fixture.stubCore.setTrackingConsent(consent)
 
             // When
+            val recordOnly = proxy.decide(KEY, flag, context, false)
             val unavailable = proxy.decide(KEY, flag, context, true)
             fixture.stubCore.setTrackingConsent(TrackingConsent.GRANTED)
             val admitted = proxy.decide(KEY, flag, context, false)
             fixture.flush()
 
             // Then
-            assertThat(listOf(unavailable, admitted)).containsExactly(UNAVAILABLE, ADMITTED)
+            assertThat(listOf(recordOnly, unavailable, admitted)).containsExactly(UNAVAILABLE, UNAVAILABLE, ADMITTED)
             assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).isEmpty()
         }
     }

@@ -7,9 +7,9 @@
 package com.datadog.android.flags.integration
 
 import com.datadog.android.api.context.DatadogContext
-import com.datadog.android.api.feature.EventWriteScope
+import com.datadog.android.api.feature.EventWriteSubmission
 import com.datadog.android.api.feature.Feature
-import com.datadog.android.api.feature.FeatureScope
+import com.datadog.android.api.feature.FeatureScopeWithSubmissionResult
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags._FlagsInternalProxy
@@ -41,7 +41,6 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 @ExtendWith(ForgeExtension::class, TestConfigurationExtension::class)
@@ -116,18 +115,20 @@ internal class QueuedSnapshotExposureTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["timeout", "restart", "missing", "reject"])
+    @ValueSource(strings = ["timeout", "restart", "missing", "reject", "no writer"])
     fun `M preserve admission after unavailable scope W admitSnapshotExposure()`(failure: String, forge: Forge) {
         FlagsTelemetryTestFixture(forge).use { fixture ->
             // Given
             val proxy = fixture.client()
             val scope = fixture.pause()
             scope.reject = failure == "reject"
+            scope.noWriter = failure == "no writer"
             if (failure == "missing") fixture.flagsScope = { null }
 
             // When
             proxy.admitSnapshotExposure("key", flag, context, true, decisions::add)
             if (failure == "restart") fixture.restartFlags()
+            if (failure == "no writer") scope.drain()
             if (failure == "timeout") {
                 assertThat(decisions).isEmpty()
             } else {
@@ -266,24 +267,28 @@ internal class QueuedSnapshotExposureTest {
     }
 
     @Test
-    fun `M keep a claimed admission when the writer stops W admitSnapshotExposure()`(forge: Forge) {
+    fun `M preserve the cached assignment after a rejected handoff W admitSnapshotExposure()`(forge: Forge) {
         FlagsTelemetryTestFixture(forge).use { fixture ->
             // Given
             val proxy = fixture.client()
             val scope = fixture.pause()
-            scope.onWrite = {
-                fixture.stubCore.advanceTimeBy(10_000)
-                throw RejectedExecutionException()
-            }
+            proxy.admitSnapshotExposure("key", flag, context, false, decisions::add)
+            scope.drain()
+            flag.serialId = 1
+            scope.rejectWrite = true
 
             // When
             proxy.admitSnapshotExposure("key", flag, context, true, decisions::add)
             scope.drain()
+            flag.serialId = 0
+            proxy.admitSnapshotExposure("key", flag, context, false, decisions::add)
+            scope.drain()
+            flag.serialId = 1
             proxy.admitSnapshotExposure("key", flag, context, false, decisions::add)
             scope.drain()
 
             // Then
-            assertThat(decisions).containsExactly(ADMITTED, DUPLICATE)
+            assertThat(decisions).containsExactly(ADMITTED, UNAVAILABLE, DUPLICATE, ADMITTED)
             assertThat(scope.disk).isEmpty()
         }
     }
@@ -294,33 +299,43 @@ internal class QueuedSnapshotExposureTest {
     }
 
     private fun FlagsTelemetryTestFixture.pause(): PausedScope =
-        PausedScope(checkNotNull(stubCore.getFeature(Feature.FLAGS_FEATURE_NAME))).also { scope ->
+        PausedScope(stubCore.getFeature(Feature.FLAGS_FEATURE_NAME) as FeatureScopeWithSubmissionResult).also { scope ->
             flagsScope = { scope }
         }
 
-    private class PausedScope(private val delegate: FeatureScope) : FeatureScope by delegate {
+    private class PausedScope(
+        private val delegate: FeatureScopeWithSubmissionResult
+    ) : FeatureScopeWithSubmissionResult by delegate {
         val contexts = ConcurrentLinkedQueue<() -> Unit>()
         val disk = mutableListOf<() -> Unit>()
         var writeContexts = 0
         var reject = false
-        var onWrite: () -> Unit = {}
+        var rejectWrite = false
+        var noWriter = false
 
         override fun withContext(withFeatureContexts: Set<String>, callback: (DatadogContext) -> Unit) {
             contexts.add { delegate.withContext(withFeatureContexts, callback) }
         }
 
-        override fun withWriteContext(
-            withFeatureContexts: Set<String>,
-            callback: (DatadogContext, EventWriteScope) -> Unit
+        override fun withContextOrUnavailable(
+            withWriter: Boolean,
+            callback: (DatadogContext?, EventWriteSubmission?) -> Unit
         ) {
-            if (reject) throw RejectedExecutionException()
+            if (reject) {
+                callback(null, null)
+                return
+            }
             contexts.add {
-                writeContexts++
-                delegate.withWriteContext(withFeatureContexts) { context, writer ->
-                    callback(context) { write ->
-                        onWrite()
-                        disk.add { writer(write) }
-                    }
+                if (withWriter) writeContexts++
+                delegate.withContextOrUnavailable(withWriter) { context, writer ->
+                    callback(
+                        context,
+                        writer?.takeUnless { noWriter }?.let {
+                            EventWriteSubmission { write ->
+                                !rejectWrite && disk.add { it.submit(write) }
+                            }
+                        }
+                    )
                 }
             }
         }
