@@ -11,7 +11,6 @@ import android.content.Context
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.EventWriteScope
-import com.datadog.android.api.feature.EventWriteSubmission
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureEventReceiver
 import com.datadog.android.api.feature.StorageBackedFeature
@@ -34,7 +33,6 @@ import com.datadog.android.core.internal.metrics.BatchMetricsDispatcher
 import com.datadog.android.core.internal.metrics.BatchMetricsDispatcher.Companion.TRACK_KEY
 import com.datadog.android.core.internal.metrics.NoOpMetricsDispatcher
 import com.datadog.android.core.internal.persistence.AbstractStorage
-import com.datadog.android.core.internal.persistence.AsyncEventWriteScope
 import com.datadog.android.core.internal.persistence.ConsentAwareStorage
 import com.datadog.android.core.internal.persistence.NoOpStorage
 import com.datadog.android.core.internal.persistence.Storage
@@ -68,8 +66,6 @@ import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -80,7 +76,6 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -90,9 +85,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Future
-import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -166,72 +159,6 @@ internal class SdkFeatureTest {
             wrappedFeature = mockWrappedFeature,
             internalLogger = mockInternalLogger
         )
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M signal a rejected submission W withContextOrUnavailable()`(send: Boolean) {
-        // Given
-        testedFeature.initialized.set(true)
-        val executor = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, LinkedBlockingQueue())
-        executor.shutdown()
-        whenever(coreFeature.mockInstance.contextExecutorService) doReturn executor
-        val callback = mock<(DatadogContext?, EventWriteSubmission?) -> Unit>()
-
-        // When
-        testedFeature.withContextOrUnavailable(send, callback)
-
-        // Then
-        verify(callback).invoke(null, null)
-        verifyNoInteractions(mockContextProvider)
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M reject work after feature or core stop W withContextOrUnavailable()`(stopCore: Boolean) {
-        // Given
-        testedFeature.initialized.set(true)
-        val callback = mock<(DatadogContext?, EventWriteSubmission?) -> Unit>()
-        val context = mock<DatadogContext>()
-        whenever(mockContextProvider.getContext(emptySet())) doReturn context
-        val tasks = mutableListOf<Runnable>()
-        whenever(coreFeature.mockContextExecutorService.execute(any())) doAnswer {
-            tasks.add(it.getArgument(0))
-            Unit
-        }
-
-        // When
-        testedFeature.withContextOrUnavailable(true, callback)
-        if (stopCore) coreFeature.mockInstance.initialized.set(false) else testedFeature.initialized.set(false)
-        tasks.single().run()
-        testedFeature.withContextOrUnavailable(true, callback)
-
-        // Then
-        verify(callback, times(2)).invoke(null, null)
-        assertThat(tasks).hasSize(1)
-        verifyNoInteractions(mockContextProvider)
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M supply the context and requested writer W withContextOrUnavailable()`(
-        send: Boolean,
-        @Forgery context: DatadogContext
-    ) {
-        // Given
-        testedFeature.initialized.set(true)
-        testedFeature.storage = mockStorage
-        val writer = mock<AsyncEventWriteScope>()
-        whenever(mockStorage.getEventWriteScope(context)) doReturn writer
-        whenever(mockContextProvider.getContext(emptySet())) doReturn context
-        val callback = mock<(DatadogContext?, EventWriteSubmission?) -> Unit>()
-
-        // When
-        testedFeature.withContextOrUnavailable(send, callback)
-
-        // Then
-        verify(callback).invoke(context, writer.takeIf { send })
-        if (!send) verifyNoInteractions(mockStorage)
     }
 
     @Test

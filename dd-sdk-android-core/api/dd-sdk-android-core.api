@@ -385,10 +385,6 @@ public final class com/datadog/android/api/context/UserInfo {
 	public fun toString ()Ljava/lang/String;
 }
 
-public abstract interface class com/datadog/android/api/feature/EventWriteSubmission {
-	public abstract fun submit (Lkotlin/jvm/functions/Function1;)Z
-}
-
 public abstract interface class com/datadog/android/api/feature/Feature {
 	public static final field Companion Lcom/datadog/android/api/feature/Feature$Companion;
 	public static final field FLAGS_EVALUATIONS_FEATURE_NAME Ljava/lang/String;
@@ -451,10 +447,6 @@ public final class com/datadog/android/api/feature/FeatureScope$DefaultImpls {
 public final class com/datadog/android/api/feature/FeatureScopeExtKt {
 	public static final fun measureMethodCallPerf (Lcom/datadog/android/api/InternalLogger;Ljava/lang/Class;Ljava/lang/String;FLkotlin/jvm/functions/Function0;)Ljava/lang/Object;
 	public static synthetic fun measureMethodCallPerf$default (Lcom/datadog/android/api/InternalLogger;Ljava/lang/Class;Ljava/lang/String;FLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ljava/lang/Object;
-}
-
-public abstract interface class com/datadog/android/api/feature/FeatureScopeWithSubmissionResult : com/datadog/android/api/feature/FeatureScope {
-	public abstract fun withContextOrUnavailable (ZLkotlin/jvm/functions/Function2;)V
 }
 
 public abstract interface class com/datadog/android/api/feature/FeatureSdkCore : com/datadog/android/api/SdkCore {

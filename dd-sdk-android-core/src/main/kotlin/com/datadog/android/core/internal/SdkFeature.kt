@@ -13,10 +13,9 @@ import androidx.annotation.WorkerThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.EventWriteScope
-import com.datadog.android.api.feature.EventWriteSubmission
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureEventReceiver
-import com.datadog.android.api.feature.FeatureScopeWithSubmissionResult
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
@@ -55,7 +54,6 @@ import com.datadog.android.core.internal.utils.executeSafe
 import com.datadog.android.core.internal.utils.getSafe
 import com.datadog.android.core.internal.utils.safeTryWithLock
 import com.datadog.android.core.internal.utils.submitSafe
-import com.datadog.android.core.internal.utils.tryExecute
 import com.datadog.android.core.persistence.PersistenceStrategy
 import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.internal.profiler.BenchmarkSdkUploads
@@ -77,7 +75,7 @@ internal class SdkFeature(
     internal val wrappedFeature: Feature,
     internal val internalLogger: InternalLogger,
     private val benchmarkSdkUploads: BenchmarkSdkUploads = GlobalBenchmark.getBenchmarkSdkUploads()
-) : FeatureScopeWithSubmissionResult {
+) : FeatureScope {
 
     override var dataStore: DataStoreHandler = NoOpDataStoreHandler()
 
@@ -201,27 +199,6 @@ internal class SdkFeature(
                 callback(context)
             }
     }
-
-    override fun withContextOrUnavailable(
-        withWriter: Boolean,
-        callback: (DatadogContext?, EventWriteSubmission?) -> Unit
-    ) {
-        val submitted = isScopeActive() && coreFeature.contextExecutorService.tryExecute(
-            "withContextOrUnavailable-${wrappedFeature.name}",
-            internalLogger
-        ) {
-            if (isScopeActive()) {
-                val context = contextProvider.getContext(emptySet())
-                val writer = if (withWriter) storage.getEventWriteScope(context) as? EventWriteSubmission else null
-                callback(context, writer)
-            } else {
-                callback(null, null)
-            }
-        }
-        if (!submitted) callback(null, null)
-    }
-
-    private fun isScopeActive(): Boolean = initialized.get() && coreFeature.initialized.get()
 
     override fun withWriteContextSync(
         withFeatureContexts: Set<String>,

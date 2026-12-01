@@ -8,10 +8,9 @@ package com.datadog.android.core.stub
 
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.EventWriteScope
-import com.datadog.android.api.feature.EventWriteSubmission
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureEventReceiver
-import com.datadog.android.api.feature.FeatureScopeWithSubmissionResult
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.RawBatchEvent
@@ -26,8 +25,8 @@ internal class StubFeatureScope(
     private val eventReceiverProvider: () -> FeatureEventReceiver? = { null },
     // Stub-only: recording every invocation would keep the feature (and its core) alive after the test.
     // The last invocation is still kept.
-    private val mockFeatureScope: FeatureScopeWithSubmissionResult = mock(stubOnly = true)
-) : FeatureScopeWithSubmissionResult by mockFeatureScope {
+    private val mockFeatureScope: FeatureScope = mock(stubOnly = true)
+) : FeatureScope by mockFeatureScope {
 
     private val eventsWritten = mutableListOf<Pair<RawBatchEvent, ByteArray?>>()
 
@@ -70,17 +69,6 @@ internal class StubFeatureScope(
 
     override fun withContext(withFeatureContexts: Set<String>, callback: (datadogContext: DatadogContext) -> Unit) {
         callback(datadogContextProvider())
-    }
-
-    override fun withContextOrUnavailable(
-        withWriter: Boolean,
-        callback: (DatadogContext?, EventWriteSubmission?) -> Unit
-    ) {
-        val writer = EventWriteSubmission { block ->
-            block(eventBatchWriter)
-            true
-        }
-        callback(datadogContextProvider(), writer.takeIf { withWriter })
     }
 
     override fun withWriteContextSync(

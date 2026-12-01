@@ -96,18 +96,3 @@ interface FeatureScope {
  * from the context processing worker thread used for [FeatureScope.withWriteContext] callback invocation.
  */
 typealias EventWriteScope = ((EventBatchWriter) -> Unit) -> Unit
-
-/** Feature scope for SDK components that need to distinguish rejected submissions. */
-interface FeatureScopeWithSubmissionResult : FeatureScope {
-    /** Supplies the ordered context, or null when the context worker cannot run the operation. */
-    @InternalApi
-    @AnyThread
-    fun withContextOrUnavailable(withWriter: Boolean, callback: (DatadogContext?, EventWriteSubmission?) -> Unit)
-}
-
-/** Handoff to the I/O worker for this context. */
-fun interface EventWriteSubmission {
-    /** Returns true when the I/O executor accepts the block. Disk persistence completes separately. */
-    @InternalApi
-    fun submit(block: (EventBatchWriter) -> Unit): Boolean
-}

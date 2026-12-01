@@ -7,8 +7,8 @@
 package com.datadog.android.flags.internal
 
 import androidx.collection.LruCache
-import com.datadog.android.api.feature.EventWriteSubmission
-import com.datadog.android.api.feature.FeatureScopeWithSubmissionResult
+import com.datadog.android.api.feature.EventWriteScope
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
 import com.datadog.android.flags.internal.model.ExposureEvent
 import com.datadog.android.flags.internal.model.SplitFeature
@@ -51,8 +51,7 @@ internal class ExposureEventsProcessor(
         val assignment = data.toCacheValue()
         return record(CacheKey(context.targetingKey, flagKey), assignment) {
             if (writeEvents) writer.write(buildExposureEvent(flagKey, context, assignment, data.exposureFeatures()))
-            true
-        } == SnapshotExposureDecision.DUPLICATE
+        }
     }
 
     override fun close() {
@@ -60,7 +59,7 @@ internal class ExposureEventsProcessor(
     }
 
     fun submitSnapshot(
-        flagsFeatureScope: FeatureScopeWithSubmissionResult,
+        flagsFeatureScope: FeatureScope,
         key: String,
         flag: UnparsedFlag,
         context: EvaluationContext,
@@ -82,37 +81,29 @@ internal class ExposureEventsProcessor(
         flagKey: String,
         context: EvaluationContext,
         data: UnparsedFlag
-    ): (EventWriteSubmission?) -> SnapshotExposureDecision {
+    ): (EventWriteScope?) -> SnapshotExposureDecision {
         val key = CacheKey(context.targetingKey, flagKey)
         val assignment = data.toCacheValue()
         val features = data.exposureFeatures()
         return { writer ->
-            record(key, assignment) {
-                if (writer == null) {
-                    true
-                } else {
-                    val event = buildExposureEvent(flagKey, context, assignment, features)
-                    writer.submit { it.writeExposure(event) }
-                }
+            val duplicate = record(key, assignment) {
+                writer?.writeExposure(buildExposureEvent(flagKey, context, assignment, features))
             }
+            if (duplicate) SnapshotExposureDecision.DUPLICATE else SnapshotExposureDecision.ADMITTED
         }
     }
 
-    private inline fun record(
-        key: CacheKey,
-        assignment: CacheValue,
-        submit: () -> Boolean
-    ): SnapshotExposureDecision = synchronized(exposuresSentCache) {
-        when {
-            exposuresSentCache[key] == assignment -> SnapshotExposureDecision.DUPLICATE
-            !submit() -> SnapshotExposureDecision.UNAVAILABLE
-            else -> {
+    private inline fun record(key: CacheKey, assignment: CacheValue, onAdmission: () -> Unit): Boolean =
+        synchronized(exposuresSentCache) {
+            if (exposuresSentCache[key] == assignment) {
+                true
+            } else {
                 @Suppress("UnsafeThirdPartyFunctionCall") // safe - non-null key and value
                 exposuresSentCache.put(key, assignment)
-                SnapshotExposureDecision.ADMITTED
+                onAdmission()
+                false
             }
         }
-    }
 
     private fun UnparsedFlag.toCacheValue() = CacheValue(
         allocationKey = allocationKey,

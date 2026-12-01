@@ -7,8 +7,8 @@
 package com.datadog.android.flags.internal
 
 import com.datadog.android.api.context.DatadogContext
-import com.datadog.android.api.feature.EventWriteSubmission
-import com.datadog.android.api.feature.FeatureScopeWithSubmissionResult
+import com.datadog.android.api.feature.EventWriteScope
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
 import com.datadog.android.privacy.TrackingConsent
 import java.util.concurrent.RejectedExecutionException
@@ -17,7 +17,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-private typealias Admission = (DatadogContext?, EventWriteSubmission?) -> Unit
+private typealias Admission = (DatadogContext?, EventWriteScope?) -> Unit
 
 internal class SnapshotAdmissionQueue(createTimer: () -> ScheduledExecutorService) {
     // Queued scope callbacks keep just a ticket. Timeout or stop releases the bridge completion and assignment.
@@ -28,7 +28,7 @@ internal class SnapshotAdmissionQueue(createTimer: () -> ScheduledExecutorServic
             claim()?.invoke(null, null)
         }
 
-        fun finish(context: DatadogContext?, writer: EventWriteSubmission?) {
+        fun finish(context: DatadogContext?, writer: EventWriteScope?) {
             val action = claim() ?: return
             deadline?.cancel(false)
             action(context, writer)
@@ -50,13 +50,13 @@ internal class SnapshotAdmissionQueue(createTimer: () -> ScheduledExecutorServic
     private var closed = false
 
     fun submit(
-        flagsFeatureScope: FeatureScopeWithSubmissionResult,
+        scope: FeatureScope,
         send: Boolean,
         onDecision: (SnapshotExposureDecision) -> Unit,
-        record: (EventWriteSubmission?) -> SnapshotExposureDecision
+        record: (EventWriteScope?) -> SnapshotExposureDecision
     ) {
         val ticket = register { context, writer ->
-            val decision = if (context?.trackingConsent == TrackingConsent.GRANTED && (!send || writer != null)) {
+            val decision = if (context?.trackingConsent == TrackingConsent.GRANTED) {
                 record(writer)
             } else {
                 SnapshotExposureDecision.UNAVAILABLE
@@ -67,7 +67,11 @@ internal class SnapshotAdmissionQueue(createTimer: () -> ScheduledExecutorServic
             onDecision(SnapshotExposureDecision.UNAVAILABLE)
             return
         }
-        flagsFeatureScope.withContextOrUnavailable(send, ticket::finish)
+        if (send) {
+            scope.withWriteContext(callback = ticket::finish)
+        } else {
+            scope.withContext { context -> ticket.finish(context, null) }
+        }
     }
 
     private fun register(action: Admission): Ticket? = synchronized(pending) {

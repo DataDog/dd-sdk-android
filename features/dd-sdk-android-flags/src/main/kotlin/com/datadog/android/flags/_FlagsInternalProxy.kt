@@ -58,7 +58,7 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
      * Records a successful evaluation of the supplied assignment. Pass null for a missing subject;
      * an explicitly empty targeting key is a subject. Record-only calls share the delivery cache.
      * Completion runs once, possibly inline for an ineligible or unavailable client.
-     * When sending, ADMITTED acknowledges an accepted I/O handoff; rejection leaves the cached assignment unchanged.
+     * An admitted result acknowledges cache admission, independently of disk or network delivery.
      */
     fun admitSnapshotExposure(
         flagKey: String,

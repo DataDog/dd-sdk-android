@@ -8,7 +8,6 @@ package com.datadog.android.flags.internal
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
-import com.datadog.android.api.feature.FeatureScopeWithSubmissionResult
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.FlagsClient
@@ -821,7 +820,7 @@ internal class DatadogFlagsClient(
         sendToDatadog: Boolean,
         onDecision: (SnapshotExposureDecision) -> Unit
     ) {
-        val flagsFeatureScope = featureSdkCore.getFeature(FLAGS_FEATURE_NAME) as? FeatureScopeWithSubmissionResult
+        val flagsFeatureScope = featureSdkCore.getFeature(FLAGS_FEATURE_NAME)
         val processor = exposureProcessor as? ExposureEventsProcessor
         if (processor == null || flagsFeatureScope == null) {
             onDecision(UNAVAILABLE)

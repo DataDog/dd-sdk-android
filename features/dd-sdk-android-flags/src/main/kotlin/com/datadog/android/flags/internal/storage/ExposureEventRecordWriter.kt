@@ -6,10 +6,9 @@
 
 package com.datadog.android.flags.internal.storage
 
-import androidx.annotation.WorkerThread
+import com.datadog.android.api.feature.EventWriteScope
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
-import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.flags.internal.model.ExposureEvent
@@ -17,12 +16,11 @@ import com.datadog.android.flags.internal.model.ExposureEvent
 internal class ExposureEventRecordWriter(private val sdkCore: FeatureSdkCore) : RecordWriter {
     override fun write(record: ExposureEvent) {
         sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)
-            ?.withWriteContext { _, writeScope -> writeScope { it.writeExposure(record) } }
+            ?.withWriteContext { _, writeScope -> writeScope.writeExposure(record) }
     }
 }
 
-@WorkerThread
-internal fun EventBatchWriter.writeExposure(record: ExposureEvent) {
+internal fun EventWriteScope.writeExposure(record: ExposureEvent) = invoke { writer ->
     val bytes = record.toJson().toString().toByteArray(Charsets.UTF_8)
-    write(event = RawBatchEvent(data = bytes), batchMetadata = null, eventType = EventType.DEFAULT)
+    writer.write(event = RawBatchEvent(data = bytes), batchMetadata = null, eventType = EventType.DEFAULT)
 }

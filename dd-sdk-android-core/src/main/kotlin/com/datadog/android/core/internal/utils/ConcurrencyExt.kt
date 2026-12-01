@@ -43,14 +43,6 @@ fun Executor.executeSafe(
     internalLogger: InternalLogger,
     runnable: Runnable
 ) {
-    tryExecute(operationName, internalLogger, runnable)
-}
-
-internal fun Executor.tryExecute(
-    operationName: String,
-    internalLogger: InternalLogger,
-    runnable: Runnable
-): Boolean =
     try {
         // not the cleanest approach, but the least invasive considering code changes scope
         val wrappedRunnable = if (isWithNamedExecutionUnits && runnable !is NamedRunnable) {
@@ -60,7 +52,6 @@ internal fun Executor.tryExecute(
         }
         @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
         execute(wrappedRunnable)
-        true
     } catch (e: RejectedExecutionException) {
         internalLogger.log(
             InternalLogger.Level.ERROR,
@@ -68,8 +59,8 @@ internal fun Executor.tryExecute(
             { ERROR_TASK_REJECTED.format(Locale.US, operationName) },
             e
         )
-        false
     }
+}
 
 /**
  * Executes [Runnable] without throwing [RejectedExecutionException] if it cannot be accepted

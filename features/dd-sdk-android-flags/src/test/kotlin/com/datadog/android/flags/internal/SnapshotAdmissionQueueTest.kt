@@ -6,7 +6,7 @@
 
 package com.datadog.android.flags.internal
 
-import com.datadog.android.api.feature.FeatureScopeWithSubmissionResult
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision.UNAVAILABLE
 import org.assertj.core.api.Assertions.assertThat
@@ -32,7 +32,7 @@ internal class SnapshotAdmissionQueueTest {
         val unused = deadlines.iterator()
         whenever(executor.schedule(any<Runnable>(), eq(5L), eq(TimeUnit.SECONDS))).thenAnswer { unused.next() }
         val createTimer = mock<() -> ScheduledExecutorService> { on { invoke() } doReturn executor }
-        val scope = mock<FeatureScopeWithSubmissionResult>()
+        val scope = mock<FeatureScope>()
         val queue = SnapshotAdmissionQueue(createTimer)
         val decisions = mutableListOf<SnapshotExposureDecision>()
         verifyNoInteractions(createTimer)
@@ -53,7 +53,7 @@ internal class SnapshotAdmissionQueueTest {
         // Given
         val executor = mock<ScheduledExecutorService> { on { isShutdown } doReturn true }
         val queue = SnapshotAdmissionQueue { executor }
-        val scope = mock<FeatureScopeWithSubmissionResult>()
+        val scope = mock<FeatureScope>()
         val decisions = mutableListOf<SnapshotExposureDecision>()
 
         // When

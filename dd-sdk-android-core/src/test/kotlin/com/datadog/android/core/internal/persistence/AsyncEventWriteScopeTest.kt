@@ -30,7 +30,6 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
-import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.Executor
@@ -70,42 +69,6 @@ class AsyncEventWriteScopeTest {
 
         testedScope =
             AsyncEventWriteScope(mockExecutor, mockEventBatchWriter, fakeWriteLock, fakeFeatureName, mockInternalLogger)
-    }
-
-    @Test
-    fun `M decline a rejected disk handoff W submit()`() {
-        // Given
-        val executor = Executors.newSingleThreadExecutor().also { it.shutdown() }
-        val scope =
-            AsyncEventWriteScope(executor, mockEventBatchWriter, fakeWriteLock, fakeFeatureName, mockInternalLogger)
-        val callback = mock<(EventBatchWriter) -> Unit>()
-
-        // When
-        val accepted = scope.submit(callback)
-
-        // Then
-        assertThat(accepted).isFalse()
-        verifyNoInteractions(callback)
-    }
-
-    @Test
-    fun `M acknowledge a queued disk handoff W submit()`() {
-        // Given
-        val tasks = mutableListOf<Runnable>()
-        val scope =
-            AsyncEventWriteScope({
-                tasks.add(it)
-            }, mockEventBatchWriter, fakeWriteLock, fakeFeatureName, mockInternalLogger)
-        val callback = mock<(EventBatchWriter) -> Unit>()
-
-        // When
-        val accepted = scope.submit(callback)
-
-        // Then
-        assertThat(accepted).isTrue()
-        verifyNoInteractions(callback)
-        tasks.single().run()
-        verify(callback).invoke(mockEventBatchWriter)
     }
 
     @Test

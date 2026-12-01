@@ -6,7 +6,7 @@
 
 package com.datadog.android.flags.internal
 
-import com.datadog.android.api.feature.FeatureScopeWithSubmissionResult
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision.INELIGIBLE
@@ -61,7 +61,7 @@ internal class SnapshotExposureTest {
     fun `M skip context submission when the deadline cannot start W submit()`() {
         // Given
         val queue = SnapshotAdmissionQueue { throw RejectedExecutionException() }
-        val scope = mock<FeatureScopeWithSubmissionResult>()
+        val scope = mock<FeatureScope>()
         val decisions = mutableListOf<SnapshotExposureDecision>()
 
         // When

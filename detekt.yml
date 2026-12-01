@@ -900,7 +900,6 @@ datadog:
       - "com.datadog.android.core.internal.utils.scheduleSafe"
       - "com.datadog.android.api.feature.FeatureScope.withWriteContext"
       - "com.datadog.android.api.feature.EventWriteScope.invoke"
-      - "com.datadog.android.api.feature.EventWriteSubmission.submit"
     mainThreadSwitchingCalls:
       - "android.widget.LinearLayout.post"
   ThrowingInternalException:
