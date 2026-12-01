@@ -156,6 +156,8 @@ internal class CoreFeature(
         DefaultFirstPartyHostHeaderTypeResolver(emptyMap())
     internal var networkInfoProvider: NetworkInfoProvider = NoOpNetworkInfoProvider()
     internal var systemInfoProvider: SystemInfoProvider = NoOpSystemInfoProvider()
+
+    @Volatile
     internal var timeProvider: TimeProvider = DefaultTimeProvider()
     internal var trackingConsentProvider: ConsentProvider = NoOpConsentProvider()
     internal var userInfoProvider: MutableUserInfoProvider = NoOpMutableUserInfoProvider()
@@ -168,6 +170,8 @@ internal class CoreFeature(
     private var needsClearTextHttp: Boolean = false
 
     internal lateinit var callFactory: OkHttpCallFactory
+
+    @Volatile
     internal var kronosClock: KronosClock? = null
 
     @Volatile

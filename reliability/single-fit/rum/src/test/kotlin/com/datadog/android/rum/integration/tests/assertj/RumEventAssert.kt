@@ -30,6 +30,11 @@ class RumEventAssert(actual: JsonObject) :
         return this
     }
 
+    fun hasSessionPrecondition(precondition: String): RumEventAssert {
+        hasField("_dd.session.session_precondition", precondition)
+        return this
+    }
+
     fun hasSource(source: String): RumEventAssert {
         hasField("source", source)
         return this
@@ -50,6 +55,11 @@ class RumEventAssert(actual: JsonObject) :
         return this
     }
 
+    fun hasViewId(viewId: String): RumEventAssert {
+        hasField("view.id", viewId)
+        return this
+    }
+
     fun hasFeatureFlag(key: String, value: String): RumEventAssert {
         hasField("feature_flags.$key", value)
         return this
@@ -57,6 +67,11 @@ class RumEventAssert(actual: JsonObject) :
 
     fun hasActionName(actionName: String): RumEventAssert {
         hasField("action.target.name", actionName)
+        return this
+    }
+
+    fun hasContextAttribute(key: String, value: String): RumEventAssert {
+        hasField("context.$key", value)
         return this
     }
 
