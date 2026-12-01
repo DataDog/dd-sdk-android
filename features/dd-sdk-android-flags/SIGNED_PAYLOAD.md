@@ -4,7 +4,7 @@
 
 The standalone verifier, its full tests and the PKIX research are in the `libdd-rc-mobile-spike` repository, folder `android-native/`, commit `febec9b` (branch `leo.romanovsky/android-native-verifier-90bf91`). That repository also has the libdd-rc option (option A) for comparison.
 
-**TEST ONLY.** The vectors come from [ffe-system-test-data](https://github.com/DataDog/ffe-system-test-data), folder `response-signing/rc-detached/`, pinned at commit `b2dac16410b67cb4d286386109751ed4b3cdff3b` (branch `leo.romanovsky/rc-detached-signing-vectors`). All prototypes (Android and iOS, native and libdd-rc) use these same vectors. `ci/sync-feature-flags-precomputed-fixtures.py` fetches them before unit tests into the git-ignored `src/test/resources/ffe-signed-payload/`, the same way as the reliability fixtures. The source entry sets `"exclude": ["keys/"]`, so the private test keys are never fetched into this repository. Never trust these roots in production.
+**TEST ONLY.** The vectors come from [ffe-system-test-data](https://github.com/DataDog/ffe-system-test-data), folder `response-signing/rc-detached/`, pinned at commit `44876adc6b41a57a267443b8c91925ff6c828513` (branch `leo.romanovsky/rc-detached-signing-vectors`). All prototypes (Android and iOS, native and libdd-rc) use these same vectors. `ci/sync-feature-flags-precomputed-fixtures.py` fetches them before unit tests into the git-ignored `src/test/resources/ffe-signed-payload/`, the same way as the reliability fixtures. The source entry sets `"exclude": ["keys/"]`, so the private test keys are never fetched into this repository. Never trust these roots in production.
 
 Move the pin with:
 

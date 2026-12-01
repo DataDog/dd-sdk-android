@@ -18,7 +18,7 @@
       "format": "tree",
       "path": "response-signing/rc-detached/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/ffe-signed-payload",
-      "commit": "b2dac16410b67cb4d286386109751ed4b3cdff3b",
+      "commit": "44876adc6b41a57a267443b8c91925ff6c828513",
       "files": {
         "LICENSE": "LICENSE",
         "NOTICE": "NOTICE"
