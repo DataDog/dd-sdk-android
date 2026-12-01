@@ -4,9 +4,6 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-// Exercise the production scopes: the stub core runs their callbacks inline and cannot model a dropped task.
-@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
-
 package com.datadog.android.flags.integration
 
 import com.datadog.android.api.context.DatadogContext
@@ -14,10 +11,6 @@ import com.datadog.android.api.feature.EventWriteScope
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.storage.EventBatchWriter
-import com.datadog.android.core.internal.ContextProvider
-import com.datadog.android.core.internal.CoreFeature
-import com.datadog.android.core.internal.SdkFeature
-import com.datadog.android.core.internal.persistence.AsyncEventWriteScope
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
@@ -41,7 +34,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verifyNoInteractions
 import java.util.concurrent.LinkedBlockingQueue
@@ -69,10 +61,9 @@ internal class StoppedSnapshotExecutorTest {
             // Given
             val proxy = fixture.client()
             val executor = stoppedExecutor()
-            val coreFeature = mock<CoreFeature> { on { contextExecutorService } doReturn executor }
-            val contextProvider = mock<ContextProvider>()
-            fixture.flagsScope =
-                { SdkFeature(coreFeature, contextProvider, it.unwrap<Feature>(), fixture.core.internalLogger) }
+            fixture.flagsScope = {
+                SnapshotTestScopes.contextScope(it.unwrap<Feature>(), executor, fixture.core.internalLogger)
+            }
 
             // When
             proxy.admitSnapshotExposure("flag", assignment, subject, send, decisions::add)
@@ -106,14 +97,7 @@ internal class StoppedSnapshotExecutorTest {
             // Given
             val proxy = fixture.client()
             val writer = mock<EventBatchWriter>()
-            val io =
-                AsyncEventWriteScope(
-                    stoppedExecutor(),
-                    writer,
-                    Any(),
-                    Feature.FLAGS_FEATURE_NAME,
-                    fixture.core.internalLogger
-                )
+            val io = SnapshotTestScopes.writeScope(stoppedExecutor(), writer, fixture.core.internalLogger)
             fixture.flagsScope = { scope ->
                 object : FeatureScope by scope {
                     override fun withWriteContext(
