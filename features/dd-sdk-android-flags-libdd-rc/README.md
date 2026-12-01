@@ -4,7 +4,7 @@
 
 ## Test vectors
 
-The vectors come from [DataDog/ffe-system-test-data](https://github.com/DataDog/ffe-system-test-data), folder `response-signing/rc-detached/`, at commit `b2dac16410b67cb4d286386109751ed4b3cdff3b` (branch `leo.romanovsky/rc-detached-signing-vectors`). All mobile prototypes use the same files.
+The vectors come from [DataDog/ffe-system-test-data](https://github.com/DataDog/ffe-system-test-data), folder `response-signing/rc-detached/`, at commit `44876adc6b41a57a267443b8c91925ff6c828513` (branch `leo.romanovsky/rc-detached-signing-vectors`). All mobile prototypes use the same files.
 
 - `ci/feature-flags-precomputed-fixtures.json` pins them as the source `rc-detached-signing`, with `exclude: ["keys/"]`.
 - `ci/sync-feature-flags-precomputed-fixtures.py` fetches them into the git-ignored `fixtures/`. The Gradle task `pullFeatureFlagsFixtures` runs it before the unit tests and before the test assets merge.
