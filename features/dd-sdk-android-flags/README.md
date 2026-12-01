@@ -69,10 +69,53 @@ The API can change or be removed in a minor release, based on customer feedback.
 The SDK does not send `X-stream`. Signed and unsigned requests keep their ordinary transport selection.
 The edge buffers the responses that it signs, because a v1 proof covers the whole body.
 
-The first public response-signing protocol is v1. The SDK advertises
-`response-signing-v1`, sends signature version `1`, and verifies the
+The SDK has two proof formats. v2 is the default in this prototype. v1 stays available, so the two can be
+compared. The format is an internal setting (`ResponseSigningConfiguration.version`). It is not public API.
+The chain, time, high-water mark, leaf floor, modes and failure reasons are the same for v1 and v2.
+
+v2 is the FFE profile of RFC 9421 HTTP Message Signatures (ffe-system-test-data
+`response-signing/v2/PROFILE.md`):
+
+- A signed request sends `Accept-Signature` with label `ffe`, the full profile required set, a new
+  32-character lowercase hex nonce from `SecureRandom`, the v2 `tag` and `alg="ecdsa-p256-sha256"`. It also
+  sends `Content-Digest: sha-256=:<base64>:` over the exact request body. It sends no v1 header and no
+  capability. The request body is never compressed.
+- The response carries `Signature-Input` and `Signature` (label `ffe`), the leaf and chain headers of v1, and
+  `x-datadog-feature-flags-content-digest` over the decoded body.
+- The SDK parses `Signature-Input`, `Signature` and the digest headers with a strict RFC 8941 parser. A
+  duplicate parameter key or a second `ffe` member fails. Other labels are ignored.
+- The SDK builds the signature base from its own request copy and from the response. It never uses a base
+  that the server sends, and it never logs the base, because the base contains the client token.
+- The signature is raw `r || s` (64 bytes). The SDK checks that `r` and `s` are in `[1, n-1]` and converts
+  them to DER for `SHA256withECDSA`, because the P1363 format is not on every Android API level.
+- The SDK acts on `dd-flag-selection-ignored` and `x-datadog-feature-flags-minimum-leaf-not-before` only when
+  the signature covers them.
+- The response body limit is 2 MiB, as in v1. The SDK parses the same bytes that it hashed.
+
+A v2 failure has the cross-SDK reason code of the table below and a v2 rule code. The rule code goes to the
+`rule` telemetry property and to the maintainer log. It is never in the user message, and it adds no
+telemetry identity. The codes are the corpus rule codes of `response-signing/v2/README.md`, in check order:
+
+| Rule code | Reason |
+| --- | --- |
+| `request-shape` (Android only: not a POST over HTTPS, user info, fragment, or a body over 1 MiB), `accept-signature`, `request-digest`, `duplicate-request-header`, `request-header-not-ascii`, `combined-semantic-header` | `unsupported-request` |
+| `response-status`, `signature-input-syntax`, `signature-syntax`, `duplicate-proof` | `invalid-proof` |
+| `missing-proof` | `missing-proof` |
+| `component-not-allowed`, `component-duplicate`, `required-component-missing`, `request-header-not-covered` | `invalid-proof` |
+| `parameter-alg`, `parameter-tag`, `parameter-nonce`, `parameter-keyid`, `parameter-created`, `parameter-expires` | `invalid-proof` |
+| `certificate-base64`, `certificate-size`, `chain-count`, `chain-encoding` | `invalid-proof` |
+| `covered-component-absent`, `multiple-field-lines`, `header-value-not-ascii`, `minimum-leaf-not-before` (Android only: a covered value that is not canonical unix seconds) | `invalid-proof` |
+| `response-time`, `certificate-time` | `expired-proof` |
+| `chain` (Android only: one code for every v1 chain rule) | `invalid-certificate` |
+| `response-digest-syntax`, `signature-length`, `signature-encoding` | `invalid-proof` |
+| `response-digest`, `signature-mismatch` | `invalid-signature` |
+
+A covered response header value with a comma, other than the chain, is `multiple-field-lines`. So a stack
+that joins two field lines fails as `invalid-proof`.
+
+v1 advertises `response-signing-v1`, sends signature version `1`, and verifies the
 `datadog.feature-flags.precomputed-assignments.v1` transcript.
-X.509 v3 certificate encoding is unchanged.
+X.509 v3 certificate encoding is unchanged. The v1 rules below also apply to v2 where this section says so.
 
 A v1 response carries the leaf in `x-datadog-feature-flags-signing-certificate` and
 1 to 3 intermediates in `x-datadog-feature-flags-signing-chain`. The chain value is
@@ -132,7 +175,8 @@ Signed header lists:
 The SDK pins one root: `CN=Datadog Customer Signing Root CA - staging`, SHA-256
 `0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934`. A response never
 supplies the root. The SDK uses no system trust store and downloads no certificates.
-Every certificate, including the root, must satisfy `notBefore <= now < notAfter`.
+Every certificate, including the root, must satisfy `notBefore <= now < notAfter`. A root that issued the
+chain but is outside its validity gives `expired-proof`.
 Each child validity must be inside its parent validity. The SDK does not check leaf issuance freshness.
 A leaf validity (`notAfter - notBefore`) of more than 432300 s (120 h plus a 5 min backdate, the issuance
 policy) gives `invalid-certificate`. The build floor relies on this bound. Intermediates have no such limit.
@@ -272,10 +316,11 @@ corpus and native host-JVM tests are development evidence; Android device/provid
 iOS API review, production anchor provisioning, and operational rollout approval remain
 release prerequisites.
 
-The signing fixtures come from ffe-system-test-data through the shared fixture pipeline. Two sources in
-`ci/feature-flags-precomputed-fixtures.json` pin `response-signing/v1/` and `response-signing/chain/`. The fetch
-writes them to the git-ignored `src/test/resources/response-signing-v1/` and `src/test/resources/response-signing-chain/`
-folders before unit tests and instrumented test assets are built. `SOURCE.json` in each folder records the commit and
+The signing fixtures come from ffe-system-test-data through the shared fixture pipeline. Three sources in
+`ci/feature-flags-precomputed-fixtures.json` pin `response-signing/v1/`, `response-signing/v2/` and
+`response-signing/chain/`. The fetch writes them to the git-ignored `src/test/resources/response-signing-v1/`,
+`src/test/resources/response-signing-v2/` and `src/test/resources/response-signing-chain/` folders before unit tests
+and instrumented test assets are built. `SOURCE.json` in each folder records the commit and
 file checksums.
 The JVM and Android instrumented verifier tests discover every manifest-listed suite and check its checksum and counts.
 They assert the acceptance decision for every response vector in the manifest, and the exact transcript for each
@@ -283,6 +328,9 @@ vector that is expected to pass. The JVM test also checks the reason code of eac
 A case `anchor_der_base64` replaces the file anchor for that case.
 Clients do not run the `signing_cases`, because they hold no signing keys.
 `rejection_reason` is a rule code; the tests do not compare native error messages.
+`ResponseSigningV2ConformanceTest` runs every v2 response case. It asserts the decision, the `sdk_reason`, the
+exact signature base of each accepted case, and the rule code outside the v1 chain rules and the `spec_reading`
+cases. `ResponseSigningV2Test` tests each v2 verifier rule with responses that it signs with the chain credentials.
 `ResponseSigningChainTest` adds test-CA-issued chains and minted profile cases, including
 nonminimal KeyUsage named bits, with the fetched test-only credentials in `src/test/resources/response-signing-chain/`.
 
