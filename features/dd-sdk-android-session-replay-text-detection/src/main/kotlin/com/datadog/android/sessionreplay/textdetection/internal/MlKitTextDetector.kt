@@ -37,19 +37,26 @@ import java.util.concurrent.atomic.AtomicInteger
  * [detectTextRegions] and not on the main thread, where [TextDetectionExtensionSupport] is usually
  * built while the app configures the SDK.
  *
- * Everything after the in-flight check runs on [executor], which must run one task at a time:
- * starting the recognition, the timeout and ML Kit's callbacks, so every result of a recognition
- * is reported there. Two results are reported on the calling thread instead: a request turned away
- * by the in-flight limit, and one that an executor rejects. A turned-away request is never queued,
- * because its callback holds its capture, and an executor that stalls, for example while making the
- * recognizer, would then keep an unbounded number of them. The timeout runs on [executor] too, so
- * work that blocks it, such as making the recognizer, delays the timeout until it returns.
+ * Everything after the pixel and in-flight checks runs on [executor], which must run one task at a
+ * time: starting the recognition, the timeout and ML Kit's callbacks, so every result of a
+ * recognition is reported there. Three results are reported on the calling thread instead: a capture
+ * over [maxPixels], a request turned away by the in-flight limit, and one that an executor rejects.
+ * A turned-away request is never queued, because its callback holds its capture, and an executor
+ * that stalls, for example while making the recognizer, would then keep an unbounded number of
+ * them. The timeout runs on [executor] too, so work that blocks it, such as making the recognizer,
+ * delays the timeout until it returns.
  *
  * At most [maxInFlight] recognitions are unfinished at once, counted on the calling thread before
  * anything is queued, and a request beyond that resolves to [TextDetectionOutcome.Unavailable]
  * without starting recognition. The timeout does not cancel ML Kit's work, so a recognition counts
  * until ML Kit ends it, even after its timeout has fired; otherwise captures arriving faster than
  * ML Kit recognizes would queue bitmaps without bound.
+ *
+ * A capture of more than [maxPixels] pixels resolves to [TextDetectionOutcome.Unavailable] without
+ * starting recognition. A text-heavy capture that large takes longer than the time that Session
+ * Replay gives detection, and ML Kit goes on working after that time is up, so the work would only
+ * be discarded. A large capture without text, which would have finished in time, is given up as
+ * well: its size is all that can be checked beforehand.
  *
  * A failure while setting up or running a recognition is logged to [internalLogger], once, before
  * it resolves to [TextDetectionOutcome.Unavailable]. [TextDetectionExtensionSupport] is built before
@@ -59,6 +66,7 @@ internal class MlKitTextDetector(
     private val executor: ScheduledExecutorService,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
     private val maxInFlight: Int = DEFAULT_MAX_IN_FLIGHT,
+    private val maxPixels: Long = DEFAULT_MAX_PIXELS,
     private val recognizer: Lazy<TextRecognizer> = lazy {
         @Suppress("UnsafeThirdPartyFunctionCall") // failures are caught in Detection.start
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -73,7 +81,7 @@ internal class MlKitTextDetector(
     private val inFlight = AtomicInteger(0)
 
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
-        if (!tryAcquireSlot()) {
+        if (bitmap.exceedsPixelLimit() || !tryAcquireSlot()) {
             onComplete(TextDetectionOutcome.Unavailable)
             return
         }
@@ -89,6 +97,9 @@ internal class MlKitTextDetector(
     } catch (@Suppress("SwallowedException") e: RejectedExecutionException) {
         false
     }
+
+    // Multiplied as Long: the pixel count of a large bitmap does not fit an Int.
+    private fun Bitmap.exceedsPixelLimit(): Boolean = width.toLong() * height > maxPixels
 
     private fun tryAcquireSlot(): Boolean {
         if (inFlight.incrementAndGet() <= maxInFlight) return true
@@ -177,6 +188,10 @@ internal class MlKitTextDetector(
             "ML Kit text recognition failed, so text presence can't be verified"
         private const val DEFAULT_TIMEOUT_MS = 2_000L
         private const val DEFAULT_MAX_IN_FLIGHT = 8
+
+        // About where recognizing a text-heavy capture on a recent phone reaches the 45 ms that detection
+        // is given at most: 30 ms at 0.16 MP and 63 ms at 1.3 MP. Slower phones reach it sooner.
+        private const val DEFAULT_MAX_PIXELS = 600_000L
         private const val NO_ROTATION = 0
     }
 }

@@ -360,6 +360,66 @@ internal class MlKitTextDetectorTest {
     }
 
     @Test
+    fun `M report Unavailable without queueing anything W detectTextRegions() {capture over the pixel limit}`() {
+        // Given
+        val queued = givenQueuedExecutor()
+        givenBitmapSize(width = 1_000, height = 1_001)
+        val detector = createDetector(maxPixels = 1_000_000L)
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        assertThat(queued).isEmpty()
+        verifyNoInteractions(mockRecognizer)
+    }
+
+    @Test
+    fun `M recognize the capture W detectTextRegions() {capture at the pixel limit}`() {
+        // Given
+        givenBitmapSize(width = 1_000, height = 1_000)
+        givenRecognized(block(mock()))
+        val detector = createDetector(maxPixels = 1_000_000L)
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes.single()).isInstanceOf(TextDetectionOutcome.Detected::class.java)
+    }
+
+    @Test
+    fun `M report Unavailable W detectTextRegions() {pixel count does not fit an Int}`() {
+        // Given
+        givenBitmapSize(width = 65_536, height = 65_536)
+        val detector = createDetector(maxPixels = 1_000_000L)
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        verifyNoInteractions(mockRecognizer)
+    }
+
+    @Test
+    fun `M admit a new request W detectTextRegions() {an earlier capture was over the pixel limit}`() {
+        // Given
+        givenRecognized(block(mock()))
+        val detector = createDetector(maxInFlight = 1, maxPixels = 1_000_000L)
+        givenBitmapSize(width = 2_000, height = 2_000)
+        detector.detectTextRegions(mockBitmap, {})
+        givenBitmapSize(width = 100, height = 100)
+
+        // When
+        detector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes.single()).isInstanceOf(TextDetectionOutcome.Detected::class.java)
+    }
+
+    @Test
     fun `M admit a new request W detectTextRegions() {an earlier request was rejected by the executor}`() {
         // Given
         whenever(mockExecutor.execute(any()))
@@ -520,14 +580,21 @@ internal class MlKitTextDetectorTest {
     private fun createDetector(
         recognizer: Lazy<TextRecognizer> = lazyOf(mockRecognizer),
         imageFactory: (Bitmap) -> InputImage = { mock() },
-        maxInFlight: Int = Int.MAX_VALUE
+        maxInFlight: Int = Int.MAX_VALUE,
+        maxPixels: Long = Long.MAX_VALUE
     ) = MlKitTextDetector(
         executor = mockExecutor,
         maxInFlight = maxInFlight,
+        maxPixels = maxPixels,
         recognizer = recognizer,
         imageFactory = imageFactory,
         internalLogger = mockInternalLogger
     )
+
+    private fun givenBitmapSize(width: Int, height: Int) {
+        whenever(mockBitmap.width) doReturn width
+        whenever(mockBitmap.height) doReturn height
+    }
 
     private fun givenQueuedExecutor(): ArrayDeque<Runnable> {
         val queued = ArrayDeque<Runnable>()
