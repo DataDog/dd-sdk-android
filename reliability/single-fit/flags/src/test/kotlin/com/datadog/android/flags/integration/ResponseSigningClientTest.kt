@@ -544,7 +544,9 @@ internal class ResponseSigningClientTest {
         queue.removeFirst().run()
         // Then
         assertThat(requests).hasSize(1)
-        assertThat(requests.single().header(PREFIX + "signature-version")).isEqualTo("1")
+        assertThat(requests.single().header("accept-signature"))
+            .contains("tag=\"datadog.feature-flags.precomputed-assignments.v2\"")
+        assertThat(requests.single().header(PREFIX + "signature-version")).isNull()
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
         assertThat(store.operations).isZero()
     }

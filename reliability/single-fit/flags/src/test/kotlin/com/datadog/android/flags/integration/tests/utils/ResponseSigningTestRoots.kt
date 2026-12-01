@@ -15,23 +15,28 @@ import com.datadog.android.flags.ResponseSigningMode
 /**
  * Opts into response signing with test-only anchors. The public API pins the staging root only, and test
  * credentials cannot chain to it, so this sets the internal test override through reflection. [buildFloor] is 0 by
- * default, because the shared fixtures run at times before the release build floor.
+ * default, because the shared fixtures run at times before the release build floor. [version] is the
+ * `ResponseSigningVersion` name; these tests sign v1 transcripts, so it is `V1` by default.
  */
 internal fun FlagsConfiguration.Builder.responseSigningWithTestRoots(
     mode: ResponseSigningMode,
     roots: List<String>,
     expireVerifiedFlags: Boolean = false,
-    buildFloor: Long = 0L
+    buildFloor: Long = 0L,
+    version: String = "V1"
 ): FlagsConfiguration.Builder {
     experimentalResponseSigning(mode)
+    val versionClass = Class.forName("com.datadog.android.flags.internal.signing.ResponseSigningVersion")
+    val versionValue = versionClass.enumConstants.first { (it as Enum<*>).name == version }
     val configuration = Class.forName("com.datadog.android.flags.internal.signing.ResponseSigningConfiguration")
         .getDeclaredConstructor(
             ResponseSigningMode::class.java,
             List::class.java,
             Boolean::class.javaPrimitiveType,
-            Long::class.javaPrimitiveType
+            Long::class.javaPrimitiveType,
+            versionClass
         )
-        .newInstance(mode, roots.toList(), expireVerifiedFlags, buildFloor)
+        .newInstance(mode, roots.toList(), expireVerifiedFlags, buildFloor, versionValue)
     FlagsConfiguration.Builder::class.java.getDeclaredField("responseSigning").apply {
         isAccessible = true
         set(this@responseSigningWithTestRoots, configuration)
