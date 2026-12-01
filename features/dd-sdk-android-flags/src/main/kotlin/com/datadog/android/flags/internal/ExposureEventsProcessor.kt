@@ -41,6 +41,12 @@ internal class ExposureEventsProcessor(
     @Suppress("UnsafeThirdPartyFunctionCall") // maxSize > 0
     private val exposuresSentCache = LruCache<CacheKey, CacheValue>(MAX_CACHE_ENTRIES)
 
+    override fun isEventRecorded(flagKey: String, context: EvaluationContext, data: UnparsedFlag): Boolean {
+        val cacheKey = CacheKey(targetingKey = context.targetingKey, flagKey = flagKey)
+        val cacheValue = data.toCacheValue()
+        return synchronized(exposuresSentCache) { exposuresSentCache[cacheKey] == cacheValue }
+    }
+
     override fun processEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): Boolean {
         val cacheKey = CacheKey(targetingKey = context.targetingKey, flagKey = flagKey)
         val cacheValue = data.toCacheValue()

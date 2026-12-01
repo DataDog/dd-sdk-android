@@ -92,6 +92,23 @@ internal class ExposureEventsProcessorTest {
     }
 
     @Test
+    fun `M inspect without recording W isEventRecorded()`() {
+        // Given
+        val fakeContext = EvaluationContext(targetingKey = fakeTargetingKey)
+
+        // When
+        val before = testedProcessor.isEventRecorded(fakeFlagKey, fakeContext, fakeFlag)
+        val recorded = testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
+        val after = testedProcessor.isEventRecorded(fakeFlagKey, fakeContext, fakeFlag)
+
+        // Then
+        assertThat(before).isFalse()
+        assertThat(recorded).isFalse()
+        assertThat(after).isTrue()
+        verify(mockRecordWriter).write(any())
+    }
+
+    @Test
     fun `M report a new exposure W processEvent() {variant or serial id changes}`(
         @StringForgery fakeOtherVariationKey: String,
         @LongForgery(min = 0L, max = Long.MAX_VALUE - 1) fakeSerialId: Long

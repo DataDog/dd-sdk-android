@@ -133,6 +133,22 @@ internal class ConvertersTest {
     }
 
     @Test
+    fun `M preserve extended details scalar W toProviderEvaluation()`() {
+        // Given
+        val encoded = "{\"version\":1,\"parentEvaluations\":[]}"
+        val details = ResolutionDetails(
+            value = true,
+            flagMetadata = mapOf("__dd_extended_evaluation_details" to encoded)
+        )
+
+        // When
+        val metadata = details.toProviderEvaluation().metadata
+
+        // Then
+        assertThat(metadata.getString("__dd_extended_evaluation_details")).isEqualTo(encoded)
+    }
+
+    @Test
     fun `M preserve invalid typed opt out W toDatadogEvaluationContext()`() {
         // Given
         val key = "dd_experimentation_opt_out_at"

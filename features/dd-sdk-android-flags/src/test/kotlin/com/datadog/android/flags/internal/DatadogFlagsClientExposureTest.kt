@@ -12,14 +12,20 @@ import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
+import com.datadog.android.flags.internal.model.EXTENDED_EVALUATION_DETAILS_METADATA_KEY
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetailsCodec
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.PrecomputedFlagEvaluationError
+import com.datadog.android.flags.internal.model.ResolvedDependencyEvaluation
 import com.datadog.android.flags.internal.model.SplitFeature
 import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.DoubleForgery
@@ -63,6 +69,9 @@ internal class DatadogFlagsClientExposureTest {
     lateinit var mockInternalLogger: InternalLogger
 
     @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
+    @Mock
     lateinit var mockFlagsRepository: FlagsRepository
 
     @Mock
@@ -93,6 +102,8 @@ internal class DatadogFlagsClientExposureTest {
     @BeforeEach
     fun `set up`(forge: Forge) {
         whenever(mockFeatureSdkCore.internalLogger) doReturn mockInternalLogger
+        whenever(mockFeatureSdkCore.timeProvider) doReturn mockTimeProvider
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn 1_700_000_000_123L
         fakeContext = EvaluationContext(forge.anAlphabeticalString())
         fakeFlag = forge.getForgery<PrecomputedFlag>().copy(
             variationType = VariationType.BOOLEAN.value,
@@ -214,6 +225,140 @@ internal class DatadogFlagsClientExposureTest {
         )
         assertThat(result.recordExposure as Any?).isNotNull()
         verifyNoInteractions(mockProcessor)
+    }
+
+    @Test
+    fun `M attach dependency envelope before native tracking W resolve()`(forge: Forge) {
+        // Given
+        val fakeDependencyKey = forge.anAlphabeticalString()
+        val fakeDependency = fakeFlag.copy(
+            allocationKey = forge.anAlphabeticalString(),
+            variationKey = forge.anAlphabeticalString(),
+            serialId = 9
+        )
+        whenever(mockProcessor.isEventRecorded(fakeDependencyKey, fakeContext, fakeDependency)) doReturn false
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn FlagEvaluationSnapshot(
+            flag = fakeFlag,
+            context = fakeContext,
+            observeFullEvaluationData = true,
+            dependencyEvaluations = listOf(
+                ResolvedDependencyEvaluation(fakeDependencyKey, fakeDependency, isPresentInAssignment = true)
+            )
+        )
+
+        // When
+        val result = testedClient.resolve(fakeFlagKey, false)
+        val encoded = result.flagMetadata[EXTENDED_EVALUATION_DETAILS_METADATA_KEY] as? String
+        val envelope = ExtendedEvaluationDetailsCodec.decode(encoded)
+
+        // Then
+        assertThat(result.value).isTrue()
+        assertThat(result.flagMetadata).containsEntry("allocationKey", fakeFlag.allocationKey)
+        val decoded = checkNotNull(envelope) { "Expected dependency envelope" }
+        assertThat(decoded.evaluatedAtMs).isEqualTo(1_700_000_000_123L)
+        assertThat(decoded.observeFullEvaluationData).isTrue()
+        assertThat(decoded.parentEvaluations.single().flagKey).isEqualTo(fakeDependencyKey)
+        assertThat(decoded.parentEvaluations.single().exposureCacheHit).isFalse()
+        verify(mockProcessor).isEventRecorded(fakeDependencyKey, fakeContext, fakeDependency)
+        verify(mockProcessor).processEvent(fakeDependencyKey, fakeContext, fakeDependency)
+    }
+
+    @Test
+    fun `M keep deferred live cache transition W resolveDeferringExposure() + recordExposure()`(forge: Forge) {
+        // Given
+        val fakeDependencyKey = forge.anAlphabeticalString()
+        val fakeDependency = fakeFlag.copy(
+            allocationKey = forge.anAlphabeticalString(),
+            variationKey = forge.anAlphabeticalString()
+        )
+        whenever(mockProcessor.isEventRecorded(fakeDependencyKey, fakeContext, fakeDependency)) doReturn false
+        whenever(mockProcessor.processEvent(fakeDependencyKey, fakeContext, fakeDependency)) doReturn true
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn FlagEvaluationSnapshot(
+            flag = fakeFlag.copy(doLog = false),
+            context = fakeContext,
+            observeFullEvaluationData = false,
+            dependencyEvaluations = listOf(
+                ResolvedDependencyEvaluation(fakeDependencyKey, fakeDependency, isPresentInAssignment = true)
+            )
+        )
+        val resolution = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+        val encoded = resolution.details.flagMetadata[EXTENDED_EVALUATION_DETAILS_METADATA_KEY] as? String
+        val provisional = ExtendedEvaluationDetailsCodec.decode(encoded)
+
+        // When
+        val live = checkNotNull(resolution.dependencyExposures.single().recordExposure).invoke()
+
+        // Then
+        assertThat(provisional?.parentEvaluations?.single()?.exposureCacheHit).isFalse()
+        assertThat(live).isTrue()
+        verify(mockProcessor).isEventRecorded(fakeDependencyKey, fakeContext, fakeDependency)
+        verify(mockProcessor).processEvent(fakeDependencyKey, fakeContext, fakeDependency)
+    }
+
+    @Test
+    fun `M attach failed dependency envelope W resolve() {root error}`(forge: Forge) {
+        // Given
+        val fakeDependencyKey = forge.anAlphabeticalString()
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn FlagEvaluationSnapshot(
+            flag = null,
+            context = fakeContext,
+            observeFullEvaluationData = false,
+            evaluationError = PrecomputedFlagEvaluationError(ErrorCode.GENERAL.name),
+            dependencyEvaluations = listOf(
+                ResolvedDependencyEvaluation(
+                    flagKey = fakeDependencyKey,
+                    errorCode = "BACKEND_NATIVE_ERROR",
+                    errorMessage = "sensitive"
+                )
+            )
+        )
+
+        // When
+        val result = testedClient.resolve(fakeFlagKey, false)
+        val encoded = result.flagMetadata[EXTENDED_EVALUATION_DETAILS_METADATA_KEY] as? String
+        val parent = ExtendedEvaluationDetailsCodec.decode(encoded)?.parentEvaluations?.single()
+
+        // Then
+        assertThat(result.value).isFalse()
+        assertThat(result.reason).isEqualTo(ResolutionReason.ERROR)
+        assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(parent?.flagKey).isEqualTo(fakeDependencyKey)
+        assertThat(parent?.errorCode?.name).isEqualTo(ErrorCode.GENERAL.name)
+        assertThat(parent?.sanitizedErrorMessage).isNull()
+        verifyNoInteractions(mockProcessor)
+    }
+
+    @Test
+    fun `M preserve root metadata W resolve() {dependency envelope cannot encode}`(forge: Forge) {
+        // Given
+        val invalidDependency = fakeFlag.copy(
+            variationType = VariationType.OBJECT.value,
+            variationValue = "not-json",
+            doLog = false
+        )
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn FlagEvaluationSnapshot(
+            flag = fakeFlag,
+            context = fakeContext,
+            observeFullEvaluationData = false,
+            dependencyEvaluations = listOf(
+                ResolvedDependencyEvaluation(
+                    flagKey = forge.anAlphabeticalString(),
+                    flag = invalidDependency,
+                    isPresentInAssignment = false
+                )
+            )
+        )
+
+        // When
+        val result = testedClient.resolve(fakeFlagKey, false)
+
+        // Then
+        assertThat(result.value).isTrue()
+        assertThat(result.variant).isEqualTo(fakeFlag.variationKey)
+        assertThat(result.flagMetadata)
+            .containsEntry("allocationKey", fakeFlag.allocationKey)
+            .containsEntry("__dd_observe_full_evaluation_data", false)
+            .doesNotContainKey(EXTENDED_EVALUATION_DETAILS_METADATA_KEY)
     }
 
     @Test

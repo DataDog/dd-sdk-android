@@ -12,6 +12,9 @@ import com.datadog.tools.annotation.NoOpImplementation
 
 @NoOpImplementation
 internal interface EventsProcessor {
+    /** Returns the current cache verdict without recording or writing an exposure. */
+    fun isEventRecorded(flagKey: String, context: EvaluationContext, data: UnparsedFlag): Boolean? = null
+
     /**
      * Records the exposure and writes it when it was not recorded yet.
      * @return true if the same exposure was already recorded for this subject.
