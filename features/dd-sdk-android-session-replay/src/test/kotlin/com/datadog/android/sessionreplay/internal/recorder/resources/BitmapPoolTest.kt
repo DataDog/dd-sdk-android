@@ -336,6 +336,23 @@ internal class BitmapPoolTest {
     }
 
     @Test
+    fun `M clear the bitmap without holding the pool lock W getBitmapByProperties() { pooled bitmap }`() {
+        // Given
+        testedCache.put(mockBitmap)
+        var isLockHeldWhileClearing: Boolean? = null
+        doAnswer {
+            isLockHeldWhileClearing = Thread.holdsLock(testedCache)
+            null
+        }.`when`(mockBitmap).eraseColor(Color.TRANSPARENT)
+
+        // When
+        testedCache.getBitmapByProperties(width, height, mockConfig)
+
+        // Then
+        assertThat(isLockHeldWhileClearing).isFalse()
+    }
+
+    @Test
     fun `M remove bitmap from pool W clear()`() {
         // Given
         testedCache.put(mockBitmap)

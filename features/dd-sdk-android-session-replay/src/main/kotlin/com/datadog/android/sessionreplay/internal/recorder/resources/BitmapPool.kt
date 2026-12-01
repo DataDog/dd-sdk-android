@@ -92,20 +92,10 @@ internal class BitmapPool(
         }
     }
 
-    @Synchronized
+    // The bitmap is cleared after the lock is released, as onTrimMemory waits for the lock on the main thread. Being
+    // marked as used, it cannot be handed to another caller meanwhile.
     override fun get(key: String): Bitmap? {
-        val bitmapsWithReqDimensions = bitmapsBySize[key] ?: return null
-
-        // find the first unused bitmap, mark it as used and return it
-        return bitmapsWithReqDimensions.find {
-            bitmapPoolHelper.safeCall {
-                @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
-                !usedBitmaps.contains(it)
-            } ?: false
-        }?.apply {
-            markBitmapAsUsed(this)
-            prepareForReuse(this)
-        }
+        return takeFreeBitmap(key)?.also { prepareForReuse(it) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {}
@@ -127,6 +117,19 @@ internal class BitmapPool(
     internal fun getBitmapByProperties(width: Int, height: Int, config: Config?): Bitmap? {
         val key = bitmapPoolHelper.generateKey(width, height, config)
         return get(key)
+    }
+
+    @Synchronized
+    private fun takeFreeBitmap(key: String): Bitmap? {
+        val bitmapsWithReqDimensions = bitmapsBySize[key] ?: return null
+
+        // find the first unused bitmap, mark it as used and return it
+        return bitmapsWithReqDimensions.find {
+            bitmapPoolHelper.safeCall {
+                @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
+                !usedBitmaps.contains(it)
+            } ?: false
+        }?.apply { markBitmapAsUsed(this) }
     }
 
     private fun markBitmapAsFree(bitmap: Bitmap) {
