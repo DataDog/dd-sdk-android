@@ -543,6 +543,7 @@ internal class ExperimentationOptOutTest {
         assertThat(afterContext.errorCode).isNull()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @ParameterizedTest
     @MethodSource("independentControls")
     fun `M keep telemetry and experimentation independent W initialize() {OpenFeature}`(
@@ -568,8 +569,12 @@ internal class ExperimentationOptOutTest {
         val context = ImmutableContext("subject", attributes)
 
         // When
-        provider.initialize(context)
-        val result = provider.getBooleanEvaluation("flag", false, context)
+        OpenFeatureAPI.setProviderAndWait(
+            provider,
+            context,
+            UnconfinedTestDispatcher(testScheduler)
+        )
+        val result = OpenFeatureAPI.getClient().getBooleanDetails("flag", false)
         stubSdkCore.stopFeatures()
 
         // Then
