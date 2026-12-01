@@ -1,0 +1,2 @@
+fun DatadogFirstRenderRoot(modifier: androidx.compose.ui.Modifier = Modifier, screenName: String = "screen", sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance(), content: () -> Unit)
+fun DatadogTrace(tag: String, modifier: androidx.compose.ui.Modifier = Modifier, content: androidx.compose.foundation.layout.BoxScope.() -> Unit)

@@ -607,6 +607,7 @@ datadog:
       - "kotlin.collections.MutableIterator.hasNext()"
       - "kotlin.collections.MutableList.add(com.datadog.android.api.InternalLogger.Target)"
       - "kotlin.collections.MutableList.add(com.datadog.android.core.internal.persistence.Batch)"
+      - "kotlin.collections.MutableList.add(com.datadog.android.compose.trace.internal.FirstRenderController.RecordedInterval)"
       - "kotlin.collections.MutableList.add(com.datadog.android.core.internal.persistence.tlvformat.TLVBlock)"
       - "kotlin.collections.MutableList.add(com.datadog.android.profiling.internal.telemetry.ProfilingTelemetryEvent)"
       - "kotlin.collections.MutableList.add(com.datadog.android.internal.profiling.ProfilerEvent.RumAnrEvent)"
