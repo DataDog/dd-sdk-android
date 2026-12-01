@@ -176,6 +176,9 @@ internal class RumViewScopeAttributePropagationTest {
     @Forgery
     lateinit var fakeDatadogContext: DatadogContext
 
+    @StringForgery
+    lateinit var fakeResourceUrl: String
+
     @BoolForgery
     var fakeHasReplay: Boolean = false
 
@@ -835,7 +838,7 @@ internal class RumViewScopeAttributePropagationTest {
         testedScope.handleEvent(
             RumRawEvent.StartResource(
                 resourceKey,
-                "https://example.com/slow",
+                fakeResourceUrl,
                 RumResourceMethod.GET,
                 emptyMap(),
                 eventTime = fakeEventTime
@@ -879,7 +882,7 @@ internal class RumViewScopeAttributePropagationTest {
         testedScope.handleEvent(
             RumRawEvent.StartResource(
                 Any(),
-                "https://example.com/slow",
+                fakeResourceUrl,
                 RumResourceMethod.GET,
                 emptyMap(),
                 eventTime = fakeEventTime

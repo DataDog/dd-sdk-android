@@ -17,6 +17,7 @@ import com.datadog.android.rum.RumErrorSource
 import com.datadog.android.rum.RumResourceKind
 import com.datadog.android.rum.RumResourceMethod
 import com.datadog.android.rum.configuration.ViewEventWriteConfig
+import com.datadog.android.rum.integration.tests.assertj.RumEventAssert
 import com.datadog.android.rum.integration.tests.assertj.hasRumEvent
 import com.datadog.android.rum.integration.tests.assertj.hasRumViewUpdateEvent
 import com.datadog.android.rum.integration.tests.elmyr.RumIntegrationForgeConfigurator
@@ -28,6 +29,7 @@ import com.datadog.android.tests.assertj.StubEventsAssert.Companion.assertThat
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
+import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
@@ -1324,6 +1326,49 @@ class ManualTrackingRumTest {
                 hasActionName(actionName)
                 hasContextAttribute(attributeKey, attributeValue)
             }
+    }
+
+    // endregion
+
+    // region View attributes after view switch
+
+    @RepeatedTest(16)
+    fun `M not leak view attribute into view A W startView(A) + startResource() + startView(B) + addViewAttrs()`(
+        @StringForgery viewKeyA: String,
+        @StringForgery viewKeyB: String,
+        @StringForgery resourceKey: String,
+        @StringForgery resourceUrl: String,
+        @StringForgery attributeKey: String,
+        @StringForgery attributeValue: String
+    ) {
+        // Given
+        val rumMonitor = GlobalRumMonitor.get(stubSdkCore)
+
+        // When
+        rumMonitor.startView(viewKeyA, viewKeyA)
+        rumMonitor.startResource(resourceKey, RumResourceMethod.GET, resourceUrl)
+        stubSdkCore.advanceTimeBy(50)
+        rumMonitor.startView(viewKeyB, viewKeyB)
+        stubSdkCore.advanceTimeBy(50)
+        rumMonitor.addViewAttributes(mapOf(attributeKey to attributeValue))
+        stubSdkCore.advanceTimeBy(50)
+        rumMonitor.stopResource(resourceKey, 200, 10L, RumResourceKind.NATIVE)
+        stubSdkCore.advanceTimeBy(50)
+
+        // Then
+        val events = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
+            .map { JsonParser.parseString(it.eventData).asJsonObject }
+        // view updates are diffs without view.name, so filter by view.id
+        val viewAId = events
+            .first {
+                it.get("type")?.asString == "view" && it.getAsJsonObject("view")?.get("name")?.asString == viewKeyA
+            }
+            .getAsJsonObject("view").get("id").asString
+        val viewAEvents = events.filter { it.getAsJsonObject("view")?.get("id")?.asString == viewAId }
+        assertThat(viewAEvents).isNotEmpty
+        viewAEvents.forEach {
+            RumEventAssert.assertThat(it).doesNotHaveField("context.$attributeKey")
+        }
     }
 
     // endregion
