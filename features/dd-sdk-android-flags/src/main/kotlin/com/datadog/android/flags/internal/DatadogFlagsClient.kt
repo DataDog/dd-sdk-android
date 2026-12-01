@@ -17,6 +17,7 @@ import com.datadog.android.flags.FlagsSubscription
 import com.datadog.android.flags.StateObservable
 import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision
+import com.datadog.android.flags._FlagsInternalProxy.SnapshotExposureDecision.UNAVAILABLE
 import com.datadog.android.flags.internal.aggregation.EvaluationPrivacy
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKeyCache
@@ -819,13 +820,17 @@ internal class DatadogFlagsClient(
         sendToDatadog: Boolean,
         onDecision: (SnapshotExposureDecision) -> Unit
     ) {
-        val scope = featureSdkCore.getFeature(FLAGS_FEATURE_NAME)
+        val flagsFeatureScope = featureSdkCore.getFeature(FLAGS_FEATURE_NAME)
         val processor = exposureProcessor as? ExposureEventsProcessor
+        if (processor == null || flagsFeatureScope == null) {
+            onDecision(UNAVAILABLE)
+            return
+        }
         val target = assignmentAuthorization.targetingContext(context.copy(attributes = context.attributes.toMap()))
-        processor.submitSnapshot(scope, key, flag, target, sendToDatadog, onDecision) { record ->
+        processor.submitSnapshot(flagsFeatureScope, key, flag, target, sendToDatadog, onDecision) { record ->
             synchronized(telemetryLock) {
-                val protected = experimentationOptOut.enabled && ExperimentationOptOut.ATTRIBUTE in target.attributes
-                if (protected || !isCurrentResolutionContext(target)) SnapshotExposureDecision.UNAVAILABLE else record()
+                val isProtected = experimentationOptOut.enabled && ExperimentationOptOut.ATTRIBUTE in target.attributes
+                if (isProtected || !isCurrentResolutionContext(target)) UNAVAILABLE else record()
             }
         }
     }

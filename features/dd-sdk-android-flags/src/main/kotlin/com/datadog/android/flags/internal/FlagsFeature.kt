@@ -149,7 +149,7 @@ internal class FlagsFeature(
     }
 
     override fun onStop() {
-        (processor as? ExposureEventsProcessor)?.admissions?.close()
+        processor.close()
         dataWriter = NoOpRecordWriter()
         isInitialized = false // Allow re-initialization if feature is restarted
         synchronized(registeredClients) {

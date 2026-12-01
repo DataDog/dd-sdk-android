@@ -30,8 +30,8 @@ import java.util.concurrent.RejectedExecutionException
 internal class ExposureEventsProcessor(
     private val writer: RecordWriter,
     private val timeProvider: TimeProvider,
-    val writeEvents: Boolean = true,
-    val admissions: SnapshotAdmissionQueue? = null
+    private val writeEvents: Boolean = true,
+    private val admissions: SnapshotAdmissionQueue? = null
 ) : EventsProcessor {
 
     private data class CacheKey(
@@ -55,7 +55,30 @@ internal class ExposureEventsProcessor(
         }
     }
 
-    fun captureExposure(
+    override fun close() {
+        admissions?.close()
+    }
+
+    fun submitSnapshot(
+        flagsFeatureScope: FeatureScope,
+        key: String,
+        flag: UnparsedFlag,
+        context: EvaluationContext,
+        sendToDatadog: Boolean,
+        onDecision: (SnapshotExposureDecision) -> Unit,
+        ifAuthorized: (() -> SnapshotExposureDecision) -> SnapshotExposureDecision
+    ) {
+        if (admissions == null) {
+            onDecision(SnapshotExposureDecision.UNAVAILABLE)
+            return
+        }
+        val record = captureExposure(key, context, flag)
+        admissions.submit(flagsFeatureScope, sendToDatadog && writeEvents, onDecision) { writer ->
+            ifAuthorized { record(writer) }
+        }
+    }
+
+    private fun captureExposure(
         flagKey: String,
         context: EvaluationContext,
         data: UnparsedFlag
@@ -125,22 +148,4 @@ internal class ExposureEventsProcessor(
         // so entry count is easier to reason about than object-size estimates.
         private const val MAX_CACHE_ENTRIES = 5_000
     }
-}
-
-internal fun ExposureEventsProcessor?.submitSnapshot(
-    scope: FeatureScope?,
-    key: String,
-    flag: UnparsedFlag,
-    context: EvaluationContext,
-    sendToDatadog: Boolean,
-    onDecision: (SnapshotExposureDecision) -> Unit,
-    ifAuthorized: (() -> SnapshotExposureDecision) -> SnapshotExposureDecision
-) {
-    val queue = this?.admissions
-    if (queue == null || scope == null) {
-        onDecision(SnapshotExposureDecision.UNAVAILABLE)
-        return
-    }
-    val record = captureExposure(key, context, flag)
-    queue.submit(scope, sendToDatadog && writeEvents, onDecision) { writer -> ifAuthorized { record(writer) } }
 }
