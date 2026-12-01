@@ -114,6 +114,20 @@ internal class ResponseSigningChainTest {
             .also { assertThat(it).isNotEmpty }
 
     @Test
+    fun `M report an invalid certificate W verification() {v1, root not yet valid}`() {
+        // Given
+        val now = ROOT_A_NOT_BEFORE - 60
+        val request = request()
+        val headers = credential("one-intermediate").sign(request, BODY, now)
+
+        // When
+        val result = ResponseSigningVerifier(listOf(root("root-a"))).verification(request, 200, headers, BODY, now)
+
+        // Then
+        assertThat(result.failure).isEqualTo(ResponseSigningFailureReason.INVALID_CERTIFICATE)
+    }
+
+    @Test
     fun `M accept rotated leaves and intermediates W verify() {one verifier, one root}`() {
         // Given
         val testedVerifier = ResponseSigningVerifier(listOf(root("root-a")))
@@ -1075,6 +1089,9 @@ internal class ResponseSigningChainTest {
         private const val MINTED_NOW = 1780272000L
         private const val NEW_LEAF_NOT_AFTER = 1795654800L
         private const val HOUR = 3600L
+
+        // notBefore of response-signing-chain/root-a.pem: 2026-11-18T04:20:19Z.
+        private const val ROOT_A_NOT_BEFORE = 1794975619L
         private const val DAY = 86400L
 
         private const val BASIC_CONSTRAINTS = "551d13"

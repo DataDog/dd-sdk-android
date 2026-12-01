@@ -171,9 +171,12 @@ internal class ResponseSigningVerifier(
         )
     }
 
-    /** The v1 chain rules under the pinned anchors; v2 rule 8 uses them unchanged. */
+    /**
+     * The v1 chain rules under the pinned anchors, for v2 rule 8. The one difference from v1: a root that issued the
+     * chain but is outside its validity gives [ResponseSigningFailureReason.EXPIRED_PROOF], as on iOS and the browser.
+     */
     internal fun chain(leafBytes: ByteArray, chainBytes: List<ByteArray>, now: Long, issued: Long, expires: Long) =
-        chainCheck { verifiedChain(leafBytes, chainBytes, now, issued, expires) }
+        chainCheck { verifiedChain(leafBytes, chainBytes, now, issued, expires, rootTimeIsExpiry = true) }
 
     /** Client state of a response whose signature verified: the leaf floor, then the issued-at high-water mark. */
     internal fun admit(chain: VerifiedChain, issued: Long, now: Long, announcedMinimum: Long?) {
@@ -226,7 +229,8 @@ internal class ResponseSigningVerifier(
         chainBytes: List<ByteArray>,
         now: Long,
         issued: Long,
-        expires: Long
+        expires: Long,
+        rootTimeIsExpiry: Boolean = false
     ): VerifiedChain {
         val leaf = certificate(leafBytes)
         // Index 0 issued the leaf; each next intermediate issued the previous one.
@@ -234,15 +238,13 @@ internal class ResponseSigningVerifier(
         leaf.restrictLeaf()
         intermediates.forEachIndexed { index, intermediate -> intermediate.restrictIntermediate(index) }
         val last = intermediates[intermediates.size - 1]
-        // A root that issued the chain but is outside its validity at this clock is a time failure, not a path failure.
-        var outsideValidity = false
         val anchor = anchors.asSequence().mapNotNull { root ->
             try {
                 val rootBytes = base64(root, 4096)
                 val rootId = rootBytes.signingBytes().sha256().hex()
                 certificate(rootBytes).takeIf { parent ->
-                    parent.admitsChain(intermediates.size) && last.issuedBy(parent) &&
-                        parent.covers(effectiveNow(rootId, now), issued, expires).also { outsideValidity = !it }
+                    parent.covers(effectiveNow(rootId, now), issued, expires) &&
+                        parent.admitsChain(intermediates.size) && last.issuedBy(parent)
                 }?.let { rootId }
             } catch (_: GeneralSecurityException) {
                 null
@@ -250,7 +252,12 @@ internal class ResponseSigningVerifier(
                 null
             }
         }.firstOrNull()
-        signingCheck(anchor != null || !outsideValidity, ResponseSigningFailureReason.EXPIRED_PROOF)
+        // v2 only: a root that issued the chain but is outside its validity is a time failure. v1 keeps the
+        // approved behavior, where no anchor is a path failure.
+        signingCheck(
+            anchor != null || !rootTimeIsExpiry || !issuedByRootOutsideValidity(last, intermediates.size),
+            ResponseSigningFailureReason.EXPIRED_PROOF
+        )
         signingCheck(anchor != null && leaf.issuedBy(intermediates[0]))
         signingCheck(intermediates.zipWithNext().all { (child, parent) -> child.issuedBy(parent) })
         val anchorId = anchor ?: signingFailure()
@@ -262,6 +269,17 @@ internal class ResponseSigningVerifier(
             ResponseSigningFailureReason.EXPIRED_PROOF
         )
         return VerifiedChain(leaf, intermediates, anchorId, at)
+    }
+
+    private fun issuedByRootOutsideValidity(last: Certificate, count: Int): Boolean = anchors.any { root ->
+        try {
+            val parent = certificate(base64(root, 4096))
+            parent.admitsChain(count) && last.issuedBy(parent)
+        } catch (_: GeneralSecurityException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
     }
 
     // Draft leaf-only revocation: runs only after the signature, so only an authentic chain can raise or meet the

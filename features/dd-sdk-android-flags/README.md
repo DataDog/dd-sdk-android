@@ -178,8 +178,9 @@ Signed header lists:
 The SDK pins one root: `CN=Datadog Customer Signing Root CA - staging`, SHA-256
 `0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934`. A response never
 supplies the root. The SDK uses no system trust store and downloads no certificates.
-Every certificate, including the root, must satisfy `notBefore <= now < notAfter`. A root that issued the
-chain but is outside its validity gives `expired-proof`.
+Every certificate, including the root, must satisfy `notBefore <= now < notAfter`. In v1, a root that issued
+the chain but is outside its validity gives `invalid-certificate`. In v2, it gives `expired-proof`, as on iOS
+and the browser.
 Each child validity must be inside its parent validity. The SDK does not check leaf issuance freshness.
 A leaf validity (`notAfter - notBefore`) of more than 432300 s (120 h plus a 5 min backdate, the issuance
 policy) gives `invalid-certificate`. The build floor relies on this bound. Intermediates have no such limit.

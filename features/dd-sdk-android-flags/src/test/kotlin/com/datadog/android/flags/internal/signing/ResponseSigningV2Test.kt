@@ -434,6 +434,19 @@ internal class ResponseSigningV2Test {
     }
 
     @Test
+    fun `M report an expired proof W verification() {v2, root not yet valid}`() {
+        // Given
+        now = ROOT_A_NOT_BEFORE - 60
+        val request = request()
+
+        // When
+        val result = verify(request, sign(request))
+
+        // Then
+        assertFailure(result, ResponseSigningFailureReason.EXPIRED_PROOF, ResponseSigningV2.CERTIFICATE_TIME)
+    }
+
+    @Test
     fun `M reject W verification() {expired proof}`() {
         // Given
         val request = request()
@@ -697,6 +710,9 @@ internal class ResponseSigningV2Test {
 
     companion object {
         private const val NONCE = "00112233445566778899aabbccddeeff"
+
+        // notBefore of response-signing-chain/root-a.pem: 2026-11-18T04:20:19Z.
+        private const val ROOT_A_NOT_BEFORE = 1794975619L
         private const val ALG = "ecdsa-p256-sha256"
         private const val SELECTION_IGNORED = "dd-flag-selection-ignored"
         private const val MINIMUM_LEAF = "x-datadog-feature-flags-minimum-leaf-not-before"
