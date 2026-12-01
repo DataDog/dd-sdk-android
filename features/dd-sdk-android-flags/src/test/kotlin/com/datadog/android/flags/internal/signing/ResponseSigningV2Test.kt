@@ -104,19 +104,19 @@ internal class ResponseSigningV2Test {
     }
 
     @Test
-    fun `M accept a high-S signature W verification()`() {
+    fun `M reject a high-S signature W verification()`() {
         // Given
         val request = request()
-        val headers = sign(request, signature = { raw ->
-            raw.copyOf(32) +
-                unsigned(P256_N - BigInteger(1, raw.copyOfRange(32, 64)))
-        })
+        val headers = sign(
+            request,
+            signature = { raw -> raw.copyOf(32) + unsigned(P256_N - BigInteger(1, raw.copyOfRange(32, 64))) }
+        )
 
         // When
         val result = verify(request, headers)
 
         // Then
-        assertThat(result.failure).describedAs("rule ${result.rule}").isNull()
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV2.SIGNATURE_HIGH_S)
     }
 
     @Test
@@ -681,12 +681,12 @@ internal class ResponseSigningV2Test {
         update(base)
     }.sign()
 
-    /** DER `SEQUENCE { INTEGER r, INTEGER s }` to raw `r || s`. */
+    /** DER `SEQUENCE { INTEGER r, INTEGER s }` to raw low-s `r || s`. */
     private fun raw(der: ByteArray): ByteArray {
         val rLength = der[3].toInt()
         val r = BigInteger(der.copyOfRange(4, 4 + rLength))
         val s = BigInteger(der.copyOfRange(6 + rLength, der.size))
-        return unsigned(r) + unsigned(s)
+        return unsigned(r) + unsigned(if (s > P256_N.shiftRight(1)) P256_N - s else s)
     }
 
     private fun unsigned(value: BigInteger): ByteArray {

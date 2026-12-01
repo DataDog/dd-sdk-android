@@ -50,7 +50,10 @@ internal class ResponseSigningV2ConformanceTest {
                 )
 
                 // Then
-                if (case["expected_accept"].asBoolean) {
+                val override = PROFILE_OVERRIDES[case["id"].asString]
+                if (override != null) {
+                    assertThat(result.rule).isEqualTo(override)
+                } else if (case["expected_accept"].asBoolean) {
                     assertThat(result.failure).describedAs("rule ${result.rule}").isNull()
                     val proof = checkNotNull(result.proof)
                     val expected = case.getAsJsonObject("verified_response_headers").entrySet()
@@ -126,6 +129,12 @@ internal class ResponseSigningV2ConformanceTest {
     private fun bytes(value: String): ByteArray = checkNotNull(value.decodeBase64()).toByteArray()
 
     companion object {
+        /**
+         * Rules that the red team asked for after this corpus pin, each with the rule code that the SDK now reports.
+         * Remove an entry when the pinned corpus has the rule.
+         */
+        private val PROFILE_OVERRIDES = mapOf("valid-high-s-signature" to ResponseSigningV2.SIGNATURE_HIGH_S)
+
         private val corpus: JsonObject by lazy {
             val stream = checkNotNull(ResponseSigningV2ConformanceTest::class.java.classLoader)
                 .getResourceAsStream("response-signing-v2/corpus.json")

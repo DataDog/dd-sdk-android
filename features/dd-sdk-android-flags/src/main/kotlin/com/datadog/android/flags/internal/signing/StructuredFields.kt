@@ -189,18 +189,18 @@ internal class StructuredFields private constructor(private val text: String, pr
         return SfBareItem.Token(slice(start, index))
     }
 
-    // RFC 8941 section 4.2.7: absent padding is allowed, and the parser does not check the pad bits.
+    // Canonical base64 only, as on iOS and the browser: padding is required, and the value must encode back to the
+    // same text, so non-zero pad bits fail.
     private fun byteSequence(): SfBareItem {
         take()
         val end = text.indexOf(':', index)
         check(end >= 0)
         val encoded = slice(index, end)
         index = end + 1
-        check(encoded.all { it.isAsciiLetter() || it in '0'..'9' || it == '+' || it == '/' || it == '=' })
-        val body = encoded.trimEnd('=')
-        check('=' !in body && encoded.length - body.length <= 2 && body.length % 4 != 1)
-        val padded = body.padEnd(body.length + (4 - body.length % 4) % 4, '=')
-        return SfBareItem.Bytes((padded.decodeBase64() ?: fail()).toByteArray())
+        check(encoded.length % 4 == 0)
+        val bytes = encoded.decodeBase64() ?: fail()
+        check(bytes.base64() == encoded)
+        return SfBareItem.Bytes(bytes.toByteArray())
     }
 
     private fun boolean(): SfBareItem {

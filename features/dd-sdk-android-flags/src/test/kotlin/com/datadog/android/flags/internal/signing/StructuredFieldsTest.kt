@@ -41,9 +41,9 @@ internal class StructuredFieldsTest {
     }
 
     @Test
-    fun `M accept absent byte sequence padding W dictionary()`() {
+    fun `M decode canonical base64 W dictionary() {byte sequence}`() {
         // When
-        val item = StructuredFields.dictionary("a=:AQI:", RULE).single().second as SfMember.Item
+        val item = StructuredFields.dictionary("a=:AQI=:", RULE).single().second as SfMember.Item
 
         // Then
         assertThat((item.value as SfBareItem.Bytes).value).isEqualTo(byteArrayOf(1, 2))
@@ -65,6 +65,10 @@ internal class StructuredFieldsTest {
             "ffe=1234567890123.1",
             "ffe=:A===:",
             "ffe=:A:",
+            "ffe=:AQI:",
+            "ffe=:AQJ=:",
+            "ffe=:AQ-_:",
+            "ffe=:AQ I=:",
             "ffe=:a-b:",
             "ffe=?2",
             "ffe=(\"a\"",
