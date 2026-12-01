@@ -50,7 +50,7 @@ internal class PortableFlagsConfigurationCodec {
                 "precomputed",
                 JsonObject().apply {
                     addProperty(RESPONSE, precomputed.response)
-                    precomputed.context?.let { add(CONTEXT, it) }
+                    precomputed.context?.let { add(CONTEXT, PortableContext.withJsonNumbers(it)) }
                     precomputed.fetchedAt?.let {
                         // Write whole milliseconds as an integer, as the browser does, not as `1.7E12`.
                         val whole = it % 1.0 == 0.0 && it >= -MAX_SAFE_INTEGER && it <= MAX_SAFE_INTEGER

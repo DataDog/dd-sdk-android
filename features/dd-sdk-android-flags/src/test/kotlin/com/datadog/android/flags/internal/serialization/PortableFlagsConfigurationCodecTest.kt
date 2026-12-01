@@ -10,8 +10,13 @@ import com.datadog.android.flags.internal.FlagValueConverter
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.DependencyEvaluation
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.EvaluationError
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Failure
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
+import com.google.gson.Gson
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.stream.JsonReader
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -21,6 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.StringReader
 
 @ExtendWith(ForgeExtension::class)
 internal class PortableFlagsConfigurationCodecTest {
@@ -438,6 +444,40 @@ internal class PortableFlagsConfigurationCodecTest {
         assertThat(restored.precomputed?.fetchedAt).isNull()
     }
 
+    @Test
+    fun `M write null for non-finite context numbers W encode()`() {
+        // Given
+        val source = checkNotNull(testedCodec.decode(wire().toString()).precomputed)
+        val fakeContext = JsonObject().apply {
+            addProperty("targetingKey", "subject")
+            addProperty("nan", Double.NaN)
+            add(
+                "list",
+                JsonArray().apply {
+                    add(Double.POSITIVE_INFINITY)
+                    add(1)
+                }
+            )
+            add("nested", JsonObject().apply { addProperty("value", Double.NEGATIVE_INFINITY) })
+        }
+        val configuration = PortableFlagsConfiguration(
+            Precomputed(source.response, fakeContext, null, null, source.assignments, emptyMap()),
+            null
+        )
+
+        // When
+        val encoded = testedCodec.encode(configuration)
+        val restored = testedCodec.decode(encoded)
+
+        // Then
+        val expectedContext = json("""{"targetingKey":"subject","nan":null,"list":[null,1],"nested":{"value":null}}""")
+        assertThat(strictJson(encoded).asJsonObject.getAsJsonObject("precomputed").get("context"))
+            .isEqualTo(expectedContext)
+        assertThat(restored.failure).isNull()
+        assertThat(restored.precomputed?.context).isEqualTo(expectedContext)
+        assertThat(configuration.precomputed?.context?.get("nan")?.asDouble).isNaN()
+    }
+
     @ParameterizedTest
     @CsvSource("true,true", "false,false", "'\"true\"',false", "1,false", "null,false", "missing,false")
     fun `M propagate strict consent W decode()`(consent: String, expected: Boolean) {
@@ -759,6 +799,10 @@ internal class PortableFlagsConfigurationCodecTest {
     }
 
     private fun json(value: String) = jsonValue(value).asJsonObject
+
+    // JsonParser is lenient and reads NaN; a strict reader rejects it, as the browser's JSON.parse does.
+    private fun strictJson(value: String): JsonElement =
+        JsonReader(StringReader(value)).use { Gson().getAdapter(JsonElement::class.java).read(it) }
 
     private fun jsonValue(value: String) = JsonParser.parseString(value)
 
