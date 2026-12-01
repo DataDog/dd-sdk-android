@@ -2231,9 +2231,11 @@ internal class EvaluationsManagerTest {
 
         // When
         mockFlagsRepository.cachedFlagsLoaded.complete(emptyList())
+        val recoveryAfterCache = testedManager.cacheRecovery
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeAttributeKey))
 
         // Then
+        assertThat(recoveryAfterCache).isNull()
         assertThat(testedManager.cacheRecovery).isNull()
         verify(mockFlagsStateManager, never()).recoverFromError(any())
     }
@@ -2887,102 +2889,10 @@ internal class EvaluationsManagerTest {
         assertThat(tasks).hasSize(1)
         val errors = states.filterIsInstance<FlagsClientState.Error>()
         assertThat(stateManager.getCurrentState()).isSameAs(errors.last())
-        if (mode == ExperimentationOptOutMode.DISABLED) {
-            assertThat(errors).hasSize(2)
-            assertThat(errors.last().error).isInstanceOf(FlagsInitializationTimeoutException::class.java)
-        } else {
-            assertThat(errors).hasSize(1)
-            assertThat(errors.single().error).isInstanceOf(NetworkRequestFailedException::class.java)
-        }
+        // The superseded timeout completes its callback without replacing the newer failure.
+        assertThat(errors).hasSize(1)
+        assertThat(errors.single().error).isInstanceOf(NetworkRequestFailedException::class.java)
         verify(firstCallback).onFailure(isA<FlagsInitializationTimeoutException>())
-    }
-
-    @Test
-    fun `M retain newer assignments W updateEvaluationsForContext() {older failure after FIFO reentry}`(forge: Forge) {
-        // Given
-        val tasks = ArrayDeque<Runnable>()
-        doAnswer { tasks.addLast(it.getArgument(0)); null }.whenever(mockExecutorService).execute(any())
-        val repository = createRepository()
-        val states = createStateManager()
-        val first = EvaluationContext(fakeTargetingKey)
-        val newer = EvaluationContext(fakeAttributeKey)
-        val assignments = forge.getForgery<PrecomputedAssignments>().copy(obfuscation = null)
-        val callback = mock<EvaluationContextCallback>()
-        val manager = EvaluationsManager(
-            mockSdkCore, mockExecutorService, mockInternalLogger, repository,
-            mockAssignmentsDownloader, mockPrecomputeMapper, states, null, { _, _ -> {} }, ExperimentationOptOut()
-        )
-        whenever(
-            mockAssignmentsDownloader.readPrecomputedFlags(eq(newer), any(), any())
-        ).thenReturn(PrecomputedAssignmentsResponse("newer", null))
-        whenever(mockPrecomputeMapper.map("newer")).thenReturn(assignments)
-        var reentered = false
-        states.addListener(object : FlagsStateListener {
-            override fun onStateChanged(newState: FlagsClientState) {
-                if (newState == FlagsClientState.Reconciling && !reentered) {
-                    reentered = true
-                    manager.updateEvaluationsForContext(newer)
-                }
-            }
-        })
-
-        // When
-        manager.updateEvaluationsForContext(first, callback)
-        tasks.removeFirst().run()
-        assertThat(repository.getEvaluationContext()).isEqualTo(newer)
-        tasks.removeFirst().run()
-
-        // Then
-        assertThat(repository.getEvaluationContext()).isEqualTo(newer)
-        assertThat(checkNotNull(repository.getAssignmentsSnapshot()).flags).isEqualTo(assignments.flags)
-        assertThat(states.getCurrentState()).isEqualTo(FlagsClientState.Ready)
-        verify(callback).onFailure(isA<NetworkRequestFailedException>())
-        verifyNoMoreInteractions(callback)
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M recover empty cache W persistence completes after failure or timeout`(timedOut: Boolean, forge: Forge) {
-        // Given
-        val store = mock<DataStoreHandler>()
-        lateinit var read: DataStoreReadCallback<FlagsStateEntry>
-        doAnswer { read = it.getArgument(2); null }
-            .whenever(store).value<FlagsStateEntry>(any(), anyOrNull(), any(), any())
-        whenever(mockSdkCore.internalLogger).thenReturn(mockInternalLogger)
-        val repository =
-            DefaultFlagsRepository(
-                mockSdkCore,
-                fakeTargetingKey,
-                store,
-                flagSelection = null,
-                persistenceLoadTimeoutMs = 0
-            )
-        val states = createStateManager()
-        val tasks = ArrayDeque<Runnable>()
-        doAnswer { tasks.addLast(it.getArgument(0)); null }.whenever(mockExecutorService).execute(any())
-        lateinit var timeout: () -> Unit
-        val manager = EvaluationsManager(
-            mockSdkCore, mockExecutorService, mockInternalLogger, repository,
-            mockAssignmentsDownloader, mockPrecomputeMapper, states, 1_000,
-            { _, action -> timeout = action; {} }, ExperimentationOptOut()
-        )
-        val context = EvaluationContext(fakeTargetingKey)
-        val callback = mock<EvaluationContextCallback>()
-        val firstFlags = mutableListOf<List<String>>()
-        repository.firstFlags.whenComplete { firstFlags.add(it) }
-        manager.updateEvaluationsForContext(context, callback)
-        if (timedOut) timeout() else tasks.removeFirst().run()
-        assertThat(states.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
-
-        // When
-        read.onSuccess(DataStoreContent(forge.anInt(), FlagsStateEntry(context, emptyMap(), forge.aLong())))
-
-        // Then
-        assertThat(states.getCurrentState()).isEqualTo(FlagsClientState.Stale)
-        assertThat(repository.getEvaluationContext()).isEqualTo(context)
-        assertThat(firstFlags).containsExactly(emptyList())
-        verify(callback).onFailure(any())
-        verifyNoMoreInteractions(callback)
     }
 
     private fun queuedManager(

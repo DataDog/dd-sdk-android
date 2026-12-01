@@ -521,7 +521,9 @@ internal class EvaluationsManager(
                         request
                     }
                     val newerFailed = target !== request && currentState is FlagsClientState.Error
-                    if (target != null && !newerFailed) {
+                    // In default mode, a newer fetch owns the lifecycle state and isolation target.
+                    val superseded = target === request && sequence != fetchSequence.get()
+                    if (target != null && !newerFailed && !superseded) {
                         if (currentState != FlagsClientState.Ready && currentState != FlagsClientState.Stale) {
                             enqueueState(timeoutState(target, request, sequence, cachedContext.get(), error))
                         }

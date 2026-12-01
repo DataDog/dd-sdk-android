@@ -12,6 +12,7 @@ import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.Flags
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
+import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.integration.FlagsClientTest.Companion.createStubSdkCore
 import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeConfigurator
@@ -424,6 +425,104 @@ internal class FlagsContextTest {
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
         assertThat(testedClient.resolveBooleanValue(fakeFlagKey, !fakeValue)).isEqualTo(fakeValue)
         assertThat(firstFlags).containsExactly(listOf(fakeFlagKey))
+    }
+
+    @Test
+    fun `M recover matching cache W completeReads() {superseded request timed out}`(forge: Forge) {
+        // Given
+        installFlags()
+        fakeDataStore.deferReads = true
+        restartSdkCore(forge)
+        buildClient(timeoutMs = 1_000)
+        var timeoutError: Throwable? = null
+        val callback = object : EvaluationContextCallback {
+            override fun onSuccess() {}
+            override fun onFailure(error: Throwable) { timeoutError = error }
+        }
+        var startedNewerRequest = false
+        stubSdkCore.stubNetworkResponses {
+            if (!startedNewerRequest) {
+                startedNewerRequest = true
+                // The matching request fails while the startup cache is still loading.
+                testedClient.setEvaluationContext(fakeContext)
+                stubSdkCore.advanceTimeBy(1_000)
+            }
+            null
+        }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(forge.anAlphabeticalString()), callback)
+        fakeDataStore.completeReads()
+
+        // Then
+        assertThat(timeoutError).isInstanceOf(FlagsInitializationTimeoutException::class.java)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+        assertThat(testedClient.resolveBooleanValue(fakeFlagKey, !fakeValue)).isEqualTo(fakeValue)
+        assertThat(firstFlags).containsExactly(listOf(fakeFlagKey))
+    }
+
+    @Test
+    fun `M recover empty cached configuration W completeReads() {initialization timed out}`(forge: Forge) {
+        // Given
+        stubAssignments(emptyMap())
+        testedClient.setEvaluationContext(fakeContext)
+        fakeDataStore.deferReads = true
+        restartSdkCore(forge)
+        buildClient(timeoutMs = 1_000)
+        var timeoutError: Throwable? = null
+        val callback = object : EvaluationContextCallback {
+            override fun onSuccess() {}
+            override fun onFailure(error: Throwable) { timeoutError = error }
+        }
+        stubSdkCore.stubNetworkResponses {
+            stubSdkCore.advanceTimeBy(1_000)
+            null
+        }
+        testedClient.setEvaluationContext(fakeContext, callback)
+        assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
+
+        // When
+        fakeDataStore.completeReads()
+
+        // Then
+        assertThat(timeoutError).isInstanceOf(FlagsInitializationTimeoutException::class.java)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+        assertThat(testedClient.resolve(fakeFlagKey, fakeValue).errorCode).isEqualTo(ErrorCode.FLAG_NOT_FOUND)
+        assertThat(firstFlags).containsExactly(emptyList())
+    }
+
+    @Test
+    fun `M retain newer assignments W setEvaluationContext() {older failure after reentrant request}`(
+        @StringForgery fakeNewerTargetingKey: String
+    ) {
+        // Given
+        val newerContext = EvaluationContext(fakeNewerTargetingKey)
+        var failure: Throwable? = null
+        val callback = object : EvaluationContextCallback {
+            override fun onSuccess() {}
+            override fun onFailure(error: Throwable) { failure = error }
+        }
+        var startedNewerRequest = false
+        testedClient.state.addListener(object : FlagsStateListener {
+            override fun onStateChanged(newState: FlagsClientState) {
+                if (newState == FlagsClientState.Reconciling && !startedNewerRequest) {
+                    startedNewerRequest = true
+                    stubAssignments(mapOf(fakeFlagKey to fakeAssignment))
+                    testedClient.setEvaluationContext(newerContext)
+                    stubFailure(FetchFailure.NETWORK)
+                }
+            }
+        })
+        stubFailure(FetchFailure.NETWORK)
+
+        // When
+        testedClient.setEvaluationContext(fakeContext, callback)
+
+        // Then
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+        assertThat(testedClient.resolveBooleanValue(fakeFlagKey, !fakeValue)).isEqualTo(fakeValue)
+        assertThat(firstFlags).containsExactly(listOf(fakeFlagKey))
+        assertThat(failure).isNotNull()
     }
 
     private fun buildClient(timeoutMs: Long = 0) {
