@@ -321,7 +321,9 @@ internal class DefaultFlagsRepositoryObfuscationTest {
         assertThat(firstFlags).containsExactly(listOf(parentKey, independentKey, rootKey))
         assertThat(checkNotNull(repository.getAssignmentsSnapshot()).flags)
             .containsOnlyKeys(parentKey, independentKey, rootKey)
-        assertThat(repository.getEvaluationSnapshot(rootKey)?.flag).isEqualTo(root.copy(reason = ResolutionReason.CACHED.name))
+        assertThat(repository.getEvaluationSnapshot(rootKey)?.flag).isEqualTo(
+            root.copy(reason = ResolutionReason.CACHED.name)
+        )
         assertThat(repository.getEvaluationSnapshot(errorKey)?.evaluationError)
             .isEqualTo(entry.flagEvaluationErrors[errorKey])
     }
