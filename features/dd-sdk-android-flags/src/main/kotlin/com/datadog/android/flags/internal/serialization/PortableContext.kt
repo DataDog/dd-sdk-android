@@ -18,6 +18,15 @@ import com.google.gson.JsonObject
 internal object PortableContext {
 
     /**
+     * The context member that holds the assignment token. The token is a credential for the assignment request, not
+     * a targeting attribute: the browser removes it before it saves or compares a context.
+     */
+    const val ASSIGNMENT_TOKEN: String = "dd_assignment_token"
+
+    /** Returns a copy of [context] without the assignment token, so that a saved context never holds a credential. */
+    fun withoutAssignmentToken(context: JsonObject): JsonObject = context.deepCopy().apply { remove(ASSIGNMENT_TOKEN) }
+
+    /**
      * Returns a copy of [context] where each NaN or infinite number is null, as the browser's `JSON.stringify` writes
      * it. Gson writes them as `NaN` or `Infinity`, which is not JSON, so no SDK could read the string.
      */

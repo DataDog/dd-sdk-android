@@ -478,6 +478,40 @@ internal class PortableFlagsConfigurationCodecTest {
         assertThat(configuration.precomputed?.context?.get("nan")?.asDouble).isNaN()
     }
 
+    @Test
+    fun `M remove the assignment token from the saved context W decode() and encode()`() {
+        // Given
+        val fakeWire = wire().apply {
+            getAsJsonObject("precomputed").add(
+                "context",
+                json("""{"targetingKey":"subject","dd_assignment_token":"secret","plan":"pro"}""")
+            )
+        }
+
+        // When
+        val decoded = testedCodec.decode(fakeWire.toString())
+        val encoded = testedCodec.encode(decoded)
+
+        // Then
+        assertThat(decoded.failure).isNull()
+        assertThat(decoded.precomputed?.context).isEqualTo(json("""{"targetingKey":"subject","plan":"pro"}"""))
+        assertThat(encoded).doesNotContain("dd_assignment_token").doesNotContain("secret")
+    }
+
+    @Test
+    fun `M remove the assignment token W Precomputed() {context from the caller}`() {
+        // Given
+        val source = checkNotNull(testedCodec.decode(wire().toString()).precomputed)
+        val fakeContext = json("""{"targetingKey":"subject","dd_assignment_token":"secret"}""")
+
+        // When
+        val precomputed = Precomputed(source.response, fakeContext, null, null, source.assignments, emptyMap())
+
+        // Then
+        assertThat(precomputed.context).isEqualTo(json("""{"targetingKey":"subject"}"""))
+        assertThat(fakeContext.has("dd_assignment_token")).isTrue()
+    }
+
     @ParameterizedTest
     @CsvSource("true,true", "false,false", "'\"true\"',false", "1,false", "null,false", "missing,false")
     fun `M propagate strict consent W decode()`(consent: String, expected: Boolean) {

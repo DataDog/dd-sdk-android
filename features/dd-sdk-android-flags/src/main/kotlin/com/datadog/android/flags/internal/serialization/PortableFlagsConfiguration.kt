@@ -21,7 +21,8 @@ internal class PortableFlagsConfiguration(
      * The precomputed entry.
      *
      * @param response the server's response text, kept as is.
-     * @param context the saved context.
+     * @param context the saved context. It never holds the assignment token ([PortableContext.ASSIGNMENT_TOKEN]):
+     * the constructor removes it.
      * @param fetchedAt when the response was fetched, in milliseconds since the epoch.
      * @param etag the entity tag of the response.
      * @param assignments the flags that the codec could read, by stored key.
@@ -37,7 +38,7 @@ internal class PortableFlagsConfiguration(
         val flagErrors: Map<String, String>,
         val evaluationErrors: Map<String, EvaluationError> = emptyMap()
     ) {
-        private val storedContext = context?.deepCopy()
+        private val storedContext = context?.let(PortableContext::withoutAssignmentToken)
         val context: JsonObject? get() = storedContext?.deepCopy()
     }
 
