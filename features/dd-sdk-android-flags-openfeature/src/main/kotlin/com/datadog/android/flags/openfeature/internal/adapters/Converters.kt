@@ -58,6 +58,16 @@ internal fun OpenFeatureEvaluationContext.toDatadogEvaluationContext(
 }
 
 /**
+ * Converts the invocation context for telemetry after removing the opaque assignment credential.
+ * The credential is needed while fetching assignments, but is never an event or public-hook attribute.
+ */
+internal fun OpenFeatureEvaluationContext.toDatadogObservationContext(
+    experimentationOptOutEnabled: Boolean = false
+): EvaluationContext = toDatadogEvaluationContext(experimentationOptOutEnabled).let { context ->
+    context.copy(attributes = context.attributes - ASSIGNMENT_TOKEN_ATTRIBUTE)
+}
+
+/**
  * Converts a Datadog [ResolutionDetails] to an OpenFeature [ProviderEvaluation].
  */
 internal fun <T : Any> ResolutionDetails<T>.toProviderEvaluation(): ProviderEvaluation<T> = ProviderEvaluation(

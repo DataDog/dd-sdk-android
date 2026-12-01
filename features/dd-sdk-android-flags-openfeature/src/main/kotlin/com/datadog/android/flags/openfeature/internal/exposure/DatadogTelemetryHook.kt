@@ -7,7 +7,7 @@
 package com.datadog.android.flags.openfeature.internal.exposure
 
 import com.datadog.android.flags._FlagsInternalProxy
-import com.datadog.android.flags.openfeature.internal.adapters.toDatadogEvaluationContext
+import com.datadog.android.flags.openfeature.internal.adapters.toDatadogObservationContext
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
 import dev.openfeature.kotlin.sdk.Hook
 import dev.openfeature.kotlin.sdk.HookContext
@@ -27,7 +27,7 @@ internal class DatadogTelemetryHook(
             return
         }
         internalProxy.observeOpenFeatureEvaluation(
-            ctx.ctx?.toDatadogEvaluationContext(experimentationOptOutEnabled)
+            ctx.ctx?.toDatadogObservationContext(experimentationOptOutEnabled)
                 ?: com.datadog.android.flags.model.EvaluationContext.EMPTY,
             details.toDatadogDetails(ctx.type)
         )

@@ -95,7 +95,12 @@ class ExposureHook internal constructor(
         val isExposure = rootSucceeded && record.errorCode == null && record.isPresentInAssignment && record.doLog &&
             !record.variant.isNullOrBlank() && !record.allocationKey.isNullOrBlank()
         val openFeatureContext = hookContext.ctx
-        val context = openFeatureContext?.let { ImmutableContext(it.getTargetingKey(), it.asMap()) }
+        val context = openFeatureContext?.let {
+            ImmutableContext(
+                it.getTargetingKey(),
+                it.asMap().filterKeys { key -> key != ASSIGNMENT_TOKEN_ATTRIBUTE }
+            )
+        }
         return ExposureEvaluation(
             flagKey = record.flagKey,
             variant = record.variant,
@@ -118,6 +123,7 @@ class ExposureHook internal constructor(
     }
 
     private companion object {
+        private const val ASSIGNMENT_TOKEN_ATTRIBUTE = "dd_assignment_token"
         private const val CALLBACK_FAILED_MESSAGE =
             "Exposure callback failed; later failures are logged at debug level."
         private const val UNSUPPORTED_PROVIDER_MESSAGE =
