@@ -243,6 +243,24 @@ internal class FlagsCoreEvaluatorTest {
     }
 
     @Test
+    fun `M remove the assignment token W setContext() {current context with a token}`(
+        @StringForgery fakeToken: String
+    ) {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("served")), fakeContext))
+        val callerContext = fakeContext.deepCopy().apply { addProperty("dd_assignment_token", fakeToken) }
+
+        // When
+        val error = testedEvaluator.setContext(callerContext)
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(error).isNull()
+        assertThat(result.value).isEqualTo("served")
+        assertThat(callerContext.get("dd_assignment_token").asString).isEqualTo(fakeToken)
+    }
+
+    @Test
     fun `M keep the context it was given W setContext() {caller changes the context afterwards}`() {
         // Given
         testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("served")), fakeContext))

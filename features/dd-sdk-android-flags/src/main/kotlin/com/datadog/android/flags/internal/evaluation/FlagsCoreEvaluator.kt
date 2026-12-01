@@ -9,6 +9,7 @@ package com.datadog.android.flags.internal.evaluation
 import com.datadog.android.flags.internal.FlagValueConverter
 import com.datadog.android.flags.internal.PrecomputedFlagResolution
 import com.datadog.android.flags.internal.model.lookupKey
+import com.datadog.android.flags.internal.serialization.PortableContext
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.EvaluationError
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Failure
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
@@ -59,11 +60,12 @@ internal class FlagsCoreEvaluator(
     /**
      * Sets the evaluation context, for the OpenFeature `initialize` and `onContextChange` calls. It emits no event.
      *
-     * @param context the targeting key and the attributes at the top level, like a saved precomputed context.
+     * @param context the targeting key and the attributes at the top level, like a saved precomputed context. Like the
+     * browser, the core removes `dd_assignment_token` first: it is a credential, not a targeting attribute.
      * @return why the installed configuration cannot evaluate [context], or null when it can.
      */
     fun setContext(context: JsonObject): ConfigurationError? {
-        val detached = context.deepCopy()
+        val detached = PortableContext.withoutAssignmentToken(context)
         return synchronized(lock) {
             this.context = detached
             (select(installed, detached) as? Selection.Unavailable)?.error
