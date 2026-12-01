@@ -15,6 +15,7 @@ import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumMonitor
 import com.datadog.android.rum.RumResourceKind
 import com.datadog.android.rum.RumResourceMethod
+import com.datadog.android.rum.operations.FailureReason
 import com.datadog.android.trace.api.span.DatadogSpan
 import com.datadog.android.trace.api.tracer.DatadogTracer
 import java.util.Locale
@@ -28,8 +29,9 @@ import java.util.UUID
  * the span tree and linked `firstRendered` RUM resource from [onFirstRenderComplete]. Once
  * completed, nothing further is recorded or emitted.
  *
- * Also starts a `firstRendered` RUM operation on creation and succeeds it once in
- * [onFirstRenderComplete]; that operation is the profiling gating event for the first render.
+ * Also manages the `firstRendered` RUM operation lifecycle: starts it once in [onCommit]
+ * (after composition commits), succeeds it in [onFirstRenderComplete], or fails it as
+ * [FailureReason.ABANDONED] in [onDispose] if disposed before the first draw completes.
  */
 @OptIn(ExperimentalRumApi::class)
 internal class FirstRenderController(
@@ -48,13 +50,26 @@ internal class FirstRenderController(
 
     private val compositions = mutableListOf<RecordedInterval>()
     private val renders = mutableListOf<RecordedInterval>()
+    private var operationStarted = false
     private var completed = false
 
-    init {
+    fun nowNs(): Long = timeProvider.getDeviceElapsedTimeNanos()
+
+    fun onCommit() {
+        if (operationStarted || completed) return
+        operationStarted = true
         rum.startOperation(name = OPERATION_NAME, operationKey = operationKey)
     }
 
-    fun nowNs(): Long = timeProvider.getDeviceElapsedTimeNanos()
+    fun onDispose() {
+        if (!operationStarted || completed) return
+        completed = true
+        rum.failOperation(
+            name = OPERATION_NAME,
+            operationKey = operationKey,
+            failureReason = FailureReason.ABANDONED
+        )
+    }
 
     fun recordComposition(tag: String, startNs: Long, endNs: Long) {
         if (!completed) {
@@ -77,7 +92,9 @@ internal class FirstRenderController(
     fun onFirstRenderComplete(endNs: Long) {
         if (completed) return
         completed = true
-        rum.succeedOperation(OPERATION_NAME, operationKey)
+        if (operationStarted) {
+            rum.succeedOperation(OPERATION_NAME, operationKey)
+        }
 
         if (compositions.isEmpty() && renders.isEmpty()) {
             internalLogger.log(

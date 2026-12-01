@@ -95,6 +95,8 @@ object com.datadog.android.trace.internal._TraceInternalProxy
   fun addThrowable(span: com.datadog.android.trace.api.span.DatadogSpan, throwable: Throwable, errorPriority: Byte)
   fun activateSpan(tracer: com.datadog.android.trace.api.tracer.DatadogTracer, span: com.datadog.android.trace.api.span.DatadogSpan, asyncPropagating: Boolean): com.datadog.android.trace.api.scope.DatadogScope?
   fun isDefaultTracer(tracer: com.datadog.android.trace.api.tracer.DatadogTracer): Boolean
+  fun getSdkCore(tracer: com.datadog.android.trace.api.tracer.DatadogTracer): com.datadog.android.api.SdkCore?
+  fun getOrCreateDefaultTracer(sdkCore: com.datadog.android.api.SdkCore): com.datadog.android.trace.api.tracer.DatadogTracer?
   fun mergeBaggage(oldHeader: String?, newHeader: String): String
   fun createApmNetworkInstrumentation(name: String, configuration: com.datadog.android.trace.ApmNetworkInstrumentationConfiguration)
 fun com.datadog.android.core.sampling.Sampler<com.datadog.android.trace.api.span.DatadogSpan>.effectiveSampleRate(span: com.datadog.android.trace.api.span.DatadogSpan): Float?

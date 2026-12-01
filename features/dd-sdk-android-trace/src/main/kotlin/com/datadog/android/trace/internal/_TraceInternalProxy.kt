@@ -5,6 +5,9 @@
  */
 package com.datadog.android.trace.internal
 
+import com.datadog.android.api.SdkCore
+import com.datadog.android.api.feature.Feature
+import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.lint.InternalApi
 import com.datadog.android.trace.ApmNetworkInstrumentationConfiguration
 import com.datadog.android.trace.ApmNetworkInstrumentationConfiguration.Companion.createInstrumentation
@@ -99,6 +102,24 @@ object _TraceInternalProxy {
      * do not honor that tag, so callers must call drop() instead of setTag+finish() for them.
      */
     fun isDefaultTracer(tracer: DatadogTracer): Boolean = tracer is DatadogTracerAdapter
+
+    /**
+     * Returns the [SdkCore] associated with [tracer] if it is the SDK's built-in tracer,
+     * or `null` for custom or no-op tracer implementations.
+     */
+    fun getSdkCore(tracer: DatadogTracer): SdkCore? = (tracer as? DatadogTracerAdapter)?.sdkCore
+
+    /**
+     * Returns a lazily created, [SdkCore]-scoped default [DatadogTracer] owned by the core's
+     * [TracingFeature], or `null` if Tracing is not enabled on [sdkCore].
+     */
+    fun getOrCreateDefaultTracer(sdkCore: SdkCore): DatadogTracer? {
+        val tracingFeature = (sdkCore as? FeatureSdkCore)
+            ?.getFeature(Feature.TRACING_FEATURE_NAME)
+            ?.unwrap<TracingFeature>()
+            ?: return null
+        return tracingFeature.getOrCreateDefaultTracer()
+    }
 
     /**
      * Merges two baggage headers into a single string representation. The [oldHeader] represents the

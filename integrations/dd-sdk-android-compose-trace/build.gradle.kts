@@ -45,14 +45,13 @@ android {
 
 dependencies {
     api(project(":features:dd-sdk-android-trace"))
+    api(platform(libs.androidXComposeBom))
+    api(libs.androidXComposeRuntime)
+    api(libs.androidXComposeUi)
+    api(libs.androidXComposeFoundation)
     implementation(project(":features:dd-sdk-android-rum"))
     implementation(project(":dd-sdk-android-internal"))
     implementation(libs.kotlinRuntime)
-
-    implementation(platform(libs.androidXComposeBom))
-    implementation(libs.androidXComposeRuntime)
-    implementation(libs.androidXComposeUi)
-    implementation(libs.androidXComposeFoundation)
 
     testImplementation(project(":tools:unit")) {
         attributes {

@@ -7,12 +7,15 @@
 package com.datadog.android.trace.internal
 
 import android.content.Context
+import com.datadog.android.api.SdkCore
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
+import com.datadog.android.trace.DatadogTracing
 import com.datadog.android.trace.InternalCoreWriterProvider
+import com.datadog.android.trace.api.tracer.DatadogTracer
 import com.datadog.android.trace.event.SpanEventMapper
 import com.datadog.android.trace.internal.data.CoreTraceWriter
 import com.datadog.android.trace.internal.domain.event.CoreTracerSpanToSpanEventMapper
@@ -37,6 +40,11 @@ internal class TracingFeature(
     internal var coreTracerDataWriter: Writer = NoOpWriter()
     internal val initialized = AtomicBoolean(false)
 
+    private val defaultTracerLock = Any()
+
+    @Volatile
+    internal var defaultTracer: DatadogTracer? = null
+
     // region Feature
 
     override val name: String = Feature.TRACING_FEATURE_NAME
@@ -58,6 +66,18 @@ internal class TracingFeature(
 
     override fun onStop() {
         initialized.set(false)
+        val tracerToClose = synchronized(defaultTracerLock) {
+            defaultTracer.also { defaultTracer = null }
+        }
+        (tracerToClose as? DatadogTracerAdapter)?.delegate?.close()
+    }
+
+    internal fun getOrCreateDefaultTracer(
+        tracerFactory: (SdkCore) -> DatadogTracer = { DatadogTracing.newTracerBuilder(it).build() }
+    ): DatadogTracer {
+        return defaultTracer ?: synchronized(defaultTracerLock) {
+            defaultTracer ?: tracerFactory(sdkCore).also { defaultTracer = it }
+        }
     }
 
     // endregion

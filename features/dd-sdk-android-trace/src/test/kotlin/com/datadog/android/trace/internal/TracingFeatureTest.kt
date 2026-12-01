@@ -10,12 +10,14 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.storage.FeatureStorageConfiguration
+import com.datadog.android.trace.api.tracer.DatadogTracer
 import com.datadog.android.trace.event.SpanEventMapper
 import com.datadog.android.trace.internal.data.CoreTraceWriter
 import com.datadog.android.trace.internal.domain.event.CoreTracerSpanToSpanEventMapper
 import com.datadog.android.trace.internal.domain.event.SpanEventMapperWrapper
 import com.datadog.android.trace.internal.net.TracesRequestFactory
 import com.datadog.android.utils.forge.Configurator
+import com.datadog.trace.bootstrap.instrumentation.api.AgentTracer
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -30,6 +32,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
@@ -122,5 +125,74 @@ internal class TracingFeatureTest {
         // When+Then
         assertThat(testedFeature.storageConfiguration)
             .isEqualTo(FeatureStorageConfiguration.DEFAULT)
+    }
+
+    @Test
+    fun `M cache and reuse default tracer W getOrCreateDefaultTracer()`() {
+        // Given
+        val mockTracer = mock<DatadogTracer>()
+        var factoryCalls = 0
+
+        // When
+        val first = testedFeature.getOrCreateDefaultTracer {
+            factoryCalls++
+            mockTracer
+        }
+        val second = testedFeature.getOrCreateDefaultTracer {
+            factoryCalls++
+            mock()
+        }
+
+        // Then
+        assertThat(first).isSameAs(mockTracer)
+        assertThat(second).isSameAs(mockTracer)
+        assertThat(factoryCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun `M isolate default tracers across two features W getOrCreateDefaultTracer()`() {
+        // Given
+        val mockOtherSdkCore = mock<FeatureSdkCore> {
+            on { internalLogger } doReturn mockInternalLogger
+        }
+        val otherFeature = TracingFeature(
+            mockOtherSdkCore,
+            fakeEndpointUrl,
+            mockSpanEventMapper,
+            fakeNetworkInfoEnabled,
+            fakeClientStatsEnabled
+        )
+        val mockTracerA = mock<DatadogTracer>()
+        val mockTracerB = mock<DatadogTracer>()
+
+        // When
+        val tracerA = testedFeature.getOrCreateDefaultTracer { mockTracerA }
+        val tracerB = otherFeature.getOrCreateDefaultTracer { mockTracerB }
+
+        // Then
+        assertThat(tracerA).isSameAs(mockTracerA)
+        assertThat(tracerB).isSameAs(mockTracerB)
+    }
+
+    @Test
+    fun `M close and clear cached default tracer W onStop()`() {
+        // Given
+        val mockDelegate = mock<AgentTracer.TracerAPI>()
+        val cachedAdapter = DatadogTracerAdapter(
+            sdkCore = mockSdkCore,
+            delegate = mockDelegate,
+            bundleWithRumEnabled = false,
+            spanLogger = mock()
+        )
+        val replacementTracer = mock<DatadogTracer>()
+        testedFeature.getOrCreateDefaultTracer { cachedAdapter }
+
+        // When
+        testedFeature.onStop()
+        val afterStop = testedFeature.getOrCreateDefaultTracer { replacementTracer }
+
+        // Then
+        verify(mockDelegate).close()
+        assertThat(afterStop).isSameAs(replacementTracer)
     }
 }

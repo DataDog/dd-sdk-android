@@ -13,6 +13,7 @@ import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumMonitor
 import com.datadog.android.rum.RumResourceKind
 import com.datadog.android.rum.RumResourceMethod
+import com.datadog.android.rum.operations.FailureReason
 import com.datadog.android.trace.api.span.DatadogSpan
 import com.datadog.android.trace.api.span.DatadogSpanBuilder
 import com.datadog.android.trace.api.span.DatadogSpanContext
@@ -110,12 +111,55 @@ internal class FirstRenderControllerTest {
     }
 
     @Test
-    fun `M start firstRendered operation W init`() {
+    fun `M not start operation W init before commit`() {
+        // Then
+        verifyNoInteractions(mockRumMonitor)
+    }
+
+    @Test
+    fun `M start firstRendered operation once W onCommit()`() {
+        // When
+        testedController.onCommit()
+        testedController.onCommit()
+
         // Then
         verify(mockRumMonitor).startOperation(
             name = FirstRenderController.OPERATION_NAME,
             operationKey = fakeOperationKey
         )
+    }
+
+    @Test
+    fun `M abandon operation W onDispose() before first draw`() {
+        // Given
+        testedController.onCommit()
+
+        // When
+        testedController.onDispose()
+        testedController.onDispose()
+        testedController.onFirstRenderComplete(fakeAnchorNs + 5_000_000L)
+
+        // Then
+        verify(mockRumMonitor).startOperation(
+            name = FirstRenderController.OPERATION_NAME,
+            operationKey = fakeOperationKey
+        )
+        verify(mockRumMonitor).failOperation(
+            name = FirstRenderController.OPERATION_NAME,
+            operationKey = fakeOperationKey,
+            failureReason = FailureReason.ABANDONED
+        )
+        verify(mockRumMonitor, never()).succeedOperation(any(), anyOrNull(), any())
+        verifyNoInteractions(mockTracer)
+    }
+
+    @Test
+    fun `M do nothing W onDispose() before onCommit()`() {
+        // When
+        testedController.onDispose()
+
+        // Then
+        verifyNoInteractions(mockRumMonitor)
     }
 
     @Test
@@ -147,17 +191,24 @@ internal class FirstRenderControllerTest {
 
         testedController.recordComposition(fakeTagA, compAStartNs, compAEndNs)
         testedController.recordComposition(fakeTagB, compBStartNs, compBEndNs)
+        testedController.onCommit()
         testedController.recordRender(fakeTagA, renderAStartNs, renderAEndNs)
         testedController.recordRender(fakeTagB, renderBStartNs, renderBEndNs)
 
         // When
         testedController.onFirstRenderComplete(firstDrawEndNs)
+        testedController.onDispose()
 
         // Then
+        verify(mockRumMonitor).startOperation(
+            name = FirstRenderController.OPERATION_NAME,
+            operationKey = fakeOperationKey
+        )
         verify(mockRumMonitor).succeedOperation(
             FirstRenderController.OPERATION_NAME,
             fakeOperationKey
         )
+        verify(mockRumMonitor, never()).failOperation(any(), anyOrNull(), any(), any())
 
         assertThat(createdSpans).hasSize(7)
 
@@ -266,6 +317,7 @@ internal class FirstRenderControllerTest {
         // Given
         val startNs = fakeAnchorNs + 1_000_000L
         val endNs = fakeAnchorNs + 5_000_000L
+        testedController.onCommit()
         testedController.recordComposition(fakeTag, startNs, endNs)
 
         // When
@@ -286,6 +338,7 @@ internal class FirstRenderControllerTest {
         // Given
         val startNs = fakeAnchorNs + 1_000_000L
         val endNs = fakeAnchorNs + 5_000_000L
+        testedController.onCommit()
         testedController.recordRender(fakeTag, startNs, endNs)
 
         // When
@@ -301,6 +354,9 @@ internal class FirstRenderControllerTest {
 
     @Test
     fun `M succeed operation and log warning without spans W onFirstRenderComplete() { no intervals }`() {
+        // Given
+        testedController.onCommit()
+
         // When
         testedController.onFirstRenderComplete(fakeAnchorNs + 5_000_000L)
 
@@ -327,6 +383,7 @@ internal class FirstRenderControllerTest {
         // Given
         val startNs = fakeAnchorNs + 1_000_000L
         val endNs = fakeAnchorNs + 5_000_000L
+        testedController.onCommit()
         testedController.recordComposition(fakeTag, startNs, endNs)
 
         // When

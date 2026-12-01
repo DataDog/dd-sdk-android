@@ -265,6 +265,7 @@ datadog:
       - "androidx.compose.runtime.Composition.takeIf(kotlin.Function1)"
       - "androidx.compose.runtime.CompositionLocalProvider(kotlin.Array, kotlin.Function0)"
       - "androidx.compose.runtime.compositionLocalOf(androidx.compose.runtime.SnapshotMutationPolicy, kotlin.Function0)"
+      - "androidx.compose.runtime.DisposableEffect(kotlin.Any?, kotlin.Function1)"
       - "androidx.compose.runtime.DisposableEffect(kotlin.Any?, kotlin.Any?, kotlin.Function1)"
       - "androidx.compose.runtime.DisposableEffectScope.onDispose(kotlin.Function0)"
       - "androidx.compose.runtime.LaunchedEffect(kotlin.Any?, kotlin.coroutines.SuspendFunction1)"

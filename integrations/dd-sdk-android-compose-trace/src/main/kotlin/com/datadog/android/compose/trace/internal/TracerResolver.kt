@@ -6,15 +6,12 @@
 
 package com.datadog.android.compose.trace.internal
 
-import com.datadog.android.Datadog
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
-import com.datadog.android.api.feature.Feature
-import com.datadog.android.api.feature.FeatureSdkCore
-import com.datadog.android.trace.DatadogTracing
 import com.datadog.android.trace.GlobalDatadogTracer
 import com.datadog.android.trace.api.tracer.DatadogTracer
 import com.datadog.android.trace.api.tracer.NoOpDatadogTracer
+import com.datadog.android.trace.internal._TraceInternalProxy
 
 internal const val WARNING_TRACING_DISABLED: String =
     "You used DatadogFirstRenderRoot, but the Tracing feature is not enabled on this SdkCore. " +
@@ -23,21 +20,18 @@ internal const val WARNING_TRACING_DISABLED: String =
 internal fun resolveTracer(
     sdkCore: SdkCore,
     internalLogger: InternalLogger,
-    defaultSdkCoreProvider: () -> SdkCore = { Datadog.getInstance() },
+    explicitTracer: DatadogTracer? = null,
     globalTracerProvider: () -> DatadogTracer? = { GlobalDatadogTracer.getOrNull() },
-    localTracerFactory: (SdkCore) -> DatadogTracer = { core ->
-        DatadogTracing.newTracerBuilder(core).build()
+    tracerSdkCoreProvider: (DatadogTracer) -> SdkCore? = { _TraceInternalProxy.getSdkCore(it) },
+    coreScopedTracerProvider: (SdkCore) -> DatadogTracer? = {
+        _TraceInternalProxy.getOrCreateDefaultTracer(it)
     }
 ): DatadogTracer {
-    val globalTracer = if (sdkCore === defaultSdkCoreProvider()) {
-        globalTracerProvider()
-    } else {
-        null
-    }
-
+    val globalTracer = if (explicitTracer == null) globalTracerProvider() else null
     return when {
-        globalTracer != null -> globalTracer
-        (sdkCore as? FeatureSdkCore)?.getFeature(Feature.TRACING_FEATURE_NAME) == null -> {
+        explicitTracer != null -> explicitTracer
+        globalTracer != null && tracerSdkCoreProvider(globalTracer) === sdkCore -> globalTracer
+        else -> coreScopedTracerProvider(sdkCore) ?: run {
             internalLogger.log(
                 level = InternalLogger.Level.WARN,
                 target = InternalLogger.Target.USER,
@@ -46,6 +40,5 @@ internal fun resolveTracer(
             )
             NoOpDatadogTracer()
         }
-        else -> localTracerFactory(sdkCore)
     }
 }

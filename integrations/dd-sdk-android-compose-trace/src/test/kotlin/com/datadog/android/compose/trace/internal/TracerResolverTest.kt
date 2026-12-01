@@ -8,8 +8,6 @@ package com.datadog.android.compose.trace.internal
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
-import com.datadog.android.api.feature.Feature
-import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.trace.GlobalDatadogTracer
 import com.datadog.android.trace.api.tracer.DatadogTracer
@@ -22,9 +20,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.verifyNoInteractions
-import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
 @ExtendWith(MockitoExtension::class)
@@ -32,25 +28,22 @@ import org.mockito.quality.Strictness
 internal class TracerResolverTest {
 
     @Mock
-    lateinit var mockDefaultSdkCore: FeatureSdkCore
+    lateinit var mockSdkCoreA: FeatureSdkCore
 
     @Mock
-    lateinit var mockSecondarySdkCore: FeatureSdkCore
+    lateinit var mockSdkCoreB: FeatureSdkCore
 
     @Mock
-    lateinit var mockNonFeatureSdkCore: SdkCore
-
-    @Mock
-    lateinit var mockFeatureScope: FeatureScope
+    lateinit var mockExplicitTracer: DatadogTracer
 
     @Mock
     lateinit var mockGlobalTracer: DatadogTracer
 
     @Mock
-    lateinit var mockLocalTracerA: DatadogTracer
+    lateinit var mockCachedTracerA: DatadogTracer
 
     @Mock
-    lateinit var mockLocalTracerB: DatadogTracer
+    lateinit var mockCachedTracerB: DatadogTracer
 
     @Mock
     lateinit var mockInternalLogger: InternalLogger
@@ -61,111 +54,151 @@ internal class TracerResolverTest {
     }
 
     @Test
-    fun `M return GlobalDatadogTracer W resolveTracer() { default sdkCore with global tracer }`() {
+    fun `M return explicit tracer W resolveTracer() { explicit tracer provided }`() {
         // Given
         GlobalDatadogTracer.registerIfAbsent(mockGlobalTracer)
-        var localFactoryInvoked = false
+        var coreProviderInvoked = false
 
         // When
         val result = resolveTracer(
-            sdkCore = mockDefaultSdkCore,
+            sdkCore = mockSdkCoreA,
             internalLogger = mockInternalLogger,
-            defaultSdkCoreProvider = { mockDefaultSdkCore },
-            localTracerFactory = {
-                localFactoryInvoked = true
-                mockLocalTracerA
+            explicitTracer = mockExplicitTracer,
+            tracerSdkCoreProvider = { mockSdkCoreA },
+            coreScopedTracerProvider = {
+                coreProviderInvoked = true
+                mockCachedTracerA
+            }
+        )
+
+        // Then
+        assertThat(result).isSameAs(mockExplicitTracer)
+        assertThat(coreProviderInvoked).isFalse()
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M return GlobalDatadogTracer W resolveTracer() { global tracer belongs to sdkCore }`() {
+        // Given
+        GlobalDatadogTracer.registerIfAbsent(mockGlobalTracer)
+        var coreProviderInvoked = false
+
+        // When
+        val result = resolveTracer(
+            sdkCore = mockSdkCoreA,
+            internalLogger = mockInternalLogger,
+            tracerSdkCoreProvider = { tracer ->
+                if (tracer === mockGlobalTracer) mockSdkCoreA else null
+            },
+            coreScopedTracerProvider = {
+                coreProviderInvoked = true
+                mockCachedTracerA
             }
         )
 
         // Then
         assertThat(result).isSameAs(mockGlobalTracer)
-        assertThat(localFactoryInvoked).isFalse()
+        assertThat(coreProviderInvoked).isFalse()
         verifyNoInteractions(mockInternalLogger)
     }
 
     @Test
-    fun `M create local tracer W resolveTracer() { default sdkCore without global tracer }`() {
+    fun `M ignore GlobalDatadogTracer W resolveTracer() { global tracer belongs to different core }`() {
         // Given
-        whenever(mockDefaultSdkCore.getFeature(Feature.TRACING_FEATURE_NAME)) doReturn mockFeatureScope
-        var capturedSdkCore: SdkCore? = null
+        GlobalDatadogTracer.registerIfAbsent(mockGlobalTracer)
+        val cachedByCore = mapOf<SdkCore, DatadogTracer>(
+            mockSdkCoreA to mockCachedTracerA,
+            mockSdkCoreB to mockCachedTracerB
+        )
+
+        // When
+        val resultA = resolveTracer(
+            sdkCore = mockSdkCoreA,
+            internalLogger = mockInternalLogger,
+            tracerSdkCoreProvider = { tracer ->
+                if (tracer === mockGlobalTracer) mockSdkCoreB else null
+            },
+            coreScopedTracerProvider = { core -> cachedByCore[core] }
+        )
+        val resultB = resolveTracer(
+            sdkCore = mockSdkCoreB,
+            internalLogger = mockInternalLogger,
+            tracerSdkCoreProvider = { tracer ->
+                if (tracer === mockGlobalTracer) mockSdkCoreB else null
+            },
+            coreScopedTracerProvider = { core -> cachedByCore[core] }
+        )
+
+        // Then
+        assertThat(resultA).isSameAs(mockCachedTracerA)
+        assertThat(resultB).isSameAs(mockGlobalTracer)
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M ignore GlobalDatadogTracer W resolveTracer() { global tracer has unknown owner }`() {
+        // Given
+        GlobalDatadogTracer.registerIfAbsent(mockGlobalTracer)
 
         // When
         val result = resolveTracer(
-            sdkCore = mockDefaultSdkCore,
+            sdkCore = mockSdkCoreA,
             internalLogger = mockInternalLogger,
-            defaultSdkCoreProvider = { mockDefaultSdkCore },
-            localTracerFactory = { core ->
-                capturedSdkCore = core
-                mockLocalTracerA
+            tracerSdkCoreProvider = { null },
+            coreScopedTracerProvider = { core ->
+                if (core === mockSdkCoreA) mockCachedTracerA else null
             }
         )
 
         // Then
-        assertThat(result).isSameAs(mockLocalTracerA)
-        assertThat(capturedSdkCore).isSameAs(mockDefaultSdkCore)
+        assertThat(result).isSameAs(mockCachedTracerA)
         verifyNoInteractions(mockInternalLogger)
     }
 
     @Test
-    fun `M isolate tracers per SdkCore W resolveTracer() { two cores with global tracer registered }`() {
+    fun `M reuse cached tracer across multiple roots W resolveTracer() { same sdkCore }`() {
         // Given
-        GlobalDatadogTracer.registerIfAbsent(mockGlobalTracer)
-        whenever(mockDefaultSdkCore.getFeature(Feature.TRACING_FEATURE_NAME)) doReturn mockFeatureScope
-        whenever(mockSecondarySdkCore.getFeature(Feature.TRACING_FEATURE_NAME)) doReturn mockFeatureScope
-        val tracersByCore = mapOf<SdkCore, DatadogTracer>(
-            mockDefaultSdkCore to mockLocalTracerA,
-            mockSecondarySdkCore to mockLocalTracerB
-        )
+        val createdByCore = mutableMapOf<SdkCore, DatadogTracer>()
+        var creations = 0
+        val provider: (SdkCore) -> DatadogTracer = { core ->
+            createdByCore.getOrPut(core) {
+                creations++
+                if (core === mockSdkCoreA) mockCachedTracerA else mockCachedTracerB
+            }
+        }
 
         // When
-        val defaultResult = resolveTracer(
-            sdkCore = mockDefaultSdkCore,
+        val firstRoot = resolveTracer(
+            sdkCore = mockSdkCoreA,
             internalLogger = mockInternalLogger,
-            defaultSdkCoreProvider = { mockDefaultSdkCore },
-            localTracerFactory = { core -> checkNotNull(tracersByCore[core]) }
+            coreScopedTracerProvider = provider
         )
-        val secondaryResult = resolveTracer(
-            sdkCore = mockSecondarySdkCore,
+        val secondRoot = resolveTracer(
+            sdkCore = mockSdkCoreA,
             internalLogger = mockInternalLogger,
-            defaultSdkCoreProvider = { mockDefaultSdkCore },
-            localTracerFactory = { core -> checkNotNull(tracersByCore[core]) }
+            coreScopedTracerProvider = provider
+        )
+        val otherCoreRoot = resolveTracer(
+            sdkCore = mockSdkCoreB,
+            internalLogger = mockInternalLogger,
+            coreScopedTracerProvider = provider
         )
 
         // Then
-        assertThat(defaultResult).isSameAs(mockGlobalTracer)
-        assertThat(secondaryResult).isSameAs(mockLocalTracerB)
+        assertThat(firstRoot).isSameAs(mockCachedTracerA)
+        assertThat(secondRoot).isSameAs(mockCachedTracerA)
+        assertThat(otherCoreRoot).isSameAs(mockCachedTracerB)
+        assertThat(creations).isEqualTo(2)
         verifyNoInteractions(mockInternalLogger)
     }
 
     @Test
     fun `M return NoOpDatadogTracer and log warning W resolveTracer() { tracing feature disabled }`() {
-        // Given
-        whenever(mockDefaultSdkCore.getFeature(Feature.TRACING_FEATURE_NAME)) doReturn null
-
         // When
         val result = resolveTracer(
-            sdkCore = mockDefaultSdkCore,
+            sdkCore = mockSdkCoreA,
             internalLogger = mockInternalLogger,
-            defaultSdkCoreProvider = { mockDefaultSdkCore }
-        )
-
-        // Then
-        assertThat(result).isInstanceOf(NoOpDatadogTracer::class.java)
-        mockInternalLogger.verifyLog(
-            InternalLogger.Level.WARN,
-            InternalLogger.Target.USER,
-            WARNING_TRACING_DISABLED,
-            onlyOnce = true
-        )
-    }
-
-    @Test
-    fun `M return NoOpDatadogTracer and log warning W resolveTracer() { non-FeatureSdkCore }`() {
-        // When
-        val result = resolveTracer(
-            sdkCore = mockNonFeatureSdkCore,
-            internalLogger = mockInternalLogger,
-            defaultSdkCoreProvider = { mockDefaultSdkCore }
+            coreScopedTracerProvider = { null }
         )
 
         // Then

@@ -6,6 +6,10 @@
 
 package com.datadog.android.trace.internal
 
+import com.datadog.android.api.SdkCore
+import com.datadog.android.api.feature.Feature
+import com.datadog.android.api.feature.FeatureScope
+import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.trace.ApmNetworkInstrumentationConfiguration
 import com.datadog.android.trace.TracingHeaderType
 import com.datadog.android.trace.api.tracer.DatadogTracer
@@ -22,7 +26,9 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
 @Extensions(
@@ -100,5 +106,71 @@ internal class TraceInternalProxyTest {
         val sdkTracer: DatadogTracer = mock<DatadogTracerAdapter>()
 
         assertThat(_TraceInternalProxy.isDefaultTracer(sdkTracer)).isTrue()
+    }
+
+    @Test
+    fun `M return null W getSdkCore() {custom tracer}`() {
+        assertThat(_TraceInternalProxy.getSdkCore(mockCustomTracer)).isNull()
+    }
+
+    @Test
+    fun `M return owning SdkCore W getSdkCore() {SDK DatadogTracerAdapter}`() {
+        // Given
+        val mockSdkCore = mock<FeatureSdkCore>()
+        val sdkTracer: DatadogTracer = DatadogTracerAdapter(
+            sdkCore = mockSdkCore,
+            delegate = mock(),
+            bundleWithRumEnabled = false,
+            spanLogger = mock()
+        )
+
+        // When
+        val result = _TraceInternalProxy.getSdkCore(sdkTracer)
+
+        // Then
+        assertThat(result).isSameAs(mockSdkCore)
+    }
+
+    @Test
+    fun `M return cached tracer W getOrCreateDefaultTracer() {tracing enabled}`() {
+        // Given
+        val mockSdkCore = mock<FeatureSdkCore>()
+        val mockFeatureScope = mock<FeatureScope>()
+        val mockTracingFeature = mock<TracingFeature>()
+        val mockTracer = mock<DatadogTracer>()
+        whenever(mockSdkCore.getFeature(Feature.TRACING_FEATURE_NAME)) doReturn mockFeatureScope
+        whenever(mockFeatureScope.unwrap<TracingFeature>()) doReturn mockTracingFeature
+        whenever(mockTracingFeature.getOrCreateDefaultTracer()) doReturn mockTracer
+
+        // When
+        val result = _TraceInternalProxy.getOrCreateDefaultTracer(mockSdkCore)
+
+        // Then
+        assertThat(result).isSameAs(mockTracer)
+    }
+
+    @Test
+    fun `M return null W getOrCreateDefaultTracer() {tracing disabled}`() {
+        // Given
+        val mockSdkCore = mock<FeatureSdkCore>()
+        whenever(mockSdkCore.getFeature(Feature.TRACING_FEATURE_NAME)) doReturn null
+
+        // When
+        val result = _TraceInternalProxy.getOrCreateDefaultTracer(mockSdkCore)
+
+        // Then
+        assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M return null W getOrCreateDefaultTracer() {non-FeatureSdkCore}`() {
+        // Given
+        val mockSdkCore = mock<SdkCore>()
+
+        // When
+        val result = _TraceInternalProxy.getOrCreateDefaultTracer(mockSdkCore)
+
+        // Then
+        assertThat(result).isNull()
     }
 }
