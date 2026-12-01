@@ -6,6 +6,7 @@
 
 package com.datadog.android.flags.internal.evaluation
 
+import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.internal.FlagValueConverter
 import com.datadog.android.flags.internal.PrecomputedFlagResolution
 import com.datadog.android.flags.internal.model.lookupKey
@@ -23,17 +24,21 @@ import com.google.gson.JsonObject
  * `DatadogCoreProvider`.
  *
  * It only evaluates: it does no I/O or fetching, and it sends no exposures, evaluation events, logs or telemetry.
- * It does not evaluate rules or apply experimentation opt-out.
+ * It does not evaluate rules. Like the browser, it checks that a configuration acknowledges the experimentation
+ * opt-out policy of the context, and it never reports a configuration as stale.
  *
  * Thread safety: all methods are thread-safe. [onEvent] runs on the thread that calls [setConfiguration], while the
  * evaluator holds its lock, so events arrive in installation order. It must be fast, and it must not wait for
  * another thread that uses this evaluator.
  *
  * @param codec decodes the portable configuration.
+ * @param experimentationOptOutMode how the context's `dd_experimentation_opt_out_at` member is used. Like the browser's
+ * option, it defaults to [ExperimentationOptOutMode.DISABLED].
  * @param onEvent receives the events that a configuration installation causes.
  */
 internal class FlagsCoreEvaluator(
     private val codec: PortableFlagsConfigurationCodec = PortableFlagsConfigurationCodec(),
+    private val experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
     private val onEvent: (Event) -> Unit
 ) {
     private val lock = Any()
@@ -107,18 +112,24 @@ internal class FlagsCoreEvaluator(
         }
     }
 
-    /** Like the browser's `selectFlagsConfiguration`, without rules or experimentation opt-out. */
+    /** Like the browser's `selectFlagsConfiguration`, without rules, and in the same order. */
     private fun select(configuration: Installed?, requested: JsonObject): Selection {
+        val policy = PrecomputedOptOut.policy(requested, experimentationOptOutMode)
+            ?: return Selection.Unavailable(INVALID_OPT_OUT)
         val precomputed = configuration?.precomputed
         val savedContext = configuration?.savedContext
+        val optedOut = policy is PrecomputedOptOut.Policy.OptedOut
+        val evaluable = precomputed != null &&
+            // A saved configuration with no context matches any context, but not an opted-out subject.
+            (savedContext == null || JavaScriptContextEquality.equal(savedContext, requested)) &&
+            (!optedOut || savedContext != null) &&
+            PrecomputedOptOut.acknowledges(configuration.evaluationOptions, policy)
         return when {
             configuration == null -> Selection.Unavailable(NO_CONFIGURATION)
+            evaluable -> Selection.Evaluable(precomputed)
+            optedOut && precomputed != null -> Selection.Unavailable(OPT_OUT_MISMATCH)
             precomputed == null -> Selection.Unavailable(NO_USABLE_CAPABILITY)
-            // A saved configuration with no context matches any context.
-            savedContext != null && !JavaScriptContextEquality.equal(savedContext, requested) ->
-                Selection.Unavailable(CONTEXT_MISMATCH)
-
-            else -> Selection.Evaluable(precomputed)
+            else -> Selection.Unavailable(CONTEXT_MISMATCH)
         }
     }
 
@@ -199,6 +210,9 @@ internal class FlagsCoreEvaluator(
     private class Installed(val precomputed: Precomputed?) {
         // Precomputed.context returns a new copy on each read, so read it once.
         val savedContext: JsonObject? = precomputed?.context
+
+        // The server's acknowledgement of the opt-out policy. It does not change, so read it once.
+        val evaluationOptions: JsonObject? = precomputed?.let { PrecomputedOptOut.evaluationOptions(it.response) }
     }
 
     private sealed class Selection {
@@ -211,6 +225,12 @@ internal class FlagsCoreEvaluator(
         const val NOT_FOUND = "Flag not found"
         const val SERVER_ERROR = "The server could not evaluate the flag"
         const val INVALID_SERVER_ERROR = "Invalid precomputed flag evaluation error"
+        val INVALID_OPT_OUT =
+            ConfigurationError(ErrorCode.INVALID_CONTEXT, ExperimentationOptOut.INVALID_CONTEXT_MESSAGE)
+        val OPT_OUT_MISMATCH = ConfigurationError(
+            ErrorCode.INVALID_CONTEXT,
+            "Precomputed configuration must match the opted-out subject and acknowledge experimentation opt-out"
+        )
         val NO_CONTEXT = ConfigurationError(ErrorCode.PROVIDER_NOT_READY, "No evaluation context has been set")
         val NO_CONFIGURATION = ConfigurationError(ErrorCode.PROVIDER_NOT_READY, "No flags configuration has been set")
         val NO_USABLE_CAPABILITY =
