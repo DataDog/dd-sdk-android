@@ -85,6 +85,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 
@@ -178,6 +179,9 @@ internal class RumViewScopeAttributePropagationTest {
 
     @StringForgery
     lateinit var fakeResourceUrl: String
+
+    @Forgery
+    lateinit var fakeResourceUuid: UUID
 
     @BoolForgery
     var fakeHasReplay: Boolean = false
@@ -771,6 +775,100 @@ internal class RumViewScopeAttributePropagationTest {
         }
     }
 
+    // region Stopped view
+
+    @Test
+    fun `M not leak view attributes W handleEvent(AddViewAttributes) after StopView + pending resource`() {
+        // Given
+        testedScope = newRumViewScope(initialAttributes = emptyMap())
+        val resourceKey = Any()
+        testedScope.handleEvent(
+            RumRawEvent.StartResource(
+                resourceKey,
+                fakeResourceUrl,
+                RumResourceMethod.GET,
+                emptyMap(),
+                eventTime = fakeEventTime
+            ),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            RumRawEvent.StopView(testedScope.key, emptyMap(), eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.AddViewAttributes(fakeViewAttributes, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            RumRawEvent.ResourceSent(testedScope.viewId, fakeResourceUuid.toString(), 1L, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        argumentCaptor<ViewEvent> {
+            verify(mockWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(lastValue).containsExactlyContextAttributes(fakeParentAttributes)
+        }
+    }
+
+    @Test
+    fun `M not remove view attributes W handleEvent(RemoveViewAttributes) after StopView + pending resource`() {
+        // Given
+        testedScope = newRumViewScope(initialAttributes = fakeViewAttributes)
+        testedScope.handleEvent(
+            RumRawEvent.StartResource(
+                Any(),
+                fakeResourceUrl,
+                RumResourceMethod.GET,
+                emptyMap(),
+                eventTime = fakeEventTime
+            ),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            RumRawEvent.StopView(testedScope.key, emptyMap(), eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.RemoveViewAttributes(fakeViewAttributes.keys, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            RumRawEvent.ResourceSent(testedScope.viewId, fakeResourceUuid.toString(), 1L, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        argumentCaptor<ViewEvent> {
+            verify(mockWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(lastValue)
+                .containsExactlyContextAttributes(fakeParentAttributes + fakeViewAttributes)
+        }
+    }
+
+    // endregion
+
     // region Helper
 
     private fun newRumViewScope(
@@ -829,96 +927,6 @@ internal class RumViewScopeAttributePropagationTest {
     )
 
     // endregion
-
-    @Test
-    fun `M not leak view attributes W addViewAttributes after StopView, resource pending`() {
-        // Given
-        testedScope = newRumViewScope(initialAttributes = emptyMap())
-        val resourceKey = Any()
-        testedScope.handleEvent(
-            RumRawEvent.StartResource(
-                resourceKey,
-                fakeResourceUrl,
-                RumResourceMethod.GET,
-                emptyMap(),
-                eventTime = fakeEventTime
-            ),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
-        testedScope.handleEvent(
-            RumRawEvent.StopView(testedScope.key, emptyMap(), eventTime = fakeEventTime),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
-
-        // When
-        testedScope.handleEvent(
-            RumRawEvent.AddViewAttributes(fakeViewAttributes, eventTime = fakeEventTime),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
-        testedScope.handleEvent(
-            RumRawEvent.ResourceSent(testedScope.viewId, "id", 1L, eventTime = fakeEventTime),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
-
-        // Then
-        argumentCaptor<ViewEvent> {
-            verify(mockWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
-            assertThat(lastValue).containsExactlyContextAttributes(fakeParentAttributes)
-        }
-    }
-
-    @Test
-    fun `M not remove view attributes W removeViewAttributes after StopView, resource pending`() {
-        // Given
-        testedScope = newRumViewScope(initialAttributes = fakeViewAttributes)
-        testedScope.handleEvent(
-            RumRawEvent.StartResource(
-                Any(),
-                fakeResourceUrl,
-                RumResourceMethod.GET,
-                emptyMap(),
-                eventTime = fakeEventTime
-            ),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
-        testedScope.handleEvent(
-            RumRawEvent.StopView(testedScope.key, emptyMap(), eventTime = fakeEventTime),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
-
-        // When
-        testedScope.handleEvent(
-            RumRawEvent.RemoveViewAttributes(fakeViewAttributes.keys, eventTime = fakeEventTime),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
-        testedScope.handleEvent(
-            RumRawEvent.ResourceSent(testedScope.viewId, "id", 1L, eventTime = fakeEventTime),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
-
-        // Then
-        argumentCaptor<ViewEvent> {
-            verify(mockWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
-            assertThat(lastValue)
-                .containsExactlyContextAttributes(fakeParentAttributes + fakeViewAttributes)
-        }
-    }
 
     companion object {
         val rumMonitor = GlobalRumMonitorTestConfiguration()
