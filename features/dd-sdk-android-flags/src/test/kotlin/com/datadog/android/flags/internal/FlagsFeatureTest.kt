@@ -320,6 +320,64 @@ internal class FlagsFeatureTest {
     }
 
     @Test
+    fun `M create the standalone tracker W onInitialize()`() {
+        // Given
+        assertThat(testedFeature.standaloneTracker).isNull()
+
+        // When
+        testedFeature.onInitialize(mockContext)
+
+        // Then
+        assertThat(testedFeature.standaloneTracker).isNotNull()
+    }
+
+    @Test
+    fun `M remove the standalone tracker W onStop()`() {
+        // Given
+        testedFeature.onInitialize(mockContext)
+
+        // When
+        testedFeature.onStop()
+
+        // Then
+        assertThat(testedFeature.standaloneTracker).isNull()
+    }
+
+    @Test
+    fun `M keep separate exposure rules W processEvent() + recordExposure() {same exposures}`(
+        forge: Forge
+    ) {
+        // Given
+        val flag = PrecomputedFlag(
+            "boolean",
+            "true",
+            true,
+            forge.anAlphabeticalString(),
+            forge.anAlphabeticalString(),
+            JSONObject(),
+            "TARGETING_MATCH"
+        )
+        val context = EvaluationContext(forge.anAlphabeticalString(), mapOf("plan" to forge.anAlphabeticalString()))
+        val otherAttributes = context.copy(attributes = mapOf("plan" to forge.anAlphabeticalString() + "0"))
+        val flagKey = forge.anAlphabeticalString()
+        val timestamp = forge.aPositiveLong()
+        testedFeature.onInitialize(mockContext)
+        val tracker = checkNotNull(testedFeature.standaloneTracker) { "Expected a standalone tracker" }
+
+        // When
+        val standaloneFirst = tracker.recordExposure(flagKey, flag, context, null, timestamp)
+        val clientFirst = testedFeature.processor.processEvent(flagKey, context, flag)
+        val clientOtherAttributes = testedFeature.processor.processEvent(flagKey, otherAttributes, flag)
+        val standaloneOtherAttributes = tracker.recordExposure(flagKey, flag, otherAttributes, null, timestamp)
+
+        // Then
+        assertThat(standaloneFirst).isFalse()
+        assertThat(clientFirst).isFalse()
+        assertThat(clientOtherAttributes).isTrue()
+        assertThat(standaloneOtherAttributes).isFalse()
+    }
+
+    @Test
     fun `M isolate timeout actions W initializationTimeoutScheduler() { first action blocks }`() {
         // Given
         val executors = mutableListOf<ScheduledThreadPoolExecutor>()
