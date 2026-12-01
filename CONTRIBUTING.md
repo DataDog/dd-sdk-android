@@ -75,7 +75,6 @@ This project hosts the following modules:
     - `ci/feature-flags-precomputed-fixtures.json`: the pinned commit of the shared feature flags fixtures, with `ci/sync-feature-flags-precomputed-fixtures.py` to fetch them and its tests;
   - `sample/***`: a few sample applications showcasing how to use the library features in production code;
     - `sample/kotlin`: a sample mobile application;
-    - `sample/kotlin/sqldelight`: the SQLDelight 1.x sample database, generated in a JVM module;
     - `sample/vendor-lib`: a sample Android library, to showcase vendors using Datadog in a host app also using Datadog;
     - `sample/wear`: a sample Wear OS application;
     - `sample/automotive`: a sample Automotive OS application;

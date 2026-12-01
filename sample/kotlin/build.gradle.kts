@@ -20,6 +20,7 @@ plugins {
     // Build
     id("com.android.application")
     alias(libs.plugins.composeCompilerPlugin)
+    alias(libs.plugins.sqlDelightGradlePlugin)
     id("com.google.devtools.ksp")
     id("datadogBuildConfig")
     id("detekt-common")
@@ -29,6 +30,14 @@ plugins {
 detekt {
     // Regions share Kotlin sources and dependencies.
     ignoredFlavors.addAll(SAMPLE_APP_REGIONS.filter { it != "us1" })
+}
+
+sqldelight {
+    databases {
+        create("LogsDatabase") {
+            packageName.set("com.datadog.android.sample")
+        }
+    }
 }
 
 @Suppress("StringLiteralDuplication")
@@ -189,7 +198,6 @@ dependencies {
 
     // Sample modules
     implementation(project(":sample:vendor-lib"))
-    implementation(project(":sample:kotlin:sqldelight"))
 
     implementation(libs.kotlinRuntime)
 
@@ -230,7 +238,7 @@ dependencies {
     ksp(libs.glideKsp)
 
     // Local Storage
-    implementation(libs.sqlDelight)
+    implementation(libs.sqlDelightSample)
     implementation(libs.room)
     ksp(libs.roomCompiler)
 
