@@ -372,7 +372,11 @@ datadog:
       - "java.math.BigDecimal.constructor(kotlin.Int)"
       - "java.math.BigDecimal.scale()"
       - "java.math.BigDecimal.signum()"
+      - "java.math.BigDecimal.subtract(java.math.BigDecimal?)"
       - "java.math.BigDecimal.toInt()"
+      - "java.math.BigDecimal.toPlainString()"
+      - "java.math.BigDecimal.unscaledValue()"
+      - "java.math.BigInteger.testBit(kotlin.Int)"
       - "java.math.BigInteger.toHexString()"
       - "java.math.BigInteger.toLong()"
       - "java.nio.ByteBuffer.duplicate()"
@@ -1063,6 +1067,7 @@ datadog:
       - "kotlin.String.split(kotlin.CharArray, kotlin.Boolean, kotlin.Int)"
       - "kotlin.String.split(kotlin.text.Regex, kotlin.Int)"
       - "kotlin.String.startsWith(kotlin.String, kotlin.Boolean)"
+      - "kotlin.String.startsWith(kotlin.String, kotlin.Int, kotlin.Boolean)"
       - "kotlin.String.substringAfter(kotlin.Char, kotlin.String)"
       - "kotlin.String.substringAfterLast(kotlin.Char, kotlin.String)"
       - "kotlin.String.substringBefore(kotlin.Char, kotlin.String)"
@@ -1111,6 +1116,7 @@ datadog:
       - "kotlin.text.Regex.constructor(kotlin.String, kotlin.text.RegexOption)"
       - "kotlin.text.Regex.containsMatchIn(kotlin.CharSequence)"
       - "kotlin.text.Regex.matchEntire(kotlin.CharSequence)"
+      - "kotlin.text.Regex.matches(kotlin.CharSequence)"
       # endregion
       # region Kotlin Coroutines
       - "kotlinx.coroutines.CoroutineScope.async(kotlin.coroutines.CoroutineContext, kotlinx.coroutines.CoroutineStart, kotlin.coroutines.SuspendFunction1)"
