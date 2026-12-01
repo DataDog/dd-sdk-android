@@ -38,18 +38,7 @@ internal class AssignmentAuthorization(
     }
 
     /** Returns a defensive copy without the reserved credential or Java-injected null entries. */
-    @Suppress("UnsafeThirdPartyFunctionCall") // Kotlin collection reads sanitize Java-injected null entries below.
-    fun targetingContext(context: EvaluationContext): EvaluationContext {
-        val inputAttributes: Map<out String?, String?> = context.attributes
-        val requiresCopy = inputAttributes.any { (key, value) -> key == null || key == ATTRIBUTE || value == null }
-        if (!requiresCopy) return context
-        val attributes = buildMap {
-            inputAttributes.forEach { (key, value) ->
-                if (key != null && key != ATTRIBUTE && value != null) put(key, value)
-            }
-        }
-        return context.copy(attributes = attributes)
-    }
+    fun targetingContext(context: EvaluationContext): EvaluationContext = withoutCredential(context)
 
     fun ifCurrent(request: Request?, action: () -> Unit): Boolean = synchronized(stateLock) {
         if (staleResponseProtectionEnabled && currentRequest !== request) {
@@ -133,5 +122,19 @@ internal class AssignmentAuthorization(
                 "whitespace. Continuing without an assignment token."
 
         private val TOKEN_VALUE = Regex("^[\\x21-\\x7e]+$")
+
+        /** Returns [context], or a copy without the reserved credential or Java-injected null entries. */
+        @Suppress("UnsafeThirdPartyFunctionCall") // Kotlin collection reads sanitize Java-injected null entries below.
+        fun withoutCredential(context: EvaluationContext): EvaluationContext {
+            val inputAttributes: Map<out String?, String?> = context.attributes
+            val requiresCopy = inputAttributes.any { (key, value) -> key == null || key == ATTRIBUTE || value == null }
+            if (!requiresCopy) return context
+            val attributes = buildMap {
+                inputAttributes.forEach { (key, value) ->
+                    if (key != null && key != ATTRIBUTE && value != null) put(key, value)
+                }
+            }
+            return context.copy(attributes = attributes)
+        }
     }
 }
