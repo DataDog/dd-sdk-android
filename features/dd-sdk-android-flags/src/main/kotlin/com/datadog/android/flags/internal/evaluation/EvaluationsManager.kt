@@ -213,6 +213,9 @@ internal class EvaluationsManager(
     private var clockStep: ClockStep? = null
     private var cancelProofExpiry: (() -> Unit)? = null
 
+    // REQUIRED without expireVerifiedFlags: the proof expired, and the timer now runs to the end of the stale limit.
+    private var stalePhase = false
+
     /**
      * Processes a new evaluation context by fetching flags and storing atomically.
      *
@@ -494,7 +497,8 @@ internal class EvaluationsManager(
                             val proof = response?.proof
                             val expired = signing.configuration.mode == ResponseSigningMode.REQUIRED &&
                                 proof != null && signing.isExpired(proof)
-                            val strictExpiry = expired && signing.configuration.expireVerifiedFlags
+                            val strictExpiry = expired &&
+                                (signing.configuration.expireVerifiedFlags || signing.isPastStaleLimit(proof))
                             if (installation != null && strictExpiry) {
                                 flagsRepository.retireVerifiedFlags(proof.expiresAt)
                                 installation = null
@@ -571,6 +575,7 @@ internal class EvaluationsManager(
         proofVerifiedAt = proof.verifiedAt
         expiringProof = proof
         clockStep = null
+        stalePhase = false
         val previous = cancelProofExpiry
         cancelProofExpiry = null
         return ProofTimer(token, previous)
@@ -693,8 +698,32 @@ internal class EvaluationsManager(
         effects.drain()
     }
 
+    // Without expireVerifiedFlags, expiry has two phases: at expires-at the client goes Stale and the same timer moves
+    // to the end of the stale limit; there it expires as with expireVerifiedFlags.
     private fun onProofExpired(signing: ResponseSigningState, token: Any) {
-        val expireFlags = signing.configuration.expireVerifiedFlags
+        if (!enterStalePhase(signing, token)) expireProof(signing, token)
+    }
+
+    private fun enterStalePhase(signing: ResponseSigningState, token: Any): Boolean {
+        val started = synchronized(initializationTerminalLock) {
+            proofExpiryToken === token && startStalePhaseLocked(signing)
+        }
+        if (started) {
+            effects.drain()
+            internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { VERIFIED_FLAGS_STALE_MESSAGE },
+                onlyOnce = true
+            )
+            scheduleProofTimer(signing, token)
+        }
+        return started
+    }
+
+    private fun expireProof(signing: ResponseSigningState, token: Any) {
+        val staleLimit = stalePhase
+        val expireFlags = signing.configuration.expireVerifiedFlags || staleLimit
         val cancelTimer = synchronized(initializationTerminalLock) {
             val stepCurrent = clockStep?.revision == stateRevision
             if (proofExpiryToken !== token) return
@@ -706,6 +735,7 @@ internal class EvaluationsManager(
             proofExpiresAt = Long.MAX_VALUE
             expiringProof = null
             clockStep = null
+            stalePhase = false
             val cancel = cancelProofExpiry
             cancelProofExpiry = null
             // A clock step already published the same expired state.
@@ -717,9 +747,34 @@ internal class EvaluationsManager(
         internalLogger.log(
             InternalLogger.Level.WARN,
             InternalLogger.Target.USER,
-            { if (expireFlags) VERIFIED_FLAGS_EXPIRED_MESSAGE else VERIFIED_FLAGS_STALE_MESSAGE },
+            {
+                when {
+                    staleLimit -> VERIFIED_FLAGS_STALE_LIMIT_MESSAGE
+                    expireFlags -> VERIFIED_FLAGS_EXPIRED_MESSAGE
+                    else -> VERIFIED_FLAGS_STALE_MESSAGE
+                }
+            },
             onlyOnce = true
         )
+    }
+
+    /**
+     * The first phase of a stale expiry: Stale where expiry applies, and the timer deadline moves to the end of the
+     * stale limit. Returns false with expireVerifiedFlags, in the second phase, or when no stale state applies.
+     */
+    private fun startStalePhaseLocked(signing: ResponseSigningState): Boolean {
+        val stepCurrent = clockStep?.revision == stateRevision
+        val applies = expiryAppliesLocked(expireFlags = false)
+        val starts = !signing.configuration.expireVerifiedFlags && !stalePhase &&
+            (applies || stepCurrent || currentState == FlagsClientState.Stale)
+        if (starts) {
+            stalePhase = true
+            proofExpiresAt = signing.staleDeadline(proofExpiresAt)
+            clockStep = null
+            // A clock step already published Stale.
+            if (applies && !stepCurrent) enqueueState(FlagsClientState.Stale)
+        }
+        return starts
     }
 
     private fun failureMessage(networkFailed: Boolean, authorizationRejected: Boolean): String = when {
@@ -1061,10 +1116,13 @@ internal class EvaluationsManager(
         private const val MILLIS_PER_SECOND = 1000L
         internal const val VERIFIED_FLAGS_STALE_MESSAGE =
             "The proof of the last verified flag assignments expired. The client keeps serving them as stale" +
-                " until a new verified response arrives."
+                " until a new verified response arrives, for at most the maximum stale age."
         internal const val VERIFIED_FLAGS_CLOCK_BEHIND_MESSAGE =
             "The device clock moved back before the last verified flag assignments. They are handled as expired" +
                 " until the clock returns into their proof window."
+        internal const val VERIFIED_FLAGS_STALE_LIMIT_MESSAGE =
+            "The last verified flag assignments reached the maximum stale age. Evaluations return defaults" +
+                " until a new verified response arrives."
         internal const val VERIFIED_FLAGS_EXPIRED_MESSAGE =
             "The proof of the last verified flag assignments expired. Evaluations return defaults" +
                 " until a new verified response arrives."

@@ -93,6 +93,12 @@ v2 is the FFE profile of RFC 9421 HTTP Message Signatures (ffe-system-test-data
   them to DER for `SHA256withECDSA`, because the P1363 format is not on every Android API level.
 - The SDK acts on `dd-flag-selection-ignored` and `x-datadog-feature-flags-minimum-leaf-not-before` only when
   the signature covers them.
+- Byte sequences must be canonical base64: padding is required, and the value must encode back to the same
+  text. The signature must be low-s (`s <= n/2`); a high-s signature gives `signature-high-s`.
+- When the edge does not sign, it can send `x-datadog-feature-flags-signing-skipped: <reason>`. The header is
+  not authenticated. The SDK never acts on it. It puts a bounded reason token (`[a-z0-9_-]`, at most 64
+  characters, else `invalid`) in the maintainer log and, in `OBSERVE` only, in the `signing_skipped`
+  telemetry property.
 - The response body limit is 2 MiB, as in v1. The SDK parses the same bytes that it hashed.
 
 A v2 failure has the cross-SDK reason code of the table below and a v2 rule code. The rule code goes to the
@@ -110,7 +116,7 @@ telemetry identity. The codes are the corpus rule codes of `response-signing/v2/
 | `covered-component-absent`, `multiple-field-lines`, `header-value-not-ascii`, `combined-response-header`, `minimum-leaf-not-before` (Android only: a covered value that is not canonical unix seconds) | `invalid-proof` |
 | `response-time`, `certificate-time` | `expired-proof` |
 | `chain` (Android only: one code for every v1 chain rule) | `invalid-certificate` |
-| `response-digest-syntax`, `signature-length`, `signature-encoding` | `invalid-proof` |
+| `response-digest-syntax`, `signature-length`, `signature-encoding`, `signature-high-s` | `invalid-proof` |
 | `response-digest`, `signature-mismatch` | `invalid-signature` |
 
 A covered response header value with a comma, other than the chain, is `combined-response-header`. So a stack
@@ -235,7 +241,11 @@ When the proof of the last verified response expires in `REQUIRED` mode:
 - By default (`expireVerifiedFlags(false)`), the client keeps serving the last verified flags,
   and its state changes to `FlagsClientState.Stale`. The OpenFeature provider sends
   `PROVIDER_STALE`. A network attacker can block refreshes and keep the flags at their last
-  verified values. The attacker cannot forge values. The guarantee is "verified once", not "fresh".
+  verified values. The attacker cannot forge values.
+- The stale time has a limit: `maxStaleAge(maxStaleAgeMs)`, 8 hours by default. It is measured on the
+  expiry clock below, so a wall-clock step back does not extend it. When it ends, the client stops serving
+  the flags, its state changes to `FlagsClientState.Error` with `expired-proof`, and evaluations return
+  defaults until a new verified response arrives. A value of 0 behaves as `expireVerifiedFlags(true)`.
 - With `expireVerifiedFlags(true)`, the client stops serving the flags, its state changes to
   `FlagsClientState.Error`, and evaluations return defaults. This applies from `Ready` and from
   `Stale`. This gives the strict guarantee.

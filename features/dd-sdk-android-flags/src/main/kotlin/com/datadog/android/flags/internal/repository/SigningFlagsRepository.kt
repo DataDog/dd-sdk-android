@@ -59,17 +59,19 @@ internal class SigningFlagsRepository(
 
     override fun waitForPersistenceLoad() = ordinary().waitForPersistenceLoad()
 
-    // By default, required mode keeps serving the last verified flags after proof expiry; the client reports Stale.
+    // By default, required mode keeps serving the last verified flags after proof expiry, until the stale limit; the
+    // client reports Stale.
     private fun current(): VerifiedFlags? {
         verified.get()?.let { retireVerifiedFlags(signing.expiryNow(it.proof)) }
         return verified.get()?.takeIf { signing.permits(it.context, it.proof, allowStale = keepExpired) }
     }
 
-    // With expireVerifiedFlags, a retired snapshot stays retired: only a new verified response serves flags again.
-    override fun retireVerifiedFlags(expiresAt: Long) {
-        if (!required || keepExpired) return
+    // Past the stale limit (proof expiry with expireVerifiedFlags), a retired snapshot stays retired: only a new
+    // verified response serves flags again.
+    override fun retireVerifiedFlags(now: Long) {
+        if (!required) return
         val state = verified.get() ?: return
-        if (state.proof.expiresAt <= expiresAt) {
+        if (signing.staleDeadline(state.proof.expiresAt) <= now) {
             @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable snapshot.
             verified.compareAndSet(state, null)
         }
@@ -93,8 +95,11 @@ internal class SigningFlagsRepository(
         proof: VerifiedResponse?,
         observeFullEvaluationData: Boolean
     ): FlagsInstallation? {
-        // By default, a proof that expired between verification and installation still installs; the client is Stale.
-        if (proof != null && signing.permits(context, proof, allowExpired = keepExpired)) {
+        // By default, a proof that expired between verification and installation still installs, inside the stale
+        // limit; the client is Stale.
+        if (proof != null && signing.permits(context, proof, allowExpired = keepExpired) &&
+            !signing.isPastStaleLimit(proof)
+        ) {
             verified.set(VerifiedFlags(context, flags, obfuscation, proof, observeFullEvaluationData))
         } else if (required) {
             return null

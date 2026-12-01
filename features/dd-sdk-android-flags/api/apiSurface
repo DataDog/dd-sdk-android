@@ -35,6 +35,7 @@ data class com.datadog.android.flags.FlagsConfiguration
   class Builder
     fun experimentalResponseSigning(mode: ResponseSigningMode): Builder
     fun expireVerifiedFlags(enabled: Boolean): Builder
+    fun maxStaleAge(maxStaleAgeMs: Long): Builder
     fun trackExposures(enabled: Boolean): Builder
     fun trackEvaluations(enabled: Boolean): Builder
     fun useCustomExposureEndpoint(endpoint: String): Builder

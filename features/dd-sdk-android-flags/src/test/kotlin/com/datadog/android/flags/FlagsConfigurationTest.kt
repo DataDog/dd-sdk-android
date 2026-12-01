@@ -8,6 +8,7 @@ package com.datadog.android.flags
 
 import com.datadog.android.flags.internal.selection.FlagSelection
 import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -16,6 +17,32 @@ import org.junit.jupiter.api.extension.ExtendWith
 
 @ExtendWith(ForgeExtension::class)
 internal class FlagsConfigurationTest {
+
+    @Test
+    fun `M keep stale flags for 8 hours W build() {default}`() {
+        // When
+        val configuration = FlagsConfiguration.Builder().build()
+
+        // Then
+        assertThat(configuration.responseSigning.staleLimitSeconds).isEqualTo(8L * 60 * 60)
+    }
+
+    @OptIn(ExperimentalFlagsApi::class)
+    @Test
+    fun `M set the stale limit W maxStaleAge()`(
+        @LongForgery(min = 0L, max = 86_400_000L) fakeMaxStaleAgeMs: Long,
+        @LongForgery(max = 0L) fakeNegativeMs: Long
+    ) {
+        // When
+        val configured = FlagsConfiguration.Builder().maxStaleAge(fakeMaxStaleAgeMs).build()
+        val negative = FlagsConfiguration.Builder().maxStaleAge(fakeNegativeMs).build()
+        val strict = FlagsConfiguration.Builder().maxStaleAge(fakeMaxStaleAgeMs).expireVerifiedFlags(true).build()
+
+        // Then
+        assertThat(configured.responseSigning.staleLimitSeconds).isEqualTo(fakeMaxStaleAgeMs / 1000)
+        assertThat(negative.responseSigning.staleLimitSeconds).isZero()
+        assertThat(strict.responseSigning.staleLimitSeconds).isZero()
+    }
 
     // region Builder Tests
 

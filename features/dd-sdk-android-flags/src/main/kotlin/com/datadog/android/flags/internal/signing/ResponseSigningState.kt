@@ -25,14 +25,24 @@ import java.security.SecureRandom
  * @param expireVerifiedFlags REQUIRED only: true stops serving verified flags at proof expiry instead of going stale
  * @param buildFloor the verifier clock floor in unix seconds; tests that replay older fixtures set 0
  * @param version the proof format that signed requests ask for
+ * @param maxStaleAgeMs REQUIRED only: how long the client serves expired verified flags as Stale, on elapsed time
  */
 internal data class ResponseSigningConfiguration(
     val mode: ResponseSigningMode = ResponseSigningMode.OFF,
     val testTrustedRoots: List<String> = emptyList(),
     val expireVerifiedFlags: Boolean = false,
     val buildFloor: Long = ResponseSigningVerifier.BUILD_FLOOR,
-    val version: ResponseSigningVersion = ResponseSigningVersion.V2
+    val version: ResponseSigningVersion = ResponseSigningVersion.V2,
+    val maxStaleAgeMs: Long = DEFAULT_MAX_STALE_AGE_MS
 ) {
+    /** REQUIRED only: how long expired verified flags stay served as Stale, in seconds; 0 with [expireVerifiedFlags]. */
+    val staleLimitSeconds: Long get() = if (expireVerifiedFlags) 0L else maxStaleAgeMs / MILLIS_PER_SECOND
+
+    private companion object {
+        const val DEFAULT_MAX_STALE_AGE_MS = 8L * 60 * 60 * 1000
+        const val MILLIS_PER_SECOND = 1000L
+    }
+
     val anchors: List<String> get() = testTrustedRoots.ifEmpty { listOf(ResponseSigningTrustRoots.STAGING_ROOT) }
 }
 
@@ -96,6 +106,13 @@ internal class ResponseSigningState(
     }
 
     fun isExpired(proof: VerifiedResponse): Boolean = expiryNow(proof) >= proof.expiresAt
+
+    /** Whether [proof] is past its expiry plus [ResponseSigningConfiguration.staleLimitSeconds]. */
+    fun isPastStaleLimit(proof: VerifiedResponse): Boolean =
+        expiryNow(proof) >= staleDeadline(proof.expiresAt)
+
+    /** The end of the stale time of a proof that expires at [expiresAt], in unix seconds. */
+    fun staleDeadline(expiresAt: Long): Long = expiresAt + configuration.staleLimitSeconds
 
     fun currentScope(): String? = synchronized(lock) { if (identity === context.snapshot()) expectedScope else null }
 

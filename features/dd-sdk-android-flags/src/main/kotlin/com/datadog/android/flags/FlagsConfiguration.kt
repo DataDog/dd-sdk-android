@@ -127,6 +127,30 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
+         * Experimental. Response signing is in preview and works only on the Datadog staging site. The API can change
+         * or be removed in a minor release, based on customer feedback.
+         *
+         * Sets how long the client keeps serving the last verified flags as
+         * [com.datadog.android.flags.model.FlagsClientState.Stale] after their proof expires. This option has an
+         * effect only with [ResponseSigningMode.REQUIRED] and when [expireVerifiedFlags] is off.
+         *
+         * The time is measured on the elapsed-time clock, so a change of the device clock does not extend it. When it
+         * ends, the client stops serving the flags, its state changes to
+         * [com.datadog.android.flags.model.FlagsClientState.Error], and evaluations return defaults until a new
+         * verified response arrives. This limits how long a network attacker that blocks refreshes can keep old
+         * flags in use.
+         *
+         * @param maxStaleAgeMs the stale time in milliseconds. The default is 8 hours. Zero or a negative value stops
+         * serving the flags at proof expiry, as [expireVerifiedFlags] does.
+         * @return this builder.
+         */
+        @ExperimentalFlagsApi
+        fun maxStaleAge(maxStaleAgeMs: Long): Builder {
+            responseSigning = responseSigning.copy(maxStaleAgeMs = maxStaleAgeMs.coerceAtLeast(0L))
+            return this
+        }
+
+        /**
          * Sets whether exposures should be logged to the dedicated exposures intake endpoint.
          * This is enabled by default.
          * @param enabled Whether to enable exposure logging.

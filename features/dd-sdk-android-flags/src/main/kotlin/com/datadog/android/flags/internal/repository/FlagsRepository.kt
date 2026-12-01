@@ -34,10 +34,10 @@ internal interface FlagsRepository {
     fun restoreVerifiedFlags(): FlagsInstallation? = null
 
     /**
-     * Drops verified flags whose proof expires at or before [expiresAt], when they must stop at expiry, so a later
-     * clock step cannot revive them.
+     * Drops verified flags whose stale limit (their proof expiry, with expireVerifiedFlags) is at or before [now], the
+     * expiry clock in unix seconds, so a later clock step cannot revive them.
      */
-    fun retireVerifiedFlags(expiresAt: Long) = Unit
+    fun retireVerifiedFlags(now: Long) = Unit
 
     /** Waits for initial persistence loading, up to the repository's timeout. Call without holding locks. */
     fun waitForPersistenceLoad()
