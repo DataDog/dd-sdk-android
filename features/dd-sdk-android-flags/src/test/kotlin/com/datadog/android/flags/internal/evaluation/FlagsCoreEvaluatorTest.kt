@@ -424,6 +424,144 @@ internal class FlagsCoreEvaluatorTest {
 
     // endregion
 
+    // region Server error records
+
+    @Test
+    fun `M return GENERAL with the server's message W resolve() {flag with a server error record}`(
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        val errors = JsonObject().apply {
+            add(fakeFlagKey, evaluationError(JsonPrimitive(fakeMessage)))
+        }
+        val flags = mapOf("$fakeFlagKey.sibling" to stringFlag("served"))
+        testedEvaluator.setConfiguration(wire(flags, fakeContext, attributes = errorsAttributes(errors)))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+        val sibling = testedEvaluator.resolve("$fakeFlagKey.sibling", fakeDefaultValue)
+
+        // Then
+        assertThat(result).isEqualTo(errorResult(fakeDefaultValue, ErrorCode.GENERAL, fakeMessage))
+        assertThat(sibling.value).isEqualTo("served")
+    }
+
+    @Test
+    fun `M return GENERAL W resolve() {server error record without a message}`() {
+        // Given
+        val errors = JsonObject().apply { add(fakeFlagKey, evaluationError(message = null)) }
+        testedEvaluator.setConfiguration(wire(emptyMap(), fakeContext, attributes = errorsAttributes(errors)))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(result).isEqualTo(
+            errorResult(fakeDefaultValue, ErrorCode.GENERAL, "The server could not evaluate the flag")
+        )
+    }
+
+    @Test
+    fun `M return GENERAL and FLAG_NOT_FOUND W resolve() {server error record with dependency evaluations}`() {
+        // Given
+        // The browser's case: the root keeps GENERAL, and a dependency without an assignment is not found alone.
+        val errors = JsonParser.parseString(
+            """{"root":{"reason":"ERROR","errorCode":"GENERAL","dependencyEvaluations":[
+                {"flagKey":"parent","isPresentInAssignment":true},
+                {"flagKey":"no-assignment-parent","reason":"ERROR","errorCode":"GENERAL"}]}}"""
+        ).asJsonObject
+        val flags = mapOf("parent" to booleanFlag())
+        testedEvaluator.setConfiguration(wire(flags, fakeContext, attributes = errorsAttributes(errors)))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val root = testedEvaluator.resolve("root", false)
+        val standalone = testedEvaluator.resolve("no-assignment-parent", false)
+
+        // Then
+        assertThat(root).isEqualTo(
+            errorResult(false, ErrorCode.GENERAL, "The server could not evaluate the flag", flagKey = "root")
+        )
+        assertThat(standalone).isEqualTo(
+            errorResult(false, ErrorCode.FLAG_NOT_FOUND, "Flag not found", flagKey = "no-assignment-parent")
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "{\"reason\":\"ERROR\"}", "{\"reason\":\"STATIC\",\"errorCode\":\"GENERAL\"}",
+            "{\"reason\":\"ERROR\",\"errorCode\":\"\"}", "{\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\"}",
+            "{\"reason\":\"ERROR\",\"errorCode\":12}",
+            "{\"reason\":\"ERROR\",\"errorCode\":\"GENERAL\",\"errorMessage\":\"\"}",
+            "{\"reason\":\"ERROR\",\"errorCode\":\"GENERAL\",\"errorMessage\":12}",
+            "null", "false", "0", "\"\""
+        ]
+    )
+    fun `M return PARSE_ERROR W resolve() {malformed server error record}`(record: String) {
+        // Given
+        // The browser's malformed records. A code other than GENERAL makes a record malformed.
+        val errors = JsonObject().apply { add(fakeFlagKey, JsonParser.parseString(record)) }
+        testedEvaluator.setConfiguration(wire(emptyMap(), fakeContext, attributes = errorsAttributes(errors)))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(result).isEqualTo(
+            errorResult(fakeDefaultValue, ErrorCode.PARSE_ERROR, "Invalid precomputed flag evaluation error")
+        )
+    }
+
+    @Test
+    fun `M return GENERAL W resolve() {server error record under a hashed key}`() {
+        // Given
+        val obfuscation = FlagKeyObfuscation.fromSalt(SALT)
+        val attributes = obfuscationAttributes().apply {
+            add(
+                "flagEvaluationErrors",
+                JsonObject().apply { add(checkNotNull(obfuscation.encode(fakeFlagKey)), evaluationError(null)) }
+            )
+        }
+        testedEvaluator.setConfiguration(wire(emptyMap(), fakeContext, version = 2, attributes = attributes))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(result.reason).isEqualTo(ResolutionReason.ERROR)
+        assertThat(result.value).isEqualTo(fakeDefaultValue)
+    }
+
+    // endregion
+
+    // region Staleness
+
+    @Test
+    fun `M report the flag's own reason W resolve() {configuration fetched long ago}`() {
+        // Given
+        // Like the browser's core provider, a saved configuration is never reported as stale.
+        val wire = JsonParser.parseString(wire(mapOf(fakeFlagKey to stringFlag("served")), fakeContext)).asJsonObject
+        wire.getAsJsonObject("precomputed").addProperty("fetchedAt", 0)
+        testedEvaluator.setConfiguration(wire.toString())
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(result.value).isEqualTo("served")
+        assertThat(result.reason).isEqualTo(ResolutionReason.TARGETING_MATCH)
+        assertThat(result.errorCode).isNull()
+    }
+
+    // endregion
+
     // region Invalid configurations
 
     @ParameterizedTest
@@ -493,6 +631,25 @@ internal class FlagsCoreEvaluatorTest {
         errorMessage = "Flag '$flagKey': $message",
         flagMetadata = mapOf(OBSERVE_FULL_EVALUATION_DATA to false)
     )
+
+    private fun evaluationError(message: JsonElement?) = JsonObject().apply {
+        addProperty("reason", "ERROR")
+        addProperty("errorCode", "GENERAL")
+        message?.let { add("errorMessage", it) }
+    }
+
+    private fun errorsAttributes(errors: JsonObject) = JsonObject().apply { add("flagEvaluationErrors", errors) }
+
+    private fun obfuscationAttributes() = JsonObject().apply {
+        addProperty("obfuscated", true)
+        add(
+            "obfuscation",
+            JsonObject().apply {
+                addProperty("scheme", FlagKeyObfuscation.SCHEME)
+                addProperty("salt", SALT)
+            }
+        )
+    }
 
     private fun optionalString(value: JsonElement): String? = value.takeUnless { it.isJsonNull }?.asString
 

@@ -9,6 +9,7 @@ package com.datadog.android.flags.internal.evaluation
 import com.datadog.android.flags.internal.FlagValueConverter
 import com.datadog.android.flags.internal.PrecomputedFlagResolution
 import com.datadog.android.flags.internal.model.lookupKey
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.EvaluationError
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Failure
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
@@ -127,10 +128,13 @@ internal class FlagsCoreEvaluator(
         val consent = assignments.observeFullEvaluationData
         val key = assignments.obfuscation.lookupKey(flagKey)
         val flagError = key?.let { precomputed.flagErrors[it] }
+        val evaluationError = key?.let { precomputed.evaluationErrors[it] }
         val flag = key?.let { assignments.flags[it] }
         return when {
             flagError != null ->
                 PrecomputedFlagResolution.error(flagKey, defaultValue, ErrorCode.PARSE_ERROR, flagError, consent)
+
+            evaluationError != null -> serverError(flagKey, defaultValue, evaluationError, consent)
 
             flag == null ->
                 PrecomputedFlagResolution.error(flagKey, defaultValue, ErrorCode.FLAG_NOT_FOUND, NOT_FOUND, consent)
@@ -149,6 +153,23 @@ internal class FlagsCoreEvaluator(
                 }
             )
         }
+    }
+
+    /**
+     * Like the browser, a flag that the server could not evaluate returns the default value, the reason `ERROR` and the
+     * server's error code, not `FLAG_NOT_FOUND`. The browser accepts only the code `GENERAL`: with another code, the
+     * record is invalid, and the flag returns `PARSE_ERROR`. The codec keeps only valid records, so this is a guard.
+     */
+    private fun <T : Any> serverError(
+        flagKey: String,
+        defaultValue: T,
+        error: EvaluationError,
+        consent: Boolean
+    ): ResolutionDetails<T> = if (error.errorCode == ErrorCode.GENERAL.name) {
+        val message = error.errorMessage ?: SERVER_ERROR
+        PrecomputedFlagResolution.error(flagKey, defaultValue, ErrorCode.GENERAL, message, consent)
+    } else {
+        PrecomputedFlagResolution.error(flagKey, defaultValue, ErrorCode.PARSE_ERROR, INVALID_SERVER_ERROR, consent)
     }
 
     private fun rejectionMessage(failure: Failure): String = when (failure) {
@@ -185,6 +206,8 @@ internal class FlagsCoreEvaluator(
 
     private companion object {
         const val NOT_FOUND = "Flag not found"
+        const val SERVER_ERROR = "The server could not evaluate the flag"
+        const val INVALID_SERVER_ERROR = "Invalid precomputed flag evaluation error"
         val NO_CONTEXT = ConfigurationError(ErrorCode.PROVIDER_NOT_READY, "No evaluation context has been set")
         val NO_CONFIGURATION = ConfigurationError(ErrorCode.PROVIDER_NOT_READY, "No flags configuration has been set")
         val NO_USABLE_CAPABILITY =
