@@ -32,7 +32,7 @@
       "format": "tree",
       "path": "response-signing/v2/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-v2",
-      "commit": "bd4ea68aa1d0808313e4b1c68b6c1d560a590f42"
+      "commit": "805d25758b16ca67460474de11198d0f8554a4b5"
     }
   ]
 }

@@ -25,8 +25,8 @@ import org.junit.jupiter.api.TestFactory
  * Response signing v2 conformance: every response case of the shared corpus, fetched from ffe-system-test-data
  * `response-signing/v2/` at the pin in `ci/feature-flags-precomputed-fixtures.json`.
  *
- * The corpus `sdk_reason` is normative. The rule code is informative, and the Android verifier reports one code for
- * every v1 chain rule, so the test compares the rule code only outside the v1 chain rules.
+ * The corpus `sdk_reason` is normative. A `platform_dependent` case must only reject. The Android verifier reports one
+ * rule code for every v1 chain rule, so the test compares the rule code only outside the v1 chain rules.
  */
 internal class ResponseSigningV2ConformanceTest {
 
@@ -57,11 +57,14 @@ internal class ResponseSigningV2ConformanceTest {
                         .associate { (name, value) -> name to value.asString }
                     assertThat(proof.responseHeaders).isEqualTo(expected)
                 } else {
-                    assertThat(result.failure?.code).describedAs("rule ${result.rule}")
-                        .isEqualTo(case["sdk_reason"].asString)
-                    val rule = case["rejection_reason"].asString
-                    if (result.rule != ResponseSigningV2.CHAIN && !case.has("spec_reading")) {
-                        assertThat(result.rule).isEqualTo(rule)
+                    assertThat(result.proof).isNull()
+                    if (case["platform_dependent"]?.asBoolean != true) {
+                        assertThat(result.failure?.code).describedAs("rule ${result.rule}")
+                            .isEqualTo(case["sdk_reason"].asString)
+                    }
+                    // OkHttp keeps repeated field lines apart, so the informative rule codes also match.
+                    if (result.rule != ResponseSigningV2.CHAIN) {
+                        assertThat(result.rule).isEqualTo(case["rejection_reason"].asString)
                     }
                 }
             }

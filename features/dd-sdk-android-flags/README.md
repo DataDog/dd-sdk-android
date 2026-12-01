@@ -76,14 +76,17 @@ The chain, time, high-water mark, leaf floor, modes and failure reasons are the 
 v2 is the FFE profile of RFC 9421 HTTP Message Signatures (ffe-system-test-data
 `response-signing/v2/PROFILE.md`):
 
-- A signed request sends `Accept-Signature` with label `ffe`, the full profile required set, a new
+- A signed request sends `Accept-Signature` with label `ffe`, exactly the profile required set, a new
   32-character lowercase hex nonce from `SecureRandom`, the v2 `tag` and `alg="ecdsa-p256-sha256"`. It also
   sends `Content-Digest: sha-256=:<base64>:` over the exact request body. It sends no v1 header and no
   capability. The request body is never compressed.
 - The response carries `Signature-Input` and `Signature` (label `ffe`), the leaf and chain headers of v1, and
   `x-datadog-feature-flags-content-digest` over the decoded body.
 - The SDK parses `Signature-Input`, `Signature` and the digest headers with a strict RFC 8941 parser. A
-  duplicate parameter key or a second `ffe` member fails. Other labels are ignored.
+  duplicate parameter key or a second `ffe` member fails. Other labels are ignored. An unknown signature
+  parameter, a parameter on the `Signature` member, and a component parameter other than `req` fail.
+  `;req=?1` is the same parsed value as `;req`. The `@signature-params` line is the parsed member
+  serialized again, not the received bytes.
 - The SDK builds the signature base from its own request copy and from the response. It never uses a base
   that the server sends, and it never logs the base, because the base contains the client token.
 - The signature is raw `r || s` (64 bytes). The SDK checks that `r` and `s` are in `[1, n-1]` and converts
@@ -102,15 +105,15 @@ telemetry identity. The codes are the corpus rule codes of `response-signing/v2/
 | `response-status`, `signature-input-syntax`, `signature-syntax`, `duplicate-proof` | `invalid-proof` |
 | `missing-proof` | `missing-proof` |
 | `component-not-allowed`, `component-duplicate`, `required-component-missing`, `request-header-not-covered` | `invalid-proof` |
-| `parameter-alg`, `parameter-tag`, `parameter-nonce`, `parameter-keyid`, `parameter-created`, `parameter-expires` | `invalid-proof` |
+| `parameter-alg`, `parameter-tag`, `parameter-nonce`, `parameter-keyid`, `parameter-created`, `parameter-expires`, `parameter-unknown` | `invalid-proof` |
 | `certificate-base64`, `certificate-size`, `chain-count`, `chain-encoding` | `invalid-proof` |
-| `covered-component-absent`, `multiple-field-lines`, `header-value-not-ascii`, `minimum-leaf-not-before` (Android only: a covered value that is not canonical unix seconds) | `invalid-proof` |
+| `covered-component-absent`, `multiple-field-lines`, `header-value-not-ascii`, `combined-response-header`, `minimum-leaf-not-before` (Android only: a covered value that is not canonical unix seconds) | `invalid-proof` |
 | `response-time`, `certificate-time` | `expired-proof` |
 | `chain` (Android only: one code for every v1 chain rule) | `invalid-certificate` |
 | `response-digest-syntax`, `signature-length`, `signature-encoding` | `invalid-proof` |
 | `response-digest`, `signature-mismatch` | `invalid-signature` |
 
-A covered response header value with a comma, other than the chain, is `multiple-field-lines`. So a stack
+A covered response header value with a comma, other than the chain, is `combined-response-header`. So a stack
 that joins two field lines fails as `invalid-proof`.
 
 v1 advertises `response-signing-v1`, sends signature version `1`, and verifies the
@@ -329,8 +332,9 @@ A case `anchor_der_base64` replaces the file anchor for that case.
 Clients do not run the `signing_cases`, because they hold no signing keys.
 `rejection_reason` is a rule code; the tests do not compare native error messages.
 `ResponseSigningV2ConformanceTest` runs every v2 response case. It asserts the decision, the `sdk_reason`, the
-exact signature base of each accepted case, and the rule code outside the v1 chain rules and the `spec_reading`
-cases. `ResponseSigningV2Test` tests each v2 verifier rule with responses that it signs with the chain credentials.
+exact signature base of each accepted case, and the rule code outside the v1 chain rules. OkHttp keeps repeated
+field lines apart, so the test also asserts the `rule_code_informative` codes. A `platform_dependent` case must only
+reject. `ResponseSigningV2Test` tests each v2 verifier rule with responses that it signs with the chain credentials.
 `ResponseSigningChainTest` adds test-CA-issued chains and minted profile cases, including
 nonminimal KeyUsage named bits, with the fetched test-only credentials in `src/test/resources/response-signing-chain/`.
 

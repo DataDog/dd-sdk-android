@@ -65,16 +65,42 @@ internal class ResponseSigningV2Test {
     }
 
     @Test
-    fun `M accept components in any order and extra parameters W verification()`() {
+    fun `M accept components in any order W verification()`() {
         // Given
         val request = request()
-        val covered = defaultComponents(request).reversed()
+        val covered = defaultComponents(request).reversed().map { it.replace(";req", ";req=?1") }
 
         // When
-        val result = verify(request, sign(request, components = covered, extraParameters = ";x-extra=:AQI=:;w=1.5"))
+        val result = verify(request, sign(request, components = covered))
 
         // Then
         assertThat(result.failure).describedAs("rule ${result.rule}").isNull()
+    }
+
+    @Test
+    fun `M reject W verification() {an unknown signature parameter}`() {
+        // Given
+        val request = request()
+
+        // When
+        val result = verify(request, sign(request, extraParameters = ";x-extra=:AQI=:"))
+
+        // Then
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV2.PARAMETER_UNKNOWN)
+    }
+
+    @Test
+    fun `M reject W verification() {a parameter on the signature member}`() {
+        // Given
+        val request = request()
+        val signed = sign(request)
+        val headers = signed.newBuilder().set("Signature", checkNotNull(signed["Signature"]) + ";p=1").build()
+
+        // When
+        val result = verify(request, headers)
+
+        // Then
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV2.SIGNATURE_SYNTAX)
     }
 
     @Test
@@ -114,16 +140,22 @@ internal class ResponseSigningV2Test {
     // region Rule 1: required set
 
     @Test
-    fun `M reject the request W verification() {Accept-Signature lists less than the profile}`() {
+    fun `M reject the request W verification() {Accept-Signature is not exactly the profile list}`() {
         // Given
-        val request =
-            request(acceptSignature = ResponseSigningV2.acceptSignature(NONCE).replace(" \"dd-client-token\";req", ""))
+        val accept = ResponseSigningV2.acceptSignature(NONCE)
+        val invalid = listOf(
+            accept.replace(" \"dd-client-token\";req", ""),
+            accept.replace("\"dd-client-token\";req", "\"dd-client-token\";req \"dd-service\";req"),
+            "$accept;created=1"
+        )
 
         // When
-        val result = verify(request, sign(request))
+        val results = invalid.map { value -> request(acceptSignature = value).let { verify(it, sign(it)) } }
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.UNSUPPORTED_REQUEST, ResponseSigningV2.ACCEPT_SIGNATURE)
+        results.forEach {
+            assertFailure(it, ResponseSigningFailureReason.UNSUPPORTED_REQUEST, ResponseSigningV2.ACCEPT_SIGNATURE)
+        }
     }
 
     @Test
@@ -264,7 +296,7 @@ internal class ResponseSigningV2Test {
         val result = verify(request, headers)
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV2.MULTIPLE_FIELD_LINES)
+        assertFailure(result, ResponseSigningFailureReason.INVALID_PROOF, ResponseSigningV2.COMBINED_RESPONSE_HEADER)
     }
 
     @Test
@@ -614,11 +646,12 @@ internal class ResponseSigningV2Test {
                 name == "@authority" -> request.url.host
                 name == "@path" -> request.url.encodedPath
                 name == "@query" -> "?" + (request.url.encodedQuery ?: "")
-                component.endsWith(";req") -> request.header(name)
+                ";req" in component -> request.header(name)
                 else -> response[name]
             }
-            "$component: $value"
-        } + "\"@signature-params\": $signatureParams"
+            // The base holds the serialized form: `;req=?1` is serialized as `;req`.
+            "${component.replace(";req=?1", ";req")}: $value"
+        } + "\"@signature-params\": ${signatureParams.replace(";req=?1", ";req")}"
         val key = KeyFactory.getInstance("EC")
             .generatePrivate(PKCS8EncodedKeySpec(bytes(credential["private_key_pkcs8_der_base64"].asString)))
         val raw = signature(raw(sign(key, base.joinToString("\n").toByteArray(Charsets.US_ASCII))))

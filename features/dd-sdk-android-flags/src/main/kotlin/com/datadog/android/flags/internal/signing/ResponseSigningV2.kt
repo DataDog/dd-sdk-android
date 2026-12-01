@@ -113,8 +113,9 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
             v2Check(inner?.items?.all { it.value is SfBareItem.Text } == true, SIGNATURE_INPUT_SYNTAX)
             inner ?: v2Failure(SIGNATURE_INPUT_SYNTAX)
         }
-        // RFC 9421 defines no parameters on a signature; any that are present are ignored.
+        // Rule 6: the signature member has no parameters.
         val signatures = ffeMembers(headers.values(SIGNATURE_HEADER), SIGNATURE_SYNTAX).map { member ->
+            v2Check(member.parameters.isEmpty(), SIGNATURE_SYNTAX)
             ((member as? SfMember.Item)?.value as? SfBareItem.Bytes)?.value ?: v2Failure(SIGNATURE_SYNTAX)
         }
         val proofLines = PROOF_HEADERS.map { headers.values(it) }
@@ -149,6 +150,7 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         val (created, expires) = listOf(PARAMETER_CREATED, PARAMETER_EXPIRES).map { key ->
             (parameters[key] as? SfBareItem.Integer)?.value?.takeIf { it >= 0 } ?: v2Failure("parameter-$key")
         }
+        v2Check(input.parameters.all { it.first in SIGNATURE_PARAMETERS }, PARAMETER_UNKNOWN)
         return Parameters(created, expires, keyid)
     }
 
@@ -186,7 +188,10 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         v2Check(values.values.all { it.size == 1 }, MULTIPLE_FIELD_LINES)
         v2Check(values.values.all { printable(it[0]) }, HEADER_VALUE_NOT_ASCII)
         // A stack that joins two field lines gives one value with a comma; only the chain is a list.
-        v2Check(values.all { (name, found) -> name == SIGNING_CHAIN_HEADER || ',' !in found[0] }, MULTIPLE_FIELD_LINES)
+        v2Check(
+            values.all { (name, found) -> name == SIGNING_CHAIN_HEADER || ',' !in found[0] },
+            COMBINED_RESPONSE_HEADER
+        )
         return values.mapValues { it.value[0] }
     }
 
@@ -299,6 +304,15 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         private const val PARAMETER_KEYID = "keyid"
         private const val PARAMETER_ALG = "alg"
         private const val PARAMETER_TAG = "tag"
+        private val SIGNATURE_PARAMETERS = setOf(
+            PARAMETER_CREATED,
+            PARAMETER_EXPIRES,
+            PARAMETER_NONCE,
+            PARAMETER_KEYID,
+            PARAMETER_ALG,
+            PARAMETER_TAG
+        )
+        private val ACCEPT_PARAMETERS = listOf(PARAMETER_ALG, PARAMETER_NONCE, PARAMETER_TAG)
         private val NONCE = Regex("[0-9a-f]{32}")
         private val KEYID = Regex("[0-9a-f]{64}")
         private val PRINTABLE = 0x20..0x7e
@@ -325,6 +339,7 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         const val REQUIRED_COMPONENT_MISSING = "required-component-missing"
         const val REQUEST_HEADER_NOT_COVERED = "request-header-not-covered"
         const val PARAMETER_KEYID_RULE = "parameter-keyid"
+        const val PARAMETER_UNKNOWN = "parameter-unknown"
         const val CERTIFICATE_BASE64 = "certificate-base64"
         const val CERTIFICATE_SIZE = "certificate-size"
         const val CHAIN_COUNT = "chain-count"
@@ -332,6 +347,7 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         const val COVERED_COMPONENT_ABSENT = "covered-component-absent"
         const val MULTIPLE_FIELD_LINES = "multiple-field-lines"
         const val HEADER_VALUE_NOT_ASCII = "header-value-not-ascii"
+        const val COMBINED_RESPONSE_HEADER = "combined-response-header"
 
         /** Android only: a covered `minimum-leaf-not-before` that is not canonical unix seconds. */
         const val MINIMUM_LEAF_NOT_BEFORE = "minimum-leaf-not-before"
@@ -444,7 +460,9 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
             v2Check(members.size == 1, ACCEPT_SIGNATURE)
             val inner = members[0].second as? SfMember.InnerList ?: v2Failure(ACCEPT_SIGNATURE)
             val required = components(inner, ACCEPT_SIGNATURE)
-            v2Check(required.distinct().size == required.size && required.containsAll(REQUIRED), ACCEPT_SIGNATURE)
+            // Exactly the required set, each component once, and exactly the parameters nonce, tag and alg.
+            v2Check(required.distinct().size == required.size && required.toSet() == REQUIRED.toSet(), ACCEPT_SIGNATURE)
+            v2Check(inner.parameters.map { it.first }.sorted() == ACCEPT_PARAMETERS, ACCEPT_SIGNATURE)
             val parameters = inner.parameters.toMap()
             val nonce = (parameters[PARAMETER_NONCE] as? SfBareItem.Text)?.value
             v2Check(nonce?.matches(NONCE) == true, ACCEPT_SIGNATURE)
