@@ -23,8 +23,8 @@ import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Resolves each [PendingPixelCapture] whose wireframe survived construction: text-region
@@ -41,9 +41,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * chance of being used is not acted on: once the generation has expired or been accepted,
  * [CaptureGenerationContext] invalidates every [CaptureWorkToken] this processor created, and a result
  * arriving then is neither masked nor encoded. A detection already in flight cannot be interrupted, as
- * [TextDetector] has no cancellation handle, and a call that blocks is bounded for its own capture only:
- * it holds the thread processing the snapshot, so the captures behind it start when it returns, and the
- * snapshot is dropped at the generation deadline if that is later.
+ * [TextDetector] has no cancellation handle, and a call that blocks holds the thread processing the
+ * snapshot: the timeout still ends it and the captures waiting behind it, but the captures that skip
+ * detection start when it returns, and the snapshot is dropped at the generation deadline if that is later.
  */
 internal class PixelFallbackSnapshotProcessor(
     private val resourceResolver: ResourceResolver,
@@ -68,7 +68,6 @@ internal class PixelFallbackSnapshotProcessor(
 
         val outcomes = ConcurrentHashMap<Long, PixelOutcome>()
         val remaining = AtomicInteger(pending.size)
-        val detectionTimedOut = AtomicBoolean(false)
         val onCaptureDone: () -> Unit = {
             if (remaining.decrementAndGet() == 0) finish(request, outcomes, callback)
         }
@@ -79,15 +78,16 @@ internal class PixelFallbackSnapshotProcessor(
                 onCaptureDone()
                 return@mapNotNull null
             }
-            CaptureResolution(capture, identityFactory, token, detectionTimedOut) { outcome ->
+            CaptureResolution(capture, identityFactory, token) { outcome ->
                 if (token.isValid()) outcomes[capture.wireframeIdentity.wireId] = outcome
                 token.complete()
                 onCaptureDone()
             }
         }
-        // Armed before any detector is called, so a call that blocks still has its own capture bounded.
+        // Armed before any detector is called, so a call that blocks cannot stop the captures waiting for
+        // detection from timing out.
         if (textDetector != null && remaining.get() > 0 && pending.any { !it.skipsTextDetection }) {
-            scheduleDetectionTimeout(request.generation, detectionTimedOut, resolutions)
+            scheduleDetectionTimeout(request.generation, resolutions)
         }
         resolutions.forEach { it.start() }
 
@@ -98,14 +98,12 @@ internal class PixelFallbackSnapshotProcessor(
     // reported as an uncaught exception to the user and to telemetry. A late run finds nothing waiting.
     private fun scheduleDetectionTimeout(
         generation: CaptureGenerationContext,
-        detectionTimedOut: AtomicBoolean,
         resolutions: List<CaptureResolution>
     ) {
         // Divided first: a generation without a practical deadline would overflow the product.
         val delayNs = generation.remainingBudgetNs() / PERCENT * DETECTION_BUDGET_PERCENT
         detectionTimeoutScheduler.schedule(delayNs) {
-            detectionTimedOut.set(true)
-            resolutions.forEach { it.failClosedIfAwaitingDetection() }
+            resolutions.forEach { it.failClosedIfUndetected() }
         }
     }
 
@@ -171,17 +169,19 @@ internal class PixelFallbackSnapshotProcessor(
 
     /**
      * Resolves one [PendingPixelCapture] to exactly one [PixelOutcome], whichever of the detector's
-     * callback, a failure or the detection timeout comes first.
+     * callback, a failure or the detection timeout comes first. Those race from different threads, so
+     * [stage] is the only state and each of its changes is a single compare-and-set: whoever makes the
+     * change owns the outcome.
      */
     private inner class CaptureResolution(
         private val capture: PendingPixelCapture,
         private val identityFactory: CompositionIdentityFactory,
         private val token: CaptureWorkToken,
-        private val detectionTimedOut: AtomicBoolean,
         private val onOutcome: (PixelOutcome) -> Unit
     ) {
-        private val resolved = AtomicBoolean(false)
-        private val awaitingDetection = AtomicBoolean(false)
+        // A capture that skips detection has none to wait for, so the timeout never applies to it.
+        @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
+        private val stage = AtomicReference(if (capture.skipsTextDetection) Stage.RESOLVING else Stage.PENDING)
 
         fun start() {
             val detector = textDetector
@@ -193,25 +193,23 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
-        fun failClosedIfAwaitingDetection() {
-            if (awaitingDetection.compareAndSet(true, false)) failClosed()
+        // Also ends a capture that has not started, so that it never calls the detector after the deadline.
+        fun failClosedIfUndetected() {
+            if (advance(Stage.PENDING, Stage.DONE) || advance(Stage.DETECTING, Stage.DONE)) {
+                onOutcome(placeholder())
+            }
         }
 
         private fun detect(detector: TextDetector) {
-            awaitingDetection.set(true)
-            // The timeout only fails the captures already waiting: one that starts after it ran has no other end.
-            if (detectionTimedOut.get()) {
-                failClosedIfAwaitingDetection()
-                return
-            }
+            if (!advance(Stage.PENDING, Stage.DETECTING)) return
             val called = guarded(DETECTION_FAILED_MESSAGE) {
                 detector.detectTextRegions(capture.bitmap) { detection -> onDetection(detection) }
             }
-            if (called == null) failClosedIfAwaitingDetection()
+            if (called == null) failClosedIfUndetected()
         }
 
         private fun onDetection(detection: TextDetectionOutcome) {
-            if (!awaitingDetection.compareAndSet(true, false)) {
+            if (!advance(Stage.DETECTING, Stage.RESOLVING)) {
                 internalLogger.log(
                     level = InternalLogger.Level.WARN,
                     target = InternalLogger.Target.MAINTAINER,
@@ -251,13 +249,20 @@ internal class PixelFallbackSnapshotProcessor(
         }
 
         private fun failClosed() {
-            resolve(PixelOutcome.Placeholder(identityFactory.placeholderWireframe(capture.ownerIdentity)))
+            resolve(placeholder())
         }
 
+        private fun placeholder() =
+            PixelOutcome.Placeholder(identityFactory.placeholderWireframe(capture.ownerIdentity))
+
         private fun resolve(outcome: PixelOutcome) {
-            awaitingDetection.set(false)
-            if (resolved.compareAndSet(false, true)) onOutcome(outcome)
+            @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
+            val previous = stage.getAndSet(Stage.DONE)
+            if (previous != Stage.DONE) onOutcome(outcome)
         }
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts these non-null stages.
+        private fun advance(from: Stage, to: Stage): Boolean = stage.compareAndSet(from, to)
     }
 
     /**
@@ -303,6 +308,10 @@ internal class PixelFallbackSnapshotProcessor(
         )
     }
 
+    // The detection timeout may still end PENDING (detector not called yet) and DETECTING (result awaited).
+    // RESOLVING has its result, or never needed one, and is left to encode; DONE has its outcome.
+    private enum class Stage { PENDING, DETECTING, RESOLVING, DONE }
+
     private sealed interface PixelOutcome {
         data class Resolved(val resourceId: String) : PixelOutcome
         data class Placeholder(val identity: CapturedIdentity) : PixelOutcome
@@ -319,7 +328,7 @@ internal class PixelFallbackSnapshotProcessor(
             "Text detection failed; the pixel capture is replaced by a placeholder"
         internal const val MASKING_FAILED_MESSAGE =
             "Painting the detected text regions failed; the pixel capture is replaced by a placeholder"
-        private const val IGNORED_DETECTION_MESSAGE =
+        internal const val IGNORED_DETECTION_MESSAGE =
             "Text detection completed more than once or too late; the extra result is ignored"
     }
 }

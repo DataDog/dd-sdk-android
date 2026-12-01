@@ -489,6 +489,92 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
+    fun `M complete the snapshot W process { the timeout passes while the detector call blocks }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val results = mutableListOf<SnapshotProcessingResult>()
+        var resultsWhileBlocked = -1
+
+        // When
+        process(
+            fixture,
+            TextDetector { _, _ ->
+                fakeScheduler.scheduled.single().second()
+                resultsWhileBlocked = results.size
+            },
+            captures = listOf(
+                fixture.pending,
+                PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)
+            ),
+            snapshot = fixture.twoPixelSnapshot,
+            results = results
+        )
+
+        // Then
+        assertThat(resultsWhileBlocked).isEqualTo(1)
+    }
+
+    @Test
+    fun `M keep the encoding W process { the timeout passes before a capture that skips detection starts }`(
+        @StringForgery fakeScope: String,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        stubResolution(fakeResourceId)
+
+        // When
+        val processed = process(
+            fixture,
+            TextDetector { _, _ -> fakeScheduler.scheduled.single().second() },
+            captures = listOf(
+                fixture.pending,
+                PendingPixelCapture(
+                    fixture.otherPixel,
+                    fixture.otherOwner,
+                    fixture.otherBitmap,
+                    skipsTextDetection = true
+                )
+            ),
+            snapshot = fixture.twoPixelSnapshot
+        )
+
+        // Then
+        val wireframes = processed.snapshot.wireframes
+        assertThat(wireframes.filterIsInstance<CapturedWireframe.Pixel>().single().resource)
+            .isEqualTo(PixelResource.Resolved(fakeResourceId, "image/webp"))
+        assertThat(wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>()).hasSize(1)
+    }
+
+    @Test
+    fun `M ignore the second result W process { detector completes twice while the first is encoding }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+
+        // When
+        process(
+            fixture,
+            TextDetector { _, onComplete ->
+                onComplete(TextDetectionOutcome.Detected(emptyList()))
+                onComplete(TextDetectionOutcome.Detected(emptyList()))
+            }
+        )
+
+        // Then
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            PixelFallbackSnapshotProcessor.IGNORED_DETECTION_MESSAGE,
+            onlyOnce = true
+        )
+    }
+
+    @Test
     fun `M keep half of the time left W process { the generation has no practical deadline }`(
         @StringForgery fakeScope: String
     ) {
@@ -687,7 +773,8 @@ internal class PixelFallbackSnapshotProcessorTest {
         textDetector: TextDetector?,
         captures: List<PendingPixelCapture> = listOf(fixture.pending),
         snapshot: CapturedFullSnapshot = fixture.snapshot,
-        deadlineNs: Long = FAKE_DEADLINE_NS
+        deadlineNs: Long = FAKE_DEADLINE_NS,
+        results: MutableList<SnapshotProcessingResult> = mutableListOf()
     ): Processed {
         val testedProcessor = PixelFallbackSnapshotProcessor(
             resourceResolver = mockResourceResolver,
@@ -696,7 +783,6 @@ internal class PixelFallbackSnapshotProcessorTest {
             detectionTimeoutScheduler = fakeScheduler,
             canvasWrapper = mockCanvasWrapper
         )
-        val results = mutableListOf<SnapshotProcessingResult>()
         val work = testedProcessor.process(
             SnapshotProcessingRequest(generationContext(deadlineNs), snapshot, captures, fixture.identityFactory),
             SnapshotProcessingCallback { results += it }
