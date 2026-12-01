@@ -33,6 +33,11 @@ includeBuild("./build-logic")
 val datadogRepositories = DatadogRepositories(providers)
 
 pluginManagement.repositories {
+    mavenLocal {
+        content {
+            includeGroupAndSubgroups("com.datadoghq")
+        }
+    }
     datadogRepositories.gradlePluginPortalDepotProxied(this)
     datadogRepositories.googleConstrained(this)
     datadogRepositories.mavenCentralDepotProxied(this)
@@ -42,6 +47,11 @@ dependencyResolutionManagement {
     @Suppress("UnstableApiUsage")
     repositories {
         repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+        mavenLocal {
+            content {
+                includeGroupAndSubgroups("com.datadoghq")
+            }
+        }
         datadogRepositories.mavenCentralDepotProxied(this)
         datadogRepositories.googleConstrained(this)
         datadogRepositories.jitpackConstrained(this)

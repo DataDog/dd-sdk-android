@@ -27,6 +27,7 @@ import com.datadog.android.compose.trace.DatadogTrace
 import com.datadog.android.trace.ExperimentalTraceApi
 
 @OptIn(ExperimentalTraceApi::class)
+@DatadogTrace("buttons_page")
 @Composable
 internal fun SampleSelectionScreen(
     onTypographyClicked: () -> Unit,
@@ -56,34 +57,43 @@ internal fun SampleSelectionScreen(
         "Backgrounds" to onBackgroundClicked,
         "Nested Dialogs Sample" to onNestedDialogsClicked
     )
-    // PoC Phase 3 — tag the screen body so it appears as a child span under "firstRendered".
-    DatadogTrace(tag = "buttons_page") {
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                modifier = Modifier.padding(DefaultPadding),
-                text = "Jetpack Compose Sample",
-                style = MaterialTheme.typography.h6
-            )
-            DatadogTrace(tag = "button_home_screen") {
-                StyledButton(
-                    text = "Home Screen Demo (Vitals PoC)",
-                    onClick = onHomeClicked
-                )
-            }
-            DatadogTrace(tag = "button_typography") {
-                StyledButton(
-                    text = "Typography Sample",
-                    onClick = onTypographyClicked
-                )
-            }
-            samples.forEach { (text, onClick) ->
-                StyledButton(text = text, onClick = onClick)
-            }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            modifier = Modifier.padding(DefaultPadding),
+            text = "Jetpack Compose Sample",
+            style = MaterialTheme.typography.h6
+        )
+        HomeScreenSampleButton(onClick = onHomeClicked)
+        TypographySampleButton(onClick = onTypographyClicked)
+        samples.forEach { (text, onClick) ->
+            StyledButton(text = text, onClick = onClick)
         }
     }
+}
+
+@OptIn(ExperimentalTraceApi::class)
+@DatadogTrace("button_home_screen")
+@Composable
+private fun HomeScreenSampleButton(onClick: () -> Unit) {
+    StyledButton(
+        modifier = Modifier,
+        text = "Home Screen Demo (Vitals PoC)",
+        onClick = onClick
+    )
+}
+
+@OptIn(ExperimentalTraceApi::class)
+@DatadogTrace("button_typography")
+@Composable
+private fun TypographySampleButton(onClick: () -> Unit) {
+    StyledButton(
+        modifier = Modifier,
+        text = "Typography Sample",
+        onClick = onClick
+    )
 }
 
 @Composable

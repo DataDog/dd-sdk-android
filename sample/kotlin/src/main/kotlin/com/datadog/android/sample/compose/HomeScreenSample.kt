@@ -102,167 +102,189 @@ internal fun HomeScreenSample() {
         Scaffold(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
         ) { padding ->
-            DatadogTrace(tag = "home_root") {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentPadding = PaddingValues(bottom = 24.dp)
-                ) {
-                    item { HomeHeader() }
-                    item { Spacer(modifier = Modifier.height(12.dp)) }
-                    item { SystemStatusBanner() }
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
-                    item { StatsRow() }
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
-                    item {
-                        QuickActionsGrid(
-                            tapCounts = actionTapCounts,
-                            onActionTapped = { action ->
-                                actionTapCounts[action] = (actionTapCounts[action] ?: 0) + 1
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("Opening ${action.label}…")
-                                }
-                            }
-                        )
+            HomeRootContent(
+                padding = padding,
+                alerts = alerts,
+                actionTapCounts = actionTapCounts,
+                onActionTapped = { action ->
+                    actionTapCounts[action] = (actionTapCounts[action] ?: 0) + 1
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Opening ${action.label}…")
                     }
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
-                    item {
-                        RecentAlertsSection(
-                            alerts = alerts,
-                            onAcknowledge = { alert ->
-                                val index = alerts.indexOf(alert)
-                                if (index >= 0) {
-                                    alerts.removeAt(index)
-                                    scope.launch {
-                                        val result = snackbarHostState.showSnackbar(
-                                            message = "Acknowledged: ${alert.title}",
-                                            actionLabel = "Undo"
-                                        )
-                                        if (result == androidx.compose.material.SnackbarResult.ActionPerformed) {
-                                            alerts.add(index.coerceAtMost(alerts.size), alert)
-                                        }
-                                    }
-                                }
+                },
+                onAcknowledge = { alert ->
+                    val index = alerts.indexOf(alert)
+                    if (index >= 0) {
+                        alerts.removeAt(index)
+                        scope.launch {
+                            val result = snackbarHostState.showSnackbar(
+                                message = "Acknowledged: ${alert.title}",
+                                actionLabel = "Undo"
+                            )
+                            if (result == androidx.compose.material.SnackbarResult.ActionPerformed) {
+                                alerts.add(index.coerceAtMost(alerts.size), alert)
                             }
-                        )
+                        }
                     }
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
-                    item { FeaturedDashboardsSection() }
                 }
-            }
+            )
         }
+    }
+}
+
+@DatadogTrace("home_root")
+@Composable
+private fun HomeRootContent(
+    padding: PaddingValues,
+    alerts: SnapshotStateList<AlertItem>,
+    actionTapCounts: MutableMap<QuickAction, Int>,
+    onActionTapped: (QuickAction) -> Unit,
+    onAcknowledge: (AlertItem) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(padding),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item { HomeHeader() }
+        item { Spacer(modifier = Modifier.height(12.dp)) }
+        item { SystemStatusBanner() }
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item { StatsRow() }
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item {
+            QuickActionsGrid(
+                tapCounts = actionTapCounts,
+                onActionTapped = onActionTapped
+            )
+        }
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item {
+            RecentAlertsSection(
+                alerts = alerts,
+                onAcknowledge = onAcknowledge
+            )
+        }
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item { FeaturedDashboardsSection() }
     }
 }
 
 // ── Header ────────────────────────────────────────────────────────────────────
 
+@DatadogTrace("header")
 @Composable
 private fun HomeHeader() {
-    DatadogTrace(tag = "header") {
-        Row(
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HomeGreeting(modifier = Modifier.weight(1f))
+        HomeHeaderActions()
+    }
+}
+
+@DatadogTrace("greeting")
+@Composable
+private fun HomeGreeting(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colors.primary),
+            contentAlignment = Alignment.Center
         ) {
-            DatadogTrace(tag = "greeting", modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colors.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Person,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Good morning,",
-                            style = MaterialTheme.typography.caption,
-                            color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
-                        )
-                        Text(
-                            text = "Platform Team",
-                            style = MaterialTheme.typography.subtitle1,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-            DatadogTrace(tag = "header_actions") {
-                Row {
-                    IconButton(onClick = {}) {
-                        Icon(
-                            imageVector = Icons.Filled.Notifications,
-                            contentDescription = "Notifications"
-                        )
-                    }
-                    IconButton(onClick = {}) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = "Settings"
-                        )
-                    }
-                }
-            }
+            Icon(
+                imageVector = Icons.Filled.Person,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+            Text(
+                text = "Good morning,",
+                style = MaterialTheme.typography.caption,
+                color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
+            )
+            Text(
+                text = "Platform Team",
+                style = MaterialTheme.typography.subtitle1,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@DatadogTrace("header_actions")
+@Composable
+private fun HomeHeaderActions() {
+    Row(modifier = Modifier) {
+        IconButton(onClick = {}) {
+            Icon(
+                imageVector = Icons.Filled.Notifications,
+                contentDescription = "Notifications"
+            )
+        }
+        IconButton(onClick = {}) {
+            Icon(
+                imageVector = Icons.Filled.Settings,
+                contentDescription = "Settings"
+            )
         }
     }
 }
 
 // ── System status banner ───────────────────────────────────────────────────────
 
+@DatadogTrace("system_status")
 @Composable
 private fun SystemStatusBanner() {
-    DatadogTrace(tag = "system_status") {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(12.dp),
-            backgroundColor = Color(0xFF1A7F5A),
-            elevation = 2.dp
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(12.dp),
+        backgroundColor = Color(0xFF1A7F5A),
+        elevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp)
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "All Systems Operational",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "All Systems Operational",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
-                    Text(
-                        text = "99.98% uptime over the last 30 days",
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 12.sp
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = Color.White
+                Text(
+                    text = "99.98% uptime over the last 30 days",
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 12.sp
                 )
             }
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = Color.White
+            )
         }
     }
 }
@@ -277,22 +299,21 @@ private val statItems = listOf(
     StatItem("Incidents", "0", "stat_incidents", Color(0xFF10B981))
 )
 
+@DatadogTrace("stats_row")
 @Composable
 private fun StatsRow() {
-    DatadogTrace(tag = "stats_row") {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            statItems.forEach { stat ->
-                DatadogTrace(
-                    tag = stat.tag,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    StatCard(stat = stat)
-                }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        statItems.forEach { stat ->
+            DatadogTrace(
+                tag = stat.tag,
+                modifier = Modifier.weight(1f)
+            ) {
+                StatCard(stat = stat)
             }
         }
     }
@@ -346,34 +367,33 @@ private val quickActions = listOf(
     QuickAction("Infra", "action_infra", Color(0xFF10B981), Icons.Filled.Check)
 )
 
+@DatadogTrace("quick_actions")
 @Composable
 private fun QuickActionsGrid(
     tapCounts: MutableMap<QuickAction, Int>,
     onActionTapped: (QuickAction) -> Unit
 ) {
-    DatadogTrace(tag = "quick_actions") {
-        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-            Text(
-                text = "Quick Access",
-                style = MaterialTheme.typography.subtitle1,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(bottom = 10.dp)
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                quickActions.forEach { action ->
-                    DatadogTrace(
-                        tag = action.tag,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        QuickActionTile(
-                            action = action,
-                            tapCount = tapCounts[action] ?: 0,
-                            onTapped = { onActionTapped(action) }
-                        )
-                    }
+    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+        Text(
+            text = "Quick Access",
+            style = MaterialTheme.typography.subtitle1,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            quickActions.forEach { action ->
+                DatadogTrace(
+                    tag = action.tag,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    QuickActionTile(
+                        action = action,
+                        tapCount = tapCounts[action] ?: 0,
+                        onTapped = { onActionTapped(action) }
+                    )
                 }
             }
         }
@@ -460,59 +480,58 @@ private val recentAlerts = listOf(
     AlertItem("CPU usage recovered", "worker-pool-3", "OK", "34 min ago", false)
 )
 
+@DatadogTrace("recent_alerts")
 @Composable
 private fun RecentAlertsSection(
     alerts: SnapshotStateList<AlertItem>,
     onAcknowledge: (AlertItem) -> Unit
 ) {
-    DatadogTrace(tag = "recent_alerts") {
-        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Recent Alerts",
-                    style = MaterialTheme.typography.subtitle1,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "View all",
-                    style = MaterialTheme.typography.caption,
-                    color = MaterialTheme.colors.primary
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                elevation = 2.dp
-            ) {
-                if (alerts.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "No active alerts",
-                            style = MaterialTheme.typography.body2,
-                            color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
-                        )
-                    }
-                } else {
-                    Column {
-                        alerts.forEachIndexed { index, alert ->
-                            DatadogTrace(tag = "alert_item_$index") {
-                                AlertRow(
-                                    alert = alert,
-                                    onAcknowledge = { onAcknowledge(alert) }
-                                )
-                            }
-                            if (index < alerts.lastIndex) {
-                                Divider(modifier = Modifier.padding(horizontal = 16.dp))
-                            }
+    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Recent Alerts",
+                style = MaterialTheme.typography.subtitle1,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "View all",
+                style = MaterialTheme.typography.caption,
+                color = MaterialTheme.colors.primary
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            elevation = 2.dp
+        ) {
+            if (alerts.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No active alerts",
+                        style = MaterialTheme.typography.body2,
+                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f)
+                    )
+                }
+            } else {
+                Column {
+                    alerts.forEachIndexed { index, alert ->
+                        DatadogTrace(tag = "alert_item_$index") {
+                            AlertRow(
+                                alert = alert,
+                                onAcknowledge = { onAcknowledge(alert) }
+                            )
+                        }
+                        if (index < alerts.lastIndex) {
+                            Divider(modifier = Modifier.padding(horizontal = 16.dp))
                         }
                     }
                 }
@@ -606,37 +625,36 @@ private val featuredDashboards = listOf(
     )
 )
 
+@DatadogTrace("featured_dashboards")
 @Composable
 private fun FeaturedDashboardsSection() {
-    DatadogTrace(tag = "featured_dashboards") {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Featured Dashboards",
-                    style = MaterialTheme.typography.subtitle1,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "View all",
-                    style = MaterialTheme.typography.caption,
-                    color = MaterialTheme.colors.primary
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                itemsIndexed(featuredDashboards) { _, dashboard ->
-                    DatadogTrace(tag = dashboard.tag) {
-                        DashboardCardItem(dashboard = dashboard)
-                    }
+    Column(modifier = Modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Featured Dashboards",
+                style = MaterialTheme.typography.subtitle1,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "View all",
+                style = MaterialTheme.typography.caption,
+                color = MaterialTheme.colors.primary
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            itemsIndexed(featuredDashboards) { _, dashboard ->
+                DatadogTrace(tag = dashboard.tag) {
+                    DashboardCardItem(dashboard = dashboard)
                 }
             }
         }
