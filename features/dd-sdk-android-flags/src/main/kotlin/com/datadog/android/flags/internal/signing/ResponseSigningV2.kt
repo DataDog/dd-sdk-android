@@ -456,8 +456,9 @@ internal class ResponseSigningV2(private val verifier: ResponseSigningVerifier) 
         private fun acceptSignature(headers: Headers): SignedRequest {
             val lines = headers.values(ACCEPT_SIGNATURE_HEADER)
             v2Check(lines.size == 1, ACCEPT_SIGNATURE)
-            val members = StructuredFields.dictionary(lines[0], ACCEPT_SIGNATURE).filter { it.first == LABEL }
-            v2Check(members.size == 1, ACCEPT_SIGNATURE)
+            // Exactly one member, label `ffe`; another label is a reject.
+            val members = StructuredFields.dictionary(lines[0], ACCEPT_SIGNATURE)
+            v2Check(members.size == 1 && members[0].first == LABEL, ACCEPT_SIGNATURE)
             val inner = members[0].second as? SfMember.InnerList ?: v2Failure(ACCEPT_SIGNATURE)
             val required = components(inner, ACCEPT_SIGNATURE)
             // Exactly the required set, each component once, and exactly the parameters nonce, tag and alg.

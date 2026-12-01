@@ -146,7 +146,8 @@ internal class ResponseSigningV2Test {
         val invalid = listOf(
             accept.replace(" \"dd-client-token\";req", ""),
             accept.replace("\"dd-client-token\";req", "\"dd-client-token\";req \"dd-service\";req"),
-            "$accept;created=1"
+            "$accept;created=1",
+            "$accept, other=(\"@status\")"
         )
 
         // When
