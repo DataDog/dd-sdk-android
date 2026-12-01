@@ -244,10 +244,30 @@ internal class RootSemanticsNodeMapper(
             wireframes
         } else {
             val permanentId = composePermanentIdFor(tag)
-            if (wireframes.isEmpty()) {
-                synthesizeTaggedWireframe(semanticsNode, parentUiContext, permanentId)
-            } else {
-                wireframes.mapIndexed { index, wireframe ->
+            when (val first = wireframes.firstOrNull()) {
+                null -> synthesizeTaggedWireframe(semanticsNode, parentUiContext, permanentId)
+                is MobileSegment.Wireframe.ImageWireframe ->
+                    // DefaultImageWireframeHelper mutates resourceId/isEmpty on the original
+                    // ImageWireframe when async bitmap resolution finishes; copying it would
+                    // detach those updates. Prepend a transparent tagged ShapeWireframe so the
+                    // original ImageWireframe reference stays intact.
+                    if (first.width > 0 && first.height > 0) {
+                        val candidateId = semanticsNode.id.toLong() shl SEMANTICS_ID_BIT_SHIFT
+                        val wireframeId = if (candidateId != first.id) candidateId else first.id.inv()
+                        listOf(
+                            createTransparentComposeTagWireframe(
+                                id = wireframeId,
+                                x = first.x,
+                                y = first.y,
+                                width = first.width,
+                                height = first.height,
+                                permanentId = permanentId
+                            )
+                        ) + wireframes
+                    } else {
+                        wireframes
+                    }
+                else -> wireframes.mapIndexed { index, wireframe ->
                     if (index == 0) wireframe.copyWithComposePermanentId(permanentId) else wireframe
                 }
             }
@@ -262,7 +282,7 @@ internal class RootSemanticsNodeMapper(
         val bounds = semanticsUtils.resolveInnerBounds(semanticsNode, parentUiContext.windowOffset)
         return if (bounds.width > 0 && bounds.height > 0) {
             listOf(
-                MobileSegment.Wireframe.ShapeWireframe(
+                createTransparentComposeTagWireframe(
                     id = semanticsNode.id.toLong() shl SEMANTICS_ID_BIT_SHIFT,
                     x = bounds.x,
                     y = bounds.y,

@@ -4,6 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
 package com.datadog.android.sessionreplay.compose.internal.mappers.semantics
 
 import android.view.View
@@ -38,6 +40,9 @@ import com.datadog.android.sessionreplay.compose.internal.utils.ComposeWindowOff
 import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
+import com.datadog.android.sessionreplay.internal.processor.NodeFlattener
+import com.datadog.android.sessionreplay.internal.processor.WireframeUtils
+import com.datadog.android.sessionreplay.internal.recorder.Node
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.recorder.MappingContext
 import com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback
@@ -641,18 +646,28 @@ class RootSemanticsNodeMapperTest {
             windowOffset = fakeWindowOffset
         )
 
-        // Then
-        assertThat(result).containsExactly(
-            MobileSegment.Wireframe.ShapeWireframe(
-                id = fakeNodeId.toLong() shl 32,
-                x = fakeBounds.x,
-                y = fakeBounds.y,
-                width = fakeBounds.width,
-                height = fakeBounds.height,
-                shapeStyle = null,
-                permanentId = "compose:$fakeTag"
-            )
+        // Then — synthesized wireframe carries a transparent ShapeStyle and survives WireframeUtils/NodeFlattener
+        val expectedWireframe = MobileSegment.Wireframe.ShapeWireframe(
+            id = fakeNodeId.toLong() shl 32,
+            x = fakeBounds.x,
+            y = fakeBounds.y,
+            width = fakeBounds.width,
+            height = fakeBounds.height,
+            shapeStyle = MobileSegment.ShapeStyle(
+                backgroundColor = "#00000000",
+                cornerRadius = 0f
+            ),
+            permanentId = "compose:$fakeTag"
         )
+        assertThat(result).containsExactly(expectedWireframe)
+
+        val wireframeUtils = WireframeUtils()
+        val resolved = wireframeUtils.resolveWireframe(result.single())
+        assertThat(wireframeUtils.checkWireframeIsValid(resolved)).isTrue()
+        assertThat(resolved.hasOpaqueBackground).isFalse()
+
+        val flattened = NodeFlattener(wireframeUtils).flattenNode(Node(wireframes = result))
+        assertThat(flattened).containsExactly(expectedWireframe)
     }
 
     @Test
@@ -738,6 +753,61 @@ class RootSemanticsNodeMapperTest {
         assertThat(shapeWireframe.permanentId).isEqualTo("compose:$fakeTag")
         assertThat(shapeWireframe.shapeStyle?.backgroundColor).isEqualTo(fakeColorHex)
         assertThat(shapeWireframe.shapeStyle?.cornerRadius).isEqualTo(cornerRadiusDp)
+    }
+
+    @Test
+    fun `M keep ImageWireframe identity for async updates and emit tag W createComposeWireframes()`(
+        @IntForgery(min = 1) fakeNodeId: Int,
+        @StringForgery fakeTag: String,
+        @StringForgery fakeResourceId: String,
+        forge: Forge
+    ) {
+        // Given — a backgroundless Image node whose ImageWireframe starts empty and is mutated
+        // in place when async bitmap resolution finishes.
+        val mockSemanticsNode = mockSemanticsNode(Role.Image)
+        whenever(mockSemanticsNode.id) doReturn fakeNodeId
+        whenever(mockSemanticsUtils.getDatadogComposeTag(mockSemanticsNode)) doReturn fakeTag
+
+        val liveImageWireframe = MobileSegment.Wireframe.ImageWireframe(
+            id = fakeNodeId.toLong(),
+            x = forge.aLong(min = 0L, max = 500L),
+            y = forge.aLong(min = 0L, max = 500L),
+            width = forge.aLong(min = 1L, max = 500L),
+            height = forge.aLong(min = 1L, max = 500L),
+            isEmpty = true
+        )
+        whenever(mockImageSemanticsNodeMapper.map(any(), any(), any(), any())) doReturn
+            SemanticsWireframe(wireframes = listOf(liveImageWireframe), uiContext = null)
+
+        // When
+        val result = testedRootSemanticsNodeMapper.createComposeWireframes(
+            mockSemanticsNode,
+            fakeMappingContext.systemInformation.screenDensity,
+            fakeMappingContext,
+            mockAsyncJobStatusCallback,
+            mockInternalLogger
+        )
+        // Simulate DefaultImageWireframeHelper async completion mutating the original instance.
+        liveImageWireframe.resourceId = fakeResourceId
+        liveImageWireframe.isEmpty = false
+
+        // Then — prepended transparent ShapeWireframe carries compose:<tag>, while the original
+        // ImageWireframe reference stays in the list with its async mutation intact.
+        assertThat(result).hasSize(2)
+        val tagWireframe = result[0] as MobileSegment.Wireframe.ShapeWireframe
+        assertThat(tagWireframe.permanentId).isEqualTo("compose:$fakeTag")
+        assertThat(tagWireframe.shapeStyle).isEqualTo(
+            MobileSegment.ShapeStyle(backgroundColor = "#00000000", cornerRadius = 0f)
+        )
+        assertThat(tagWireframe.id).isNotEqualTo(liveImageWireframe.id)
+        assertThat(result[1]).isSameAs(liveImageWireframe)
+        val outputImage = result[1] as MobileSegment.Wireframe.ImageWireframe
+        assertThat(outputImage.resourceId).isEqualTo(fakeResourceId)
+        assertThat(outputImage.isEmpty).isFalse()
+
+        // Both wireframes survive NodeFlattener without covering each other.
+        val flattened = NodeFlattener().flattenNode(Node(wireframes = result))
+        assertThat(flattened).containsExactly(tagWireframe, liveImageWireframe)
     }
 
     private fun mockSemanticsNode(role: Role?): SemanticsNode {

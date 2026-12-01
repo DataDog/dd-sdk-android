@@ -15,7 +15,38 @@ import com.datadog.android.sessionreplay.model.MobileSegment
  * The prefix namespaces Compose tags away from the structural heatmap identifiers that the
  * View-based recorder mints, so the two can never collide.
  */
+private const val TRANSPARENT_COLOR_HEX = "#00000000"
+private val TRANSPARENT_TAG_SHAPE_STYLE = MobileSegment.ShapeStyle(
+    backgroundColor = TRANSPARENT_COLOR_HEX,
+    cornerRadius = 0f
+)
+
 internal fun composePermanentIdFor(tag: String): String = ComposeTag.permanentId(tag)
+
+/**
+ * Creates a transparent [MobileSegment.Wireframe.ShapeWireframe] carrying [permanentId].
+ *
+ * The non-null transparent [MobileSegment.ShapeStyle] ensures `WireframeUtils.checkWireframeIsValid`
+ * retains the wireframe while keeping `hasOpaqueBackground()` false so it never obscures peers.
+ */
+internal fun createTransparentComposeTagWireframe(
+    id: Long,
+    x: Long,
+    y: Long,
+    width: Long,
+    height: Long,
+    permanentId: String
+): MobileSegment.Wireframe.ShapeWireframe {
+    return MobileSegment.Wireframe.ShapeWireframe(
+        id = id,
+        x = x,
+        y = y,
+        width = width,
+        height = height,
+        shapeStyle = TRANSPARENT_TAG_SHAPE_STYLE,
+        permanentId = permanentId
+    )
+}
 
 /**
  * Returns a copy of this wireframe carrying [permanentId].
