@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
+import com.datadog.android.internal.compose.ComposeTag
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
@@ -94,7 +95,7 @@ internal val TouchSemanticsPropertyKey: SemanticsPropertyKey<TouchPrivacy> = Sem
 )
 
 internal val DatadogComposeTagPropertyKey: SemanticsPropertyKey<String> = SemanticsPropertyKey(
-    name = "_dd_compose_tag"
+    name = ComposeTag.SEMANTICS_PROPERTY_NAME
 )
 
 private var SemanticsPropertyReceiver.hide by SessionReplayHidePropertyKey

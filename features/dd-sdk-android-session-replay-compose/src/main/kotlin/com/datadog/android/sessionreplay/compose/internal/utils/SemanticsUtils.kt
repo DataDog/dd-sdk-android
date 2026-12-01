@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.sampling.RateBasedSampler
+import com.datadog.android.internal.compose.ComposeTag
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
@@ -409,6 +410,9 @@ internal class SemanticsUtils(
 
     internal fun getDatadogComposeTag(semanticsNode: SemanticsNode): String? {
         return semanticsNode.config.getOrNull(DatadogComposeTagPropertyKey)
+            ?: semanticsNode.config
+                .firstOrNull { (key, _) -> key.name == ComposeTag.SEMANTICS_PROPERTY_NAME }
+                ?.value as? String
     }
 
     internal fun isNodeHidden(semanticsNode: SemanticsNode): Boolean {

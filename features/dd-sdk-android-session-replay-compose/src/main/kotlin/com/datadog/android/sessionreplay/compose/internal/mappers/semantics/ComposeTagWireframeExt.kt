@@ -6,9 +6,8 @@
 
 package com.datadog.android.sessionreplay.compose.internal.mappers.semantics
 
+import com.datadog.android.internal.compose.ComposeTag
 import com.datadog.android.sessionreplay.model.MobileSegment
-
-private const val COMPOSE_PERMANENT_ID_PREFIX = "compose:"
 
 /**
  * Builds the `permanentId` for a composable tagged with [tag].
@@ -16,7 +15,7 @@ private const val COMPOSE_PERMANENT_ID_PREFIX = "compose:"
  * The prefix namespaces Compose tags away from the structural heatmap identifiers that the
  * View-based recorder mints, so the two can never collide.
  */
-internal fun composePermanentIdFor(tag: String): String = "$COMPOSE_PERMANENT_ID_PREFIX$tag"
+internal fun composePermanentIdFor(tag: String): String = ComposeTag.permanentId(tag)
 
 /**
  * Returns a copy of this wireframe carrying [permanentId].

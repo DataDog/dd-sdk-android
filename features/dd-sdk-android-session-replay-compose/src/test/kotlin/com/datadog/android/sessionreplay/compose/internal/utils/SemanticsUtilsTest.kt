@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.MultiParagraph
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.compose.ComposeTag
 import com.datadog.android.sessionreplay.compose.DatadogComposeTagPropertyKey
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
@@ -1633,7 +1635,10 @@ internal class SemanticsUtilsTest {
         @StringForgery fakeTag: String
     ) {
         // Given
-        whenever(mockConfig.getOrNull(DatadogComposeTagPropertyKey)) doReturn fakeTag
+        val config = SemanticsConfiguration().apply {
+            set(DatadogComposeTagPropertyKey, fakeTag)
+        }
+        whenever(mockSemanticsNode.config) doReturn config
 
         // When
         val result = testedSemanticsUtils.getDatadogComposeTag(mockSemanticsNode)
@@ -1643,9 +1648,45 @@ internal class SemanticsUtilsTest {
     }
 
     @Test
+    fun `M return tag W getDatadogComposeTag() { independent key with matching name }`(
+        @StringForgery fakeTag: String
+    ) {
+        // Given
+        val externalKey = SemanticsPropertyKey<String>(name = ComposeTag.SEMANTICS_PROPERTY_NAME)
+        val config = SemanticsConfiguration().apply {
+            set(externalKey, fakeTag)
+        }
+        whenever(mockSemanticsNode.config) doReturn config
+
+        // When
+        val result = testedSemanticsUtils.getDatadogComposeTag(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isEqualTo(fakeTag)
+    }
+
+    @Test
+    fun `M return null W getDatadogComposeTag() { matching name with non-String value }`(
+        @IntForgery fakeValue: Int
+    ) {
+        // Given
+        val externalKey = SemanticsPropertyKey<Int>(name = ComposeTag.SEMANTICS_PROPERTY_NAME)
+        val config = SemanticsConfiguration().apply {
+            set(externalKey, fakeValue)
+        }
+        whenever(mockSemanticsNode.config) doReturn config
+
+        // When
+        val result = testedSemanticsUtils.getDatadogComposeTag(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isNull()
+    }
+
+    @Test
     fun `M return null W getDatadogComposeTag() { no tag }`() {
         // Given
-        whenever(mockConfig.getOrNull(DatadogComposeTagPropertyKey)) doReturn null
+        whenever(mockSemanticsNode.config) doReturn SemanticsConfiguration()
 
         // When
         val result = testedSemanticsUtils.getDatadogComposeTag(mockSemanticsNode)
