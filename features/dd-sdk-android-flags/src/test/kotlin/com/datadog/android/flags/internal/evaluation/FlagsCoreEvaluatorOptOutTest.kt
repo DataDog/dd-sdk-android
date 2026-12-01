@@ -262,6 +262,72 @@ internal class FlagsCoreEvaluatorOptOutTest {
 
     // endregion
 
+    // region Timestamps
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "2026-01-01T00:00:00Z", "2099-01-01T00:00:00.123456789Z", "2024-02-29T23:59:59-04:30",
+            "2000-02-29T00:00:00+05:45", "2026-01-01T00:00:00.1Z", "2026-01-01T00:00:00.123Z",
+            "2026-01-01T00:00:00.123456+01:30", "0000-01-01T00:00:00Z", "9999-12-31T23:59:59.999999999Z",
+            "2026-01-01t00:00:00Z", "2026-01-01T00:00:00z", "2026-01-01T00:00:00.1234567890Z",
+            "2026-01-01t00:00:00.123456789999z"
+        ]
+    )
+    fun `M accept the browser's valid timestamps W policy()`(timestamp: String) {
+        // Given
+        val context = ELIGIBLE.deepCopy().apply { addProperty(OPT_OUT_AT, timestamp) }
+
+        // When
+        val policy = PrecomputedOptOut.policy(context, ExperimentationOptOutMode.IMMEDIATE)
+
+        // Then
+        assertThat(policy).isEqualTo(PrecomputedOptOut.Policy.OptedOut(ExperimentationOptOutMode.IMMEDIATE, timestamp))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "", "2026-01-01", "2026-01-01T00:00:00", "2026-02-29T00:00:00Z", "1900-02-29T00:00:00Z",
+            "2026-04-31T00:00:00Z", "2026-13-01T00:00:00Z", "2026-01-01T24:00:00Z", "2026-01-01T00:60:00Z",
+            "2026-01-01T00:00:60Z", "2026-01-01T00:00:00+24:00", "2026-01-01T00:00:00+00:60", "2026-01-01 00:00:00Z",
+            "2026-01-01T00:00:00 UTC", "2026-01-01T00:00:00+0000", "2026-01-01T00:00:00\u221205:00",
+            "2026-01-01T00:00:00.Z", " 2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z ", "2026-01-01T00:00:00Z\n",
+            "0000-01-01T00:00:00+01:00", "9999-12-31T23:59:59-00:01", "not-a-timestamp"
+        ]
+    )
+    fun `M reject the browser's invalid timestamps W policy()`(timestamp: String) {
+        // Given
+        val context = ELIGIBLE.deepCopy().apply { addProperty(OPT_OUT_AT, timestamp) }
+
+        // When
+        val policy = PrecomputedOptOut.policy(context, ExperimentationOptOutMode.IMMEDIATE)
+
+        // Then
+        assertThat(policy).isNull()
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "2026-10-19t12:00:00.123456789999z,2026-10-19T12:00:00.123456789Z",
+        "2026-10-19t08:00:00.123456789999-04:00,2026-10-19T12:00:00.123456789Z",
+        "1969-12-31t23:59:59.999999999999z,1969-12-31T23:59:59.999999999Z",
+        "2026-10-19T12:00:00.1Z,2026-10-19T12:00:00.100Z"
+    )
+    fun `M match the browser's equivalent timestamps W acknowledges()`(subject: String, acknowledged: String) {
+        // Given
+        val context = ELIGIBLE.deepCopy().apply { addProperty(OPT_OUT_AT, subject) }
+        val policy = checkNotNull(PrecomputedOptOut.policy(context, ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY))
+
+        // When
+        val acknowledges = PrecomputedOptOut.acknowledges(futureAcknowledgement(acknowledged), policy)
+
+        // Then
+        assertThat(acknowledges).isTrue()
+    }
+
+    // endregion
+
     private fun evaluator(mode: ExperimentationOptOutMode) =
         FlagsCoreEvaluator(experimentationOptOutMode = mode, onEvent = {})
 
