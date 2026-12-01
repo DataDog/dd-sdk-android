@@ -7,7 +7,6 @@
 package com.datadog.android.compose.trace
 
 import android.annotation.SuppressLint
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
@@ -16,7 +15,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import com.datadog.android.Datadog
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
@@ -92,9 +90,8 @@ fun DatadogFirstRenderRoot(
  * - a `ui.compose` span named [tag], covering the initial composition of [content]
  * - a `ui.render` span named [tag], covering the first draw pass of [content]
  *
- * Also writes the shared Compose tag semantics property and applies a transparent background so
- * Session Replay for Compose (when enabled) can stamp the matching `compose:<tag>`
- * `permanentId` on the wireframe.
+ * Also writes the shared Compose tag semantics property so Session Replay for Compose (when
+ * enabled) can stamp the matching `compose:<tag>` `permanentId` on the node's wireframe.
  *
  * @param tag stable identifier for this composable, used as the span resource name and
  *   `ui.compose.permanent_id` tag value.
@@ -136,7 +133,7 @@ fun instrumentedDatadogTraceCompositionStart(): Long {
  * Internal entry point reserved for the Datadog Kotlin Compiler Plugin to record the completed
  * composition interval of a traced composable.
  *
- * No-ops when [startNs] is `<= 0L` or when invoked outside a [DatadogFirstRenderRoot].
+ * No-ops when [startNs] is `0L` or when invoked outside a [DatadogFirstRenderRoot].
  *
  * @param tag stable identifier for the traced composable.
  * @param startNs monotonic timestamp in nanoseconds returned by
@@ -147,15 +144,15 @@ fun instrumentedDatadogTraceCompositionStart(): Long {
 // Lowercase name is intentional: matches the KCP auto-instrumentation hook naming convention.
 @SuppressLint("ComposableNaming")
 fun instrumentedDatadogTraceCompositionEnd(tag: String, startNs: Long) {
-    if (startNs > 0L) {
+    if (startNs != 0L) {
         LocalDatadogFirstRender.current?.let { it.recordComposition(tag, startNs, it.nowNs()) }
     }
 }
 
 /**
  * Internal entry point reserved for the Datadog Kotlin Compiler Plugin to record a traced
- * composable's first draw interval and attach the shared Compose tag semantics property and
- * transparent background for Session Replay wireframe correlation.
+ * composable's first draw interval and attach the shared Compose tag semantics property for
+ * Session Replay wireframe correlation.
  *
  * No-ops render recording gracefully when used outside a [DatadogFirstRenderRoot].
  *
@@ -171,11 +168,6 @@ fun Modifier.instrumentedDatadogTraceRender(tag: String): Modifier {
     val firstRendered = remember(controller) { ImmutableHolder(false) }
     return this
         .datadogComposeTagSemantics(tag)
-        // A tagged node that draws nothing of its own produces zero wireframes in Session
-        // Replay for Compose, leaving nothing to attach permanentId to. A transparent
-        // background registers a BackgroundElement in the modifier chain so Session Replay
-        // emits one stampable wireframe without drawing anything visible.
-        .background(Color.Transparent)
         .drawWithContent {
             val renderStartNs = if (!firstRendered.item) controller?.nowNs() ?: 0L else 0L
             drawContent()

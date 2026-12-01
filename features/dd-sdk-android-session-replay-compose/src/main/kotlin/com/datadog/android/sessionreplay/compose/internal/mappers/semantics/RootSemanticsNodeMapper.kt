@@ -137,7 +137,9 @@ internal class RootSemanticsNodeMapper(
                 internalLogger = internalLogger
             )
             val currentUiContext = semanticsWireframe?.uiContext ?: parentUiContext
-            semanticsWireframe?.let { wireframes.addAll(stampComposeTagIfPresent(semanticsNode, it.wireframes)) }
+            semanticsWireframe?.let {
+                wireframes.addAll(stampComposeTagIfPresent(semanticsNode, it.wireframes, parentUiContext))
+            }
             semanticsNode.children.forEach {
                 createComposerWireframes(
                     semanticsNode = it,
@@ -226,21 +228,56 @@ internal class RootSemanticsNodeMapper(
      * Only the first wireframe is stamped: a tagged composable can produce several (a background
      * shape plus its text, for instance), and a duplicated `permanentId` would make the
      * correlating CSS selector match more than one element.
+     *
+     * When a tagged node produces no wireframes of its own (for example an unstyled structural
+     * `Box` or `Column` with no background modifier), synthesizes a single transparent
+     * [MobileSegment.Wireframe.ShapeWireframe] with the node's bounds so the `permanentId` is
+     * still emitted without requiring callers to inject a transparent background modifier.
      */
     private fun stampComposeTagIfPresent(
         semanticsNode: SemanticsNode,
-        wireframes: List<MobileSegment.Wireframe>
+        wireframes: List<MobileSegment.Wireframe>,
+        parentUiContext: UiContext
     ): List<MobileSegment.Wireframe> {
         val tag = semanticsUtils.getDatadogComposeTag(semanticsNode)
-        if (tag.isNullOrBlank() || wireframes.isEmpty()) return wireframes
+        return if (tag.isNullOrBlank()) {
+            wireframes
+        } else {
+            val permanentId = composePermanentIdFor(tag)
+            if (wireframes.isEmpty()) {
+                synthesizeTaggedWireframe(semanticsNode, parentUiContext, permanentId)
+            } else {
+                wireframes.mapIndexed { index, wireframe ->
+                    if (index == 0) wireframe.copyWithComposePermanentId(permanentId) else wireframe
+                }
+            }
+        }
+    }
 
-        val permanentId = composePermanentIdFor(tag)
-        return wireframes.mapIndexed { index, wireframe ->
-            if (index == 0) wireframe.copyWithComposePermanentId(permanentId) else wireframe
+    private fun synthesizeTaggedWireframe(
+        semanticsNode: SemanticsNode,
+        parentUiContext: UiContext,
+        permanentId: String
+    ): List<MobileSegment.Wireframe> {
+        val bounds = semanticsUtils.resolveInnerBounds(semanticsNode, parentUiContext.windowOffset)
+        return if (bounds.width > 0 && bounds.height > 0) {
+            listOf(
+                MobileSegment.Wireframe.ShapeWireframe(
+                    id = semanticsNode.id.toLong() shl SEMANTICS_ID_BIT_SHIFT,
+                    x = bounds.x,
+                    y = bounds.y,
+                    width = bounds.width,
+                    height = bounds.height,
+                    permanentId = permanentId
+                )
+            )
+        } else {
+            emptyList()
         }
     }
 
     companion object {
         private const val ROOT_NODE_SPAN_NAME = "RootNode"
+        private const val SEMANTICS_ID_BIT_SHIFT = 32
     }
 }

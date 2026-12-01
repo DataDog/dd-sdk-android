@@ -164,14 +164,13 @@ internal class InstrumentedComposeTracingTest {
     }
 
     @Test
-    fun `M no-op W compositionEnd called with zero or negative startNs`(
+    fun `M no-op W compositionEnd called with zero startNs`(
         @StringForgery fakeTag: String
     ) {
         // When
         compose {
             CompositionLocalProvider(LocalDatadogFirstRender provides controller) {
                 instrumentedDatadogTraceCompositionEnd(fakeTag, 0L)
-                instrumentedDatadogTraceCompositionEnd(fakeTag, -1L)
             }
         }
         controller.onFirstRenderComplete(fakeAnchorNs + 5_000_000L)
@@ -182,7 +181,48 @@ internal class InstrumentedComposeTracingTest {
     }
 
     @Test
-    fun `M record first draw once and attach tag semantics and background W instrumentedDatadogTraceRender()`(
+    fun `M record composition span W nanoTime readings are negative`(
+        @StringForgery fakeTag: String
+    ) {
+        // Given
+        val negativeAnchorNs = -20_000_000L
+        val compStartNs = -15_000_000L
+        val compEndNs = -10_000_000L
+        val firstDrawEndNs = -5_000_000L
+        whenever(mockTimeProvider.getDeviceElapsedTimeNanos())
+            .thenReturn(negativeAnchorNs, compStartNs, compEndNs)
+        val negativeClockController = FirstRenderController(
+            rum = mockRumMonitor,
+            tracer = mockTracer,
+            internalLogger = mockInternalLogger,
+            screenName = fakeScreenName,
+            timeProvider = mockTimeProvider
+        )
+        var capturedStartNs = 0L
+
+        // When
+        compose {
+            CompositionLocalProvider(LocalDatadogFirstRender provides negativeClockController) {
+                capturedStartNs = instrumentedDatadogTraceCompositionStart()
+                instrumentedDatadogTraceCompositionEnd(fakeTag, capturedStartNs)
+            }
+        }
+        negativeClockController.onFirstRenderComplete(firstDrawEndNs)
+
+        // Then
+        assertThat(capturedStartNs).isEqualTo(compStartNs)
+        val composeSpan = createdSpans.single { it.operationName == FirstRenderController.OP_COMPOSE }
+        assertThat(composeSpan.resourceName).isEqualTo(fakeTag)
+        assertThat(composeSpan.startMicros).isEqualTo(
+            fakeAnchorTimeMs * MICROS_PER_MILLI + (compStartNs - negativeAnchorNs) / NANOS_PER_MICRO
+        )
+        assertThat(composeSpan.finishMicros).isEqualTo(
+            fakeAnchorTimeMs * MICROS_PER_MILLI + (compEndNs - negativeAnchorNs) / NANOS_PER_MICRO
+        )
+    }
+
+    @Test
+    fun `M record first draw once and attach tag semantics without background W instrumentedDatadogTraceRender()`(
         @StringForgery fakeTag: String
     ) {
         // Given
@@ -209,12 +249,12 @@ internal class InstrumentedComposeTracingTest {
         }
         controller.onFirstRenderComplete(firstDrawEndNs)
 
-        // Then: tag semantics and transparent background element are attached
+        // Then: tag semantics are attached and no synthetic BackgroundElement is injected
         assertThat(semanticsModifier.semanticsConfiguration.getOrNull(DatadogComposeTagPropertyKey))
             .isEqualTo(fakeTag)
         assertThat(
             elements.any { it::class.java.simpleName == "BackgroundElement" }
-        ).isTrue()
+        ).isFalse()
 
         // Then: drawContent ran on both draws, but only the first draw was recorded
         verify(mockDrawScope, times(2)).drawContent()
@@ -255,7 +295,7 @@ internal class InstrumentedComposeTracingTest {
             .isEqualTo(fakeTag)
         assertThat(
             elements.any { it::class.java.simpleName == "BackgroundElement" }
-        ).isTrue()
+        ).isFalse()
         verify(mockDrawScope).drawContent()
         verifyNoInteractions(mockTracer)
     }

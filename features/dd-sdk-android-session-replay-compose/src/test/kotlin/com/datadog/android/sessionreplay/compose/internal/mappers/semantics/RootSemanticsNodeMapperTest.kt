@@ -7,28 +7,45 @@
 package com.datadog.android.sessionreplay.compose.internal.mappers.semantics
 
 import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toAndroidRectF
+import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.layout.ModifierInfo
+import androidx.compose.ui.semantics.AccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toRect
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.compose.ComposeTag
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.compose.internal.data.SemanticsWireframe
 import com.datadog.android.sessionreplay.compose.internal.data.UiContext
 import com.datadog.android.sessionreplay.compose.internal.utils.ComposeWindowOffset
+import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.recorder.MappingContext
 import com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback
 import com.datadog.android.sessionreplay.utils.ColorStringFormatter
+import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -45,6 +62,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.spy
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -590,6 +608,136 @@ class RootSemanticsNodeMapperTest {
 
         // Then
         assertThat(result).containsExactly(fakeWireframe)
+    }
+
+    @Test
+    fun `M synthesize transparent wireframe with permanentId W createComposeWireframes() { unstyled tagged container }`(
+        @IntForgery(min = 1) fakeNodeId: Int,
+        @StringForgery fakeTag: String,
+        forge: Forge
+    ) {
+        // Given
+        val mockSemanticsNode = mockSemanticsNode(null)
+        val fakeWindowOffset = ComposeWindowOffset(xPx = 10, yPx = 20, xDp = 5L, yDp = 10L)
+        val fakeBounds = GlobalBounds(
+            x = forge.aLong(min = 0L, max = 500L),
+            y = forge.aLong(min = 0L, max = 500L),
+            width = forge.aLong(min = 1L, max = 500L),
+            height = forge.aLong(min = 1L, max = 500L)
+        )
+        whenever(mockSemanticsNode.id) doReturn fakeNodeId
+        whenever(mockSemanticsUtils.getDatadogComposeTag(mockSemanticsNode)) doReturn fakeTag
+        whenever(mockSemanticsUtils.resolveInnerBounds(mockSemanticsNode, fakeWindowOffset)) doReturn fakeBounds
+        whenever(mockContainerSemanticsNodeMapper.map(any(), any(), any(), any())) doReturn
+            SemanticsWireframe(wireframes = emptyList(), uiContext = null)
+
+        // When
+        val result = testedRootSemanticsNodeMapper.createComposeWireframes(
+            mockSemanticsNode,
+            fakeMappingContext.systemInformation.screenDensity,
+            fakeMappingContext,
+            mockAsyncJobStatusCallback,
+            mockInternalLogger,
+            windowOffset = fakeWindowOffset
+        )
+
+        // Then
+        assertThat(result).containsExactly(
+            MobileSegment.Wireframe.ShapeWireframe(
+                id = fakeNodeId.toLong() shl 32,
+                x = fakeBounds.x,
+                y = fakeBounds.y,
+                width = fakeBounds.width,
+                height = fakeBounds.height,
+                shapeStyle = null,
+                permanentId = "compose:$fakeTag"
+            )
+        )
+    }
+
+    @Test
+    fun `M skip synthetic wireframe W createComposeWireframes() { unstyled tagged container with zero bounds }`(
+        @StringForgery fakeTag: String
+    ) {
+        // Given
+        val mockSemanticsNode = mockSemanticsNode(null)
+        whenever(mockSemanticsUtils.getDatadogComposeTag(mockSemanticsNode)) doReturn fakeTag
+        whenever(mockSemanticsUtils.resolveInnerBounds(mockSemanticsNode, ComposeWindowOffset.NONE)) doReturn
+            GlobalBounds(x = 0L, y = 0L, width = 0L, height = 0L)
+        whenever(mockContainerSemanticsNodeMapper.map(any(), any(), any(), any())) doReturn
+            SemanticsWireframe(wireframes = emptyList(), uiContext = null)
+
+        // When
+        val result = testedRootSemanticsNodeMapper.createComposeWireframes(
+            mockSemanticsNode,
+            fakeMappingContext.systemInformation.screenDensity,
+            fakeMappingContext,
+            mockAsyncJobStatusCallback,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isEmpty()
+    }
+
+    @Test
+    fun `M keep TextField fill and shape and stamp permanentId W createComposeWireframes() { tagged }`(
+        @IntForgery(min = 1) fakeNodeId: Int,
+        @StringForgery fakeTag: String,
+        @StringForgery(regex = "#[0-9A-F]{8}") fakeColorHex: String
+    ) {
+        // Given — real RootSemanticsNodeMapper + TextFieldSemanticsNodeMapper + SemanticsUtils/BackgroundResolver
+        val cornerRadiusDp = 8f
+        val spyReflectionUtils = spy(ReflectionUtils())
+        doReturn(null).whenever(spyReflectionUtils).getInteropView(any())
+        val realSemanticsUtils = SemanticsUtils(reflectionUtils = spyReflectionUtils)
+        val realRootMapper = RootSemanticsNodeMapper(
+            colorStringFormatter = mockColorStringFormatter,
+            semanticsUtils = realSemanticsUtils
+        )
+        whenever(mockColorStringFormatter.formatColorAndAlphaAsHexString(any(), any())) doReturn fakeColorHex
+
+        val externalTagKey = SemanticsPropertyKey<String>(name = ComposeTag.SEMANTICS_PROPERTY_NAME)
+        val config = SemanticsConfiguration().apply {
+            this[SemanticsActions.SetText] = AccessibilityAction(null) { true }
+            this[externalTagKey] = fakeTag
+        }
+        val backgroundModifier = Modifier.background(Color.Blue, RoundedCornerShape(cornerRadiusDp.dp))
+        val drawModifier = Modifier.drawWithContent { drawContent() }
+        val mockBackgroundInfo = mock<ModifierInfo> {
+            on { modifier } doReturn backgroundModifier
+        }
+        val mockDrawInfo = mock<ModifierInfo> {
+            on { modifier } doReturn drawModifier
+        }
+        val mockLayoutInfo = mock<LayoutInfo> {
+            on { density } doReturn Density(density = 1f)
+            on { getModifierInfo() } doReturn listOf(mockBackgroundInfo, mockDrawInfo)
+        }
+        val mockNode = mock<SemanticsNode> {
+            on { id } doReturn fakeNodeId
+            on { this.config } doReturn config
+            on { layoutInfo } doReturn mockLayoutInfo
+            on { positionInRoot } doReturn Offset(10f, 20f)
+            on { boundsInRoot } doReturn Rect(10f, 20f, 210f, 70f)
+            on { children } doReturn emptyList()
+        }
+
+        // When
+        val result = realRootMapper.createComposeWireframes(
+            mockNode,
+            density = 1f,
+            fakeMappingContext,
+            mockAsyncJobStatusCallback,
+            mockInternalLogger
+        )
+
+        // Then — TextField keeps its real background fill and rounded corner radius AND gets permanentId
+        assertThat(result).hasSize(1)
+        val shapeWireframe = result.single() as MobileSegment.Wireframe.ShapeWireframe
+        assertThat(shapeWireframe.permanentId).isEqualTo("compose:$fakeTag")
+        assertThat(shapeWireframe.shapeStyle?.backgroundColor).isEqualTo(fakeColorHex)
+        assertThat(shapeWireframe.shapeStyle?.cornerRadius).isEqualTo(cornerRadiusDp)
     }
 
     private fun mockSemanticsNode(role: Role?): SemanticsNode {

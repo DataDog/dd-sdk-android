@@ -34,6 +34,24 @@ fun HomeScreen() {
 }
 ```
 
+#### Annotation-Based Tracing (`@DatadogTrace`)
+
+You can also annotate composable functions with `@DatadogTrace` instead of wrapping their body in
+the `DatadogTrace` composable:
+
+```kotlin
+@OptIn(ExperimentalTraceApi::class)
+@DatadogTrace(tag = "header")
+@Composable
+fun HeaderContent(modifier: Modifier = Modifier) {
+    Text(text = "Welcome", modifier = modifier)
+}
+```
+
+- `@DatadogTrace` requires a compatible Datadog Android Gradle Plugin (Kotlin Compiler Plugin) to
+  rewrite annotated composables at compile time; without the compiler plugin it is a no-op.
+- First-draw render tracing requires a `Modifier` that reaches a layout node.
+
 When Session Replay for Compose (`dd-sdk-android-session-replay-compose`) is also enabled,
 `DatadogTrace` tags its node with the shared Compose tag semantics property so Session Replay
 stamps the matching `compose:<tag>` `permanentId` on the wireframe without requiring a direct
