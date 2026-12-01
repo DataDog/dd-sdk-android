@@ -23,7 +23,10 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.activity
 import androidx.navigation.compose.composable
+import com.datadog.android.compose.trace.DatadogTrace
+import com.datadog.android.trace.ExperimentalTraceApi
 
+@OptIn(ExperimentalTraceApi::class)
 @Composable
 internal fun SampleSelectionScreen(
     onTypographyClicked: () -> Unit,

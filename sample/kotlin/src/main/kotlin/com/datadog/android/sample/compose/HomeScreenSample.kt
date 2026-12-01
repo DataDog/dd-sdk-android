@@ -4,6 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:OptIn(ExperimentalTraceApi::class)
+
 package com.datadog.android.sample.compose
 
 import androidx.compose.foundation.LocalIndication
@@ -58,6 +60,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.datadog.android.compose.trace.DatadogFirstRenderRoot
+import com.datadog.android.compose.trace.DatadogTrace
+import com.datadog.android.trace.ExperimentalTraceApi
 import kotlinx.coroutines.launch
 
 /**
