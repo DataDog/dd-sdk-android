@@ -45,6 +45,10 @@ class com.datadog.android.internal.collections.EvictingQueue<T> : java.util.Queu
   override fun offer(element: T): Boolean
   override fun addAll(elements: Collection<T>): Boolean
   fun lastOrNull(): T?
+object com.datadog.android.internal.compose.ComposeTag
+  const val SEMANTICS_PROPERTY_NAME: String
+  const val PERMANENT_ID_PREFIX: String
+  fun permanentId(tag: String): String
 interface com.datadog.android.internal.data.PreferencesStorage
   fun putFloat(key: String, value: Float)
   fun getFloat(key: String, defaultValue: Float = 0f): Float

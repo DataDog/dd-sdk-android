@@ -116,6 +116,13 @@ public final class com/datadog/android/internal/collections/EvictingQueue : java
 	public fun toArray ([Ljava/lang/Object;)[Ljava/lang/Object;
 }
 
+public final class com/datadog/android/internal/compose/ComposeTag {
+	public static final field INSTANCE Lcom/datadog/android/internal/compose/ComposeTag;
+	public static final field PERMANENT_ID_PREFIX Ljava/lang/String;
+	public static final field SEMANTICS_PROPERTY_NAME Ljava/lang/String;
+	public final fun permanentId (Ljava/lang/String;)Ljava/lang/String;
+}
+
 public abstract interface class com/datadog/android/internal/data/PreferencesStorage {
 	public abstract fun clear ()V
 	public abstract fun getBoolean (Ljava/lang/String;Z)Z
