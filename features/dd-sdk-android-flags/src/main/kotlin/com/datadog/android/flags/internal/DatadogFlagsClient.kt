@@ -37,6 +37,8 @@ import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.model.UnparsedFlag
 import com.datadog.android.flags.model.UnparsedFlagWithConsent
+import com.google.gson.Gson
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -274,93 +276,13 @@ internal class DatadogFlagsClient(
 
     // endregion
 
-    /**
-     * Resolves like [resolve], but leaves the exposure to the caller, which records it with
-     * [_FlagsInternalProxy.DeferredExposureResolution.recordExposure] once the evaluation has succeeded.
-     */
-    @Suppress("CyclomaticComplexMethod", "LongMethod") // Keeps the ordered deferred graph decision atomic.
-    internal fun <T : Any> resolveDeferringExposure(
+    /** Resolves for OpenFeature without running any telemetry side effects. */
+    internal fun <T : Any> resolveForOpenFeature(
         flagKey: String,
         defaultValue: T
-    ): _FlagsInternalProxy.DeferredExposureResolution<T> {
-        val resolution = when (val result = readAndParseAssignment(flagKey, defaultValue)) {
-            is InternalResolution.Success -> result
-            is InternalResolution.Error -> return _FlagsInternalProxy.DeferredExposureResolution(
-                errorResolution(result),
-                null,
-                null
-            )
-        }
-        val flag = resolution.flag
-        val context = resolution.context
-        val details = createSuccessResolution(resolution)
-        trackDependencyTelemetry(
-            resolution.dependencyEvaluations,
-            context,
-            resolution.telemetryOptedOut,
-            resolution.observeFullEvaluationData,
-            resolution.telemetryTargetingKey,
-            rootSucceeded = true
-        )
-        trackEvaluationTelemetry(
-            flagKey,
-            flag,
-            context,
-            resolution.telemetryOptedOut,
-            resolution.observeFullEvaluationData,
-            context.targetingKey,
-            resolution.telemetryTargetingKey
-        )
-        val isExposure = flag.doLog && flag.variationKey.isNotBlank() && flag.allocationKey.isNotBlank()
-        val dependencyExposures = resolution.dependencyEvaluations.mapNotNull { dependency ->
-            val dependencyFlag = dependency.flag
-            if (dependency.isPresentInAssignment != true || dependencyFlag == null) return@mapNotNull null
-            val dependencyIsExposure = dependencyFlag.doLog && dependencyFlag.variationKey.isNotBlank() &&
-                dependencyFlag.allocationKey.isNotBlank()
-            _FlagsInternalProxy.DeferredDependencyExposure(
-                flagKey = dependency.flagKey,
-                variantKey = dependencyFlag.variationKey.takeIf { it.isNotBlank() },
-                allocationKey = dependencyFlag.allocationKey.takeIf { it.isNotBlank() },
-                hookFeatures = hookFeatures(dependencyFlag),
-                isExposure = dependencyIsExposure,
-                recordExposure = if (dependencyIsExposure) {
-                    {
-                        if (isCurrentResolutionContext(context)) {
-                            exposureProcessor.processEvent(dependency.flagKey, context, dependencyFlag)
-                        } else {
-                            null
-                        }
-                    }
-                } else {
-                    null
-                }
-            )
-        }
-        val rootRecordExposure = if (isExposure && isCurrentResolutionContext(context)) {
-            {
-                if (isCurrentResolutionContext(
-                        context
-                    )
-                ) {
-                    exposureProcessor.processEvent(flagKey, context, flag)
-                } else {
-                    null
-                }
-            }
-        } else {
-            null
-        }
-        return if (rootRecordExposure != null || dependencyExposures.isNotEmpty()) {
-            _FlagsInternalProxy.DeferredExposureResolution(
-                details,
-                context,
-                recordExposure = rootRecordExposure,
-                isRootExposure = rootRecordExposure != null,
-                dependencyExposures = dependencyExposures
-            )
-        } else {
-            _FlagsInternalProxy.DeferredExposureResolution(details, context, null)
-        }
+    ): ResolutionDetails<T> = when (val resolution = readAndParseAssignment(flagKey, defaultValue)) {
+        is InternalResolution.Success -> createSuccessResolution(resolution, includeOpenFeatureFacts = true)
+        is InternalResolution.Error -> createErrorResolution(resolution, includeOpenFeatureFacts = true)
     }
 
     private fun <T : Any> errorResolution(resolution: InternalResolution.Error<T>): ResolutionDetails<T> {
@@ -696,7 +618,8 @@ internal class DatadogFlagsClient(
     // region Helper Methods
 
     private fun <T : Any> createSuccessResolution(
-        resolution: InternalResolution.Success<T>
+        resolution: InternalResolution.Success<T>,
+        includeOpenFeatureFacts: Boolean = false
     ): ResolutionDetails<T> =
         ResolutionDetails(
             value = resolution.value,
@@ -707,14 +630,17 @@ internal class DatadogFlagsClient(
             flagMetadata = buildMetadata(
                 resolution.flag,
                 resolution.observeFullEvaluationData,
-                extendedEvaluationDetails(resolution)
+                extendedEvaluationDetails(resolution),
+                if (includeOpenFeatureFacts) resolution else null
             )
         )
 
+    @Suppress("CyclomaticComplexMethod", "UnsafeThirdPartyFunctionCall")
     private fun buildMetadata(
         precomputedFlag: PrecomputedFlag,
         observeFullEvaluationData: Boolean,
-        extendedEvaluationDetails: String? = null
+        extendedEvaluationDetails: String? = null,
+        openFeatureResolution: InternalResolution.Success<*>? = null
     ): Map<String, Any> {
         val metadata = mutableMapOf<String, Any>()
         precomputedFlag.extraLogging.keys().forEach { key ->
@@ -731,19 +657,38 @@ internal class DatadogFlagsClient(
             if (SplitFeature.DESTINATION_HOOK in feature.destinations) {
                 metadata[HOOK_FEATURE_METADATA_PREFIX + feature.key] = feature.value
             }
+            if (openFeatureResolution != null && SplitFeature.DESTINATION_EXPOSURE in feature.destinations) {
+                metadata[EXPOSURE_FEATURE_METADATA_PREFIX + feature.key] = feature.value
+            }
+            if (openFeatureResolution != null && SplitFeature.DESTINATION_EVALUATION in feature.destinations) {
+                metadata[EVALUATION_FEATURE_METADATA_PREFIX + feature.key] = feature.value
+            }
+        }
+        if (openFeatureResolution != null) {
+            metadata[EVALUATED_AT_METADATA_KEY] = openFeatureResolution.evaluatedAtMs.toDouble()
+            metadata[EVALUATION_TELEMETRY_OPTED_OUT_METADATA_KEY] = openFeatureResolution.telemetryOptedOut
+            metadata[DO_LOG_METADATA_KEY] = precomputedFlag.doLog
+            precomputedFlag.serialId?.let { metadata[SERIAL_ID_METADATA_KEY] = it.toDouble() }
+            if (precomputedFlag.doLog && precomputedFlag.variationKey.isNotBlank() &&
+                precomputedFlag.allocationKey.isNotBlank()
+            ) {
+                exposureProcessor.isEventRecorded(
+                    openFeatureResolution.flagKey,
+                    openFeatureResolution.context,
+                    precomputedFlag
+                )?.let { metadata[EXPOSURE_CACHE_HIT_METADATA_KEY] = it }
+            }
+            metadata[ROOT_FEATURE_KEYS_METADATA_KEY] = JSONArray(
+                precomputedFlag.features.map { it.key }.distinct().sorted()
+            ).toString()
         }
         extendedEvaluationDetails?.let { metadata[EXTENDED_EVALUATION_DETAILS_METADATA_KEY] = it }
         return metadata
     }
 
-    private fun hookFeatures(precomputedFlag: PrecomputedFlag): Map<String, Any> = buildMap {
-        precomputedFlag.features.forEach { feature ->
-            if (SplitFeature.DESTINATION_HOOK in feature.destinations) put(feature.key, feature.value)
-        }
-    }
-
     private fun <T : Any> createErrorResolution(
-        resolution: InternalResolution.Error<T>
+        resolution: InternalResolution.Error<T>,
+        includeOpenFeatureFacts: Boolean = false
     ): ResolutionDetails<T> = ResolutionDetails(
         value = resolution.defaultValue,
         variant = null,
@@ -752,6 +697,10 @@ internal class DatadogFlagsClient(
         errorMessage = "Flag '${resolution.flagKey}': ${resolution.errorMessage}",
         flagMetadata = buildMap {
             put(OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY, resolution.observeFullEvaluationData)
+            if (includeOpenFeatureFacts) {
+                put(EVALUATED_AT_METADATA_KEY, resolution.evaluatedAtMs.toDouble())
+                put(EVALUATION_TELEMETRY_OPTED_OUT_METADATA_KEY, resolution.telemetryOptedOut)
+            }
             extendedEvaluationDetails(resolution)?.let { put(EXTENDED_EVALUATION_DETAILS_METADATA_KEY, it) }
         }
     )
@@ -763,7 +712,7 @@ internal class DatadogFlagsClient(
             observeFullEvaluationData = resolution.observeFullEvaluationData
         ) { flagKey, flag ->
             val context = resolution.context
-            if (resolution !is InternalResolution.Success || context == null || !isCurrentResolutionContext(context)) {
+            if (resolution !is InternalResolution.Success || context == null) {
                 null
             } else {
                 exposureProcessor.isEventRecorded(flagKey, context, flag)
@@ -1046,6 +995,142 @@ internal class DatadogFlagsClient(
         }
     }
 
+    /**
+     * Runs the native observers from the immutable facts carried through an OpenFeature evaluation.
+     * This intentionally does not consult the repository or current-resolution context. Exposure admission
+     * remains atomic in [EventsProcessor.processEvent], so a cache clear while an evaluation is in flight may
+     * admit a duplicate rather than suppress a valid exposure.
+     */
+    @Suppress("CyclomaticComplexMethod", "ComplexCondition")
+    internal fun observeOpenFeatureEvaluation(
+        context: EvaluationContext,
+        details: _FlagsInternalProxy.ExtendedEvaluationDetails,
+        telemetryOptedOut: Boolean
+    ) {
+        val records = details.parentEvaluations + details.root
+        if (!telemetryOptedOut && flagsConfiguration.trackEvaluations) {
+            records.forEach { record ->
+                observeSafely(record.flagKey, "evaluation") {
+                    val successful = record.errorCode == null && record.reason != ResolutionReason.ERROR.name
+                    val flag = record.toPrecomputedFlag().takeIf { successful }
+                    writeOpenFeatureEvaluationEvent(
+                        flagKey = record.flagKey,
+                        context = context,
+                        variantKey = record.variant.takeIf { successful },
+                        allocationKey = record.allocationKey.takeIf { successful },
+                        errorCode = record.errorCode,
+                        errorMessage = record.errorMessage,
+                        observeFullEvaluationData = record.observeFullEvaluationData,
+                        telemetryTargetingKey = context.targetingKey,
+                        flag = flag,
+                        evaluatedAtMs = record.evaluatedAtMs
+                    )
+                }
+            }
+        }
+
+        if (!telemetryOptedOut && flagsConfiguration.rumIntegrationEnabled) {
+            details.parentEvaluations.forEach { record ->
+                observeSafely(record.flagKey, "RUM") {
+                    if (record.errorCode == null && record.reason != ResolutionReason.ERROR.name) {
+                        record.variant?.takeIf { it.isNotBlank() }?.let { logEvaluation(record.flagKey, it) }
+                    }
+                }
+            }
+            if (details.root.errorCode == null && details.root.reason != ResolutionReason.ERROR.name) {
+                observeSafely(details.root.flagKey, "RUM") {
+                    details.root.variant?.takeIf { it.isNotBlank() }?.let { logEvaluation(details.root.flagKey, it) }
+                }
+            }
+        }
+
+        val rootSucceeded = details.root.errorCode == null && details.root.reason != ResolutionReason.ERROR.name
+        if (rootSucceeded) {
+            records.forEach { record ->
+                if (record.errorCode == null && record.isPresentInAssignment && record.doLog &&
+                    !record.variant.isNullOrBlank() && !record.allocationKey.isNullOrBlank()
+                ) {
+                    observeSafely(record.flagKey, "exposure") {
+                        exposureProcessor.processEvent(record.flagKey, context, record.toPrecomputedFlag())
+                    }
+                }
+            }
+        }
+    }
+
+    private inline fun observeSafely(flagKey: String, observer: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (@Suppress("TooGenericExceptionCaught") exception: Exception) {
+            featureSdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.TELEMETRY,
+                { "Failed to record OpenFeature $observer telemetry for flag '$flagKey'." },
+                exception
+            )
+        }
+    }
+
+    private fun writeOpenFeatureEvaluationEvent(
+        flagKey: String,
+        context: EvaluationContext,
+        variantKey: String?,
+        allocationKey: String?,
+        errorCode: String?,
+        errorMessage: String?,
+        observeFullEvaluationData: Boolean,
+        telemetryTargetingKey: String?,
+        flag: PrecomputedFlag?,
+        evaluatedAtMs: Long
+    ) {
+        evaluationsFeature?.processEvaluationAt(
+            flagKey,
+            context,
+            variantKey,
+            allocationKey,
+            errorCode,
+            errorMessage,
+            observeFullEvaluationData,
+            telemetryTargetingKey,
+            replayTargetingKeyCache.get(telemetryTargetingKey, observeFullEvaluationData),
+            flag?.features?.forDestination(SplitFeature.DESTINATION_EVALUATION).orEmpty(),
+            evaluatedAtMs
+        )
+    }
+
+    @Suppress("UnsafeThirdPartyFunctionCall")
+    private fun _FlagsInternalProxy.DatadogEvaluationDetails.toPrecomputedFlag(): PrecomputedFlag {
+        val routedFeatures = buildMap<String, Pair<Any, MutableSet<String>>> {
+            fun add(values: Map<String, Any>, destination: String) = values.forEach { (key, value) ->
+                val existing = get(key)
+                if (existing == null) {
+                    put(key, value to mutableSetOf(destination))
+                } else {
+                    existing.second += destination
+                }
+            }
+            add(features.publicHook, SplitFeature.DESTINATION_HOOK)
+            add(features.exposureEvent, SplitFeature.DESTINATION_EXPOSURE)
+            add(features.evaluationEvent, SplitFeature.DESTINATION_EVALUATION)
+        }
+        return PrecomputedFlag(
+            variationType = valueType.orEmpty(),
+            variationValue = when (valueType?.lowercase()) {
+                "string" -> value as? String ?: value?.toString().orEmpty()
+                "object" -> Gson().toJson(value)
+                else -> value?.toString().orEmpty()
+            },
+            doLog = doLog,
+            allocationKey = allocationKey.orEmpty(),
+            variationKey = variant.orEmpty(),
+            extraLogging = JSONObject(),
+            reason = reason,
+            serialId = serialId,
+            observeFullEvaluationData = observeFullEvaluationData,
+            features = routedFeatures.map { (key, entry) -> SplitFeature(key, entry.first, entry.second.sorted()) }
+        )
+    }
+
     // endregion
 
     private fun isCurrentResolutionContext(targetingContext: EvaluationContext): Boolean =
@@ -1067,7 +1152,15 @@ internal class DatadogFlagsClient(
 
     private companion object {
         const val OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY = "__dd_observe_full_evaluation_data"
+        const val EVALUATED_AT_METADATA_KEY = "__dd_eval_timestamp_ms"
+        const val EVALUATION_TELEMETRY_OPTED_OUT_METADATA_KEY = "__dd_evaluation_telemetry_opted_out"
+        const val SERIAL_ID_METADATA_KEY = "__dd_split_serial_id"
+        const val DO_LOG_METADATA_KEY = "__dd_do_log"
+        const val EXPOSURE_CACHE_HIT_METADATA_KEY = "__dd_exposure_cache_hit"
+        const val ROOT_FEATURE_KEYS_METADATA_KEY = "__dd_routed_feature_keys"
         const val RESERVED_METADATA_PREFIX = "__dd_"
         const val HOOK_FEATURE_METADATA_PREFIX = "__dd_feature."
+        const val EXPOSURE_FEATURE_METADATA_PREFIX = "__dd_exposure_feature."
+        const val EVALUATION_FEATURE_METADATA_PREFIX = "__dd_evaluation_feature."
     }
 }

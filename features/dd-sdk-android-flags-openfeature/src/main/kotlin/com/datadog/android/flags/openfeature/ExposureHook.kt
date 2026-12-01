@@ -8,12 +8,11 @@ package com.datadog.android.flags.openfeature
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.openfeature.internal.exposure.DatadogProviderMetadata
-import com.datadog.android.flags.openfeature.internal.exposure.ExposureMetadata
+import com.datadog.android.flags.openfeature.internal.exposure.toDatadogDetails
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
 import dev.openfeature.kotlin.sdk.Hook
 import dev.openfeature.kotlin.sdk.HookContext
 import dev.openfeature.kotlin.sdk.ImmutableContext
-import dev.openfeature.kotlin.sdk.Value
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -29,9 +28,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Provider hooks run first in the final stage. If a later `finallyAfter` hook throws, the exposure stays recorded,
  * OpenFeature rethrows the exception, and it skips the `finallyAfter` hooks after the failing one, which can
  * include this hook.
- * With experimentation opt-out enabled, an evaluation whose context a newer context replaced before recording
- * is a non-exposure.
- *
  * The callback runs for evaluations of a [DatadogFlagsProvider], set as the OpenFeature provider or wrapped by a
  * provider that returns its `metadata`. A wrapping provider also returns the Datadog provider's `hooks`, which
  * record every exposure; a wrapper that drops them records an exposure when this callback runs. Composed
@@ -62,12 +58,18 @@ class ExposureHook internal constructor(
             }
             return
         }
-        @Suppress("TooGenericExceptionCaught") // The callback is application code; an Error propagates.
-        try {
-            createEvaluations(ctx, details, providerMetadata).forEach(callback::onEvaluation)
-        } catch (e: Exception) {
-            val level = if (callbackFailed.getAndSet(true)) InternalLogger.Level.DEBUG else InternalLogger.Level.WARN
-            log(providerMetadata.internalLogger, level, e) { CALLBACK_FAILED_MESSAGE }
+        createEvaluations(ctx, details, providerMetadata).forEach { evaluation ->
+            @Suppress("TooGenericExceptionCaught") // The callback is application code; an Error propagates.
+            try {
+                callback.onEvaluation(evaluation)
+            } catch (e: Exception) {
+                val level = if (callbackFailed.getAndSet(true)) {
+                    InternalLogger.Level.DEBUG
+                } else {
+                    InternalLogger.Level.WARN
+                }
+                log(providerMetadata.internalLogger, level, e) { CALLBACK_FAILED_MESSAGE }
+            }
         }
     }
 
@@ -76,61 +78,33 @@ class ExposureHook internal constructor(
         details: FlagEvaluationDetails<Any>,
         providerMetadata: DatadogProviderMetadata
     ): List<ExposureEvaluation> {
-        val decisions = providerMetadata.exposureDecisions
-        val decision = decisions.find(details)
-        val completion = if (decision != null) decisions.completeAll(details) else null
-        val dependencyEvaluations = completion?.dependencies.orEmpty().map { dependency ->
-            val dependencyDecision = dependency.decision
-            createEvaluation(
-                flagKey = dependencyDecision.flagKey,
-                variant = dependencyDecision.variantKey,
-                allocationKey = dependencyDecision.allocationKey,
-                hookFeatures = dependencyDecision.hookFeatures,
-                isExposureDecision = dependencyDecision.isExposure,
-                cacheHit = dependency.cacheHit,
-                hookContext = hookContext,
-                subject = decision?.context
-            )
-        }
-        val cacheHit = completion?.rootCacheHit.takeIf { decision?.isExposure == true }
-        return dependencyEvaluations + createEvaluation(
-            flagKey = details.flagKey,
-            variant = details.variant,
-            allocationKey = details.metadata.getString(ExposureMetadata.ALLOCATION_KEY),
-            hookFeatures = decision?.hookFeatures.orEmpty(),
-            isExposureDecision = decision?.isExposure == true,
-            cacheHit = cacheHit,
-            hookContext = hookContext,
-            subject = decision?.context
+        val extended = providerMetadata.internalProxy.rehydrateEvaluationDetails(
+            details.toDatadogDetails(hookContext.type)
         )
+        val rootSucceeded = extended.root.errorCode == null && extended.root.reason != "ERROR"
+        return (extended.parentEvaluations + extended.root).map { record ->
+            createEvaluation(record, rootSucceeded, hookContext)
+        }
     }
 
     private fun createEvaluation(
-        flagKey: String,
-        variant: String?,
-        allocationKey: String?,
-        hookFeatures: Map<String, Any>,
-        isExposureDecision: Boolean,
-        cacheHit: Boolean?,
-        hookContext: HookContext<Any>,
-        subject: com.datadog.android.flags.model.EvaluationContext?
+        record: com.datadog.android.flags._FlagsInternalProxy.DatadogEvaluationDetails,
+        rootSucceeded: Boolean,
+        hookContext: HookContext<Any>
     ): ExposureEvaluation {
-        val isExposure = isExposureDecision && cacheHit != null
+        val isExposure = rootSucceeded && record.errorCode == null && record.isPresentInAssignment && record.doLog &&
+            !record.variant.isNullOrBlank() && !record.allocationKey.isNullOrBlank()
         val openFeatureContext = hookContext.ctx
-        val context = if (subject != null) {
-            ImmutableContext(subject.targetingKey, subject.attributes.mapValues { Value.String(it.value) })
-        } else {
-            openFeatureContext?.let { ImmutableContext(it.getTargetingKey(), it.asMap()) }
-        }
+        val context = openFeatureContext?.let { ImmutableContext(it.getTargetingKey(), it.asMap()) }
         return ExposureEvaluation(
-            flagKey = flagKey,
-            variant = variant,
-            allocationKey = allocationKey,
-            targetingKey = (subject?.targetingKey ?: openFeatureContext?.getTargetingKey())?.takeIf { it.isNotEmpty() },
+            flagKey = record.flagKey,
+            variant = record.variant,
+            allocationKey = record.allocationKey,
+            targetingKey = openFeatureContext?.getTargetingKey()?.takeIf { it.isNotEmpty() },
             evaluationContext = context,
-            features = hookFeatures,
+            features = record.features.publicHook,
             isExposure = isExposure,
-            cacheHit = cacheHit
+            cacheHit = record.exposureCacheHit.takeIf { isExposure }
         )
     }
 

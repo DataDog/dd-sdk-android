@@ -152,6 +152,39 @@ internal class EvaluationsFeature(
         )
     }
 
+    @Suppress("LongParameterList")
+    internal fun processEvaluationAt(
+        flagKey: String,
+        context: EvaluationContext?,
+        variantKey: String?,
+        allocationKey: String?,
+        errorCode: String?,
+        errorMessage: String?,
+        observeFullEvaluationData: Boolean,
+        telemetryTargetingKey: String?,
+        preparedTargetingKey: EvaluationTargetingKey?,
+        features: Map<String, Any>,
+        evaluatedAtMs: Long
+    ) {
+        val processor = evaluationProcessor ?: return
+        val currentDdContext = rumContext
+        processor.processEvaluationAt(
+            flagKey,
+            context,
+            currentDdContext?.applicationId,
+            currentDdContext?.viewName,
+            variantKey,
+            allocationKey,
+            errorCode,
+            errorMessage,
+            observeFullEvaluationData,
+            telemetryTargetingKey,
+            preparedTargetingKey,
+            features,
+            evaluatedAtMs
+        )
+    }
+
     // endregion
 
     internal companion object {

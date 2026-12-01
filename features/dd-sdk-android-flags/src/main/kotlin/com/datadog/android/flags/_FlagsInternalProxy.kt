@@ -4,17 +4,34 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:Suppress(
+    "LongParameterList",
+    "ReturnCount",
+    "UndocumentedPublicProperty",
+    "UnsafeThirdPartyFunctionCall"
+)
+
 package com.datadog.android.flags
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.internal.NoOpFlagsClient
 import com.datadog.android.flags.internal.evaluation.EvaluationContextOutcomeCallback
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetailsCodec
+import com.datadog.android.flags.internal.model.OpenFeatureErrorCode
+import com.datadog.android.flags.internal.model.RootEvaluationDetails
+import com.datadog.android.flags.internal.model.RoutedFeatures
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.UnparsedFlag
 import com.datadog.android.lint.InternalApi
+import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonNull
+import com.google.gson.JsonParser
+import java.math.BigDecimal
+import com.datadog.android.flags.internal.model.DatadogEvaluationDetails as InternalDatadogEvaluationDetails
 
 /**
  * This class exposes internal methods that are used by other Datadog modules and cross-platform
@@ -169,60 +186,217 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
         }
     }
 
-    /**
-     * Resolves like [FlagsClient.resolve], but does not record the exposure. The caller invokes
-     * [DeferredExposureResolution.recordExposure] once, after the evaluation has succeeded.
-     * A client that is not a Datadog client resolves normally and returns no exposure.
-     */
-    fun <T : Any> resolveDeferringExposure(flagKey: String, defaultValue: T): DeferredExposureResolution<T> =
+    /** Resolves for OpenFeature without running native evaluation side effects. */
+    fun <T : Any> resolveForOpenFeature(flagKey: String, defaultValue: T): ResolutionDetails<T> =
         if (client is DatadogFlagsClient) {
-            client.resolveDeferringExposure(flagKey, defaultValue)
+            client.resolveForOpenFeature(flagKey, defaultValue)
         } else {
-            DeferredExposureResolution(client.resolve(flagKey, defaultValue), null, null)
+            client.resolve(flagKey, defaultValue)
         }
 
-    /**
-     * A resolution whose exposure is not recorded yet.
-     *
-     * @param T the type of the flag value.
-     * @property details the resolution.
-     * @property context the evaluation context of the assignments that were read, or null when none were read.
-     * @property recordExposure records the exposure, sends it when exposure tracking is on, and returns whether
-     * it was already recorded. It returns null when a newer evaluation context has replaced the evaluated one.
-     * The property is null for a non-exposure.
-     * @property isRootExposure true when the root assignment itself records an exposure.
-     * @property dependencyExposures selected prerequisite evaluations, in evaluation order.
-     */
-    class DeferredExposureResolution<T : Any>(
-        val details: ResolutionDetails<T>,
-        val context: EvaluationContext?,
-        val recordExposure: (() -> Boolean?)?,
-        val isRootExposure: Boolean,
-        val dependencyExposures: List<DeferredDependencyExposure> = emptyList()
-    ) {
-        constructor(
-            details: ResolutionDetails<T>,
-            context: EvaluationContext?,
-            recordExposure: (() -> Boolean?)?
-        ) : this(details, context, recordExposure, recordExposure != null)
+    /** Reads a metadata value without exposing an OpenFeature SDK type to the flags module. */
+    fun interface FlagMetadataReader {
+        fun get(key: String): Any?
     }
 
-    /**
-     * A selected prerequisite evaluation whose custom exposure callback is deferred with the root evaluation.
-     *
-     * @property flagKey plaintext prerequisite flag key.
-     * @property variantKey selected variant key.
-     * @property allocationKey selected allocation key.
-     * @property hookFeatures features addressed to the custom hook.
-     * @property isExposure true when this prerequisite records a Datadog exposure.
-     * @property recordExposure records the prerequisite exposure and returns its cache-hit status.
-     */
-    class DeferredDependencyExposure(
+    /** Datadog-owned input for the stateless OpenFeature rehydration boundary. */
+    class OpenFeatureEvaluationDetails(
         val flagKey: String,
-        val variantKey: String?,
-        val allocationKey: String?,
-        val hookFeatures: Map<String, Any>,
-        val isExposure: Boolean,
-        val recordExposure: (() -> Boolean?)?
+        val value: Any?,
+        val valueType: String?,
+        val variant: String?,
+        val reason: String?,
+        val errorCode: String?,
+        val errorMessage: String?,
+        val metadata: FlagMetadataReader
     )
+
+    /** Destination-specific split features reconstructed from Datadog metadata. */
+    class RoutedFeatureMaps internal constructor(
+        val publicHook: Map<String, Any>,
+        val exposureEvent: Map<String, Any>,
+        val evaluationEvent: Map<String, Any>
+    )
+
+    /** A Datadog evaluation record reconstructed from one OpenFeature result. */
+    class DatadogEvaluationDetails internal constructor(
+        val flagKey: String,
+        val value: Any?,
+        val valueType: String?,
+        val variant: String?,
+        val reason: String,
+        val errorCode: String?,
+        val errorMessage: String?,
+        val evaluatedAtMs: Long,
+        val observeFullEvaluationData: Boolean,
+        val allocationKey: String?,
+        val targetingRuleKey: String?,
+        val serialId: Long?,
+        val doLog: Boolean,
+        val isPresentInAssignment: Boolean,
+        val exposureCacheHit: Boolean?,
+        val features: RoutedFeatureMaps
+    )
+
+    /** Root plus reached dependency records; dependency records are leaves. */
+    class ExtendedEvaluationDetails internal constructor(
+        val root: DatadogEvaluationDetails,
+        val parentEvaluations: List<DatadogEvaluationDetails>
+    )
+
+    /** Rehydrates root metadata and the parent envelope without consulting client state. */
+    fun rehydrateEvaluationDetails(details: OpenFeatureEvaluationDetails): ExtendedEvaluationDetails =
+        rehydrate(details)
+
+    /** Runs Datadog's observers once from the final OpenFeature lifecycle result. */
+    fun observeOpenFeatureEvaluation(context: EvaluationContext, details: OpenFeatureEvaluationDetails) {
+        if (client is DatadogFlagsClient) {
+            client.observeOpenFeatureEvaluation(
+                context,
+                rehydrate(details),
+                details.metadata.get(EVALUATION_TELEMETRY_OPTED_OUT_METADATA_KEY) == true
+            )
+        }
+    }
+
+    @Suppress("UnsafeThirdPartyFunctionCall")
+    private fun rehydrate(details: OpenFeatureEvaluationDetails): ExtendedEvaluationDetails {
+        val metadata = details.metadata
+        val evaluatedAtMs = metadata.number(EVALUATED_AT_METADATA_KEY) ?: 0L
+        val root = RootEvaluationDetails(
+            flagKey = details.flagKey,
+            value = details.value.toJsonElement(),
+            valueType = details.valueType.toEvaluationValueType(details.value),
+            variant = details.variant,
+            reason = details.reason ?: "UNKNOWN",
+            errorCode = details.errorCode.toOpenFeatureErrorCode(),
+            errorMessage = details.errorMessage,
+            evaluatedAtMs = evaluatedAtMs,
+            observeFullEvaluationData = metadata.get(OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY) == true,
+            allocationKey = metadata.get(ALLOCATION_KEY_METADATA_KEY) as? String,
+            targetingRuleKey = metadata.get(TARGETING_RULE_KEY_METADATA_KEY) as? String,
+            serialId = metadata.number(SERIAL_ID_METADATA_KEY)?.let(BigDecimal::valueOf),
+            doLog = metadata.get(DO_LOG_METADATA_KEY) == true,
+            isPresentInAssignment = details.errorCode == null && details.reason != "ERROR",
+            exposureCacheHit = metadata.get(EXPOSURE_CACHE_HIT_METADATA_KEY) as? Boolean,
+            features = metadata.routedFeatures(),
+            flagMetadata = mapOfNotNull(
+                EXTENDED_DETAILS_METADATA_KEY to metadata.get(EXTENDED_DETAILS_METADATA_KEY)
+            )
+        )
+        val extended = ExtendedEvaluationDetailsCodec.rehydrate(root)
+        return ExtendedEvaluationDetails(extended.root.external(), extended.parentEvaluations.map { it.external() })
+    }
+
+    private fun InternalDatadogEvaluationDetails.external() = DatadogEvaluationDetails(
+        flagKey = flagKey,
+        value = value.toRuntimeValue(),
+        valueType = valueType?.wireValue,
+        variant = variant,
+        reason = reason,
+        errorCode = errorCode?.name,
+        errorMessage = errorMessage,
+        evaluatedAtMs = evaluatedAtMs,
+        observeFullEvaluationData = observeFullEvaluationData,
+        allocationKey = allocationKey,
+        targetingRuleKey = targetingRuleKey,
+        serialId = serialId?.let { runCatching { it.longValueExact() }.getOrNull() },
+        doLog = doLog,
+        isPresentInAssignment = isPresentInAssignment,
+        exposureCacheHit = exposureCacheHit,
+        features = features.external()
+    )
+
+    private fun RoutedFeatures?.external() = RoutedFeatureMaps(
+        publicHook = this?.publicHook.toRuntimeMap(),
+        exposureEvent = this?.exposureEvent.toRuntimeMap(),
+        evaluationEvent = this?.evaluationEvent.toRuntimeMap()
+    )
+
+    private fun Map<String, com.google.gson.JsonPrimitive>?.toRuntimeMap(): Map<String, Any> =
+        orEmpty().mapValues { (_, value) -> value.toRuntimeValue() ?: value.toString() }
+
+    private fun FlagMetadataReader.routedFeatures(): RoutedFeatures? {
+        val encodedKeys = get(ROOT_FEATURE_KEYS_METADATA_KEY) as? String ?: return null
+        val keys = runCatching { JsonParser.parseString(encodedKeys).asJsonArray.map { it.asString } }.getOrNull()
+            ?: return null
+        fun route(prefix: String): Map<String, com.google.gson.JsonPrimitive>? = keys.mapNotNull { key ->
+            val value = get(prefix + key) ?: return@mapNotNull null
+            val primitive = value.toJsonElement().takeIf { it.isJsonPrimitive }?.asJsonPrimitive
+                ?: return@mapNotNull null
+            key to primitive
+        }.toMap().takeIf { it.isNotEmpty() }
+        return RoutedFeatures(
+            publicHook = route(HOOK_FEATURE_METADATA_PREFIX),
+            exposureEvent = route(EXPOSURE_FEATURE_METADATA_PREFIX),
+            evaluationEvent = route(EVALUATION_FEATURE_METADATA_PREFIX)
+        )
+    }
+
+    @Suppress("UnsafeThirdPartyFunctionCall")
+    private fun Any?.toJsonElement(): JsonElement = if (this == null) JsonNull.INSTANCE else Gson().toJsonTree(this)
+
+    private fun JsonElement?.toRuntimeValue(): Any? = when {
+        this == null || isJsonNull -> null
+        isJsonPrimitive && asJsonPrimitive.isBoolean -> asBoolean
+        isJsonPrimitive && asJsonPrimitive.isString -> asString
+        isJsonPrimitive && asJsonPrimitive.isNumber -> asBigDecimal
+        isJsonArray -> asJsonArray.map { it.toRuntimeValue() }
+        isJsonObject -> asJsonObject.entrySet().associate { it.key to it.value.toRuntimeValue() }
+        else -> null
+    }
+
+    private fun String?.toEvaluationValueType(value: Any?) = when (this?.lowercase()) {
+        "boolean" -> com.datadog.android.flags.internal.model.EvaluationValueType.BOOLEAN
+        "string" -> com.datadog.android.flags.internal.model.EvaluationValueType.STRING
+        "integer" -> com.datadog.android.flags.internal.model.EvaluationValueType.INTEGER
+        "double", "float", "number", "numeric" ->
+            com.datadog.android.flags.internal.model.EvaluationValueType.DOUBLE
+        "object" -> com.datadog.android.flags.internal.model.EvaluationValueType.OBJECT
+        else -> when (value) {
+            is Boolean -> com.datadog.android.flags.internal.model.EvaluationValueType.BOOLEAN
+            is String -> com.datadog.android.flags.internal.model.EvaluationValueType.STRING
+            is Byte, is Short, is Int, is Long -> com.datadog.android.flags.internal.model.EvaluationValueType.INTEGER
+            is Number -> com.datadog.android.flags.internal.model.EvaluationValueType.DOUBLE
+            null -> null
+            else -> com.datadog.android.flags.internal.model.EvaluationValueType.OBJECT
+        }
+    }
+
+    private fun String?.toOpenFeatureErrorCode(): OpenFeatureErrorCode? = if (this == null) {
+        null
+    } else {
+        runCatching { OpenFeatureErrorCode.valueOf(this) }.getOrDefault(OpenFeatureErrorCode.GENERAL)
+    }
+
+    private fun FlagMetadataReader.number(key: String): Long? = when (val value = get(key)) {
+        is Byte -> value.toLong()
+        is Short -> value.toLong()
+        is Int -> value.toLong()
+        is Long -> value
+        is Float -> value.takeIf { it.isFinite() && it % 1f == 0f }?.toLong()
+        is Double -> value.takeIf {
+            it.isFinite() && it % 1.0 == 0.0 && it >= Long.MIN_VALUE.toDouble() && it <= Long.MAX_VALUE.toDouble()
+        }?.toLong()
+        else -> null
+    }
+
+    private fun <K : Any, V : Any> mapOfNotNull(pair: Pair<K, V?>): Map<K, V> =
+        pair.second?.let { mapOf(pair.first to it) }.orEmpty()
+
+    private companion object {
+        const val EVALUATED_AT_METADATA_KEY = "__dd_eval_timestamp_ms"
+        const val OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY = "__dd_observe_full_evaluation_data"
+        const val EVALUATION_TELEMETRY_OPTED_OUT_METADATA_KEY = "__dd_evaluation_telemetry_opted_out"
+        const val ALLOCATION_KEY_METADATA_KEY = "allocationKey"
+        const val TARGETING_RULE_KEY_METADATA_KEY = "targetingRuleKey"
+        const val SERIAL_ID_METADATA_KEY = "__dd_split_serial_id"
+        const val DO_LOG_METADATA_KEY = "__dd_do_log"
+        const val EXPOSURE_CACHE_HIT_METADATA_KEY = "__dd_exposure_cache_hit"
+        const val EXTENDED_DETAILS_METADATA_KEY = "__dd_extended_evaluation_details"
+        const val ROOT_FEATURE_KEYS_METADATA_KEY = "__dd_routed_feature_keys"
+        const val HOOK_FEATURE_METADATA_PREFIX = "__dd_feature."
+        const val EXPOSURE_FEATURE_METADATA_PREFIX = "__dd_exposure_feature."
+        const val EVALUATION_FEATURE_METADATA_PREFIX = "__dd_evaluation_feature."
+    }
 }

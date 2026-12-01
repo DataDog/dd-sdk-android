@@ -21,7 +21,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
-import com.datadog.android.flags.openfeature.internal.exposure.ExposureAdmissionHook
+import com.datadog.android.flags.openfeature.internal.exposure.DatadogTelemetryHook
 import com.datadog.android.internal.utils.DDCoreStateHolder
 import com.datadog.tools.unit.forge.BaseConfigurator
 import dev.openfeature.kotlin.sdk.ImmutableContext
@@ -460,7 +460,7 @@ internal class DatadogFlagsProviderTest {
         val hooks = provider.hooks
 
         // Then
-        assertThat(hooks).singleElement().isInstanceOf(ExposureAdmissionHook::class.java)
+        assertThat(hooks).singleElement().isInstanceOf(DatadogTelemetryHook::class.java)
     }
 
     // region Primitive Type Evaluations
@@ -490,43 +490,6 @@ internal class DatadogFlagsProviderTest {
         assertThat(result.reason).isEqualTo(resolution.reason?.name)
         assertThat(result.errorCode).isNull()
         assertThat(result.errorMessage).isNull()
-    }
-
-    @Test
-    fun `M give each evaluation its own decision id W getBooleanEvaluation() twice {split features}`(
-        @StringForgery flagKey: String,
-        @StringForgery fakeFeatureValue: String
-    ) {
-        // Given
-        val resolution =
-            ResolutionDetails(value = true, flagMetadata = mapOf("__dd_feature.holdout.key" to fakeFeatureValue))
-        whenever(mockFlagsClient.resolve(flagKey, false)).thenReturn(resolution)
-
-        // When
-        val first = provider.getBooleanEvaluation(flagKey, false, null)
-        val second = provider.getBooleanEvaluation(flagKey, false, null)
-
-        // Then
-        val firstId = checkNotNull(first.metadata.getInt("__dd_exposure_decision"))
-        val secondId = checkNotNull(second.metadata.getInt("__dd_exposure_decision"))
-        assertThat(firstId).isNotEqualTo(secondId)
-        assertThat(first.metadata.getString("__dd_feature.holdout.key")).isEqualTo(fakeFeatureValue)
-    }
-
-    @Test
-    fun `M add no decision id W getBooleanEvaluation() {no features and no exposure}`(
-        @StringForgery flagKey: String,
-        @StringForgery fakeAllocationKey: String
-    ) {
-        // Given
-        val resolution = ResolutionDetails(value = true, flagMetadata = mapOf("allocationKey" to fakeAllocationKey))
-        whenever(mockFlagsClient.resolve(flagKey, false)).thenReturn(resolution)
-
-        // When
-        val result = provider.getBooleanEvaluation(flagKey, false, null)
-
-        // Then
-        assertThat(result.metadata.getInt("__dd_exposure_decision")).isNull()
     }
 
     @Test

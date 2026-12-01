@@ -15,15 +15,12 @@ import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.openfeature.internal.ContextUpdateOutcome
 import com.datadog.android.flags.openfeature.internal.adapters.convertToValue
-import com.datadog.android.flags.openfeature.internal.adapters.hookFeatures
 import com.datadog.android.flags.openfeature.internal.adapters.toDatadogEvaluationContext
 import com.datadog.android.flags.openfeature.internal.adapters.toEvaluationMetadata
 import com.datadog.android.flags.openfeature.internal.adapters.toOpenFeatureErrorCode
 import com.datadog.android.flags.openfeature.internal.adapters.toProviderEvaluation
 import com.datadog.android.flags.openfeature.internal.exposure.DatadogProviderMetadata
-import com.datadog.android.flags.openfeature.internal.exposure.ExposureAdmissionHook
-import com.datadog.android.flags.openfeature.internal.exposure.ExposureDecisions
-import com.datadog.android.flags.openfeature.internal.exposure.ExposureMetadata
+import com.datadog.android.flags.openfeature.internal.exposure.DatadogTelemetryHook
 import com.datadog.android.flags.openfeature.internal.setEvaluationContextSuspend
 import dev.openfeature.kotlin.sdk.FeatureProvider
 import dev.openfeature.kotlin.sdk.Hook
@@ -38,7 +35,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import com.datadog.android.flags.model.EvaluationContext as DatadogEvaluationContext
@@ -97,16 +93,15 @@ class DatadogFlagsProvider private constructor(
     FeatureProvider {
 
     private val contextUpdateAdmission = ContextUpdateAdmission(this)
-    private val experimentationOptOutEnabled = _FlagsInternalProxy(flagsClient).isExperimentationOptOutEnabled()
+    private val internalProxy = _FlagsInternalProxy(flagsClient)
+    private val experimentationOptOutEnabled = internalProxy.isExperimentationOptOutEnabled()
     private val evaluationTelemetryOptOutParameterEnabled =
-        _FlagsInternalProxy(flagsClient).isEvaluationTelemetryOptOutParameterEnabled()
+        internalProxy.isEvaluationTelemetryOptOutParameterEnabled()
 
-    private val exposureDecisions = ExposureDecisions()
-    private val nextDecisionId = AtomicInteger(0)
+    override val metadata: ProviderMetadata = DatadogProviderMetadata(PROVIDER_NAME, internalProxy, internalLogger)
 
-    override val metadata: ProviderMetadata = DatadogProviderMetadata(PROVIDER_NAME, exposureDecisions, internalLogger)
-
-    override val hooks: List<Hook<*>> = listOf(ExposureAdmissionHook(exposureDecisions))
+    @Suppress("UnsafeThirdPartyFunctionCall")
+    override val hooks: List<Hook<*>> = listOf(DatadogTelemetryHook(internalProxy, experimentationOptOutEnabled))
 
     /**
      * Initializes the provider with the given evaluation context.
@@ -188,8 +183,7 @@ class DatadogFlagsProvider private constructor(
 
     private fun evaluateObject(key: String, defaultValue: Value): ProviderEvaluation<Value> {
         // Use sentinel to avoid unnecessary conversion of user's default value
-        val resolution = _FlagsInternalProxy(flagsClient).resolveDeferringExposure(key, SENTINEL_DEFAULT_MAP)
-        val resolutionDetails = resolution.details
+        val resolutionDetails = internalProxy.resolveForOpenFeature(key, SENTINEL_DEFAULT_MAP)
 
         // If we got the sentinel back (via reference equality), return the user's original default
         // This happens when: flag not found, provider not ready, or any error occurs
@@ -214,8 +208,8 @@ class DatadogFlagsProvider private constructor(
             reason = resolutionDetails.reason?.name,
             errorCode = null,
             errorMessage = null,
-            metadata = decisionMetadata(resolution).toEvaluationMetadata()
-        ).also { register(it, resolution) }
+            metadata = resolutionDetails.flagMetadata.toEvaluationMetadata()
+        )
     }
 
     override fun shutdown() {
@@ -280,38 +274,7 @@ class DatadogFlagsProvider private constructor(
     }
 
     private fun <T : Any> evaluate(key: String, defaultValue: T): ProviderEvaluation<T> {
-        val resolution = _FlagsInternalProxy(flagsClient).resolveDeferringExposure(key, defaultValue)
-        return resolution.details.copy(flagMetadata = decisionMetadata(resolution)).toProviderEvaluation()
-            .also { register(it, resolution) }
-    }
-
-    // A decision id makes each evaluation's metadata unique, so it can key the evaluation's decision.
-    private fun decisionMetadata(resolution: _FlagsInternalProxy.DeferredExposureResolution<*>): Map<String, Any> {
-        val metadata = resolution.details.flagMetadata
-        return if (hasDecision(resolution)) {
-            metadata + (ExposureMetadata.DECISION_ID to nextDecisionId.incrementAndGet())
-        } else {
-            metadata
-        }
-    }
-
-    private fun hasDecision(resolution: _FlagsInternalProxy.DeferredExposureResolution<*>): Boolean =
-        resolution.recordExposure != null || resolution.details.hookFeatures().isNotEmpty() ||
-            resolution.dependencyExposures.isNotEmpty()
-
-    private fun register(
-        evaluation: ProviderEvaluation<*>,
-        resolution: _FlagsInternalProxy.DeferredExposureResolution<*>
-    ) {
-        if (!hasDecision(resolution)) return
-        exposureDecisions.registerWithDependencies(
-            evaluation.metadata,
-            resolution.details.hookFeatures(),
-            resolution.context,
-            resolution.recordExposure,
-            resolution.isRootExposure,
-            resolution.dependencyExposures
-        )
+        return internalProxy.resolveForOpenFeature(key, defaultValue).toProviderEvaluation()
     }
 
     @Throws(CancellationException::class)
