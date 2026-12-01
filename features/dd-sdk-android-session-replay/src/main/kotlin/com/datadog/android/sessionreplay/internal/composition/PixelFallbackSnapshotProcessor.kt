@@ -268,14 +268,14 @@ internal class PixelFallbackSnapshotProcessor(
     private fun maskRegions(bitmap: Bitmap, regions: List<Rect>): Boolean =
         guarded(MASKING_FAILED_MESSAGE) { paintRegions(bitmap, regions) } == true
 
-    private fun paintRegions(bitmap: Bitmap, regions: List<Rect>): Boolean {
-        if (regions.isEmpty()) return true
-        val canvas = canvasWrapper.createCanvas(bitmap)
-        if (canvas != null) {
-            val paint = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL }
-            regions.forEach { canvas.drawRect(it, paint) }
-        }
-        return canvas != null
+    private fun paintRegions(bitmap: Bitmap, regions: List<Rect>): Boolean =
+        regions.isEmpty() || drawRegions(bitmap, regions)
+
+    private fun drawRegions(bitmap: Bitmap, regions: List<Rect>): Boolean {
+        val canvas = canvasWrapper.createCanvas(bitmap) ?: return false
+        val paint = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL }
+        regions.forEach { canvas.drawRect(it, paint) }
+        return true
     }
 
     // Only for the optional detector and the data it hands over: its failures must fail closed.
