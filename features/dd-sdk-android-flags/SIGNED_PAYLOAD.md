@@ -4,7 +4,14 @@
 
 The standalone verifier, its full tests and the PKIX research are in the `libdd-rc-mobile-spike` repository, folder `android-native/`, commit `febec9b` (branch `leo.romanovsky/android-native-verifier-90bf91`). That repository also has the libdd-rc option (option A) for comparison.
 
-**TEST ONLY.** `src/test/resources/ffe-signed-payload/` holds the shared test PKI of the spike: certificates, payloads and `vectors.json`. The private keys are not copied. Never trust these roots in production.
+**TEST ONLY.** The vectors come from [ffe-system-test-data](https://github.com/DataDog/ffe-system-test-data), folder `response-signing/rc-detached/`, pinned at commit `b2dac16410b67cb4d286386109751ed4b3cdff3b` (branch `leo.romanovsky/rc-detached-signing-vectors`). All prototypes (Android and iOS, native and libdd-rc) use these same vectors. `ci/sync-feature-flags-precomputed-fixtures.py` fetches them before unit tests into the git-ignored `src/test/resources/ffe-signed-payload/`, the same way as the reliability fixtures. The source entry sets `"exclude": ["keys/"]`, so the private test keys are never fetched into this repository. Never trust these roots in production.
+
+Move the pin with:
+
+```bash
+python3 ci/sync-feature-flags-precomputed-fixtures.py --update --ref <full-upstream-sha>
+```
+
 
 ## What the verifier does
 
@@ -76,7 +83,9 @@ Run with:
 | `signing.payload.PkixProbeTest` | 1 | What platform PKIX checks alone. |
 | `net.PrecomputedAssignmentsDownloaderSignedPayloadTest` | 6 | The hook: a valid response passes, a tampered body, a missing header, missing certificates and all 15 reject vectors give null, and no gate means no check. |
 
-The 34 synthetic chains of the spike are not here, because they need the private test keys.
+The 34 synthetic chains of the spike are not here, because they need the private test keys, and the keys are excluded.
+
+`python3 ci/test-sync-feature-flags-precomputed-fixtures.py` tests the fetch script, including the new `exclude` option.
 
 ## Size
 

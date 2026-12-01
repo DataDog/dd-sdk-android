@@ -12,6 +12,20 @@
         "LICENSE": "LICENSE",
         "NOTICE": "NOTICE"
       }
+    },
+    {
+      "name": "rc-detached-signing",
+      "format": "tree",
+      "path": "response-signing/rc-detached/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/ffe-signed-payload",
+      "commit": "b2dac16410b67cb4d286386109751ed4b3cdff3b",
+      "files": {
+        "LICENSE": "LICENSE",
+        "NOTICE": "NOTICE"
+      },
+      "exclude": [
+        "keys/"
+      ]
     }
   ]
 }

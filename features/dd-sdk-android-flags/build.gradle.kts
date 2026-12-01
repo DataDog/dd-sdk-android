@@ -6,6 +6,7 @@
 
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.time.Duration
 
 plugins {
     // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
@@ -75,6 +76,21 @@ dependencies {
     testImplementation(testFixtures(project(":features:dd-sdk-android-rum")))
     testImplementation(libs.okHttpMock)
     unmock(libs.robolectric)
+}
+
+// SPIKE: the RC detached-signature vectors are git-ignored; fetch the pinned snapshot before unit test resources
+// are processed. The same script fetches the reliability fixtures.
+val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixtures") {
+    group = "verification"
+    description = "Fetches shared feature flags fixtures at the pinned commit."
+    workingDir = rootDir
+    commandLine("python3", "ci/sync-feature-flags-precomputed-fixtures.py")
+    // The script also bounds each fetch attempt; this bounds the whole task, including retries.
+    timeout.set(Duration.ofMinutes(10))
+}
+
+tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
+    dependsOn(pullFeatureFlagsFixturesTask)
 }
 
 unMock {
