@@ -62,9 +62,14 @@ internal fun OpenFeatureEvaluationContext.toDatadogEvaluationContext(
  * The credential is needed while fetching assignments, but is never an event or public-hook attribute.
  */
 internal fun OpenFeatureEvaluationContext.toDatadogObservationContext(
-    experimentationOptOutEnabled: Boolean = false
-): EvaluationContext = toDatadogEvaluationContext(experimentationOptOutEnabled).let { context ->
-    context.copy(attributes = context.attributes - ASSIGNMENT_TOKEN_ATTRIBUTE)
+    experimentationOptOutEnabled: Boolean = false,
+    includeAttributes: Boolean = true
+): EvaluationContext = if (includeAttributes) {
+    toDatadogEvaluationContext(experimentationOptOutEnabled).let { context ->
+        context.copy(attributes = context.attributes - ASSIGNMENT_TOKEN_ATTRIBUTE)
+    }
+} else {
+    EvaluationContext(targetingKey = getTargetingKey())
 }
 
 /**

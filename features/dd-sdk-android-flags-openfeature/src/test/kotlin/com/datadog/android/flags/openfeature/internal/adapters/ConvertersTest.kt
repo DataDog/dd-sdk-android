@@ -25,11 +25,30 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import dev.openfeature.kotlin.sdk.exceptions.ErrorCode as OpenFeatureErrorCode
 
 @ExtendWith(ForgeExtension::class)
 @ForgeConfiguration(BaseConfigurator::class)
 internal class ConvertersTest {
+
+    @Test
+    fun `M avoid attributes W toDatadogObservationContext() {attributes excluded}`() {
+        // Given
+        val context = mock<dev.openfeature.kotlin.sdk.EvaluationContext>()
+        whenever(context.getTargetingKey()).thenReturn("subject")
+
+        // When
+        val converted = context.toDatadogObservationContext(includeAttributes = false)
+
+        // Then
+        assertThat(converted.targetingKey).isEqualTo("subject")
+        assertThat(converted.attributes).isEmpty()
+        verify(context, never()).asMap()
+    }
 
     @Test
     fun `M preserve string assignment token for native extraction W toDatadogEvaluationContext()`() {

@@ -19,10 +19,21 @@ internal class DatadogTelemetryHook(
 ) : Hook<Any> {
     @Suppress("UnsafeThirdPartyFunctionCall")
     override fun finallyAfter(ctx: HookContext<Any>, details: FlagEvaluationDetails<Any>, hints: Map<String, Any>) {
+        val datadogDetails = details.toDatadogDetails(ctx.type)
+        // Successful evaluations can produce exposures, whose context is independent of the evaluation-event
+        // privacy switch. Failed evaluations cannot, so avoid reading their attributes unless full evaluation
+        // telemetry is permitted; a public context update can still be converting the context on another thread.
+        val rootSucceeded = datadogDetails.errorCode == null && datadogDetails.reason != "ERROR"
+        val includeAttributes = rootSucceeded ||
+            datadogDetails.metadata.get(OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY) == true
         internalProxy.observeOpenFeatureEvaluation(
-            ctx.ctx?.toDatadogObservationContext(experimentationOptOutEnabled)
+            ctx.ctx?.toDatadogObservationContext(experimentationOptOutEnabled, includeAttributes)
                 ?: com.datadog.android.flags.model.EvaluationContext.EMPTY,
-            details.toDatadogDetails(ctx.type)
+            datadogDetails
         )
+    }
+
+    private companion object {
+        const val OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY = "__dd_observe_full_evaluation_data"
     }
 }
