@@ -43,13 +43,13 @@ class TextDetectionExtensionSupport : TextDetectorProvider {
 
     internal companion object {
         internal const val TEXT_DETECTION_EXTENSION_SUPPORT_NAME = "TextDetectionExtensionSupport"
-        private const val THREAD_NAME = "dd-sr-text-detection"
+        private const val THREAD_NAME = "datadog-text-detection"
         private const val IDLE_THREAD_TIMEOUT_SECONDS = 10L
 
-        // A daemon thread that exits when idle: nothing stops this extension, so it can't hold a thread forever.
+        // The thread exits when idle: nothing stops this extension, so it can't hold a thread forever.
         @Suppress("UnsafeThirdPartyFunctionCall") // constant, valid arguments
         private fun createExecutor() = ScheduledThreadPoolExecutor(1) { task ->
-            Thread(task, THREAD_NAME).apply { isDaemon = true }
+            Thread(task, THREAD_NAME)
         }.apply {
             setKeepAliveTime(IDLE_THREAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             allowCoreThreadTimeOut(true)
