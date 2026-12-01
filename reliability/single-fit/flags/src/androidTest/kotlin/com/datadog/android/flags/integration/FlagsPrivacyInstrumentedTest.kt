@@ -253,9 +253,16 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         startSdk()
         val failure = updateNativeContext(key)
         if (useOpenFeature) {
-            val provider = client.asOpenFeatureProvider()
-            assertTrue(provider.getBooleanEvaluation("enabled", false, null).value)
-            assertFalse(provider.getBooleanEvaluation("missing", false, null).value)
+            runBlocking {
+                withTimeout(WAIT_MS) {
+                    OpenFeatureAPI.setProviderAndWait(
+                        client.asOpenFeatureProvider(),
+                        ImmutableContext(key, mapOf("email" to Value.String(PRIVATE_CONTEXT)))
+                    )
+                }
+            }
+            assertTrue(OpenFeatureAPI.getClient().getBooleanValue("enabled", false))
+            assertFalse(OpenFeatureAPI.getClient().getBooleanValue("missing", false))
         } else {
             assertTrue(booleanValue("enabled"))
             assertFalse(booleanValue("missing"))
