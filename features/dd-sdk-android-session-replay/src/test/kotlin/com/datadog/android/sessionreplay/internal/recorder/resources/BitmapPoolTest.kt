@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.internal.recorder.resources
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.utils.CacheUtils
@@ -318,6 +319,20 @@ internal class BitmapPoolTest {
         // Then
         verify(mockBitmap).recycle()
         assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M clear the bitmap and flag it as having alpha W getBitmapByProperties() { pooled bitmap }`() {
+        // Given
+        testedCache.put(mockBitmap)
+
+        // When
+        val result = testedCache.getBitmapByProperties(width, height, mockConfig)
+
+        // Then
+        assertThat(result).isSameAs(mockBitmap)
+        verify(mockBitmap).setHasAlpha(true)
+        verify(mockBitmap).eraseColor(Color.TRANSPARENT)
     }
 
     @Test

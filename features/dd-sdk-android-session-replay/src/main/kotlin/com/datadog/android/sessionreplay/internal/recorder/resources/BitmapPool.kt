@@ -10,6 +10,7 @@ import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Bitmap.Config
+import android.graphics.Color
 import androidx.annotation.VisibleForTesting
 import androidx.collection.LruCache
 import com.datadog.android.internal.system.BuildSdkVersionProvider
@@ -101,7 +102,10 @@ internal class BitmapPool(
                 @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
                 !usedBitmaps.contains(it)
             } ?: false
-        }?.apply { markBitmapAsUsed(this) }
+        }?.apply {
+            markBitmapAsUsed(this)
+            prepareForReuse(this)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {}
@@ -129,6 +133,17 @@ internal class BitmapPool(
         bitmapPoolHelper.safeCall {
             @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
             usedBitmaps.remove(bitmap)
+        }
+    }
+
+    // A pooled bitmap is handed out cleared and flagged as having alpha, whatever its last user drew into it or the
+    // opaque source it was scaled from, so that no earlier image shows through and its transparent pixels stay clear.
+    private fun prepareForReuse(bitmap: Bitmap) {
+        bitmapPoolHelper.safeCall {
+            @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
+            bitmap.setHasAlpha(true)
+            @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
+            bitmap.eraseColor(Color.TRANSPARENT)
         }
     }
 
