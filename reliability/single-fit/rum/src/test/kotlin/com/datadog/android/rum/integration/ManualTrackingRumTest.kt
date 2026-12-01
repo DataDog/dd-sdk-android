@@ -1333,26 +1333,26 @@ class ManualTrackingRumTest {
     // region View attributes after view switch
 
     @RepeatedTest(16)
-    fun `M not leak view attribute into view A W startView(A) + startResource() + startView(B) + addViewAttrs()`(
-        @StringForgery viewKeyA: String,
-        @StringForgery viewKeyB: String,
-        @StringForgery resourceKey: String,
-        @StringForgery resourceUrl: String,
-        @StringForgery attributeKey: String,
-        @StringForgery attributeValue: String
+    fun `M not leak view attribute into view A W startView(A) + startResource() + startView(B) + addViewAttributes()`(
+        @StringForgery fakeViewKeyA: String,
+        @StringForgery fakeViewKeyB: String,
+        @StringForgery fakeResourceKey: String,
+        @StringForgery(regex = "http(s?)://[a-z]+\\.com/[a-z]+") fakeResourceUrl: String,
+        @StringForgery fakeAttributeKey: String,
+        @StringForgery fakeAttributeValue: String
     ) {
         // Given
-        val rumMonitor = GlobalRumMonitor.get(stubSdkCore)
+        val testedMonitor = GlobalRumMonitor.get(stubSdkCore)
 
         // When
-        rumMonitor.startView(viewKeyA, viewKeyA)
-        rumMonitor.startResource(resourceKey, RumResourceMethod.GET, resourceUrl)
+        testedMonitor.startView(fakeViewKeyA, fakeViewKeyA)
+        testedMonitor.startResource(fakeResourceKey, RumResourceMethod.GET, fakeResourceUrl)
         stubSdkCore.advanceTimeBy(50)
-        rumMonitor.startView(viewKeyB, viewKeyB)
+        testedMonitor.startView(fakeViewKeyB, fakeViewKeyB)
         stubSdkCore.advanceTimeBy(50)
-        rumMonitor.addViewAttributes(mapOf(attributeKey to attributeValue))
+        testedMonitor.addViewAttributes(mapOf(fakeAttributeKey to fakeAttributeValue))
         stubSdkCore.advanceTimeBy(50)
-        rumMonitor.stopResource(resourceKey, 200, 10L, RumResourceKind.NATIVE)
+        testedMonitor.stopResource(fakeResourceKey, 200, 10L, RumResourceKind.NATIVE)
         stubSdkCore.advanceTimeBy(50)
 
         // Then
@@ -1361,13 +1361,13 @@ class ManualTrackingRumTest {
         // view updates are diffs without view.name, so filter by view.id
         val viewAId = events
             .first {
-                it.get("type")?.asString == "view" && it.getAsJsonObject("view")?.get("name")?.asString == viewKeyA
+                it.get("type")?.asString == "view" && it.getAsJsonObject("view")?.get("name")?.asString == fakeViewKeyA
             }
             .getAsJsonObject("view").get("id").asString
         val viewAEvents = events.filter { it.getAsJsonObject("view")?.get("id")?.asString == viewAId }
         assertThat(viewAEvents).isNotEmpty
         viewAEvents.forEach {
-            RumEventAssert.assertThat(it).doesNotHaveField("context.$attributeKey")
+            RumEventAssert.assertThat(it).doesNotHaveField("context.$fakeAttributeKey")
         }
     }
 

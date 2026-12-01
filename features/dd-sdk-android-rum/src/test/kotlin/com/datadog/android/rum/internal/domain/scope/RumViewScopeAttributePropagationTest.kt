@@ -177,8 +177,11 @@ internal class RumViewScopeAttributePropagationTest {
     @Forgery
     lateinit var fakeDatadogContext: DatadogContext
 
-    @StringForgery
+    @StringForgery(regex = "http(s?)://[a-z]+\\.com/[a-z]+")
     lateinit var fakeResourceUrl: String
+
+    @StringForgery
+    lateinit var fakeResourceKey: String
 
     @Forgery
     lateinit var fakeResourceUuid: UUID
@@ -780,26 +783,7 @@ internal class RumViewScopeAttributePropagationTest {
     @Test
     fun `M not leak view attributes W handleEvent(AddViewAttributes) after StopView + pending resource`() {
         // Given
-        testedScope = newRumViewScope(initialAttributes = emptyMap())
-        val resourceKey = Any()
-        testedScope.handleEvent(
-            RumRawEvent.StartResource(
-                resourceKey,
-                fakeResourceUrl,
-                RumResourceMethod.GET,
-                emptyMap(),
-                eventTime = fakeEventTime
-            ),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
-        testedScope.handleEvent(
-            RumRawEvent.StopView(testedScope.key, emptyMap(), eventTime = fakeEventTime),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
+        givenStoppedViewWithPendingResource(initialAttributes = emptyMap())
 
         // When
         testedScope.handleEvent(
@@ -825,25 +809,7 @@ internal class RumViewScopeAttributePropagationTest {
     @Test
     fun `M not remove view attributes W handleEvent(RemoveViewAttributes) after StopView + pending resource`() {
         // Given
-        testedScope = newRumViewScope(initialAttributes = fakeViewAttributes)
-        testedScope.handleEvent(
-            RumRawEvent.StartResource(
-                Any(),
-                fakeResourceUrl,
-                RumResourceMethod.GET,
-                emptyMap(),
-                eventTime = fakeEventTime
-            ),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
-        testedScope.handleEvent(
-            RumRawEvent.StopView(testedScope.key, emptyMap(), eventTime = fakeEventTime),
-            fakeDatadogContext,
-            mockEventWriteScope,
-            mockWriter
-        )
+        givenStoppedViewWithPendingResource(initialAttributes = fakeViewAttributes)
 
         // When
         testedScope.handleEvent(
@@ -870,6 +836,28 @@ internal class RumViewScopeAttributePropagationTest {
     // endregion
 
     // region Helper
+
+    private fun givenStoppedViewWithPendingResource(initialAttributes: Map<String, Any?>) {
+        testedScope = newRumViewScope(initialAttributes = initialAttributes)
+        testedScope.handleEvent(
+            RumRawEvent.StartResource(
+                fakeResourceKey,
+                fakeResourceUrl,
+                RumResourceMethod.GET,
+                emptyMap(),
+                eventTime = fakeEventTime
+            ),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            RumRawEvent.StopView(testedScope.key, emptyMap(), eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+    }
 
     private fun newRumViewScope(
         parentScope: RumScope = mockParentScope,
