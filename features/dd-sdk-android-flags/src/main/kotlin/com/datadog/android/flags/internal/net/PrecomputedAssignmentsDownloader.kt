@@ -13,6 +13,8 @@ import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.model.AssignmentAuthorizationErrorResponse
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
 import com.datadog.android.flags.internal.selection.FlagSelectionIgnoredReason
+import com.datadog.android.flags.internal.signing.payload.SignedPayloadGate
+import com.datadog.android.flags.internal.signing.payload.VerifyResult
 import com.datadog.android.flags.model.EvaluationContext
 import com.google.gson.JsonParseException
 import okhttp3.Call
@@ -25,11 +27,14 @@ import okhttp3.Response
  * @param callFactory Factory for creating HTTP calls
  * @param internalLogger Logger for error and debug messages
  * @param requestFactory Factory for creating precomputed assignments requests
+ * @param signedPayloadGate SPIKE: if set, the response body must carry a valid signed payload proof
+ * (see `SIGNED_PAYLOAD.md`). Production passes null, so nothing changes.
  */
 internal class PrecomputedAssignmentsDownloader(
     private val callFactory: Call.Factory,
     private val internalLogger: InternalLogger,
-    private val requestFactory: PrecomputedAssignmentsRequestFactory
+    private val requestFactory: PrecomputedAssignmentsRequestFactory,
+    private val signedPayloadGate: SignedPayloadGate? = null
 ) : PrecomputedAssignmentsReader {
 
     @WorkerThread
@@ -87,7 +92,7 @@ internal class PrecomputedAssignmentsDownloader(
         credentialUsed: Boolean
     ): PrecomputedAssignmentsResult? = if (response.isSuccessful) {
         @Suppress("UnsafeThirdPartyFunctionCall") // Safe: wrapped in outer try-catch
-        response.body?.use { it.string() }?.let { body ->
+        readBody(response)?.let { body ->
             PrecomputedAssignmentsResponse(
                 body = body,
                 flagSelectionIgnoredReason = if (requestFactory.sendsFlagSelection) {
@@ -128,6 +133,28 @@ internal class PrecomputedAssignmentsDownloader(
         )
 
         if (authorizationRejected) PrecomputedAssignmentsResult.AuthorizationRejected else null
+    }
+
+    /** The body, or null if it is absent or if the signed payload gate rejects it. */
+    @Suppress("UnsafeThirdPartyFunctionCall", "ReturnCount") // Safe: called inside the outer try-catch.
+    private fun readBody(response: Response): String? {
+        val gate = signedPayloadGate ?: return response.body?.use { it.string() }
+        val bytes = response.body?.use { it.bytes() } ?: return null
+        val result = gate.check(
+            bytes,
+            response.header(SignedPayloadGate.HEADER_SIGNATURE),
+            response.headers(SignedPayloadGate.HEADER_CERTIFICATE)
+        )
+        if (result is VerifyResult.Rejected) {
+            internalLogger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.MAINTAINER,
+                { "Dropped flags response: signed payload rejected (${result.kind}): ${result.message}" }
+            )
+            return null
+        }
+        // The signature covers these exact bytes, so decode them without a charset guess.
+        return String(bytes, Charsets.UTF_8)
     }
 
     private fun isAuthorizationRejection(body: String): Boolean = try {
