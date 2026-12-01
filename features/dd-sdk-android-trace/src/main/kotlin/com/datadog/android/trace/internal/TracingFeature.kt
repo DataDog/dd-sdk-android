@@ -13,6 +13,7 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
+import com.datadog.android.core.internal.utils.executeSafe
 import com.datadog.android.trace.DatadogTracing
 import com.datadog.android.trace.InternalCoreWriterProvider
 import com.datadog.android.trace.api.tracer.DatadogTracer
@@ -41,8 +42,7 @@ internal class TracingFeature(
     internal val initialized = AtomicBoolean(false)
 
     private val defaultTracerLock = Any()
-
-    @Volatile
+    private var isDefaultTracerActive: Boolean = false
     internal var defaultTracer: DatadogTracer? = null
 
     // region Feature
@@ -52,6 +52,9 @@ internal class TracingFeature(
     override fun onInitialize(appContext: Context) {
         coreTracerDataWriter = createDataWriter(sdkCore)
         initialized.set(true)
+        synchronized(defaultTracerLock) {
+            isDefaultTracerActive = true
+        }
     }
 
     override val requestFactory: RequestFactory by lazy {
@@ -67,16 +70,29 @@ internal class TracingFeature(
     override fun onStop() {
         initialized.set(false)
         val tracerToClose = synchronized(defaultTracerLock) {
+            isDefaultTracerActive = false
             defaultTracer.also { defaultTracer = null }
         }
-        (tracerToClose as? DatadogTracerAdapter)?.delegate?.close()
+        val delegateToClose = (tracerToClose as? DatadogTracerAdapter)?.delegate ?: return
+        val shutdownExecutor = sdkCore.createSingleThreadExecutorService(TRACER_SHUTDOWN_EXECUTOR_CONTEXT)
+        try {
+            shutdownExecutor.executeSafe(CLOSE_DEFAULT_TRACER_OPERATION, sdkCore.internalLogger) {
+                delegateToClose.close()
+            }
+        } finally {
+            shutdownExecutor.shutdown()
+        }
     }
 
     internal fun getOrCreateDefaultTracer(
         tracerFactory: (SdkCore) -> DatadogTracer = { DatadogTracing.newTracerBuilder(it).build() }
-    ): DatadogTracer {
-        return defaultTracer ?: synchronized(defaultTracerLock) {
-            defaultTracer ?: tracerFactory(sdkCore).also { defaultTracer = it }
+    ): DatadogTracer? {
+        return synchronized(defaultTracerLock) {
+            if (!isDefaultTracerActive) {
+                null
+            } else {
+                defaultTracer ?: tracerFactory(sdkCore).also { defaultTracer = it }
+            }
         }
     }
 
@@ -97,5 +113,10 @@ internal class TracingFeature(
             serializer = SpanEventSerializer(internalLogger),
             internalLogger = internalLogger
         )
+    }
+
+    internal companion object {
+        internal const val TRACER_SHUTDOWN_EXECUTOR_CONTEXT = "tracing-default-tracer-shutdown"
+        internal const val CLOSE_DEFAULT_TRACER_OPERATION = "close-default-tracer"
     }
 }

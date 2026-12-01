@@ -117,7 +117,12 @@ internal class FirstRenderControllerTest {
     }
 
     @Test
-    fun `M start firstRendered operation once W onCommit()`() {
+    fun `M start firstRendered operation once with creation timestamp W onCommit()`(
+        @LongForgery(min = 1L, max = 60_000L) fakeElapsedBeforeCommitMs: Long
+    ) {
+        // Given: clock advances between controller creation and composition commit
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn (fakeAnchorTimeMs + fakeElapsedBeforeCommitMs)
+
         // When
         testedController.onCommit()
         testedController.onCommit()
@@ -125,7 +130,8 @@ internal class FirstRenderControllerTest {
         // Then
         verify(mockRumMonitor).startOperation(
             name = FirstRenderController.OPERATION_NAME,
-            operationKey = fakeOperationKey
+            operationKey = fakeOperationKey,
+            attributes = mapOf(RumAttributes.INTERNAL_TIMESTAMP to fakeAnchorTimeMs)
         )
     }
 
@@ -142,7 +148,8 @@ internal class FirstRenderControllerTest {
         // Then
         verify(mockRumMonitor).startOperation(
             name = FirstRenderController.OPERATION_NAME,
-            operationKey = fakeOperationKey
+            operationKey = fakeOperationKey,
+            attributes = mapOf(RumAttributes.INTERNAL_TIMESTAMP to fakeAnchorTimeMs)
         )
         verify(mockRumMonitor).failOperation(
             name = FirstRenderController.OPERATION_NAME,
@@ -202,7 +209,8 @@ internal class FirstRenderControllerTest {
         // Then
         verify(mockRumMonitor).startOperation(
             name = FirstRenderController.OPERATION_NAME,
-            operationKey = fakeOperationKey
+            operationKey = fakeOperationKey,
+            attributes = mapOf(RumAttributes.INTERNAL_TIMESTAMP to fakeAnchorTimeMs)
         )
         verify(mockRumMonitor).succeedOperation(
             FirstRenderController.OPERATION_NAME,

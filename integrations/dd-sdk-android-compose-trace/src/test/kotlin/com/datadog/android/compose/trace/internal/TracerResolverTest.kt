@@ -34,9 +34,6 @@ internal class TracerResolverTest {
     lateinit var mockSdkCoreB: FeatureSdkCore
 
     @Mock
-    lateinit var mockExplicitTracer: DatadogTracer
-
-    @Mock
     lateinit var mockGlobalTracer: DatadogTracer
 
     @Mock
@@ -51,30 +48,6 @@ internal class TracerResolverTest {
     @AfterEach
     fun `tear down`() {
         GlobalDatadogTracer.clear()
-    }
-
-    @Test
-    fun `M return explicit tracer W resolveTracer() { explicit tracer provided }`() {
-        // Given
-        GlobalDatadogTracer.registerIfAbsent(mockGlobalTracer)
-        var coreProviderInvoked = false
-
-        // When
-        val result = resolveTracer(
-            sdkCore = mockSdkCoreA,
-            internalLogger = mockInternalLogger,
-            explicitTracer = mockExplicitTracer,
-            tracerSdkCoreProvider = { mockSdkCoreA },
-            coreScopedTracerProvider = {
-                coreProviderInvoked = true
-                mockCachedTracerA
-            }
-        )
-
-        // Then
-        assertThat(result).isSameAs(mockExplicitTracer)
-        assertThat(coreProviderInvoked).isFalse()
-        verifyNoInteractions(mockInternalLogger)
     }
 
     @Test

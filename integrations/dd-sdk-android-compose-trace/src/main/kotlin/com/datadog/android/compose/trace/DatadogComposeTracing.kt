@@ -27,7 +27,6 @@ import com.datadog.android.compose.trace.internal.datadogComposeTagSemantics
 import com.datadog.android.compose.trace.internal.resolveTracer
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.trace.ExperimentalTraceApi
-import com.datadog.android.trace.api.tracer.DatadogTracer
 
 /**
  * Wraps a screen to measure its initial display as an APM span waterfall linked to a
@@ -39,9 +38,6 @@ import com.datadog.android.trace.api.tracer.DatadogTracer
  * @param modifier the [Modifier] to be applied to the root container.
  * @param screenName label included in diagnostic log messages.
  * @param sdkCore the [SdkCore] instance used to resolve the RUM monitor, tracer, and logger.
- * @param tracer optional [DatadogTracer] to emit spans with. When `null`, reuses
- *   [com.datadog.android.trace.GlobalDatadogTracer] if it belongs to [sdkCore], or falls back to
- *   a cached tracer scoped to [sdkCore].
  * @param content the screen content containing one or more [DatadogTrace] composables.
  */
 @ExperimentalTraceApi
@@ -50,18 +46,13 @@ fun DatadogFirstRenderRoot(
     modifier: Modifier = Modifier,
     screenName: String = "screen",
     sdkCore: SdkCore = Datadog.getInstance(),
-    tracer: DatadogTracer? = null,
     content: @Composable () -> Unit
 ) {
-    val controller = remember(sdkCore, tracer) {
+    val controller = remember(sdkCore) {
         val internalLogger = (sdkCore as? FeatureSdkCore)?.internalLogger ?: InternalLogger.UNBOUND
         FirstRenderController(
             rum = GlobalRumMonitor.get(sdkCore),
-            tracer = resolveTracer(
-                sdkCore = sdkCore,
-                internalLogger = internalLogger,
-                explicitTracer = tracer
-            ),
+            tracer = resolveTracer(sdkCore, internalLogger),
             internalLogger = internalLogger,
             screenName = screenName
         )

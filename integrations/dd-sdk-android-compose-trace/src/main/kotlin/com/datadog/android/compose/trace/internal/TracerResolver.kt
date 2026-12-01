@@ -20,18 +20,17 @@ internal const val WARNING_TRACING_DISABLED: String =
 internal fun resolveTracer(
     sdkCore: SdkCore,
     internalLogger: InternalLogger,
-    explicitTracer: DatadogTracer? = null,
     globalTracerProvider: () -> DatadogTracer? = { GlobalDatadogTracer.getOrNull() },
     tracerSdkCoreProvider: (DatadogTracer) -> SdkCore? = { _TraceInternalProxy.getSdkCore(it) },
     coreScopedTracerProvider: (SdkCore) -> DatadogTracer? = {
         _TraceInternalProxy.getOrCreateDefaultTracer(it)
     }
 ): DatadogTracer {
-    val globalTracer = if (explicitTracer == null) globalTracerProvider() else null
-    return when {
-        explicitTracer != null -> explicitTracer
-        globalTracer != null && tracerSdkCoreProvider(globalTracer) === sdkCore -> globalTracer
-        else -> coreScopedTracerProvider(sdkCore) ?: run {
+    val globalTracer = globalTracerProvider()
+    return if (globalTracer != null && tracerSdkCoreProvider(globalTracer) === sdkCore) {
+        globalTracer
+    } else {
+        coreScopedTracerProvider(sdkCore) ?: run {
             internalLogger.log(
                 level = InternalLogger.Level.WARN,
                 target = InternalLogger.Target.USER,

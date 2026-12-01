@@ -41,9 +41,9 @@ dependency between Compose tracing and Session Replay.
 
 ### Known Limitations
 
-- **Back-dated `firstRendered` RUM resource timestamp:** `RumMonitor.startResource` does not
-  currently expose a public or internal-proxy timestamp parameter, so `FirstRenderController`
-  back-dates the `firstRendered` resource using `RumAttributes.INTERNAL_TIMESTAMP`
+- **Back-dated `firstRendered` RUM resource and operation timestamps:** `RumMonitor.startResource`
+  and `RumMonitor.startOperation` do not currently expose a public or internal-proxy timestamp
+  parameter, so `FirstRenderController` back-dates both using `RumAttributes.INTERNAL_TIMESTAMP`
   (`"_dd.timestamp"`).
 
 ## Contributing

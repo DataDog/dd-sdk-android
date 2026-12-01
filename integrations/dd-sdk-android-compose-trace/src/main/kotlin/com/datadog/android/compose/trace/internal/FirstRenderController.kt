@@ -46,7 +46,8 @@ internal class FirstRenderController(
     // Anchor pair mapping the monotonic clock onto wall-clock microseconds. Captured once at
     // controller creation, i.e. as the screen starts composing.
     private val anchorNs: Long = timeProvider.getDeviceElapsedTimeNanos()
-    private val anchorMicros: Long = timeProvider.getDeviceTimestampMillis() * MICROS_PER_MILLI
+    private val anchorEpochMs: Long = timeProvider.getDeviceTimestampMillis()
+    private val anchorMicros: Long = anchorEpochMs * MICROS_PER_MILLI
 
     private val compositions = mutableListOf<RecordedInterval>()
     private val renders = mutableListOf<RecordedInterval>()
@@ -58,7 +59,14 @@ internal class FirstRenderController(
     fun onCommit() {
         if (operationStarted || completed) return
         operationStarted = true
-        rum.startOperation(name = OPERATION_NAME, operationKey = operationKey)
+        // Known gap: RumMonitor.startOperation does not expose a timestamp parameter, so we pass
+        // RumAttributes.INTERNAL_TIMESTAMP (honored by DatadogRumMonitor.getEventTime) to preserve
+        // the initial composition start timestamp captured when this controller was created.
+        rum.startOperation(
+            name = OPERATION_NAME,
+            operationKey = operationKey,
+            attributes = mapOf(RumAttributes.INTERNAL_TIMESTAMP to anchorEpochMs)
+        )
     }
 
     fun onDispose() {

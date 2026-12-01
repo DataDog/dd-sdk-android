@@ -17,6 +17,7 @@ import com.datadog.android.trace.internal.domain.event.CoreTracerSpanToSpanEvent
 import com.datadog.android.trace.internal.domain.event.SpanEventMapperWrapper
 import com.datadog.android.trace.internal.net.TracesRequestFactory
 import com.datadog.android.utils.forge.Configurator
+import com.datadog.android.utils.verifyLog
 import com.datadog.trace.bootstrap.instrumentation.api.AgentTracer
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -30,11 +31,18 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.RejectedExecutionException
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -128,8 +136,25 @@ internal class TracingFeatureTest {
     }
 
     @Test
+    fun `M return null without invoking factory W getOrCreateDefaultTracer() { before initialize }`() {
+        // Given
+        var factoryCalls = 0
+
+        // When
+        val result = testedFeature.getOrCreateDefaultTracer {
+            factoryCalls++
+            mock()
+        }
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(factoryCalls).isZero()
+    }
+
+    @Test
     fun `M cache and reuse default tracer W getOrCreateDefaultTracer()`() {
         // Given
+        testedFeature.onInitialize(mock())
         val mockTracer = mock<DatadogTracer>()
         var factoryCalls = 0
 
@@ -162,6 +187,8 @@ internal class TracingFeatureTest {
             fakeNetworkInfoEnabled,
             fakeClientStatsEnabled
         )
+        testedFeature.onInitialize(mock())
+        otherFeature.onInitialize(mock())
         val mockTracerA = mock<DatadogTracer>()
         val mockTracerB = mock<DatadogTracer>()
 
@@ -175,8 +202,13 @@ internal class TracingFeatureTest {
     }
 
     @Test
-    fun `M close and clear cached default tracer W onStop()`() {
+    fun `M dispatch async close and refuse new tracers W onStop()`() {
         // Given
+        testedFeature.onInitialize(mock())
+        val mockExecutor = mock<ExecutorService>()
+        whenever(
+            mockSdkCore.createSingleThreadExecutorService(TracingFeature.TRACER_SHUTDOWN_EXECUTOR_CONTEXT)
+        ) doReturn mockExecutor
         val mockDelegate = mock<AgentTracer.TracerAPI>()
         val cachedAdapter = DatadogTracerAdapter(
             sdkCore = mockSdkCore,
@@ -184,15 +216,71 @@ internal class TracingFeatureTest {
             bundleWithRumEnabled = false,
             spanLogger = mock()
         )
-        val replacementTracer = mock<DatadogTracer>()
+        testedFeature.getOrCreateDefaultTracer { cachedAdapter }
+        var postStopFactoryCalls = 0
+
+        // When
+        testedFeature.onStop()
+        val afterStop = testedFeature.getOrCreateDefaultTracer {
+            postStopFactoryCalls++
+            mock()
+        }
+
+        // Then
+        assertThat(afterStop).isNull()
+        assertThat(postStopFactoryCalls).isZero()
+        // Close must not run synchronously on the calling thread of onStop()
+        verify(mockDelegate, never()).close()
+        verify(mockExecutor).shutdown()
+
+        argumentCaptor<Runnable> {
+            verify(mockExecutor).execute(capture())
+            firstValue.run()
+        }
+        verify(mockDelegate).close()
+    }
+
+    @Test
+    fun `M log error and shutdown executor W onStop() { shutdown task rejected }`() {
+        // Given
+        testedFeature.onInitialize(mock())
+        val mockExecutor = mock<ExecutorService>()
+        val rejection = RejectedExecutionException("rejected")
+        whenever(
+            mockSdkCore.createSingleThreadExecutorService(TracingFeature.TRACER_SHUTDOWN_EXECUTOR_CONTEXT)
+        ) doReturn mockExecutor
+        whenever(mockExecutor.execute(any())) doThrow rejection
+        val cachedAdapter = DatadogTracerAdapter(
+            sdkCore = mockSdkCore,
+            delegate = mock(),
+            bundleWithRumEnabled = false,
+            spanLogger = mock()
+        )
         testedFeature.getOrCreateDefaultTracer { cachedAdapter }
 
         // When
         testedFeature.onStop()
-        val afterStop = testedFeature.getOrCreateDefaultTracer { replacementTracer }
 
         // Then
-        verify(mockDelegate).close()
-        assertThat(afterStop).isSameAs(replacementTracer)
+        verify(mockExecutor).shutdown()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            "Unable to schedule ${TracingFeature.CLOSE_DEFAULT_TRACER_OPERATION} task on the executor",
+            rejection
+        )
+    }
+
+    @Test
+    fun `M not create shutdown executor W onStop() { no cached tracer }`() {
+        // Given
+        testedFeature.onInitialize(mock())
+
+        // When
+        testedFeature.onStop()
+
+        // Then
+        verify(mockSdkCore, never()).createSingleThreadExecutorService(any())
+        verifyNoInteractions(mockInternalLogger)
     }
 }
