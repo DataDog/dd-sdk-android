@@ -24,7 +24,6 @@ internal interface ProfilingWriter {
     fun writeTriggerProfile(
         perfettoResult: PerfettoResult,
         rumErrorId: String,
-        rumContext: ProfilingRumContext,
-        onWritten: (Boolean) -> Unit
+        rumContext: ProfilingRumContext
     )
 }
