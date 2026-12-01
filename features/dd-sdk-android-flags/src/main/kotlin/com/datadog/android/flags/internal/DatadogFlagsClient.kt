@@ -831,6 +831,7 @@ internal class DatadogFlagsClient(
         )
     }
 
+    @Suppress("ComplexCondition")
     private fun trackDependencyTelemetry(
         dependencies: List<ResolvedDependencyEvaluation>,
         context: EvaluationContext?,

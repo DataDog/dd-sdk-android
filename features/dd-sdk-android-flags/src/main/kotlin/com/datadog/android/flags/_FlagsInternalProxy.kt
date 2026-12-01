@@ -25,6 +25,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.UnparsedFlag
+import com.datadog.android.internal.time.DefaultTimeProvider
 import com.datadog.android.lint.InternalApi
 import com.google.gson.Gson
 import com.google.gson.JsonElement
@@ -46,6 +47,8 @@ import com.datadog.android.flags.internal.model.DatadogEvaluationDetails as Inte
 @InternalApi
 @Suppress("ClassName", "ClassNaming", "UndocumentedPublicFunction", "TooManyFunctions")
 class _FlagsInternalProxy(private val client: FlagsClient) {
+    private val fallbackTimeProvider = DefaultTimeProvider()
+
     /**
      * Returns the logger of the SDK core that the client was created for. A [FlagsClient] that the application
      * implements gets [InternalLogger.UNBOUND].
@@ -263,7 +266,7 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
     private fun rehydrate(details: OpenFeatureEvaluationDetails): ExtendedEvaluationDetails {
         val metadata = details.metadata
         // Capture the fallback once so the root and every reached parent share one invocation timestamp.
-        val evaluatedAtMs = metadata.timestamp(EVALUATED_AT_METADATA_KEY) ?: System.currentTimeMillis()
+        val evaluatedAtMs = metadata.timestamp(EVALUATED_AT_METADATA_KEY) ?: currentTimeMillis()
         val root = RootEvaluationDetails(
             flagKey = details.flagKey,
             value = details.value.toJsonElement(),
@@ -384,6 +387,14 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
 
     private fun FlagMetadataReader.timestamp(key: String): Long? =
         number(key)?.takeIf { it in 0..MAX_SAFE_INTEGER }
+
+    private fun currentTimeMillis(): Long = runCatching {
+        when (client) {
+            is DatadogFlagsClient -> client.featureSdkCore.timeProvider.getDeviceTimestampMillis()
+            is NoOpFlagsClient -> client.sdkCore.timeProvider.getDeviceTimestampMillis()
+            else -> fallbackTimeProvider.getDeviceTimestampMillis()
+        }
+    }.getOrElse { fallbackTimeProvider.getDeviceTimestampMillis() }
 
     private fun <K : Any, V : Any> mapOfNotNull(pair: Pair<K, V?>): Map<K, V> =
         pair.second?.let { mapOf(pair.first to it) }.orEmpty()
