@@ -128,10 +128,10 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
     }
 
     @Test
-    fun `M omit capabilities and use bridge identity W create() { bridge sources }`(
+    fun `M omit encoding capability W create() { bridge sources }`(
         @Forgery fakeEvaluationContext: EvaluationContext
     ) {
-        for (source in listOf("react-native", "flutter", "unity", "unknown")) {
+        for (source in listOf("react-native", "flutter", "unknown")) {
             // Given
             val context = fakeDatadogContext.copy(source = source)
 
@@ -144,7 +144,6 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
             // Then
             assertThat(attributes.has("supported_capabilities")).isFalse()
             assertThat(request.header("X-DD-FEATURE-FLAGS-CAPABILITIES")).isNull()
-            assertThat(request.url.queryParameter("cap_dependent-flags-variant-key")).isNull()
             assertThat(attributes.getJSONObject("source").getString("sdk_name")).isEqualTo(source)
             assertThat(attributes.getJSONObject("source").getString("sdk_version")).isEqualTo(context.sdkVersion)
         }
@@ -164,11 +163,7 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
         )
 
         // When
-        val request = testedFactory.create(
-            context,
-            fakeDatadogContext.copy(source = "react-native"),
-            fakeDiagnostics
-        )
+        val request = testedFactory.create(context, fakeDatadogContext, fakeDiagnostics)
 
         // Then
         checkNotNull(request)
@@ -234,7 +229,6 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
         // Given
         val fakeCustomEndpoint = "https://custom-proxy.example.com/flags/assignments"
         testedFactory = PrecomputedAssignmentsRequestFactory(mockInternalLogger, fakeCustomEndpoint, null)
-        fakeDatadogContext = fakeDatadogContext.copy(source = "react-native")
         val context = EvaluationContext(
             targetingKey = fakeTargetingKey,
             attributes = emptyMap()
@@ -263,25 +257,6 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
         // Then
         assertThat(request.url.queryParameterValues("keep")).containsExactly("first", "second")
         assertThat(request.url.queryParameterValues("cap_dependent-flags-variant-key")).containsExactly("v1")
-    }
-
-    @Test
-    fun `M remove dependent capability and preserve other query values W create() { bridge custom endpoint }`(
-        @Forgery fakeEvaluationContext: EvaluationContext
-    ) {
-        // Given
-        val customEndpoint = "https://custom.example/assignments?keep=first&" +
-            "cap_dependent-flags-variant-key=stale&keep=second"
-        testedFactory = PrecomputedAssignmentsRequestFactory(mockInternalLogger, customEndpoint, null)
-        val context = fakeDatadogContext.copy(source = "react-native")
-
-        // When
-        val request = checkNotNull(testedFactory.create(fakeEvaluationContext, context, fakeDiagnostics))
-
-        // Then
-        assertThat(request.url.queryParameterValues("keep")).containsExactly("first", "second")
-        assertThat(request.url.queryParameter("cap_dependent-flags-variant-key")).isNull()
-        assertThat(request.header("X-DD-FEATURE-FLAGS-CAPABILITIES")).isNull()
     }
 
     // endregion

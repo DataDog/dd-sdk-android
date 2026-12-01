@@ -418,10 +418,6 @@ application evaluates such an assignment, the SDK reports evaluation telemetry f
 prerequisite that contributed to the selected allocation also participates in RUM enrichment, exposure tracking, and
 the OpenFeature exposure hook; speculative prerequisite evaluations do not.
 
-Cross-platform bridges, including React Native, Flutter, and Unity, do not support prerequisite assignments in this
-phase. Their requests advertise no capabilities, so the server is responsible for returning a compatible response;
-the Android host does not remove dependency data from a response it receives.
-
 ##### Error codes
 - `FLAG_NOT_FOUND` - The flag could not be found
 - `PARSE_ERROR` - Error parsing the flag value

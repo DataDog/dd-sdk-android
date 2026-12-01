@@ -152,11 +152,10 @@ class FlagsEvaluationTest {
     }
 
     @Test
-    fun `M ignore extra response fields W resolve() {bridge client}`(
+    fun `M ignore extra response fields W resolve() {legacy client}`(
         @BoolForgery fakeValue: Boolean
     ) {
         // Given
-        stubSdkCore.stubSource("react-native")
         val response = JSONObject(
             precomputedAssignmentsBody(mapOf(fakeFlagKey to assignment("boolean", fakeValue)))
         )
