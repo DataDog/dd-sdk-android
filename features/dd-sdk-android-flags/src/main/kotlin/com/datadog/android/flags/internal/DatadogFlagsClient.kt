@@ -707,9 +707,7 @@ internal class DatadogFlagsClient(
 
     private fun extendedEvaluationDetails(resolution: InternalResolution<*>): String? =
         ExtendedEvaluationDetailsProducer.encode(
-            dependencies = resolution.dependencyEvaluations,
-            evaluatedAtMs = resolution.evaluatedAtMs,
-            observeFullEvaluationData = resolution.observeFullEvaluationData
+            dependencies = resolution.dependencyEvaluations
         ) { flagKey, flag ->
             val context = resolution.context
             if (resolution !is InternalResolution.Success || context == null) {
@@ -743,8 +741,7 @@ internal class DatadogFlagsClient(
             resolution.context,
             resolution.telemetryOptedOut,
             resolution.observeFullEvaluationData,
-            resolution.telemetryTargetingKey,
-            rootSucceeded = true
+            resolution.telemetryTargetingKey
         )
         trackDependencyExposures(resolution.dependencyEvaluations, resolution.context)
         trackResolution(
@@ -818,8 +815,7 @@ internal class DatadogFlagsClient(
             resolution.context,
             resolution.telemetryOptedOut,
             resolution.observeFullEvaluationData,
-            resolution.telemetryTargetingKey,
-            rootSucceeded = false
+            resolution.telemetryTargetingKey
         )
         if (resolution.telemetryOptedOut || !flagsConfiguration.trackEvaluations) return
 
@@ -840,14 +836,14 @@ internal class DatadogFlagsClient(
         context: EvaluationContext?,
         telemetryOptedOut: Boolean,
         observeFullEvaluationData: Boolean,
-        preparedTargetingKey: EvaluationTargetingKey?,
-        rootSucceeded: Boolean
+        preparedTargetingKey: EvaluationTargetingKey?
     ) {
         if (telemetryOptedOut) return
         dependencies.forEach { dependency ->
             val flag = dependency.flag
-            val selected = rootSucceeded && dependency.isPresentInAssignment == true && flag != null
-            if (selected && flagsConfiguration.rumIntegrationEnabled && flag.variationKey.isNotBlank()) {
+            if (dependency.errorCode == null && flag != null &&
+                flagsConfiguration.rumIntegrationEnabled && flag.variationKey.isNotBlank()
+            ) {
                 logEvaluation(dependency.flagKey, flag.variationKey)
             }
             if (flagsConfiguration.trackEvaluations) {

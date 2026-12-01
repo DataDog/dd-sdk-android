@@ -47,9 +47,7 @@ internal class ExtendedEvaluationDetailsProducerTest {
 
         // When
         val encoded = ExtendedEvaluationDetailsProducer.encode(
-            dependencies = dependencies,
-            evaluatedAtMs = 1_700_000_000_123L,
-            observeFullEvaluationData = true
+            dependencies = dependencies
         ) { key, _ ->
             inspected += key
             true
@@ -59,8 +57,7 @@ internal class ExtendedEvaluationDetailsProducerTest {
         // Then
         assertThat(inspected).containsExactly("decrypted-parent")
         val envelope = checkNotNull(result) { "Expected a valid envelope" }
-        assertThat(envelope.evaluatedAtMs).isEqualTo(1_700_000_000_123L)
-        assertThat(envelope.observeFullEvaluationData).isTrue()
+        assertThat(encoded).doesNotContain("evaluatedAtMs", "observeFullEvaluationData")
         assertThat(envelope.parentEvaluations.map { it.flagKey })
             .containsExactly("decrypted-parent", "diamond-left", "diamond-shared")
         val first = envelope.parentEvaluations[0]
@@ -102,7 +99,7 @@ internal class ExtendedEvaluationDetailsProducerTest {
         )
 
         // When
-        val result = ExtendedEvaluationDetailsProducer.encode(dependencies, 0, false) { _, _ -> null }
+        val result = ExtendedEvaluationDetailsProducer.encode(dependencies) { _, _ -> null }
             ?.let { ExtendedEvaluationDetailsCodec.decode(it) }
 
         // Then
@@ -122,9 +119,9 @@ internal class ExtendedEvaluationDetailsProducerTest {
 
         // When
         val results = listOf(
-            ExtendedEvaluationDetailsProducer.encode(emptyList(), 0, false) { _, _ -> null },
-            ExtendedEvaluationDetailsProducer.encode(listOf(invalid), 0, false) { _, _ -> null },
-            ExtendedEvaluationDetailsProducer.encode(excessive, 0, false) { _, _ -> null }
+            ExtendedEvaluationDetailsProducer.encode(emptyList()) { _, _ -> null },
+            ExtendedEvaluationDetailsProducer.encode(listOf(invalid)) { _, _ -> null },
+            ExtendedEvaluationDetailsProducer.encode(excessive) { _, _ -> null }
         )
 
         // Then

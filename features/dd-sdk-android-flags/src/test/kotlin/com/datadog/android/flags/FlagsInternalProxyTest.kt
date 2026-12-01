@@ -385,6 +385,112 @@ internal class FlagsInternalProxyTest {
         }
     }
 
+    @Test
+    fun `M project root timestamp and privacy onto every parent W rehydrateEvaluationDetails()`() {
+        // Given
+        val metadata = mapOf<String, Any>(
+            "__dd_eval_timestamp_ms" to 1_700_000_000_123.0,
+            "__dd_observe_full_evaluation_data" to true,
+            "__dd_extended_evaluation_details" to TWO_PARENT_ENVELOPE
+        )
+
+        // When
+        val result = testedProxy.rehydrateEvaluationDetails(openFeatureDetails(metadata))
+
+        // Then
+        assertThat(result.parentEvaluations.map { it.flagKey }).containsExactly("parent-a", "parent-b")
+        assertThat((result.parentEvaluations + result.root).map { it.evaluatedAtMs })
+            .containsOnly(1_700_000_000_123L)
+        assertThat((result.parentEvaluations + result.root).map { it.observeFullEvaluationData })
+            .containsOnly(true)
+    }
+
+    @Test
+    fun `M share one fallback timestamp and default privacy false W rehydrateEvaluationDetails()`() {
+        // Given
+        val before = System.currentTimeMillis()
+        val metadata = mapOf<String, Any>(
+            "__dd_eval_timestamp_ms" to Double.NaN,
+            "__dd_extended_evaluation_details" to TWO_PARENT_ENVELOPE
+        )
+
+        // When
+        val result = testedProxy.rehydrateEvaluationDetails(openFeatureDetails(metadata))
+        val after = System.currentTimeMillis()
+
+        // Then
+        val records = result.parentEvaluations + result.root
+        val fallback = records.map { it.evaluatedAtMs }.distinct()
+        assertThat(fallback).hasSize(1)
+        assertThat(fallback.single()).isBetween(before, after)
+        assertThat(records.map { it.observeFullEvaluationData }).containsOnly(false)
+    }
+
+    @Test
+    fun `M retain safe timestamp boundaries W rehydrateEvaluationDetails()`() {
+        val timestamps = listOf(0L, 9_007_199_254_740_991L)
+
+        val results = timestamps.map { timestamp ->
+            testedProxy.rehydrateEvaluationDetails(
+                openFeatureDetails(
+                    mapOf(
+                        "__dd_eval_timestamp_ms" to timestamp.toDouble(),
+                        "__dd_extended_evaluation_details" to TWO_PARENT_ENVELOPE
+                    )
+                )
+            )
+        }
+
+        results.zip(timestamps).forEach { (result, timestamp) ->
+            assertThat((result.parentEvaluations + result.root).map { it.evaluatedAtMs }).containsOnly(timestamp)
+        }
+    }
+
+    @Test
+    fun `M share fallback for out-of-range timestamps W rehydrateEvaluationDetails()`() {
+        val invalid = listOf(-1.0, 9_007_199_254_740_992.0)
+
+        invalid.forEach { timestamp ->
+            val before = System.currentTimeMillis()
+            val result = testedProxy.rehydrateEvaluationDetails(
+                openFeatureDetails(
+                    mapOf(
+                        "__dd_eval_timestamp_ms" to timestamp,
+                        "__dd_extended_evaluation_details" to TWO_PARENT_ENVELOPE
+                    )
+                )
+            )
+            val after = System.currentTimeMillis()
+            val projected = (result.parentEvaluations + result.root).map { it.evaluatedAtMs }.distinct()
+            assertThat(projected).hasSize(1)
+            assertThat(projected.single()).isBetween(before, after)
+        }
+    }
+
+    @Test
+    fun `M retain only root W rehydrateEvaluationDetails() {envelope absent or invalid}`() {
+        // Given
+        val metadata = listOf(emptyMap(), mapOf("__dd_extended_evaluation_details" to "not-json"))
+
+        // When
+        val results = metadata.map { testedProxy.rehydrateEvaluationDetails(openFeatureDetails(it)) }
+
+        // Then
+        assertThat(results.map { it.root.flagKey }).containsOnly(fakeFlagKey)
+        assertThat(results).allSatisfy { assertThat(it.parentEvaluations).isEmpty() }
+    }
+
+    private fun openFeatureDetails(metadata: Map<String, Any>) = _FlagsInternalProxy.OpenFeatureEvaluationDetails(
+        flagKey = fakeFlagKey,
+        value = true,
+        valueType = "boolean",
+        variant = "root-variant",
+        reason = "TARGETING_MATCH",
+        errorCode = null,
+        errorMessage = null,
+        metadata = _FlagsInternalProxy.FlagMetadataReader(metadata::get)
+    )
+
     private fun newProxy(
         configuration: FlagsConfiguration = fakeConfiguration,
         evaluationsFeature: EvaluationsFeature? = mockEvaluationsFeature
@@ -402,4 +508,11 @@ internal class FlagsInternalProxyTest {
             experimentationOptOut = ExperimentationOptOut()
         )
     )
+
+    private companion object {
+        const val TWO_PARENT_ENVELOPE =
+            "{\"version\":1,\"parentEvaluations\":[{\"flagKey\":\"parent-a\",\"reason\":\"STATIC\"," +
+                "\"doLog\":false,\"isPresentInAssignment\":false},{\"flagKey\":\"parent-b\"," +
+                "\"reason\":\"STATIC\",\"doLog\":false,\"isPresentInAssignment\":false}]}"
+    }
 }

@@ -262,7 +262,8 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
     @Suppress("UnsafeThirdPartyFunctionCall")
     private fun rehydrate(details: OpenFeatureEvaluationDetails): ExtendedEvaluationDetails {
         val metadata = details.metadata
-        val evaluatedAtMs = metadata.number(EVALUATED_AT_METADATA_KEY) ?: 0L
+        // Capture the fallback once so the root and every reached parent share one invocation timestamp.
+        val evaluatedAtMs = metadata.timestamp(EVALUATED_AT_METADATA_KEY) ?: System.currentTimeMillis()
         val root = RootEvaluationDetails(
             flagKey = details.flagKey,
             value = details.value.toJsonElement(),
@@ -381,6 +382,9 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
         else -> null
     }
 
+    private fun FlagMetadataReader.timestamp(key: String): Long? =
+        number(key)?.takeIf { it in 0..MAX_SAFE_INTEGER }
+
     private fun <K : Any, V : Any> mapOfNotNull(pair: Pair<K, V?>): Map<K, V> =
         pair.second?.let { mapOf(pair.first to it) }.orEmpty()
 
@@ -398,5 +402,6 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
         const val HOOK_FEATURE_METADATA_PREFIX = "__dd_feature."
         const val EXPOSURE_FEATURE_METADATA_PREFIX = "__dd_exposure_feature."
         const val EVALUATION_FEATURE_METADATA_PREFIX = "__dd_evaluation_feature."
+        private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
     }
 }

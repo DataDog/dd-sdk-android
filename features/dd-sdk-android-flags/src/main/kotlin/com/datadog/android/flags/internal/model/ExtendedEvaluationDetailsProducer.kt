@@ -16,8 +16,6 @@ internal object ExtendedEvaluationDetailsProducer {
     @Suppress("ReturnCount")
     fun encode(
         dependencies: List<ResolvedDependencyEvaluation>,
-        evaluatedAtMs: Long,
-        observeFullEvaluationData: Boolean,
         exposureCacheHit: (String, PrecomputedFlag) -> Boolean?
     ): String? {
         if (dependencies.isEmpty()) return null
@@ -26,8 +24,6 @@ internal object ExtendedEvaluationDetailsProducer {
         }
         return ExtendedEvaluationDetailsCodec.encode(
             ExtendedEvaluationDetailsWire(
-                evaluatedAtMs = evaluatedAtMs,
-                observeFullEvaluationData = observeFullEvaluationData,
                 parentEvaluations = parents
             )
         )

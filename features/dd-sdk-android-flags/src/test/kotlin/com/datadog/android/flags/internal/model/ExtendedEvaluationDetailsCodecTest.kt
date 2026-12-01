@@ -69,6 +69,8 @@ internal class ExtendedEvaluationDetailsCodecTest {
         // Then
         assertThat(result.parentEvaluations.map { it.flagKey }).containsExactly("first", "second")
         assertThat(result.parentEvaluations.first().features?.publicHook).containsEntry("x", JsonPrimitive(true))
+        assertThat(result.parentEvaluations.map { it.evaluatedAtMs }).containsOnly(2L)
+        assertThat(result.parentEvaluations.map { it.observeFullEvaluationData }).containsOnly(false)
     }
 
     @Test
@@ -114,19 +116,6 @@ internal class ExtendedEvaluationDetailsCodecTest {
     }
 
     @Test
-    fun `M reject unsafe timestamps W encode()`() {
-        // Given
-        val unsafe = listOf(-1L, 9_007_199_254_740_992L)
-
-        // When / Then
-        assertThat(
-            unsafe.map {
-                ExtendedEvaluationDetailsCodec.encode(envelope(listOf(parent()), it))
-            }
-        ).containsOnlyNulls()
-    }
-
-    @Test
     fun `M preserve fractional serial W encode+decode()`() {
         // Given
         val wire = envelope(listOf(parent(serialId = BigDecimal("7.5"))))
@@ -141,7 +130,7 @@ internal class ExtendedEvaluationDetailsCodecTest {
     @Test
     fun `M enforce UTF8 byte and multibyte bounds W decode()`() {
         // Given
-        val header = "{\"version\":1,\"evaluatedAtMs\":1,\"observeFullEvaluationData\":false,\"parentEvaluations\":[]"
+        val header = "{\"version\":1,\"parentEvaluations\":[]"
         val exact = header + " ".repeat(65_536 - header.toByteArray().size - 1) + "}"
         val over = exact + "é"
 
@@ -197,8 +186,7 @@ internal class ExtendedEvaluationDetailsCodecTest {
         ).isNull()
     }
 
-    private fun envelope(parents: List<ParentEvaluationDetailsWire>, timestamp: Long = 1) =
-        ExtendedEvaluationDetailsWire(timestamp, false, parents)
+    private fun envelope(parents: List<ParentEvaluationDetailsWire>) = ExtendedEvaluationDetailsWire(parents)
 
     private fun parent(
         flagKey: String = "parent",

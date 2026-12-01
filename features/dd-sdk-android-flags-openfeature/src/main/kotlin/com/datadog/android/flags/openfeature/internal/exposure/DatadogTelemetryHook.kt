@@ -19,21 +19,10 @@ internal class DatadogTelemetryHook(
 ) : Hook<Any> {
     @Suppress("UnsafeThirdPartyFunctionCall")
     override fun finallyAfter(ctx: HookContext<Any>, details: FlagEvaluationDetails<Any>, hints: Map<String, Any>) {
-        // Evaluations rejected by the provider's context-admission gate never reached the native evaluator.
-        // They intentionally have no Datadog timestamp marker and therefore no native telemetry to finalize.
-        if (details.metadata.getDouble(EVALUATED_AT_METADATA_KEY) == null &&
-            details.metadata.getInt(EVALUATED_AT_METADATA_KEY) == null
-        ) {
-            return
-        }
         internalProxy.observeOpenFeatureEvaluation(
             ctx.ctx?.toDatadogObservationContext(experimentationOptOutEnabled)
                 ?: com.datadog.android.flags.model.EvaluationContext.EMPTY,
             details.toDatadogDetails(ctx.type)
         )
-    }
-
-    private companion object {
-        const val EVALUATED_AT_METADATA_KEY = "__dd_eval_timestamp_ms"
     }
 }

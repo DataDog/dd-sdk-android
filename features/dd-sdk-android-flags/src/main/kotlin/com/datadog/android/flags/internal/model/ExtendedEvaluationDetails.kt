@@ -57,8 +57,6 @@ internal data class ParentEvaluationDetailsWire(
 )
 
 internal data class ExtendedEvaluationDetailsWire(
-    val evaluatedAtMs: Long,
-    val observeFullEvaluationData: Boolean,
     val parentEvaluations: List<ParentEvaluationDetailsWire>
 )
 
@@ -116,7 +114,6 @@ internal object ExtendedEvaluationDetailsCodec {
     private const val MAX_FEATURE_KEY = 256
     private const val MAX_DEPTH = 16
     private const val MAX_NODES = 2 * 1024
-    private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
 
     fun encode(wire: ExtendedEvaluationDetailsWire): String? = runCatching {
         val normalized = normalize(wire) ?: return null
@@ -140,8 +137,8 @@ internal object ExtendedEvaluationDetailsCodec {
         val parents = envelope?.parentEvaluations?.map { parent ->
             DatadogEvaluationDetails(
                 parent.flagKey, parent.value, parent.valueType, parent.variant, parent.reason,
-                parent.errorCode, parent.sanitizedErrorMessage, envelope.evaluatedAtMs,
-                envelope.observeFullEvaluationData, parent.allocationKey, parent.targetingRuleKey,
+                parent.errorCode, parent.sanitizedErrorMessage, root.evaluatedAtMs,
+                root.observeFullEvaluationData, parent.allocationKey, parent.targetingRuleKey,
                 parent.serialId, parent.doLog, parent.isPresentInAssignment, parent.exposureCacheHit,
                 parent.features?.runtime()
             )
@@ -151,7 +148,7 @@ internal object ExtendedEvaluationDetailsCodec {
 
     @Suppress("ReturnCount")
     private fun normalize(wire: ExtendedEvaluationDetailsWire): ExtendedEvaluationDetailsWire? {
-        if (wire.evaluatedAtMs !in 0..MAX_SAFE_INTEGER || wire.parentEvaluations.size > MAX_PARENTS) return null
+        if (wire.parentEvaluations.size > MAX_PARENTS) return null
         val parents = wire.parentEvaluations.map { normalize(it) ?: return null }
         return wire.copy(parentEvaluations = parents)
     }
@@ -160,13 +157,9 @@ internal object ExtendedEvaluationDetailsCodec {
     private fun normalize(element: JsonElement): ExtendedEvaluationDetailsWire? {
         val value = element.takeIf { it.isJsonObject }?.asJsonObject ?: return null
         if (value.integer("version") != VERSION.toLong()) return null
-        val timestamp = value.integer("evaluatedAtMs") ?: return null
-        val consent = value.boolean("observeFullEvaluationData") ?: return null
         val parents = value.array("parentEvaluations") ?: return null
         return normalize(
             ExtendedEvaluationDetailsWire(
-                timestamp,
-                consent,
                 parents.map { normalizeParentJson(it) ?: return null }
             )
         )
@@ -230,8 +223,6 @@ internal object ExtendedEvaluationDetailsCodec {
 
     private fun canonicalEnvelope(wire: ExtendedEvaluationDetailsWire) = JsonObject().apply {
         addProperty("version", VERSION)
-        addProperty("evaluatedAtMs", wire.evaluatedAtMs)
-        addProperty("observeFullEvaluationData", wire.observeFullEvaluationData)
         add(
             "parentEvaluations",
             JsonArray().also { array ->

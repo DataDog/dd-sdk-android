@@ -153,8 +153,8 @@ internal class ExposureHookTest {
 
     private companion object {
         const val GOLDEN_ENVELOPE =
-            "{\"version\":1,\"evaluatedAtMs\":1700000000123,\"observeFullEvaluationData\":true," +
-                "\"parentEvaluations\":[{\"flagKey\":\"parent-a\",\"value\":true,\"valueType\":\"boolean\"," +
+            "{\"version\":1,\"parentEvaluations\":[{\"flagKey\":\"parent-a\",\"value\":true," +
+                "\"valueType\":\"boolean\"," +
                 "\"variant\":\"on\",\"reason\":\"TARGETING_MATCH\",\"allocationKey\":\"alloc\",\"serialId\":7," +
                 "\"doLog\":true,\"isPresentInAssignment\":true,\"exposureCacheHit\":false," +
                 "\"features\":{\"values\":[[\"a\",true],[\"z\",\"v\"]],\"publicHook\":[1]," +

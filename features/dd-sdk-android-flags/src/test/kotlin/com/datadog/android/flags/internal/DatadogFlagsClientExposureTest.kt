@@ -14,6 +14,7 @@ import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.ResolvedDependencyEvaluation
 import com.datadog.android.flags.internal.model.SplitFeature
 import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.internal.repository.FlagsRepository
@@ -31,6 +32,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -230,6 +233,33 @@ internal class DatadogFlagsClientExposureTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M apply privacy only to evaluation EVP W observeOpenFeatureEvaluation`(observeFull: Boolean) {
+        val root = record("root", observeFullEvaluationData = observeFull)
+
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(root, emptyList()),
+            telemetryOptedOut = false
+        )
+
+        verify(mockEvaluationsFeature).processEvaluationAt(
+            flagKey = eq("root"),
+            context = eq(fakeContext),
+            variantKey = eq("variant"),
+            allocationKey = eq("allocation"),
+            errorCode = isNull(),
+            errorMessage = isNull(),
+            observeFullEvaluationData = eq(observeFull),
+            telemetryTargetingKey = eq(fakeContext.targetingKey),
+            preparedTargetingKey = anyOrNull(),
+            features = eq(emptyMap()),
+            evaluatedAtMs = eq(1_700_000_000_123L)
+        )
+        verify(mockProcessor).processEvent(eq("root"), eq(fakeContext), any())
+    }
+
     @Test
     fun `M continue admitting later records W observeOpenFeatureEvaluation {observer throws}`() {
         val first = record("first")
@@ -340,6 +370,27 @@ internal class DatadogFlagsClientExposureTest {
     }
 
     @Test
+    fun `M retain rejected dependency RUM when direct root failed W resolveStringValue`() {
+        testedClient = newClient(ExperimentationOptOut(), rumEnabled = true)
+        val parent = fakeFlag.copy(variationKey = "parent-variant")
+        install(
+            fakeFlag,
+            listOf(
+                ResolvedDependencyEvaluation(
+                    flagKey = "parent",
+                    flag = parent,
+                    isPresentInAssignment = false
+                )
+            )
+        )
+
+        testedClient.resolveStringValue(fakeFlagKey, "default")
+
+        verify(mockRumEvaluationLogger).logEvaluation("parent", "parent-variant")
+        verify(mockRumEvaluationLogger, never()).logEvaluation(eq(fakeFlagKey), any())
+    }
+
+    @Test
     fun `M drop reserved keys from extra logging W resolve()`(
         @StringForgery fakeLoggingKey: String,
         @StringForgery fakeLoggingValue: String
@@ -386,10 +437,18 @@ internal class DatadogFlagsClientExposureTest {
         experimentationOptOut = experimentationOptOut
     )
 
-    private fun install(flag: PrecomputedFlag) {
+    private fun install(
+        flag: PrecomputedFlag,
+        dependencyEvaluations: List<ResolvedDependencyEvaluation> = emptyList()
+    ) {
         fakeFlag = flag
         whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn
-            FlagEvaluationSnapshot(flag, fakeContext, flag.observeFullEvaluationData)
+            FlagEvaluationSnapshot(
+                flag,
+                fakeContext,
+                flag.observeFullEvaluationData,
+                dependencyEvaluations = dependencyEvaluations
+            )
     }
 
     private fun record(
@@ -398,7 +457,8 @@ internal class DatadogFlagsClientExposureTest {
         errorCode: String? = null,
         present: Boolean = true,
         doLog: Boolean = true,
-        exposureCacheHit: Boolean? = false
+        exposureCacheHit: Boolean? = false,
+        observeFullEvaluationData: Boolean = false
     ) = _FlagsInternalProxy.DatadogEvaluationDetails(
         flagKey = flagKey,
         value = true,
@@ -408,7 +468,7 @@ internal class DatadogFlagsClientExposureTest {
         errorCode = errorCode,
         errorMessage = null,
         evaluatedAtMs = 1_700_000_000_123L,
-        observeFullEvaluationData = false,
+        observeFullEvaluationData = observeFullEvaluationData,
         allocationKey = "allocation",
         targetingRuleKey = null,
         serialId = 7,
