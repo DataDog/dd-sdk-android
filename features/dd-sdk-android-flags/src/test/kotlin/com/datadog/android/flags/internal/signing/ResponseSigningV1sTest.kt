@@ -28,7 +28,7 @@ import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
 
 /**
- * Response signing v2 verifier rules 1 to 12 of ffe-system-test-data `response-signing/v2/PROFILE.md`.
+ * Response signing v2 verifier rules 1 to 12 of ffe-system-test-data `response-signing/v1s/PROFILE.md`.
  *
  * The test signs responses with its own signature base builder and its own raw `r || s` encoder, so it does not reuse
  * SDK encoding. The key is the test-only `response-signing-chain/one-intermediate.json` credential under `root-a`.
@@ -360,7 +360,7 @@ internal class ResponseSigningV1sTest {
         val request = request()
         val cases = mapOf(
             "parameter-nonce" to Parameters(nonce = "ffeeddccbbaa99887766554433221100"),
-            "parameter-tag" to Parameters(tag = "datadog.feature-flags.precomputed-assignments.v1"),
+            "parameter-tag" to Parameters(tag = "datadog.feature-flags.precomputed-assignments.v2"),
             "parameter-alg" to Parameters(alg = "ecdsa-p384-sha384"),
             "parameter-keyid" to Parameters(keyid = "0".repeat(64)),
             "parameter-created" to Parameters(created = null)

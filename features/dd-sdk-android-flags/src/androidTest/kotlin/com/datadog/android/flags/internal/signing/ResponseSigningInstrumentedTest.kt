@@ -23,10 +23,10 @@ internal class ResponseSigningInstrumentedTest {
     @Test
     fun mustMatchCentralCorpus_whenVerifyingOnAndroid() {
         // Given
-        val manifest = json(asset("response-signing-v2/manifest.json"))
+        val manifest = json(asset("response-signing-v1s/manifest.json"))
         assertEquals(1, manifest["schema_version"].asInt)
         val metadata = manifest.getAsJsonObject("files").getAsJsonObject("corpus.json")
-        val raw = asset("response-signing-v2/corpus.json")
+        val raw = asset("response-signing-v1s/corpus.json")
         assertEquals(metadata["sha256"].asString, raw.toByteString().sha256().hex())
         val corpus = json(raw)
         val cases = corpus.getAsJsonArray("cases")
@@ -79,6 +79,6 @@ internal class ResponseSigningInstrumentedTest {
 
     private companion object {
         // The red-team low-s rule rejects this case; remove it when the pinned corpus has the rule.
-        val REJECTED_AFTER_PIN = setOf("valid-high-s-signature")
+        val REJECTED_AFTER_PIN = emptySet<String>()
     }
 }

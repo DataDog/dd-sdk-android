@@ -602,7 +602,7 @@ internal class ResponseSigningClientTest {
         // Then
         assertThat(requests).hasSize(1)
         assertThat(requests.single().header("accept-signature"))
-            .contains("tag=\"datadog.feature-flags.precomputed-assignments.v2\"")
+            .contains("tag=\"datadog.feature-flags.precomputed-assignments.v1\"")
         assertThat(requests.single().header(PREFIX + "signature-version")).isNull()
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
         assertThat(store.operations).isZero()

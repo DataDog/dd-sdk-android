@@ -25,7 +25,7 @@ internal object V1sTestSigner {
     const val NONCE = "00112233445566778899aabbccddeeff"
     const val RESPONSE_CONTENT_TYPE = "application/json"
     private const val PREFIX = "x-datadog-feature-flags-"
-    private const val TAG = "datadog.feature-flags.precomputed-assignments.v2"
+    private const val TAG = "datadog.feature-flags.precomputed-assignments.v1"
     private val P256_N = BigInteger("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 16)
     private val REQUIRED = listOf(
         "\"@status\"",

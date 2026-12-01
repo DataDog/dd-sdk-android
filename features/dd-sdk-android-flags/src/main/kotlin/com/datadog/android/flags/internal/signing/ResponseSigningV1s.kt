@@ -23,7 +23,7 @@ internal fun v1sCheck(condition: Boolean, rule: String) {
 
 /**
  * Response signing (public name v1, internal name v1s): the FFE profile of RFC 9421 HTTP Message Signatures, from
- * ffe-system-test-data `response-signing/v2/PROFILE.md`. The checks run in the order of the profile rule codes, so each failure carries the
+ * ffe-system-test-data `response-signing/v1s/PROFILE.md`. The checks run in the order of the profile rule codes, so each failure carries the
  * first rule code that the response breaks. The chain, time and client state rules are the v1 rules of [verifier].
  *
  * The signature base contains the client token and authorization in clear text, so it is never logged.
@@ -236,7 +236,7 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
     @Suppress("TooManyFunctions") // Request preparation, request checks and Structured Fields helpers stay together.
     companion object {
         const val LABEL = "ffe"
-        const val TAG = "datadog.feature-flags.precomputed-assignments.v2"
+        const val TAG = "datadog.feature-flags.precomputed-assignments.v1"
         const val ALG = "ecdsa-p256-sha256"
         const val ACCEPT_SIGNATURE_HEADER = "accept-signature"
         const val CONTENT_DIGEST_HEADER = "content-digest"
@@ -325,7 +325,7 @@ internal class ResponseSigningV1s(private val verifier: ResponseSigningVerifier)
         // floor(n / 2), big-endian: the largest low-s value.
         private val P256_HALF_N = signingHex("7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8")
 
-        // region Rule codes (ffe-system-test-data response-signing/v2/README.md "Rule codes"), in check order.
+        // region Rule codes (ffe-system-test-data response-signing/v1s/README.md "Rule codes"), in check order.
         const val ACCEPT_SIGNATURE = "accept-signature"
         const val REQUEST_DIGEST = "request-digest"
         const val DUPLICATE_REQUEST_HEADER = "duplicate-request-header"

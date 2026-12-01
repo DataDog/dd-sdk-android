@@ -110,7 +110,7 @@ internal class ResponseSigningVerifierTest {
     }
 
     private fun resource(name: String): JsonObject =
-        JsonParser.parseString(resourceBytes("response-signing-v2/$name").toString(Charsets.UTF_8)).asJsonObject
+        JsonParser.parseString(resourceBytes("response-signing-v1s/$name").toString(Charsets.UTF_8)).asJsonObject
 
     private fun resourceBytes(path: String): ByteArray = checkNotNull(javaClass.classLoader)
         .getResourceAsStream(path).let { checkNotNull(it) }.use { it.readBytes() }

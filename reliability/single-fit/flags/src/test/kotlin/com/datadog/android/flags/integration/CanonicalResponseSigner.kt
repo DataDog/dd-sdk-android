@@ -123,7 +123,7 @@ internal object CanonicalResponseSigner {
         val nonce = checkNotNull(Regex("nonce=\"([0-9a-f]{32})\"").find(accept)).groupValues[1]
         val params = "(" + components.joinToString(" ") + ");created=$issuedAt;expires=${issuedAt + 300}" +
             ";nonce=\"$nonce\";keyid=\"${sha(bytes(leaf)).toByteString().hex()}\";alg=\"ecdsa-p256-sha256\"" +
-            ";tag=\"datadog.feature-flags.precomputed-assignments.v2\""
+            ";tag=\"datadog.feature-flags.precomputed-assignments.v1\""
         val url = request.url
         val base = components.map { component ->
             val name = component.substringAfter('"').substringBefore('"')
