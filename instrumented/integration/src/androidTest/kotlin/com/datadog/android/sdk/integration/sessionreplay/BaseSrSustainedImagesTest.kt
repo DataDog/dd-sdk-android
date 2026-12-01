@@ -20,26 +20,19 @@ import org.assertj.core.api.Assertions.assertThat
 
 /**
  * Keeps the images of the screen changing for a sustained period, as capture outpaces drawing and compression, and
- * checks that the memory Session Replay keeps for them stays bounded while images are still recorded.
+ * checks that images are still recorded, and optionally that the memory Session Replay keeps for them stays bounded.
  */
 internal abstract class BaseSrSustainedImagesTest<R : BaseSessionReplaySustainedImagesActivity> :
     BaseSessionReplayTest<R>() {
 
     protected fun assessBoundedMemoryWhileImagesKeepChanging(expectedNewImageCount: Int) {
         // Given
-        var initialResourceIds = emptySet<String>()
-        ConditionWatcher {
-            initialResourceIds = recordedImageResourceIds()
-            assertThat(initialResourceIds)
-                .describedAs("Expected the images of the first screen to be recorded")
-                .hasSizeGreaterThanOrEqualTo(BaseSessionReplaySustainedImagesActivity.SLOT_COUNT)
-            true
-        }.doWait(timeoutMs = INITIAL_WAIT_MS)
+        val initialResourceIds = waitForFirstScreenImages()
         val baselineBytes = measureRetainedBytes()
         val maxRetainedGrowthBytes = maxRetainedGrowthBytes()
 
         // When / Then
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { rule.activity.startChangingImages() }
+        startChangingImages()
         // Each sample is checked as it is taken, so that unbounded growth fails the test before it exhausts memory.
         repeat(SAMPLE_COUNT) { sample ->
             SystemClock.sleep(SAMPLE_INTERVAL_MS)
@@ -51,6 +44,38 @@ internal abstract class BaseSrSustainedImagesTest<R : BaseSessionReplaySustained
         }
 
         // Then
+        waitForNewImages(initialResourceIds, expectedNewImageCount)
+    }
+
+    protected fun assessRecordedImagesWhileImagesKeepChanging(expectedNewImageCount: Int) {
+        // Given
+        val initialResourceIds = waitForFirstScreenImages()
+
+        // When
+        startChangingImages()
+
+        // Then
+        waitForNewImages(initialResourceIds, expectedNewImageCount)
+    }
+
+    // Each distinct image is recorded under its own resource id, so images that are lost or recorded blank fall short.
+    private fun waitForFirstScreenImages(): Set<String> {
+        var initialResourceIds = emptySet<String>()
+        ConditionWatcher {
+            initialResourceIds = recordedImageResourceIds()
+            assertThat(initialResourceIds)
+                .describedAs("Expected the images of the first screen to be recorded")
+                .hasSizeGreaterThanOrEqualTo(BaseSessionReplaySustainedImagesActivity.SLOT_COUNT)
+            true
+        }.doWait(timeoutMs = INITIAL_WAIT_MS)
+        return initialResourceIds
+    }
+
+    private fun startChangingImages() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { rule.activity.startChangingImages() }
+    }
+
+    private fun waitForNewImages(initialResourceIds: Set<String>, expectedNewImageCount: Int) {
         ConditionWatcher {
             val newResourceIds = recordedImageResourceIds() - initialResourceIds
             assertThat(newResourceIds)

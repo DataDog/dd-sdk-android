@@ -84,27 +84,44 @@ internal abstract class BaseSessionReplaySustainedImagesActivity : BaseSessionRe
         return "Next images in ${TICKS_PER_COUNTDOWN - tickCount % TICKS_PER_COUNTDOWN}"
     }
 
+    /**
+     * Creates an image distinct for each [seed]. From API 28 with [EXTRA_HARDWARE_IMAGES], it is a hardware bitmap, as
+     * image loaders decode them by default, larger than Session Replay processes images, so that Session Replay
+     * records it and draws the recording on the GPU, whether it shows as a bitmap or in a drawable. Below API 26 bitmap
+     * pixels live in the Java heap, which can be as small as 48 MB, so the images are smaller there.
+     */
+    protected fun createScreenImage(seed: Int): Bitmap {
+        val isHardware = intent.getBooleanExtra(EXTRA_HARDWARE_IMAGES, false)
+        return if (isHardware && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val image = createImage(seed, HARDWARE_IMAGE_WIDTH_PX, HARDWARE_IMAGE_HEIGHT_PX)
+            checkNotNull(image.copy(Bitmap.Config.HARDWARE, false)) { "Expected a hardware copy of image $seed" }
+                .also { image.recycle() }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            createImage(seed, IMAGE_WIDTH_PX, IMAGE_HEIGHT_PX)
+        } else {
+            createImage(seed, IMAGE_WIDTH_PX / SMALL_HEAP_SIZE_DIVISOR, IMAGE_HEIGHT_PX / SMALL_HEAP_SIZE_DIVISOR)
+        }
+    }
+
     companion object {
+        internal const val EXTRA_HARDWARE_IMAGES = "hardware_images"
         internal const val SLOT_COUNT = 4
         internal const val IMAGE_PADDING_DP = 16
         private const val TICK_MS = 100L
         private const val TICKS_PER_COUNTDOWN = 10
         private const val IMAGE_WIDTH_PX = 1600
         private const val IMAGE_HEIGHT_PX = 1200
+
+        // 12 MB as ARGB_8888, above the 10 MB Session Replay scales images down to.
+        private const val HARDWARE_IMAGE_WIDTH_PX = 2048
+        private const val HARDWARE_IMAGE_HEIGHT_PX = 1536
         private const val SMALL_HEAP_SIZE_DIVISOR = 2
         private const val STRIPE_COUNT = 8
         private const val HUE_STEP_DEGREES = 37f
         private const val FULL_HUE_DEGREES = 360f
 
-        /**
-         * Creates an image distinct for each [seed], made of colored stripes so that it compresses to a few
-         * kilobytes and the recorded requests stay small. Below API 26 bitmap pixels live in the Java heap, which
-         * can be as small as 48 MB, so the images are smaller there.
-         */
-        internal fun createImage(seed: Int): Bitmap {
-            val divisor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) 1 else SMALL_HEAP_SIZE_DIVISOR
-            val width = IMAGE_WIDTH_PX / divisor
-            val height = IMAGE_HEIGHT_PX / divisor
+        // Colored stripes compress to a few kilobytes, so that the recorded requests stay small.
+        private fun createImage(seed: Int, width: Int, height: Int): Bitmap {
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             val paint = Paint()

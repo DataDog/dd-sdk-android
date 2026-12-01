@@ -32,7 +32,7 @@ internal class SessionReplaySustainedComposeImagesActivity : BaseSessionReplaySu
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val images = List(CAROUSEL_IMAGE_COUNT) { createImage(it).asImageBitmap() }
+        val images = List(CAROUSEL_IMAGE_COUNT) { createScreenImage(it).asImageBitmap() }
 
         setContentView(
             ComposeView(this).apply {

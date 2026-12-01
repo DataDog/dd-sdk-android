@@ -34,7 +34,7 @@ internal class SessionReplaySustainedViewImagesActivity : BaseSessionReplaySusta
             ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 contentDescription = "Image $slot"
-                setImageBitmap(createImage(slot))
+                setImageBitmap(createScreenImage(slot))
             }.also {
                 layout.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             }
@@ -48,7 +48,7 @@ internal class SessionReplaySustainedViewImagesActivity : BaseSessionReplaySusta
 
     override fun onImagesTick(imagesTickCount: Int) {
         imageViews.forEachIndexed { slot, imageView ->
-            imageView.setImageBitmap(createImage(imagesTickCount * SLOT_COUNT + slot))
+            imageView.setImageBitmap(createScreenImage(imagesTickCount * SLOT_COUNT + slot))
         }
     }
 }
