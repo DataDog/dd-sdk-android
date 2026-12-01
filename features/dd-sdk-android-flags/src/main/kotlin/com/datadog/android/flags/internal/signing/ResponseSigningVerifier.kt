@@ -70,8 +70,17 @@ internal class ResponseSigningVerifier(
         }
     }
 
-    /** The proof, or the reason that verification failed; exactly one is set. */
-    class Verification(val proof: VerifiedResponse?, val failure: ResponseSigningFailureReason?)
+    private val v2 = ResponseSigningV2(this)
+
+    /**
+     * The proof, or the reason that verification failed; exactly one is set. [rule] is the v2 rule code of a v2
+     * failure, for logs only.
+     */
+    class Verification(
+        val proof: VerifiedResponse?,
+        val failure: ResponseSigningFailureReason?,
+        val rule: String? = null
+    )
 
     fun verify(request: Request, status: Int, headers: Headers, body: ByteArray, now: Long): VerifiedResponse? =
         verification(request, status, headers, body, now).proof
@@ -88,7 +97,7 @@ internal class ResponseSigningVerifier(
         try {
             Verification(verifyProof(request, status, headers, body, now, elapsedMs), null)
         } catch (exception: SigningCheckException) {
-            Verification(null, exception.reason)
+            Verification(null, exception.reason, exception.rule)
         } catch (_: NoSuchAlgorithmException) {
             Verification(null, ResponseSigningFailureReason.UNAVAILABLE_CRYPTO)
         } catch (_: ProviderException) {
@@ -110,6 +119,7 @@ internal class ResponseSigningVerifier(
         elapsedMs: Long
     ): VerifiedResponse {
         signingCheck(anchors.isNotEmpty(), ResponseSigningFailureReason.MISSING_ANCHOR)
+        if (ResponseSigningV2.isV2(request)) return v2.verify(request, status, headers, body, now, elapsedMs)
         // Any absent proof header, including the chain header, is a missing proof.
         val names = headers.toMultimap().keys
         signingCheck(PROOF_HEADERS.all { it in names }, ResponseSigningFailureReason.MISSING_PROOF)
@@ -125,13 +135,7 @@ internal class ResponseSigningVerifier(
         val responseHeaders = signedResponseHeaders(request, headers)
         // The anchor is known only after the chain, which checks the window again at that anchor's clock. Here the
         // clock is only bounded: at least the build floor, at most the highest high-water mark of any anchor.
-        val lowestNow = maxOf(now, buildFloor)
-        val highestNow = anchorIds.map { effectiveNow(it, now) }.maxOrNull() ?: lowestNow
-        signingCheck(
-            now >= 0 && expires > issued && expires - issued <= 300 && issued <= highestNow + 30 &&
-                expires > lowestNow,
-            ResponseSigningFailureReason.EXPIRED_PROOF
-        )
+        checkProofWindow(now, issued, expires)
         val chain = chainCheck { verifiedChain(leafBytes, chainBytes, now, issued, expires) }
         val signature = base64(single(headers, SIGNATURE_HEADER), 72)
         strictSignature(signature)
@@ -140,9 +144,7 @@ internal class ResponseSigningVerifier(
             verifySignature(chain.leaf.publicKey, transcript, signature),
             ResponseSigningFailureReason.INVALID_SIGNATURE
         )
-        applyMinimumLeafNotBefore(chain.anchorId, chain.leaf.notBefore, announcedMinimum)
-        // The raw device clock caps the mark, so one response moves it at most 30 s past the device clock.
-        minimumNotBefore.raiseHighWaterMark(chain.anchorId, minOf(issued, now + 30))
+        admit(chain, issued, now, announcedMinimum)
         return VerifiedResponse(
             scope = scope(request),
             verifiedAt = now,
@@ -153,6 +155,30 @@ internal class ResponseSigningVerifier(
             verifiedEffectiveAt = maxOf(chain.verifiedAt, issued),
             verifiedElapsedMs = elapsedMs
         )
+    }
+
+    /** The proof window before the anchor is known; the chain checks it again at that anchor's clock. */
+    internal fun checkProofWindow(now: Long, issued: Long, expires: Long, rule: String? = null) {
+        // Here the clock is only bounded: at least the build floor, at most the highest high-water mark of any anchor.
+        val lowestNow = maxOf(now, buildFloor)
+        val highestNow = anchorIds.map { effectiveNow(it, now) }.maxOrNull() ?: lowestNow
+        signingCheck(
+            now >= 0 && expires > issued && expires - issued <= 300 && issued <= highestNow + 30 &&
+                expires > lowestNow,
+            ResponseSigningFailureReason.EXPIRED_PROOF,
+            rule
+        )
+    }
+
+    /** The v1 chain rules under the pinned anchors; v2 rule 8 uses them unchanged. */
+    internal fun chain(leafBytes: ByteArray, chainBytes: List<ByteArray>, now: Long, issued: Long, expires: Long) =
+        chainCheck { verifiedChain(leafBytes, chainBytes, now, issued, expires) }
+
+    /** Client state of a response whose signature verified: the leaf floor, then the issued-at high-water mark. */
+    internal fun admit(chain: VerifiedChain, issued: Long, now: Long, announcedMinimum: Long?) {
+        applyMinimumLeafNotBefore(chain.anchorId, chain.leaf.notBefore, announcedMinimum)
+        // The raw device clock caps the mark, so one response moves it at most 30 s past the device clock.
+        minimumNotBefore.raiseHighWaterMark(chain.anchorId, minOf(issued, now + 30))
     }
 
     /**
@@ -172,7 +198,7 @@ internal class ResponseSigningVerifier(
     }
 
     /** [verifiedAt] is the anchor clock ([effectiveNow]) that the chain was checked at. */
-    private class VerifiedChain(
+    internal class VerifiedChain(
         val leaf: Certificate,
         val intermediates: List<Certificate>,
         val anchorId: String,
@@ -249,7 +275,7 @@ internal class ResponseSigningVerifier(
         }
     }
 
-    private class Certificate(
+    internal class Certificate(
         val tbs: SigningDer,
         val signature: ByteArray,
         val publicKey: PublicKey,
@@ -410,8 +436,8 @@ internal class ResponseSigningVerifier(
         const val CAPABILITY = "response-signing-v1"
         const val SIGNATURE_VERSION = "1"
         private const val DOMAIN = "datadog.feature-flags.precomputed-assignments.v1"
-        private const val MAX_INTERMEDIATES = 3
-        private const val MAX_CERTIFICATE_BYTES = 4096
+        const val MAX_INTERMEDIATES = 3
+        const val MAX_CERTIFICATE_BYTES = 4096
         private const val BASIC_CONSTRAINTS = "551d13"
         private const val KEY_USAGE = "551d0f"
         private const val EXTENDED_KEY_USAGE = "551d25"
@@ -428,7 +454,7 @@ internal class ResponseSigningVerifier(
         private const val MAX_SAFE_INTEGER = 9007199254740991L
         private const val AUTHORITY_KEY_ID = "551d23"
         private const val SUBJECT_KEY_ID = "551d0e"
-        private const val MAX_REQUEST_BYTES = 1024 * 1024
+        const val MAX_REQUEST_BYTES = 1024 * 1024
         private const val HTTPS_PORT = 443
         private const val HTTP_PORT = 80
         private const val APPLICATION_ID_HEADER = "dd-application-id"
@@ -464,7 +490,13 @@ internal class ResponseSigningVerifier(
             }.signingBytes()
         }
 
-        fun matchesRequest(expected: Request, actual: Request): Boolean = try {
+        fun matchesRequest(expected: Request, actual: Request): Boolean = if (ResponseSigningV2.isV2(expected)) {
+            ResponseSigningV2.matchesRequest(expected, actual)
+        } else {
+            matchesV1Request(expected, actual)
+        }
+
+        private fun matchesV1Request(expected: Request, actual: Request): Boolean = try {
             requestTranscript(expected, includeNonce = false).signingBytes()
                 .contentEquals(requestTranscript(actual, includeNonce = false).signingBytes()) &&
                 expected.header(NONCE_HEADER) == actual.header(NONCE_HEADER) &&
@@ -477,11 +509,18 @@ internal class ResponseSigningVerifier(
          * Cache and admission scope; omits the RUM application ID, which each transcript still binds. The scope encodes
          * the [SCOPE_HEADERS] that are present, not the signed list, so a verified and an unverified request share it.
          */
-        fun scope(request: Request): String = requestTranscript(
-            request,
-            includeNonce = false,
-            includeApplicationId = false
-        ).signingBytes().signingBytes().sha256().hex()
+        fun scope(request: Request): String = if (ResponseSigningV2.isV2(request)) {
+            // A v2 request has no v1 headers; its own rules apply, and the scope is the unverified one.
+            ResponseSigningV2.signedRequest(request)
+            requestTranscript(request, includeNonce = false, validateSigning = false, includeApplicationId = false)
+                .signingBytes().signingBytes().sha256().hex()
+        } else {
+            requestTranscript(
+                request,
+                includeNonce = false,
+                includeApplicationId = false
+            ).signingBytes().signingBytes().sha256().hex()
+        }
 
         fun unverifiedScope(request: Request): String? = try {
             requestTranscript(request, includeNonce = false, validateSigning = false, includeApplicationId = false)
@@ -691,14 +730,15 @@ internal class ResponseSigningVerifier(
             return values[0]
         }
 
-        private fun base64(value: String, max: Int): ByteArray {
+        /** Canonical standard base64 of at most [max] decoded bytes. */
+        fun base64(value: String, max: Int): ByteArray {
             signingCheck(value.isNotEmpty() && value.length <= ((max + 2) / 3) * 4)
             val decoded = value.decodeBase64() ?: signingFailure()
             signingCheck(decoded.size <= max && decoded.base64() == value)
             return decoded.toByteArray()
         }
 
-        private fun seconds(value: String): Long {
+        fun seconds(value: String): Long {
             signingCheck(value.matches(Regex("0|[1-9][0-9]{0,15}")))
             return (value.toLongOrNull() ?: signingFailure()).also { signingCheck(it <= MAX_SAFE_INTEGER) }
         }

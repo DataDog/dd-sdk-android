@@ -28,16 +28,18 @@ import java.util.TimeZone
 
 internal fun signingCheck(
     condition: Boolean,
-    reason: ResponseSigningFailureReason = ResponseSigningFailureReason.INVALID_PROOF
+    reason: ResponseSigningFailureReason = ResponseSigningFailureReason.INVALID_PROOF,
+    rule: String? = null
 ) {
-    if (!condition) signingFailure(reason)
+    if (!condition) signingFailure(reason, rule = rule)
 }
 
 @Suppress("ThrowingInternalException") // Every signing entrypoint catches this bounded validation failure.
 internal fun signingFailure(
     reason: ResponseSigningFailureReason = ResponseSigningFailureReason.INVALID_PROOF,
-    cause: Throwable? = null
-): Nothing = throw SigningCheckException(reason, cause)
+    cause: Throwable? = null,
+    rule: String? = null
+): Nothing = throw SigningCheckException(reason, cause, rule)
 
 internal fun ByteArray.signingBytes(): ByteString = try {
     toByteString()

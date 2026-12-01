@@ -30,7 +30,8 @@ internal class ResponseSigningTelemetry(
     private val site: String,
     private val sdkVersion: String
 ) {
-    fun report(mode: ResponseSigningMode, failure: ResponseSigningFailureReason?) {
+    /** [rule] is a v2 rule code; it is a property only, so it adds no telemetry identity. */
+    fun report(mode: ResponseSigningMode, failure: ResponseSigningFailureReason?, rule: String? = null) {
         val modeName = when (mode) {
             ResponseSigningMode.OFF -> null
             ResponseSigningMode.OBSERVE -> "observe"
@@ -45,6 +46,7 @@ internal class ResponseSigningTelemetry(
             "site" to site
         )
         failure?.let { properties["reason"] = it.code }
+        if (failure != null && rule != null) properties["rule"] = rule
         logger.log(
             InternalLogger.Level.INFO,
             InternalLogger.Target.TELEMETRY,

@@ -129,7 +129,7 @@ internal class PrecomputedAssignmentsDownloader(
                     else -> state.verification(prepared, response.code, response.headers, bytes)
                 }
                 val proof = verification.proof
-                if (prepared != null) state.report(verification.failure)
+                if (prepared != null) state.report(verification.failure, verification.rule)
                 if (prepared != null && !required &&
                     !ResponseSigningVerifier.matchesRequest(prepared, response.request)
                 ) {

@@ -24,14 +24,25 @@ import java.security.SecureRandom
  * @param testTrustedRoots test-only anchors; empty in production, which pins [ResponseSigningTrustRoots.STAGING_ROOT]
  * @param expireVerifiedFlags REQUIRED only: true stops serving verified flags at proof expiry instead of going stale
  * @param buildFloor the verifier clock floor in unix seconds; tests that replay older fixtures set 0
+ * @param version the proof format that signed requests ask for
  */
 internal data class ResponseSigningConfiguration(
     val mode: ResponseSigningMode = ResponseSigningMode.OFF,
     val testTrustedRoots: List<String> = emptyList(),
     val expireVerifiedFlags: Boolean = false,
-    val buildFloor: Long = ResponseSigningVerifier.BUILD_FLOOR
+    val buildFloor: Long = ResponseSigningVerifier.BUILD_FLOOR,
+    val version: ResponseSigningVersion = ResponseSigningVersion.V2
 ) {
     val anchors: List<String> get() = testTrustedRoots.ifEmpty { listOf(ResponseSigningTrustRoots.STAGING_ROOT) }
+}
+
+/** Prototype: v2 (the RFC 9421 profile) is the default, and v1 stays available so that the two can be compared. */
+internal enum class ResponseSigningVersion {
+    /** Custom binary transcript, with the `x-datadog-feature-flags-*` request and proof headers. */
+    V1,
+
+    /** RFC 9421 HTTP Message Signatures, with `Accept-Signature` and `Content-Digest` on the request. */
+    V2
 }
 
 /** Serializes request generations with admission; no response can change trust anchors. */
@@ -56,7 +67,7 @@ internal class ResponseSigningState(
             logger.log(
                 InternalLogger.Level.INFO,
                 InternalLogger.Target.MAINTAINER,
-                { "Flag response signing v1: $reason" },
+                { "Flag response signing: $reason" },
                 onlyOnce = true
             )
         }
@@ -147,6 +158,26 @@ internal class ResponseSigningState(
     fun prepare(original: Request, requestGeneration: Long): Preparation = try {
         val nonce = ByteArray(NONCE_BYTES)
         SecureRandom().nextBytes(nonce)
+        val request = when (configuration.version) {
+            ResponseSigningVersion.V1 -> prepareV1(original, nonce)
+            ResponseSigningVersion.V2 -> ResponseSigningV2.prepare(original, nonce.signingBytes().hex())
+        }
+        val scope = ResponseSigningVerifier.scope(request)
+        admit(requestGeneration) { expectedScope = scope }
+        Preparation(request, null)
+    } catch (exception: SigningCheckException) {
+        prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNSUPPORTED_REQUEST, exception.rule)
+    } catch (_: IllegalArgumentException) {
+        prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNSUPPORTED_REQUEST)
+    } catch (_: IOException) {
+        prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNSUPPORTED_REQUEST)
+    } catch (_: IllegalStateException) {
+        prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNSUPPORTED_REQUEST)
+    } catch (_: ProviderException) {
+        prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNAVAILABLE_CRYPTO)
+    }
+
+    private fun prepareV1(original: Request, nonce: ByteArray): Request {
         val capabilities = original.header("x-dd-feature-flags-capabilities")
             ?.split(',')?.map { it.trim() }?.toMutableSet() ?: mutableSetOf()
         capabilities.add(ResponseSigningVerifier.CAPABILITY)
@@ -159,30 +190,20 @@ internal class ResponseSigningState(
             .filter { withCapabilities.headers.values(it).isNotEmpty() }
             .sorted()
             .joinToString(",")
-        val request = withCapabilities.newBuilder()
+        return withCapabilities.newBuilder()
             .header(ResponseSigningVerifier.SIGNED_HEADERS_HEADER, signedHeaders)
             .header(ResponseSigningVerifier.PREFIX + "signature-version", ResponseSigningVerifier.SIGNATURE_VERSION)
             .header(ResponseSigningVerifier.PREFIX + "request-nonce", nonce.signingBytes().hex())
             .build()
-        val scope = ResponseSigningVerifier.scope(request)
-        admit(requestGeneration) { expectedScope = scope }
-        Preparation(request, null)
-    } catch (_: IllegalArgumentException) {
-        prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNSUPPORTED_REQUEST)
-    } catch (_: IOException) {
-        prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNSUPPORTED_REQUEST)
-    } catch (_: IllegalStateException) {
-        prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNSUPPORTED_REQUEST)
-    } catch (_: ProviderException) {
-        prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNAVAILABLE_CRYPTO)
     }
 
     private fun prepareUnverified(
         original: Request,
         requestGeneration: Long,
-        failure: ResponseSigningFailureReason
+        failure: ResponseSigningFailureReason,
+        rule: String? = null
     ): Preparation {
-        report(failure)
+        report(failure, rule)
         if (configuration.mode == ResponseSigningMode.OBSERVE) {
             val scope = ResponseSigningVerifier.unverifiedScope(original)
             admit(requestGeneration) { expectedScope = scope }
@@ -190,10 +211,21 @@ internal class ResponseSigningState(
         return Preparation(null, failure)
     }
 
-    /** The shared telemetry event for every outcome; a failure also logs the user message (an error when required). */
-    fun report(failure: ResponseSigningFailureReason?) {
-        telemetry.report(configuration.mode, failure)
+    /**
+     * The shared telemetry event for every outcome; a failure also logs the user message (an error when required).
+     * [rule] is the v2 rule code of the failure; it goes to telemetry and the maintainer log, never to the user message.
+     */
+    fun report(failure: ResponseSigningFailureReason?, rule: String? = null) {
+        telemetry.report(configuration.mode, failure, rule)
         if (failure == null) return
+        if (rule != null) {
+            logger.log(
+                InternalLogger.Level.INFO,
+                InternalLogger.Target.MAINTAINER,
+                { "Flag response signing v2 failed: ${failure.code} ($rule)" },
+                onlyOnce = true
+            )
+        }
         logger.log(
             if (configuration.mode == ResponseSigningMode.REQUIRED) {
                 InternalLogger.Level.ERROR

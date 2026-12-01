@@ -11,6 +11,12 @@ package com.datadog.android.flags.internal.signing
 import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ResponseSigningFailureReason
 
-/** A bounded validation failure that keeps its reason; it is an [IllegalArgumentException] for existing catches. */
-internal class SigningCheckException(val reason: ResponseSigningFailureReason, cause: Throwable? = null) :
-    IllegalArgumentException("Invalid response signing v1 input", cause)
+/**
+ * A bounded validation failure that keeps its reason; it is an [IllegalArgumentException] for existing catches.
+ * [rule] is the v2 rule code (see [ResponseSigningV2]), or null for v1.
+ */
+internal class SigningCheckException(
+    val reason: ResponseSigningFailureReason,
+    cause: Throwable? = null,
+    val rule: String? = null
+) : IllegalArgumentException("Invalid response signing input", cause)
