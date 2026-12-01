@@ -90,10 +90,14 @@ internal class PortableFlagsConfigurationCodec {
                     assignments[key] = assignment.copy(observeFullEvaluationData = consent)
                 }
             }
-            // A valid evaluation error leaves its flag absent, so the caller gets the default value.
+            // Like the browser, keep each valid server error record, so the flag evaluates with the server's code.
+            val errorRecords = mutableMapOf<String, PortableFlagsConfiguration.EvaluationError>()
             evaluationErrors.entrySet().forEach { (key, value) ->
-                if (!dependentFlags.isValidEvaluationError(value)) {
+                val record = dependentFlags.readEvaluationError(value)
+                if (record == null) {
                     errors[key] = "Invalid precomputed flag evaluation error"
+                } else {
+                    errorRecords[key] = record
                 }
             }
             Precomputed(
@@ -102,7 +106,8 @@ internal class PortableFlagsConfigurationCodec {
                 entry.get(FETCHED_AT)?.asDouble,
                 entry.get(ETAG)?.asString,
                 PrecomputedAssignments(assignments, obfuscation, consent),
-                errors
+                errors,
+                errorRecords
             )
         } else {
             null

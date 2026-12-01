@@ -7,6 +7,8 @@
 package com.datadog.android.flags.internal.serialization
 
 import com.datadog.android.flags.internal.FlagValueConverter
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.DependencyEvaluation
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.EvaluationError
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Failure
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -531,6 +533,42 @@ internal class PortableFlagsConfigurationCodecTest {
         }
     }
 
+    @Test
+    fun `M keep valid server error records W decode() and encode()`() {
+        // Given
+        val fakeDependencies = """[{"flagKey":"parent","isPresentInAssignment":false,"reason":null},
+            {"flagKey":"other","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","errorMessage":"missing"}]"""
+        val fakeWire = wire(
+            metadata = """{"flagEvaluationErrors":{"failed":{"reason":"ERROR","errorCode":"GENERAL",
+                "errorMessage":"failed","dependencyEvaluations":$fakeDependencies},
+                "plain":{"reason":"ERROR","errorCode":"GENERAL"}}}"""
+        )
+
+        // When
+        val decoded = testedCodec.decode(fakeWire.toString())
+        val restored = testedCodec.decode(testedCodec.encode(decoded))
+
+        // Then
+        for (configuration in listOf(decoded, restored)) {
+            val precomputed = checkNotNull(configuration.precomputed)
+            assertThat(precomputed.evaluationErrors).containsExactlyInAnyOrderEntriesOf(
+                mapOf(
+                    "failed" to EvaluationError(
+                        errorCode = "GENERAL",
+                        errorMessage = "failed",
+                        dependencyEvaluations = listOf(
+                            DependencyEvaluation.Success("parent", isPresentInAssignment = false),
+                            DependencyEvaluation.Error("other", "FLAG_NOT_FOUND", "missing")
+                        )
+                    ),
+                    "plain" to EvaluationError("GENERAL", errorMessage = null, dependencyEvaluations = emptyList())
+                )
+            )
+            assertThat(precomputed.assignments.flags.keys).containsExactly("flag")
+            assertThat(precomputed.flagErrors).isEmpty()
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["null", "[]", "\"error\"", "1"])
     fun `M reject non-object flag evaluation errors W decode()`(errors: String) {
@@ -566,7 +604,10 @@ internal class PortableFlagsConfigurationCodecTest {
 
         // Then
         assertThat(decoded.failure).isEqualTo(if (accepted) null else Failure.INVALID_PRECOMPUTED)
-        if (accepted) assertThat(decoded.precomputed?.flagErrors).isEmpty()
+        if (accepted) {
+            assertThat(decoded.precomputed?.flagErrors).isEmpty()
+            assertThat(decoded.precomputed?.evaluationErrors?.keys).containsExactly(key)
+        }
     }
 
     @ParameterizedTest
@@ -588,6 +629,7 @@ internal class PortableFlagsConfigurationCodecTest {
         assertThat(precomputed.assignments.flags.keys).containsExactly("flag")
         assertThat(precomputed.flagErrors)
             .containsExactlyEntriesOf(mapOf("failed" to "Invalid precomputed flag evaluation error"))
+        assertThat(precomputed.evaluationErrors).isEmpty()
     }
 
     @Test
