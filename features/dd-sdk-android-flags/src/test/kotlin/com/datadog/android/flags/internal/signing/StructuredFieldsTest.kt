@@ -84,6 +84,6 @@ internal class StructuredFieldsTest {
     }
 
     companion object {
-        private const val RULE = ResponseSigningV2.SIGNATURE_INPUT_SYNTAX
+        private const val RULE = ResponseSigningV1s.SIGNATURE_INPUT_SYNTAX
     }
 }

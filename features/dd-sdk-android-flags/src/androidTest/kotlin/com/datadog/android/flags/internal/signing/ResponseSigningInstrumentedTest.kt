@@ -16,34 +16,31 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Exercise the shared contract with Android's actual EC key and signature providers. */
 internal class ResponseSigningInstrumentedTest {
     @Test
-    fun mustMatchCentralManifest_whenVerifyingOnAndroid() {
+    fun mustMatchCentralCorpus_whenVerifyingOnAndroid() {
         // Given
-        val manifest = json(asset("response-signing-v1/manifest.json"))
+        val manifest = json(asset("response-signing-v2/manifest.json"))
         assertEquals(1, manifest["schema_version"].asInt)
-        val files = manifest.getAsJsonObject("files")
-        assertTrue(files.size() > 0)
-        files.keySet().sorted().forEach { name ->
-            val metadata = files.getAsJsonObject(name)
-            val raw = asset("response-signing-v1/$name")
-            assertEquals(name, metadata["sha256"].asString, raw.toByteString().sha256().hex())
-            val corpus = json(raw)
-            val cases = corpus.getAsJsonArray("cases")
-            assertEquals(name, metadata["response_cases"].asInt, cases.size())
-            assertEquals(name, metadata["accepted"].asInt, cases.count { it.asJsonObject["expected_accept"].asBoolean })
-            assertCorpus(corpus)
-        }
+        val metadata = manifest.getAsJsonObject("files").getAsJsonObject("corpus.json")
+        val raw = asset("response-signing-v2/corpus.json")
+        assertEquals(metadata["sha256"].asString, raw.toByteString().sha256().hex())
+        val corpus = json(raw)
+        val cases = corpus.getAsJsonArray("cases")
+        assertEquals(metadata["response_cases"].asInt, cases.size())
+        assertEquals(metadata["accepted"].asInt, cases.count { it.asJsonObject["expected_accept"].asBoolean })
+        // When / Then
+        assertCorpus(corpus)
     }
 
     private fun assertCorpus(corpus: JsonObject) {
         corpus.getAsJsonArray("cases").forEach { entry ->
             // Given
             val vector = entry.asJsonObject
+            val id = vector["id"].asString
             // A case anchor replaces the file anchor (root-profile cases).
             val anchor = (vector["anchor_der_base64"] ?: corpus["anchor_der_base64"]).asString
             val verifier = ResponseSigningVerifier(listOf(anchor))
@@ -51,25 +48,20 @@ internal class ResponseSigningInstrumentedTest {
             val output = vector.getAsJsonObject("response")
             val request = Request.Builder().url(input["url"].asString)
                 .headers(headers(input.getAsJsonArray("headers")))
-                .method(input["method"].asString, bytes(input["body_base64"].asString).toRequestBody()).build()
-            val responseHeaders = headers(output.getAsJsonArray("headers"))
-            val body = bytes(output["body_base64"].asString)
+                .method(input["method"].asString, bytes(input["body_base64"].asString).toRequestBody(null)).build()
             // When
-            val proof = verifier.verify(request, output["status"].asInt, responseHeaders, body, vector["now"].asLong)
+            val result = verifier.verification(
+                request,
+                output["status"].asInt,
+                headers(output.getAsJsonArray("headers")),
+                bytes(output["body_base64"].asString),
+                vector["now"].asLong
+            )
             // Then
-            assertEquals(vector["id"].asString, vector["expected_accept"].asBoolean, proof != null)
-            if (vector["expected_accept"].asBoolean) {
-                val transcript = ResponseSigningVerifier.transcript(
-                    request,
-                    output["status"].asInt,
-                    responseHeaders,
-                    body
-                )
-                assertEquals(
-                    vector["id"].asString,
-                    vector["transcript_base64"].asString,
-                    transcript.toByteString().base64()
-                )
+            val expectedAccept = vector["expected_accept"].asBoolean && id !in REJECTED_AFTER_PIN
+            assertEquals(id, expectedAccept, result.proof != null)
+            if (!vector["expected_accept"].asBoolean && vector["platform_dependent"]?.asBoolean != true) {
+                assertEquals(id, vector["sdk_reason"].asString, result.failure?.code)
             }
         }
     }
@@ -82,6 +74,11 @@ internal class ResponseSigningInstrumentedTest {
     private fun bytes(value: String): ByteArray = checkNotNull(value.decodeBase64()).toByteArray()
 
     private fun headers(values: JsonArray): Headers = Headers.Builder().apply {
-        values.forEach { add(it.asJsonArray[0].asString, it.asJsonArray[1].asString) }
+        values.forEach { addUnsafeNonAscii(it.asJsonArray[0].asString, it.asJsonArray[1].asString) }
     }.build()
+
+    private companion object {
+        // The red-team low-s rule rejects this case; remove it when the pinned corpus has the rule.
+        val REJECTED_AFTER_PIN = setOf("valid-high-s-signature")
+    }
 }

@@ -8,7 +8,7 @@ package com.datadog.android.flags.internal.signing
 
 /**
  * Shared per Flags feature; stopping the feature invalidates its clients' proofs.
- * RUM is not part of the identity: each transcript still binds `dd-application-id` per response.
+ * RUM is not part of the identity: each signature still covers `dd-application-id` per response.
  */
 internal class ResponseSigningContext {
     class Snapshot(val active: Boolean)

@@ -31,7 +31,7 @@ internal sealed class SfMember {
 /**
  * Strict RFC 8941 section 4.2 parser for dictionaries, and the section 4.1 serializer for the parts that a signature
  * base needs. Two changes from RFC 8941 keep a proof unambiguous: [dictionary] keeps every member of a duplicate key,
- * and a duplicate parameter key fails. Every failure is the v2 [rule] of the caller.
+ * and a duplicate parameter key fails. Every failure is the [rule] of the caller.
  */
 @Suppress("MagicNumber", "TooManyFunctions") // RFC 8941 length limits; one function for each grammar rule.
 internal class StructuredFields private constructor(private val text: String, private val rule: String) {
@@ -41,7 +41,7 @@ internal class StructuredFields private constructor(private val text: String, pr
 
     private fun take(): Char = peek()?.also { index++ } ?: fail()
 
-    private fun fail(): Nothing = v2Failure(rule)
+    private fun fail(): Nothing = v1sFailure(rule)
 
     private fun check(condition: Boolean) {
         if (!condition) fail()
@@ -219,7 +219,7 @@ internal class StructuredFields private constructor(private val text: String, pr
 
         /** Parses one field line; an empty line is an empty dictionary. */
         fun dictionary(text: String, rule: String): List<Pair<String, SfMember>> {
-            v2Check(text.all { it.code in PRINTABLE || it == '\t' }, rule)
+            v1sCheck(text.all { it.code in PRINTABLE || it == '\t' }, rule)
             val parser = StructuredFields(text, rule)
             val members = parser.parseDictionary()
             parser.skipSpaces()

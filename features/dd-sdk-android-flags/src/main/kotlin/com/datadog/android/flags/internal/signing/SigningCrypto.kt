@@ -112,10 +112,10 @@ internal fun signingTime(value: SigningDer): Long = try {
     signingFailure()
 }
 
-internal fun verifySignature(key: PublicKey, transcript: ByteArray, signature: ByteArray): Boolean = try {
+internal fun verifySignature(key: PublicKey, message: ByteArray, signature: ByteArray): Boolean = try {
     val verifier = Signature.getInstance("SHA256withECDSA")
     verifier.initVerify(key)
-    verifier.update(transcript)
+    verifier.update(message)
     verifier.verify(signature)
 } catch (_: GeneralSecurityException) {
     false

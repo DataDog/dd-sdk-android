@@ -16,8 +16,6 @@ import com.google.gson.JsonParser
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okio.Buffer
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.toByteString
@@ -30,8 +28,6 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -43,8 +39,8 @@ import java.security.spec.ECGenParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 
 /**
- * Response signing v1 with a certificate chain (1 to 3 intermediates in `x-datadog-feature-flags-signing-chain`).
- * The test signs synthetic responses with an independent transcript encoder, so it does not reuse SDK encoding.
+ * Response signing with a certificate chain (1 to 3 intermediates in `x-datadog-feature-flags-signing-chain`).
+ * The test signs synthetic responses with [V1sTestSigner], an independent signer, so it does not reuse SDK encoding.
  *
  * `response-signing-chain/` holds test-only credentials from a local test CA. They are fetched from
  * ffe-system-test-data `response-signing/chain/` at the pin in `ci/feature-flags-precomputed-fixtures.json`.
@@ -114,7 +110,7 @@ internal class ResponseSigningChainTest {
             .also { assertThat(it).isNotEmpty }
 
     @Test
-    fun `M report an invalid certificate W verification() {v1, root not yet valid}`() {
+    fun `M report an expired proof W verification() {root not yet valid}`() {
         // Given
         val now = ROOT_A_NOT_BEFORE - 60
         val request = request()
@@ -124,7 +120,7 @@ internal class ResponseSigningChainTest {
         val result = ResponseSigningVerifier(listOf(root("root-a"))).verification(request, 200, headers, BODY, now)
 
         // Then
-        assertThat(result.failure).isEqualTo(ResponseSigningFailureReason.INVALID_CERTIFICATE)
+        assertThat(result.failure).isEqualTo(ResponseSigningFailureReason.EXPIRED_PROOF)
     }
 
     @Test
@@ -145,30 +141,6 @@ internal class ResponseSigningChainTest {
         // Then
         assertThat(leaves.distinct()).hasSize(3)
         assertThat(results).allSatisfy { assertThat(it).isNotNull() }
-    }
-
-    @Test
-    fun `M encode v1 domain and every intermediate hash W transcript()`() {
-        // Given
-        val credential = credential("two-intermediates")
-        val now = chainNow()
-        val request = request()
-        val headers = credential.sign(request, BODY, now)
-
-        // When
-        val transcript = ResponseSigningVerifier.transcript(request, 200, headers, BODY)
-
-        // Then
-        assertThat(transcript).isEqualTo(expectedTranscript(request, BODY, credential.leaf, credential.chain, now))
-        assertThat(transcript.copyOfRange(0, V1_DOMAIN.size)).isEqualTo(V1_DOMAIN)
-        // The chain hashes, then the signed response list: one name, present, with its value.
-        val tail = Buffer().write(sha(credential.leaf)).writeByte(2)
-            .write(sha(credential.chain[0])).write(sha(credential.chain[1]))
-            .writeByte(
-                1
-            ).writeInt(12).writeUtf8("content-type").writeByte(1).writeInt(16).writeUtf8(RESPONSE_CONTENT_TYPE)
-            .readByteArray()
-        assertThat(transcript.copyOfRange(transcript.size - tail.size, transcript.size)).isEqualTo(tail)
     }
 
     @Test
@@ -202,9 +174,7 @@ internal class ResponseSigningChainTest {
             "old intermediate header only" to {
                 it.removeAll(CHAIN)
                 it.add(PREFIX + "signing-intermediate", chain[0])
-            },
-            "signature version 2" to { it.set(PREFIX + "signature-version", "2") },
-            "signature version 3" to { it.set(PREFIX + "signature-version", "3") }
+            }
         )
         return cases.map { (name, mutate) ->
             DynamicTest.dynamicTest(name) {
@@ -221,24 +191,9 @@ internal class ResponseSigningChainTest {
         }
     }
 
-    @Test
-    fun `M reject prototype request W verify() {signature version 2 request}`() {
-        // Given
-        val credential = credential("two-intermediates")
-        val now = chainNow()
-        val request = request().newBuilder().header(PREFIX + "signature-version", "2").build()
-        val headers = credential.sign(request, BODY, now)
-
-        // When
-        val result = ResponseSigningVerifier(listOf(root("root-a"))).verify(request, 200, headers, BODY, now)
-
-        // Then
-        assertThat(result).isNull()
-    }
-
     // endregion
 
-    // region Transcript authority
+    // region Signature base authority
 
     @TestFactory
     fun `M drop only the default port of the scheme W authority()`(): List<DynamicTest> = listOf(
@@ -362,9 +317,9 @@ internal class ResponseSigningChainTest {
             Triple("no proof headers", listOf(chain.root), Headers.Builder().build()) to
                 ResponseSigningFailureReason.MISSING_PROOF,
             Triple(
-                "malformed certificate-id",
+                "short signature",
                 listOf(chain.root),
-                signed.newBuilder().set(CERTIFICATE_ID, "00").build()
+                signed.newBuilder().set("Signature", "ffe=:AA==:").build()
             ) to
                 ResponseSigningFailureReason.INVALID_PROOF,
             Triple("other root", listOf(other.root), signed) to ResponseSigningFailureReason.INVALID_CERTIFICATE,
@@ -619,7 +574,6 @@ internal class ResponseSigningChainTest {
         return listOf(
             "changed value" to signed.newBuilder().set(MINIMUM_NOT_BEFORE, (NOV_19 - 1).toString()).build(),
             "removed header" to signed.newBuilder().removeAll(MINIMUM_NOT_BEFORE).build(),
-            "added header" to unsigned.newBuilder().add(MINIMUM_NOT_BEFORE, NOV_19.toString()).build(),
             "duplicated header" to signed.newBuilder().add(MINIMUM_NOT_BEFORE, NOV_19.toString()).build(),
             "leading zero" to signed.newBuilder().set(MINIMUM_NOT_BEFORE, "0$NOV_19").build()
         ).map { (name, headers) ->
@@ -633,6 +587,16 @@ internal class ResponseSigningChainTest {
                 assertThat(result).isNull()
                 assertThat(store.get(generations.anchorId)).isNull()
             }
+        } + DynamicTest.dynamicTest("added header, not covered") {
+            // Given
+            val store = InMemoryMinimumNotBeforeStore()
+            val headers = unsigned.newBuilder().add(MINIMUM_NOT_BEFORE, NOV_19.toString()).build()
+            // When
+            val result = ResponseSigningVerifier(listOf(generations.root), store)
+                .verify(request, 200, headers, BODY, NOV_21_0200)
+            // Then the SDK accepts the response and never acts on the uncovered value
+            assertThat(result).isNotNull()
+            assertThat(store.get(generations.anchorId)).isNull()
         }
     }
 
@@ -928,25 +892,8 @@ internal class ResponseSigningChainTest {
     }
 
     private data class Credential(val key: PrivateKey, val leaf: ByteArray, val chain: List<ByteArray>) {
-        fun sign(request: Request, body: ByteArray, now: Long, minimumNotBefore: Long? = null): Headers {
-            val transcript = expectedTranscript(request, body, leaf, chain, now, minimumNotBefore)
-            val signature = Signature.getInstance("SHA256withECDSA").apply {
-                initSign(key)
-                update(transcript)
-            }.sign()
-            return Headers.Builder()
-                .add(PREFIX + "signature-version", "1")
-                .add(PREFIX + "signing-certificate", leaf.toByteString().base64())
-                .add(CHAIN, chain.joinToString(",") { it.toByteString().base64() })
-                .add(PREFIX + "certificate-id", sha(leaf).toByteString().hex())
-                .add(PREFIX + "issued-at", now.toString())
-                .add(PREFIX + "expires-at", (now + 300).toString())
-                .add(PREFIX + "signature", signature.toByteString().base64())
-                .add(SIGNED_RESPONSE_HEADERS, "content-type")
-                .add("content-type", RESPONSE_CONTENT_TYPE)
-                .apply { minimumNotBefore?.let { add(MINIMUM_NOT_BEFORE, it.toString()) } }
-                .build()
-        }
+        fun sign(request: Request, body: ByteArray, now: Long, minimumNotBefore: Long? = null): Headers =
+            V1sTestSigner.sign(key, leaf, chain, request, body, now, minimumNotBefore)
     }
 
     private data class MintedChain(val root: String, val credential: Credential) {
@@ -1058,24 +1005,12 @@ internal class ResponseSigningChainTest {
         .getResourceAsStream("response-signing-chain/$name").let { checkNotNull(it) }.use { it.readBytes() }
 
     private fun request(url: String = "https://preview.ff-cdn.datad0g.com/precompute-assignments"): Request =
-        Request.Builder().url(url)
-            .header("dd-client-token", "fixture-token")
-            .header("content-type", "application/vnd.api+json")
-            .header("x-dd-feature-flags-capabilities", "response-signing-v1")
-            .header(PREFIX + "signature-version", "1")
-            .header(PREFIX + "request-nonce", "00112233445566778899aabbccddeeff")
-            .header(SIGNED_HEADERS, "content-type,x-dd-feature-flags-capabilities")
-            .post("""{"data":{"type":"precompute-assignments-request"}}""".toRequestBody())
-            .build()
+        V1sTestSigner.request(url)
 
     companion object {
         private const val PREFIX = "x-datadog-feature-flags-"
         private const val CHAIN = PREFIX + "signing-chain"
         private const val MINIMUM_NOT_BEFORE = PREFIX + "minimum-leaf-not-before"
-        private const val CERTIFICATE_ID = PREFIX + "certificate-id"
-        private const val SIGNED_HEADERS = PREFIX + "signed-headers"
-        private const val SIGNED_RESPONSE_HEADERS = PREFIX + "signed-response-headers"
-        private const val RESPONSE_CONTENT_TYPE = "application/json"
 
         // Minimum leaf not-before scenario (unix seconds, UTC): staging-like intermediates are older than the leaves.
         private const val NOV_01 = 1793491200L
@@ -1083,7 +1018,6 @@ internal class ResponseSigningChainTest {
         private const val NOV_20_1200 = 1795176000L
         private const val NOV_21_0200 = 1795226400L
         private val BODY = """{"data":{"attributes":{"flags":{}}}}""".toByteArray()
-        private val V1_DOMAIN = "datadog.feature-flags.precomputed-assignments.v1\u0000".toByteArray()
 
         // 2026-06-01T00:00:00Z, inside the minted 2026-01-01..2027-01-01 validity.
         private const val MINTED_NOW = 1780272000L
@@ -1105,57 +1039,6 @@ internal class ResponseSigningChainTest {
         private const val CODE = "2b06010505070303"
         private const val SERVER_AUTH = "2b06010505070301"
         private val ECDSA_SHA256 = "300a06082a8648ce3d040302".hex()
-
-        /** Independent v1 chain transcript encoder. */
-        fun expectedTranscript(
-            request: Request,
-            body: ByteArray,
-            leaf: ByteArray,
-            chain: List<ByteArray>,
-            now: Long,
-            minimumNotBefore: Long? = null
-        ): ByteArray {
-            val output = ByteArrayOutputStream()
-            val out = DataOutputStream(output)
-            fun lp(bytes: ByteArray) {
-                out.writeInt(bytes.size)
-                out.write(bytes)
-            }
-            out.write(V1_DOMAIN)
-            val url = request.url
-            val defaultPort = mapOf("https" to 443, "http" to 80).getValue(url.scheme)
-            val host = if (":" in url.host) "[${url.host}]" else url.host
-            val authority = host + if (url.port == defaultPort) "" else ":${url.port}"
-            listOf(request.method, url.scheme, authority, url.encodedPath, url.encodedQuery?.let { "?$it" } ?: "")
-                .forEach { lp(it.toByteArray()) }
-            lp(checkNotNull(request.header(PREFIX + "request-nonce")).decodeHex().toByteArray())
-            out.write(sha(Buffer().also { request.body?.writeTo(it) }.readByteArray()))
-            out.write(sha(checkNotNull(request.header("dd-client-token")).toByteArray()))
-            fun list(entries: List<Pair<String, String?>>) {
-                out.writeByte(entries.size)
-                entries.forEach { (name, value) ->
-                    lp(name.toByteArray())
-                    out.writeByte(if (value == null) 0 else 1)
-                    lp((value ?: "").toByteArray())
-                }
-            }
-            list(checkNotNull(request.header(SIGNED_HEADERS)).split(',').map { it to request.header(it) })
-            out.writeByte(0)
-            out.writeShort(200)
-            out.writeLong(now)
-            out.writeLong(now + 300)
-            out.writeLong(body.size.toLong())
-            out.write(sha(body))
-            out.write(sha(leaf))
-            out.writeByte(chain.size)
-            chain.forEach { out.write(sha(it)) }
-            list(listOf("content-type" to RESPONSE_CONTENT_TYPE))
-            minimumNotBefore?.let {
-                out.writeByte(1)
-                out.writeLong(it)
-            }
-            return output.toByteArray()
-        }
 
         fun caExtensions(pathLength: Int?, critical: Boolean, keyUsage: String, eku: List<String>?): List<ByteArray> {
             val basic = der(

@@ -52,7 +52,7 @@ internal data class VerifiedResponse(
  * 0 turns it off for fixtures that run at older times
  * @param report receives [REVOKED_CERTIFICATE] and [MINIMUM_NOT_BEFORE_IGNORED]
  */
-// Time windows, DER OIDs and integer widths are frozen protocol constants; v2 shares the chain and state functions.
+// Time windows, DER OIDs and integer widths are frozen protocol constants; v1s shares the chain and state functions.
 @Suppress("MagicNumber", "TooManyFunctions")
 internal class ResponseSigningVerifier(
     anchors: List<String>,
@@ -71,11 +71,11 @@ internal class ResponseSigningVerifier(
         }
     }
 
-    private val v2 = ResponseSigningV2(this)
+    private val v1s = ResponseSigningV1s(this)
 
     /**
-     * The proof, or the reason that verification failed; exactly one is set. [rule] is the v2 rule code of a v2
-     * failure, for logs only.
+     * The proof, or the reason that verification failed; exactly one is set. [rule] is the rule code of the failure,
+     * for logs and telemetry only.
      */
     class Verification(
         val proof: VerifiedResponse?,
@@ -98,7 +98,7 @@ internal class ResponseSigningVerifier(
         try {
             Verification(verifyProof(request, status, headers, body, now, elapsedMs), null)
         } catch (exception: SigningCheckException) {
-            Verification(null, exception.reason, exception.rule?.takeIf { ResponseSigningV2.isV2(request) })
+            Verification(null, exception.reason, exception.rule)
         } catch (_: NoSuchAlgorithmException) {
             Verification(null, ResponseSigningFailureReason.UNAVAILABLE_CRYPTO)
         } catch (_: ProviderException) {
@@ -120,42 +120,7 @@ internal class ResponseSigningVerifier(
         elapsedMs: Long
     ): VerifiedResponse {
         signingCheck(anchors.isNotEmpty(), ResponseSigningFailureReason.MISSING_ANCHOR)
-        if (ResponseSigningV2.isV2(request)) return v2.verify(request, status, headers, body, now, elapsedMs)
-        // Any absent proof header, including the chain header, is a missing proof.
-        val names = headers.toMultimap().keys
-        signingCheck(PROOF_HEADERS.all { it in names }, ResponseSigningFailureReason.MISSING_PROOF)
-        signingCheck(body.size <= MAX_RESPONSE_BYTES, ResponseSigningFailureReason.RESPONSE_TOO_LARGE)
-        signingCheck(status == 200)
-        signingCheck(single(headers, SIGNATURE_VERSION_HEADER) == SIGNATURE_VERSION)
-        val leafBytes = base64(single(headers, SIGNING_CERTIFICATE_HEADER), 4096)
-        val chainBytes = chain(headers)
-        signingCheck(single(headers, CERTIFICATE_ID_HEADER) == leafBytes.signingBytes().sha256().hex())
-        val issued = seconds(single(headers, ISSUED_AT_HEADER))
-        val expires = seconds(single(headers, EXPIRES_AT_HEADER))
-        val announcedMinimum = minimumNotBefore(headers)
-        val responseHeaders = signedResponseHeaders(request, headers)
-        // The anchor is known only after the chain, which checks the window again at that anchor's clock. Here the
-        // clock is only bounded: at least the build floor, at most the highest high-water mark of any anchor.
-        checkProofWindow(now, issued, expires)
-        val chain = chainCheck { verifiedChain(leafBytes, chainBytes, now, issued, expires) }
-        val signature = base64(single(headers, SIGNATURE_HEADER), 72)
-        strictSignature(signature)
-        val transcript = requestCheck { transcript(request, status, headers, body) }
-        signingCheck(
-            verifySignature(chain.leaf.publicKey, transcript, signature),
-            ResponseSigningFailureReason.INVALID_SIGNATURE
-        )
-        admit(chain, issued, now, announcedMinimum)
-        return VerifiedResponse(
-            scope = scope(request),
-            verifiedAt = now,
-            issuedAt = issued,
-            expiresAt = expires,
-            responseHeaders = responseHeaders,
-            anchorId = chain.anchorId,
-            verifiedEffectiveAt = maxOf(chain.verifiedAt, issued),
-            verifiedElapsedMs = elapsedMs
-        )
+        return v1s.verify(request, status, headers, body, now, elapsedMs)
     }
 
     /** The proof window before the anchor is known; the chain checks it again at that anchor's clock. */
@@ -172,11 +137,11 @@ internal class ResponseSigningVerifier(
     }
 
     /**
-     * The v1 chain rules under the pinned anchors, for v2 rule 8. The one difference from v1: a root that issued the
-     * chain but is outside its validity gives [ResponseSigningFailureReason.EXPIRED_PROOF], as on iOS and the browser.
+     * The chain rules under the pinned anchors (profile rule 8). A root that issued the chain but is outside its
+     * validity gives [ResponseSigningFailureReason.EXPIRED_PROOF], as on iOS and the browser.
      */
     internal fun chain(leafBytes: ByteArray, chainBytes: List<ByteArray>, now: Long, issued: Long, expires: Long) =
-        chainCheck { verifiedChain(leafBytes, chainBytes, now, issued, expires, rootTimeIsExpiry = true) }
+        chainCheck { verifiedChain(leafBytes, chainBytes, now, issued, expires) }
 
     /** Client state of a response whose signature verified: the leaf floor, then the issued-at high-water mark. */
     internal fun admit(chain: VerifiedChain, issued: Long, now: Long, announcedMinimum: Long?) {
@@ -193,13 +158,6 @@ internal class ResponseSigningVerifier(
         maxOf(maxOf(now, buildFloor), minimumNotBefore.highWaterMark(anchorId) ?: 0L)
 
     private fun inWindow(at: Long, issued: Long, expires: Long): Boolean = issued <= at + 30 && expires > at
-
-    // The response headers are already valid here, so a transcript failure comes from the request shape.
-    private fun requestCheck(block: () -> ByteArray): ByteArray = try {
-        block()
-    } catch (exception: SigningCheckException) {
-        signingFailure(ResponseSigningFailureReason.UNSUPPORTED_REQUEST, exception)
-    }
 
     /** [verifiedAt] is the anchor clock ([effectiveNow]) that the chain was checked at. */
     internal class VerifiedChain(
@@ -229,8 +187,7 @@ internal class ResponseSigningVerifier(
         chainBytes: List<ByteArray>,
         now: Long,
         issued: Long,
-        expires: Long,
-        rootTimeIsExpiry: Boolean = false
+        expires: Long
     ): VerifiedChain {
         val leaf = certificate(leafBytes)
         // Index 0 issued the leaf; each next intermediate issued the previous one.
@@ -252,10 +209,9 @@ internal class ResponseSigningVerifier(
                 null
             }
         }.firstOrNull()
-        // v2 only: a root that issued the chain but is outside its validity is a time failure. v1 keeps the
-        // approved behavior, where no anchor is a path failure.
+        // A root that issued the chain but is outside its validity is a time failure, not a path failure.
         signingCheck(
-            anchor != null || !rootTimeIsExpiry || !issuedByRootOutsideValidity(last, intermediates.size),
+            anchor != null || !issuedByRootOutsideValidity(last, intermediates.size),
             ResponseSigningFailureReason.EXPIRED_PROOF
         )
         signingCheck(anchor != null && leaf.issuedBy(intermediates[0]))
@@ -436,31 +392,10 @@ internal class ResponseSigningVerifier(
 
         /** Longest leaf validity (`notAfter - notBefore`): 120 h plus a 5 min backdate, as the edge and issuance. */
         const val MAX_LEAF_LIFETIME_SECONDS = 432300L
-        private const val PROOF_TIME_RULE = ResponseSigningV2.RESPONSE_TIME
-        private const val NONCE_HEADER = PREFIX + "request-nonce"
-        private const val SIGNATURE_VERSION_HEADER = PREFIX + "signature-version"
-        private const val SIGNING_CERTIFICATE_HEADER = PREFIX + "signing-certificate"
-        private const val SIGNING_CHAIN_HEADER = PREFIX + "signing-chain"
-        private const val CERTIFICATE_ID_HEADER = PREFIX + "certificate-id"
-        private const val ISSUED_AT_HEADER = PREFIX + "issued-at"
-        private const val EXPIRES_AT_HEADER = PREFIX + "expires-at"
-        private const val SIGNATURE_HEADER = PREFIX + "signature"
-        const val SIGNED_HEADERS_HEADER = PREFIX + "signed-headers"
-        private const val SIGNED_RESPONSE_HEADERS_HEADER = PREFIX + "signed-response-headers"
-        private val PROOF_HEADERS = listOf(
-            SIGNATURE_VERSION_HEADER,
-            SIGNING_CERTIFICATE_HEADER,
-            SIGNING_CHAIN_HEADER,
-            CERTIFICATE_ID_HEADER,
-            ISSUED_AT_HEADER,
-            EXPIRES_AT_HEADER,
-            SIGNATURE_HEADER,
-            SIGNED_RESPONSE_HEADERS_HEADER
-        )
-        private const val MINIMUM_LEAF_NOT_BEFORE_HEADER = PREFIX + "minimum-leaf-not-before"
-        const val CAPABILITY = "response-signing-v1"
-        const val SIGNATURE_VERSION = "1"
-        private const val DOMAIN = "datadog.feature-flags.precomputed-assignments.v1"
+        private const val PROOF_TIME_RULE = ResponseSigningV1s.RESPONSE_TIME
+
+        // Domain of the local cache and admission scope only; no signature covers it.
+        private const val SCOPE_DOMAIN = "datadog.feature-flags.precomputed-assignments.v1"
         const val MAX_INTERMEDIATES = 3
         const val MAX_CERTIFICATE_BYTES = 4096
         private const val BASIC_CONSTRAINTS = "551d13"
@@ -487,100 +422,37 @@ internal class ResponseSigningVerifier(
         private const val CAPABILITIES_HEADER = "x-dd-feature-flags-capabilities"
         const val FLAG_SELECTION_IGNORED_HEADER = "dd-flag-selection-ignored"
 
-        /** Request headers that can change a signed response; each one that is present must be in the signed list. */
-        val BOUND_HEADERS = listOf(CONTENT_TYPE_HEADER, APPLICATION_ID_HEADER, CAPABILITIES_HEADER, "x-rkyv")
-
-        // The staging-only x-use-cache is not bound unless listed, but it still separates cache scopes.
+        // The staging-only x-use-cache is not signed, but it still separates cache scopes.
         private val SCOPE_HEADERS =
             listOf(CONTENT_TYPE_HEADER, APPLICATION_ID_HEADER, CAPABILITIES_HEADER, "x-rkyv", "x-use-cache")
-        private val NAME_LIST = Regex("[0-9a-z!#$%&'*+.^_`|~-]+(,[0-9a-z!#$%&'*+.^_`|~-]+)*")
-        private const val MAX_LISTED_NAMES = 32
-        private const val MAX_LISTED_NAME_BYTES = 64
 
-        fun transcript(request: Request, status: Int, headers: Headers, body: ByteArray): ByteArray {
-            val minimum = minimumNotBefore(headers)
-            val issued = seconds(single(headers, ISSUED_AT_HEADER))
-            val expires = seconds(single(headers, EXPIRES_AT_HEADER))
-            val leaf = base64(single(headers, SIGNING_CERTIFICATE_HEADER), MAX_CERTIFICATE_BYTES)
-            val intermediates = chain(headers)
-            return requestTranscript(request).apply {
-                writeShort(status).writeLong(issued).writeLong(expires).writeLong(body.size.toLong())
-                write(body.signingBytes().sha256())
-                write(leaf.signingBytes().sha256())
-                writeByte(intermediates.size)
-                intermediates.forEach { write(it.signingBytes().sha256()) }
-                headerList(signedResponseHeaders(request, headers))
-                // Draft: the edge binds the revocation floor only when it sends one, so v1 stays unchanged.
-                minimum?.let { writeByte(1).writeLong(it) }
-            }.signingBytes()
-        }
-
-        fun matchesRequest(expected: Request, actual: Request): Boolean = if (ResponseSigningV2.isV2(expected)) {
-            ResponseSigningV2.matchesRequest(expected, actual)
-        } else {
-            matchesV1Request(expected, actual)
-        }
-
-        private fun matchesV1Request(expected: Request, actual: Request): Boolean = try {
-            requestTranscript(expected, includeNonce = false).signingBytes()
-                .contentEquals(requestTranscript(actual, includeNonce = false).signingBytes()) &&
-                expected.header(NONCE_HEADER) == actual.header(NONCE_HEADER) &&
-                expected.headers.values(SIGNED_HEADERS_HEADER) == actual.headers.values(SIGNED_HEADERS_HEADER)
-        } catch (_: IllegalArgumentException) {
-            false
-        }
+        fun matchesRequest(expected: Request, actual: Request): Boolean =
+            ResponseSigningV1s.matchesRequest(expected, actual)
 
         /**
-         * Cache and admission scope; omits the RUM application ID, which each transcript still binds. The scope encodes
-         * the [SCOPE_HEADERS] that are present, not the signed list, so a verified and an unverified request share it.
+         * Cache and admission scope; omits the RUM application ID, which each signature still covers. A signed request
+         * and the unsigned request that it came from share the scope, so it does not depend on the nonce.
          */
-        fun scope(request: Request): String = if (ResponseSigningV2.isV2(request)) {
-            // A v2 request has no v1 headers; its own rules apply, and the scope is the unverified one.
-            ResponseSigningV2.signedRequest(request)
-            requestTranscript(request, includeNonce = false, validateSigning = false, includeApplicationId = false)
-                .signingBytes().signingBytes().sha256().hex()
-        } else {
-            requestTranscript(
-                request,
-                includeNonce = false,
-                includeApplicationId = false
-            ).signingBytes().signingBytes().sha256().hex()
+        fun scope(request: Request): String {
+            ResponseSigningV1s.signedRequest(request)
+            return scopeTranscript(request).signingBytes().signingBytes().sha256().hex()
         }
 
         fun unverifiedScope(request: Request): String? = try {
-            requestTranscript(request, includeNonce = false, validateSigning = false, includeApplicationId = false)
-                .signingBytes().signingBytes().sha256().hex()
+            scopeTranscript(request).signingBytes().signingBytes().sha256().hex()
         } catch (_: IllegalArgumentException) {
             null
         }
 
-        @Suppress("CyclomaticComplexMethod") // Preserve the exact wire field order.
-        private fun requestTranscript(
-            request: Request,
-            includeNonce: Boolean = true,
-            validateSigning: Boolean = true,
-            includeApplicationId: Boolean = true
-        ): Buffer {
+        private fun scopeTranscript(request: Request): Buffer {
             val url = request.url
-            val nonce = if (validateSigning) single(request.headers, NONCE_HEADER) else ""
-            if (validateSigning) {
-                signingCheck(
-                    request.method == "POST" && url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
-                        url.fragment == null
-                )
-                signingCheck(single(request.headers, SIGNATURE_VERSION_HEADER) == SIGNATURE_VERSION)
-                signingCheck(nonce.matches(Regex("[0-9a-f]{32}")))
-                val capabilities = single(request.headers, "x-dd-feature-flags-capabilities")
-                signingCheck(CAPABILITY in capabilities.split(',').map { it.trim() })
-            }
             val body = Buffer()
             try {
                 request.body?.writeTo(body)
             } catch (_: IOException) {
                 signingFailure()
             }
-            signingCheck(!validateSigning || body.size <= MAX_REQUEST_BYTES)
-            val result = Buffer().writeUtf8(DOMAIN).writeByte(0)
+            val result = Buffer().writeUtf8(SCOPE_DOMAIN).writeByte(0)
             listOf(
                 request.method.uppercase(Locale.US),
                 url.scheme,
@@ -589,30 +461,19 @@ internal class ResponseSigningVerifier(
                 url.encodedQuery?.let { "?$it" } ?: ""
             )
                 .forEach { result.lp(it.toByteArray(Charsets.UTF_8)) }
-            if (includeNonce) result.lp(hex(nonce))
-            val requestBytes = body.signingBytes()
-            val scopedBytes = if (includeNonce) requestBytes else withoutDiagnostics(requestBytes)
-            result.write(scopedBytes.signingBytes().sha256())
+            result.write(withoutDiagnostics(body.signingBytes()).signingBytes().sha256())
             result.write(single(request.headers, "dd-client-token").toByteArray(Charsets.UTF_8).signingBytes().sha256())
-            if (includeNonce) {
-                result.headerList(signedRequestHeaders(request))
-            } else {
-                // The scope keeps the list rules, so prepare() and the transport match fail as the transcript does.
-                if (validateSigning) signedRequestHeaders(request)
-                SCOPE_HEADERS.filter { includeApplicationId || it != APPLICATION_ID_HEADER }.forEach { name ->
-                    val values = request.headers.values(name)
-                    signingCheck(values.size <= 1)
-                    result.writeByte(if (values.isEmpty()) 0 else 1)
-                    if (values.isNotEmpty()) result.lp(values[0].toByteArray(Charsets.UTF_8))
-                }
+            SCOPE_HEADERS.filter { it != APPLICATION_ID_HEADER }.forEach { name ->
+                val values = request.headers.values(name)
+                signingCheck(values.size <= 1)
+                result.writeByte(if (values.isEmpty()) 0 else 1)
+                if (values.isNotEmpty()) result.lp(values[0].toByteArray(Charsets.UTF_8))
             }
             val authorization = request.headers.values("authorization")
             signingCheck(authorization.size <= 1)
             result.writeByte(if (authorization.isEmpty()) 0 else 1)
             if (authorization.isNotEmpty()) {
-                result.write(
-                    authorization[0].toByteArray(Charsets.UTF_8).signingBytes().sha256()
-                )
+                result.write(authorization[0].toByteArray(Charsets.UTF_8).signingBytes().sha256())
             }
             return result
         }
@@ -642,87 +503,6 @@ internal class ResponseSigningVerifier(
             write(bytes)
         }
 
-        /** `u8(count)`, then `lp(name) u8(1) lp(value)` for a present header or `lp(name) u8(0) lp("")` when absent. */
-        private fun Buffer.headerList(entries: Map<String, String?>) {
-            writeByte(entries.size)
-            entries.forEach { (name, value) ->
-                lp(name.toByteArray(Charsets.UTF_8))
-                writeByte(if (value == null) 0 else 1)
-                lp((value ?: "").toByteArray(Charsets.UTF_8))
-            }
-        }
-
-        /** Lowercase tokens in ascending byte order, unique, joined by commas without spaces, 1 to 32 names. */
-        private fun nameList(value: String): List<String> {
-            signingCheck(value.matches(NAME_LIST))
-            val names = value.split(',')
-            signingCheck(names.size <= MAX_LISTED_NAMES)
-            signingCheck(names.all { it.length <= MAX_LISTED_NAME_BYTES })
-            signingCheck(names.zipWithNext().all { (previous, next) -> previous < next })
-            return names
-        }
-
-        /** The signed request list with each value; every listed header must be present on exactly one line. */
-        private fun signedRequestHeaders(request: Request): Map<String, String?> {
-            val names = nameList(single(request.headers, SIGNED_HEADERS_HEADER))
-            signingCheck(CONTENT_TYPE_HEADER in names && CAPABILITIES_HEADER in names)
-            signingCheck(
-                !names.any { it == "dd-client-token" || it == "authorization" || it.startsWith(PREFIX) }
-            )
-            signingCheck(BOUND_HEADERS.all { it in names || request.headers.values(it).isEmpty() })
-            return names.associateWith { name ->
-                val value = single(request.headers, name)
-                // Only the capabilities header is a comma-separated list; a comma elsewhere means combined lines.
-                signingCheck(name == CAPABILITIES_HEADER || ',' !in value)
-                value
-            }
-        }
-
-        /** The signed response list with each value or null; any list or name failure is an invalid proof. */
-        private fun signedResponseHeaders(request: Request, headers: Headers): Map<String, String?> {
-            val names = nameList(single(headers, SIGNED_RESPONSE_HEADERS_HEADER))
-            signingCheck(CONTENT_TYPE_HEADER in names)
-            signingCheck(!hasFlagSelection(request) || FLAG_SELECTION_IGNORED_HEADER in names)
-            signingCheck(!names.any { it in PROOF_HEADERS })
-            return names.associateWith { name ->
-                val values = headers.values(name)
-                signingCheck(values.size <= 1)
-                values.firstOrNull()
-            }
-        }
-
-        /**
-         * A non-null `data.attributes.flag_selection` in the JSON:API body, as the edge decides. A top-level
-         * `flag_selection` and the URL query are not a selection.
-         */
-        private fun hasFlagSelection(request: Request): Boolean {
-            val body = Buffer()
-            try {
-                request.body?.writeTo(body)
-            } catch (_: IOException) {
-                signingFailure()
-            }
-            return try {
-                val root = JsonParser.parseString(body.signingBytes().toString(Charsets.UTF_8))
-                    .takeIf { it.isJsonObject }?.asJsonObject
-                val attributes = root?.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
-                    ?.get("attributes")?.takeIf { it.isJsonObject }?.asJsonObject
-                attributes?.get("flag_selection")?.isJsonNull == false
-            } catch (_: JsonParseException) {
-                false
-            }
-        }
-
-        /** Intermediates in header order: 1 to 3 strict base64 DER entries joined by commas without spaces. */
-        private fun chain(headers: Headers): List<ByteArray> {
-            val value = single(headers, SIGNING_CHAIN_HEADER)
-            val maxEntry = ((MAX_CERTIFICATE_BYTES + 2) / 3) * 4
-            signingCheck(value.length <= MAX_INTERMEDIATES * (maxEntry + 1))
-            val entries = value.split(',')
-            signingCheck(entries.size in 1..MAX_INTERMEDIATES)
-            return entries.map { base64(it, MAX_CERTIFICATE_BYTES) }
-        }
-
         // RFC 5280 requires at least one purpose; other purposes stay allowed.
         private fun extendedKeyUsages(bytes: ByteArray): Set<String> {
             val purposes = SigningDer.read(bytes).sequence()
@@ -740,13 +520,6 @@ internal class ResponseSigningVerifier(
             var value = 0L
             for (byte in node.value) value = (value shl 8) or (byte.toInt() and 255).toLong()
             return value
-        }
-
-        /** Draft `minimum-leaf-not-before`: absent, or exactly one canonical unix-seconds value. */
-        private fun minimumNotBefore(headers: Headers): Long? {
-            val values = headers.values(MINIMUM_LEAF_NOT_BEFORE_HEADER)
-            signingCheck(values.size <= 1)
-            return values.firstOrNull()?.let { seconds(it) }
         }
 
         private fun single(headers: Headers, name: String): String {

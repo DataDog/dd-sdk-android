@@ -147,14 +147,13 @@ internal class ResponseSigningClientTest {
         // Then
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
         assertThat(requests).hasSize(1)
-        assertThat(requests.single().header(PREFIX + "signature-version"))
-            .isEqualTo(if (mode == ResponseSigningMode.OFF) null else "1")
+        assertThat(requests.single().header("accept-signature") != null).isEqualTo(mode != ResponseSigningMode.OFF)
         if (mode == ResponseSigningMode.REQUIRED) assertThat(store.operations).isZero()
     }
 
     @ParameterizedTest
     @EnumSource(ResponseSigningMode::class)
-    fun `M list each bound header W setEvaluationContext() {all modes}`(mode: ResponseSigningMode) {
+    fun `M cover each bound header W setEvaluationContext() {all modes}`(mode: ResponseSigningMode) {
         // Given
         updateApp("app-1")
         create(mode)
@@ -163,11 +162,11 @@ internal class ResponseSigningClientTest {
         queue.removeFirst().run()
         // Then
         val request = requests.single()
+        assertThat(request.header("dd-application-id")).isEqualTo("app-1")
         if (mode == ResponseSigningMode.OFF) {
-            assertThat(request.header(PREFIX + "signed-headers")).isNull()
+            assertThat(request.header("accept-signature")).isNull()
         } else {
-            assertThat(request.header(PREFIX + "signed-headers"))
-                .isEqualTo("content-type,dd-application-id,x-dd-feature-flags-capabilities")
+            // The signer covers each bound request header that it received, and the SDK requires that coverage.
             assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
         }
     }
@@ -212,19 +211,18 @@ internal class ResponseSigningClientTest {
     }
 
     @Test
-    fun `M reject the proof W setEvaluationContext() {selection sent, response list omits the ignored reason}`() {
+    fun `M ignore an uncovered ignored reason W setEvaluationContext() {selection sent, reason not covered}`() {
         // Given
         flagSelectionTags = listOf("team:payments")
+        flagSelectionIgnored = "too_many_values"
         listSelectionIgnored = false
         create(ResponseSigningMode.REQUIRED)
-        val failures = mutableListOf<Throwable>()
         // When
-        testedClient.setEvaluationContext(EvaluationContext("subject"), failureCallback(failures))
+        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()
-        // Then
-        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
-        assertThat((failures.single() as FlagsResponseSigningException).reason)
-            .isEqualTo(ResponseSigningFailureReason.INVALID_PROOF)
+        // Then the proof verifies, and the SDK never acts on the header that the signature does not cover
+        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
+        assertThat(userMessages).noneMatch { it.contains("flagSelection was ignored") }
     }
 
     @ParameterizedTest
@@ -713,15 +711,13 @@ internal class ResponseSigningClientTest {
         assertThat(request.headers).isEqualTo(baseline.headers)
         assertThat(request.url).isEqualTo(baseline.url)
         assertThat(baseline.headers.names().map { it.lowercase() })
-            .doesNotContain("x-stream", PREFIX + "signature-version", PREFIX + "request-nonce")
-        assertThat(baseline.header("X-DD-FEATURE-FLAGS-CAPABILITIES").orEmpty())
-            .doesNotContain("response-signing-v1")
+            .doesNotContain("x-stream", "accept-signature", "content-digest")
         // A signed proof on the response is ignored without opt in.
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
     }
 
     @Test
-    fun `M send the v1 opt-in request W setEvaluationContext() {staging opt in}`() {
+    fun `M send the signed request W setEvaluationContext() {staging opt in}`() {
         // Given
         create(ResponseSigningMode.REQUIRED)
         // When
@@ -730,13 +726,16 @@ internal class ResponseSigningClientTest {
             queue.removeFirst().run()
         }
         // Then
-        val nonces = requests.map { checkNotNull(it.header(PREFIX + "request-nonce")) }
-        assertThat(nonces).allSatisfy { assertThat(it).matches("[0-9a-f]{32}") }
+        val nonces = requests.map {
+            checkNotNull(Regex("nonce=\"([0-9a-f]{32})\"").find(it.header("accept-signature").orEmpty())).groupValues[1]
+        }
         assertThat(nonces.distinct()).hasSize(2)
         requests.forEach {
-            assertThat(it.headers.values(PREFIX + "signature-version")).containsExactly("1")
+            assertThat(it.headers.values("accept-signature")).hasSize(1)
+            assertThat(it.headers.values("content-digest")).hasSize(1)
             assertThat(it.header("X-stream")).isNull()
-            assertThat(it.header("X-DD-FEATURE-FLAGS-CAPABILITIES")?.split(',')).contains("response-signing-v1")
+            assertThat(it.headers.names().map { name -> name.lowercase() })
+                .doesNotContain(PREFIX + "signature-version", PREFIX + "request-nonce", PREFIX + "signed-headers")
         }
     }
 
@@ -879,7 +878,7 @@ internal class ResponseSigningClientTest {
         // When
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()
-        // Then the transcript still binds the application ID that the request sent.
+        // Then the signature still covers the application ID that the request sent.
         assertThat(requests.single().header("dd-application-id")).isEqualTo("application-a")
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
@@ -1074,7 +1073,7 @@ internal class ResponseSigningClientTest {
                 "flags.response_signing observe unverified missing-proof"
             )
         assertThat(signingEvents()).allSatisfy {
-            assertThat(it.keys).isSubsetOf("mode", "result", "reason", "sdk_version", "site")
+            assertThat(it.keys).isSubsetOf("mode", "result", "reason", "rule", "signing_skipped", "sdk_version", "site")
             assertThat(it["mode"]).isEqualTo("observe")
         }
         assertThat(signingEvents().map { it["result"] to it["reason"] }.distinct())

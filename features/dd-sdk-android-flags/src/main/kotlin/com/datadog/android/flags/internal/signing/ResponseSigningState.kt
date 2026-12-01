@@ -24,7 +24,6 @@ import java.security.SecureRandom
  * @param testTrustedRoots test-only anchors; empty in production, which pins [ResponseSigningTrustRoots.STAGING_ROOT]
  * @param expireVerifiedFlags REQUIRED only: true stops serving verified flags at proof expiry instead of going stale
  * @param buildFloor the verifier clock floor in unix seconds; tests that replay older fixtures set 0
- * @param version the proof format that signed requests ask for
  * @param maxStaleAgeMs REQUIRED only: how long the client serves expired verified flags as Stale, on elapsed time
  */
 internal data class ResponseSigningConfiguration(
@@ -32,7 +31,6 @@ internal data class ResponseSigningConfiguration(
     val testTrustedRoots: List<String> = emptyList(),
     val expireVerifiedFlags: Boolean = false,
     val buildFloor: Long = ResponseSigningVerifier.BUILD_FLOOR,
-    val version: ResponseSigningVersion = ResponseSigningVersion.V2,
     val maxStaleAgeMs: Long = DEFAULT_MAX_STALE_AGE_MS
 ) {
     /** REQUIRED only: how long expired verified flags stay served as Stale, in seconds; 0 with [expireVerifiedFlags]. */
@@ -44,15 +42,6 @@ internal data class ResponseSigningConfiguration(
     }
 
     val anchors: List<String> get() = testTrustedRoots.ifEmpty { listOf(ResponseSigningTrustRoots.STAGING_ROOT) }
-}
-
-/** Prototype: v2 (the RFC 9421 profile) is the default, and v1 stays available so that the two can be compared. */
-internal enum class ResponseSigningVersion {
-    /** Custom binary transcript, with the `x-datadog-feature-flags-*` request and proof headers. */
-    V1,
-
-    /** RFC 9421 HTTP Message Signatures, with `Accept-Signature` and `Content-Digest` on the request. */
-    V2
 }
 
 /** Serializes request generations with admission; no response can change trust anchors. */
@@ -175,10 +164,7 @@ internal class ResponseSigningState(
     fun prepare(original: Request, requestGeneration: Long): Preparation = try {
         val nonce = ByteArray(NONCE_BYTES)
         SecureRandom().nextBytes(nonce)
-        val request = when (configuration.version) {
-            ResponseSigningVersion.V1 -> prepareV1(original, nonce)
-            ResponseSigningVersion.V2 -> ResponseSigningV2.prepare(original, nonce.signingBytes().hex())
-        }
+        val request = ResponseSigningV1s.prepare(original, nonce.signingBytes().hex())
         val scope = ResponseSigningVerifier.scope(request)
         admit(requestGeneration) { expectedScope = scope }
         Preparation(request, null)
@@ -192,28 +178,6 @@ internal class ResponseSigningState(
         prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNSUPPORTED_REQUEST)
     } catch (_: ProviderException) {
         prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNAVAILABLE_CRYPTO)
-    }
-
-    // prepare() handles the IllegalStateException of each build().
-    @Suppress("UnsafeThirdPartyFunctionCall")
-    private fun prepareV1(original: Request, nonce: ByteArray): Request {
-        val capabilities = original.header("x-dd-feature-flags-capabilities")
-            ?.split(',')?.map { it.trim() }?.toMutableSet() ?: mutableSetOf()
-        capabilities.add(ResponseSigningVerifier.CAPABILITY)
-        // The edge buffers responses it signs, so the request keeps its ordinary transport selection.
-        val withCapabilities = original.newBuilder()
-            .header("x-dd-feature-flags-capabilities", capabilities.sorted().joinToString(","))
-            .build()
-        // The list names every bound header that the request carries, so the edge binds each name and value.
-        val signedHeaders = ResponseSigningVerifier.BOUND_HEADERS
-            .filter { withCapabilities.headers.values(it).isNotEmpty() }
-            .sorted()
-            .joinToString(",")
-        return withCapabilities.newBuilder()
-            .header(ResponseSigningVerifier.SIGNED_HEADERS_HEADER, signedHeaders)
-            .header(ResponseSigningVerifier.PREFIX + "signature-version", ResponseSigningVerifier.SIGNATURE_VERSION)
-            .header(ResponseSigningVerifier.PREFIX + "request-nonce", nonce.signingBytes().hex())
-            .build()
     }
 
     private fun prepareUnverified(
@@ -232,7 +196,7 @@ internal class ResponseSigningState(
 
     /**
      * The shared telemetry event for every outcome; a failure also logs the user message (an error when required).
-     * [rule] is the v2 rule code of the failure; it goes to telemetry and the maintainer log, never to the user message.
+     * [rule] is the rule code of the failure; it goes to telemetry and the maintainer log, never to the user message.
      * [skipped] is the unauthenticated `x-datadog-feature-flags-signing-skipped` value of an unverified response; it is a
      * diagnostic only, for the maintainer log and OBSERVE telemetry, and never changes a decision.
      */
@@ -252,7 +216,7 @@ internal class ResponseSigningState(
             logger.log(
                 InternalLogger.Level.INFO,
                 InternalLogger.Target.MAINTAINER,
-                { "Flag response signing v2 failed: ${failure.code} ($rule)" },
+                { "Flag response signing failed: ${failure.code} ($rule)" },
                 onlyOnce = true
             )
         }

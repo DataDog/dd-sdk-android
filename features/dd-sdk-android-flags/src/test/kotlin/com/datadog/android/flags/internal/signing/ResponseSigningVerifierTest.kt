@@ -11,14 +11,9 @@ package com.datadog.android.flags.internal.signing
 import com.datadog.android.DatadogSite
 import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ResponseSigningMode
-import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import okhttp3.Headers
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okio.ByteString.Companion.decodeBase64
-import okio.ByteString.Companion.toByteString
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.DynamicTest
@@ -82,54 +77,6 @@ internal class ResponseSigningVerifierTest {
     }
 
     @TestFactory
-    fun `M match every central manifest vector W verify()`(): List<DynamicTest> {
-        // Given
-        val manifest = resource("manifest.json")
-        check(manifest["schema_version"].asInt == 1)
-        val suites = manifest.getAsJsonObject("files")
-        check(suites.size() > 0)
-        return suites.keySet().sorted().flatMap { name ->
-            val metadata = suites.getAsJsonObject(name)
-            val raw = resourceBytes("response-signing-v1/$name")
-            check(raw.toByteString().sha256().hex() == metadata["sha256"].asString)
-            val corpus = JsonParser.parseString(raw.toString(Charsets.UTF_8)).asJsonObject
-            val cases = corpus.getAsJsonArray("cases")
-            check(cases.size() == metadata["response_cases"].asInt)
-            check(cases.count { it.asJsonObject["expected_accept"].asBoolean } == metadata["accepted"].asInt)
-            cases.map { entry ->
-                val vector = entry.asJsonObject
-                DynamicTest.dynamicTest("$name: ${vector["id"].asString}") {
-                    // A case anchor replaces the file anchor (root-profile cases).
-                    val anchor = (vector["anchor_der_base64"] ?: corpus["anchor_der_base64"]).asString
-                    val testedVerifier = ResponseSigningVerifier(listOf(anchor))
-                    // When
-                    val result = verify(testedVerifier, vector)
-                    // Then
-                    assertThat(result.proof != null).isEqualTo(vector["expected_accept"].asBoolean)
-                    if (!vector["expected_accept"].asBoolean) {
-                        // Every rejected vector names the shared cross-SDK reason code.
-                        assertThat(result.failure?.code).isEqualTo(vector["sdk_reason"].asString)
-                    }
-                    if (vector["expected_accept"].asBoolean) {
-                        val response = vector.getAsJsonObject("response")
-                        val transcript = ResponseSigningVerifier.transcript(
-                            request(vector),
-                            response["status"].asInt,
-                            headers(response.getAsJsonArray("headers")),
-                            bytes(response["body_base64"].asString)
-                        )
-                        assertThat(transcript.toByteString().base64()).isEqualTo(vector["transcript_base64"].asString)
-                        // The SDK acts only on the verified response values, in list order.
-                        val expected = vector.getAsJsonObject("verified_response_headers").entrySet()
-                            .map { (header, value) -> header to value.takeUnless { it.isJsonNull }?.asString }
-                        assertThat(checkNotNull(result.proof).responseHeaders.toList()).isEqualTo(expected)
-                    }
-                }
-            }
-        }
-    }
-
-    @TestFactory
     fun `M decode certificate validity W signingTime()`(): List<DynamicTest> = listOf(
         Triple(23, "500101000000Z", -631152000L),
         Triple(23, "700101000000Z", 0L),
@@ -162,33 +109,8 @@ internal class ResponseSigningVerifierTest {
         }
     }
 
-    private fun request(vector: JsonObject): Request {
-        val input = vector.getAsJsonObject("request")
-        return Request.Builder().url(input["url"].asString)
-            .headers(headers(input.getAsJsonArray("headers")))
-            .method(input["method"].asString, bytes(input["body_base64"].asString).toRequestBody())
-            .build()
-    }
-
-    private fun verify(verifier: ResponseSigningVerifier, vector: JsonObject): ResponseSigningVerifier.Verification {
-        val response = vector.getAsJsonObject("response")
-        return verifier.verification(
-            request(vector),
-            response["status"].asInt,
-            headers(response.getAsJsonArray("headers")),
-            bytes(response["body_base64"].asString),
-            vector["now"].asLong
-        )
-    }
-
-    private fun headers(values: JsonArray): Headers = Headers.Builder().apply {
-        values.forEach { add(it.asJsonArray[0].asString, it.asJsonArray[1].asString) }
-    }.build()
-
-    private fun bytes(value: String): ByteArray = checkNotNull(value.decodeBase64()).toByteArray()
-
     private fun resource(name: String): JsonObject =
-        JsonParser.parseString(resourceBytes("response-signing-v1/$name").toString(Charsets.UTF_8)).asJsonObject
+        JsonParser.parseString(resourceBytes("response-signing-v2/$name").toString(Charsets.UTF_8)).asJsonObject
 
     private fun resourceBytes(path: String): ByteArray = checkNotNull(javaClass.classLoader)
         .getResourceAsStream(path).let { checkNotNull(it) }.use { it.readBytes() }

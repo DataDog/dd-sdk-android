@@ -13,7 +13,7 @@ import com.datadog.android.flags.ResponseSigningFailureReason
 
 /**
  * A bounded validation failure that keeps its reason; it is an [IllegalArgumentException] for existing catches.
- * [rule] is the v2 rule code (see [ResponseSigningV2]), or null for v1.
+ * [rule] is the rule code (see [ResponseSigningV1s]), or null for a check outside it.
  */
 internal class SigningCheckException(
     val reason: ResponseSigningFailureReason,

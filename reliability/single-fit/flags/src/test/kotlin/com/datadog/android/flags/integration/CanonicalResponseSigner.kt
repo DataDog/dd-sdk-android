@@ -11,12 +11,9 @@ import com.google.gson.JsonParser
 import okhttp3.Headers
 import okhttp3.Request
 import okhttp3.Response
-import okio.Buffer
 import okio.ByteString.Companion.decodeBase64
-import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.toByteString
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
+import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.Signature
@@ -24,13 +21,25 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.PKCS8EncodedKeySpec
 
-/** Signs canonical v1 chain response bytes with the test CA fixture key, independently of the SDK verifier. */
+/**
+ * Signs RFC 9421 profile responses with the test CA fixture key, as the edge does, independently of the SDK verifier.
+ */
 internal object CanonicalResponseSigner {
     private const val PREFIX = "x-datadog-feature-flags-"
     const val DEFAULT_CREDENTIAL = "two-intermediates"
     private const val CONTENT_TYPE_HEADER = "content-type"
     private const val CONTENT_TYPE = "application/json"
     private const val SELECTION_IGNORED_HEADER = "dd-flag-selection-ignored"
+    private val P256_N = BigInteger("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 16)
+    private val BOUND_REQUEST_HEADERS = listOf(
+        "authorization",
+        "content-type",
+        "dd-application-id",
+        "dd-assignment-token",
+        "dd-service",
+        "x-rkyv",
+        "x-dd-feature-flags-capabilities"
+    )
 
     /** Another generation under the same test root, with a different leaf and lower intermediate. */
     const val ROTATED_CREDENTIAL = "rotated-lower-intermediate"
@@ -47,9 +56,8 @@ internal object CanonicalResponseSigner {
         .lines().filter { it.isNotBlank() && !it.startsWith("-----") }.joinToString("")
 
     /**
-     * [minimumNotBefore] adds the draft revocation header, bound into the transcript. The signed response list is the
-     * default edge list; [flagSelectionIgnored] sets its `dd-flag-selection-ignored` value, and
-     * [listSelectionIgnored] false leaves that name out of the list.
+     * [minimumNotBefore] adds the covered revocation header. [flagSelectionIgnored] sets the covered
+     * `dd-flag-selection-ignored` value, and [listSelectionIgnored] false sends that header without covering it.
      */
     fun response(
         request: Request,
@@ -81,6 +89,7 @@ internal object CanonicalResponseSigner {
     fun leafCertificate(credentialName: String): String =
         credential(credentialName)["certificate_der_base64"].asString
 
+    @Suppress("LongMethod") // One signature base, built in the edge order.
     private fun signedHeaders(
         request: Request,
         body: ByteArray,
@@ -90,67 +99,70 @@ internal object CanonicalResponseSigner {
         flagSelectionIgnored: String?,
         listSelectionIgnored: Boolean
     ): Headers {
+        val accept = request.header("accept-signature") ?: return Headers.Builder().build()
         val credential = credential(credentialName)
-        val leaf = bytes(credential["certificate_der_base64"].asString)
-        val intermediates = credential.getAsJsonArray("intermediates_der_base64").map { it.asString }
-        if (request.header(PREFIX + "request-nonce") == null) return Headers.Builder().build()
-        val output = ByteArrayOutputStream()
-        val transcript = DataOutputStream(output)
-        transcript.write("datadog.feature-flags.precomputed-assignments.v1\u0000".toByteArray())
-        fun lp(bytes: ByteArray) { transcript.writeInt(bytes.size); transcript.write(bytes) }
-        val url = request.url
-        val defaultPort = mapOf("https" to 443, "http" to 80)[url.scheme]
-        val authority = url.host + if (url.port == defaultPort) "" else ":${url.port}"
-        listOf(request.method, url.scheme, authority, url.encodedPath, url.encodedQuery?.let { "?$it" } ?: "")
-            .forEach { lp(it.toByteArray()) }
-        lp(checkNotNull(request.header(PREFIX + "request-nonce")).decodeHex().toByteArray())
-        transcript.write(sha(Buffer().also { request.body?.writeTo(it) }.readByteArray()))
-        transcript.write(sha(checkNotNull(request.header("dd-client-token")).toByteArray()))
-        fun list(entries: List<Pair<String, String?>>) {
-            transcript.writeByte(entries.size)
-            entries.forEach { (name, value) ->
-                lp(name.toByteArray())
-                transcript.writeByte(if (value == null) 0 else 1)
-                lp((value ?: "").toByteArray())
-            }
-        }
-        // The edge writes each listed request header that it received.
-        list(checkNotNull(request.header(PREFIX + "signed-headers")).split(',').map { it to request.header(it) })
-        transcript.writeByte(0)
-        transcript.writeShort(200)
-        transcript.writeLong(issuedAt)
-        transcript.writeLong(issuedAt + 300)
-        transcript.writeLong(body.size.toLong())
-        transcript.write(sha(body)); transcript.write(sha(leaf))
-        transcript.writeByte(intermediates.size)
-        intermediates.forEach { transcript.write(sha(bytes(it))) }
-        val responseHeaders = listOfNotNull(
+        val leaf = credential["certificate_der_base64"].asString
+        val response = linkedMapOf(
             CONTENT_TYPE_HEADER to CONTENT_TYPE,
-            (SELECTION_IGNORED_HEADER to flagSelectionIgnored).takeIf { listSelectionIgnored }
+            PREFIX + "content-digest" to digest(body),
+            PREFIX + "signing-certificate" to leaf,
+            PREFIX + "signing-chain" to credential.getAsJsonArray("intermediates_der_base64").joinToString(",") {
+                it.asString
+            }
         )
-        list(responseHeaders)
-        minimumNotBefore?.let {
-            transcript.writeByte(1)
-            transcript.writeLong(it)
-        }
-        val key = KeyFactory.getInstance(
-            "EC"
-        ).generatePrivate(PKCS8EncodedKeySpec(bytes(credential["private_key_pkcs8_der_base64"].asString)))
-        val signature = Signature.getInstance("SHA256withECDSA").apply {
-            initSign(key); update(output.toByteArray())
+        minimumNotBefore?.let { response[PREFIX + "minimum-leaf-not-before"] = it.toString() }
+        flagSelectionIgnored?.let { response[SELECTION_IGNORED_HEADER] = it }
+        // The edge covers the Accept-Signature list, each received request header of the allowed set, then the
+        // headers that it acts on.
+        val required = Regex("ffe=\\(([^)]*)\\)").find(accept)?.groupValues?.get(1).orEmpty().split(' ')
+        val components = required + BOUND_REQUEST_HEADERS.filter { request.header(it) != null }.map { "\"$it\";req" } +
+            listOfNotNull(
+                minimumNotBefore?.let { "\"${PREFIX}minimum-leaf-not-before\"" },
+                flagSelectionIgnored?.takeIf { listSelectionIgnored }?.let { "\"$SELECTION_IGNORED_HEADER\"" }
+            )
+        val nonce = checkNotNull(Regex("nonce=\"([0-9a-f]{32})\"").find(accept)).groupValues[1]
+        val params = "(" + components.joinToString(" ") + ");created=$issuedAt;expires=${issuedAt + 300}" +
+            ";nonce=\"$nonce\";keyid=\"${sha(bytes(leaf)).toByteString().hex()}\";alg=\"ecdsa-p256-sha256\"" +
+            ";tag=\"datadog.feature-flags.precomputed-assignments.v2\""
+        val url = request.url
+        val base = components.map { component ->
+            val name = component.substringAfter('"').substringBefore('"')
+            val value = when (name) {
+                "@status" -> "200"
+                "@method" -> request.method
+                "@authority" -> url.host + if (url.port == 443) "" else ":${url.port}"
+                "@path" -> url.encodedPath
+                "@query" -> "?" + (url.encodedQuery ?: "")
+                else -> if (";req" in component) request.header(name) else response[name]
+            }
+            "$component: $value"
+        } + "\"@signature-params\": $params"
+        val key = KeyFactory.getInstance("EC")
+            .generatePrivate(PKCS8EncodedKeySpec(bytes(credential["private_key_pkcs8_der_base64"].asString)))
+        val der = Signature.getInstance("SHA256withECDSA").apply {
+            initSign(key)
+            update(base.joinToString("\n").toByteArray(Charsets.US_ASCII))
         }.sign()
         return Headers.Builder()
-            .add(PREFIX + "signature-version", "1")
-            .add(PREFIX + "signing-certificate", credential["certificate_der_base64"].asString)
-            .add(PREFIX + "signing-chain", intermediates.joinToString(","))
-            .add(PREFIX + "certificate-id", sha(leaf).toByteString().hex())
-            .add(PREFIX + "issued-at", issuedAt.toString())
-            .add(PREFIX + "expires-at", (issuedAt + 300).toString())
-            .add(PREFIX + "signature", signature.toByteString().base64())
-            .add(PREFIX + "signed-response-headers", responseHeaders.joinToString(",") { it.first })
-            .apply { responseHeaders.forEach { (name, value) -> value?.let { add(name, it) } } }
-            .apply { minimumNotBefore?.let { add(PREFIX + "minimum-leaf-not-before", it.toString()) } }
+            .apply { response.forEach { (name, value) -> add(name, value) } }
+            .add("signature-input", "ffe=$params")
+            .add("signature", "ffe=:${raw(der).toByteString().base64()}:")
             .build()
+    }
+
+    private fun digest(body: ByteArray): String = "sha-256=:${sha(body).toByteString().base64()}:"
+
+    /** DER `SEQUENCE { INTEGER r, INTEGER s }` to raw low-s `r || s`. */
+    private fun raw(der: ByteArray): ByteArray {
+        val rLength = der[3].toInt()
+        val r = BigInteger(der.copyOfRange(4, 4 + rLength))
+        val s = BigInteger(der.copyOfRange(6 + rLength, der.size))
+        return unsigned(r) + unsigned(if (s > P256_N.shiftRight(1)) P256_N - s else s)
+    }
+
+    private fun unsigned(value: BigInteger): ByteArray {
+        val bytes = value.toByteArray().dropWhile { it == 0.toByte() }.toByteArray()
+        return ByteArray(32 - bytes.size) + bytes
     }
 
     private fun bytes(value: String): ByteArray = checkNotNull(value.decodeBase64()).toByteArray()

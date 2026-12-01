@@ -28,7 +28,7 @@ import org.junit.jupiter.api.TestFactory
  * The corpus `sdk_reason` is normative. A `platform_dependent` case must only reject. The Android verifier reports one
  * rule code for every v1 chain rule, so the test compares the rule code only outside the v1 chain rules.
  */
-internal class ResponseSigningV2ConformanceTest {
+internal class ResponseSigningV1sConformanceTest {
 
     @TestFactory
     fun `M match the corpus W verification() {v2 response cases}`(): List<DynamicTest> =
@@ -66,7 +66,7 @@ internal class ResponseSigningV2ConformanceTest {
                             .isEqualTo(case["sdk_reason"].asString)
                     }
                     // OkHttp keeps repeated field lines apart, so the informative rule codes also match.
-                    if (result.rule != ResponseSigningV2.CHAIN) {
+                    if (result.rule != ResponseSigningV1s.CHAIN) {
                         assertThat(result.rule).isEqualTo(case["rejection_reason"].asString)
                     }
                 }
@@ -82,7 +82,7 @@ internal class ResponseSigningV2ConformanceTest {
         // When
         val bases = accepted.associate { case ->
             val response = case.getAsJsonObject("response")
-            case["id"].asString to ResponseSigningV2(ResponseSigningVerifier(emptyList())).signatureBase(
+            case["id"].asString to ResponseSigningV1s(ResponseSigningVerifier(emptyList())).signatureBase(
                 request(case.getAsJsonObject("request")),
                 response["status"].asInt,
                 headers(response.getAsJsonArray("headers"))
@@ -108,7 +108,7 @@ internal class ResponseSigningV2ConformanceTest {
         val nonce = Regex("nonce=\"([0-9a-f]{32})\"").find(sent)?.groupValues?.get(1)
 
         // When
-        val value = ResponseSigningV2.acceptSignature(checkNotNull(nonce))
+        val value = ResponseSigningV1s.acceptSignature(checkNotNull(nonce))
 
         // Then
         assertThat(value).isEqualTo(sent)
@@ -133,10 +133,10 @@ internal class ResponseSigningV2ConformanceTest {
          * Rules that the red team asked for after this corpus pin, each with the rule code that the SDK now reports.
          * Remove an entry when the pinned corpus has the rule.
          */
-        private val PROFILE_OVERRIDES = mapOf("valid-high-s-signature" to ResponseSigningV2.SIGNATURE_HIGH_S)
+        private val PROFILE_OVERRIDES = mapOf("valid-high-s-signature" to ResponseSigningV1s.SIGNATURE_HIGH_S)
 
         private val corpus: JsonObject by lazy {
-            val stream = checkNotNull(ResponseSigningV2ConformanceTest::class.java.classLoader)
+            val stream = checkNotNull(ResponseSigningV1sConformanceTest::class.java.classLoader)
                 .getResourceAsStream("response-signing-v2/corpus.json")
             JsonParser.parseString(checkNotNull(stream).use { it.readBytes() }.toString(Charsets.UTF_8)).asJsonObject
         }

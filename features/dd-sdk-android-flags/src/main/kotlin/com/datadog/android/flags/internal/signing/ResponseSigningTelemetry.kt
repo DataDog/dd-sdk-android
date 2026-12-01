@@ -31,7 +31,7 @@ internal class ResponseSigningTelemetry(
     private val sdkVersion: String
 ) {
     /**
-     * [rule] is a v2 rule code, and [skipped] the sanitized `signing-skipped` reason of an unsigned response. Both are
+     * [rule] is a rule code, and [skipped] the sanitized `signing-skipped` reason of an unsigned response. Both are
      * properties only, so they add no telemetry identity. [skipped] is reported in OBSERVE only.
      */
     fun report(
