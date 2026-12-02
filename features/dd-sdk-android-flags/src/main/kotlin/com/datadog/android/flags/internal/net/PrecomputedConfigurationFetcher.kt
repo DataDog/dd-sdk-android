@@ -19,6 +19,7 @@ import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Di
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Fetch
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Sdk
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Trigger
+import com.datadog.android.flags.internal.serialization.JavaScriptJson
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
 import com.datadog.android.flags.model.EvaluationContext
@@ -127,7 +128,7 @@ internal class PrecomputedConfigurationFetcher(
 
     /**
      * Returns the context for the request factory, which sends string attributes. Like the browser, a string attribute
-     * is sent as is, and another value as its JSON text.
+     * is sent as is, and another value as `JSON.stringify` writes it, so `30.0` is `30`.
      */
     private fun requestContext(context: JsonObject): EvaluationContext {
         val attributes = mutableMapOf<String, String>()
@@ -135,7 +136,7 @@ internal class PrecomputedConfigurationFetcher(
             when (key) {
                 TARGETING_KEY -> Unit
                 AssignmentAuthorization.ATTRIBUTE -> assignmentToken(value)?.let { attributes[key] = it }
-                else -> attributes[key] = if (isString(value)) value.asString else value.toString()
+                else -> attributes[key] = if (isString(value)) value.asString else JavaScriptJson.stringify(value)
             }
         }
         return EvaluationContext(context.get(TARGETING_KEY)?.asString.orEmpty(), attributes)

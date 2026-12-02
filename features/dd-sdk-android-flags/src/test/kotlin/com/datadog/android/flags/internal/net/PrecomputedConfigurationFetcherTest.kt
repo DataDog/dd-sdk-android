@@ -244,6 +244,37 @@ internal class PrecomputedConfigurationFetcherTest {
     }
 
     @Test
+    fun `M write numbers as JavaScript does W fetch() { typed numbers }`() {
+        // Given
+        val context = context("nested" to "{\"ratio\":2.50,\"items\":[1e21,0.1]}").apply {
+            addProperty("age", 30.0)
+            addProperty("large", 1.5e21)
+            addProperty("small", 1e-7)
+            addProperty("nan", Double.NaN)
+        }
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
+            PrecomputedAssignmentsResponse(fakeBody, null)
+
+        // When
+        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
+
+        // Then
+        assertThat(result.configuration.context?.get("age")?.asDouble).isEqualTo(30.0)
+        argumentCaptor<EvaluationContext> {
+            verify(mockAssignmentsReader).readPrecomputedFlags(capture(), eq(fakeDatadogContext), any())
+            assertThat(firstValue.attributes).isEqualTo(
+                mapOf(
+                    "nested" to "{\"ratio\":2.5,\"items\":[1e+21,0.1]}",
+                    "age" to "30",
+                    "large" to "1.5e+21",
+                    "small" to "1e-7",
+                    "nan" to "null"
+                )
+            )
+        }
+    }
+
+    @Test
     fun `M keep the configuration apart from the caller W fetch() { caller changes the context afterwards }`() {
         // Given
         val context = context("plan" to "\"premium\"")
