@@ -151,7 +151,7 @@ internal class PainterBitmapSnapshotterTest {
                 verify(mockSnapshot).recycle()
                 mockInternalLogger.verifyLog(
                     InternalLogger.Level.ERROR,
-                    listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+                    InternalLogger.Target.MAINTAINER,
                     "Failed to snapshot Compose painter",
                     throwable = fakeException,
                     onlyOnce = true
@@ -183,7 +183,7 @@ internal class PainterBitmapSnapshotterTest {
                 verify(mockSnapshot).recycle()
                 mockInternalLogger.verifyLog(
                     InternalLogger.Level.ERROR,
-                    listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+                    InternalLogger.Target.MAINTAINER,
                     "Failed to snapshot Compose painter",
                     throwable = fakeException,
                     onlyOnce = true
@@ -211,7 +211,7 @@ internal class PainterBitmapSnapshotterTest {
             verifyNoInteractions(mockSnapshot)
             mockInternalLogger.verifyLog(
                 InternalLogger.Level.ERROR,
-                listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+                InternalLogger.Target.MAINTAINER,
                 "Failed to snapshot Compose painter",
                 throwable = fakeException,
                 onlyOnce = true

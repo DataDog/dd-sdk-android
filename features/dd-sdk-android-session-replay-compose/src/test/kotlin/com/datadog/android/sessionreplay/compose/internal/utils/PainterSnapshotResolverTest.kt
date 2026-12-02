@@ -29,6 +29,7 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
@@ -151,12 +152,17 @@ internal class PainterSnapshotResolverTest {
     @Test
     fun `M log and return null W resolveSnapshot() { custom scale fails }`(
         @StringForgery fakeMessage: String,
-        @IntForgery(min = 1, max = 100) fakeDimension: Int
+        @IntForgery(min = 1, max = 100) fakeDimension: Int,
+        forge: Forge
     ) {
         // Given
         val fakeSize = Size(fakeDimension.toFloat(), fakeDimension.toFloat())
         val stubScale = mock<ContentScale>()
-        val fakeException = AssertionError(fakeMessage)
+        val fakeException = forge.anElementFrom(
+            AssertionError(fakeMessage),
+            LinkageError(fakeMessage),
+            IllegalStateException(fakeMessage)
+        )
         whenever(mockPainter.intrinsicSize) doReturn fakeSize
         whenever(mockSemanticsNode.size) doReturn IntSize(fakeDimension, fakeDimension)
         whenever(stubScale.computeScaleFactor(fakeSize, fakeSize)).thenAnswer { throw fakeException }
@@ -175,11 +181,41 @@ internal class PainterSnapshotResolverTest {
         verifyNoInteractions(mockPainterBitmapSnapshotter)
         mockInternalLogger.verifyLog(
             InternalLogger.Level.ERROR,
-            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            InternalLogger.Target.MAINTAINER,
             "Failed to resolve Compose painter size",
             throwable = fakeException,
             onlyOnce = true
         )
+    }
+
+    @Test
+    fun `M propagate error W resolveSnapshot() { custom scale throws fatal error }`(
+        @StringForgery fakeMessage: String,
+        @IntForgery(min = 1, max = 100) fakeDimension: Int,
+        forge: Forge
+    ) {
+        // Given
+        val fakeSize = Size(fakeDimension.toFloat(), fakeDimension.toFloat())
+        val stubScale = mock<ContentScale>()
+        val fakeError = forge.anElementFrom(OutOfMemoryError(fakeMessage), StackOverflowError(fakeMessage))
+        whenever(mockPainter.intrinsicSize) doReturn fakeSize
+        whenever(mockSemanticsNode.size) doReturn IntSize(fakeDimension, fakeDimension)
+        whenever(stubScale.computeScaleFactor(fakeSize, fakeSize)).thenAnswer { throw fakeError }
+
+        // When
+        val thrown = assertThrows<VirtualMachineError> {
+            testedResolver.resolveSnapshot(
+                mockMask,
+                mockPainter,
+                mockSemanticsNode,
+                stubScale,
+                mockInternalLogger
+            )
+        }
+
+        // Then
+        assertThat(thrown).isSameAs(fakeError)
+        verifyNoInteractions(mockPainterBitmapSnapshotter, mockInternalLogger)
     }
 
     private fun stubPaintModifier(colorFilter: ColorFilter?, alpha: Float) {
