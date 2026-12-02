@@ -920,7 +920,8 @@ internal class ExposureEventsProcessorTest {
         private val releaseFirstWrite = CountDownLatch(1)
         private val secondWriteStarted = CountDownLatch(1)
 
-        override fun write(record: ExposureEvent) {
+        override fun write(record: ExposureEvent, isValid: () -> Boolean) {
+            if (!isValid()) return
             when (writeCount.incrementAndGet()) {
                 1 -> {
                     firstWriteStarted.countDown()

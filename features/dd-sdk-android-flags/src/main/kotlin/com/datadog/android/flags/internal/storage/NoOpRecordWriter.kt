@@ -9,7 +9,7 @@ package com.datadog.android.flags.internal.storage
 import com.datadog.android.flags.internal.model.ExposureEvent
 
 internal class NoOpRecordWriter : RecordWriter {
-    override fun write(record: ExposureEvent) {
+    override fun write(record: ExposureEvent, isValid: () -> Boolean) {
         // no-op
     }
 }

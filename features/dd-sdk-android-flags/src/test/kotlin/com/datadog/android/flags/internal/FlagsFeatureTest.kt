@@ -179,7 +179,7 @@ internal class FlagsFeatureTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [true, false])
-    fun `M send exposures only when tracking them W onInitialize() + processEvent()`(
+    fun `M preserve startup deduplication W processEvent() + updateTrackingConsent() + processEvent()`(
         trackExposures: Boolean,
         forge: Forge
     ) {
@@ -197,15 +197,17 @@ internal class FlagsFeatureTest {
         val context = EvaluationContext(forge.anAlphabeticalString())
         val flagKey = forge.anAlphabeticalString()
         testedFeature.onInitialize(mockContext)
-        testedFeature.processor.updateTrackingConsent(TrackingConsent.GRANTED)
 
         // When
         val first = testedFeature.processor.processEvent(flagKey, context, flag)
         val second = testedFeature.processor.processEvent(flagKey, context, flag)
+        testedFeature.processor.updateTrackingConsent(TrackingConsent.GRANTED)
+        val afterGrant = testedFeature.processor.processEvent(flagKey, context, flag)
 
         // Then
         assertThat(first).isFalse()
         assertThat(second).isTrue()
+        assertThat(afterGrant).isTrue()
         if (trackExposures) {
             verify(mockSdkCore).getFeature(FLAGS_FEATURE_NAME)
         } else {

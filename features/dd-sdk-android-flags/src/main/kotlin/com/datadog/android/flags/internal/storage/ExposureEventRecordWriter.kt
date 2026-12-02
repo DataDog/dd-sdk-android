@@ -13,9 +13,10 @@ import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.flags.internal.model.ExposureEvent
 
 internal class ExposureEventRecordWriter(private val sdkCore: FeatureSdkCore) : RecordWriter {
-    override fun write(record: ExposureEvent) {
+    override fun write(record: ExposureEvent, isValid: () -> Boolean) {
         sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)
             ?.withWriteContext { _, writeScope ->
+                if (!isValid()) return@withWriteContext
                 writeScope {
                     val serializedRecord = record.toJson().toString().toByteArray(Charsets.UTF_8)
                     val rawBatchEvent = RawBatchEvent(data = serializedRecord)

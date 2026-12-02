@@ -143,13 +143,12 @@ internal class FlagsFeature(
         processor = ExposureEventsProcessor(
             writer = dataWriter,
             timeProvider = sdkCore.timeProvider,
-            trackingConsent = TrackingConsent.NOT_GRANTED,
             writeEvents = flagsConfiguration.trackExposures
         )
     }
 
     override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
-        processor.updateTrackingConsent(newConsent)
+        processor.updateTrackingConsent(newConsent, previousConsent)
     }
 
     override fun onStop() {

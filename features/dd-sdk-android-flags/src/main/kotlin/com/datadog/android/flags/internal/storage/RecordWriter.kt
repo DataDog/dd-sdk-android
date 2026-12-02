@@ -8,13 +8,9 @@ package com.datadog.android.flags.internal.storage
 
 import com.datadog.android.flags.internal.model.ExposureEvent
 
-/**
- * Will persists the serialized [ExposureEvent] in the allocated caching location.
- */
 internal interface RecordWriter {
-    /**
-     * Writes the record to disk.
-     * @param record to write
-     */
-    fun write(record: ExposureEvent)
+    fun write(record: ExposureEvent) = write(record) { true }
+
+    /** Checks [isValid] on the context worker before handing the event to storage. */
+    fun write(record: ExposureEvent, isValid: () -> Boolean)
 }

@@ -13,7 +13,7 @@ import com.datadog.tools.annotation.NoOpImplementation
 
 @NoOpImplementation
 internal interface EventsProcessor {
-    fun updateTrackingConsent(consent: TrackingConsent)
+    fun updateTrackingConsent(consent: TrackingConsent, previousConsent: TrackingConsent? = null)
 
     /**
      * Records the exposure and writes it when it was not recorded yet.

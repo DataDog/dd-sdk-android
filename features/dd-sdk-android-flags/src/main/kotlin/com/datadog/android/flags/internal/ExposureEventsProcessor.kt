@@ -20,13 +20,13 @@ import com.datadog.android.privacy.TrackingConsent
 /**
  * @param writer receives the exposure events to send.
  * @param timeProvider provides event timestamps.
- * @param trackingConsent latest consent observed by the Flags feature.
+ * @param trackingConsent latest observed consent, or null until the initial observation.
  * @param writeEvents false to record exposures in the cache without building or writing events.
  */
 internal class ExposureEventsProcessor(
     private val writer: RecordWriter,
     private val timeProvider: TimeProvider,
-    private var trackingConsent: TrackingConsent,
+    private var trackingConsent: TrackingConsent? = null,
     private val writeEvents: Boolean = true
 ) : EventsProcessor {
 
@@ -44,10 +44,19 @@ internal class ExposureEventsProcessor(
     @Suppress("UnsafeThirdPartyFunctionCall") // maxSize > 0
     private val exposuresSentCache = LruCache<CacheKey, CacheValue>(MAX_CACHE_ENTRIES)
 
-    override fun updateTrackingConsent(consent: TrackingConsent) {
+    // A denied startup handoff stays invalid even if consent changes back before the context worker runs it.
+    @Volatile
+    private var startupWritesValid = true
+
+    override fun updateTrackingConsent(consent: TrackingConsent, previousConsent: TrackingConsent?) {
         synchronized(exposuresSentCache) {
+            // A change notification can arrive before the initial context read.
+            val startedDuringDenial = trackingConsent == null && previousConsent == TrackingConsent.NOT_GRANTED
+            if (consent == TrackingConsent.NOT_GRANTED || startedDuringDenial) {
+                startupWritesValid = false
+                exposuresSentCache.evictAll()
+            }
             trackingConsent = consent
-            if (consent == TrackingConsent.NOT_GRANTED) exposuresSentCache.evictAll()
         }
     }
 
@@ -96,7 +105,11 @@ internal class ExposureEventsProcessor(
     }
 
     private fun writeExposureEvent(record: ExposureEvent) {
-        writer.write(record)
+        if (trackingConsent == null) {
+            writer.write(record) { startupWritesValid }
+        } else {
+            writer.write(record)
+        }
     }
 
     companion object {
