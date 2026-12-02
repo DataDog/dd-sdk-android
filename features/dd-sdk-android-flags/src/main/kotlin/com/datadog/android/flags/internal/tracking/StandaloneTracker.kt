@@ -43,6 +43,9 @@ internal class StandaloneTracker(
     /** @see ExposureCache.waitForLoad */
     fun waitForExposureCache(timeoutMs: Long): Boolean = exposureCache.waitForLoad(timeoutMs)
 
+    /** Writes the recorded exposures at once, when the Flags feature stops. See [ExposureCache.stop]. */
+    fun stop() = exposureCache.stop()
+
     /**
      * @return true when this exposure repeats a recorded one, false when it is new, or null when [flag] is not an
      * exposure. It records nothing and sends nothing.

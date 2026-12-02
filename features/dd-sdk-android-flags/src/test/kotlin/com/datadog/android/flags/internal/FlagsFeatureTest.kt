@@ -20,6 +20,7 @@ import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.internal.selection.FlagSelectionError
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
+import com.datadog.android.flags.internal.tracking.StandaloneTracker
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -332,14 +333,17 @@ internal class FlagsFeatureTest {
     }
 
     @Test
-    fun `M remove the standalone tracker W onStop()`() {
+    fun `M stop and remove the standalone tracker W onStop()`(@Mock mockStandaloneTracker: StandaloneTracker) {
         // Given
         testedFeature.onInitialize(mockContext)
+        testedFeature.standaloneTracker = mockStandaloneTracker
 
         // When
         testedFeature.onStop()
 
         // Then
+        // The tracker writes its exposure cache at once: the delayed write would not run after the SDK stops.
+        verify(mockStandaloneTracker).stop()
         assertThat(testedFeature.standaloneTracker).isNull()
     }
 

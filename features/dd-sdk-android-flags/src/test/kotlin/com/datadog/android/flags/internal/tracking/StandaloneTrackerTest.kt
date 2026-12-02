@@ -452,6 +452,16 @@ internal class StandaloneTrackerTest {
         assertThat(isLoaded).isEqualTo(fakeIsLoaded)
     }
 
+    @Test
+    fun `M stop the exposure cache W stop()`() {
+        // When
+        createTracker().stop()
+
+        // Then
+        verify(mockExposureCache).stop()
+        verifyNoInteractions(mockWriter)
+    }
+
     private fun createTracker(
         trackExposures: Boolean = true,
         trackEvaluations: Boolean = true,

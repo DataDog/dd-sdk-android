@@ -35,11 +35,20 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import org.mockito.stubbing.Answer
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -58,6 +67,9 @@ internal class ExposureCacheTest {
     @Mock
     lateinit var mockInternalLogger: InternalLogger
 
+    @Mock
+    lateinit var mockWriteExecutor: ScheduledExecutorService
+
     @Forgery
     lateinit var fakeDatadogContext: DatadogContext
 
@@ -73,11 +85,20 @@ internal class ExposureCacheTest {
     private lateinit var fakeDataStore: InMemoryDataStoreHandler
     private lateinit var testedCache: ExposureCache
 
+    // The delayed writes, which run when a test calls runScheduledWrites().
+    private val scheduledWrites = mutableListOf<Runnable>()
+    private val captureWrite = Answer<ScheduledFuture<*>> {
+        scheduledWrites.add(it.getArgument(0))
+        mock()
+    }
+
     @BeforeEach
     fun `set up`() {
         fakeDataStore = InMemoryDataStoreHandler()
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
         whenever(mockSdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)) doReturn mockFlagsFeatureScope
+        whenever(mockSdkCore.createScheduledExecutorService(any())) doReturn mockWriteExecutor
+        whenever(mockWriteExecutor.schedule(any<Runnable>(), any(), any())).thenAnswer(captureWrite)
         whenever(mockFlagsFeatureScope.dataStore) doReturn fakeDataStore
         whenever(mockFlagsFeatureScope.withContext(any(), any())) doAnswer {
             it.getArgument<(DatadogContext) -> Unit>(1).invoke(fakeDatadogContext)
@@ -189,6 +210,7 @@ internal class ExposureCacheTest {
         // Given
         val entry = ExposureCacheEntry(fakeKey, fakeValue)
         testedCache.record(entry)
+        runScheduledWrites()
         val restartedCache = createCache()
 
         // When
@@ -208,6 +230,7 @@ internal class ExposureCacheTest {
         entries.forEach { testedCache.record(it) }
         testedCache.contains(entries[0])
         testedCache.record(ExposureCacheEntry(fakeKey, fakeValue + 1))
+        runScheduledWrites()
         val restartedCache = createCache(maxEntries = SMALL_LIMIT)
 
         // When
@@ -234,6 +257,7 @@ internal class ExposureCacheTest {
 
         // When
         testedCache.waitForLoad(LOAD_TIMEOUT_MS)
+        runScheduledWrites()
 
         // Then
         assertThat(fakeDataStore.writeCount).isEqualTo(1)
@@ -246,16 +270,21 @@ internal class ExposureCacheTest {
         // Given
         val stored = ExposureCacheEntry(fakeKey, fakeValue)
         createCache().record(stored)
+        runScheduledWrites()
         fakeDataStore.deferOperations = true
         testedCache = createCache()
         val recorded = listOf(ExposureCacheEntry(fakeKey + 1, fakeValue), ExposureCacheEntry(fakeKey + 2, fakeValue))
         recorded.forEach { testedCache.record(it) }
         val writesBeforeLoad = fakeDataStore.writeCount
+        val scheduledBeforeLoad = scheduledWrites.size
 
         // When
         fakeDataStore.runPendingOperations()
+        runScheduledWrites()
+        fakeDataStore.runPendingOperations()
 
         // Then
+        assertThat(scheduledBeforeLoad).isZero()
         assertThat(fakeDataStore.writeCount - writesBeforeLoad).isEqualTo(1)
         assertThat(storedEntries()).isEqualTo(listOf(stored) + recorded)
     }
@@ -266,6 +295,7 @@ internal class ExposureCacheTest {
         val stored = ExposureCacheEntry(fakeKey, fakeValue)
         val recorded = ExposureCacheEntry(fakeKey, fakeValue + 1)
         createCache().record(stored)
+        runScheduledWrites()
         fakeDataStore.deferOperations = true
         testedCache = createCache()
         testedCache.record(recorded)
@@ -285,7 +315,9 @@ internal class ExposureCacheTest {
         fakeDataStore.deferOperations = true
         val entries = forge.aList(size = forge.anInt(2, 10)) { ExposureCacheEntry(aLong(), aLong()) }
             .distinctBy { it.key }
-        entries.forEach { testedCache.record(it) }
+        testedCache.record(entries.first())
+        runScheduledWrites()
+        entries.drop(1).forEach { testedCache.record(it) }
 
         // When
         fakeDataStore.runPendingOperations()
@@ -293,6 +325,7 @@ internal class ExposureCacheTest {
         // Then
         assertThat(fakeDataStore.writeCount).isEqualTo(1)
         assertThat(storedEntries()).isEqualTo(entries)
+        verify(mockWriteExecutor).schedule(any<Runnable>(), any(), any())
     }
 
     @Test
@@ -300,9 +333,11 @@ internal class ExposureCacheTest {
         // Given
         val entry = ExposureCacheEntry(fakeKey, fakeValue)
         testedCache.record(entry)
+        runScheduledWrites()
 
         // When
         testedCache.record(entry)
+        runScheduledWrites()
 
         // Then
         assertThat(fakeDataStore.writeCount).isEqualTo(1)
@@ -316,6 +351,7 @@ internal class ExposureCacheTest {
 
         // When
         val isRepeat = testedCache.record(entry)
+        runScheduledWrites()
 
         // Then
         assertThat(isRepeat).isFalse()
@@ -357,11 +393,13 @@ internal class ExposureCacheTest {
         // When
         val first = testedCache.record(entry)
         val second = testedCache.record(entry)
+        testedCache.stop()
 
         // Then
         assertThat(first).isFalse()
         assertThat(second).isTrue()
         assertThat(fakeDataStore.writeCount).isZero()
+        verify(mockSdkCore, never()).createScheduledExecutorService(any())
     }
 
     @Test
@@ -375,6 +413,173 @@ internal class ExposureCacheTest {
 
     // endregion
 
+    // region Delayed write
+
+    @Test
+    fun `M write once, 1 s after the first change W record() {several changes}`(forge: Forge) {
+        // Given
+        testedCache.waitForLoad(LOAD_TIMEOUT_MS)
+        val entries = forge.aList(size = forge.anInt(2, 10)) { ExposureCacheEntry(aLong(), aLong()) }
+            .distinctBy { it.key }
+
+        // When
+        entries.forEach { testedCache.record(it) }
+        val writesBeforeDelay = fakeDataStore.writeCount
+        runScheduledWrites()
+
+        // Then
+        // Like the iOS SDK's cache, every change in that second shares one write.
+        verify(mockWriteExecutor).schedule(any<Runnable>(), eq(IOS_WRITE_DELAY_MS), eq(TimeUnit.MILLISECONDS))
+        assertThat(writesBeforeDelay).isZero()
+        assertThat(fakeDataStore.writeCount).isEqualTo(1)
+        assertThat(storedEntries()).isEqualTo(entries)
+    }
+
+    @Test
+    fun `M schedule another write W record() {change after the write}`() {
+        // Given
+        val entry = ExposureCacheEntry(fakeKey, fakeValue)
+        val otherEntry = ExposureCacheEntry(fakeKey + 1, fakeValue)
+        testedCache.record(entry)
+        runScheduledWrites()
+
+        // When
+        testedCache.record(otherEntry)
+        runScheduledWrites()
+
+        // Then
+        verify(mockWriteExecutor, times(2)).schedule(any<Runnable>(), any(), any())
+        assertThat(fakeDataStore.writeCount).isEqualTo(2)
+        assertThat(storedEntries()).containsExactly(entry, otherEntry)
+    }
+
+    @Test
+    fun `M create the write executor once W record() {two writes}`() {
+        // Given
+        testedCache.record(ExposureCacheEntry(fakeKey, fakeValue))
+        runScheduledWrites()
+
+        // When
+        testedCache.record(ExposureCacheEntry(fakeKey + 1, fakeValue))
+
+        // Then
+        verify(mockSdkCore).createScheduledExecutorService(ExposureCache.WRITE_EXECUTOR_NAME)
+    }
+
+    @Test
+    fun `M create no executor W contains() and waitForLoad()`() {
+        // When
+        testedCache.waitForLoad(LOAD_TIMEOUT_MS)
+        testedCache.contains(ExposureCacheEntry(fakeKey, fakeValue))
+
+        // Then
+        verify(mockSdkCore, never()).createScheduledExecutorService(any())
+    }
+
+    @Test
+    fun `M schedule the write again W record() {executor rejected the write}`() {
+        // Given
+        val entry = ExposureCacheEntry(fakeKey, fakeValue)
+        val otherEntry = ExposureCacheEntry(fakeKey + 1, fakeValue)
+        doThrow(RejectedExecutionException()).doAnswer(captureWrite)
+            .whenever(mockWriteExecutor).schedule(any<Runnable>(), any(), any())
+        testedCache.record(entry)
+
+        // When
+        testedCache.record(otherEntry)
+        runScheduledWrites()
+
+        // Then
+        assertThat(storedEntries()).containsExactly(entry, otherEntry)
+    }
+
+    // endregion
+
+    // region stop
+
+    @Test
+    fun `M write at once and shut the executor down W stop() {unwritten changes}`() {
+        // Given
+        val entry = ExposureCacheEntry(fakeKey, fakeValue)
+        testedCache.record(entry)
+
+        // When
+        testedCache.stop()
+
+        // Then
+        verify(mockWriteExecutor).shutdownNow()
+        assertThat(fakeDataStore.writeCount).isEqualTo(1)
+        assertThat(storedEntries()).containsExactly(entry)
+    }
+
+    @Test
+    fun `M write with the Flags feature of the load W stop() {feature removed from the SDK core}`() {
+        // Given
+        val entry = ExposureCacheEntry(fakeKey, fakeValue)
+        testedCache.record(entry)
+        // The SDK core removes a feature before it stops it.
+        whenever(mockSdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)) doReturn null
+
+        // When
+        testedCache.stop()
+
+        // Then
+        assertThat(storedEntries()).containsExactly(entry)
+    }
+
+    @Test
+    fun `M write nothing W stop() {changes already written}`() {
+        // Given
+        testedCache.record(ExposureCacheEntry(fakeKey, fakeValue))
+        runScheduledWrites()
+
+        // When
+        testedCache.stop()
+
+        // Then
+        assertThat(fakeDataStore.writeCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M keep the stored entries W stop() {load not complete}`() {
+        // Given
+        val stored = ExposureCacheEntry(fakeKey, fakeValue)
+        createCache().record(stored)
+        runScheduledWrites()
+        fakeDataStore.deferOperations = true
+        testedCache = createCache()
+        testedCache.record(ExposureCacheEntry(fakeKey + 1, fakeValue))
+
+        // When
+        testedCache.stop()
+        fakeDataStore.runPendingOperations()
+
+        // Then
+        // A write before the load would replace the stored entries. The entries recorded while loading are lost.
+        assertThat(scheduledWrites).isEmpty()
+        assertThat(storedEntries()).containsExactly(stored)
+    }
+
+    @Test
+    fun `M answer but write nothing W record() {after stop}`() {
+        // Given
+        val entry = ExposureCacheEntry(fakeKey, fakeValue)
+        testedCache.waitForLoad(LOAD_TIMEOUT_MS)
+        testedCache.stop()
+
+        // When
+        val first = testedCache.record(entry)
+        val second = testedCache.record(entry)
+
+        // Then
+        assertThat(first).isFalse()
+        assertThat(second).isTrue()
+        assertThat(fakeDataStore.writeCount).isZero()
+        verify(mockSdkCore, never()).createScheduledExecutorService(any())
+    }
+
+    // endregion
+
     // region Scope
 
     @Test
@@ -384,6 +589,7 @@ internal class ExposureCacheTest {
         // Given
         val entry = ExposureCacheEntry(fakeKey, fakeValue)
         testedCache.record(entry)
+        runScheduledWrites()
         val suffix = forge.anAlphabeticalString()
         fakeDatadogContext = forge.anElementFrom(
             fakeDatadogContext.copy(
@@ -410,6 +616,7 @@ internal class ExposureCacheTest {
         // Given
         val entry = ExposureCacheEntry(fakeKey, fakeValue)
         testedCache.record(entry)
+        runScheduledWrites()
         val otherScopeCache = ExposureCache(mockSdkCore, fakeOtherEndpoint + fakeCustomExposureEndpoint)
 
         // When
@@ -426,6 +633,7 @@ internal class ExposureCacheTest {
         // Given
         val entry = ExposureCacheEntry(fakeKey, fakeValue)
         testedCache.record(entry)
+        runScheduledWrites()
         fakeDatadogContext = fakeOtherContext.copy(
             site = fakeDatadogContext.site,
             clientToken = fakeDatadogContext.clientToken,
@@ -449,9 +657,11 @@ internal class ExposureCacheTest {
         // Given
         val entry = ExposureCacheEntry(fakeKey, fakeValue)
         testedCache.record(entry)
+        runScheduledWrites()
         val originalContext = fakeDatadogContext
         fakeDatadogContext = fakeDatadogContext.copy(clientToken = fakeDatadogContext.clientToken + fakeSuffix)
         createCache().record(ExposureCacheEntry(fakeKey + 1, fakeValue))
+        runScheduledWrites()
         fakeDatadogContext = originalContext
 
         // When
@@ -496,6 +706,13 @@ internal class ExposureCacheTest {
     private fun createCache(maxEntries: Int = ExposureCache.MAX_ENTRIES) =
         ExposureCache(mockSdkCore, fakeCustomExposureEndpoint, maxEntries)
 
+    /** Runs the delayed writes, as if their delay passed. */
+    private fun runScheduledWrites() {
+        while (scheduledWrites.isNotEmpty()) {
+            scheduledWrites.removeAt(0).run()
+        }
+    }
+
     private fun storedEntries(): List<ExposureCacheEntry> {
         val stored = checkNotNull(fakeDataStore.storedValue(ExposureCache.STORAGE_KEY)) { "Expected stored exposures" }
         val snapshot = checkNotNull(ExposureCacheCodec(mockInternalLogger).deserialize(stored)) {
@@ -506,6 +723,7 @@ internal class ExposureCacheTest {
 
     private companion object {
         const val BROWSER_LIMIT = 50_000
+        const val IOS_WRITE_DELAY_MS = 1_000L
         const val SMALL_LIMIT = 3
         const val LOAD_TIMEOUT_MS = 1_000L
     }

@@ -160,6 +160,8 @@ internal class FlagsFeature(
 
     override fun onStop() {
         dataWriter = NoOpRecordWriter()
+        // The exposure cache writes its exposures now: its delayed write would not run after the SDK stops.
+        standaloneTracker?.stop()
         standaloneTracker = null
         isInitialized = false // Allow re-initialization if feature is restarted
         synchronized(registeredClients) {

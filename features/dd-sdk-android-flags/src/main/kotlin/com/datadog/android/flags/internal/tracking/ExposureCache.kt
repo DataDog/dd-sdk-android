@@ -9,12 +9,15 @@ package com.datadog.android.flags.internal.tracking
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.storage.datastore.DataStoreReadCallback
 import com.datadog.android.api.storage.datastore.DataStoreWriteCallback
+import com.datadog.android.core.internal.utils.scheduleSafe
 import com.datadog.android.core.persistence.Serializer
 import com.datadog.android.core.persistence.datastore.DataStoreContent
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
@@ -29,8 +32,9 @@ import java.util.concurrent.TimeUnit
  * [waitForLoad] before the first evaluation, as the browser SDK's `DatadogCoreProvider` waits for its cache when it
  * initializes. An entry recorded while loading takes precedence over the persisted one.
  *
- * A write replaces the whole persisted snapshot. It runs on the datastore worker after the entries load, and it takes
- * every change made until it runs.
+ * A write replaces the whole persisted snapshot. Like the iOS SDK's cache, it runs [WRITE_DELAY_MS] after the first
+ * unwritten change, so every change in that delay shares one write. The delay runs on an executor that the first
+ * write creates. Writes wait for the entries to load. [stop] writes at once.
  *
  * Thread safety: all methods are thread-safe.
  *
@@ -54,11 +58,17 @@ internal class ExposureCache(
     @Suppress("UnsafeThirdPartyFunctionCall") // The count is positive.
     private val loadedLatch = CountDownLatch(1)
 
+    // The Flags feature of the load. Writes keep using it: the SDK core removes the feature before it stops it.
+    @Volatile
+    private var featureScope: FeatureScope? = null
+
     private var isLoadStarted = false
     private var isLoaded = false
+    private var isStopped = false
     private var scope: String? = null
     private var hasUnwrittenChanges = false
     private var isWriteScheduled = false
+    private var writeExecutor: ScheduledExecutorService? = null
 
     private val writeCallback = object : DataStoreWriteCallback {
         override fun onSuccess() = Unit
@@ -99,19 +109,33 @@ internal class ExposureCache(
      */
     fun record(entry: ExposureCacheEntry): Boolean {
         startLoading()
-        var shouldWrite = false
-        val isRepeat = synchronized(lock) {
+        return synchronized(lock) {
             if (entries[entry.key] == entry.value) {
                 true
             } else {
                 entries[entry.key] = entry.value
                 hasUnwrittenChanges = true
-                shouldWrite = claimWrite()
+                scheduleWrite()
                 false
             }
         }
-        if (shouldWrite) scheduleWrite()
-        return isRepeat
+    }
+
+    /**
+     * Writes the unwritten changes at once and shuts the write executor down. Call it when the Flags feature stops:
+     * the delayed write does not run after the SDK stops. The SDK core can still drop this write when it stops its
+     * persistence worker. After it, the cache still answers, but writes nothing.
+     */
+    fun stop() {
+        val (executor, shouldWrite) = synchronized(lock) {
+            val shouldWrite = hasUnwrittenChanges && canWrite()
+            isStopped = true
+            val executor = writeExecutor
+            writeExecutor = null
+            executor to shouldWrite
+        }
+        executor?.shutdownNow()
+        if (shouldWrite) write()
     }
 
     private fun startLoading() {
@@ -121,13 +145,14 @@ internal class ExposureCache(
             notStarted
         }
         if (!shouldStart) return
-        val featureScope = sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)
-        if (featureScope == null) {
+        val loadedFeatureScope = sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)
+        featureScope = loadedFeatureScope
+        if (loadedFeatureScope == null) {
             onLoaded(null, null)
         } else {
-            featureScope.withContext { datadogContext ->
+            loadedFeatureScope.withContext { datadogContext ->
                 val currentScope = scopeOf(datadogContext, customExposureEndpoint)
-                featureScope.dataStore.value(
+                loadedFeatureScope.dataStore.value(
                     key = STORAGE_KEY,
                     callback = object : DataStoreReadCallback<ExposureCacheSnapshot> {
                         override fun onSuccess(dataStoreContent: DataStoreContent<ExposureCacheSnapshot>?) {
@@ -150,7 +175,7 @@ internal class ExposureCache(
     }
 
     private fun onLoaded(currentScope: String?, snapshot: ExposureCacheSnapshot?) {
-        val shouldWrite = synchronized(lock) {
+        synchronized(lock) {
             scope = currentScope
             if (snapshot != null && snapshot.scope == currentScope) {
                 val recordedWhileLoading = entries.map { it.key to it.value }
@@ -161,31 +186,42 @@ internal class ExposureCache(
                 if (snapshot.entries.size > maxEntries) hasUnwrittenChanges = true
             }
             isLoaded = true
-            claimWrite()
+            scheduleWrite()
         }
         loadedLatch.countDown()
-        if (shouldWrite) scheduleWrite()
     }
 
-    /** Must hold [lock]. Writes wait for the load, so that they do not replace the persisted entries. */
-    private fun claimWrite(): Boolean {
-        val canWrite = isLoaded && scope != null && hasUnwrittenChanges && !isWriteScheduled
-        if (canWrite) isWriteScheduled = true
-        return canWrite
-    }
+    /**
+     * Must hold [lock]. Whether the cache can write: the entries loaded, for a scope, and the cache did not stop. A
+     * write before the load would replace the persisted entries.
+     */
+    private fun canWrite(): Boolean = isLoaded && scope != null && !isStopped
 
+    /** Must hold [lock]. Schedules a write [WRITE_DELAY_MS] from now, unless one is scheduled or nothing is unwritten. */
     private fun scheduleWrite() {
-        val dataStore = sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)?.dataStore
-        if (dataStore == null) {
-            synchronized(lock) { isWriteScheduled = false }
-        } else {
-            dataStore.setValue(
-                key = STORAGE_KEY,
-                data = this,
-                callback = writeCallback,
-                serializer = SnapshotSerializer
-            )
+        val needsWrite = hasUnwrittenChanges && !isWriteScheduled
+        if (!needsWrite || !canWrite()) return
+        val executor = writeExecutor ?: sdkCore.createScheduledExecutorService(WRITE_EXECUTOR_NAME).also {
+            writeExecutor = it
         }
+        isWriteScheduled = true
+        val scheduledWrite = executor.scheduleSafe(
+            operationName = WRITE_OPERATION_NAME,
+            delay = WRITE_DELAY_MS,
+            unit = TimeUnit.MILLISECONDS,
+            internalLogger = sdkCore.internalLogger,
+            runnable = { write() }
+        )
+        if (scheduledWrite == null) isWriteScheduled = false
+    }
+
+    private fun write() {
+        featureScope?.dataStore?.setValue(
+            key = STORAGE_KEY,
+            data = this,
+            callback = writeCallback,
+            serializer = SnapshotSerializer
+        )
     }
 
     private fun takeSnapshot(): ExposureCacheSnapshot? = synchronized(lock) {
@@ -206,6 +242,11 @@ internal class ExposureCache(
         internal const val MAX_ENTRIES = 50_000
         internal const val STORAGE_KEY = "flags-exposure-cache-v1"
         internal const val WRITE_FAILED_MESSAGE = "Failed to persist the flag exposures"
+
+        /** The delay of a write after the first unwritten change, as in the iOS SDK. */
+        internal const val WRITE_DELAY_MS = 1_000L
+        internal const val WRITE_EXECUTOR_NAME = "flags-exposure-cache"
+        private const val WRITE_OPERATION_NAME = "Write the flag exposure cache"
         private const val INITIAL_CAPACITY = 16
         private const val LOAD_FACTOR = 0.75f
 
