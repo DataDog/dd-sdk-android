@@ -8,12 +8,12 @@ package com.datadog.android.flags.internal
 
 import androidx.collection.LruCache
 import com.datadog.android.flags.internal.model.ExposureEvent
-import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.model.SplitFeature
 import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.storage.RecordWriter
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.UnparsedFlag
+import com.datadog.android.flags.model.UnparsedFlagWithFeatures
 import com.datadog.android.internal.time.TimeProvider
 
 /**
@@ -76,7 +76,7 @@ internal class ExposureEventsProcessor(
                 )
             ),
             serialId = data.serialId,
-            features = (data as? PrecomputedFlag)?.features
+            features = (data as? UnparsedFlagWithFeatures)?.features
                 ?.forDestination(SplitFeature.DESTINATION_EXPOSURE)
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { ExposureEvent.Features(it.toMutableMap<String, Any?>()) }

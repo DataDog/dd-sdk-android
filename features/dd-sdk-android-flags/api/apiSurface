@@ -118,3 +118,18 @@ interface com.datadog.android.flags.model.UnparsedFlag
   val serialId: Long?
 interface com.datadog.android.flags.model.UnparsedFlagWithConsent : UnparsedFlag
   val observeFullEvaluationData: Boolean
+interface com.datadog.android.flags.model.UnparsedFlagWithFeatures : UnparsedFlag
+  val features: List<FlagSnapshotFeature>
+data class com.datadog.android.flags.model.FlagSnapshotFeature
+  constructor(key: String, value: Value, destinations: List<String>)
+  sealed class Value
+    constructor(scalar: Any)
+    data class Text : Value
+      constructor(text: String)
+    data class Bool : Value
+      constructor(boolean: Boolean)
+    data class Numeric : Value
+      constructor(number: Double)
+  constructor(key: String, value: String, destinations: List<String>)
+  constructor(key: String, value: Boolean, destinations: List<String>)
+  constructor(key: String, value: Double, destinations: List<String>)
