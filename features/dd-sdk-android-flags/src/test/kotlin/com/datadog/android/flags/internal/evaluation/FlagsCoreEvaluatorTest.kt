@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -90,11 +91,10 @@ internal class FlagsCoreEvaluatorTest {
     @Test
     fun `M return PROVIDER_NOT_READY and emit nothing W resolve() {no context}`() {
         // When
-        val error = testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
         val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
 
         // Then
-        assertThat(error).isNull()
         assertThat(result).isEqualTo(
             errorResult(fakeDefaultValue, ErrorCode.PROVIDER_NOT_READY, "No evaluation context has been set")
         )
@@ -111,10 +111,9 @@ internal class FlagsCoreEvaluatorTest {
         testedEvaluator.setContext(fakeContext)
 
         // When
-        val error = testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), fakeContext))
 
         // Then
-        assertThat(error).isNull()
         verifyEvents(Event.Ready, Event.ConfigurationChanged)
     }
 
@@ -155,12 +154,11 @@ internal class FlagsCoreEvaluatorTest {
         testedEvaluator.setContext(fakeContext)
 
         // When
-        val error = testedEvaluator.setConfiguration(
+        testedEvaluator.setConfiguration(
             wire(mapOf(fakeFlagKey to stringFlag()), context(fakeTargetingKey + otherTargetingKey, fakePlan))
         )
 
         // Then
-        assertThat(error).isNull()
         verifyEvents(Event.Error(ErrorCode.INVALID_CONTEXT))
     }
 
@@ -667,27 +665,69 @@ internal class FlagsCoreEvaluatorTest {
     // region Invalid configurations
 
     @ParameterizedTest
-    @ValueSource(
-        strings = [
-            "not JSON", "{\"version\":999}", "{\"version\":1,\"precomputed\":{\"response\":\"not JSON\"}}",
-            "{\"version\":1,\"rules\":{}}"
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "not JSON|Invalid flags configuration wire format",
+            "{\"version\":999}|Invalid flags configuration wire format",
+            "{\"version\":1,\"precomputed\":{\"response\":\"not JSON\"}}|Invalid precomputed flags configuration",
+            "{\"version\":1,\"rules\":{}}|Rules flags configurations are not supported"
         ]
     )
-    fun `M reject the wire and keep the previous configuration W setConfiguration() {invalid wire}`(wire: String) {
+    fun `M install the error and return PARSE_ERROR W setConfiguration() {invalid wire}`(
+        invalidWire: String,
+        message: String
+    ) {
         // Given
         testedEvaluator.setContext(fakeContext)
         testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("served")), fakeContext))
-        val before = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
         clearInvocations(mockOnEvent)
 
         // When
-        val error = testedEvaluator.setConfiguration(wire)
+        testedEvaluator.setConfiguration(invalidWire)
+        val contextError = testedEvaluator.setContext(fakeContext)
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
 
         // Then
-        assertThat(error?.errorCode).isEqualTo(ErrorCode.PARSE_ERROR)
-        assertThat(testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)).isEqualTo(before)
-        assertThat(before.value).isEqualTo("served")
+        // Like the browser, the invalid configuration replaces the one that served the flag.
+        verifyEvents(Event.Error(ErrorCode.PARSE_ERROR))
+        assertThat(contextError).isEqualTo(ConfigurationError(ErrorCode.PARSE_ERROR, message))
+        assertThat(result).isEqualTo(errorResult(fakeDefaultValue, ErrorCode.PARSE_ERROR, message))
+    }
+
+    @Test
+    fun `M return PARSE_ERROR and emit nothing W setContext() {invalid wire installed before the context}`() {
+        // Given
+        testedEvaluator.setConfiguration("not JSON")
+
+        // When
+        val contextError = testedEvaluator.setContext(fakeContext)
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
         verifyNoInteractions(mockOnEvent)
+        assertThat(contextError).isEqualTo(
+            ConfigurationError(ErrorCode.PARSE_ERROR, "Invalid flags configuration wire format")
+        )
+        assertThat(result).isEqualTo(
+            errorResult(fakeDefaultValue, ErrorCode.PARSE_ERROR, "Invalid flags configuration wire format")
+        )
+    }
+
+    @Test
+    fun `M emit Ready again W setConfiguration() {valid install after an invalid wire}`() {
+        // Given
+        testedEvaluator.setContext(fakeContext)
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("first")), fakeContext))
+        testedEvaluator.setConfiguration("not JSON")
+        clearInvocations(mockOnEvent)
+
+        // When
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("second")), fakeContext))
+
+        // Then
+        verifyEvents(Event.Ready, Event.ConfigurationChanged)
+        assertThat(testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue).value).isEqualTo("second")
     }
 
     @Test
@@ -696,12 +736,11 @@ internal class FlagsCoreEvaluatorTest {
         testedEvaluator.setContext(fakeContext)
 
         // When
-        val installError = testedEvaluator.setConfiguration("{\"version\":1}")
+        testedEvaluator.setConfiguration("{\"version\":1}")
         val contextError = testedEvaluator.setContext(fakeContext)
         val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
 
         // Then
-        assertThat(installError).isNull()
         verifyEvents(Event.Error(ErrorCode.PARSE_ERROR))
         assertThat(contextError).isEqualTo(
             ConfigurationError(ErrorCode.PARSE_ERROR, "Flags configuration contains no usable capability")

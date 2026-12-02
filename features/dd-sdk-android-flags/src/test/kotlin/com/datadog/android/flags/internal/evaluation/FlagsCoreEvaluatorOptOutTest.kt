@@ -118,6 +118,22 @@ internal class FlagsCoreEvaluatorOptOutTest {
         assertThat(evaluator.resolve(FLAG, false).errorCode).isEqualTo(ErrorCode.INVALID_CONTEXT)
     }
 
+    @Test
+    fun `M return INVALID_CONTEXT W setContext() {invalid opt-out input, invalid wire installed}`() {
+        // Given
+        val evaluator = evaluator(ExperimentationOptOutMode.IMMEDIATE)
+        val invalid = OPTED_OUT.deepCopy().apply { addProperty(OPT_OUT_AT, "garbage") }
+        evaluator.setConfiguration("not JSON")
+
+        // When
+        val error = evaluator.setContext(invalid)
+
+        // Then
+        // Like the browser, the opt-out input is checked before the decoding error of the configuration.
+        assertThat(error).isEqualTo(INVALID_OPT_OUT)
+        assertThat(evaluator.resolve(FLAG, false).errorCode).isEqualTo(ErrorCode.INVALID_CONTEXT)
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["missing", "false", "\"true\"", "1", "null"])
     fun `M return INVALID_CONTEXT W setContext() {immediate mode, missing or wrong acknowledgement}`(ack: String) {

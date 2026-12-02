@@ -46,20 +46,19 @@ internal class FlagsCoreEvaluator(
     private var context: JsonObject? = null
 
     /**
-     * Installs the portable configuration [wire].
+     * Installs the portable configuration [wire] in place of the previous one.
+     *
+     * Like the browser, the evaluator also installs a [wire] that it cannot decode. That configuration carries the
+     * decoding error, so every evaluation then returns [ErrorCode.PARSE_ERROR] with the error's message.
      *
      * When a context is set, the installation emits [Event.Error] if the configuration cannot evaluate that context.
      * Otherwise it emits [Event.Ready], if the evaluator could not evaluate the context before, then
      * [Event.ConfigurationChanged].
-     *
-     * @return null when [wire] is installed, or an [ErrorCode.PARSE_ERROR] error when it cannot be decoded. A rejected
-     * [wire] keeps the previous configuration and emits no event.
      */
-    fun setConfiguration(wire: String): ConfigurationError? {
+    fun setConfiguration(wire: String) {
         val decoded = codec.decode(wire)
-        val failure = decoded.failure
-        if (failure == null) install(Installed(decoded.precomputed))
-        return failure?.let { ConfigurationError(ErrorCode.PARSE_ERROR, rejectionMessage(it)) }
+        val parseError = decoded.failure?.let { ConfigurationError(ErrorCode.PARSE_ERROR, parseErrorMessage(it)) }
+        install(Installed(decoded.precomputed, parseError))
     }
 
     /**
@@ -118,6 +117,7 @@ internal class FlagsCoreEvaluator(
             ?: return Selection.Unavailable(INVALID_OPT_OUT)
         val precomputed = configuration?.precomputed
         val savedContext = configuration?.savedContext
+        val parseError = configuration?.parseError
         val optedOut = policy is PrecomputedOptOut.Policy.OptedOut
         val evaluable = precomputed != null &&
             // A saved configuration with no context matches any context, but not an opted-out subject.
@@ -128,6 +128,7 @@ internal class FlagsCoreEvaluator(
             configuration == null -> Selection.Unavailable(NO_CONFIGURATION)
             evaluable -> Selection.Evaluable(precomputed)
             optedOut && precomputed != null -> Selection.Unavailable(OPT_OUT_MISMATCH)
+            parseError != null -> Selection.Unavailable(parseError)
             precomputed == null -> Selection.Unavailable(NO_USABLE_CAPABILITY)
             else -> Selection.Unavailable(CONTEXT_MISMATCH)
         }
@@ -186,8 +187,9 @@ internal class FlagsCoreEvaluator(
         PrecomputedFlagResolution.error(flagKey, defaultValue, ErrorCode.PARSE_ERROR, INVALID_SERVER_ERROR, consent)
     }
 
-    private fun rejectionMessage(failure: Failure): String = when (failure) {
-        Failure.INVALID_ENVELOPE -> "Invalid portable flags configuration"
+    // The first message is the browser's. For an invalid precomputed entry, the browser has a message for each check.
+    private fun parseErrorMessage(failure: Failure): String = when (failure) {
+        Failure.INVALID_ENVELOPE -> "Invalid flags configuration wire format"
         Failure.INVALID_PRECOMPUTED -> "Invalid precomputed flags configuration"
         Failure.UNSUPPORTED_RULES -> "Rules flags configurations are not supported"
     }
@@ -204,10 +206,11 @@ internal class FlagsCoreEvaluator(
         data class Error(val errorCode: ErrorCode) : Event()
     }
 
-    /** Why the evaluator rejected a configuration, or why it cannot evaluate the current context. */
+    /** Why the evaluator cannot evaluate the current context. */
     data class ConfigurationError(val errorCode: ErrorCode, val errorMessage: String)
 
-    private class Installed(val precomputed: Precomputed?) {
+    /** [parseError] is the decoding error of a configuration that the evaluator could not decode. */
+    private class Installed(val precomputed: Precomputed?, val parseError: ConfigurationError?) {
         // Precomputed.context returns a new copy on each read, so read it once.
         val savedContext: JsonObject? = precomputed?.context
 
