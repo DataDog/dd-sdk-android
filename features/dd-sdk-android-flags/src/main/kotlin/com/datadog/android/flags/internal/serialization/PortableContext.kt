@@ -6,10 +6,12 @@
 
 package com.datadog.android.flags.internal.serialization
 
+import com.datadog.android.flags.model.EvaluationContext
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 
 /**
  * The rules for the evaluation context of a portable configuration: the targeting key and the typed attributes at the
@@ -23,8 +25,34 @@ internal object PortableContext {
      */
     const val ASSIGNMENT_TOKEN: String = "dd_assignment_token"
 
+    private const val TARGETING_KEY = "targetingKey"
+
     /** Returns a copy of [context] without the assignment token, so that a saved context never holds a credential. */
     fun withoutAssignmentToken(context: JsonObject): JsonObject = context.deepCopy().apply { remove(ASSIGNMENT_TOKEN) }
+
+    /**
+     * Returns the JSON form of [context], a map of JSON values: a [String], a [Boolean], a [Number], a [Map] with
+     * [String] keys, a [List], or null. Any other value is its `toString()` text.
+     */
+    fun fromMap(context: Map<String, Any?>): JsonObject = JsonObject().apply {
+        context.forEach { (key, value) -> add(key, jsonValue(value)) }
+    }
+
+    /**
+     * Returns [context] in the form of the tracking calls, like the browser's evaluation context: the `targetingKey`
+     * member, or an empty targeting key, and every other member as an attribute, but the assignment token. A string
+     * stays as it is, and another value is its `JSON.stringify` text, as the precomputed fetch sends it.
+     */
+    fun toEvaluationContext(context: JsonObject): EvaluationContext {
+        val targetingKey = context.get(TARGETING_KEY)?.takeIf { isString(it) }?.asString.orEmpty()
+        val attributes = LinkedHashMap<String, String>()
+        context.entrySet().forEach { (key, value) ->
+            if (key != TARGETING_KEY && key != ASSIGNMENT_TOKEN) {
+                attributes[key] = if (isString(value)) value.asString else JavaScriptJson.stringify(value)
+            }
+        }
+        return EvaluationContext(targetingKey, attributes)
+    }
 
     /**
      * Returns a copy of [context] where each NaN or infinite number is null, as the browser's `JSON.stringify` writes
@@ -42,6 +70,20 @@ internal object PortableContext {
         // Primitives and null are immutable.
         else -> value
     }
+
+    private fun jsonValue(value: Any?): JsonElement = when (value) {
+        null -> JsonNull.INSTANCE
+        is String -> JsonPrimitive(value)
+        is Boolean -> JsonPrimitive(value)
+        is Number -> JsonPrimitive(value)
+        is Map<*, *> -> JsonObject().apply {
+            value.forEach { (key, member) -> if (key is String) add(key, jsonValue(member)) }
+        }
+        is List<*> -> JsonArray().apply { value.forEach { add(jsonValue(it)) } }
+        else -> JsonPrimitive(value.toString())
+    }
+
+    private fun isString(value: JsonElement): Boolean = value.isJsonPrimitive && value.asJsonPrimitive.isString
 
     private fun isNonFiniteNumber(value: JsonElement): Boolean =
         value.isJsonPrimitive && value.asJsonPrimitive.isNumber && !value.asDouble.isFinite()

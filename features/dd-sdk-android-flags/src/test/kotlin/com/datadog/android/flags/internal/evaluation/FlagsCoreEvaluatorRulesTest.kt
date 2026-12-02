@@ -65,6 +65,58 @@ internal class FlagsCoreEvaluatorRulesTest {
     }
 
     @Test
+    fun `M evaluate the context argument W evaluate() {another context set}`() {
+        // The browser's resolve evaluates the context that OpenFeature passes, without the assignment token.
+        val evaluator = evaluator()
+        evaluator.setConfiguration(rulesWire())
+        evaluator.setContext(context("user-1", "country" to "CA"))
+
+        // When
+        val result = evaluator.evaluate(
+            TEST_FLAG,
+            false,
+            context("user-1", "country" to "US", "dd_assignment_token" to "header.payload.signature")
+        )
+
+        // Then
+        assertThat(result.details.reason).isEqualTo(ResolutionReason.TARGETING_MATCH)
+        assertThat(result.details.flagMetadata["allocationKey"]).isEqualTo("allocation")
+    }
+
+    @Test
+    fun `M match the saved context without the token W evaluate() {context argument with a token}`() {
+        // Given
+        val evaluator = evaluator()
+        evaluator.setConfiguration(precomputedWire())
+        val context = STATIC_CONTEXT.deepCopy().apply { addProperty("dd_assignment_token", "header.payload.signature") }
+
+        // When
+        val result = evaluator.evaluate(STATIC_FLAG, "default", context)
+
+        // Then
+        assertThat(result.details.value).isEqualTo("static-value")
+        assertThat(context.has("dd_assignment_token")).isTrue()
+    }
+
+    @Test
+    fun `M install it with the ID of its string W setConfiguration() {decoded configuration}`() {
+        // Given
+        val evaluator = evaluator()
+        evaluator.setContext(US_SUBJECT)
+        evaluator.setConfiguration(rulesWire())
+        val stringId = configurationId(evaluator)
+        val decoded = codec.decode(rulesWire())
+
+        // When
+        evaluator.setConfiguration(decoded)
+
+        // Then
+        assertThat(evaluator.configuration).isSameAs(decoded)
+        assertThat(configurationId(evaluator)).isNotNull().isEqualTo(stringId)
+        assertThat(events).containsExactly(Event.Ready, Event.ConfigurationChanged, Event.ConfigurationChanged)
+    }
+
+    @Test
     fun `M leave the assignment token out of targeting W evaluate() {rule on dd_assignment_token}`() {
         // "excludes the reserved assignment token from local targeting rules"
         val body = rulesBody()
@@ -172,7 +224,7 @@ internal class FlagsCoreEvaluatorRulesTest {
         assertThat(afterFirst).containsExactly(Event.Ready, Event.ConfigurationChanged)
         assertThat(afterReplacement)
             .containsExactly(Event.Ready, Event.ConfigurationChanged, Event.ConfigurationChanged)
-        assertThat(events.last()).isEqualTo(Event.Error(ErrorCode.PARSE_ERROR))
+        assertThat(events.last()).isEqualTo(Event.Error(ErrorCode.PARSE_ERROR, NO_USABLE_CAPABILITY))
         assertThat(result.details.errorCode).isEqualTo(ErrorCode.PARSE_ERROR)
         assertThat(result.details.errorMessage).isEqualTo("Flag 'missing-flag': $NO_USABLE_CAPABILITY")
     }
