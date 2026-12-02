@@ -82,6 +82,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.stream.Stream
@@ -99,6 +100,13 @@ internal class SemanticsUtilsTest {
 
     @Mock
     private lateinit var mockReflectionUtils: ReflectionUtils
+
+    @Mock
+    private lateinit var mockPainterSnapshotResolver: PainterSnapshotResolver
+
+    private lateinit var fakeAlpha8ContentScale: ContentScale
+
+    private lateinit var fakeAlpha8Alignment: Alignment
 
     @Mock
     private lateinit var mockInternalLogger: InternalLogger
@@ -135,7 +143,8 @@ internal class SemanticsUtilsTest {
     @BeforeEach
     fun `set up`(forge: Forge) {
         testedSemanticsUtils = SemanticsUtils(
-            reflectionUtils = mockReflectionUtils
+            reflectionUtils = mockReflectionUtils,
+            painterSnapshotResolver = mockPainterSnapshotResolver
         )
         whenever(mockSemanticsNode.layoutInfo) doReturn mockLayoutInfo
         whenever(mockLayoutInfo.getModifierInfo()) doReturn listOf(mockModifierInfo)
@@ -1501,7 +1510,7 @@ internal class SemanticsUtilsTest {
         )
 
         // When
-        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, mockInternalLogger)
+        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, false, mockInternalLogger)
 
         // Then
         assertThat(result).isEqualTo(
@@ -1534,7 +1543,7 @@ internal class SemanticsUtilsTest {
         whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn fakeAlignment
 
         // When
-        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, mockInternalLogger)
+        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, false, mockInternalLogger)
 
         // Then
         assertThat(result).isEqualTo(
@@ -1564,7 +1573,7 @@ internal class SemanticsUtilsTest {
         )
 
         // When
-        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, mockInternalLogger)
+        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, false, mockInternalLogger)
 
         // Then
         assertThat(result).isEqualTo(BitmapInfo(bitmap = fakeBitmap, isContextualImage = true))
@@ -1583,10 +1592,92 @@ internal class SemanticsUtilsTest {
         )
 
         // When
-        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, mockInternalLogger)
+        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, false, mockInternalLogger)
 
         // Then
         assertThat(result).isEqualTo(BitmapInfo(bitmap = fakeBitmap, isContextualImage = false))
+    }
+
+    @Test
+    fun `M return painter snapshot W resolveSemanticsPainter { ALPHA_8 bitmap }`(forge: Forge) {
+        // Given
+        val mockSnapshot = mock<Bitmap>()
+        val (stubPainter, stubMask) = stubAlpha8Painter(forge)
+        whenever(
+            mockPainterSnapshotResolver.resolveSnapshot(
+                stubMask,
+                stubPainter,
+                mockSemanticsNode,
+                fakeAlpha8ContentScale,
+                mockInternalLogger
+            )
+        ) doReturn mockSnapshot
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, false, mockInternalLogger)
+
+        // Then
+        assertThat(result).isEqualTo(
+            BitmapInfo(
+                bitmap = mockSnapshot,
+                isContextualImage = false,
+                contentScale = fakeAlpha8ContentScale,
+                alignment = fakeAlpha8Alignment
+            )
+        )
+    }
+
+    @Test
+    fun `M fall back to untinted mask W resolveSemanticsPainter { no ALPHA_8 snapshot }`(forge: Forge) {
+        // Given
+        val (stubPainter, stubMask) = stubAlpha8Painter(forge)
+        whenever(
+            mockPainterSnapshotResolver.resolveSnapshot(
+                stubMask,
+                stubPainter,
+                mockSemanticsNode,
+                fakeAlpha8ContentScale,
+                mockInternalLogger
+            )
+        ) doReturn null
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, false, mockInternalLogger)
+
+        // Then
+        assertThat(result).isEqualTo(
+            BitmapInfo(
+                bitmap = stubMask,
+                isContextualImage = false,
+                contentScale = fakeAlpha8ContentScale,
+                alignment = fakeAlpha8Alignment
+            )
+        )
+    }
+
+    @Test
+    fun `M skip painter snapshot W resolveSemanticsPainter { masked ALPHA_8 content }`(forge: Forge) {
+        // Given
+        val (_, stubMask) = stubAlpha8Painter(forge)
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, true, mockInternalLogger)
+
+        // Then
+        assertThat(result?.bitmap).isSameAs(stubMask)
+        verifyNoInteractions(mockPainterSnapshotResolver)
+    }
+
+    private fun stubAlpha8Painter(forge: Forge): Pair<VectorPainter, Bitmap> {
+        val stubPainter = mock<VectorPainter>()
+        val stubMask = mock<Bitmap> { on { config } doReturn Bitmap.Config.ALPHA_8 }
+        fakeAlpha8ContentScale = forge.anElementFrom(ContentScale.Crop, ContentScale.Fit, ContentScale.Inside)
+        fakeAlpha8Alignment = forge.anElementFrom(Alignment.CenterStart, Alignment.TopCenter, Alignment.BottomEnd)
+        whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn stubPainter
+        whenever(mockReflectionUtils.getBitmapInVectorPainter(stubPainter)) doReturn stubMask
+        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn fakeAlpha8ContentScale
+        whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn fakeAlpha8Alignment
+        return stubPainter to stubMask
     }
 
     @RepeatedTest(REPEAT_COUNT)

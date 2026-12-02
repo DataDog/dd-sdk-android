@@ -29,6 +29,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -487,7 +489,7 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
         whenever(mockBitmap.width) doReturn 100
         whenever(mockBitmap.height) doReturn 100
         whenever(mockSemanticsUtils.resolveInnerBounds(any(), any())) doReturn containerBounds
-        whenever(mockSemanticsUtils.resolveSemanticsPainter(any(), any())) doReturn bitmapInfo
+        whenever(mockSemanticsUtils.resolveSemanticsPainter(any(), any(), any())) doReturn bitmapInfo
         whenever(mockSemanticsUtils.getImagePrivacyOverride(any())) doReturn null
         whenever(mockSemanticsUtils.resolveBackgroundInfo(any(), any())) doReturn emptyList()
         whenever(
@@ -536,7 +538,7 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
         val containerBounds = rectToBounds(fakeBounds, fakeDensity)
         whenever(mockSemanticsUtils.resolveInnerBounds(mockSemanticsNode, fakeUiContext.windowOffset)) doReturn
             containerBounds
-        whenever(mockSemanticsUtils.resolveSemanticsPainter(eq(mockSemanticsNode), any())) doReturn null
+        whenever(mockSemanticsUtils.resolveSemanticsPainter(eq(mockSemanticsNode), any(), any())) doReturn null
         whenever(mockSemanticsUtils.resolveBackgroundInfo(mockSemanticsNode, fakeUiContext.windowOffset)) doReturn
             emptyList()
 
@@ -566,7 +568,7 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
         whenever(mockBitmap.width) doReturn 100
         whenever(mockBitmap.height) doReturn 100
         whenever(mockSemanticsUtils.resolveInnerBounds(any(), any())) doReturn containerBounds
-        whenever(mockSemanticsUtils.resolveSemanticsPainter(any(), any())) doReturn bitmapInfo
+        whenever(mockSemanticsUtils.resolveSemanticsPainter(any(), any(), any())) doReturn bitmapInfo
         whenever(mockSemanticsUtils.getImagePrivacyOverride(any())) doReturn ImagePrivacy.MASK_ALL
         whenever(mockSemanticsUtils.resolveBackgroundInfo(any(), any())) doReturn emptyList()
         whenever(
@@ -599,6 +601,26 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
             clipping = anyOrNull(),
             shapeStyle = anyOrNull(),
             border = anyOrNull()
+        )
+    }
+
+    @ParameterizedTest
+    @EnumSource(ImagePrivacy::class)
+    fun `M resolve painter content only when shown W map { image privacy }`(fakeImagePrivacy: ImagePrivacy) {
+        // Given
+        val mockSemanticsNode = mockSemanticsNodeWithBound()
+        whenever(mockSemanticsUtils.resolveInnerBounds(any(), any())) doReturn rectToBounds(fakeBounds, fakeDensity)
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(mockSemanticsNode)) doReturn fakeImagePrivacy
+        whenever(mockSemanticsUtils.resolveBackgroundInfo(any(), any())) doReturn emptyList()
+
+        // When
+        testedMapper.map(mockSemanticsNode, fakeUiContext, mockAsyncJobStatusCallback, mockInternalLogger)
+
+        // Then
+        verify(mockSemanticsUtils).resolveSemanticsPainter(
+            mockSemanticsNode,
+            fakeImagePrivacy == ImagePrivacy.MASK_ALL,
+            mockInternalLogger
         )
     }
 
