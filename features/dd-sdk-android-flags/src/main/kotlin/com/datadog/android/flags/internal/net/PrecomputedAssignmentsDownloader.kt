@@ -12,15 +12,19 @@ import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.model.AssignmentAuthorizationErrorResponse
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
+import com.datadog.android.flags.internal.selection.FlagSelection
 import com.datadog.android.flags.internal.selection.FlagSelectionIgnoredReason
 import com.datadog.android.flags.model.EvaluationContext
+import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
 import okhttp3.Call
 import okhttp3.Request
 import okhttp3.Response
+import java.io.IOException
 
 /**
- * Downloads precomputed flag assignments from Datadog Feature Flags service.
+ * Downloads precomputed flag assignments, and the rules-based configuration, from Datadog Feature Flags service.
  *
  * @param callFactory Factory for creating HTTP calls
  * @param internalLogger Logger for error and debug messages
@@ -48,6 +52,27 @@ internal class PrecomputedAssignmentsDownloader(
     ): PrecomputedAssignmentsResult? =
         readPrecomputedFlagsInternal(context, datadogContext, diagnostics, assignmentToken)
 
+    /**
+     * Downloads the rules-based configuration, as the browser's `fetchRulesConfiguration` does, with the request of
+     * [PrecomputedAssignmentsRequestFactory.createRulesRequest].
+     *
+     * @param datadogContext The [DatadogContext] holding common information about SDK
+     * @param flagSelection The selection of this request, before canonicalization, or null.
+     * @return the OK response, a [RulesConfigurationResult.Rejected] with the browser's message for another status,
+     * or null when the request could not be built or sent.
+     */
+    @WorkerThread
+    fun readRulesConfiguration(
+        datadogContext: DatadogContext,
+        flagSelection: FlagSelection?
+    ): RulesConfigurationResult? {
+        val rulesRequest = requestFactory.createRulesRequest(datadogContext, flagSelection) ?: return null
+        // No credential is sent to the rules endpoint.
+        return execute(rulesRequest.request, credentialUsed = false) {
+            handleRulesResponse(it, rulesRequest.sendsFlagSelection)
+        }
+    }
+
     private fun readPrecomputedFlagsInternal(
         context: EvaluationContext,
         datadogContext: DatadogContext,
@@ -55,13 +80,14 @@ internal class PrecomputedAssignmentsDownloader(
         assignmentToken: String?
     ): PrecomputedAssignmentsResult? {
         val request = requestFactory.create(context, datadogContext, diagnostics, assignmentToken) ?: return null
-        return executeDownloadRequest(request, assignmentToken != null)
+        val credentialUsed = assignmentToken != null
+        return execute(request, credentialUsed) { handleResponse(it, credentialUsed) }
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun executeDownloadRequest(request: Request, credentialUsed: Boolean): PrecomputedAssignmentsResult? = try {
+    private fun <T> execute(request: Request, credentialUsed: Boolean, handle: (Response) -> T?): T? = try {
         val response = callFactory.newCall(request).execute()
-        handleResponse(response, credentialUsed)
+        handle(response)
     } catch (e: Throwable) {
         if (credentialUsed) {
             // Transports may include request headers in exception messages, causes, or custom fields.
@@ -91,13 +117,11 @@ internal class PrecomputedAssignmentsDownloader(
             PrecomputedAssignmentsResponse(
                 body = body,
                 flagSelectionIgnoredReason = if (requestFactory.sendsFlagSelection) {
-                    response.header(HEADER_FLAG_SELECTION_IGNORED)
-                        ?.takeIf(String::isNotEmpty)
-                        ?.let { if (credentialUsed) REDACTED_REASON else FlagSelectionIgnoredReason.sanitize(it) }
+                    flagSelectionIgnoredReason(response, credentialUsed)
                 } else {
                     null
                 },
-                etag = response.header(HEADER_ETAG)?.takeIf(String::isNotEmpty)
+                etag = etag(response)
             )
         }
     } else {
@@ -131,6 +155,68 @@ internal class PrecomputedAssignmentsDownloader(
         if (authorizationRejected) PrecomputedAssignmentsResult.AuthorizationRejected else null
     }
 
+    /**
+     * Reads a rules response as the browser's `fetchRulesConfiguration` does: an OK response gives its body, and
+     * another status gives the browser's error message.
+     */
+    @Suppress("UnsafeThirdPartyFunctionCall") // Bounded OkHttp reads are handled as ordinary request failures.
+    private fun handleRulesResponse(response: Response, sendsFlagSelection: Boolean): RulesConfigurationResult =
+        response.use {
+            if (it.isSuccessful) {
+                RulesConfigurationResponse(
+                    body = it.body?.bytes() ?: ByteArray(0),
+                    flagSelectionIgnoredReason = if (sendsFlagSelection) {
+                        flagSelectionIgnoredReason(it, credentialUsed = false)
+                    } else {
+                        null
+                    },
+                    etag = etag(it)
+                )
+            } else {
+                internalLogger.log(
+                    InternalLogger.Level.ERROR,
+                    InternalLogger.Target.MAINTAINER,
+                    { "Failed to download the rules-based configuration: ${it.code}" }
+                )
+                RulesConfigurationResult.Rejected("Failed to fetch flag configuration: ${errorMessage(it)}")
+            }
+        }
+
+    /**
+     * The browser's `getErrorMessage`: for a body of type `application/vnd.api+json` or `application/json`, the
+     * `detail` of its first JSON:API error, or "Unknown error" when it has none. For another type, the status text,
+     * which HTTP/2 does not have, or "Unknown error" when there is none.
+     *
+     * A JSON body that has no string `detail` is also an "Unknown error". There, the browser fails with the error of
+     * reading the body, or writes the JavaScript text of the value, such as "undefined".
+     */
+    @Suppress("UnsafeThirdPartyFunctionCall") // Bounded read; a body that is not JSON is an unknown error.
+    private fun errorMessage(response: Response): String {
+        val contentType = response.header(HEADER_CONTENT_TYPE)
+        if (contentType != CONTENT_TYPE_VND_JSON && contentType != CONTENT_TYPE_JSON) {
+            return response.message.ifEmpty { UNKNOWN_ERROR }
+        }
+        val detail = try {
+            val errors = (JsonParser.parseString(response.peekBody(MAX_ERROR_BODY_BYTES).string()) as? JsonObject)
+                ?.get("errors")
+            val first = (errors?.takeIf { it.isJsonArray }?.asJsonArray?.firstOrNull() as? JsonObject)?.get("detail")
+            first?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        } catch (_: JsonParseException) {
+            null
+        } catch (_: IOException) {
+            null
+        }
+        return detail ?: UNKNOWN_ERROR
+    }
+
+    // A proxy can reflect request headers in this header, so a reason sent with a credential is never logged.
+    private fun flagSelectionIgnoredReason(response: Response, credentialUsed: Boolean): String? =
+        response.header(HEADER_FLAG_SELECTION_IGNORED)
+            ?.takeIf(String::isNotEmpty)
+            ?.let { if (credentialUsed) REDACTED_REASON else FlagSelectionIgnoredReason.sanitize(it) }
+
+    private fun etag(response: Response): String? = response.header(HEADER_ETAG)?.takeIf(String::isNotEmpty)
+
     private fun isAuthorizationRejection(body: String): Boolean = try {
         AssignmentAuthorizationErrorResponse.fromJson(body).errors.any {
             it.code == AssignmentAuthorization.AUTHORIZATION_FAILED
@@ -140,10 +226,36 @@ internal class PrecomputedAssignmentsDownloader(
     }
 
     private companion object {
+        const val HEADER_CONTENT_TYPE = "Content-Type"
         const val HEADER_FLAG_SELECTION_IGNORED = "DD-Flag-Selection-Ignored"
         const val HEADER_ETAG = "ETag"
+        const val CONTENT_TYPE_JSON = "application/json"
+        const val CONTENT_TYPE_VND_JSON = "application/vnd.api+json"
         const val HTTP_UNAUTHORIZED = 401
         const val MAX_ERROR_BODY_BYTES = 64L * 1024L
         const val REDACTED_REASON = "redacted"
+        const val UNKNOWN_ERROR = "Unknown error"
     }
 }
+
+/** The outcome of [PrecomputedAssignmentsDownloader.readRulesConfiguration] when the server answered. */
+internal sealed interface RulesConfigurationResult {
+    /**
+     * The server answered with a status that is not OK. [message] is the browser's error message: "Failed to fetch
+     * flag configuration: ", then the server's error detail.
+     */
+    data class Rejected(val message: String) : RulesConfigurationResult
+}
+
+/**
+ * An OK response of the rules endpoint.
+ * [body] is the protobuf body, empty when the response has none.
+ * [flagSelectionIgnoredReason] is the sanitized `DD-Flag-Selection-Ignored` reason, or null when the header is absent
+ * or the request had no selection.
+ * [etag] is the response `ETag` header, or null when the header is absent or empty.
+ */
+internal class RulesConfigurationResponse(
+    val body: ByteArray,
+    val flagSelectionIgnoredReason: String?,
+    val etag: String?
+) : RulesConfigurationResult
