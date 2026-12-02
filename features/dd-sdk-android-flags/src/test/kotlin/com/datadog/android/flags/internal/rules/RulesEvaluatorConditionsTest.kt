@@ -376,9 +376,11 @@ internal class RulesEvaluatorConditionsTest {
             Arguments.of(-0.0, "0", false),
             Arguments.of(1e21, "1000000000000000000000", true),
             Arguments.of(Double.POSITIVE_INFINITY, "inf", true),
-            // A Long keeps every digit.
-            Arguments.of(9_007_199_254_740_993L, "9007199254740993", true),
-            Arguments.of(Long.MIN_VALUE, "-9223372036854775808", true),
+            // Like on the server, a Long is the nearest Double: 2^53 + 1 is 2^53, and -2^63 has 16 digits, then zeros.
+            Arguments.of(9_007_199_254_740_993L, "9007199254740993", false),
+            Arguments.of(9_007_199_254_740_993L, "9007199254740992", true),
+            Arguments.of(Long.MIN_VALUE, "-9223372036854775808", false),
+            Arguments.of(Long.MIN_VALUE, "-9223372036854776000", true),
             Arguments.of(true, "true", true),
             Arguments.of(true, "True", false),
             Arguments.of("US", "US", true),

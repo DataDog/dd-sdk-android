@@ -43,15 +43,15 @@ internal class RulesValuesTest {
         assertThat(smallest).isEqualTo("0." + "0".repeat(323) + "5")
     }
 
-    @Test
-    fun `M print the digits of a Long W toConditionString() {above 2^53}`() {
+    @ParameterizedTest(name = "{0} prints as {1}")
+    @MethodSource("longTexts")
+    fun `M print a Long as the nearest Double W toConditionString()`(value: Long, expected: String) {
         // When
-        val text = RulesValues.toConditionString(9_007_199_254_740_993L)
+        val text = RulesValues.toConditionString(value)
 
         // Then
-        // The server parses a JSON number as a 64-bit float and would print 9007199254740992. A Long keeps its digits,
-        // as the precomputed flags do: the Android SDK sends attributes as strings.
-        assertThat(text).isEqualTo("9007199254740993")
+        // The server parses a JSON number as a 64-bit float, so a Long above 2^53 loses digits there too.
+        assertThat(text).isEqualTo(expected)
     }
 
     @ParameterizedTest(name = "\"{0}\" parses as {1}")
@@ -133,6 +133,17 @@ internal class RulesValuesTest {
             // JavaScript prints `Infinity` and `-Infinity`.
             Arguments.of(Double.POSITIVE_INFINITY, "inf"),
             Arguments.of(Double.NEGATIVE_INFINITY, "-inf")
+        )
+
+        @JvmStatic
+        fun longTexts(): List<Arguments> = listOf(
+            Arguments.of(30L, "30"),
+            Arguments.of(-30L, "-30"),
+            Arguments.of(9_007_199_254_740_992L, "9007199254740992"),
+            // 2^53 + 1 and 2^63 - 1 are not Doubles: they read as 2^53 and 2^63.
+            Arguments.of(9_007_199_254_740_993L, "9007199254740992"),
+            Arguments.of(Long.MAX_VALUE, "9223372036854776000"),
+            Arguments.of(Long.MIN_VALUE, "-9223372036854776000")
         )
 
         @JvmStatic

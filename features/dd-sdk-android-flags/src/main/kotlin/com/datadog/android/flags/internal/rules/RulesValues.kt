@@ -13,7 +13,7 @@ import java.util.Locale
 
 /**
  * Converts attribute values for conditions, with the rules of the server's evaluator, which reads every number as a
- * 64-bit float.
+ * 64-bit float. So a [Long] is the nearest [Double] for every condition, string conditions and sharding included.
  */
 internal object RulesValues {
 
@@ -29,14 +29,14 @@ internal object RulesValues {
     private val SPECIAL_NUMBER = Regex("[+-]?(?:inf|infinity|nan)")
 
     /**
-     * Returns the text that string conditions and sharding compare: a string as is, `true` or `false`, the digits of
-     * a [Long], and a [Double] as the server prints it ([formatDouble]). Returns null for null, objects, arrays and
-     * unsupported values.
+     * Returns the text that string conditions and sharding compare: a string as is, `true` or `false`, and a number
+     * as the server prints its 64-bit float ([formatDouble]). A [Long] above 2^53 loses digits, as on the server:
+     * `9007199254740993` is `9007199254740992`. Returns null for null, objects, arrays and unsupported values.
      */
     fun toConditionString(value: Any?): String? = when (value) {
         is String -> value
         is Boolean -> value.toString()
-        is Long -> value.toString()
+        is Long -> formatDouble(value.toDouble())
         is Double -> formatDouble(value)
         else -> null
     }

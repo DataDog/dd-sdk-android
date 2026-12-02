@@ -15,8 +15,9 @@ import com.google.gson.JsonPrimitive
  * The evaluation context of [RulesEvaluator]: a targeting key and typed attributes.
  *
  * The attributes hold JSON values, normalized once: `null`, [String], [Boolean], [Long] for whole numbers that
- * [Long] holds, [Double] for other numbers, [Map] for objects and [List] for arrays. A value of any other type, such
- * as a `java.util.Date`, is kept as [Unsupported]: it is present, but no condition reads it, because the server's
+ * [Long] holds, [Double] for other numbers, [Map] for objects and [List] for arrays. Conditions read every number as
+ * the nearest [Double], like the server's evaluator (see [RulesValues]). A value of any other type, such as a
+ * `java.util.Date`, is kept as [Unsupported]: it is present, but no condition reads it, because the server's
  * evaluator only knows JSON values.
  *
  * The targeting key is not an attribute: only the targeting-key reference of a condition reads it, like in the
@@ -39,8 +40,8 @@ internal class RulesEvaluationContext private constructor(
         const val TARGETING_KEY = "targetingKey"
 
         /**
-         * Creates a context from typed attributes. Integers keep every digit: they are not limited to 2^53.
-         * A [Float] keeps its decimal text, as JSON would carry it: `0.1f` is the Double `0.1`.
+         * Creates a context from typed attributes. A [Float] keeps its decimal text, as JSON would carry it: `0.1f`
+         * is the Double `0.1`.
          */
         fun create(targetingKey: String?, attributes: Map<String, Any?>): RulesEvaluationContext =
             RulesEvaluationContext(targetingKey, normalizeMap(attributes))

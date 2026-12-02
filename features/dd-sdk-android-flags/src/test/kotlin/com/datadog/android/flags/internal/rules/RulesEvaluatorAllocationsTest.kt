@@ -208,6 +208,42 @@ internal class RulesEvaluatorAllocationsTest {
     }
 
     @Test
+    fun `M shard a Long as the nearest Double W evaluate() {MD5 partition key, Long above 2^53}`() {
+        // Given
+        val builder = RulesConfigurationBuilder()
+        builder.flag(
+            FLAG,
+            UfcVariationType.STRING,
+            listOf(
+                builder.variation("in", builder.stringValue("in")),
+                builder.variation("out", builder.stringValue("out"))
+            ),
+            listOf(
+                allocation(
+                    "by-account",
+                    null,
+                    partitionKey = listOf(shardKey("salt-", builder.attribute("account"), 10_000)),
+                    splits = listOf(
+                        // MD5("salt-9007199254740992") gives the shard 8814, and MD5("salt-9007199254740993") 4605.
+                        split(0, ranges = listOf(range(8814, 8815)), reason = UfcReason.SPLIT),
+                        split(1, ranges = listOf(range(null, null)), reason = UfcReason.SPLIT)
+                    )
+                )
+            )
+        )
+        val evaluator = builder.evaluator()
+
+        // When
+        val long = evaluator.evaluate(FLAG, "", context("user", "account" to 9_007_199_254_740_993L), NOW_MS)
+        val text = evaluator.evaluate(FLAG, "", context("user", "account" to "9007199254740993"), NOW_MS)
+
+        // Then
+        // Like the server, which shards the text of its 64-bit float, where 2^53 + 1 is 2^53.
+        assertThat(long.value).isEqualTo("in")
+        assertThat(text.value).isEqualTo("out")
+    }
+
+    @Test
     fun `M keep every digit W evaluate() {integer variation above 2^53}`() {
         // Given
         val builder = integerFlag(9_007_199_254_740_993L)
