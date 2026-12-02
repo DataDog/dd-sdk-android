@@ -325,7 +325,8 @@ open class DatadogInterceptor internal constructor(
             ERROR_MSG_FORMAT.format(Locale.US, method, url),
             RumErrorSource.NETWORK,
             throwable,
-            rumResourceAttributesProvider.onProvideAttributes(request, null, throwable)
+            okHttpLlmAdapter.failureAttributes(request) +
+                rumResourceAttributesProvider.onProvideAttributes(request, null, throwable)
         )
     }
 

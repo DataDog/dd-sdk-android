@@ -7,6 +7,7 @@
 package com.datadog.android.okhttp.internal.llm
 
 import com.datadog.android.internal.network.HttpSpec
+import okhttp3.Request
 import okhttp3.Response
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -21,8 +22,9 @@ internal object LlmTracking {
  *
  * @param provider the provider the request is sent to.
  * @param requestStartNs when the RUM resource started, in monotonic nanoseconds.
+ * @param requestedModel the model the app asked for, if found.
  */
-internal class LlmCall(val provider: LlmProvider, val requestStartNs: Long) {
+internal class LlmCall(val provider: LlmProvider, val requestStartNs: Long, val requestedModel: String?) {
     /** Set when the response body must be read by the app before the resource stops (streamed responses). */
     @Volatile
     var responseBody: LlmResponseBody? = null
@@ -34,6 +36,16 @@ internal class LlmCall(val provider: LlmProvider, val requestStartNs: Long) {
 internal object LlmResourceAttributes {
     const val MODEL_PROVIDER: String = "llm.model_provider"
     const val MODEL_NAME: String = "llm.model_name"
+
+    /** The model the app asked for, to compare with [MODEL_NAME] (the model that answered). */
+    const val REQUESTED_MODEL: String = "llm.requested_model"
+
+    /** Whether the request carries a provider credential, meaning the app ships an API key or token. */
+    const val CLIENT_SIDE_KEY: String = "llm.client_side_key"
+
+    /** Seconds the provider reports spending on the request, to compare with the network timings. */
+    const val PROVIDER_PROCESSING_TIME: String = "llm.provider_processing_time"
+
     const val INPUT_TOKENS: String = "llm.input_tokens"
     const val OUTPUT_TOKENS: String = "llm.output_tokens"
     const val TOTAL_TOKENS: String = "llm.total_tokens"
@@ -50,17 +62,26 @@ internal object LlmResourceAttributes {
 
     /**
      * @param call the LLM request
-     * @param response the response, read for its status code and headers only
+     * @param sentRequest the request as sent, read for its URL and headers only
+     * @param response the response, read for its status code and headers only, or `null` if the request failed
      * @param body the response body, or `null` if it couldn't be read
      * @param chunkTiming when the chunks of a streamed body were read, or `null` if the body wasn't streamed
      */
     fun build(
         call: LlmCall,
-        response: Response,
+        sentRequest: Request,
+        response: Response?,
         body: ByteArray?,
         chunkTiming: LlmChunkTiming?
     ): Map<String, Any?> {
-        val attributes = mutableMapOf<String, Any?>(MODEL_PROVIDER to call.provider.attributeValue)
+        val attributes = mutableMapOf<String, Any?>(
+            MODEL_PROVIDER to call.provider.attributeValue,
+            CLIENT_SIDE_KEY to LlmProvider.hasClientSideKey(sentRequest.url, sentRequest.headers)
+        )
+        call.requestedModel?.let { attributes[REQUESTED_MODEL] = it }
+        if (response == null) return attributes
+
+        LlmProvider.providerProcessingTime(response.headers)?.let { attributes[PROVIDER_PROCESSING_TIME] = it }
         val mimeType = response.header(HttpSpec.Header.CONTENT_TYPE)?.lowercase(Locale.US)
         val usage = body?.let { LlmResponseParser.parse(it, mimeType, call.provider) }
         usage?.modelName?.let { attributes[MODEL_NAME] = it }

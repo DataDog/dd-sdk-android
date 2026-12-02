@@ -10,6 +10,7 @@ import androidx.annotation.WorkerThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.internal.network.HttpSpec
+import com.datadog.android.okhttp.internal.OkHttpRequestInfo
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
@@ -26,12 +27,25 @@ internal class OkHttpLlmAdapter(
     private val isEnabled: Boolean = LlmTracking.IS_ENABLED
 ) {
 
+    @WorkerThread
     fun tagRequest(request: Request, builder: Request.Builder, sdkCore: FeatureSdkCore) {
         if (!isEnabled) return
         val provider = LlmProvider.from(request.url) ?: return
         val requestStartNs = sdkCore.timeProvider.getDeviceElapsedTimeNanos()
+        // Skips one-shot and duplex bodies, which can't be read twice.
+        val requestBody = OkHttpRequestInfo(request, sdkCore.internalLogger)
+            .peekBody(LlmResponseBody.MAX_CAPTURED_BYTES)
+            ?.takeIf { !it.isTruncated }
+            ?.bytes
+        val call = LlmCall(provider, requestStartNs, provider.requestedModel(request.url, requestBody))
         @Suppress("UnsafeThirdPartyFunctionCall") // the tag type matches the tag
-        builder.tag(LlmCall::class.java, LlmCall(provider, requestStartNs))
+        builder.tag(LlmCall::class.java, call)
+    }
+
+    /** Returns the LLM attributes of a request that failed without a response. */
+    fun failureAttributes(request: Request): Map<String, Any?> {
+        val call = request.tag(LlmCall::class.java) ?: return emptyMap()
+        return LlmResourceAttributes.build(call, request, response = null, body = null, chunkTiming = null)
     }
 
     /**
@@ -55,7 +69,8 @@ internal class OkHttpLlmAdapter(
         val mimeType = response.header(HttpSpec.Header.CONTENT_TYPE)?.lowercase(Locale.US).orEmpty()
         if (body != null && mimeType.contains(HttpSpec.ContentType.TEXT_EVENT_STREAM)) {
             call.responseBody = LlmResponseBody(body, sdkCore.timeProvider) { end ->
-                val llmAttributes = LlmResourceAttributes.build(call, response, end.body, end.chunkTiming)
+                val llmAttributes =
+                    LlmResourceAttributes.build(call, response.request, response, end.body, end.chunkTiming)
                 stopAfterStream(sdkCore.internalLogger) {
                     val error = end.error
                     if (error == null) stopResource(llmAttributes) else stopResourceWithError(error, llmAttributes)
@@ -63,7 +78,7 @@ internal class OkHttpLlmAdapter(
             }
         } else {
             val peekedBody = if (mimeType.contains(JSON)) peekBody(response, sdkCore.internalLogger) else null
-            stopResource(LlmResourceAttributes.build(call, response, peekedBody, null))
+            stopResource(LlmResourceAttributes.build(call, response.request, response, peekedBody, null))
         }
     }
 

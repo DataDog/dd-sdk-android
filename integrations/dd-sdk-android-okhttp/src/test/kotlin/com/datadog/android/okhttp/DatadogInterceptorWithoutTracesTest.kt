@@ -86,6 +86,7 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -442,14 +443,17 @@ internal class DatadogInterceptorWithoutTracesTest {
         assertThat(attributes).containsAllEntriesOf(
             mapOf(
                 "llm.model_provider" to "openai",
+                "llm.requested_model" to "gpt-4o-mini",
                 "llm.model_name" to "gpt-4o-mini-2024-07-18",
                 "llm.finish_reason" to "stop",
+                "llm.client_side_key" to true,
                 "llm.input_tokens" to 12L,
                 "llm.output_tokens" to 3L,
                 "llm.total_tokens" to 15L
             )
         )
         assertThat(attributes["llm.time_to_first_token"] as? Double).isCloseTo(0.5, within(0.001))
+        assertThat(attributes["llm.provider_processing_time"] as? Double).isCloseTo(0.42, within(0.001))
         assertThat(attributes["llm.longest_network_gap"] as? Double).isCloseTo(1.0, within(0.001))
         assertThat(attributes["llm.time_per_output_token"] as? Double).isCloseTo(0.4, within(0.001))
     }
@@ -475,11 +479,47 @@ internal class DatadogInterceptorWithoutTracesTest {
         // Then
         val attributes = captureStopResourceAttributes(statusCode = 503)
         assertThat(attributes["llm.model_provider"]).isEqualTo("google")
+        assertThat(attributes["llm.requested_model"]).isEqualTo("m")
+        assertThat(attributes["llm.client_side_key"]).isEqualTo(false)
         assertThat(attributes).doesNotContainKeys(
             "llm.model_name",
             "llm.time_to_first_token",
             "llm.longest_network_gap",
             "llm.time_per_output_token"
+        )
+    }
+
+    @Test
+    fun `M add LLM request attributes W intercept() {throwing LLM request}`() {
+        // Given
+        val fakeError = IOException("connection reset")
+        val llmRequest = Request.Builder()
+            .url("https://api.anthropic.com/v1/messages")
+            .post("""{"model":"claude-opus-5-5"}""".toRequestBody("application/json".toMediaType()))
+            .header("x-api-key", "sk-ant-test")
+            .build()
+        stubLlmChain(llmRequest, statusCode = 200, contentType = "application/json", body = ScriptedSource(emptyList()))
+        whenever(mockChain.proceed(any())) doThrow fakeError
+
+        // When
+        assertThrows<IOException> { testedInterceptor.intercept(mockChain) }
+
+        // Then
+        val captor = argumentCaptor<Map<String, Any?>>()
+        verify(rumMonitor.mockInstance).stopResourceWithError(
+            any<ResourceId>(),
+            anyOrNull(),
+            any(),
+            eq(RumErrorSource.NETWORK),
+            eq(fakeError),
+            captor.capture()
+        )
+        assertThat(captor.firstValue).containsAllEntriesOf(
+            mapOf(
+                "llm.model_provider" to "anthropic",
+                "llm.requested_model" to "claude-opus-5-5",
+                "llm.client_side_key" to true
+            )
         )
     }
 
