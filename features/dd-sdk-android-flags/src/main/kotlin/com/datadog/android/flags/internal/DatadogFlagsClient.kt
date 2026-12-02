@@ -58,7 +58,7 @@ import org.json.JSONObject
  * @param assignmentAuthorization prevents resolving retained assignments for another authorized subject
  * @param trackExposures false to treat evaluations of this client as non-exposures, without recording them
  */
-@Suppress("TooManyFunctions") // All functions are necessary for flag evaluation lifecycle
+@Suppress("TooManyFunctions", "LargeClass") // All functions are necessary for flag evaluation lifecycle
 internal class DatadogFlagsClient(
     internal val featureSdkCore: FeatureSdkCore,
     private val evaluationsManager: EvaluationsManager,
