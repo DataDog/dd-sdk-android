@@ -60,6 +60,7 @@ class com.datadog.android.flags._FlagsInternalProxy
   constructor(client: FlagsClient)
   fun getInternalLogger(): com.datadog.android.api.InternalLogger
   fun isExperimentationOptOutEnabled(): Boolean
+  fun isExposureTrackingEnabled(): Boolean
   fun setEvaluationContextWithOutcome(context: com.datadog.android.flags.model.EvaluationContext, telemetryOptedOut: Boolean?, completion: (com.datadog.android.flags.model.FlagsClientState, Throwable?) -> Unit)
   fun isEvaluationTelemetryOptOutParameterEnabled(): Boolean
   fun getFlagAssignmentsSnapshot(context: com.datadog.android.flags.model.EvaluationContext): Map<String, com.datadog.android.flags.model.UnparsedFlag>?

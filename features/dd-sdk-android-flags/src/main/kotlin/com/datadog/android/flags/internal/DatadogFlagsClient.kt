@@ -287,6 +287,8 @@ internal class DatadogFlagsClient(
         is InternalResolution.Error -> createErrorResolution(resolution, includeOpenFeatureFacts = true)
     }
 
+    internal fun isExposureTrackingEnabled(): Boolean = trackExposures
+
     private fun <T : Any> errorResolution(resolution: InternalResolution.Error<T>): ResolutionDetails<T> {
         val details = createErrorResolution(resolution)
         trackErrorResolution(resolution)

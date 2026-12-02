@@ -14,7 +14,8 @@ import dev.openfeature.kotlin.sdk.ProviderMetadata
 internal class DatadogProviderMetadata(
     override val name: String,
     val internalProxy: _FlagsInternalProxy,
-    val internalLogger: InternalLogger
+    val internalLogger: InternalLogger,
+    val exposureTrackingEnabled: Boolean = internalProxy.isExposureTrackingEnabled()
 ) : ProviderMetadata
 
 internal object ExposureMetadata {

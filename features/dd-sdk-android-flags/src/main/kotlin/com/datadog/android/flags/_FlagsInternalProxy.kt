@@ -64,6 +64,10 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
     fun isExperimentationOptOutEnabled(): Boolean =
         (client as? DatadogFlagsClient)?.experimentationOptOut?.enabled == true
 
+    /** Whether this client's evaluations are eligible to be reported as exposures. */
+    fun isExposureTrackingEnabled(): Boolean =
+        (client as? DatadogFlagsClient)?.isExposureTrackingEnabled() != false
+
     fun setEvaluationContextWithOutcome(
         context: EvaluationContext,
         telemetryOptedOut: Boolean?,

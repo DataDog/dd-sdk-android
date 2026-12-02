@@ -84,16 +84,18 @@ class ExposureHook internal constructor(
         )
         val rootSucceeded = extended.root.errorCode == null && extended.root.reason != "ERROR"
         return (extended.parentEvaluations + extended.root).map { record ->
-            createEvaluation(record, rootSucceeded, hookContext)
+            createEvaluation(record, rootSucceeded, providerMetadata.exposureTrackingEnabled, hookContext)
         }
     }
 
     private fun createEvaluation(
         record: _FlagsInternalProxy.DatadogEvaluationDetails,
         rootSucceeded: Boolean,
+        exposureTrackingEnabled: Boolean,
         hookContext: HookContext<Any>
     ): ExposureEvaluation {
-        val isExposure = rootSucceeded && record.errorCode == null && record.isPresentInAssignment && record.doLog &&
+        val isExposure = exposureTrackingEnabled && rootSucceeded && record.errorCode == null &&
+            record.isPresentInAssignment && record.doLog &&
             !record.variant.isNullOrBlank() && !record.allocationKey.isNullOrBlank()
         val openFeatureContext = hookContext.ctx
         val context = openFeatureContext?.let {

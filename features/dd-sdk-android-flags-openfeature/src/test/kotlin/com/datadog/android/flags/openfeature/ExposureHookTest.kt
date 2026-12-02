@@ -77,6 +77,21 @@ internal class ExposureHookTest {
     }
 
     @Test
+    fun `M report parents and root as non-exposures W finallyAfter {client exposure tracking disabled}`() {
+        val evaluations = mutableListOf<ExposureEvaluation>()
+        val fixture = fixture(evaluations::add, exposureTrackingEnabled = false)
+
+        fixture.hook.finallyAfter(fixture.context, fixture.details, emptyMap())
+
+        assertThat(evaluations.map { it.flagKey }).containsExactly("parent-a", "parent-b", "root")
+        assertThat(evaluations).allSatisfy {
+            assertThat(it.isExposure).isFalse()
+            assertThat(it.isCacheHit).isFalse()
+            assertThat(it.shouldSend()).isFalse()
+        }
+    }
+
+    @Test
     fun `M suppress all exposures when root failed W finallyAfter`() {
         val evaluations = mutableListOf<ExposureEvaluation>()
         val fixture = fixture(evaluations::add, rootError = true)
@@ -120,9 +135,18 @@ internal class ExposureHookTest {
         assertThat(evaluations).isEmpty()
     }
 
-    private fun fixture(callback: ExposureCallback, rootError: Boolean = false): Fixture {
+    private fun fixture(
+        callback: ExposureCallback,
+        rootError: Boolean = false,
+        exposureTrackingEnabled: Boolean = true
+    ): Fixture {
         val proxy = _FlagsInternalProxy(mock<FlagsClient>())
-        val providerMetadata = DatadogProviderMetadata("Datadog", proxy, InternalLogger.UNBOUND)
+        val providerMetadata = DatadogProviderMetadata(
+            "Datadog",
+            proxy,
+            InternalLogger.UNBOUND,
+            exposureTrackingEnabled
+        )
         val metadata = EvaluationMetadata.builder()
             .putString("allocationKey", "root-allocation")
             .putBoolean("__dd_do_log", true)
