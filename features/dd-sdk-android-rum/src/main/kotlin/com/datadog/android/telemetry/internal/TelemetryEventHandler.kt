@@ -7,6 +7,7 @@
 package com.datadog.android.telemetry.internal
 
 import androidx.annotation.AnyThread
+import androidx.annotation.GuardedBy
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
@@ -59,7 +60,11 @@ internal class TelemetryEventHandler(
 
     // handleEvent runs on the caller thread, onSessionStarted on the RUM thread
     private val sessionStateLock = Any()
+
+    @GuardedBy("sessionStateLock")
     private val eventIDsSeenInCurrentSession = mutableSetOf<TelemetryEventId>()
+
+    @GuardedBy("sessionStateLock")
     private var totalEventsSeenInCurrentSession = 0
 
     private val rumConfig: Configuration?
@@ -196,9 +201,9 @@ internal class TelemetryEventHandler(
     }
 
     /**
-     * Must be called while holding [sessionStateLock].
      * @return the rejection message builder if the event is rejected, or null if it was recorded.
      */
+    @GuardedBy("sessionStateLock")
     @Suppress("ReturnCount")
     private fun recordInCurrentSession(event: InternalTelemetryEvent): (() -> String)? {
         val eventIdentity = event.identity
