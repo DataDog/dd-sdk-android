@@ -24,7 +24,8 @@ import org.assertj.core.api.Assertions.assertThat
  * for them stays bounded while they change.
  *
  * Session Replay drops a snapshot whose images are not processed within a second, so on a slow device images that keep
- * changing are never recorded, which is why the recorded images are only checked once they stop changing.
+ * changing are never recorded, which is why the recorded images are only checked once they stop changing, on a screen
+ * that shows every new image the test expects.
  */
 internal abstract class BaseSrSustainedImagesTest<R : BaseSessionReplaySustainedImagesActivity> :
     BaseSessionReplayTest<R>() {

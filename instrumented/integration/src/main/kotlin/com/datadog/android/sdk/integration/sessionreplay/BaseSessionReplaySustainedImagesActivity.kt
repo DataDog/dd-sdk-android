@@ -32,6 +32,7 @@ internal abstract class BaseSessionReplaySustainedImagesActivity : BaseSessionRe
     private val handler = Handler(Looper.getMainLooper())
     private var tickCount = 0
     private var isChangingImages = false
+    private var isStopRequested = false
 
     @get:MainThread
     var imagesTickCount = 0
@@ -44,6 +45,7 @@ internal abstract class BaseSessionReplaySustainedImagesActivity : BaseSessionRe
             if (isChangingImages) {
                 imagesTickCount++
                 onImagesTick(imagesTickCount)
+                if (isStopRequested && canStopChangingImagesAt(imagesTickCount)) isChangingImages = false
             }
             handler.postDelayed(this, TICK_MS)
         }
@@ -76,10 +78,15 @@ internal abstract class BaseSessionReplaySustainedImagesActivity : BaseSessionRe
         isChangingImages = true
     }
 
+    /** Stops changing the images on the next images tick that [canStopChangingImagesAt] accepts. */
     @MainThread
     fun stopChangingImages() {
-        isChangingImages = false
+        isStopRequested = true
     }
+
+    /** Whether the images shown on [imagesTickCount] can be the last ones, which the test expects to be recorded. */
+    @MainThread
+    open fun canStopChangingImagesAt(imagesTickCount: Int): Boolean = true
 
     @MainThread
     abstract fun onCountdownTick(tickCount: Int)

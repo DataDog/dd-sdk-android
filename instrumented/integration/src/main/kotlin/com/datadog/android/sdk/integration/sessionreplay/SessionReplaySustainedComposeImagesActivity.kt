@@ -63,11 +63,17 @@ internal class SessionReplaySustainedComposeImagesActivity : BaseSessionReplaySu
         imagesTick.intValue = imagesTickCount
     }
 
+    // The carousel holds twice the images it shows, so it stops on the ones the first screen doesn't show, and the last
+    // screen alone shows every image the test expects to be recorded.
+    override fun canStopChangingImagesAt(imagesTickCount: Int): Boolean {
+        return imagesTickCount % CAROUSEL_IMAGE_COUNT == SLOT_COUNT
+    }
+
     override fun configure(builder: SessionReplayConfiguration.Builder) {
         builder.addExtensionSupport(ComposeExtensionSupport())
     }
 
     companion object {
-        internal const val CAROUSEL_IMAGE_COUNT = 8
+        internal const val CAROUSEL_IMAGE_COUNT = 2 * SLOT_COUNT
     }
 }
