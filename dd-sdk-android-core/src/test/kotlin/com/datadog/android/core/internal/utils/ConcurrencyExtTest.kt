@@ -293,7 +293,6 @@ internal class ConcurrencyExtTest {
         val future = mock<Future<Any>>()
         val fakeException = forge.anElementFrom(
             ExecutionException(forge.aThrowable()),
-            CancellationException(),
             InterruptedException()
         )
         whenever(future.getSafe(operationName, mockInternalLogger)) doThrow fakeException
@@ -306,6 +305,28 @@ internal class ConcurrencyExtTest {
         mockInternalLogger.verifyLog(
             level = InternalLogger.Level.ERROR,
             targets = listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+            message = "Unable to get result of the $operationName task",
+            throwable = fakeException
+        )
+    }
+
+    @Test
+    fun `M log error to user only W getSafe() { task cancelled }`(
+        @StringForgery operationName: String
+    ) {
+        // Given
+        val future = mock<Future<Any>>()
+        val fakeException = CancellationException()
+        whenever(future.get()) doThrow fakeException
+
+        // When
+        val result = future.getSafe(operationName, mockInternalLogger)
+
+        // Then
+        assertThat(result).isNull()
+        mockInternalLogger.verifyLog(
+            level = InternalLogger.Level.ERROR,
+            target = InternalLogger.Target.USER,
             message = "Unable to get result of the $operationName task",
             throwable = fakeException
         )
@@ -339,7 +360,6 @@ internal class ConcurrencyExtTest {
         val future = mock<Future<Any>>()
         val fakeException = forge.anElementFrom(
             ExecutionException(forge.aThrowable()),
-            CancellationException(),
             InterruptedException(),
             TimeoutException()
         )
@@ -353,6 +373,29 @@ internal class ConcurrencyExtTest {
         mockInternalLogger.verifyLog(
             level = InternalLogger.Level.ERROR,
             targets = listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+            message = "Unable to get result of the $operationName task",
+            throwable = fakeException
+        )
+    }
+
+    @Test
+    fun `M log error to user only W getSafe() { with timeout, task cancelled }`(
+        @StringForgery operationName: String,
+        @LongForgery(min = 1L) fakeTimeout: Long
+    ) {
+        // Given
+        val future = mock<Future<Any>>()
+        val fakeException = CancellationException()
+        whenever(future.get(fakeTimeout, TimeUnit.SECONDS)) doThrow fakeException
+
+        // When
+        val result = future.getSafe(operationName, fakeTimeout, TimeUnit.SECONDS, mockInternalLogger)
+
+        // Then
+        assertThat(result).isNull()
+        mockInternalLogger.verifyLog(
+            level = InternalLogger.Level.ERROR,
+            target = InternalLogger.Target.USER,
             message = "Unable to get result of the $operationName task",
             throwable = fakeException
         )
