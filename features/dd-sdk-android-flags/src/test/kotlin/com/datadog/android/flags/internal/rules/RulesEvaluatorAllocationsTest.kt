@@ -50,6 +50,22 @@ internal class RulesEvaluatorAllocationsTest {
         }
     }
 
+    @ParameterizedTest(name = "clock {0}")
+    @ValueSource(longs = [-1L, Long.MIN_VALUE])
+    fun `M be before every bound W evaluate() {clock reading before 1970}`(nowMs: Long) {
+        // Given
+        val startOnly = windowFlag(START_MS, null).evaluator()
+        val endOnly = windowFlag(null, END_MS).evaluator()
+        val window = windowFlag(START_MS, END_MS).evaluator()
+
+        // When
+        val values = listOf(startOnly, endOnly, window).map { it.evaluate(FLAG, "default", context(), nowMs).value }
+
+        // Then
+        // Like iOS and the browser SDK. Read as an unsigned value, the clock would be after both bounds.
+        assertThat(values).containsExactly("fallback", "window", "fallback")
+    }
+
     @Test
     fun `M skip an allocation before its targeting W evaluate() {outside its time range}`() {
         // Given

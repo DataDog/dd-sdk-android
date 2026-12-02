@@ -188,8 +188,12 @@ internal class RulesPartitionCoordinates(
  * included. `ufc.proto` says that every range excludes its upper bound, and a shard range does. A time range includes
  * it, like the server's evaluator: the converter writes the end instant of an allocation as this bound, and the
  * server keeps the allocation active until the clock is after its end instant. The browser SDK excludes it.
+ *
+ * A clock reading before 1970 is negative. Like on iOS and in the browser SDK, it is before every bound, so only a
+ * range without a lower bound contains it. Read as unsigned, it would be after every bound.
  */
 internal fun UfcPartitionRange.containsCoordinate(coordinate: Long, isTimeRange: Boolean): Boolean {
+    if (coordinate < 0) return from == null
     val value = coordinate.toULong()
     val lower = from
     val upper = to
