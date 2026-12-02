@@ -7,9 +7,11 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 /**
- * Asks for a new capture outside the normal draw-triggered flow. [PixelFallbackSnapshotProcessor] uses
- * it when a result that came too late for its own capture is remembered, so that the next capture
- * can use it without waiting for the next unrelated redraw.
+ * Asks for a new capture outside the normal draw-triggered flow, so that captures that would now
+ * resolve differently are taken again without waiting for the next unrelated redraw.
+ * [PixelFallbackSnapshotProcessor] uses it when a result that came too late for its own capture is
+ * remembered, and when the captures that the detector turned away for want of a slot can get another
+ * turn.
  */
 internal fun interface RecaptureTrigger {
     fun requestRecapture()
