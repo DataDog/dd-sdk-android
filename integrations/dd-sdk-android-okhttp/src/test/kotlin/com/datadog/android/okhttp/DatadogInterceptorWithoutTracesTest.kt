@@ -456,6 +456,7 @@ internal class DatadogInterceptorWithoutTracesTest {
         assertThat(attributes["llm.provider_processing_time"] as? Double).isCloseTo(0.42, within(0.001))
         assertThat(attributes["llm.longest_network_gap"] as? Double).isCloseTo(1.0, within(0.001))
         assertThat(attributes["llm.time_per_output_token"] as? Double).isCloseTo(0.4, within(0.001))
+        assertThat(attributes["llm.estimated_cost"] as? Double).isCloseTo(0.0000036, within(1e-12))
     }
 
     @Test
@@ -483,6 +484,7 @@ internal class DatadogInterceptorWithoutTracesTest {
         assertThat(attributes["llm.client_side_key"]).isEqualTo(false)
         assertThat(attributes).doesNotContainKeys(
             "llm.model_name",
+            "llm.estimated_cost",
             "llm.time_to_first_token",
             "llm.longest_network_gap",
             "llm.time_per_output_token"
@@ -535,7 +537,10 @@ internal class DatadogInterceptorWithoutTracesTest {
             contentType = "application/json",
             body = ScriptedSource(listOf(json))
         )
-        val customerAttributes = fakeResourceAttributes + ("llm.model_name" to "customer-model")
+        val customerAttributes = fakeResourceAttributes + mapOf(
+            "llm.model_name" to "customer-model",
+            "llm.estimated_cost" to 0.123
+        )
         @Suppress("DEPRECATION")
         whenever(
             mockRumAttributesProvider.onProvideAttributes(any<Request>(), anyOrNull<Response>(), anyOrNull<Throwable>())

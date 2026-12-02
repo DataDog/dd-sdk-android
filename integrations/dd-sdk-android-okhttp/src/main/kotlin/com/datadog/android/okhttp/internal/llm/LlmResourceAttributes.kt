@@ -51,6 +51,9 @@ internal object LlmResourceAttributes {
     const val TOTAL_TOKENS: String = "llm.total_tokens"
     const val FINISH_REASON: String = "llm.finish_reason"
 
+    /** Estimated US dollars from the reported model and token counts, using the POC price table. */
+    const val ESTIMATED_COST: String = "llm.estimated_cost"
+
     /** Seconds between the request start and the first chunk of a streamed response body. */
     const val TIME_TO_FIRST_TOKEN: String = "llm.time_to_first_token"
 
@@ -89,6 +92,9 @@ internal object LlmResourceAttributes {
         usage?.outputTokens?.let { attributes[OUTPUT_TOKENS] = it }
         usage?.totalTokens?.let { attributes[TOTAL_TOKENS] = it }
         usage?.finishReason?.let { attributes[FINISH_REASON] = it }
+        LlmPricing.estimatedCost(usage?.modelName, usage?.inputTokens, usage?.outputTokens)?.let {
+            attributes[ESTIMATED_COST] = it
+        }
 
         // Streaming timings only make sense for successful streamed responses. Some providers (Gemini) send
         // errors as `text/event-stream` when streaming was requested, and an error has no first token.
