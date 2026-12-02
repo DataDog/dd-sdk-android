@@ -69,15 +69,16 @@ internal class RulesFlagResolver(
 
     /**
      * Evaluates the prerequisite flag and tests its variant key. A matching condition selects the prerequisite and
-     * the prerequisites that selected its assignment.
+     * the prerequisites that selected its assignment. A prerequisite without a variant key matches no condition, a
+     * negated one included: the session then holds the failure, which fails the evaluation.
      */
     private fun matchesFlagEvaluation(condition: UfcFlagEvaluationStringMembershipCondition): Boolean {
         val flagKey = configuration.strings[condition.flagKeyStringIndex]
-        val dependency = session.resolveDependency(flagKey, frame.depth + 1, frame)
-        val variantKey = dependency?.assignment?.variationKey
-        val matches = variantKey != null &&
-            condition.variantKeyStringIndexes.any { configuration.strings[it] == variantKey } != condition.negate
-        if (matches && dependency != null) frame.select(dependency.trace)
+        val dependency = session.resolveDependency(flagKey, frame.depth + 1, frame) ?: return false
+        val variantKey = dependency.assignment.variationKey
+        val isMember = condition.variantKeyStringIndexes.any { configuration.strings[it] == variantKey }
+        val matches = isMember != condition.negate
+        if (matches) frame.select(dependency.trace)
         return matches
     }
 
