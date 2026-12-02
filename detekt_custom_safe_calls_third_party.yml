@@ -350,9 +350,11 @@ datadog:
       - "java.lang.ref.WeakReference.clear()"
       - "java.lang.ref.WeakReference.constructor(android.app.Activity?)"
       - "java.lang.ref.WeakReference.constructor(android.content.Context?)"
+      - "java.lang.ref.WeakReference.constructor(android.graphics.Bitmap?)"
       - "java.lang.ref.WeakReference.constructor(android.graphics.drawable.Drawable?)"
       - "java.lang.ref.WeakReference.constructor(android.view.View?)"
       - "java.lang.ref.WeakReference.constructor(android.view.Window?)"
+      - "java.lang.ref.WeakReference.constructor(androidx.compose.ui.graphics.painter.Painter?)"
       - "java.lang.ref.WeakReference.constructor(com.datadog.android.api.SdkCore?)"
       - "java.lang.ref.WeakReference.constructor(com.datadog.android.rum.tracking.ViewTarget?)"
       - "java.lang.ref.WeakReference.constructor(com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistration?)"
@@ -429,6 +431,7 @@ datadog:
       - "java.util.zip.Deflater.setInput(kotlin.ByteArray?)"
       # endregion
       # region Kotlin Stdlib
+      - "kotlin.Float.isFinite()"
       - "kotlin.Float.isNaN()"
       - "kotlin.lazy(kotlin.Function0)"
       - "kotlin.lazy(kotlin.LazyThreadSafetyMode, kotlin.Function0)"
@@ -978,6 +981,7 @@ datadog:
       - "kotlin.UShort.toShort()"
       - "kotlin.math.abs(kotlin.Float)"
       - "kotlin.math.abs(kotlin.Long)"
+      - "kotlin.math.ceil(kotlin.Float)"
       - "kotlin.math.exp(kotlin.Double)"
       - "kotlin.math.ln(kotlin.Double)"
       - "kotlin.math.ln1p(kotlin.Double)"
