@@ -11,7 +11,8 @@ package com.datadog.android.sessionreplay.internal.composition
  * resolve differently are taken again without waiting for the next unrelated redraw.
  * [PixelFallbackSnapshotProcessor] uses it when a result that came too late for its own capture is
  * remembered, and when the captures that the detector turned away for want of a slot can get another
- * turn.
+ * turn. [DetectionAdmission] uses it when pixels that it turned away stay on a screen that does not
+ * change.
  */
 internal fun interface RecaptureTrigger {
     fun requestRecapture()
