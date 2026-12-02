@@ -7,10 +7,10 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
@@ -21,22 +21,36 @@ import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceRes
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
+import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Resolves each [PendingPixelCapture] whose wireframe survived construction: text-region
  * masking (fails closed to a placeholder when text presence can't be verified), then hash/encode/
  * dedup/register via the existing [ResourceResolver] pipeline. Only ever replaces the exact
  * wireframes/child-references its own pending captures produced - everything else in the snapshot
- * passes through untouched. [cancel] is intentionally a no-op: once a generation expires or is
- * accepted, [CaptureGenerationContext] itself invalidates every [CaptureWorkToken] this processor
- * created, and this processor checks [CaptureWorkToken.isValid] before writing any result back -
- * cancellation is enforced by the token, not by this class needing to interrupt in-flight work.
+ * passes through untouched.
+ *
+ * The [TextDetector] is optional third-party code, so neither its failures nor the data it reports can
+ * leave a capture unresolved or upload unmasked pixels: a detector that throws before reporting a
+ * result, or does not complete within [DETECTION_BUDGET_PERCENT] of the time left when processing
+ * starts, resolves that capture to a placeholder, and the rest of the snapshot still completes. Only
+ * the first result a detector reports counts, even if it throws afterwards. A detection that has no
+ * chance of being used is not acted on: once the generation has expired or been accepted,
+ * [CaptureGenerationContext] invalidates every [CaptureWorkToken] this processor created, and a result
+ * arriving then is neither masked nor encoded. A detection already in flight cannot be interrupted, as
+ * [TextDetector] has no cancellation handle, and a call that blocks holds the thread processing the
+ * snapshot: the timeout still ends it and the captures waiting behind it, but the captures that skip
+ * detection start when it returns, and the snapshot is dropped at the generation deadline if that is later.
  */
 internal class PixelFallbackSnapshotProcessor(
     private val resourceResolver: ResourceResolver,
-    private val textDetector: TextDetector?
+    private val textDetector: TextDetector?,
+    private val internalLogger: InternalLogger,
+    private val detectionTimeoutScheduler: CaptureTaskScheduler,
+    private val canvasWrapper: CanvasWrapper = CanvasWrapper(internalLogger)
 ) : CapturedSnapshotProcessor {
 
     override fun process(
@@ -54,81 +68,43 @@ internal class PixelFallbackSnapshotProcessor(
 
         val outcomes = ConcurrentHashMap<Long, PixelOutcome>()
         val remaining = AtomicInteger(pending.size)
+        val onCaptureDone: () -> Unit = {
+            if (remaining.decrementAndGet() == 0) finish(request, outcomes, callback)
+        }
 
-        pending.forEach { capture ->
+        val resolutions = pending.mapNotNull { capture ->
             val token = request.generation.createWorkToken()
             if (token == null) {
-                if (remaining.decrementAndGet() == 0) finish(request, outcomes, callback)
-                return@forEach
+                onCaptureDone()
+                return@mapNotNull null
             }
-            resolveOne(capture, identityFactory) { outcome ->
+            CaptureResolution(capture, identityFactory, token) { outcome ->
                 if (token.isValid()) outcomes[capture.wireframeIdentity.wireId] = outcome
                 token.complete()
-                if (remaining.decrementAndGet() == 0) finish(request, outcomes, callback)
+                onCaptureDone()
             }
         }
+        // Armed before any detector is called, so a call that blocks cannot stop the captures waiting for
+        // detection from timing out.
+        if (textDetector != null && remaining.get() > 0 && pending.any { !it.skipsTextDetection }) {
+            scheduleDetectionTimeout(request.generation, resolutions)
+        }
+        resolutions.forEach { it.start() }
 
-        return CancellableCaptureWork { }
+        return CancellableCaptureWork.NONE
     }
 
-    private fun resolveOne(
-        capture: PendingPixelCapture,
-        identityFactory: CompositionIdentityFactory,
-        onResolved: (PixelOutcome) -> Unit
+    // Left to run out once the captures are done: cancelling a task on the SDK's scheduled executor is
+    // reported as an uncaught exception to the user and to telemetry. A late run finds nothing waiting.
+    private fun scheduleDetectionTimeout(
+        generation: CaptureGenerationContext,
+        resolutions: List<CaptureResolution>
     ) {
-        if (capture.skipsTextDetection) {
-            resolveBitmap(capture.bitmap, identityFactory, capture.ownerIdentity, onResolved)
-            return
+        // Divided first: a generation without a practical deadline would overflow the product.
+        val delayNs = generation.remainingBudgetNs() / PERCENT * DETECTION_BUDGET_PERCENT
+        detectionTimeoutScheduler.schedule(delayNs) {
+            resolutions.forEach { it.failClosedIfUndetected() }
         }
-
-        val detector = textDetector
-        if (detector == null) {
-            onResolved(PixelOutcome.Placeholder(identityFactory.placeholderWireframe(capture.ownerIdentity)))
-            return
-        }
-        detector.detectTextRegions(capture.bitmap) { detection ->
-            when (detection) {
-                is TextDetectionOutcome.Unavailable ->
-                    onResolved(PixelOutcome.Placeholder(identityFactory.placeholderWireframe(capture.ownerIdentity)))
-
-                is TextDetectionOutcome.Detected -> {
-                    maskRegions(capture.bitmap, detection.regions)
-                    resolveBitmap(capture.bitmap, identityFactory, capture.ownerIdentity, onResolved)
-                }
-            }
-        }
-    }
-
-    private fun resolveBitmap(
-        bitmap: Bitmap,
-        identityFactory: CompositionIdentityFactory,
-        ownerIdentity: CapturedIdentity,
-        onResolved: (PixelOutcome) -> Unit
-    ) {
-        resourceResolver.resolveResourceIdFromBitmap(
-            bitmap,
-            object : ResourceResolverCallback {
-                override fun onSuccess(resourceId: String) {
-                    onResolved(PixelOutcome.Resolved(resourceId))
-                }
-
-                override fun onFailure() {
-                    onResolved(PixelOutcome.Placeholder(identityFactory.placeholderWireframe(ownerIdentity)))
-                }
-            }
-        )
-    }
-
-    /** Painted directly onto the pixels, pre-upload - never a separate overlay wireframe. */
-    private fun maskRegions(bitmap: Bitmap, regions: List<Rect>) {
-        if (regions.isEmpty()) return
-        // bitmap is always produced by a *Rasterizer via Bitmap.createBitmap(...) (mutable by
-        // default), never decoded from a resource/file, so Canvas() can't hit the "immutable
-        // bitmap" IllegalStateException here.
-        @Suppress("UnsafeThirdPartyFunctionCall")
-        val canvas = Canvas(bitmap)
-        val paint = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL }
-        regions.forEach { canvas.drawRect(it, paint) }
     }
 
     private fun finish(
@@ -191,14 +167,169 @@ internal class PixelFallbackSnapshotProcessor(
         )
     }
 
+    /**
+     * Resolves one [PendingPixelCapture] to exactly one [PixelOutcome], whichever of the detector's
+     * callback, a failure or the detection timeout comes first. Those race from different threads, so
+     * [stage] is the only state and each of its changes is a single compare-and-set: whoever makes the
+     * change owns the outcome.
+     */
+    private inner class CaptureResolution(
+        private val capture: PendingPixelCapture,
+        private val identityFactory: CompositionIdentityFactory,
+        private val token: CaptureWorkToken,
+        private val onOutcome: (PixelOutcome) -> Unit
+    ) {
+        // A capture that skips detection has none to wait for, so the timeout never applies to it.
+        @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
+        private val stage = AtomicReference(if (capture.skipsTextDetection) Stage.RESOLVING else Stage.PENDING)
+
+        fun start() {
+            val detector = textDetector
+            when {
+                !token.isValid() -> failClosed()
+                capture.skipsTextDetection -> resolveBitmap()
+                detector == null -> failClosed()
+                else -> detect(detector)
+            }
+        }
+
+        // Also ends a capture that has not started, so that it never calls the detector after the deadline.
+        fun failClosedIfUndetected() {
+            if (advance(Stage.PENDING, Stage.DONE) || advance(Stage.DETECTING, Stage.DONE)) {
+                onOutcome(placeholder())
+            }
+        }
+
+        private fun detect(detector: TextDetector) {
+            if (!advance(Stage.PENDING, Stage.DETECTING)) return
+            val called = guarded(DETECTION_FAILED_MESSAGE) {
+                detector.detectTextRegions(capture.bitmap) { detection -> onDetection(detection) }
+            }
+            if (called == null) failClosedIfUndetected()
+        }
+
+        private fun onDetection(detection: TextDetectionOutcome) {
+            if (!advance(Stage.DETECTING, Stage.RESOLVING)) {
+                internalLogger.log(
+                    level = InternalLogger.Level.WARN,
+                    target = InternalLogger.Target.MAINTAINER,
+                    messageBuilder = { IGNORED_DETECTION_MESSAGE },
+                    onlyOnce = true
+                )
+                return
+            }
+            resolveDetection(detection)
+        }
+
+        private fun resolveDetection(detection: TextDetectionOutcome) {
+            if (!token.isValid()) {
+                failClosed()
+                return
+            }
+            when (detection) {
+                is TextDetectionOutcome.Unavailable -> failClosed()
+                is TextDetectionOutcome.Detected ->
+                    if (maskRegions(capture.bitmap, detection.regions)) resolveBitmap() else failClosed()
+            }
+        }
+
+        private fun resolveBitmap() {
+            resourceResolver.resolveResourceIdFromBitmap(
+                capture.bitmap,
+                object : ResourceResolverCallback {
+                    override fun onSuccess(resourceId: String) {
+                        resolve(PixelOutcome.Resolved(resourceId))
+                    }
+
+                    override fun onFailure() {
+                        failClosed()
+                    }
+                }
+            )
+        }
+
+        private fun failClosed() {
+            resolve(placeholder())
+        }
+
+        private fun placeholder() =
+            PixelOutcome.Placeholder(identityFactory.placeholderWireframe(capture.ownerIdentity))
+
+        private fun resolve(outcome: PixelOutcome) {
+            @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
+            val previous = stage.getAndSet(Stage.DONE)
+            if (previous != Stage.DONE) onOutcome(outcome)
+        }
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts these non-null stages.
+        private fun advance(from: Stage, to: Stage): Boolean = stage.compareAndSet(from, to)
+    }
+
+    /**
+     * Painted directly onto the pixels, pre-upload - never a separate overlay wireframe. False when
+     * the pixels can't be painted on, in which case the bitmap must not be uploaded. The regions come
+     * from the detector, so they are only read inside the guard.
+     */
+    private fun maskRegions(bitmap: Bitmap, regions: List<Rect>): Boolean =
+        guarded(MASKING_FAILED_MESSAGE) { paintRegions(bitmap, regions) } == true
+
+    private fun paintRegions(bitmap: Bitmap, regions: List<Rect>): Boolean =
+        regions.isEmpty() || drawRegions(bitmap, regions)
+
+    private fun drawRegions(bitmap: Bitmap, regions: List<Rect>): Boolean {
+        val canvas = canvasWrapper.createCanvas(bitmap) ?: return false
+        val paint = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL }
+        regions.forEach { canvas.drawRect(it, paint) }
+        return true
+    }
+
+    // Only for the optional detector and the data it hands over: its failures must fail closed.
+    @Suppress("TooGenericExceptionCaught")
+    private fun <T : Any> guarded(failureMessage: String, block: () -> T): T? = try {
+        block()
+    } catch (e: Exception) {
+        logGuardedFailure(failureMessage, e)
+        null
+    } catch (e: LinkageError) {
+        logGuardedFailure(failureMessage, e)
+        null
+    } catch (e: AssertionError) {
+        logGuardedFailure(failureMessage, e)
+        null
+    }
+
+    private fun logGuardedFailure(failureMessage: String, error: Throwable) {
+        internalLogger.log(
+            level = InternalLogger.Level.WARN,
+            target = InternalLogger.Target.MAINTAINER,
+            messageBuilder = { failureMessage },
+            throwable = error,
+            onlyOnce = true
+        )
+    }
+
+    // The detection timeout may still end PENDING (detector not called yet) and DETECTING (result awaited).
+    // RESOLVING has its result, or never needed one, and is left to encode; DONE has its outcome.
+    private enum class Stage { PENDING, DETECTING, RESOLVING, DONE }
+
     private sealed interface PixelOutcome {
         data class Resolved(val resourceId: String) : PixelOutcome
         data class Placeholder(val identity: CapturedIdentity) : PixelOutcome
     }
 
-    private companion object {
-        const val MIME_TYPE_WEBP = "image/webp"
-        const val MASK_ALL_CONTENT_LABEL = "Image"
+    internal companion object {
+        // Detection gets this share of the time left when processing starts; the rest is for
+        // encoding the captures that did resolve, and for completing the snapshot.
+        internal const val DETECTION_BUDGET_PERCENT = 50L
+        private const val PERCENT = 100L
+        private const val MIME_TYPE_WEBP = "image/webp"
+        private const val MASK_ALL_CONTENT_LABEL = "Image"
+        internal const val DETECTION_FAILED_MESSAGE =
+            "Text detection failed; the pixel capture is replaced by a placeholder"
+        internal const val MASKING_FAILED_MESSAGE =
+            "Painting the detected text regions failed; the pixel capture is replaced by a placeholder"
+        internal const val IGNORED_DETECTION_MESSAGE =
+            "Text detection completed more than once or too late; the extra result is ignored"
     }
 }
 
