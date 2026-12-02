@@ -79,6 +79,11 @@ import java.util.concurrent.atomic.AtomicReference
  * its turn comes, only to remember the result: otherwise the captures behind a slow one would never
  * be detected, and a screen that does not change would keep its placeholders. These detections are
  * bounded as the others are, by what the detector admits at once.
+ *
+ * Pixels that no earlier capture had are not detected yet: the capture keeps its placeholder, and
+ * [detectionAdmission] admits the pixels to detection when a later capture has them again. Content that
+ * changes with every capture therefore never reaches the detector, and content that stays is detected
+ * on its second capture, which [detectionAdmission] makes happen once the screen is quiet.
  */
 internal class PixelFallbackSnapshotProcessor(
     private val resourceResolver: ResourceResolver,
@@ -87,6 +92,7 @@ internal class PixelFallbackSnapshotProcessor(
     private val detectionTimeoutScheduler: CaptureTaskScheduler,
     private val recaptureTrigger: RecaptureTrigger,
     private val inFlightDetections: InFlightDetections,
+    private val detectionAdmission: DetectionAdmission,
     private val signatureGenerator: BitmapSignatureGenerator = FullBitmapSignatureGenerator(),
     private val canvasWrapper: CanvasWrapper = CanvasWrapper(internalLogger)
 ) : CapturedSnapshotProcessor {
@@ -108,6 +114,7 @@ internal class PixelFallbackSnapshotProcessor(
         request: SnapshotProcessingRequest,
         callback: SnapshotProcessingCallback
     ): CancellableCaptureWork {
+        detectionAdmission.snapshotStarted()
         val pending = request.capturesInSnapshot()
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
@@ -328,6 +335,9 @@ internal class PixelFallbackSnapshotProcessor(
             when {
                 remembered != null ->
                     if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
+
+                // Detected when a later capture has the same pixels.
+                signature != null && !detectionAdmission.admits(signature) -> failClosed()
 
                 signature == null || startsDetection(signature) -> callDetector(detector, signature)
             }
