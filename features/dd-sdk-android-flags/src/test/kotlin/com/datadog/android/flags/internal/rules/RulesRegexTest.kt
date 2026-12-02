@@ -1,0 +1,207 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.flags.internal.rules
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+
+/**
+ * Regex conditions use the dialect of the Rust `regex` crate, like the server's evaluator. The browser SDK rewrites
+ * only a leading `(?i)`-style group and `[:alnum:]`; these tests check how `java.util.regex` reads the same
+ * patterns after [RulesRegex.translate].
+ */
+internal class RulesRegexTest {
+
+    @ParameterizedTest(name = "{0} becomes {1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "^([[:alnum:]._%+-]+)@capture\\.example$|^([0-9A-Za-z._%+-]+)@capture\\.example\\z",
+            "[[:^digit:]]|[[^0-9]]",
+            "[^[:space:]]|[^\\t\\n\\x0B\\f\\r ]",
+            "[[:punct:]]|[!-/:-@\\[-`{-~]",
+            "[:alnum:]|[:alnum:]",
+            "[[:unknown:]]|[[:unknown:]]",
+            "(?u)\\bmañana\\b|\\bmañana\\b",
+            "(?iu)abc|(?i)abc",
+            "(?U)a+|a+",
+            "a$|a\\z",
+            "(?m)a$|(?m)a$",
+            "((?m)a$)b$|((?m)a$)b\\z",
+            "(?m:a$)b$|(?m:a$)b\\z",
+            "(?m)(?-m)a$|(?m)(?-m)a\\z",
+            "(?im-s:a$)|(?im-s:a$)",
+            "[$]\\$|[$]\\$",
+            "a\\sb|a[" + WHITE_SPACE + "]b",
+            "[^\\s]|[^" + WHITE_SPACE + "]",
+            "(?i:abc)|(?i:abc)",
+            "(?P<name>x)|(?<name>x)",
+            "a\\vb|a\\x0Bb",
+            "[]a]|[]a]",
+            "a+?|a+?",
+            "a{2,3}|a{2,3}",
+            "[a+]+|[a+]+"
+        ]
+    )
+    fun `M rewrite the Rust syntax W translate()`(pattern: String, expected: String) {
+        // When
+        val translated = RulesRegex.translate(pattern)
+
+        // Then
+        assertThat(translated).isEqualTo(expected)
+    }
+
+    @ParameterizedTest(name = "{0} is rejected")
+    @ValueSource(
+        strings = [
+            "(?=a)",
+            "(?!a)b",
+            "(?<=a)b",
+            "(?<!a)b",
+            "(?>a)",
+            "(a)\\1",
+            "(?<n>a)\\k<n>",
+            "a*+",
+            "a++",
+            "a?+",
+            "a{2}+",
+            "*@datadoghq.com",
+            "(unclosed",
+            "(?-u:\\w)",
+            "(?i-u)a",
+            "(?R)a$",
+            "(?mR:a$)"
+        ]
+    )
+    fun `M reject syntax that the Rust crate rejects W compile()`(pattern: String) {
+        // When
+        val compiled = RulesRegex.compile(pattern)
+
+        // Then
+        assertThat(compiled).isNull()
+    }
+
+    @Test
+    fun `M match ASCII only W compile() {ASCII class}`() {
+        // Given
+        val pattern = checkNotNull(RulesRegex.compile("^[[:alnum:]]+$"))
+
+        // Then
+        assertThat(pattern.matcher("abc123").find()).isTrue()
+        // java.util.regex reads `[:alnum:]` as the characters `:alnum`, and ICU as a Unicode class.
+        assertThat(pattern.matcher(":").find()).isFalse()
+        assertThat(pattern.matcher("é").find()).isFalse()
+    }
+
+    @ParameterizedTest(name = "{0} matches {1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            // `(?i)` anywhere in the pattern, which JavaScript rejects.
+            "ab(?i)c|abC",
+            // Unicode case folding, which `java.util.regex` does not do without UNICODE_CASE.
+            "(?i)école|ÉCOLE",
+            "(?i)k|\u212A",
+            "(?u)\\bmañana\\b|llega mañana temprano"
+        ]
+    )
+    fun `M match like the Rust crate W compile()`(pattern: String, input: String) {
+        // Given
+        val compiled = checkNotNull(RulesRegex.compile(pattern))
+
+        // Then
+        assertThat(compiled.matcher(input).find()).isTrue()
+    }
+
+    @Test
+    fun `M end lines only at a line feed W compile()`() {
+        // Given
+        val dot = checkNotNull(RulesRegex.compile("^a.b$"))
+        val multiline = checkNotNull(RulesRegex.compile("(?m)^b"))
+
+        // Then
+        assertThat(dot.matcher("a\rb").find()).isTrue()
+        assertThat(dot.matcher("a\nb").find()).isFalse()
+        assertThat(multiline.matcher("a\rb").find()).isFalse()
+        assertThat(multiline.matcher("a\nb").find()).isTrue()
+    }
+
+    @Test
+    fun `M match the vertical tab W compile() {escape v}`() {
+        // Given
+        val pattern = checkNotNull(RulesRegex.compile("^\\v$"))
+
+        // Then
+        assertThat(pattern.matcher("\u000B").find()).isTrue()
+        assertThat(pattern.matcher("\n").find()).isFalse()
+    }
+
+    @Test
+    fun `M search the whole value W compile() {unanchored pattern}`() {
+        // Given
+        val pattern = checkNotNull(RulesRegex.compile("@example\\.com"))
+
+        // Then
+        assertThat(pattern.matcher("alice@example.com").find()).isTrue()
+    }
+
+    @Test
+    fun `M match $ only at the end of the text W compile() {multi-line mode off}`() {
+        // Given
+        val pattern = checkNotNull(RulesRegex.compile("abc$"))
+        val multiline = checkNotNull(RulesRegex.compile("(?m)abc$"))
+
+        // Then
+        // Like Rust. java.util.regex and ICU also match `$` before a final `\n`.
+        assertThat(pattern.matcher("abc").find()).isTrue()
+        assertThat(pattern.matcher("abc\n").find()).isFalse()
+        assertThat(multiline.matcher("abc\nx").find()).isTrue()
+        assertThat(multiline.matcher("abc\n").find()).isTrue()
+    }
+
+    @ParameterizedTest(name = "{0} matches {1}: {2}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            // Unicode decimal digits: Arabic-Indic and fullwidth.
+            "^\\d+$|\u0663\u0664\u0665|true",
+            "^\\d+$|\uFF11\uFF12\uFF13|true",
+            "^\\D$|\u0663|false",
+            // Letters, marks and digits of any script are word characters.
+            "^\\w+$|man\u0303ana|true",
+            "^\\w+$|\u65E5\u672C|true",
+            "^\\W$|\u00E9|false",
+            // The White_Space property: no-break, ideographic and next-line spaces, but not the zero-width space.
+            "^a\\sb$|a\u00A0b|true",
+            "^a\\sb$|a\u3000b|true",
+            "^a\\sb$|a\u0085b|true",
+            "^a\\sb$|a\u000Bb|true",
+            "^a\\sb$|a\u200Bb|false",
+            "^a\\Sb$|a\u200Bb|true",
+            "^a[\\S]b$|a\u00A0b|false",
+            // A word boundary uses Unicode word characters.
+            "\\bfoo\\b|\u00E9foo|false",
+            "\\bfoo\\b|a foo b|true"
+        ]
+    )
+    fun `M match Unicode classes like the Rust crate W compile()`(pattern: String, input: String, expected: Boolean) {
+        // Given
+        val compiled = checkNotNull(RulesRegex.compile(pattern))
+
+        // Then
+        assertThat(compiled.matcher(input).find()).isEqualTo(expected)
+    }
+
+    private companion object {
+        // The Unicode White_Space property, as RulesRegex writes it for `\s`.
+        const val WHITE_SPACE = "\\x{9}-\\x{D}\\x{20}\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}" +
+            "\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}"
+    }
+}

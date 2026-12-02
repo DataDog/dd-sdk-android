@@ -37,6 +37,9 @@ internal object PrecomputedFlagResolution {
     ): ReadError = when (exception) {
         is TypeMismatchException -> ReadError(ErrorCode.TYPE_MISMATCH, exception.message ?: "Type mismatch")
 
+        is UnsupportedVariationTypeException ->
+            ReadError(ErrorCode.PARSE_ERROR, exception.message ?: "Unsupported variation type")
+
         else -> {
             val typeName = FlagValueConverter.getTypeName(defaultValue::class)
             val errorMessage = "Failed to parse value '$variationValue' as $typeName"
