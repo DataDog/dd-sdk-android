@@ -1197,6 +1197,7 @@ datadog:
       # region org.json
       - "org.json.JSONArray.constructor()"
       - "org.json.JSONArray.length()"
+      - "org.json.JSONArray.opt(kotlin.Int)"
       - "org.json.JSONArray.put(kotlin.Any?)"
       - "org.json.JSONArray.toJsonArray()"
       - "org.json.JSONObject.constructor()"
