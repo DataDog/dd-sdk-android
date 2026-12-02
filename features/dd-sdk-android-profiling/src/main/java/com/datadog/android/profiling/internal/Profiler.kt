@@ -16,7 +16,7 @@ internal interface Profiler {
 
     val timeProvider: MutableTimeProvider
 
-    var internalLogger: InternalLogger?
+    var internalLogger: InternalLogger
 
     val scheduledExecutorService: ScheduledExecutorService
 

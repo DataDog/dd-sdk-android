@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.sampling.RateBasedSampler
+import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
@@ -33,6 +34,7 @@ import com.datadog.android.sessionreplay.compose.SessionReplayHidePropertyKey
 import com.datadog.android.sessionreplay.compose.TextInputSemanticsPropertyKey
 import com.datadog.android.sessionreplay.compose.TouchSemanticsPropertyKey
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
+import com.datadog.android.sessionreplay.compose.internal.isImageFillingNonScrollableRoot
 import com.datadog.android.sessionreplay.compose.internal.isLeafNode
 import com.datadog.android.sessionreplay.compose.internal.isPositionedAtOrigin
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
@@ -158,10 +160,12 @@ internal class SemanticsUtils(
         semanticsNode: SemanticsNode,
         internalLogger: InternalLogger
     ): BitmapInfo? {
-        val (painter, isContextualImage) = resolvePainter(semanticsNode)
-        if (painter == null) return null
+        val painter = resolvePainter(semanticsNode) ?: return null
 
         val bitmap = resolveBitmapFromPainter(painter, internalLogger)
+        // Compose cannot tell a bundled image from user content, so, as for an ImageView, size is the
+        // only signal, whatever the painter.
+        val isContextualImage = bitmap?.isLargeImage(semanticsNode.layoutInfo.density.density) == true
 
         bitmap?.let {
             sendBitmapInfoTelemetry(it, isContextualImage, internalLogger)
@@ -170,18 +174,9 @@ internal class SemanticsUtils(
         val contentScale = reflectionUtils.getContentScale(semanticsNode)
         val alignment = reflectionUtils.getAlignment(semanticsNode)
 
-        // ALPHA_8 bitmaps cannot be copied to ARGB_8888 directly (copy returns null),
-        // but they are handled separately downstream via Alpha8BitmapConverter.
-        // Hardware bitmaps MUST be copied because Bitmap.compress() throws
-        // IllegalStateException on hardware bitmaps.
-        val finalBitmap = if (bitmap?.config == Bitmap.Config.ALPHA_8) {
-            bitmap
-        } else {
-            @Suppress("UnsafeThirdPartyFunctionCall") // isMutable is always false
-            bitmap?.copy(Bitmap.Config.ARGB_8888, false)
-        }
-
-        return finalBitmap?.let {
+        // The resource resolver copies the bitmap once the capture is admitted, so unchanged or refused images are
+        // never copied.
+        return bitmap?.let {
             BitmapInfo(
                 bitmap = it,
                 isContextualImage = isContextualImage,
@@ -191,25 +186,27 @@ internal class SemanticsUtils(
         }
     }
 
-    private fun resolvePainter(semanticsNode: SemanticsNode): Pair<Painter?, Boolean> {
-        var isContextualImage = false
+    private fun resolvePainter(semanticsNode: SemanticsNode): Painter? {
         var painter = reflectionUtils.getLocalImagePainter(semanticsNode)
 
         // Try to resolve Coil AsyncImagePainter.
         if (painter == null) {
-            isContextualImage = true
             painter = reflectionUtils.getAsyncImagePainter(semanticsNode)
         }
         // In some versions of Coil, bitmap painter is nested in `AsyncImagePainter`
         if (painter != null && reflectionUtils.isAsyncImagePainter(painter)) {
-            isContextualImage = true
             painter = reflectionUtils.getNestedPainter(painter)
         }
         // Try to resolve Coil3 painter if is still null.
         if (painter == null) {
             painter = reflectionUtils.getCoil3AsyncImagePainter(semanticsNode)
         }
-        return painter to isContextualImage
+        return painter
+    }
+
+    private fun Bitmap.isLargeImage(density: Float): Boolean {
+        return width / density >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
+            height / density >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
     }
 
     private fun resolveBitmapFromPainter(painter: Painter, internalLogger: InternalLogger): Bitmap? {
@@ -411,7 +408,8 @@ internal class SemanticsUtils(
     }
 
     internal fun isNodePositionUnavailable(semanticsNode: SemanticsNode): Boolean {
-        return semanticsNode.isLeafNode() && semanticsNode.isPositionedAtOrigin()
+        return semanticsNode.isLeafNode() && semanticsNode.isPositionedAtOrigin() &&
+            !semanticsNode.isImageFillingNonScrollableRoot()
     }
 
     internal fun getInteropView(semanticsNode: SemanticsNode): View? {

@@ -52,9 +52,9 @@ internal class SdkInternalLogger(
      */
     internal val maintainerLogger = maintainerLogHandlerFactory.invoke()
 
-    private val onlyOnceUserMessages = mutableSetOf<String>()
-    private val onlyOnceMaintainerMessages = mutableSetOf<String>()
-    private val onlyOnceTelemetryMessages = mutableSetOf<String>()
+    private val onlyOnceUserMessages = ConcurrentHashMap<String, Boolean>()
+    private val onlyOnceMaintainerMessages = ConcurrentHashMap<String, Boolean>()
+    private val onlyOnceTelemetryMessages = ConcurrentHashMap<String, Boolean>()
 
     private val onlyOnceApiUsages = ConcurrentHashMap<String, Boolean>()
 
@@ -218,18 +218,11 @@ internal class SdkInternalLogger(
         messageBuilder: () -> String,
         error: Throwable?,
         onlyOnce: Boolean,
-        knownSingleMessages: MutableSet<String>
+        knownSingleMessages: ConcurrentHashMap<String, Boolean>
     ) {
         if (!handler.canLog(level.toLogLevel())) return
         val message = messageBuilder().withSdkName()
-        if (onlyOnce) {
-            if (knownSingleMessages.contains(message)) {
-                // drop the message… wait should we log that we dropped it?
-                return
-            } else {
-                knownSingleMessages.add(message)
-            }
-        }
+        if (onlyOnce && knownSingleMessages.putIfAbsent(message, true) != null) return
         handler.log(level.toLogLevel(), message, error)
     }
 
@@ -242,14 +235,7 @@ internal class SdkInternalLogger(
     ) {
         val rumFeature = sdkCore?.getFeature(Feature.RUM_FEATURE_NAME) ?: return
         val message = messageBuilder()
-        if (onlyOnce) {
-            if (onlyOnceTelemetryMessages.contains(message)) {
-                // drop the message… wait should we log that we dropped it?
-                return
-            } else {
-                onlyOnceTelemetryMessages.add(message)
-            }
-        }
+        if (onlyOnce && onlyOnceTelemetryMessages.putIfAbsent(message, true) != null) return
         val telemetryEvent = if (
             level == InternalLogger.Level.ERROR ||
             level == InternalLogger.Level.WARN ||

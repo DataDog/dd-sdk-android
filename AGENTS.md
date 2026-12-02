@@ -36,6 +36,7 @@ This manual gate supplements the existing module validation tasks.
 - `integrations/*` — integrations with third-party libraries (OkHttp, Cronet, Compose, Coil, Glide, Apollo, …).
 - `reliability/` — integration tests; `reliability/single-fit/*` holds per-feature E2E tests.
 - `instrumented/integration` — legacy integration test suite.
+- `ci/` — CI configuration and scripts: GitLab pipelines, helper scripts, and the shared feature flags fixture pin (`feature-flags-precomputed-fixtures.json`) with its importer and tests.
 - `tools/*` — custom detekt and lint rules, `noopfactory` code generator, shared unit test utilities (`tools/unit`).
 - `sample/*` — sample apps (`sample/kotlin` is the main one).
 
@@ -104,7 +105,7 @@ Run these for every module you changed before considering the work done:
 
 ```bash
 ./gradlew :<module>:ktlintFormat
-./gradlew :<module>:detekt              # only modules applying `detekt-conventions` (not tools/*, sample/*, reliability/*, instrumented/*)
+./gradlew :<module>:detekt              # modules applying `detekt-conventions` or `detekt-common`
 ./gradlew :<module>:testDebugUnitTest   # Android modules; JVM modules (tools/detekt, tools/lint, tools/noopfactory) use :<module>:test, build-logic uses :build-logic:test
 ./gradlew checkGeneratedFiles   # if public API, dependencies or Kotlin/AAR metadata may have changed
 ```
@@ -192,7 +193,7 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Names and docs of time values state the clock base and the unit: epoch vs. boot or elapsed time, `Ns` vs. `Ms`.
 - Refer to Android versions by API level (`API 34`), not by release name.
 - Prefer the type system: sealed classes or enums over strings, `T : Any` over `T?`, Kotlin function types over `java.util.function.*`.
-- `when` over a sealed type or enum must be exhaustive, without an `else` branch, so that a new subtype fails to compile instead of being silently ignored.
+- List every enum and sealed-type `when` case explicitly outside type-resolved Detekt coverage.
 - Prefer an explicit call over function references in chains: `x?.let { foo(it) }` or a block body, not `x?.let(::foo)`.
 - Use named arguments when the meaning of a value isn't clear at the call site (e.g. several booleans or numbers in a row).
 - Reuse an existing helper instead of writing another copy; extract a shared utility when a second copy appears.
@@ -209,7 +210,7 @@ Unit test conventions (class boilerplate, naming, test rules, Elmyr Forge config
 
 `instrumented/integration`, `reliability/core-it` and `reliability/with-backend` contain instrumented tests that run on a connected device or emulator.
 
-`reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedReleaseAndroidTest`. Its README documents the exact-AAR option.
+`reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedReleaseAndroidTest`. Its README documents the exact-AAR option. Its shared conformance fixtures are git-ignored: Gradle runs `ci/sync-feature-flags-precomputed-fixtures.py` to fetch the commit pinned in `ci/feature-flags-precomputed-fixtures.json` before unit tests. The Session Replay Compose recording tests also run on a connected device or emulator: `./gradlew :reliability:single-fit:session-replay-compose:connectedDebugAndroidTest`.
 
 ```bash
 ./gradlew instrumentTestAll                                        # all integration tests

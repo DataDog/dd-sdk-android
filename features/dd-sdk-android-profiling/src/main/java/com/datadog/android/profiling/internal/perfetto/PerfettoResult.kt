@@ -6,6 +6,7 @@
 
 package com.datadog.android.profiling.internal.perfetto
 
+import android.os.ProfilingManager
 import com.datadog.android.profiling.internal.ProfilingStartReason
 
 /**
@@ -19,7 +20,7 @@ internal enum class ProfileType(val value: String) {
 }
 
 /**
- * Result of a profiling request made through [androidx.core.os.requestProfiling].
+ * Result of a profiling request made through [ProfilingManager.requestProfiling].
  *
  * @param start the start time of the profiling in milliseconds since epoch.
  * @param startReason the start reason used to start profiler.

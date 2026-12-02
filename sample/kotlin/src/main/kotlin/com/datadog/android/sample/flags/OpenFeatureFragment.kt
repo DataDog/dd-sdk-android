@@ -78,6 +78,8 @@ internal class OpenFeatureFragment :
                     updateProviderState(STATE_ERROR)
                 }
                 .collect { event ->
+                    // Display unrecognized and deprecated provider states by their event names.
+                    @Suppress("ElseCaseInsteadOfExhaustiveWhen")
                     val stateName = when (event) {
                         is OpenFeatureProviderEvents.ProviderReady ->
                             STATE_READY
@@ -180,10 +182,10 @@ internal class OpenFeatureFragment :
         appendLine("Type: $type")
         appendLine("Value: ${details.value}")
 
-        if (details.reason != null) {
+        details.reason?.let { reason ->
             appendLine()
-            appendLine("Reason: ${details.reason}")
-            appendLine("  ${getReasonExplanation(details.reason!!)}")
+            appendLine("Reason: $reason")
+            appendLine("  ${getReasonExplanation(reason)}")
         }
 
         if (details.variant != null) {

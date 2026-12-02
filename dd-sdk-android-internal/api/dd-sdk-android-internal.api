@@ -29,13 +29,7 @@ public final class com/datadog/android/heatmaps/HeatmapViewKeyKt {
 
 public final class com/datadog/android/internal/FeatureContextKeys {
 	public static final field INSTANCE Lcom/datadog/android/internal/FeatureContextKeys;
-	public static final field PROFILER_IS_RUNNING Ljava/lang/String;
-	public static final field PROFILING_ANR_ENABLED Ljava/lang/String;
-	public static final field PROFILING_APPLICATION_LAUNCH_SAMPLE_RATE Ljava/lang/String;
-	public static final field PROFILING_OOM_TRIGGER_REGISTERED Ljava/lang/String;
-	public static final field PROFILING_QUOTA_REASON Ljava/lang/String;
-	public static final field PROFILING_QUOTA_SESSION_ID Ljava/lang/String;
-	public static final field PROFILING_SAMPLE_RATE Ljava/lang/String;
+	public static final field PROFILING_CONTEXT Ljava/lang/String;
 	public static final field RUM_CONTEXT Ljava/lang/String;
 	public static final field RUM_SESSION_ID Ljava/lang/String;
 	public static final field RUM_SESSION_SAMPLE_RATE Ljava/lang/String;
@@ -460,6 +454,35 @@ public final class com/datadog/android/internal/profiling/ProfilingAnrDetectedEv
 	public final fun getDetectedAtMs ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/internal/profiling/ProfilingContext {
+	public fun <init> ()V
+	public fun <init> (FFZZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;)V
+	public synthetic fun <init> (FFZZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()Z
+	public final fun component4 ()Z
+	public final fun component5 ()Z
+	public final fun component6 ()Lcom/datadog/android/internal/profiling/quota/QuotaReason;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun copy (FFZZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;)Lcom/datadog/android/internal/profiling/ProfilingContext;
+	public static synthetic fun copy$default (Lcom/datadog/android/internal/profiling/ProfilingContext;FFZZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;ILjava/lang/Object;)Lcom/datadog/android/internal/profiling/ProfilingContext;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getApplicationLaunchSampleRate ()F
+	public final fun getContinuousSampleRate ()F
+	public final fun getQuotaDeniedReason ()Lcom/datadog/android/internal/profiling/quota/QuotaReason;
+	public final fun getQuotaDeniedSessionId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun isAnrEnabled ()Z
+	public final fun isOomTriggerRegistered ()Z
+	public final fun isProfilerRunning ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/internal/profiling/ProfilingContextKt {
+	public static final fun profilingContext (Ljava/util/Map;)Lcom/datadog/android/internal/profiling/ProfilingContext;
 }
 
 public final class com/datadog/android/internal/profiling/ProfilingRumContext {

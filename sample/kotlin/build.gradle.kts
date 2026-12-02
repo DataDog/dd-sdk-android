@@ -22,7 +22,13 @@ plugins {
     alias(libs.plugins.composeCompilerPlugin)
     id("com.google.devtools.ksp")
     id("datadogBuildConfig")
+    id("detekt-common")
     alias(libs.plugins.datadogGradlePlugin)
+}
+
+detekt {
+    // Regions share Kotlin sources and dependencies.
+    ignoredFlavors.addAll(SAMPLE_APP_REGIONS.filter { it != "us1" })
 }
 
 @Suppress("StringLiteralDuplication")
@@ -191,7 +197,9 @@ dependencies {
     implementation(libs.cronetPlayServices)
     implementation(libs.bundles.androidXNavigation)
     implementation(libs.androidXAppCompat)
+    implementation(platform(libs.androidXComposeSampleBom))
     implementation(libs.bundles.androidXCompose)
+    implementation(libs.androidXComposeMaterialIconsCore)
     implementation(libs.androidXComposeUiToolingPreview)
     debugImplementation(libs.androidXComposeUiTooling)
     implementation(libs.androidXLifecycleCompose)

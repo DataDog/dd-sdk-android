@@ -8,7 +8,13 @@ package com.datadog.android.rum.utils
 
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
+import com.datadog.android.internal.FeatureContextKeys
+import com.datadog.android.internal.profiling.ProfilingContext
 
-internal fun DatadogContext.withProfilingContext(vararg entries: Pair<String, Any?>): DatadogContext {
+internal fun DatadogContext.withProfilingContext(profilingContext: ProfilingContext): DatadogContext {
+    return withProfilingFeatureContext(FeatureContextKeys.PROFILING_CONTEXT to profilingContext)
+}
+
+internal fun DatadogContext.withProfilingFeatureContext(vararg entries: Pair<String, Any?>): DatadogContext {
     return copy(featuresContext = featuresContext + (Feature.PROFILING_FEATURE_NAME to mapOf(*entries)))
 }

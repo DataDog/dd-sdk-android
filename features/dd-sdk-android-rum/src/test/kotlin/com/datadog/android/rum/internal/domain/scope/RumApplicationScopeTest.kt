@@ -17,6 +17,7 @@ import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.sampling.Sampler
+import com.datadog.android.internal.rum.RumViewType
 import com.datadog.android.rum.DdRumContentProvider
 import com.datadog.android.rum.RumActionType
 import com.datadog.android.rum.RumSessionListener
@@ -484,6 +485,46 @@ internal class RumApplicationScopeTest {
     }
 
     @Test
+    fun `M not restart stopped view W handleEvent(StartAction) {view stopped after session stopped}`(
+        @StringForgery viewKey: String,
+        @StringForgery viewName: String
+    ) {
+        // Given
+        val fakeKey = RumScopeKey.from(viewKey, viewName)
+        handleEvent(RumRawEvent.StartView(key = fakeKey, attributes = emptyMap(), eventTime = fakeEventTime))
+        handleEvent(RumRawEvent.StopSession(fakeEventTime))
+        handleEvent(RumRawEvent.StopView(key = fakeKey, attributes = emptyMap(), eventTime = fakeEventTime))
+
+        // When
+        handleEvent(fakeStartActionEvent())
+
+        // Then
+        assertThat(testedScope.activeSession).isNotNull
+        assertThat(foregroundViewsOfActiveSession()).isEmpty()
+    }
+
+    @Test
+    fun `M restart last started view W handleEvent(StartAction) {view replaced, previous view stopped}`(
+        @StringForgery viewKeyA: String,
+        @StringForgery viewKeyB: String,
+        @StringForgery viewName: String
+    ) {
+        // Given
+        val fakeKeyA = RumScopeKey.from(viewKeyA, viewName)
+        val fakeKeyB = RumScopeKey.from(viewKeyB, viewName)
+        handleEvent(RumRawEvent.StartView(key = fakeKeyA, attributes = emptyMap(), eventTime = fakeEventTime))
+        handleEvent(RumRawEvent.StartView(key = fakeKeyB, attributes = emptyMap(), eventTime = fakeEventTime))
+        handleEvent(RumRawEvent.StopView(key = fakeKeyA, attributes = emptyMap(), eventTime = fakeEventTime))
+        handleEvent(RumRawEvent.StopSession(fakeEventTime))
+
+        // When
+        handleEvent(fakeStartActionEvent())
+
+        // Then
+        assertThat(foregroundViewsOfActiveSession().map { it.key }).containsExactly(fakeKeyB)
+    }
+
+    @Test
     fun `M send ApplicationStarted event once W handleEvent { app is in foreground }`(
         forge: Forge
     ) {
@@ -663,5 +704,24 @@ internal class RumApplicationScopeTest {
             )
             assertThat(allValues).doesNotHaveSameClassAs(RumRawEvent.ApplicationStarted::class.java)
         }
+    }
+
+    private fun handleEvent(event: RumRawEvent) {
+        testedScope.handleEvent(event, fakeDatadogContext, mockEventWriteScope, mockWriter)
+    }
+
+    private fun fakeStartActionEvent(): RumRawEvent.StartAction {
+        return RumRawEvent.StartAction(
+            type = RumActionType.TAP,
+            name = "MockAction",
+            waitForStop = false,
+            attributes = emptyMap(),
+            eventTime = fakeEventTime
+        )
+    }
+
+    private fun foregroundViewsOfActiveSession(): List<RumViewScope> {
+        val viewManager = checkNotNull(testedScope.activeSession?.childScope) { "Expected an active session" }
+        return viewManager.childrenScopes.filter { it.type == RumViewType.FOREGROUND }
     }
 }
