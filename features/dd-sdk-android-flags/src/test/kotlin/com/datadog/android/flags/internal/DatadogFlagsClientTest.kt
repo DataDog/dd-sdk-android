@@ -33,6 +33,7 @@ import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -128,6 +129,9 @@ internal class DatadogFlagsClientTest {
     lateinit var mockInternalLogger: InternalLogger
 
     @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
+    @Mock
     lateinit var mockFlagsRepository: FlagsRepository
 
     @Mock
@@ -170,6 +174,8 @@ internal class DatadogFlagsClientTest {
         }
 
         whenever(mockFeatureSdkCore.internalLogger) doReturn mockInternalLogger
+        whenever(mockFeatureSdkCore.timeProvider) doReturn mockTimeProvider
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn 1_700_000_000_123L
         whenever(mockFeatureSdkCore.getFeature(RUM_FEATURE_NAME)) doReturn mock()
 
         // Mock executor to run tasks synchronously for testing

@@ -7,13 +7,13 @@
 package com.datadog.android.flags.openfeature
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.openfeature.internal.exposure.DatadogProviderMetadata
-import com.datadog.android.flags.openfeature.internal.exposure.ExposureMetadata
+import com.datadog.android.flags.openfeature.internal.exposure.toDatadogDetails
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
 import dev.openfeature.kotlin.sdk.Hook
 import dev.openfeature.kotlin.sdk.HookContext
 import dev.openfeature.kotlin.sdk.ImmutableContext
-import dev.openfeature.kotlin.sdk.Value
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -29,9 +29,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Provider hooks run first in the final stage. If a later `finallyAfter` hook throws, the exposure stays recorded,
  * OpenFeature rethrows the exception, and it skips the `finallyAfter` hooks after the failing one, which can
  * include this hook.
- * With experimentation opt-out enabled, an evaluation whose context a newer context replaced before recording
- * is a non-exposure.
- *
  * The callback runs for evaluations of a [DatadogFlagsProvider], set as the OpenFeature provider or wrapped by a
  * provider that returns its `metadata`. A wrapping provider also returns the Datadog provider's `hooks`, which
  * record every exposure; a wrapper that drops them records an exposure when this callback runs. Composed
@@ -62,40 +59,60 @@ class ExposureHook internal constructor(
             }
             return
         }
-        @Suppress("TooGenericExceptionCaught") // The callback is application code; an Error propagates.
-        try {
-            callback.onEvaluation(createEvaluation(ctx, details, providerMetadata))
-        } catch (e: Exception) {
-            val level = if (callbackFailed.getAndSet(true)) InternalLogger.Level.DEBUG else InternalLogger.Level.WARN
-            log(providerMetadata.internalLogger, level, e) { CALLBACK_FAILED_MESSAGE }
+        createEvaluations(ctx, details, providerMetadata).forEach { evaluation ->
+            @Suppress("TooGenericExceptionCaught") // The callback is application code; an Error propagates.
+            try {
+                callback.onEvaluation(evaluation)
+            } catch (e: Exception) {
+                val level = if (callbackFailed.getAndSet(true)) {
+                    InternalLogger.Level.DEBUG
+                } else {
+                    InternalLogger.Level.WARN
+                }
+                log(providerMetadata.internalLogger, level, e) { CALLBACK_FAILED_MESSAGE }
+            }
+        }
+    }
+
+    private fun createEvaluations(
+        hookContext: HookContext<Any>,
+        details: FlagEvaluationDetails<Any>,
+        providerMetadata: DatadogProviderMetadata
+    ): List<ExposureEvaluation> {
+        val extended = providerMetadata.internalProxy.rehydrateEvaluationDetails(
+            details.toDatadogDetails(hookContext.type)
+        )
+        val rootSucceeded = extended.root.errorCode == null && extended.root.reason != "ERROR"
+        return (extended.parentEvaluations + extended.root).map { record ->
+            createEvaluation(record, rootSucceeded, providerMetadata.exposureTrackingEnabled, hookContext)
         }
     }
 
     private fun createEvaluation(
-        hookContext: HookContext<Any>,
-        details: FlagEvaluationDetails<Any>,
-        providerMetadata: DatadogProviderMetadata
+        record: _FlagsInternalProxy.DatadogEvaluationDetails,
+        rootSucceeded: Boolean,
+        exposureTrackingEnabled: Boolean,
+        hookContext: HookContext<Any>
     ): ExposureEvaluation {
-        val decisions = providerMetadata.exposureDecisions
-        val decision = decisions.find(details)
-        val cacheHit = if (decision?.isExposure == true) decisions.complete(details) else null
-        val isExposure = cacheHit != null
-        val subject = decision?.context
+        val isExposure = exposureTrackingEnabled && rootSucceeded && record.errorCode == null &&
+            record.isPresentInAssignment && record.doLog &&
+            !record.variant.isNullOrBlank() && !record.allocationKey.isNullOrBlank()
         val openFeatureContext = hookContext.ctx
-        val context = if (subject != null) {
-            ImmutableContext(subject.targetingKey, subject.attributes.mapValues { Value.String(it.value) })
-        } else {
-            openFeatureContext?.let { ImmutableContext(it.getTargetingKey(), it.asMap()) }
+        val context = openFeatureContext?.let {
+            ImmutableContext(
+                it.getTargetingKey(),
+                it.asMap().filterKeys { key -> key != ASSIGNMENT_TOKEN_ATTRIBUTE }
+            )
         }
         return ExposureEvaluation(
-            flagKey = details.flagKey,
-            variant = details.variant,
-            allocationKey = details.metadata.getString(ExposureMetadata.ALLOCATION_KEY),
-            targetingKey = (subject?.targetingKey ?: openFeatureContext?.getTargetingKey())?.takeIf { it.isNotEmpty() },
+            flagKey = record.flagKey,
+            variant = record.variant,
+            allocationKey = record.allocationKey,
+            targetingKey = openFeatureContext?.getTargetingKey()?.takeIf { it.isNotEmpty() },
             evaluationContext = context,
-            features = decision?.hookFeatures.orEmpty(),
+            features = record.features.publicHook,
             isExposure = isExposure,
-            cacheHit = cacheHit
+            cacheHit = record.exposureCacheHit.takeIf { isExposure }
         )
     }
 
@@ -109,6 +126,7 @@ class ExposureHook internal constructor(
     }
 
     private companion object {
+        private const val ASSIGNMENT_TOKEN_ATTRIBUTE = "dd_assignment_token"
         private const val CALLBACK_FAILED_MESSAGE =
             "Exposure callback failed; later failures are logged at debug level."
         private const val UNSUPPORTED_PROVIDER_MESSAGE =

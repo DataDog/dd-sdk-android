@@ -10,6 +10,7 @@ import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.tools.unit.forge.BaseConfigurator
+import dev.openfeature.kotlin.sdk.EvaluationContext
 import dev.openfeature.kotlin.sdk.ImmutableContext
 import dev.openfeature.kotlin.sdk.Value
 import fr.xgouchet.elmyr.Forge
@@ -25,11 +26,30 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import dev.openfeature.kotlin.sdk.exceptions.ErrorCode as OpenFeatureErrorCode
 
 @ExtendWith(ForgeExtension::class)
 @ForgeConfiguration(BaseConfigurator::class)
 internal class ConvertersTest {
+
+    @Test
+    fun `M avoid attributes W toDatadogObservationContext() {attributes excluded}`() {
+        // Given
+        val context = mock<EvaluationContext>()
+        whenever(context.getTargetingKey()).thenReturn("subject")
+
+        // When
+        val converted = context.toDatadogObservationContext(includeAttributes = false)
+
+        // Then
+        assertThat(converted.targetingKey).isEqualTo("subject")
+        assertThat(converted.attributes).isEmpty()
+        verify(context, never()).asMap()
+    }
 
     @Test
     fun `M preserve string assignment token for native extraction W toDatadogEvaluationContext()`() {
@@ -130,6 +150,22 @@ internal class ConvertersTest {
         assertThat(metadata.getDouble("__dd_feature.number")).isEqualTo(fakeNumber)
         assertThat(metadata.getBoolean("__dd_feature.flag")).isEqualTo(fakeFlag)
         assertThat(metadata.getInt("count")).isEqualTo(fakeCount)
+    }
+
+    @Test
+    fun `M preserve extended details scalar W toProviderEvaluation()`() {
+        // Given
+        val encoded = "{\"version\":1,\"parentEvaluations\":[]}"
+        val details = ResolutionDetails(
+            value = true,
+            flagMetadata = mapOf("__dd_extended_evaluation_details" to encoded)
+        )
+
+        // When
+        val metadata = details.toProviderEvaluation().metadata
+
+        // Then
+        assertThat(metadata.getString("__dd_extended_evaluation_details")).isEqualTo(encoded)
     }
 
     @Test

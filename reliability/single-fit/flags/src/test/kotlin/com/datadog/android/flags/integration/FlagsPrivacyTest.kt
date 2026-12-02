@@ -26,6 +26,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.UnparsedFlag
 import com.datadog.android.flags.model.UnparsedFlagWithConsent
 import com.datadog.android.flags.openfeature.asOpenFeatureProvider
+import dev.openfeature.kotlin.sdk.FeatureProvider
 import dev.openfeature.kotlin.sdk.ImmutableContext
 import dev.openfeature.kotlin.sdk.OpenFeatureAPI
 import dev.openfeature.kotlin.sdk.Value
@@ -44,6 +45,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import dev.openfeature.kotlin.sdk.EvaluationContext as OpenFeatureEvaluationContext
 
 @ExtendWith(ForgeExtension::class)
 @ForgeConfiguration(FlagsIntegrationForgeConfigurator::class)
@@ -426,7 +428,7 @@ internal class FlagsPrivacyTest {
         fakeOpenFeature: Boolean,
         fakeInvalid: Boolean,
         fakeConsent: Boolean?
-    ) {
+    ) = runTest {
         // Given
         val client = buildClient(experimentationOptOutMode = fakeMode)
         if (fakeConsent != null) {
@@ -441,9 +443,27 @@ internal class FlagsPrivacyTest {
 
         // When
         client.setEvaluationContext(EvaluationContext(TARGETING_KEY, attributes))
+        if (fakeOpenFeature) {
+            val preparedProvider = object : FeatureProvider by provider {
+                override suspend fun initialize(initialContext: OpenFeatureEvaluationContext?) = Unit
+
+                override suspend fun onContextSet(
+                    oldContext: OpenFeatureEvaluationContext?,
+                    newContext: OpenFeatureEvaluationContext
+                ) = Unit
+            }
+            OpenFeatureAPI.setProviderAndWait(
+                preparedProvider,
+                ImmutableContext(
+                    TARGETING_KEY,
+                    attributes.mapValues { Value.String(it.value) }
+                ),
+                UnconfinedTestDispatcher(testScheduler)
+            )
+        }
         repeat(2) {
             if (fakeOpenFeature) {
-                val result = provider.getBooleanEvaluation("flag-0", false, null)
+                val result = OpenFeatureAPI.getClient().getBooleanDetails("flag-0", false)
                 assertThat(result.value).isFalse()
                 assertThat(result.errorCode?.name).isEqualTo(expectedError)
                 assertThat(result.metadata.getBoolean("__dd_observe_full_evaluation_data")).isEqualTo(expectedConsent)

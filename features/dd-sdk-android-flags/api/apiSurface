@@ -60,6 +60,7 @@ class com.datadog.android.flags._FlagsInternalProxy
   constructor(client: FlagsClient)
   fun getInternalLogger(): com.datadog.android.api.InternalLogger
   fun isExperimentationOptOutEnabled(): Boolean
+  fun isExposureTrackingEnabled(): Boolean
   fun setEvaluationContextWithOutcome(context: com.datadog.android.flags.model.EvaluationContext, telemetryOptedOut: Boolean?, completion: (com.datadog.android.flags.model.FlagsClientState, Throwable?) -> Unit)
   fun isEvaluationTelemetryOptOutParameterEnabled(): Boolean
   fun getFlagAssignmentsSnapshot(context: com.datadog.android.flags.model.EvaluationContext): Map<String, com.datadog.android.flags.model.UnparsedFlag>?
@@ -70,9 +71,16 @@ class com.datadog.android.flags._FlagsInternalProxy
   fun trackFlagEvaluationEvent(flagKey: String, flag: com.datadog.android.flags.model.UnparsedFlag?, context: com.datadog.android.flags.model.EvaluationContext, errorCode: String?)
   fun trackFlagEvaluationEvent(flagKey: String, flag: com.datadog.android.flags.model.UnparsedFlag?, context: com.datadog.android.flags.model.EvaluationContext, errorCode: String?, observeFullEvaluationData: Boolean, telemetryTargetingKey: String?)
   fun trackFlagRumEvaluation(flagKey: String, variantKey: String, context: com.datadog.android.flags.model.EvaluationContext)
-  fun <T: Any> resolveDeferringExposure(flagKey: String, defaultValue: T): DeferredExposureResolution<T>
-  class DeferredExposureResolution<T: Any>
-    constructor(details: com.datadog.android.flags.model.ResolutionDetails<T>, context: com.datadog.android.flags.model.EvaluationContext?, recordExposure: () -> Boolean??)
+  fun <T: Any> resolveForOpenFeature(flagKey: String, defaultValue: T): com.datadog.android.flags.model.ResolutionDetails<T>
+  interface FlagMetadataReader
+    fun get(key: String): Any?
+  class OpenFeatureEvaluationDetails
+    constructor(flagKey: String, value: Any?, valueType: String?, variant: String?, reason: String?, errorCode: String?, errorMessage: String?, metadata: FlagMetadataReader)
+  class RoutedFeatureMaps
+  class DatadogEvaluationDetails
+  class ExtendedEvaluationDetails
+  fun rehydrateEvaluationDetails(details: OpenFeatureEvaluationDetails): ExtendedEvaluationDetails
+  fun observeOpenFeatureEvaluation(context: com.datadog.android.flags.model.EvaluationContext, details: OpenFeatureEvaluationDetails)
 enum com.datadog.android.flags.model.ErrorCode
   - PROVIDER_NOT_READY
   - FLAG_NOT_FOUND

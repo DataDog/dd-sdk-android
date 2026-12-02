@@ -8,20 +8,21 @@ package com.datadog.android.flags.internal
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
-import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsConfiguration
+import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.ResolvedDependencyEvaluation
 import com.datadog.android.flags.internal.model.SplitFeature
 import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.internal.repository.FlagsRepository
-import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.model.UnparsedFlag
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
-import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.DoubleForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -39,14 +40,20 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.math.BigDecimal
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -61,6 +68,9 @@ internal class DatadogFlagsClientExposureTest {
 
     @Mock
     lateinit var mockInternalLogger: InternalLogger
+
+    @Mock
+    lateinit var mockTimeProvider: TimeProvider
 
     @Mock
     lateinit var mockFlagsRepository: FlagsRepository
@@ -93,6 +103,8 @@ internal class DatadogFlagsClientExposureTest {
     @BeforeEach
     fun `set up`(forge: Forge) {
         whenever(mockFeatureSdkCore.internalLogger) doReturn mockInternalLogger
+        whenever(mockFeatureSdkCore.timeProvider) doReturn mockTimeProvider
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn 1_700_000_000_123L
         fakeContext = EvaluationContext(forge.anAlphabeticalString())
         fakeFlag = forge.getForgery<PrecomputedFlag>().copy(
             variationType = VariationType.BOOLEAN.value,
@@ -197,114 +209,286 @@ internal class DatadogFlagsClientExposureTest {
     }
 
     @Test
-    fun `M defer the exposure W resolveDeferringExposure()`() {
-        // Given
+    fun `M defer every observer W resolveForOpenFeature`() {
         install(fakeFlag)
 
-        // When
-        val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+        val result = testedClient.resolveForOpenFeature(fakeFlagKey, false)
 
-        // Then
-        assertThat(result.details.value).isTrue()
-        assertThat(result.details.flagMetadata).isEqualTo(
-            mapOf(
-                "allocationKey" to fakeFlag.allocationKey,
-                "__dd_observe_full_evaluation_data" to false
-            )
+        assertThat(result.value).isTrue()
+        verify(mockProcessor).isEventRecorded(fakeFlagKey, fakeContext, fakeFlag)
+        verify(mockProcessor, never()).processEvent(any(), any(), any())
+        verifyNoInteractions(mockEvaluationsFeature, mockRumEvaluationLogger)
+    }
+
+    @Test
+    fun `M admit parent then root from immutable facts W observeOpenFeatureEvaluation`() {
+        val parent = record("parent", exposureCacheHit = true)
+        val root = record("root", exposureCacheHit = false)
+        whenever(mockProcessor.processEvent(eq("parent"), eq(fakeContext), any())) doReturn true
+        whenever(mockProcessor.processEvent(eq("root"), eq(fakeContext), any())) doReturn false
+
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(root, listOf(parent)),
+            telemetryOptedOut = false
         )
-        assertThat(result.recordExposure as Any?).isNotNull()
-        verifyNoInteractions(mockProcessor)
+
+        inOrder(mockProcessor) {
+            verify(mockProcessor).processEvent(eq("parent"), eq(fakeContext), any())
+            verify(mockProcessor).processEvent(eq("root"), eq(fakeContext), any())
+        }
     }
 
     @Test
-    fun `M record on request W resolveDeferringExposure() + recordExposure()`(@BoolForgery fakeIsRecorded: Boolean) {
-        // Given
-        install(fakeFlag)
-        whenever(mockProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)) doReturn fakeIsRecorded
-        val resolution = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+    fun `M evaluate and annotate selected parent without exposure W observeOpenFeatureEvaluation {doLog false}`() {
+        testedClient = newClient(ExperimentationOptOut(), rumEnabled = true)
+        val parent = record("parent", doLog = false)
 
-        // When
-        val isRecorded = checkNotNull(resolution.recordExposure).invoke()
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(record("root"), listOf(parent)),
+            telemetryOptedOut = false
+        )
 
-        // Then
-        assertThat(isRecorded).isEqualTo(fakeIsRecorded)
-        verify(mockProcessor).processEvent(fakeFlagKey, fakeContext, fakeFlag)
+        verify(mockEvaluationsFeature).processEvaluationAt(
+            flagKey = eq("parent"),
+            context = eq(fakeContext),
+            variantKey = eq("variant"),
+            allocationKey = eq("allocation"),
+            errorCode = isNull(),
+            errorMessage = isNull(),
+            observeFullEvaluationData = eq(false),
+            telemetryTargetingKey = eq(fakeContext.targetingKey),
+            preparedTargetingKey = anyOrNull(),
+            features = eq(emptyMap()),
+            evaluatedAtMs = eq(1_700_000_000_123L)
+        )
+        verify(mockRumEvaluationLogger).logEvaluation("parent", "variant")
+        verify(mockProcessor, never()).processEvent(eq("parent"), any(), any())
     }
 
     @Test
-    fun `M record nothing W resolveDeferringExposure() + recordExposure() {newer context replaced it}`(
-        @StringForgery fakeSuffix: String
-    ) {
+    fun `M emit one canonical evaluation for failed parent W observeOpenFeatureEvaluation`() {
+        testedClient = newClient(ExperimentationOptOut(), rumEnabled = true)
+        val parent = record(
+            "parent",
+            reason = "ERROR",
+            errorCode = "GENERAL",
+            present = false,
+            doLog = false
+        )
+
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(record("root"), listOf(parent)),
+            telemetryOptedOut = false
+        )
+
+        verify(mockEvaluationsFeature, times(1)).processEvaluationAt(
+            flagKey = eq("parent"),
+            context = eq(fakeContext),
+            variantKey = isNull(),
+            allocationKey = isNull(),
+            errorCode = eq("GENERAL"),
+            errorMessage = isNull(),
+            observeFullEvaluationData = eq(false),
+            telemetryTargetingKey = eq(fakeContext.targetingKey),
+            preparedTargetingKey = anyOrNull(),
+            features = eq(emptyMap()),
+            evaluatedAtMs = eq(1_700_000_000_123L)
+        )
+        verify(mockRumEvaluationLogger, never()).logEvaluation(eq("parent"), any())
+        verify(mockProcessor, never()).processEvent(eq("parent"), any(), any())
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M apply privacy only to evaluation EVP W observeOpenFeatureEvaluation`(observeFull: Boolean) {
+        val root = record("root", observeFullEvaluationData = observeFull)
+
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(root, emptyList()),
+            telemetryOptedOut = false
+        )
+
+        verify(mockEvaluationsFeature).processEvaluationAt(
+            flagKey = eq("root"),
+            context = eq(fakeContext),
+            variantKey = eq("variant"),
+            allocationKey = eq("allocation"),
+            errorCode = isNull(),
+            errorMessage = isNull(),
+            observeFullEvaluationData = eq(observeFull),
+            telemetryTargetingKey = eq(fakeContext.targetingKey),
+            preparedTargetingKey = anyOrNull(),
+            features = eq(emptyMap()),
+            evaluatedAtMs = eq(1_700_000_000_123L)
+        )
+        verify(mockProcessor).processEvent(eq("root"), eq(fakeContext), any())
+    }
+
+    @Test
+    fun `M continue admitting later records W observeOpenFeatureEvaluation {observer throws}`() {
+        val first = record("first")
+        val second = record("second")
+        val root = record("root")
+        doThrow(IllegalStateException("broken observer"))
+            .whenever(mockProcessor).processEvent(eq("first"), eq(fakeContext), any())
+
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(root, listOf(first, second)),
+            telemetryOptedOut = false
+        )
+
+        verify(mockProcessor).processEvent(eq("second"), eq(fakeContext), any())
+        verify(mockProcessor).processEvent(eq("root"), eq(fakeContext), any())
+    }
+
+    @Test
+    fun `M avoid current repository state W observeOpenFeatureEvaluation`() {
+        clearInvocations(mockFlagsRepository)
+
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(record("root"), listOf(record("parent"))),
+            telemetryOptedOut = false
+        )
+
+        verifyNoInteractions(mockFlagsRepository)
+        inOrder(mockProcessor) {
+            verify(mockProcessor).processEvent(eq("parent"), eq(fakeContext), any())
+            verify(mockProcessor).processEvent(eq("root"), eq(fakeContext), any())
+        }
+    }
+
+    @Test
+    fun `M retain captured assignment after repository snapshot replacement W OpenFeature finalize`() {
         // Given
-        val policy = ExperimentationOptOut(ExperimentationOptOutMode.IMMEDIATE)
-        policy.prepare(fakeContext)
-        testedClient = newClient(policy)
         install(fakeFlag)
-        val resolution = testedClient.resolveDeferringExposure(fakeFlagKey, false)
-        policy.prepare(EvaluationContext(fakeContext.targetingKey + fakeSuffix))
+        val proxy = _FlagsInternalProxy(testedClient)
+        val resolved = testedClient.resolveForOpenFeature(fakeFlagKey, false)
+        val capturedDetails = _FlagsInternalProxy.OpenFeatureEvaluationDetails(
+            flagKey = fakeFlagKey,
+            value = resolved.value,
+            valueType = "boolean",
+            variant = resolved.variant,
+            reason = resolved.reason?.name,
+            errorCode = resolved.errorCode?.name,
+            errorMessage = resolved.errorMessage,
+            metadata = _FlagsInternalProxy.FlagMetadataReader(resolved.flagMetadata::get)
+        )
+        val replacementContext = EvaluationContext("replacement-subject")
+        val replacement = fakeFlag.copy(allocationKey = "replacement-allocation", variationKey = "replacement-variant")
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn
+            FlagEvaluationSnapshot(replacement, replacementContext, false)
+        clearInvocations(mockFlagsRepository, mockProcessor)
 
         // When
-        val isRecorded = checkNotNull(resolution.recordExposure).invoke()
+        proxy.observeOpenFeatureEvaluation(fakeContext, capturedDetails)
 
         // Then
-        assertThat(isRecorded).isNull()
+        verifyNoInteractions(mockFlagsRepository)
+        val flag = argumentCaptor<UnparsedFlag>()
+        verify(mockProcessor).processEvent(eq(fakeFlagKey), eq(fakeContext), flag.capture())
+        assertThat(flag.firstValue.allocationKey).isEqualTo(fakeFlag.allocationKey)
+        assertThat(flag.firstValue.variationKey).isEqualTo(fakeFlag.variationKey)
+    }
+
+    @Test
+    fun `M suppress exposure and retain evaluations W observeOpenFeatureEvaluation {root error}`() {
+        val parent = record("parent")
+        val root = record("root", reason = "ERROR", errorCode = "GENERAL", present = false, doLog = false)
+
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(root, listOf(parent)),
+            telemetryOptedOut = false
+        )
+
+        verify(mockEvaluationsFeature).processEvaluationAt(
+            flagKey = eq("parent"),
+            context = eq(fakeContext),
+            variantKey = eq("variant"),
+            allocationKey = eq("allocation"),
+            errorCode = isNull(),
+            errorMessage = isNull(),
+            observeFullEvaluationData = eq(false),
+            telemetryTargetingKey = eq(fakeContext.targetingKey),
+            preparedTargetingKey = anyOrNull(),
+            features = eq(emptyMap()),
+            evaluatedAtMs = eq(1_700_000_000_123L)
+        )
+        verify(mockEvaluationsFeature).processEvaluationAt(
+            flagKey = eq("root"),
+            context = eq(fakeContext),
+            variantKey = isNull(),
+            allocationKey = isNull(),
+            errorCode = eq("GENERAL"),
+            errorMessage = isNull(),
+            observeFullEvaluationData = eq(false),
+            telemetryTargetingKey = eq(fakeContext.targetingKey),
+            preparedTargetingKey = anyOrNull(),
+            features = eq(emptyMap()),
+            evaluatedAtMs = eq(1_700_000_000_123L)
+        )
         verify(mockProcessor, never()).processEvent(any(), any(), any())
     }
 
     @Test
-    fun `M track evaluation telemetry with consent W resolveDeferringExposure()`(
-        @BoolForgery fakeConsent: Boolean
-    ) {
-        // Given
-        install(fakeFlag.copy(observeFullEvaluationData = fakeConsent))
+    fun `M log successful dependencies and root to RUM in order W observeOpenFeatureEvaluation`() {
+        testedClient = newClient(ExperimentationOptOut(), rumEnabled = true)
+        val successful = record("successful-parent", present = false)
+        val failed = record("failed-parent", reason = "ERROR", errorCode = "GENERAL", present = false)
+        val root = record("root")
 
-        // When
-        val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
-
-        // Then
-        assertThat(result.details.flagMetadata).isEqualTo(
-            mapOf("allocationKey" to fakeFlag.allocationKey, "__dd_observe_full_evaluation_data" to fakeConsent)
-        )
-        verify(mockEvaluationsFeature).processEvaluation(
-            eq(fakeFlagKey),
-            eq(fakeContext),
-            eq(fakeFlag.variationKey),
-            eq(fakeFlag.allocationKey),
-            isNull(),
-            isNull(),
-            eq(fakeConsent),
-            eq(fakeContext.targetingKey),
-            anyOrNull(),
-            eq(emptyMap())
-        )
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["variationKey", "allocationKey"])
-    fun `M return no exposure W resolveDeferringExposure() {blank assignment key}`(blankKey: String) {
-        // Given
-        install(
-            if (blankKey == "variationKey") fakeFlag.copy(variationKey = " ") else fakeFlag.copy(allocationKey = "")
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(root, listOf(successful, failed)),
+            telemetryOptedOut = false
         )
 
-        // When
-        val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
-
-        // Then
-        assertThat(result.recordExposure as Any?).isNull()
-        verifyNoInteractions(mockProcessor)
+        inOrder(mockRumEvaluationLogger) {
+            verify(mockRumEvaluationLogger).logEvaluation("successful-parent", "variant")
+            verify(mockRumEvaluationLogger).logEvaluation("root", "variant")
+        }
     }
 
     @Test
-    fun `M return the assignment context W resolveDeferringExposure()`() {
-        // Given
-        install(fakeFlag)
+    fun `M retain successful dependency RUM when root failed W observeOpenFeatureEvaluation`() {
+        testedClient = newClient(ExperimentationOptOut(), rumEnabled = true)
+        val root = record("root", reason = "ERROR", errorCode = "GENERAL", present = false)
 
-        // When
-        val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(root, listOf(record("parent"))),
+            telemetryOptedOut = false
+        )
 
-        // Then
-        assertThat(result.context).isEqualTo(fakeContext)
+        verify(mockRumEvaluationLogger).logEvaluation("parent", "variant")
+        verify(mockRumEvaluationLogger, never()).logEvaluation(eq("root"), any())
+    }
+
+    @Test
+    fun `M retain rejected dependency RUM when direct root failed W resolveStringValue`() {
+        testedClient = newClient(ExperimentationOptOut(), rumEnabled = true)
+        val parent = fakeFlag.copy(variationKey = "parent-variant")
+        install(
+            fakeFlag,
+            listOf(
+                ResolvedDependencyEvaluation(
+                    flagKey = "parent",
+                    flag = parent,
+                    isPresentInAssignment = false
+                )
+            )
+        )
+
+        testedClient.resolveStringValue(fakeFlagKey, "default")
+
+        verify(mockRumEvaluationLogger).logEvaluation("parent", "parent-variant")
+        verify(mockRumEvaluationLogger, never()).logEvaluation(eq(fakeFlagKey), any())
     }
 
     @Test
@@ -337,51 +521,14 @@ internal class DatadogFlagsClientExposureTest {
         )
     }
 
-    @Test
-    fun `M return no exposure W resolveDeferringExposure() {doLog false}`() {
-        // Given
-        install(fakeFlag.copy(doLog = false))
-
-        // When
-        val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
-
-        // Then
-        assertThat(result.recordExposure as Any?).isNull()
-        assertThat(result.details.flagMetadata).doesNotContainKeys("__dd_do_log", "__dd_exposure_cache_hit")
-        verifyNoInteractions(mockProcessor)
-    }
-
-    @Test
-    fun `M return no exposure W resolveDeferringExposure() {type mismatch}`(@StringForgery fakeDefault: String) {
-        // Given
-        install(fakeFlag)
-
-        // When
-        val result = testedClient.resolveDeferringExposure(fakeFlagKey, fakeDefault)
-
-        // Then
-        assertThat(result.details.errorCode).isEqualTo(ErrorCode.TYPE_MISMATCH)
-        assertThat(result.recordExposure as Any?).isNull()
-        verify(mockEvaluationsFeature).processEvaluation(
-            eq(fakeFlagKey),
-            eq(fakeContext),
-            isNull(),
-            isNull(),
-            eq(ErrorCode.TYPE_MISMATCH.name),
-            anyOrNull(),
-            eq(false),
-            anyOrNull(),
-            anyOrNull(),
-            eq(emptyMap())
-        )
-        verifyNoInteractions(mockProcessor)
-    }
-
-    private fun newClient(experimentationOptOut: ExperimentationOptOut) = DatadogFlagsClient(
+    private fun newClient(
+        experimentationOptOut: ExperimentationOptOut,
+        rumEnabled: Boolean = false
+    ) = DatadogFlagsClient(
         featureSdkCore = mockFeatureSdkCore,
         evaluationsManager = mockEvaluationsManager,
         flagsRepository = mockFlagsRepository,
-        flagsConfiguration = FlagsConfiguration.Builder().trackEvaluations(true).rumIntegrationEnabled(false)
+        flagsConfiguration = FlagsConfiguration.Builder().trackEvaluations(true).rumIntegrationEnabled(rumEnabled)
             .build(),
         rumEvaluationLogger = mockRumEvaluationLogger,
         exposureProcessor = mockProcessor,
@@ -391,9 +538,44 @@ internal class DatadogFlagsClientExposureTest {
         experimentationOptOut = experimentationOptOut
     )
 
-    private fun install(flag: PrecomputedFlag) {
+    private fun install(
+        flag: PrecomputedFlag,
+        dependencyEvaluations: List<ResolvedDependencyEvaluation> = emptyList()
+    ) {
         fakeFlag = flag
         whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn
-            FlagEvaluationSnapshot(flag, fakeContext, flag.observeFullEvaluationData)
+            FlagEvaluationSnapshot(
+                flag,
+                fakeContext,
+                flag.observeFullEvaluationData,
+                dependencyEvaluations = dependencyEvaluations
+            )
     }
+
+    private fun record(
+        flagKey: String,
+        reason: String = "TARGETING_MATCH",
+        errorCode: String? = null,
+        present: Boolean = true,
+        doLog: Boolean = true,
+        exposureCacheHit: Boolean? = false,
+        observeFullEvaluationData: Boolean = false
+    ) = _FlagsInternalProxy.DatadogEvaluationDetails(
+        flagKey = flagKey,
+        value = true,
+        valueType = "boolean",
+        variant = "variant",
+        reason = reason,
+        errorCode = errorCode,
+        errorMessage = null,
+        evaluatedAtMs = 1_700_000_000_123L,
+        observeFullEvaluationData = observeFullEvaluationData,
+        allocationKey = "allocation",
+        targetingRuleKey = null,
+        serialId = BigDecimal.valueOf(7),
+        doLog = doLog,
+        isPresentInAssignment = present,
+        exposureCacheHit = exposureCacheHit,
+        features = _FlagsInternalProxy.RoutedFeatureMaps(emptyMap(), emptyMap(), emptyMap())
+    )
 }

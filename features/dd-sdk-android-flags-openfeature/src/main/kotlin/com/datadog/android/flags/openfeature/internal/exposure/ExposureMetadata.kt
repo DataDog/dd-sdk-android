@@ -7,17 +7,18 @@
 package com.datadog.android.flags.openfeature.internal.exposure
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.flags._FlagsInternalProxy
 import dev.openfeature.kotlin.sdk.ProviderMetadata
 
 /** Identifies evaluations of a [com.datadog.android.flags.openfeature.DatadogFlagsProvider] in hooks. */
 internal class DatadogProviderMetadata(
     override val name: String,
-    val exposureDecisions: ExposureDecisions,
-    val internalLogger: InternalLogger
+    val internalProxy: _FlagsInternalProxy,
+    val internalLogger: InternalLogger,
+    val exposureTrackingEnabled: Boolean = internalProxy.isExposureTrackingEnabled()
 ) : ProviderMetadata
 
 internal object ExposureMetadata {
     const val FEATURE_PREFIX = "__dd_feature."
     const val ALLOCATION_KEY = "allocationKey"
-    const val DECISION_ID = "__dd_exposure_decision"
 }

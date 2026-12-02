@@ -24,6 +24,7 @@ import com.datadog.android.flags.internal.model.FlagsStateEntry
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.storage.RecordWriter
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.internal.flags.RumFlagEvaluationMessage
 import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -197,29 +198,32 @@ internal class FlagsClientTrackingTest {
     }
 
     @Test
-    fun `M not defer an exposure W resolveDeferringExposure() {trackExposures false}`() {
+    fun `M keep OpenFeature resolution pure and final observation does not write W trackExposures false`() {
         // Given
         val testedClient = newClient("peek", trackExposures = false)
 
         // When
-        val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+        val result = testedClient.resolveForOpenFeature(fakeFlagKey, false)
+        verifyExposuresWritten(0)
+        observeOpenFeatureResult(testedClient, result)
 
         // Then
-        assertThat(result.details.value).isTrue()
-        assertThat(result.recordExposure as Any?).isNull()
+        assertThat(result.value).isTrue()
         verifyExposuresWritten(0)
     }
 
     @Test
-    fun `M defer an exposure W resolveDeferringExposure() {default client options}`() {
+    fun `M keep OpenFeature resolution pure and write on final observation W default client options`() {
         // Given
         val testedClient = newClient("default")
 
         // When
-        val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+        val result = testedClient.resolveForOpenFeature(fakeFlagKey, false)
+        verifyExposuresWritten(0)
+        observeOpenFeatureResult(testedClient, result)
 
         // Then
-        assertThat(result.recordExposure?.invoke()).isFalse()
+        assertThat(result.value).isTrue()
         verifyExposuresWritten(1)
     }
 
@@ -423,6 +427,9 @@ internal class FlagsClientTrackingTest {
     }
 
     private fun deliverFlagsState() {
+        // Dependent-capable persistence reads its cache key before falling back to the legacy key.
+        // Complete the first read empty so this test can deliver its ordinary fixture through the fallback read.
+        readCallbacks.last().onSuccess(null)
         readCallbacks.last().onSuccess(
             DataStoreContent(
                 1,
@@ -465,6 +472,25 @@ internal class FlagsClientTrackingTest {
                 }
             }
         }
+    }
+
+    private fun observeOpenFeatureResult(
+        client: DatadogFlagsClient,
+        result: ResolutionDetails<Boolean>
+    ) {
+        _FlagsInternalProxy(client).observeOpenFeatureEvaluation(
+            EvaluationContext(fakeTargetingKey),
+            _FlagsInternalProxy.OpenFeatureEvaluationDetails(
+                flagKey = fakeFlagKey,
+                value = result.value,
+                valueType = "boolean",
+                variant = result.variant,
+                reason = result.reason?.name,
+                errorCode = result.errorCode?.name,
+                errorMessage = result.errorMessage,
+                metadata = _FlagsInternalProxy.FlagMetadataReader(result.flagMetadata::get)
+            )
+        )
     }
 
     // endregion
