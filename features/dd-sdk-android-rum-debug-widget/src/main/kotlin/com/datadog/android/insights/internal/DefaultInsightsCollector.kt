@@ -15,8 +15,8 @@ import com.datadog.android.insights.internal.domain.TimelineEvent
 import com.datadog.android.insights.internal.extensions.Mb
 import com.datadog.android.insights.internal.extensions.round
 import com.datadog.android.insights.internal.platform.Platform
-import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.collections.EvictingQueue
+import com.datadog.android.internal.profiling.profilingContext
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsUpdatesListener
 import java.util.concurrent.CopyOnWriteArraySet
@@ -151,7 +151,7 @@ internal class DefaultInsightsCollector internal constructor(
 
     override fun onContextUpdate(featureName: String, context: Map<String, Any?>) {
         if (featureName == Feature.PROFILING_FEATURE_NAME) {
-            val running = context[FeatureContextKeys.PROFILER_IS_RUNNING] as? Boolean ?: false
+            val running = context.profilingContext()?.isProfilerRunning == true
             handler.post {
                 isProfilingRunning = running
                 updatesListeners.forEach(InsightsUpdatesListener::onDataUpdated)

@@ -21,9 +21,9 @@ import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.feature.event.ThreadDump
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.internal.utils.DdTagsUtils
-import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.heatmaps.HeatmapIdentifierRegistry
 import com.datadog.android.internal.profiling.ProfilerEvent
+import com.datadog.android.internal.profiling.ProfilingContext
 import com.datadog.android.internal.profiling.ProfilingRumContext
 import com.datadog.android.internal.profiling.quota.QuotaReason
 import com.datadog.android.internal.rum.RumContext
@@ -86,6 +86,7 @@ import com.datadog.android.rum.model.VitalOperationStepEvent
 import com.datadog.android.rum.operations.FailureReason
 import com.datadog.android.rum.utils.config.GlobalRumMonitorTestConfiguration
 import com.datadog.android.rum.utils.forge.Configurator
+import com.datadog.android.rum.utils.withProfilingContext
 import com.datadog.android.utils.verifyApiUsage
 import com.datadog.android.utils.verifyLog
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
@@ -6003,10 +6004,10 @@ internal class RumViewScopeTest {
         // Given
         testedScope.activeActionScope = null
         fakeEvent = RumRawEvent.AddLongTask(durationNs, target, eventTime = fakeEventTime)
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
         )
 
         // When
@@ -6027,10 +6028,10 @@ internal class RumViewScopeTest {
         // Given
         testedScope.activeActionScope = null
         fakeEvent = RumRawEvent.AddLongTask(durationNs, target, eventTime = fakeEventTime)
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6052,17 +6053,12 @@ internal class RumViewScopeTest {
         // Given
         testedScope.activeActionScope = null
         fakeEvent = RumRawEvent.AddLongTask(durationNs, target, eventTime = fakeEventTime)
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
 
         // When
@@ -6086,17 +6082,12 @@ internal class RumViewScopeTest {
         // Given — the quota reason is stamped with a different session than the current one
         testedScope.activeActionScope = null
         fakeEvent = RumRawEvent.AddLongTask(durationNs, target, eventTime = fakeEventTime)
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
         )
 
         // When
@@ -6120,10 +6111,10 @@ internal class RumViewScopeTest {
             attributes = emptyMap(),
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
         )
 
         // When
@@ -6148,10 +6139,10 @@ internal class RumViewScopeTest {
             attributes = emptyMap(),
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6180,17 +6171,12 @@ internal class RumViewScopeTest {
             attributes = emptyMap(),
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
 
         // When
@@ -6221,17 +6207,12 @@ internal class RumViewScopeTest {
             attributes = emptyMap(),
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
         )
 
         // When
@@ -6315,10 +6296,10 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
         )
 
         // When
@@ -6354,10 +6335,10 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6393,10 +6374,10 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6434,17 +6415,12 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
 
         // When
@@ -6479,10 +6455,10 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6516,10 +6492,10 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
         )
 
         // When
@@ -6554,17 +6530,12 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
 
         // When
@@ -6601,17 +6572,12 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
         )
 
         // When
@@ -6629,10 +6595,10 @@ internal class RumViewScopeTest {
         @Forgery key: RumScopeKey
     ) {
         // Given
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
         )
 
         // When
@@ -6655,10 +6621,10 @@ internal class RumViewScopeTest {
         @Forgery key: RumScopeKey
     ) {
         // Given
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6682,17 +6648,12 @@ internal class RumViewScopeTest {
         @Forgery fakeQuotaReason: QuotaReason
     ) {
         // Given
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
 
         // When
@@ -6718,17 +6679,12 @@ internal class RumViewScopeTest {
         @StringForgery fakeOtherSessionId: String
     ) {
         // Given — the quota reason is stamped with a different session than the current one
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
         )
 
         // When
