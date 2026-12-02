@@ -670,8 +670,9 @@ internal class FlagsCoreEvaluatorTest {
         value = [
             "not JSON|Invalid flags configuration wire format",
             "{\"version\":999}|Invalid flags configuration wire format",
-            "{\"version\":1,\"precomputed\":{\"response\":\"not JSON\"}}|Invalid precomputed flags configuration",
-            "{\"version\":1,\"rules\":{}}|Rules flags configurations are not supported"
+            "{\"version\":1,\"precomputed\":{\"response\":\"not JSON\"}}|Invalid precomputed configuration wire entry",
+            "{\"version\":1,\"rules\":{}}|Invalid rules configuration wire entry",
+            "{\"version\":1,\"rules\":{\"response\":\"AAAA\"}}|Rules configuration response could not be decoded"
         ]
     )
     fun `M install the error and return PARSE_ERROR W setConfiguration() {invalid wire}`(
