@@ -131,7 +131,8 @@ internal class DefaultCompositionPipelineFactory(
                 boundDetector to executor
             }
         } ?: (null to null)
-        val orchestrator = SnapshotCaptureOrchestrator(
+        lateinit var orchestrator: SnapshotCaptureOrchestrator
+        orchestrator = SnapshotCaptureOrchestrator(
             producer = snapshotProducerFactory(windowSource, rumContextProvider),
             processor = ChainedCapturedSnapshotProcessor(
                 ExecutorCapturedSnapshotProcessor(constructionExecutor, internalLogger),
@@ -139,7 +140,8 @@ internal class DefaultCompositionPipelineFactory(
                     resourceResolver = resourceResolverBundle.resourceResolver,
                     textDetector = boundTextDetector,
                     internalLogger = internalLogger,
-                    detectionTimeoutScheduler = expiryScheduler
+                    detectionTimeoutScheduler = expiryScheduler,
+                    recaptureTrigger = RecaptureTrigger { orchestrator.requestCapture() }
                 )
             ),
             consumer = completionQueue,
