@@ -7,6 +7,7 @@
 package com.datadog.android.telemetry.internal
 
 import androidx.annotation.AnyThread
+import androidx.annotation.GuardedBy
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
@@ -57,7 +58,13 @@ internal class TelemetryEventHandler(
     private var trackNetworkRequests = false
     private var trackResourceHeaders: TrackResourceHeaders? = null
 
+    // handleEvent runs on the caller thread, onSessionStarted on the RUM thread
+    private val sessionStateLock = Any()
+
+    @GuardedBy("sessionStateLock")
     private val eventIDsSeenInCurrentSession = mutableSetOf<TelemetryEventId>()
+
+    @GuardedBy("sessionStateLock")
     private var totalEventsSeenInCurrentSession = 0
 
     private val rumConfig: Configuration?
@@ -72,10 +79,8 @@ internal class TelemetryEventHandler(
         writer: DataWriter<Any>
     ) {
         val event = wrappedEvent.event
-        if (!canWrite(event)) return
+        if (!tryRecord(event)) return
 
-        eventIDsSeenInCurrentSession.add(event.identity)
-        if (event !is InternalTelemetryEvent.Configuration) totalEventsSeenInCurrentSession++
         sdkCore.getFeature(Feature.RUM_FEATURE_NAME)?.withWriteContext(
             withFeatureContexts = setOf(
                 Feature.SESSION_REPLAY_FEATURE_NAME,
@@ -166,41 +171,55 @@ internal class TelemetryEventHandler(
     }
 
     override fun onSessionStarted(sessionId: String, isDiscarded: Boolean) {
-        eventIDsSeenInCurrentSession.clear()
-        totalEventsSeenInCurrentSession = 0
+        synchronized(sessionStateLock) {
+            eventIDsSeenInCurrentSession.clear()
+            totalEventsSeenInCurrentSession = 0
+        }
     }
 
     // region Internal
 
     @Suppress("ReturnCount")
-    private fun canWrite(event: InternalTelemetryEvent): Boolean {
+    private fun tryRecord(event: InternalTelemetryEvent): Boolean {
         if (!eventSampler.sample(event)) return false
 
-        if (event is InternalTelemetryEvent.Configuration) {
-            return configurationExtraSampler.sample(event)
-        }
-
-        val eventIdentity = event.identity
-
-        if (isLog(event) && eventIDsSeenInCurrentSession.contains(eventIdentity)) {
-            sdkCore.internalLogger.log(
-                InternalLogger.Level.INFO,
-                InternalLogger.Target.MAINTAINER,
-                { ALREADY_SEEN_EVENT_MESSAGE.format(Locale.US, eventIdentity) }
-            )
+        if (event is InternalTelemetryEvent.Configuration && !configurationExtraSampler.sample(event)) {
             return false
         }
 
-        if (totalEventsSeenInCurrentSession >= maxEventCountPerSession) {
+        val rejectionMessage = synchronized(sessionStateLock) { recordInCurrentSession(event) }
+        if (rejectionMessage != null) {
             sdkCore.internalLogger.log(
                 InternalLogger.Level.INFO,
                 InternalLogger.Target.MAINTAINER,
-                { MAX_EVENT_NUMBER_REACHED_MESSAGE }
+                rejectionMessage
             )
             return false
         }
 
         return true
+    }
+
+    /**
+     * @return the rejection message builder if the event is rejected, or null if it was recorded.
+     */
+    @GuardedBy("sessionStateLock")
+    @Suppress("ReturnCount")
+    private fun recordInCurrentSession(event: InternalTelemetryEvent): (() -> String)? {
+        val eventIdentity = event.identity
+
+        if (event !is InternalTelemetryEvent.Configuration) {
+            if (isLog(event) && eventIDsSeenInCurrentSession.contains(eventIdentity)) {
+                return { ALREADY_SEEN_EVENT_MESSAGE.format(Locale.US, eventIdentity) }
+            }
+            if (totalEventsSeenInCurrentSession >= maxEventCountPerSession) {
+                return { MAX_EVENT_NUMBER_REACHED_MESSAGE }
+            }
+            totalEventsSeenInCurrentSession++
+        }
+
+        eventIDsSeenInCurrentSession.add(eventIdentity)
+        return null
     }
 
     private fun isLog(event: InternalTelemetryEvent): Boolean {
@@ -545,7 +564,7 @@ internal class TelemetryEventHandler(
                 )
                 false
             }
-        } catch (@Suppress("SwallowedException", "TooGenericExceptionCaught") t: Throwable) {
+        } catch (@Suppress("SwallowedException", "TooGenericExceptionCaught") _: Throwable) {
             // traces dependency is optional, so it is ok to not have such class
             // it can be also the case that our Proguard rule didn't work and class name is obfuscated
             false
