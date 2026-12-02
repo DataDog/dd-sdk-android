@@ -27,11 +27,12 @@ internal class RulesPreparedConfiguration(val configuration: RulesConfiguration)
 
     /**
      * The maximum depth of prerequisite flags, counted from the requested flag at depth zero. Zero rejects every
-     * dependent-flag condition. A value above 255 uses the default.
+     * dependent-flag condition. Like the server's evaluator, an absent value is the default, and a value above 255
+     * is zero. The decoder keeps the `uint64` in a [Long], so a value above 2^63 - 1 is negative, and also zero. The
+     * browser SDK uses the default for a value above 255.
      */
     val maxDependencyDepth: Int = configuration.evaluatorParams?.maxDependencyDepth
-        ?.takeIf { it in 0L..MAX_DEPENDENCY_DEPTH }
-        ?.toInt()
+        ?.let { if (it in 0L..MAX_DEPENDENCY_DEPTH) it.toInt() else 0 }
         ?: DEFAULT_MAX_DEPENDENCY_DEPTH
 
     private val flags: Map<String, PreparedFlag> = configuration.flags.mapValues { (_, flag) -> prepare(flag) }

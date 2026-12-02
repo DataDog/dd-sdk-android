@@ -41,11 +41,31 @@ internal class RulesEvaluatorDependenciesTest {
     }
 
     @ParameterizedTest(name = "maxDependencyDepth {0}")
-    @ValueSource(longs = [256L, -1L])
-    fun `M use the default depth of 10 W evaluate() {out-of-range maximum depth}`(maxDependencyDepth: Long) {
+    @ValueSource(longs = [256L, Long.MAX_VALUE, -1L])
+    fun `M reject every dependency W evaluate() {maximum depth above 255}`(maxDependencyDepth: Long) {
+        // Given
+        val builder = RulesConfigurationBuilder()
+        // The decoder keeps the uint64 in a Long: -1 is 2^64 - 1.
+        builder.evaluatorParams = UfcEvaluatorParams(maxDependencyDepth)
+        builder.gate(key = "leaf", condition = null)
+        builder.gate(condition = builder.dependsOn("leaf", "on"))
+
+        // When
+        val evaluation = builder.evaluator().evaluate(RulesConfigurationBuilder.GATE, false, context(), NOW_MS)
+
+        // Then
+        // Like the server's evaluator, a value above 255 is 0. The browser SDK uses the default of 10.
+        assertThat(evaluation.errorCode).isEqualTo(RulesErrorCode.GENERAL)
+        assertThat(evaluation.errorMessage)
+            .isEqualTo("prerequisite flag \"leaf\" failed: maximum flag dependency depth exceeded")
+    }
+
+    @ParameterizedTest(name = "with evaluatorParams {0}")
+    @ValueSource(booleans = [false, true])
+    fun `M use the default depth of 10 W evaluate() {no maximum depth}`(hasEvaluatorParams: Boolean) {
         // Given
         val builder = chain(length = 11)
-        builder.evaluatorParams = UfcEvaluatorParams(maxDependencyDepth)
+        builder.evaluatorParams = if (hasEvaluatorParams) UfcEvaluatorParams(maxDependencyDepth = null) else null
         val evaluator = builder.evaluator()
 
         // When
@@ -56,6 +76,25 @@ internal class RulesEvaluatorDependenciesTest {
         assertThat(withinDepth.value).isTrue()
         assertThat(withinDepth.dependencies).hasSize(10)
         assertThat(overDepth.errorCode).isEqualTo(RulesErrorCode.GENERAL)
+    }
+
+    @Test
+    fun `M tell a written 0 from an absent value W decode() {maximum depth}`() {
+        // Given
+        // FlagsConfiguration field 11 (EvaluatorParams), with and without its field 1, max_dependency_depth = 0.
+        val written = byteArrayOf(0x5A, 0x02, 0x08, 0x00)
+        val absent = byteArrayOf(0x5A, 0x00)
+
+        // When
+        val writtenDepth = preparedDepth(written)
+        val absentDepth = preparedDepth(absent)
+        val noParamsDepth = preparedDepth(ByteArray(0))
+
+        // Then
+        // The field is an optional uint64, so a 0 is on the wire, and it rejects every dependency.
+        assertThat(writtenDepth).isEqualTo(0)
+        assertThat(absentDepth).isEqualTo(10)
+        assertThat(noParamsDepth).isEqualTo(10)
     }
 
     @Test
@@ -186,5 +225,10 @@ internal class RulesEvaluatorDependenciesTest {
         }
         builder.gate(key = "flag-$length", condition = null)
         return builder
+    }
+
+    private fun preparedDepth(bytes: ByteArray): Int {
+        val configuration = checkNotNull(RulesConfigurationDecoder.decode(bytes)) { "Expected a valid configuration" }
+        return RulesPreparedConfiguration(configuration).maxDependencyDepth
     }
 }
