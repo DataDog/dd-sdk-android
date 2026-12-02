@@ -15,7 +15,7 @@ import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
-import com.datadog.android.internal.FeatureContextKeys
+import com.datadog.android.internal.profiling.ProfilingContext
 import com.datadog.android.internal.profiling.quota.QuotaReason
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.utils.loggableStackTrace
@@ -3946,7 +3946,7 @@ internal class RumResourceScopeTest {
         // Given
         val fakeThrowable = OutOfMemoryError(fakeOomMessage)
         val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to true
+            ProfilingContext(isOomTriggerRegistered = true)
         )
         mockEvent = RumRawEvent.StopResourceWithError(
             fakeKey,
@@ -3980,7 +3980,7 @@ internal class RumResourceScopeTest {
         // Given
         val fakeThrowable = RuntimeException(fakeOuterMessage, OutOfMemoryError(fakeOomMessage))
         val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to true
+            ProfilingContext(isOomTriggerRegistered = true)
         )
         mockEvent = RumRawEvent.StopResourceWithError(
             fakeKey,
@@ -4013,7 +4013,7 @@ internal class RumResourceScopeTest {
         // Given
         val fakeThrowable = OutOfMemoryError(fakeOomMessage)
         val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to false
+            ProfilingContext(isOomTriggerRegistered = false)
         )
         mockEvent = RumRawEvent.StopResourceWithError(
             fakeKey,
@@ -4075,7 +4075,7 @@ internal class RumResourceScopeTest {
         // Given
         val fakeThrowable = RuntimeException(fakeErrorMessage)
         val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to true
+            ProfilingContext(isOomTriggerRegistered = true)
         )
         mockEvent = RumRawEvent.StopResourceWithError(
             fakeKey,
@@ -4115,7 +4115,7 @@ internal class RumResourceScopeTest {
                 get() = throw fakeRecoverableError
         }
         val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to true
+            ProfilingContext(isOomTriggerRegistered = true)
         )
         mockEvent = RumRawEvent.StopResourceWithError(
             fakeKey,
@@ -4149,9 +4149,11 @@ internal class RumResourceScopeTest {
         // Given
         val fakeThrowable = OutOfMemoryError(fakeOomMessage)
         val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to true,
-            FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-            FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
+            ProfilingContext(
+                isOomTriggerRegistered = true,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
         mockEvent = RumRawEvent.StopResourceWithError(
             fakeKey,
@@ -4186,9 +4188,11 @@ internal class RumResourceScopeTest {
         // Given
         val fakeThrowable = OutOfMemoryError(fakeOomMessage)
         val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to true,
-            FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-            FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
+            ProfilingContext(
+                isOomTriggerRegistered = true,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
         )
         mockEvent = RumRawEvent.StopResourceWithError(
             fakeKey,

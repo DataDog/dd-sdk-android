@@ -5,6 +5,7 @@
  */
 
 @file:OptIn(ExperimentalMaterialApi::class)
+@file:Suppress("DEPRECATION") // InteractionType.Swipe takes Material's deprecated SwipeableState
 
 package com.datadog.android.sample.compose
 

@@ -18,6 +18,7 @@ import com.datadog.android.profiling.internal.ProfilingStartReason
 import com.datadog.android.profiling.internal.perfetto.PerfettoResult
 import com.datadog.android.profiling.internal.telemetry.ProfilingTelemetry
 import com.datadog.android.profiling.internal.telemetry.ProfilingTelemetryEvent
+import com.datadog.android.profiling.internal.utils.LOG_PROFILING_MANAGER_UNAVAILABLE
 import com.datadog.android.profiling.internal.utils.ThreadDumper
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.IntForgery
@@ -389,7 +390,7 @@ internal class ProfilingManagerTriggerRegistrarTest {
         mockInternalLogger.verifyLog(
             level = InternalLogger.Level.WARN,
             target = InternalLogger.Target.USER,
-            message = ProfilingManagerTriggerRegistrar.LOG_NO_MANAGER
+            message = LOG_PROFILING_MANAGER_UNAVAILABLE
         )
     }
 
@@ -408,7 +409,7 @@ internal class ProfilingManagerTriggerRegistrarTest {
         mockInternalLogger.verifyLog(
             level = InternalLogger.Level.WARN,
             target = InternalLogger.Target.USER,
-            message = ProfilingManagerTriggerRegistrar.LOG_NO_MANAGER,
+            message = LOG_PROFILING_MANAGER_UNAVAILABLE,
             throwable = error
         )
     }
@@ -430,7 +431,7 @@ internal class ProfilingManagerTriggerRegistrarTest {
         mockInternalLogger.verifyLog(
             level = InternalLogger.Level.WARN,
             target = InternalLogger.Target.USER,
-            message = ProfilingManagerTriggerRegistrar.LOG_NO_MANAGER,
+            message = LOG_PROFILING_MANAGER_UNAVAILABLE,
             throwable = error
         )
     }
@@ -453,7 +454,7 @@ internal class ProfilingManagerTriggerRegistrarTest {
         mockInternalLogger.verifyLog(
             level = InternalLogger.Level.WARN,
             target = InternalLogger.Target.USER,
-            message = ProfilingManagerTriggerRegistrar.LOG_NO_MANAGER,
+            message = LOG_PROFILING_MANAGER_UNAVAILABLE,
             throwable = error
         )
         // Still registered: once the service is reachable again, unregister actually runs.
@@ -476,7 +477,7 @@ internal class ProfilingManagerTriggerRegistrarTest {
         mockInternalLogger.verifyLog(
             level = InternalLogger.Level.WARN,
             target = InternalLogger.Target.USER,
-            message = ProfilingManagerTriggerRegistrar.LOG_NO_MANAGER
+            message = LOG_PROFILING_MANAGER_UNAVAILABLE
         )
         // Retry path open: once the service is reachable again, unregister actually runs.
         reset(mockInternalLogger)

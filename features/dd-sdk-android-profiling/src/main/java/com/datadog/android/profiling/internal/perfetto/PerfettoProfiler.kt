@@ -9,11 +9,11 @@ package com.datadog.android.profiling.internal.perfetto
 import android.content.Context
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.ProfilingManager
 import android.os.ProfilingResult
 import androidx.annotation.RequiresApi
 import androidx.core.os.ProfilingRequest
 import androidx.core.os.StackSamplingRequestBuilder
-import androidx.core.os.requestProfiling
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.internal.utils.scheduleSafe
 import com.datadog.android.internal.profiling.ProfilingAnrDetectedEvent
@@ -32,6 +32,7 @@ import com.datadog.android.profiling.internal.utils.bootNtpOffsetNs
 import com.datadog.android.profiling.internal.utils.canProfilingModuleRecordNoStackSamples
 import com.datadog.android.profiling.internal.utils.fileDeleteSafe
 import com.datadog.android.profiling.internal.utils.fileSizeSafe
+import com.datadog.android.profiling.internal.utils.getProfilingManagerSafe
 import com.datadog.android.profiling.internal.utils.getProfilingModuleLongVersionCode
 import java.io.File
 import java.util.concurrent.ScheduledExecutorService
@@ -41,7 +42,7 @@ import java.util.function.Consumer
 import kotlin.random.Random
 
 /**
- * Profiler based on Android's [requestProfiling] API to record callstack samples.
+ * Profiler based on Android's [ProfilingManager.requestProfiling] API to record callstack samples.
  *
  * Supports multiple start reasons including application launch, RUM operations, and continuous profiling.
  *
@@ -109,7 +110,7 @@ internal class PerfettoProfiler(
         get() = triggerRegistrar.isOomTriggerRegistered
 
     @Volatile
-    override var internalLogger: InternalLogger? = null
+    override var internalLogger: InternalLogger = InternalLogger.UNBOUND
         set(value) {
             field = value
             triggerRegistrar.internalLogger = value
@@ -218,6 +219,7 @@ internal class PerfettoProfiler(
     ) {
         val effectiveDurationMs =
             if (durationMs > 0) durationMs else getDefaultDurationMs(startReason)
+        val manager = appContext.getProfilingManagerSafe(internalLogger) ?: return
         // profiling will be launched when no session is currently running.
         if (updateRunningStatus(true)) {
             profilingStartTime = timeProvider.getDeviceTimestampMillis()
@@ -225,9 +227,12 @@ internal class PerfettoProfiler(
             profilingStopElapsedMs = 0L
             profilingStartReason = startReason
             profilingAppStartInfo = additionalAttributes[ProfilingTelemetry.KEY_APP_START_INFO]
-            requestProfiling(
-                appContext,
-                buildStackSamplingRequest(startReason, effectiveDurationMs),
+            val request = buildStackSamplingRequest(startReason, effectiveDurationMs)
+            manager.requestProfiling(
+                request.profilingType,
+                request.params,
+                request.tag,
+                request.cancellationSignal,
                 scheduledExecutorService,
                 resultCallback
             )
@@ -236,7 +241,7 @@ internal class PerfettoProfiler(
                     operationName = OPERATION_NAME_APP_LAUNCH_PROFILING_SCHEDULE,
                     delay = APP_LAUNCH_PROFILING_MAX_DURATION_MS,
                     unit = TimeUnit.MILLISECONDS,
-                    internalLogger = internalLogger ?: InternalLogger.UNBOUND,
+                    internalLogger = internalLogger,
                     runnable = {
                         stopSignal?.let { signal ->
                             if (profilingStartReason == ProfilingStartReason.APPLICATION_LAUNCH &&
@@ -350,9 +355,7 @@ internal class PerfettoProfiler(
             synchronized(packageVersionLock) {
                 if (!isPackageVersionResolved) {
                     profilingTelemetry.profilingPackageVersionCode =
-                        appContext.packageManager.getProfilingModuleLongVersionCode(
-                            internalLogger ?: InternalLogger.UNBOUND
-                        )
+                        appContext.packageManager.getProfilingModuleLongVersionCode(internalLogger)
                     isPackageVersionResolved = true
                 }
             }
@@ -402,7 +405,7 @@ internal class PerfettoProfiler(
         val shouldCheck = startReason in EMPTY_TRACE_CHECKED_START_REASONS &&
             canProfilingModuleRecordNoStackSamples(profilingTelemetry.profilingPackageVersionCode)
         return if (shouldCheck) {
-            stackSampleDetector.hasNoStackSamples(File(resultFilePath), internalLogger ?: InternalLogger.UNBOUND)
+            stackSampleDetector.hasNoStackSamples(File(resultFilePath), internalLogger)
         } else {
             null
         }
