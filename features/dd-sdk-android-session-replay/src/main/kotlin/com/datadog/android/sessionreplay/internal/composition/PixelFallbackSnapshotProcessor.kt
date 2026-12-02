@@ -62,6 +62,11 @@ import java.util.concurrent.atomic.AtomicReference
  * is requested through [recaptureTrigger] so that the next capture uses it. Further ones wait for a
  * snapshot in which every capture resolved, so that content which changes with every capture cannot
  * keep the processor capturing.
+ *
+ * Captures of the same pixels share a detection. While one runs, another capture of those pixels
+ * waits for its result instead of starting a new one, even if the detection began for an earlier
+ * snapshot, and takes the resource that it resolved to. A capture that gives up waiting keeps its
+ * placeholder, and the detection goes on to be remembered.
  */
 internal class PixelFallbackSnapshotProcessor(
     private val resourceResolver: ResourceResolver,
@@ -69,6 +74,7 @@ internal class PixelFallbackSnapshotProcessor(
     private val internalLogger: InternalLogger,
     private val detectionTimeoutScheduler: CaptureTaskScheduler,
     private val recaptureTrigger: RecaptureTrigger,
+    private val inFlightDetections: InFlightDetections,
     private val signatureGenerator: BitmapSignatureGenerator = FullBitmapSignatureGenerator(),
     private val canvasWrapper: CanvasWrapper = CanvasWrapper(internalLogger)
 ) : CapturedSnapshotProcessor {
@@ -218,23 +224,37 @@ internal class PixelFallbackSnapshotProcessor(
      * callback, a failure or the detection timeout comes first. Those race from different threads, so
      * [stage] is the only state and each of its changes is a single compare-and-set: whoever makes the
      * change owns the outcome.
+     *
+     * A capture of pixels that a running detection already covers does not start another one: it waits
+     * for that detection to end and takes the resource that it resolved to, or falls back on a
+     * placeholder if there is none. The capture that started a detection ends it on every path, so that
+     * no waiting capture depends on a result that cannot come.
      */
+    @Suppress("TooManyFunctions") // The steps of one capture's resolution, which share its state.
     private inner class CaptureResolution(
         private val capture: PendingPixelCapture,
         private val identityFactory: CompositionIdentityFactory,
         private val token: CaptureWorkToken,
         private val onOutcome: (PixelOutcome) -> Unit
-    ) {
+    ) : InFlightDetections.Follower {
         // A capture that skips detection has none to wait for, so the timeout never applies to it.
         @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
         private val stage = AtomicReference(if (capture.skipsTextDetection) Stage.RESOLVING else Stage.PENDING)
         private val detectionReported = AtomicBoolean(false)
 
+        // The detection that this capture started, which only it may end.
+        @Volatile
+        private var started: InFlightDetections.Detection? = null
+
+        // The detection that this capture waits for.
+        @Volatile
+        private var waitingFor: InFlightDetections.Detection? = null
+
         fun start() {
             val detector = textDetector
             when {
                 !token.isValid() -> failClosed()
-                capture.skipsTextDetection -> resolveBitmap(signature = null)
+                capture.skipsTextDetection -> encode(signature = null, forThisCapture = true)
                 detector == null -> failClosed()
                 else -> detect(detector)
             }
@@ -243,8 +263,14 @@ internal class PixelFallbackSnapshotProcessor(
         // Also ends a capture that has not started, so that it never calls the detector after the deadline.
         fun failClosedIfUndetected() {
             if (advance(Stage.PENDING, Stage.DONE) || advance(Stage.DETECTING, Stage.DONE)) {
+                waitingFor?.unfollow(this)
                 onOutcome(failedOutcome())
             }
+        }
+
+        override fun onEnded(resourceId: String?) {
+            if (!advance(Stage.DETECTING, Stage.RESOLVING)) return
+            if (resourceId != null && token.isValid()) resolve(PixelOutcome.Resolved(resourceId)) else failClosed()
         }
 
         // The signature is taken before the detector or the masking touch the pixels.
@@ -254,10 +280,15 @@ internal class PixelFallbackSnapshotProcessor(
 
             @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and its keys are never null.
             val remembered = signature?.let { resolvedContent.get(it) }
-            if (remembered != null) {
-                if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
-                return
+            when {
+                remembered != null ->
+                    if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
+
+                signature == null || startsDetection(signature) -> callDetector(detector, signature)
             }
+        }
+
+        private fun callDetector(detector: TextDetector, signature: Long?) {
             val called = guarded(DETECTION_FAILED_MESSAGE) {
                 val onComplete = object : CancellationAwareCallback<TextDetectionOutcome> {
                     override fun shouldStop(): Boolean = signature == null && !needsDetection()
@@ -268,8 +299,25 @@ internal class PixelFallbackSnapshotProcessor(
                 }
                 detector.detectTextRegions(capture.bitmap, onComplete)
             }
-            if (called == null) failClosedIfUndetected()
+            if (called == null) {
+                if (!detectionReported.get()) started?.end(resourceId = null)
+                failClosedIfUndetected()
+            }
         }
+
+        // False when a running detection covers the pixels, which this capture then waits for.
+        private fun startsDetection(signature: Long): Boolean =
+            when (val joined = inFlightDetections.join(signature, this)) {
+                is InFlightDetections.Joined.Leads -> {
+                    started = joined.detection
+                    true
+                }
+
+                is InFlightDetections.Joined.Follows -> {
+                    waitingFor = joined.detection
+                    false
+                }
+            }
 
         private fun needsDetection(): Boolean = stage.get() == Stage.DETECTING && token.isValid()
 
@@ -293,14 +341,29 @@ internal class PixelFallbackSnapshotProcessor(
 
         private fun resolveDetection(detection: TextDetectionOutcome, signature: Long?) {
             when (detection) {
-                is TextDetectionOutcome.Unavailable -> failClosed()
+                is TextDetectionOutcome.Unavailable -> failDetection()
                 is TextDetectionOutcome.Detected ->
-                    if (maskRegions(capture.bitmap, detection.regions)) resolveBitmap(signature) else failClosed()
+                    if (maskRegions(capture.bitmap, detection.regions)) {
+                        encode(signature, forThisCapture = true)
+                    } else {
+                        failDetection()
+                    }
             }
         }
 
-        // The signature is null for a capture that was not detected, which has nothing to remember.
-        private fun resolveBitmap(signature: Long?) {
+        // This capture has its placeholder already, so only the next capture of the same pixels gains.
+        private fun remember(detection: TextDetectionOutcome, signature: Long?) {
+            if (signature != null && detection is TextDetectionOutcome.Detected &&
+                maskRegions(capture.bitmap, detection.regions)
+            ) {
+                encode(signature, forThisCapture = false)
+            } else {
+                started?.end(resourceId = null)
+            }
+        }
+
+        // The pixels are remembered by their signature, which is null for a capture that was not detected.
+        private fun encode(signature: Long?, forThisCapture: Boolean) {
             resourceResolver.resolveResourceIdFromBitmap(
                 capture.bitmap,
                 object : ResourceResolverCallback {
@@ -309,32 +372,22 @@ internal class PixelFallbackSnapshotProcessor(
                             @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
                             resolvedContent.put(signature, resourceId)
                         }
-                        resolve(PixelOutcome.Resolved(resourceId))
+                        started?.end(resourceId)
+                        if (forThisCapture) resolve(PixelOutcome.Resolved(resourceId)) else requestRecaptureOnce()
                     }
 
                     override fun onFailure() {
-                        failClosed()
+                        started?.end(resourceId = null)
+                        if (forThisCapture) failClosed()
                     }
                 }
             )
         }
 
-        // This capture has its placeholder already, so only the next capture of the same pixels gains.
-        private fun remember(detection: TextDetectionOutcome, signature: Long?) {
-            if (signature == null || detection !is TextDetectionOutcome.Detected) return
-            if (!maskRegions(capture.bitmap, detection.regions)) return
-            resourceResolver.resolveResourceIdFromBitmap(
-                capture.bitmap,
-                object : ResourceResolverCallback {
-                    override fun onSuccess(resourceId: String) {
-                        @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
-                        resolvedContent.put(signature, resourceId)
-                        requestRecaptureOnce()
-                    }
-
-                    override fun onFailure() = Unit
-                }
-            )
+        // Nothing was resolved for the pixels, so the captures that wait for the detection fall back as well.
+        private fun failDetection() {
+            failClosed()
+            started?.end(resourceId = null)
         }
 
         private fun failClosed() {
