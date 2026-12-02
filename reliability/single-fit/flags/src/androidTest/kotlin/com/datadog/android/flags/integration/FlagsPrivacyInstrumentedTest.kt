@@ -25,6 +25,7 @@ import com.datadog.android.privacy.TrackingConsent
 import dev.openfeature.kotlin.sdk.ImmutableContext
 import dev.openfeature.kotlin.sdk.OpenFeatureAPI
 import dev.openfeature.kotlin.sdk.Value
+import fr.xgouchet.elmyr.junit4.ForgeRule
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
@@ -41,6 +42,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -55,6 +57,9 @@ import java.util.concurrent.atomic.AtomicReference
 /** Runs the SDK and provider on ART with real disk storage, scheduling and HTTP uploads. */
 @RunWith(Parameterized::class)
 internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean) {
+    @get:Rule
+    val forge = ForgeRule()
+
     private val server = MockWebServer()
     private val assignmentBody = AtomicReference(assignments(false))
     private val assignmentStatus = AtomicInteger(200)
@@ -63,7 +68,6 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     private val assignmentRequests = LinkedBlockingQueue<String>()
     private val exposureUploads = LinkedBlockingQueue<String>()
     private val clientName = UUID.randomUUID().toString()
-    private val exposureFlagKey = UUID.randomUUID().toString()
     private lateinit var sdkCore: FeatureSdkCore
     private lateinit var client: FlagsClient
 
@@ -144,11 +148,9 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     }
 
     @Test
-    fun mustDeliverAfterGrant_whenFirstExposureWasDenied() {
+    fun `M_deliverOneExposure_W_setTrackingConsent_deniedThenGranted`() {
         // Given
-        assignmentBody.set(assignments(false, logExposures = true, enabledKey = exposureFlagKey))
-        startSdk(consent = TrackingConsent.NOT_GRANTED)
-        refresh()
+        val exposureFlagKey = startWithExposureFlag(TrackingConsent.NOT_GRANTED)
         assertTrue(booleanValue(exposureFlagKey))
 
         // When
@@ -162,11 +164,9 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     }
 
     @Test
-    fun mustDeliverAfterGrant_whenPendingExposureWasDenied() {
+    fun `M_deliverOneExposure_W_setTrackingConsent_pendingThenDeniedThenGranted`() {
         // Given
-        assignmentBody.set(assignments(false, logExposures = true, enabledKey = exposureFlagKey))
-        startSdk(consent = TrackingConsent.PENDING)
-        refresh()
+        val exposureFlagKey = startWithExposureFlag(TrackingConsent.PENDING)
         assertTrue(booleanValue(exposureFlagKey))
 
         // When
@@ -181,11 +181,9 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     }
 
     @Test
-    fun mustDeliverAfterGrant_whenPendingExposureWasBuffered() {
+    fun `M_deliverBufferedExposure_W_setTrackingConsent_pendingThenGranted`() {
         // Given
-        assignmentBody.set(assignments(false, logExposures = true, enabledKey = exposureFlagKey))
-        startSdk(consent = TrackingConsent.PENDING)
-        refresh()
+        val exposureFlagKey = startWithExposureFlag(TrackingConsent.PENDING)
 
         // When
         repeat(2) { assertTrue(booleanValue(exposureFlagKey)) }
@@ -195,9 +193,6 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         // Then
         assertEquals(listOf(exposureFlagKey), uploadedExposureKeys())
     }
-
-    private fun uploadedExposureKeys() =
-        exposureUploads.flatMap(::events).map { it.getJSONObject("flag").getString("key") }
 
     @Test
     fun mustRetryTheSameProtectedPayload_whenPeriodicUploadFails() {
@@ -292,6 +287,17 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     fun mustOmitMalformedFullCachedKey_whenRestartAndRefreshFails() {
         assertRestoredConsent(true, "\uDC00", null)
     }
+
+    private fun startWithExposureFlag(consent: TrackingConsent): String {
+        val key = forge.anAlphabeticalString()
+        assignmentBody.set(assignments(consent = false, logExposures = true, enabledKey = key))
+        startSdk(consent = consent)
+        refresh()
+        return key
+    }
+
+    private fun uploadedExposureKeys() =
+        exposureUploads.flatMap(::events).map { it.getJSONObject("flag").getString("key") }
 
     private fun assertRestoredConsent(
         consent: Boolean,
