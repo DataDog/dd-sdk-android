@@ -132,6 +132,7 @@ internal class DefaultCompositionPipelineFactory(
                 boundDetector to executor
             }
         } ?: (null to null)
+        val captureTimeProvider = CaptureTimeProvider { sdkCore.timeProvider.getDeviceElapsedTimeNanos() }
         lateinit var orchestrator: SnapshotCaptureOrchestrator
         orchestrator = SnapshotCaptureOrchestrator(
             producer = snapshotProducerFactory(windowSource, rumContextProvider),
@@ -142,11 +143,12 @@ internal class DefaultCompositionPipelineFactory(
                     textDetector = boundTextDetector,
                     internalLogger = internalLogger,
                     detectionTimeoutScheduler = expiryScheduler,
-                    recaptureTrigger = RecaptureTrigger { orchestrator.requestCapture() }
+                    recaptureTrigger = RecaptureTrigger { orchestrator.requestCapture() },
+                    inFlightDetections = InFlightDetections(captureTimeProvider)
                 )
             ),
             consumer = completionQueue,
-            timeProvider = { sdkCore.timeProvider.getDeviceElapsedTimeNanos() },
+            timeProvider = captureTimeProvider,
             captureScheduler = HandlerCaptureTaskScheduler(),
             mainThreadExecutor = HandlerCaptureMainThreadExecutor(),
             expiryScheduler = expiryScheduler,
