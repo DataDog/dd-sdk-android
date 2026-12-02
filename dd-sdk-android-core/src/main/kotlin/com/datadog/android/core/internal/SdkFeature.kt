@@ -53,7 +53,7 @@ import com.datadog.android.core.internal.persistence.tlvformat.TLVBlockFileReade
 import com.datadog.android.core.internal.utils.executeSafe
 import com.datadog.android.core.internal.utils.getSafe
 import com.datadog.android.core.internal.utils.safeTryWithLock
-import com.datadog.android.core.internal.utils.submitSafe
+import com.datadog.android.core.internal.utils.submitOnContextThread
 import com.datadog.android.core.persistence.PersistenceStrategy
 import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.internal.profiler.BenchmarkSdkUploads
@@ -214,8 +214,8 @@ internal class SdkFeature(
         callback: (DatadogContext, EventWriteScope) -> Unit
     ): Boolean {
         val operationName = "withWriteContextSync-${wrappedFeature.name}"
-        return coreFeature.contextExecutorService
-            .submitSafe(
+        return coreFeature
+            .submitOnContextThread(
                 operationName,
                 internalLogger,
                 Callable {

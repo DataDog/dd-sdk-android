@@ -96,6 +96,7 @@ import java.io.InputStream
 import java.net.Proxy
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Callable
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -762,6 +763,26 @@ internal class CoreFeatureTest {
             check(this is BackPressuredBlockingQueue)
             assertThat(capacity).isEqualTo(Int.MAX_VALUE)
         }
+    }
+
+    @Test
+    fun `M identify the context thread W initialize() + isOnContextThread()`() {
+        // Given
+        testedFeature.initialize(
+            appContext.mockInstance,
+            fakeSdkInstanceId,
+            fakeConfig,
+            fakeConsent
+        )
+
+        // When
+        val onContextThread = testedFeature.contextExecutorService
+            .submit(Callable { testedFeature.isOnContextThread() })
+            .get(CONTEXT_THREAD_TIMEOUT_S, TimeUnit.SECONDS)
+
+        // Then
+        assertThat(onContextThread).isTrue()
+        assertThat(testedFeature.isOnContextThread()).isFalse()
     }
 
     @Test
@@ -1830,6 +1851,8 @@ internal class CoreFeatureTest {
     // endregion
 
     companion object {
+        private const val CONTEXT_THREAD_TIMEOUT_S = 10L
+
         val appContext = ApplicationContextTestConfiguration(Application::class.java)
 
         @TestConfigurationsProvider

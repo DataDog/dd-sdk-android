@@ -8,6 +8,7 @@ package com.datadog.android.core.internal.utils
 
 import androidx.annotation.CheckResult
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.core.internal.CoreFeature
 import com.datadog.android.core.internal.thread.BackPressureExecutorService
 import com.datadog.android.core.internal.thread.ObservableLinkedBlockingQueue
 import com.datadog.android.internal.thread.NamedRunnable
@@ -19,6 +20,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
@@ -150,6 +152,31 @@ fun <T> ExecutorService.submitSafe(
             e
         )
         null
+    }
+}
+
+/**
+ * Schedules [callable] on the context thread and returns its [Future]. When already on the context
+ * thread, runs it right away and returns the completed [Future]: queuing it would let a caller that
+ * waits on the result (e.g. a context update receiver reading the context) block the only thread
+ * that can run it.
+ *
+ * @param T Task result type.
+ * @param operationName Name of the task.
+ * @param internalLogger Internal logger.
+ * @param callable Task to run.
+ */
+@CheckResult
+internal fun <T> CoreFeature.submitOnContextThread(
+    operationName: String,
+    internalLogger: InternalLogger,
+    callable: Callable<T>
+): Future<T>? {
+    return if (isOnContextThread()) {
+        @Suppress("UnsafeThirdPartyFunctionCall") // the callable is never null
+        FutureTask(callable).also { it.run() }
+    } else {
+        contextExecutorService.submitSafe(operationName, internalLogger, callable)
     }
 }
 

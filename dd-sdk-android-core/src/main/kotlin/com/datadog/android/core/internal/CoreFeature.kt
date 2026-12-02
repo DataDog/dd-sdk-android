@@ -104,6 +104,7 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -216,6 +217,9 @@ internal class CoreFeature(
     internal lateinit var uploadExecutorService: ScheduledThreadPoolExecutor
     internal lateinit var persistenceExecutorService: FlushableExecutorService
     internal lateinit var contextExecutorService: ThreadPoolExecutor
+
+    @Volatile
+    internal var contextThread: Thread? = null
     internal lateinit var broadcastReceiverThread: BroadcastReceiverThread
     internal lateinit var backpressureStrategy: BackPressureStrategy
 
@@ -370,6 +374,11 @@ internal class CoreFeature(
             }
         }
     }
+
+    /**
+     * Whether the calling thread is the context thread.
+     */
+    internal fun isOnContextThread(): Boolean = Thread.currentThread() === contextThread
 
     fun flushContextThread() {
         contextExecutorService
@@ -722,6 +731,12 @@ internal class CoreFeature(
             backpressureMitigation = null,
             timeProvider = timeProvider
         )
+        val datadogContextThreadFactory = DatadogThreadFactory("context")
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // the factory only creates a thread and records it
+        val contextThreadFactory = ThreadFactory { runnable ->
+            datadogContextThreadFactory.newThread(runnable).also { contextThread = it }
+        }
         @Suppress("UnsafeThirdPartyFunctionCall") // all parameters are safe
         contextExecutorService = ThreadPoolExecutor(
             // core pool size
@@ -732,7 +747,7 @@ internal class CoreFeature(
             0L,
             TimeUnit.MILLISECONDS,
             contextQueue,
-            DatadogThreadFactory("context")
+            contextThreadFactory
         )
         broadcastReceiverThread = BroadcastReceiverThread()
         @Suppress("UnsafeThirdPartyFunctionCall") // constructed once; start() is called exactly once here
@@ -764,6 +779,7 @@ internal class CoreFeature(
         contextExecutorService.shutdownNow()
         persistenceExecutorService.shutdownNow()
         broadcastReceiverThread.quitSafely()
+        contextThread = null
 
         try {
             uploadExecutorService.awaitTermination(1, TimeUnit.SECONDS)
