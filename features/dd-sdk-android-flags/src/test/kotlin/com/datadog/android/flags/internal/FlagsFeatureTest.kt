@@ -20,6 +20,7 @@ import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.internal.selection.FlagSelectionError
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
+import com.datadog.android.flags.internal.tracking.StandaloneTracker
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -317,6 +318,67 @@ internal class FlagsFeatureTest {
 
         // Then
         assertThat(testedFeature.dataWriter).isInstanceOf(NoOpRecordWriter::class.java)
+    }
+
+    @Test
+    fun `M create the standalone tracker W onInitialize()`() {
+        // Given
+        assertThat(testedFeature.standaloneTracker).isNull()
+
+        // When
+        testedFeature.onInitialize(mockContext)
+
+        // Then
+        assertThat(testedFeature.standaloneTracker).isNotNull()
+    }
+
+    @Test
+    fun `M stop and remove the standalone tracker W onStop()`(@Mock mockStandaloneTracker: StandaloneTracker) {
+        // Given
+        testedFeature.onInitialize(mockContext)
+        testedFeature.standaloneTracker = mockStandaloneTracker
+
+        // When
+        testedFeature.onStop()
+
+        // Then
+        // The tracker writes its exposure cache at once: the delayed write would not run after the SDK stops.
+        verify(mockStandaloneTracker).stop()
+        assertThat(testedFeature.standaloneTracker).isNull()
+    }
+
+    @Test
+    fun `M keep separate exposure rules W processEvent() + recordExposure() {same exposures}`(
+        forge: Forge
+    ) {
+        // Given
+        val flag = PrecomputedFlag(
+            "boolean",
+            "true",
+            true,
+            forge.anAlphabeticalString(),
+            forge.anAlphabeticalString(),
+            JSONObject(),
+            "TARGETING_MATCH"
+        )
+        val context = EvaluationContext(forge.anAlphabeticalString(), mapOf("plan" to forge.anAlphabeticalString()))
+        val otherAttributes = context.copy(attributes = mapOf("plan" to forge.anAlphabeticalString() + "0"))
+        val flagKey = forge.anAlphabeticalString()
+        val timestamp = forge.aPositiveLong()
+        testedFeature.onInitialize(mockContext)
+        val tracker = checkNotNull(testedFeature.standaloneTracker) { "Expected a standalone tracker" }
+
+        // When
+        val standaloneFirst = tracker.recordExposure(flagKey, flag, context, null, timestamp)
+        val clientFirst = testedFeature.processor.processEvent(flagKey, context, flag)
+        val clientOtherAttributes = testedFeature.processor.processEvent(flagKey, otherAttributes, flag)
+        val standaloneOtherAttributes = tracker.recordExposure(flagKey, flag, otherAttributes, null, timestamp)
+
+        // Then
+        assertThat(standaloneFirst).isFalse()
+        assertThat(clientFirst).isFalse()
+        assertThat(clientOtherAttributes).isTrue()
+        assertThat(standaloneOtherAttributes).isFalse()
     }
 
     @Test

@@ -28,6 +28,8 @@ import com.datadog.android.flags.internal.selection.logDroppedFlagSelection
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.internal.storage.RecordWriter
+import com.datadog.android.flags.internal.tracking.ExposureCache
+import com.datadog.android.flags.internal.tracking.StandaloneTracker
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -49,6 +51,10 @@ internal class FlagsFeature(
 
     @Volatile
     internal var dataWriter: RecordWriter = NoOpRecordWriter()
+
+    /** Sends the events of evaluations that no [FlagsClient] made, while the feature is initialized. */
+    @Volatile
+    internal var standaloneTracker: StandaloneTracker? = null
 
     @Volatile
     private var isInitialized = false
@@ -143,10 +149,20 @@ internal class FlagsFeature(
             timeProvider = sdkCore.timeProvider,
             writeEvents = flagsConfiguration.trackExposures
         )
+        // Its own exposure cache: the client's exposure rule stays unchanged.
+        standaloneTracker = StandaloneTracker(
+            sdkCore = sdkCore,
+            flagsConfiguration = flagsConfiguration,
+            writer = dataWriter,
+            exposureCache = ExposureCache(sdkCore, flagsConfiguration.customExposureEndpoint)
+        )
     }
 
     override fun onStop() {
         dataWriter = NoOpRecordWriter()
+        // The exposure cache writes its exposures now: its delayed write would not run after the SDK stops.
+        standaloneTracker?.stop()
+        standaloneTracker = null
         isInitialized = false // Allow re-initialization if feature is restarted
         synchronized(registeredClients) {
             registeredClients.clear()
