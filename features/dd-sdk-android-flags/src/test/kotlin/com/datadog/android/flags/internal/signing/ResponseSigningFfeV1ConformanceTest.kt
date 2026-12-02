@@ -132,19 +132,8 @@ internal class ResponseSigningFfeV1ConformanceTest {
             ResponseSigningV1.SIGNATURE_MISMATCH
         )
 
-        /**
-         * Pending a decision: the SDK requires a serial of 1 to 20 bytes that is positive and not zero
-         * (RFC 5280 section 4.1.2.2). The ffe-v1 reference at this pin accepts these serials. Remove the entries
-         * when the corpus or the SDK changes.
-         */
-        val SDK_STRICTER = setOf(
-            "v1-integers/leaf_serial_0",
-            "v1-integers/leaf_serial_minus_1",
-            "v1-integers/leaf_serial_minus_2_159",
-            "v1-integers/leaf_serial_20_bytes_value_21_bytes_der",
-            "v1-integers/leaf_serial_21_bytes",
-            "v1-integers/leaf_serial_32_bytes"
-        )
+        /** Cases where the SDK is deliberately stricter than the ffe-v1 profile. There is none. */
+        val SDK_STRICTER = emptySet<String>()
 
         val DER = ResponseSigningV1::class.java.getDeclaredMethod("der", ByteArray::class.java)
             .apply { isAccessible = true }
