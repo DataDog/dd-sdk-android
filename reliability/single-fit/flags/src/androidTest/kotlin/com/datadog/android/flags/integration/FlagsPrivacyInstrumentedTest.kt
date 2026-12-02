@@ -63,6 +63,7 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     private val assignmentRequests = LinkedBlockingQueue<String>()
     private val exposureUploads = LinkedBlockingQueue<String>()
     private val clientName = UUID.randomUUID().toString()
+    private val exposureFlagKey = UUID.randomUUID().toString()
     private lateinit var sdkCore: FeatureSdkCore
     private lateinit var client: FlagsClient
 
@@ -144,53 +145,59 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
 
     @Test
     fun mustDeliverAfterGrant_whenFirstExposureWasDenied() {
-        assertExposureAfterGrant(TrackingConsent.NOT_GRANTED)
+        // Given
+        assignmentBody.set(assignments(false, logExposures = true, enabledKey = exposureFlagKey))
+        startSdk(consent = TrackingConsent.NOT_GRANTED)
+        refresh()
+        assertTrue(booleanValue(exposureFlagKey))
+
+        // When
+        sdkCore.setTrackingConsent(TrackingConsent.GRANTED)
+        (sdkCore as InternalSdkCore).flushContextThread()
+        repeat(2) { assertTrue(booleanValue(exposureFlagKey)) }
+        flushOnStop()
+
+        // Then
+        assertEquals(listOf(exposureFlagKey), uploadedExposureKeys())
     }
 
     @Test
     fun mustDeliverAfterGrant_whenPendingExposureWasDenied() {
-        assertExposureAfterGrant(TrackingConsent.PENDING)
+        // Given
+        assignmentBody.set(assignments(false, logExposures = true, enabledKey = exposureFlagKey))
+        startSdk(consent = TrackingConsent.PENDING)
+        refresh()
+        assertTrue(booleanValue(exposureFlagKey))
+
+        // When
+        sdkCore.setTrackingConsent(TrackingConsent.NOT_GRANTED)
+        sdkCore.setTrackingConsent(TrackingConsent.GRANTED)
+        (sdkCore as InternalSdkCore).flushContextThread()
+        repeat(2) { assertTrue(booleanValue(exposureFlagKey)) }
+        flushOnStop()
+
+        // Then
+        assertEquals(listOf(exposureFlagKey), uploadedExposureKeys())
     }
 
     @Test
     fun mustDeliverAfterGrant_whenPendingExposureWasBuffered() {
         // Given
-        assignmentBody.set(assignments(false, logExposures = true))
+        assignmentBody.set(assignments(false, logExposures = true, enabledKey = exposureFlagKey))
         startSdk(consent = TrackingConsent.PENDING)
         refresh()
 
         // When
-        repeat(2) { assertTrue(booleanValue("enabled")) }
+        repeat(2) { assertTrue(booleanValue(exposureFlagKey)) }
         sdkCore.setTrackingConsent(TrackingConsent.GRANTED)
         flushOnStop()
 
         // Then
-        assertEquals(listOf("enabled"), uploadedExposureKeys())
+        assertEquals(listOf(exposureFlagKey), uploadedExposureKeys())
     }
 
     private fun uploadedExposureKeys() =
         exposureUploads.flatMap(::events).map { it.getJSONObject("flag").getString("key") }
-
-    private fun assertExposureAfterGrant(initialConsent: TrackingConsent) {
-        // Given
-        assignmentBody.set(assignments(false, logExposures = true))
-        startSdk(consent = initialConsent)
-        refresh()
-        assertTrue(booleanValue("enabled"))
-
-        // When
-        if (initialConsent == TrackingConsent.PENDING) {
-            sdkCore.setTrackingConsent(TrackingConsent.NOT_GRANTED)
-        }
-        sdkCore.setTrackingConsent(TrackingConsent.GRANTED)
-        (sdkCore as InternalSdkCore).flushContextThread()
-        assertTrue(booleanValue("enabled"))
-        assertTrue(booleanValue("enabled"))
-        flushOnStop()
-
-        // Then
-        assertEquals(listOf("enabled"), uploadedExposureKeys())
-    }
 
     @Test
     fun mustRetryTheSameProtectedPayload_whenPeriodicUploadFails() {
@@ -440,13 +447,13 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         @Parameterized.Parameters(name = "openFeature={0}")
         fun parameters(): List<Array<Boolean>> = listOf(arrayOf(false), arrayOf(true))
 
-        private fun assignments(consent: Any?, logExposures: Boolean = false): String {
+        private fun assignments(consent: Any?, logExposures: Boolean = false, enabledKey: String = "enabled"): String {
             fun flag(type: String, value: Any) = JSONObject()
                 .put("variationType", type).put("variationValue", value)
                 .put("variationKey", "variant").put("allocationKey", "allocation")
                 .put("doLog", logExposures).put("reason", "TARGETING_MATCH").put("extraLogging", JSONObject())
             val flags = JSONObject()
-                .put("enabled", flag("boolean", true))
+                .put(enabledKey, flag("boolean", true))
                 .put("wrong-type", flag("string", PRIVATE_ERROR))
                 .put("broken", flag("integer", PRIVATE_ERROR))
             return JSONObject().put(

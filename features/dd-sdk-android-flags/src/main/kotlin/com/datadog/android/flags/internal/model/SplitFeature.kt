@@ -15,7 +15,10 @@ internal fun List<SplitFeature>.forDestination(destination: String): Map<String,
     if (isEmpty()) return emptyMap()
     val routed = mutableMapOf<String, Any>()
     forEach { feature ->
-        if (destination in feature.destinations) routed[feature.key] = feature.value.scalar
+        val value = feature.value.scalar
+        if (destination in feature.destinations && (value !is Double || value.isFinite())) {
+            routed[feature.key] = value
+        }
     }
     return routed
 }

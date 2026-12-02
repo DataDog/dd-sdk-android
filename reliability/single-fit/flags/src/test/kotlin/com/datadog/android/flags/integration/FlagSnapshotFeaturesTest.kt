@@ -33,15 +33,25 @@ import org.junit.jupiter.api.extension.ExtendWith
 @ExtendWith(ForgeExtension::class, TestConfigurationExtension::class)
 @ForgeConfiguration(FlagsIntegrationForgeConfigurator::class)
 internal class FlagSnapshotFeaturesTest {
-    private val context = EvaluationContext("subject")
+    private lateinit var context: EvaluationContext
+    private lateinit var flagKey: String
     private lateinit var fixture: FlagsTelemetryTestFixture
     private lateinit var proxy: _FlagsInternalProxy
 
     @BeforeEach
     fun `set up`(forge: Forge) {
+        context = EvaluationContext(forge.anAlphabeticalString())
+        flagKey = forge.anAlphabeticalString()
         fixture = FlagsTelemetryTestFixture(forge)
         val features = JSONArray(checkNotNull(javaClass.getResource("/snapshot-features.json")).readText())
-        fixture.assignments(mapOf("flag" to FakeAssignment("boolean", true, "on", "allocation", features = features)))
+        val assignment = FakeAssignment(
+            "boolean",
+            true,
+            forge.anAlphabeticalString(),
+            forge.anAlphabeticalString(),
+            features = features
+        )
+        fixture.assignments(mapOf(flagKey to assignment))
         val client = FlagsClient.Builder(sdkCore = fixture.core).build()
         client.setEvaluationContext(context)
         proxy = _FlagsInternalProxy(client)
@@ -53,7 +63,7 @@ internal class FlagSnapshotFeaturesTest {
     @Test
     fun `M export typed values and original destinations W getFlagAssignmentsSnapshot()`() {
         // When
-        val flag = proxy.getFlagAssignmentsSnapshot(context)?.get("flag") as? UnparsedFlagWithFeatures
+        val flag = proxy.getFlagAssignmentsSnapshot(context)?.get(flagKey) as? UnparsedFlagWithFeatures
 
         // Then
         assertThat(flag?.features).containsExactly(
@@ -65,14 +75,19 @@ internal class FlagSnapshotFeaturesTest {
     }
 
     @Test
-    fun `M route bridged features W trackFlagExposure() and trackFlagEvaluationEvent()`() {
+    fun `M route valid bridged features W trackFlagExposure() and trackFlagEvaluationEvent()`(forge: Forge) {
         // Given
-        val captured = proxy.getFlagAssignmentsSnapshot().getValue("flag") as UnparsedFlagWithFeatures
-        val bridged = object : UnparsedFlagWithFeatures by captured {}
+        val captured = proxy.getFlagAssignmentsSnapshot().getValue(flagKey) as UnparsedFlagWithFeatures
+        val nonFinite = listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY).map { number ->
+            FlagSnapshotFeature(forge.anAlphabeticalString(), number, listOf("EXPOSURE", "EVALUATION"))
+        }
+        val bridged = object : UnparsedFlagWithFeatures by captured {
+            override val features = captured.features + nonFinite
+        }
 
         // When
-        proxy.trackFlagExposure("flag", bridged, context)
-        proxy.trackFlagEvaluationEvent("flag", bridged, context, null)
+        proxy.trackFlagExposure(flagKey, bridged, context)
+        proxy.trackFlagEvaluationEvent(flagKey, bridged, context, null)
         fixture.flush()
 
         // Then

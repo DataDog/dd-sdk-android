@@ -18,7 +18,7 @@ interface UnparsedFlagWithFeatures : UnparsedFlag {
 /**
  * A feature transported with a snapshot assignment.
  * @property key Unique within the selected split.
- * @property value A string, boolean or finite double in its original wire type.
+ * @property value The feature value in its original wire type.
  * @property destinations Case-sensitive routes, including unknown destinations to preserve during replay.
  */
 @InternalApi
@@ -35,7 +35,7 @@ data class FlagSnapshotFeature(
         /** @property boolean The original boolean, including false. */
         data class Bool(val boolean: Boolean) : Value(boolean)
 
-        /** @property number A finite wire number represented as a double. */
+        /** @property number The numeric value. Event routes accept finite doubles. */
         data class Numeric(val number: Double) : Value(number)
     }
 
