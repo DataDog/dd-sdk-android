@@ -28,10 +28,17 @@ internal class PortableFlagsConfigurationCodec {
             return PortableFlagsConfiguration(null, Failure.INVALID_ENVELOPE)
         }
         val entry = envelope?.get("precomputed")
-        val precomputed = try {
-            entry?.let { decodePrecomputed(FlagsJson.objectValue(it)) }
-        } catch (_: JsonParseException) {
-            null
+        val precomputed = (entry as? JsonObject)?.let {
+            if (validEntry(it)) {
+                readPrecomputed(
+                    it.get(RESPONSE).asString,
+                    it.get(CONTEXT) as? JsonObject,
+                    it.get(FETCHED_AT)?.asDouble,
+                    it.get(ETAG)?.asString
+                )
+            } else {
+                null
+            }
         }
         val failure = when {
             entry != null && precomputed == null -> Failure.INVALID_PRECOMPUTED
@@ -62,17 +69,22 @@ internal class PortableFlagsConfigurationCodec {
         }
     }.toString()
 
-    private fun decodePrecomputed(entry: JsonObject): Precomputed? {
-        val response = entry.get(RESPONSE)
-        if (!validEntry(entry)) return null
-        val payload = parseObject(response.asString)
+    /**
+     * Reads the server's precomputed [response] text with the rules that [decode] uses for a saved entry. So a fetched
+     * configuration has the same flag errors, server error records and dependency evaluations as the same
+     * configuration after [encode] and [decode].
+     *
+     * @return the precomputed entry, or null when [response] is not a valid precomputed response.
+     */
+    fun readPrecomputed(response: String, context: JsonObject?, fetchedAt: Double?, etag: String?): Precomputed? = try {
+        val payload = parseObject(response)
         val attributes = FlagsJson.objectValue(FlagsJson.objectValue(payload?.get("data")).get("attributes"))
         val createdAt = attributes.get("createdAt")
         val flags = FlagsJson.objectValue(attributes.get("flags"))
         val evaluationErrors = attributes.get("flagEvaluationErrors")?.let { FlagsJson.objectValue(it) }
             ?: JsonObject()
         val conflictingKeys = evaluationErrors.keySet().any { flags.has(it) }
-        return if ((isString(createdAt) || isNumber(createdAt)) && !conflictingKeys) {
+        if ((isString(createdAt) || isNumber(createdAt)) && !conflictingKeys) {
             val obfuscation = FlagsJson.readObfuscation(attributes)
             if (obfuscation != null) {
                 FlagsJson.validateKeys(flags.keySet().iterator())
@@ -101,10 +113,10 @@ internal class PortableFlagsConfigurationCodec {
                 }
             }
             Precomputed(
-                response.asString,
-                entry.get(CONTEXT) as? JsonObject,
-                entry.get(FETCHED_AT)?.asDouble,
-                entry.get(ETAG)?.asString,
+                response,
+                context,
+                fetchedAt,
+                etag,
                 PrecomputedAssignments(assignments, obfuscation, consent),
                 errors,
                 errorRecords
@@ -112,6 +124,8 @@ internal class PortableFlagsConfigurationCodec {
         } else {
             null
         }
+    } catch (_: JsonParseException) {
+        null
     }
 
     private fun validEntry(entry: JsonObject): Boolean {

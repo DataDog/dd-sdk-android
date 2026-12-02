@@ -15,34 +15,36 @@ import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.internal.diagnostics.UUIDv7Generator
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
-import com.datadog.android.flags.internal.model.PrecomputedAssignments
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Fetch
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Sdk
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Trigger
-import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
-import com.datadog.android.flags.internal.serialization.PortableContext
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
 import com.datadog.android.flags.model.EvaluationContext
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Fetches precomputed assignments for one context and returns them as a detached configuration.
+ * Fetches precomputed assignments for one context and returns them as the precomputed entry of a portable
+ * configuration.
  *
- * It reuses the request, download and parsing code of [com.datadog.android.flags.FlagsClient], but it does not read
- * or change any client state, repository, cache or listener. The caller decides what to do with the result.
+ * It reuses the request and download code of [com.datadog.android.flags.FlagsClient], but it does not read or change
+ * any client state, repository, cache or listener. The caller decides what to do with the result.
  *
  * @param sdkCore supplies the [com.datadog.android.api.context.DatadogContext] (site, client token, RUM context).
  * @param assignmentsReader executes the precomputed assignments request.
- * @param precomputeMapper parses the response body.
  * @param experimentationOptOutMode validates and acknowledges the experimentation opt-out attribute.
+ * @param codec reads the response body, with the same rules as for a saved configuration.
  */
 internal class PrecomputedConfigurationFetcher(
     private val sdkCore: FeatureSdkCore,
     private val assignmentsReader: PrecomputedAssignmentsReader,
-    private val precomputeMapper: PrecomputeMapper,
-    private val experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED
+    private val experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
+    private val codec: PortableFlagsConfigurationCodec = PortableFlagsConfigurationCodec()
 ) {
     private val instanceId = UUIDv7Generator.generate(sdkCore.timeProvider.getDeviceTimestampMillis()).toString()
     private val fetchSequence = AtomicLong(0)
@@ -89,24 +91,28 @@ internal class PrecomputedConfigurationFetcher(
 
         return when (result) {
             is PrecomputedAssignmentsResponse -> {
-                val assignments = precomputeMapper.map(
-                    result.body,
-                    request.takeIf { it.optedOut },
-                    redactErrors = token != null
-                )
+                // The codec reads the body as it reads a saved configuration, so the flag errors, the server error
+                // records and their dependency evaluations are the same after configurationToString and back.
+                // The configuration removes the assignment token from the context.
+                val precomputed = codec.readPrecomputed(result.body, context, fetchedAt.toDouble(), result.etag)
                 // The React Native bridge requires original flag names, which encoded data omits.
                 val supportsObfuscation = datadogContext.source == SOURCE_ANDROID
-                if (assignments == null || (assignments.obfuscation != null && !supportsObfuscation)) {
-                    failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE)
-                } else {
-                    PrecomputedConfigurationFetchResult.Success(
-                        configuration = FetchedPrecomputedConfiguration(
-                            response = result.body,
-                            context = PortableContext.withoutAssignmentToken(context),
-                            fetchedAt = fetchedAt,
-                            etag = result.etag,
-                            assignments = assignments
-                        ),
+                val optedOutRequest = request.takeIf { it.optedOut }
+                when {
+                    precomputed == null || (precomputed.assignments.obfuscation != null && !supportsObfuscation) ->
+                        failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE)
+
+                    !ExperimentationOptOut.acknowledges(evaluationOptions(result.body), optedOutRequest) -> {
+                        sdkCore.internalLogger.log(
+                            InternalLogger.Level.WARN,
+                            InternalLogger.Target.USER,
+                            { OPT_OUT_NOT_ACKNOWLEDGED }
+                        )
+                        failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE)
+                    }
+
+                    else -> PrecomputedConfigurationFetchResult.Success(
+                        configuration = precomputed,
                         flagSelectionIgnoredReason = result.flagSelectionIgnoredReason
                     )
                 }
@@ -153,6 +159,16 @@ internal class PrecomputedConfigurationFetcher(
         }
     }
 
+    /** Returns the `evaluation_options` of a response that the codec already read, so it is a JSON object. */
+    private fun evaluationOptions(response: String): JsonObject? = try {
+        val attributes = (JsonParser.parseString(response) as? JsonObject)
+            ?.let { it.get("data") as? JsonObject }
+            ?.let { it.get("attributes") as? JsonObject }
+        attributes?.get("evaluation_options") as? JsonObject
+    } catch (_: JsonParseException) {
+        null
+    }
+
     private fun isString(value: JsonElement): Boolean = value.isJsonPrimitive && value.asJsonPrimitive.isString
 
     private fun failure(reason: PrecomputedConfigurationFetchResult.Reason) =
@@ -161,6 +177,7 @@ internal class PrecomputedConfigurationFetcher(
     private companion object {
         const val SOURCE_ANDROID = "android"
         const val TARGETING_KEY = "targetingKey"
+        const val OPT_OUT_NOT_ACKNOWLEDGED = "The response does not match the requested experimentation opt-out policy."
     }
 }
 
@@ -170,10 +187,13 @@ internal class PrecomputedConfigurationFetcher(
 internal sealed interface PrecomputedConfigurationFetchResult {
 
     /**
+     * [configuration] is the `precomputed` entry of a portable configuration. Its context keeps the typed values that
+     * the caller gave, without the assignment token, so it is safe to store. Its `fetchedAt` is in milliseconds since
+     * the epoch, taken before the request.
      * [flagSelectionIgnoredReason] is the sanitized `DD-Flag-Selection-Ignored` reason, or null when absent.
      */
     data class Success(
-        val configuration: FetchedPrecomputedConfiguration,
+        val configuration: Precomputed,
         val flagSelectionIgnoredReason: String?
     ) : PrecomputedConfigurationFetchResult
 
@@ -195,23 +215,10 @@ internal sealed interface PrecomputedConfigurationFetchResult {
         /** The server rejected the assignment authorization token. */
         AUTHORIZATION_REJECTED,
 
-        /** The response body could not be parsed, or it is encoded in a way this caller cannot read. */
+        /**
+         * The response body is not a valid precomputed response, it is encoded in a way this caller cannot read, or it
+         * does not acknowledge the experimentation opt-out policy of the request.
+         */
         INVALID_RESPONSE
     }
 }
-
-/**
- * A precomputed configuration detached from any client. It carries the same data as the `precomputed` entry of the
- * portable configuration string: the raw [response] body, the [context] it was computed for, [fetchedAt] in
- * milliseconds since epoch, and the optional [etag]. [assignments] is [response] parsed once.
- *
- * [context] keeps the typed values that the caller gave. It never contains the assignment authorization token, so the
- * configuration is safe to store.
- */
-internal data class FetchedPrecomputedConfiguration(
-    val response: String,
-    val context: JsonObject,
-    val fetchedAt: Long,
-    val etag: String?,
-    val assignments: PrecomputedAssignments
-)

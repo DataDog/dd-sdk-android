@@ -15,10 +15,12 @@ import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
-import com.datadog.android.flags.internal.model.PrecomputedAssignments
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Trigger
-import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.DependencyEvaluation
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.EvaluationError
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.time.TimeProvider
@@ -41,11 +43,9 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
-import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
-import org.mockito.kotlin.isNull
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
@@ -76,23 +76,16 @@ internal class PrecomputedConfigurationFetcherTest {
     @Mock
     lateinit var mockAssignmentsReader: PrecomputedAssignmentsReader
 
-    @Mock
-    lateinit var mockPrecomputeMapper: PrecomputeMapper
-
     @Forgery
     lateinit var fakeDatadogContext: DatadogContext
-
-    @Forgery
-    lateinit var fakeAssignments: PrecomputedAssignments
 
     @StringForgery
     lateinit var fakeTargetingKey: String
 
-    @StringForgery
-    lateinit var fakeBody: String
-
-    @LongForgery(min = 1L)
+    @LongForgery(min = 1L, max = 4_102_444_800_000L)
     var fakeNow: Long = 0L
+
+    private val fakeBody = response()
 
     private lateinit var testedFetcher: PrecomputedConfigurationFetcher
 
@@ -104,7 +97,6 @@ internal class PrecomputedConfigurationFetcherTest {
         whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNow
         whenever(mockSdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)) doReturn mockFlagsFeatureScope
         whenever(mockSdkCore.getDatadogContext(setOf(Feature.RUM_FEATURE_NAME))) doReturn fakeDatadogContext
-        whenever(mockPrecomputeMapper.map(eq(fakeBody), anyOrNull(), any())) doReturn fakeAssignments
 
         testedFetcher = createFetcher()
     }
@@ -112,7 +104,7 @@ internal class PrecomputedConfigurationFetcherTest {
     // region success
 
     @Test
-    fun `M return detached configuration W fetch() { successful response }`(
+    fun `M return the precomputed entry W fetch() { successful response }`(
         @StringForgery fakeEtag: String,
         @StringForgery fakeIgnoredReason: String
     ) {
@@ -124,21 +116,20 @@ internal class PrecomputedConfigurationFetcherTest {
         ) doReturn PrecomputedAssignmentsResponse(fakeBody, fakeIgnoredReason, fakeEtag)
 
         // When
-        val result = testedFetcher.fetch(context)
+        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
 
         // Then
-        assertThat(result).isEqualTo(
-            PrecomputedConfigurationFetchResult.Success(
-                configuration = FetchedPrecomputedConfiguration(
-                    response = fakeBody,
-                    context = context,
-                    fetchedAt = fakeNow,
-                    etag = fakeEtag,
-                    assignments = fakeAssignments
-                ),
-                flagSelectionIgnoredReason = fakeIgnoredReason
-            )
-        )
+        val configuration = result.configuration
+        assertThat(configuration.response).isEqualTo(fakeBody)
+        assertThat(configuration.context).isEqualTo(context)
+        assertThat(configuration.fetchedAt).isEqualTo(fakeNow.toDouble())
+        assertThat(configuration.etag).isEqualTo(fakeEtag)
+        assertThat(configuration.assignments.flags.keys).containsExactly(FLAG_KEY)
+        assertThat(configuration.assignments.flags[FLAG_KEY]?.variationValue).isEqualTo("on")
+        assertThat(configuration.assignments.obfuscation).isNull()
+        assertThat(configuration.flagErrors).isEmpty()
+        assertThat(configuration.evaluationErrors).isEmpty()
+        assertThat(result.flagSelectionIgnoredReason).isEqualTo(fakeIgnoredReason)
     }
 
     @Test
@@ -153,6 +144,44 @@ internal class PrecomputedConfigurationFetcherTest {
         // Then
         assertThat(result.configuration.etag).isNull()
         assertThat(result.flagSelectionIgnoredReason).isNull()
+    }
+
+    @Test
+    fun `M match the decoded string W fetch() { malformed flag and server error record }`(
+        @StringForgery fakeEtag: String
+    ) {
+        // Given
+        val errorRecord = JsonParser.parseString(
+            """{"reason":"ERROR","errorCode":"GENERAL","errorMessage":"failed",""" +
+                """"dependencyEvaluations":[{"flagKey":"$FLAG_KEY","isPresentInAssignment":true}]}"""
+        )
+        val errors = JsonObject().apply { add("failed", errorRecord) }
+        val body = response(
+            flags = mapOf(FLAG_KEY to flag(), "malformed" to JsonObject().apply { addProperty("doLog", true) }),
+            attributes = JsonObject().apply { add("flagEvaluationErrors", errors) }
+        )
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
+            PrecomputedAssignmentsResponse(body, null, fakeEtag)
+        val codec = PortableFlagsConfigurationCodec()
+
+        // When
+        val result = testedFetcher.fetch(context("age" to "30")) as PrecomputedConfigurationFetchResult.Success
+        val fetched = result.configuration
+        val decoded = checkNotNull(codec.decode(codec.encode(PortableFlagsConfiguration(fetched, null))).precomputed)
+
+        // Then
+        assertThat(fetched.flagErrors).containsOnlyKeys("malformed")
+        val dependency = DependencyEvaluation.Success(FLAG_KEY, isPresentInAssignment = true)
+        assertThat(fetched.evaluationErrors).isEqualTo(
+            mapOf("failed" to EvaluationError("GENERAL", "failed", listOf(dependency)))
+        )
+        assertThat(decoded.flagErrors).isEqualTo(fetched.flagErrors)
+        assertThat(decoded.evaluationErrors).isEqualTo(fetched.evaluationErrors)
+        assertThat(decoded.assignments).usingRecursiveComparison().isEqualTo(fetched.assignments)
+        assertThat(decoded.response).isEqualTo(fetched.response)
+        assertThat(decoded.context).isEqualTo(fetched.context)
+        assertThat(decoded.fetchedAt).isEqualTo(fetched.fetchedAt)
+        assertThat(decoded.etag).isEqualTo(fetched.etag)
     }
 
     @Test
@@ -195,8 +224,9 @@ internal class PrecomputedConfigurationFetcherTest {
         val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
 
         // Then
-        assertThat(result.configuration.context).isEqualTo(context)
-        assertThat(result.configuration.context.get("age").asJsonPrimitive.isNumber).isTrue()
+        val savedContext = checkNotNull(result.configuration.context)
+        assertThat(savedContext).isEqualTo(context)
+        assertThat(savedContext.get("age").asJsonPrimitive.isNumber).isTrue()
         argumentCaptor<EvaluationContext> {
             verify(mockAssignmentsReader).readPrecomputedFlags(capture(), eq(fakeDatadogContext), any())
             assertThat(firstValue.targetingKey).isEqualTo(fakeTargetingKey)
@@ -225,7 +255,7 @@ internal class PrecomputedConfigurationFetcherTest {
         context.addProperty("plan", "free")
 
         // Then
-        assertThat(result.configuration.context.get("plan").asString).isEqualTo("premium")
+        assertThat(result.configuration.context?.get("plan")?.asString).isEqualTo("premium")
     }
 
     @Test
@@ -268,8 +298,7 @@ internal class PrecomputedConfigurationFetcherTest {
 
         // Then
         assertThat(result.configuration.context).isEqualTo(context("plan" to "\"premium\""))
-        assertThat(result.configuration.context.has(AssignmentAuthorization.ATTRIBUTE)).isFalse()
-        verify(mockPrecomputeMapper).map(eq(fakeBody), isNull(), eq(true))
+        assertThat(result.configuration.context?.has(AssignmentAuthorization.ATTRIBUTE)).isFalse()
     }
 
     @ParameterizedTest
@@ -284,7 +313,7 @@ internal class PrecomputedConfigurationFetcherTest {
         val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
 
         // Then
-        assertThat(result.configuration.context.has(AssignmentAuthorization.ATTRIBUTE)).isFalse()
+        assertThat(result.configuration.context?.has(AssignmentAuthorization.ATTRIBUTE)).isFalse()
         verify(mockAssignmentsReader).readPrecomputedFlags(
             eq(EvaluationContext(fakeTargetingKey, mapOf("plan" to "premium"))),
             eq(fakeDatadogContext),
@@ -310,13 +339,13 @@ internal class PrecomputedConfigurationFetcherTest {
         val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
 
         // Then
-        assertThat(result.configuration.context.has(AssignmentAuthorization.ATTRIBUTE)).isFalse()
+        assertThat(result.configuration.context?.has(AssignmentAuthorization.ATTRIBUTE)).isFalse()
         verify(mockAssignmentsReader, never()).readPrecomputedFlags(any(), any(), any(), any())
         verifyNoInteractions(mockInternalLogger)
     }
 
     @Test
-    fun `M acknowledge the opt-out W fetch() { valid opt-out attribute }`() {
+    fun `M accept the configuration W fetch() { acknowledged opt-out }`() {
         // Given
         testedFetcher = createFetcher(ExperimentationOptOutMode.IMMEDIATE)
         val context = context(ExperimentationOptOut.ATTRIBUTE to "\"2026-01-01T00:00:00Z\"")
@@ -324,36 +353,31 @@ internal class PrecomputedConfigurationFetcherTest {
             fakeTargetingKey,
             mapOf(ExperimentationOptOut.ATTRIBUTE to "2026-01-01T00:00:00Z")
         )
+        val body = response(attributes = evaluationOptions("""{"experimentation_opt_out":true}"""))
         whenever(
             mockAssignmentsReader.readPrecomputedFlags(eq(requestContext), eq(fakeDatadogContext), any())
-        ) doReturn PrecomputedAssignmentsResponse(fakeBody, null)
+        ) doReturn PrecomputedAssignmentsResponse(body, null)
 
         // When
-        val result = testedFetcher.fetch(context)
+        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
 
         // Then
-        assertThat(result).isInstanceOf(PrecomputedConfigurationFetchResult.Success::class.java)
-        argumentCaptor<ExperimentationOptOut.Request> {
-            verify(mockPrecomputeMapper).map(eq(fakeBody), capture(), eq(false))
-            assertThat(firstValue.optedOut).isTrue()
-            assertThat(firstValue.mode).isEqualTo(ExperimentationOptOutMode.IMMEDIATE)
-        }
+        assertThat(result.configuration.response).isEqualTo(body)
+        assertThat(result.configuration.context).isEqualTo(context)
     }
 
     @Test
     fun `M accept obfuscated assignments W fetch() { native Android source }`() {
         // Given
-        val obfuscated = fakeAssignments.copy(obfuscation = FlagKeyObfuscation.fromSalt(FAKE_SALT))
-        whenever(mockPrecomputeMapper.map(eq(fakeBody), anyOrNull(), any())) doReturn obfuscated
         whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
-            PrecomputedAssignmentsResponse(fakeBody, null)
+            PrecomputedAssignmentsResponse(obfuscatedResponse(), null)
 
         // When
-        val result = testedFetcher.fetch(context())
+        val result = testedFetcher.fetch(context()) as PrecomputedConfigurationFetchResult.Success
 
         // Then
-        assertThat((result as PrecomputedConfigurationFetchResult.Success).configuration.assignments)
-            .isEqualTo(obfuscated)
+        assertThat(result.configuration.assignments.obfuscation).isEqualTo(FlagKeyObfuscation.fromSalt(FAKE_SALT))
+        assertThat(result.configuration.assignments.flags.keys).containsExactly(HASHED_KEY)
     }
 
     // endregion
@@ -424,7 +448,6 @@ internal class PrecomputedConfigurationFetcherTest {
 
         // Then
         assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.NETWORK_ERROR))
-        verify(mockPrecomputeMapper, never()).map(any(), anyOrNull(), any())
     }
 
     @Test
@@ -443,12 +466,55 @@ internal class PrecomputedConfigurationFetcherTest {
         assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.AUTHORIZATION_REJECTED))
     }
 
-    @Test
-    fun `M return INVALID_RESPONSE W fetch() { body cannot be parsed }`() {
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "not JSON", "{}", "{\"data\":{\"attributes\":{\"flags\":{}}}}",
+            "{\"data\":{\"attributes\":{\"createdAt\":\"2026-01-01T00:00:00Z\",\"flags\":[]}}}"
+        ]
+    )
+    fun `M return INVALID_RESPONSE W fetch() { body that is not a precomputed response }`(body: String) {
         // Given
         whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
-            PrecomputedAssignmentsResponse(fakeBody, null)
-        whenever(mockPrecomputeMapper.map(eq(fakeBody), anyOrNull(), any())) doReturn null
+            PrecomputedAssignmentsResponse(body, null)
+
+        // When
+        val result = testedFetcher.fetch(context())
+
+        // Then
+        assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["{}", "{\"experimentation_opt_out\":false}", "{\"experimentation_opt_out_mode\":\"disabled\"}"]
+    )
+    fun `M return INVALID_RESPONSE and warn W fetch() { opt-out not acknowledged }`(options: String) {
+        // Given
+        testedFetcher = createFetcher(ExperimentationOptOutMode.IMMEDIATE)
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
+            PrecomputedAssignmentsResponse(response(attributes = evaluationOptions(options)), null)
+
+        // When
+        val result = testedFetcher.fetch(context(ExperimentationOptOut.ATTRIBUTE to "\"2026-01-01T00:00:00Z\""))
+
+        // Then
+        assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE))
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            "The response does not match the requested experimentation opt-out policy."
+        )
+    }
+
+    @Test
+    fun `M return INVALID_RESPONSE W fetch() { opt-out acknowledged without an opt-out request }`() {
+        // Given
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
+            PrecomputedAssignmentsResponse(
+                response(attributes = evaluationOptions("""{"experimentation_opt_out":true}""")),
+                null
+            )
 
         // When
         val result = testedFetcher.fetch(context())
@@ -465,9 +531,7 @@ internal class PrecomputedConfigurationFetcherTest {
         whenever(mockSdkCore.getDatadogContext(setOf(Feature.RUM_FEATURE_NAME))) doReturn
             fakeDatadogContext.copy(source = fakeSource)
         whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
-            PrecomputedAssignmentsResponse(fakeBody, null)
-        whenever(mockPrecomputeMapper.map(eq(fakeBody), anyOrNull(), any())) doReturn
-            fakeAssignments.copy(obfuscation = FlagKeyObfuscation.fromSalt(FAKE_SALT))
+            PrecomputedAssignmentsResponse(obfuscatedResponse(), null)
 
         // When
         val result = testedFetcher.fetch(context())
@@ -482,7 +546,6 @@ internal class PrecomputedConfigurationFetcherTest {
         PrecomputedConfigurationFetcher(
             sdkCore = mockSdkCore,
             assignmentsReader = mockAssignmentsReader,
-            precomputeMapper = mockPrecomputeMapper,
             experimentationOptOutMode = mode
         )
 
@@ -492,10 +555,57 @@ internal class PrecomputedConfigurationFetcherTest {
         attributes.forEach { (key, json) -> add(key, JsonParser.parseString(json)) }
     }
 
+    private fun flag() = JsonObject().apply {
+        addProperty("allocationKey", "allocation")
+        addProperty("variationKey", "variant-on")
+        addProperty("variationType", "string")
+        addProperty("variationValue", "on")
+        addProperty("reason", "TARGETING_MATCH")
+        addProperty("doLog", true)
+    }
+
+    private fun evaluationOptions(options: String) = JsonObject().apply {
+        add("evaluation_options", JsonParser.parseString(options))
+    }
+
+    private fun response(
+        flags: Map<String, JsonObject> = mapOf(FLAG_KEY to flag()),
+        attributes: JsonObject = JsonObject()
+    ): String = JsonObject().apply {
+        add(
+            "data",
+            JsonObject().apply {
+                add(
+                    "attributes",
+                    attributes.deepCopy().apply {
+                        addProperty("createdAt", "2026-01-01T00:00:00Z")
+                        add("flags", JsonObject().apply { flags.forEach { (key, flag) -> add(key, flag) } })
+                    }
+                )
+            }
+        )
+    }.toString()
+
+    private fun obfuscatedResponse() = response(
+        flags = mapOf(HASHED_KEY to flag()),
+        attributes = JsonObject().apply {
+            addProperty("obfuscated", true)
+            add(
+                "obfuscation",
+                JsonObject().apply {
+                    addProperty("scheme", FlagKeyObfuscation.SCHEME)
+                    addProperty("salt", FAKE_SALT)
+                }
+            )
+        }
+    )
+
     private fun failure(reason: PrecomputedConfigurationFetchResult.Reason) =
         PrecomputedConfigurationFetchResult.Failure(reason)
 
     private companion object {
+        const val FLAG_KEY = "flag"
         const val FAKE_SALT = "000102030405060708090a0b0c0d0e0f"
+        const val HASHED_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     }
 }

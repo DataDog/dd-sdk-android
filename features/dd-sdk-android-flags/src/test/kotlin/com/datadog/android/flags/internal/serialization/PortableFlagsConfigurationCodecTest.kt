@@ -512,6 +512,57 @@ internal class PortableFlagsConfigurationCodecTest {
         assertThat(fakeContext.has("dd_assignment_token")).isTrue()
     }
 
+    @Test
+    fun `M read the response like a decoded entry W readPrecomputed()`(@StringForgery fakeEtag: String) {
+        // Given
+        val fakeWire = wire().apply {
+            val entry = getAsJsonObject("precomputed")
+            val response = json(entry.get("response").asString)
+            val attributes = response.getAsJsonObject("data").getAsJsonObject("attributes")
+            attributes.getAsJsonObject("flags").add("bad", json("{}"))
+            attributes.add("flagEvaluationErrors", json("""{"failed":$EVALUATION_ERROR}"""))
+            entry.addProperty("response", response.toString())
+            entry.add("context", json("""{"targetingKey":"subject","age":30}"""))
+            entry.addProperty("fetchedAt", 1_700_000_000_123L)
+            entry.addProperty("etag", fakeEtag)
+        }
+        val entry = fakeWire.getAsJsonObject("precomputed")
+        val decoded = checkNotNull(testedCodec.decode(fakeWire.toString()).precomputed)
+
+        // When
+        val read = testedCodec.readPrecomputed(
+            entry.get("response").asString,
+            entry.getAsJsonObject("context"),
+            1_700_000_000_123.0,
+            fakeEtag
+        )
+
+        // Then
+        checkNotNull(read)
+        assertThat(read.response).isEqualTo(decoded.response)
+        assertThat(read.context).isEqualTo(decoded.context)
+        assertThat(read.fetchedAt).isEqualTo(decoded.fetchedAt)
+        assertThat(read.etag).isEqualTo(decoded.etag)
+        assertThat(read.assignments).usingRecursiveComparison().isEqualTo(decoded.assignments)
+        assertThat(read.flagErrors).isEqualTo(decoded.flagErrors).containsOnlyKeys("bad")
+        assertThat(read.evaluationErrors).isEqualTo(decoded.evaluationErrors).containsOnlyKeys("failed")
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "not JSON", "{}", "{\"data\":{\"attributes\":{\"flags\":{}}}}",
+            "{\"data\":{\"attributes\":{\"createdAt\":0,\"flags\":[]}}}"
+        ]
+    )
+    fun `M return null without throwing W readPrecomputed() {invalid response}`(response: String) {
+        // When
+        val read = assertDoesNotThrow<Precomputed?> { testedCodec.readPrecomputed(response, null, null, null) }
+
+        // Then
+        assertThat(read).isNull()
+    }
+
     @ParameterizedTest
     @CsvSource("true,true", "false,false", "'\"true\"',false", "1,false", "null,false", "missing,false")
     fun `M propagate strict consent W decode()`(consent: String, expected: Boolean) {
