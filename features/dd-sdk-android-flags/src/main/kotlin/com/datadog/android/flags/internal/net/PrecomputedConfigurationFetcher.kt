@@ -7,6 +7,7 @@
 package com.datadog.android.flags.internal.net
 
 import androidx.annotation.WorkerThread
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.InternalSdkCore
@@ -20,7 +21,10 @@ import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Fe
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Sdk
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Trigger
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
+import com.datadog.android.flags.internal.serialization.PortableContext
 import com.datadog.android.flags.model.EvaluationContext
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -45,12 +49,21 @@ internal class PrecomputedConfigurationFetcher(
 
     /**
      * Fetches the configuration for [context]. Blocks until the request completes.
+     *
+     * @param context the targeting key and the typed attributes at the top level, like the context of a saved
+     * configuration and of the evaluation-only core. Its `dd_assignment_token` member is the assignment token: the
+     * request sends it in a header, and the configuration never keeps it.
      */
     @WorkerThread
     @Suppress("ReturnCount") // Each failure has its own early exit.
-    fun fetch(context: EvaluationContext): PrecomputedConfigurationFetchResult {
+    fun fetch(context: JsonObject): PrecomputedConfigurationFetchResult {
+        // The request needs a string targeting key, and a saved configuration with another one cannot be read back.
+        val targetingKey = context.get(TARGETING_KEY)
+        if (targetingKey != null && !isString(targetingKey)) {
+            return failure(PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT)
+        }
         // Fresh instances: the fetch must not share request state with any client.
-        val authorization = AssignmentAuthorization(sdkCore.internalLogger, Any()).prepare(context)
+        val authorization = AssignmentAuthorization(sdkCore.internalLogger, Any()).prepare(requestContext(context))
         val request = ExperimentationOptOut(experimentationOptOutMode).prepare(authorization.context, authorization)
         if (request.invalid) return failure(PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT)
 
@@ -89,7 +102,7 @@ internal class PrecomputedConfigurationFetcher(
                     PrecomputedConfigurationFetchResult.Success(
                         configuration = FetchedPrecomputedConfiguration(
                             response = result.body,
-                            context = request.context,
+                            context = PortableContext.withoutAssignmentToken(context),
                             fetchedAt = fetchedAt,
                             etag = result.etag,
                             assignments = assignments
@@ -106,11 +119,48 @@ internal class PrecomputedConfigurationFetcher(
         }
     }
 
+    /**
+     * Returns the context for the request factory, which sends string attributes. Like the browser, a string attribute
+     * is sent as is, and another value as its JSON text.
+     */
+    private fun requestContext(context: JsonObject): EvaluationContext {
+        val attributes = mutableMapOf<String, String>()
+        context.entrySet().forEach { (key, value) ->
+            when (key) {
+                TARGETING_KEY -> Unit
+                AssignmentAuthorization.ATTRIBUTE -> assignmentToken(value)?.let { attributes[key] = it }
+                else -> attributes[key] = if (isString(value)) value.asString else value.toString()
+            }
+        }
+        return EvaluationContext(context.get(TARGETING_KEY)?.asString.orEmpty(), attributes)
+    }
+
+    /**
+     * Like the browser, only a string can be an assignment token. A null token is no token, and another value is
+     * dropped with the warning of [AssignmentAuthorization], which checks the string.
+     */
+    private fun assignmentToken(value: JsonElement): String? = when {
+        isString(value) -> value.asString
+        value.isJsonNull -> null
+        else -> {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { AssignmentAuthorization.INVALID_TOKEN_MESSAGE },
+                onlyOnce = true
+            )
+            null
+        }
+    }
+
+    private fun isString(value: JsonElement): Boolean = value.isJsonPrimitive && value.asJsonPrimitive.isString
+
     private fun failure(reason: PrecomputedConfigurationFetchResult.Reason) =
         PrecomputedConfigurationFetchResult.Failure(reason)
 
     private companion object {
         const val SOURCE_ANDROID = "android"
+        const val TARGETING_KEY = "targetingKey"
     }
 }
 
@@ -130,7 +180,10 @@ internal sealed interface PrecomputedConfigurationFetchResult {
     data class Failure(val reason: Reason) : PrecomputedConfigurationFetchResult
 
     enum class Reason {
-        /** The experimentation opt-out attribute is not a valid timestamp. No request was sent. */
+        /**
+         * The targeting key is not a string, or the experimentation opt-out attribute is not a valid timestamp. No
+         * request was sent.
+         */
         INVALID_CONTEXT,
 
         /** Flags is not enabled, or the SDK context is not available. No request was sent. */
@@ -152,11 +205,12 @@ internal sealed interface PrecomputedConfigurationFetchResult {
  * portable configuration string: the raw [response] body, the [context] it was computed for, [fetchedAt] in
  * milliseconds since epoch, and the optional [etag]. [assignments] is [response] parsed once.
  *
- * [context] never contains the assignment authorization token, so the configuration is safe to store.
+ * [context] keeps the typed values that the caller gave. It never contains the assignment authorization token, so the
+ * configuration is safe to store.
  */
 internal data class FetchedPrecomputedConfiguration(
     val response: String,
-    val context: EvaluationContext,
+    val context: JsonObject,
     val fetchedAt: Long,
     val etag: String?,
     val assignments: PrecomputedAssignments

@@ -22,6 +22,9 @@ import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.utils.verifyLog
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -32,6 +35,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -112,9 +117,11 @@ internal class PrecomputedConfigurationFetcherTest {
         @StringForgery fakeIgnoredReason: String
     ) {
         // Given
-        val context = EvaluationContext(fakeTargetingKey, mapOf("plan" to "premium"))
-        whenever(mockAssignmentsReader.readPrecomputedFlags(eq(context), eq(fakeDatadogContext), any())) doReturn
-            PrecomputedAssignmentsResponse(fakeBody, fakeIgnoredReason, fakeEtag)
+        val context = context("plan" to "\"premium\"")
+        val requestContext = EvaluationContext(fakeTargetingKey, mapOf("plan" to "premium"))
+        whenever(
+            mockAssignmentsReader.readPrecomputedFlags(eq(requestContext), eq(fakeDatadogContext), any())
+        ) doReturn PrecomputedAssignmentsResponse(fakeBody, fakeIgnoredReason, fakeEtag)
 
         // When
         val result = testedFetcher.fetch(context)
@@ -137,12 +144,11 @@ internal class PrecomputedConfigurationFetcherTest {
     @Test
     fun `M keep a null etag W fetch() { response without ETag }`() {
         // Given
-        val context = EvaluationContext(fakeTargetingKey)
-        whenever(mockAssignmentsReader.readPrecomputedFlags(eq(context), eq(fakeDatadogContext), any())) doReturn
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), eq(fakeDatadogContext), any())) doReturn
             PrecomputedAssignmentsResponse(fakeBody, null)
 
         // When
-        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
+        val result = testedFetcher.fetch(context()) as PrecomputedConfigurationFetchResult.Success
 
         // Then
         assertThat(result.configuration.etag).isNull()
@@ -152,18 +158,17 @@ internal class PrecomputedConfigurationFetcherTest {
     @Test
     fun `M send initialization then context change diagnostics W fetch() { two fetches }`() {
         // Given
-        val context = EvaluationContext(fakeTargetingKey)
         whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
             PrecomputedAssignmentsResponse(fakeBody, null)
 
         // When
-        testedFetcher.fetch(context)
-        testedFetcher.fetch(context)
+        testedFetcher.fetch(context())
+        testedFetcher.fetch(context())
 
         // Then
         argumentCaptor<Diagnostics> {
             verify(mockAssignmentsReader, times(2))
-                .readPrecomputedFlags(eq(context), eq(fakeDatadogContext), capture())
+                .readPrecomputedFlags(eq(EvaluationContext(fakeTargetingKey)), eq(fakeDatadogContext), capture())
             assertThat(firstValue.fetch.sequence).isEqualTo(1L)
             assertThat(firstValue.fetch.trigger).isEqualTo(Trigger.INITIALIZATION)
             assertThat(secondValue.fetch.sequence).isEqualTo(2L)
@@ -173,14 +178,81 @@ internal class PrecomputedConfigurationFetcherTest {
     }
 
     @Test
+    fun `M keep typed values in the configuration W fetch() { typed attributes }`() {
+        // Given
+        val context = context(
+            "age" to "30",
+            "premium" to "true",
+            "score" to "1.5",
+            "tags" to "[\"a\",\"b\"]",
+            "address" to "{\"city\":\"Paris\"}",
+            "missing" to "null"
+        )
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
+            PrecomputedAssignmentsResponse(fakeBody, null)
+
+        // When
+        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
+
+        // Then
+        assertThat(result.configuration.context).isEqualTo(context)
+        assertThat(result.configuration.context.get("age").asJsonPrimitive.isNumber).isTrue()
+        argumentCaptor<EvaluationContext> {
+            verify(mockAssignmentsReader).readPrecomputedFlags(capture(), eq(fakeDatadogContext), any())
+            assertThat(firstValue.targetingKey).isEqualTo(fakeTargetingKey)
+            assertThat(firstValue.attributes).isEqualTo(
+                mapOf(
+                    "age" to "30",
+                    "premium" to "true",
+                    "score" to "1.5",
+                    "tags" to "[\"a\",\"b\"]",
+                    "address" to "{\"city\":\"Paris\"}",
+                    "missing" to "null"
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `M keep the configuration apart from the caller W fetch() { caller changes the context afterwards }`() {
+        // Given
+        val context = context("plan" to "\"premium\"")
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
+            PrecomputedAssignmentsResponse(fakeBody, null)
+
+        // When
+        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
+        context.addProperty("plan", "free")
+
+        // Then
+        assertThat(result.configuration.context.get("plan").asString).isEqualTo("premium")
+    }
+
+    @Test
+    fun `M send an empty targeting key W fetch() { context without a targeting key }`() {
+        // Given
+        val context = JsonObject().apply { addProperty("plan", "premium") }
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
+            PrecomputedAssignmentsResponse(fakeBody, null)
+
+        // When
+        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
+
+        // Then
+        assertThat(result.configuration.context).isEqualTo(context)
+        verify(mockAssignmentsReader).readPrecomputedFlags(
+            eq(EvaluationContext("", mapOf("plan" to "premium"))),
+            eq(fakeDatadogContext),
+            any()
+        )
+    }
+
+    @Test
     fun `M keep the token out of the configuration W fetch() { assignment token }`(
         @StringForgery(regex = "[a-zA-Z0-9]{16,32}") fakeToken: String
     ) {
         // Given
-        val context = EvaluationContext(
-            fakeTargetingKey,
-            mapOf("plan" to "premium", AssignmentAuthorization.ATTRIBUTE to fakeToken)
-        )
+        val context = context("plan" to "\"premium\"", AssignmentAuthorization.ATTRIBUTE to "\"$fakeToken\"")
         val targetingContext = EvaluationContext(fakeTargetingKey, mapOf("plan" to "premium"))
         whenever(
             mockAssignmentsReader.readPrecomputedFlags(
@@ -195,21 +267,66 @@ internal class PrecomputedConfigurationFetcherTest {
         val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
 
         // Then
-        assertThat(result.configuration.context).isEqualTo(targetingContext)
-        assertThat(result.configuration.context.attributes).doesNotContainKey(AssignmentAuthorization.ATTRIBUTE)
+        assertThat(result.configuration.context).isEqualTo(context("plan" to "\"premium\""))
+        assertThat(result.configuration.context.has(AssignmentAuthorization.ATTRIBUTE)).isFalse()
         verify(mockPrecomputeMapper).map(eq(fakeBody), isNull(), eq(true))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["42", "true", "{}", "[\"token\"]"])
+    fun `M send no token and warn W fetch() { token that is not a string }`(token: String) {
+        // Given
+        val context = context("plan" to "\"premium\"", AssignmentAuthorization.ATTRIBUTE to token)
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
+            PrecomputedAssignmentsResponse(fakeBody, null)
+
+        // When
+        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
+
+        // Then
+        assertThat(result.configuration.context.has(AssignmentAuthorization.ATTRIBUTE)).isFalse()
+        verify(mockAssignmentsReader).readPrecomputedFlags(
+            eq(EvaluationContext(fakeTargetingKey, mapOf("plan" to "premium"))),
+            eq(fakeDatadogContext),
+            any()
+        )
+        verify(mockAssignmentsReader, never()).readPrecomputedFlags(any(), any(), any(), any())
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            AssignmentAuthorization.INVALID_TOKEN_MESSAGE,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M send no token and not warn W fetch() { null token }`() {
+        // Given
+        val context = context("plan" to "\"premium\"", AssignmentAuthorization.ATTRIBUTE to "null")
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
+            PrecomputedAssignmentsResponse(fakeBody, null)
+
+        // When
+        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
+
+        // Then
+        assertThat(result.configuration.context.has(AssignmentAuthorization.ATTRIBUTE)).isFalse()
+        verify(mockAssignmentsReader, never()).readPrecomputedFlags(any(), any(), any(), any())
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @Test
     fun `M acknowledge the opt-out W fetch() { valid opt-out attribute }`() {
         // Given
         testedFetcher = createFetcher(ExperimentationOptOutMode.IMMEDIATE)
-        val context = EvaluationContext(
+        val context = context(ExperimentationOptOut.ATTRIBUTE to "\"2026-01-01T00:00:00Z\"")
+        val requestContext = EvaluationContext(
             fakeTargetingKey,
             mapOf(ExperimentationOptOut.ATTRIBUTE to "2026-01-01T00:00:00Z")
         )
-        whenever(mockAssignmentsReader.readPrecomputedFlags(eq(context), eq(fakeDatadogContext), any())) doReturn
-            PrecomputedAssignmentsResponse(fakeBody, null)
+        whenever(
+            mockAssignmentsReader.readPrecomputedFlags(eq(requestContext), eq(fakeDatadogContext), any())
+        ) doReturn PrecomputedAssignmentsResponse(fakeBody, null)
 
         // When
         val result = testedFetcher.fetch(context)
@@ -232,7 +349,7 @@ internal class PrecomputedConfigurationFetcherTest {
             PrecomputedAssignmentsResponse(fakeBody, null)
 
         // When
-        val result = testedFetcher.fetch(EvaluationContext(fakeTargetingKey))
+        val result = testedFetcher.fetch(context())
 
         // Then
         assertThat((result as PrecomputedConfigurationFetchResult.Success).configuration.assignments)
@@ -243,14 +360,28 @@ internal class PrecomputedConfigurationFetcherTest {
 
     // region failures
 
-    @Test
-    fun `M return INVALID_CONTEXT without a request W fetch() { malformed opt-out attribute }`() {
+    @ParameterizedTest
+    @ValueSource(strings = ["42", "true", "null", "{}", "[\"key\"]"])
+    fun `M return INVALID_CONTEXT without a request W fetch() { targeting key that is not a string }`(key: String) {
         // Given
-        testedFetcher = createFetcher(ExperimentationOptOutMode.IMMEDIATE)
-        val context = EvaluationContext(fakeTargetingKey, mapOf(ExperimentationOptOut.ATTRIBUTE to "not-a-timestamp"))
+        val context = JsonObject().apply { add("targetingKey", JsonParser.parseString(key)) }
 
         // When
         val result = testedFetcher.fetch(context)
+
+        // Then
+        assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT))
+        verifyNoInteractions(mockAssignmentsReader)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["\"not-a-timestamp\"", "42", "null"])
+    fun `M return INVALID_CONTEXT without a request W fetch() { malformed opt-out attribute }`(value: String) {
+        // Given
+        testedFetcher = createFetcher(ExperimentationOptOutMode.IMMEDIATE)
+
+        // When
+        val result = testedFetcher.fetch(context(ExperimentationOptOut.ATTRIBUTE to value))
 
         // Then
         assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT))
@@ -263,7 +394,7 @@ internal class PrecomputedConfigurationFetcherTest {
         whenever(mockSdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)) doReturn null
 
         // When
-        val result = testedFetcher.fetch(EvaluationContext(fakeTargetingKey))
+        val result = testedFetcher.fetch(context())
 
         // Then
         assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.UNAVAILABLE))
@@ -276,7 +407,7 @@ internal class PrecomputedConfigurationFetcherTest {
         whenever(mockSdkCore.getDatadogContext(setOf(Feature.RUM_FEATURE_NAME))) doReturn null
 
         // When
-        val result = testedFetcher.fetch(EvaluationContext(fakeTargetingKey))
+        val result = testedFetcher.fetch(context())
 
         // Then
         assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.UNAVAILABLE))
@@ -289,7 +420,7 @@ internal class PrecomputedConfigurationFetcherTest {
         whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn null
 
         // When
-        val result = testedFetcher.fetch(EvaluationContext(fakeTargetingKey))
+        val result = testedFetcher.fetch(context())
 
         // Then
         assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.NETWORK_ERROR))
@@ -301,7 +432,7 @@ internal class PrecomputedConfigurationFetcherTest {
         @StringForgery(regex = "[a-zA-Z0-9]{16,32}") fakeToken: String
     ) {
         // Given
-        val context = EvaluationContext(fakeTargetingKey, mapOf(AssignmentAuthorization.ATTRIBUTE to fakeToken))
+        val context = context(AssignmentAuthorization.ATTRIBUTE to "\"$fakeToken\"")
         whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any(), eq(fakeToken))) doReturn
             PrecomputedAssignmentsResult.AuthorizationRejected
 
@@ -320,7 +451,7 @@ internal class PrecomputedConfigurationFetcherTest {
         whenever(mockPrecomputeMapper.map(eq(fakeBody), anyOrNull(), any())) doReturn null
 
         // When
-        val result = testedFetcher.fetch(EvaluationContext(fakeTargetingKey))
+        val result = testedFetcher.fetch(context())
 
         // Then
         assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE))
@@ -339,7 +470,7 @@ internal class PrecomputedConfigurationFetcherTest {
             fakeAssignments.copy(obfuscation = FlagKeyObfuscation.fromSalt(FAKE_SALT))
 
         // When
-        val result = testedFetcher.fetch(EvaluationContext(fakeTargetingKey))
+        val result = testedFetcher.fetch(context())
 
         // Then
         assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE))
@@ -354,6 +485,12 @@ internal class PrecomputedConfigurationFetcherTest {
             precomputeMapper = mockPrecomputeMapper,
             experimentationOptOutMode = mode
         )
+
+    /** The fake targeting key, then [attributes] with their JSON values. */
+    private fun context(vararg attributes: Pair<String, String>) = JsonObject().apply {
+        addProperty("targetingKey", fakeTargetingKey)
+        attributes.forEach { (key, json) -> add(key, JsonParser.parseString(json)) }
+    }
 
     private fun failure(reason: PrecomputedConfigurationFetchResult.Reason) =
         PrecomputedConfigurationFetchResult.Failure(reason)
