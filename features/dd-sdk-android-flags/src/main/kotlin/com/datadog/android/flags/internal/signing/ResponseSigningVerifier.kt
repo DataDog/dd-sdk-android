@@ -18,6 +18,7 @@ import okhttp3.Request
 import okio.Buffer
 import okio.ByteString.Companion.decodeBase64
 import java.io.IOException
+import java.math.BigInteger
 import java.security.GeneralSecurityException
 import java.security.NoSuchAlgorithmException
 import java.security.ProviderException
@@ -541,6 +542,7 @@ internal class ResponseSigningVerifier(
             return (value.toLongOrNull() ?: signingFailure()).also { signingCheck(it <= MAX_SAFE_INTEGER) }
         }
 
+        /** A DER `ECDSA-Sig-Value` with 1 <= r, s < n. The check does not depend on the provider. */
         private fun strictSignature(bytes: ByteArray) {
             val values = SigningDer.read(bytes).sequence()
             signingCheck(values.size == 2)
@@ -551,6 +553,7 @@ internal class ResponseSigningVerifier(
                     it.value.size - start in 1..32 &&
                         it.value.any { byte -> byte != 0.toByte() }
                 )
+                signingCheck(BigInteger(1, it.value) < P256_N)
             }
         }
 
@@ -566,5 +569,8 @@ internal class ResponseSigningVerifier(
         }
 
         private fun hex(value: String): ByteArray = signingHex(value)
+
+        /** The order n of the P-256 group. */
+        private val P256_N = BigInteger("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 16)
     }
 }

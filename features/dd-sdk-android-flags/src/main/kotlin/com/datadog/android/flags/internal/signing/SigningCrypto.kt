@@ -17,8 +17,11 @@ import okio.ByteString.Companion.toByteString
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyFactory
+import java.security.NoSuchAlgorithmException
+import java.security.Provider
 import java.security.ProviderException
 import java.security.PublicKey
+import java.security.Security
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.text.ParseException
@@ -72,9 +75,42 @@ internal fun signingSlice(value: ByteArray, start: Int, end: Int): ByteArray {
     }
 }
 
+/**
+ * The one JCA provider for every response signing key and signature. It is chosen by name, never by position:
+ * an app can insert its own provider at position 1, and `getInstance(algorithm)` would then use it.
+ *
+ * - On Android it is `AndroidOpenSSL` (Conscrypt, on BoringSSL). It is the platform provider on every API level
+ *   that the SDK supports (23 and later). On API 23 to 28 the platform also has Bouncy Castle (`BC`) with ECDSA,
+ *   and before API 29 Conscrypt is not updatable, so its version follows the OS. Pinning to `AndroidOpenSSL`
+ *   gives the same BoringSSL ECDSA on every level and never uses `BC` or an app provider.
+ * - On a desktop JVM (unit tests only) it is `SunEC`.
+ *
+ * If the provider is missing, the verification fails closed with [ResponseSigningFailureReason.UNAVAILABLE_CRYPTO]
+ * and the rule [ResponseSigningV1.CRYPTO_PROVIDER].
+ */
+internal object SigningProvider {
+    const val ANDROID = "AndroidOpenSSL"
+    const val JVM = "SunEC"
+
+    private val isAndroid: Boolean = System.getProperty("java.vendor")?.contains("Android") == true
+
+    /** Tests only: another provider name. */
+    @Volatile
+    internal var nameOverride: String? = null
+
+    val name: String get() = nameOverride ?: if (isAndroid) ANDROID else JVM
+
+    fun get(): Provider = Security.getProvider(name) ?: unavailable()
+
+    fun unavailable(): Nothing =
+        signingFailure(ResponseSigningFailureReason.UNAVAILABLE_CRYPTO, rule = ResponseSigningV1.CRYPTO_PROVIDER)
+}
+
 /** Read the profile directly; Android's X.509 parser rejects valid non-string subject attributes. */
 internal fun signingPublicKey(spki: ByteArray): PublicKey = try {
-    KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(spki))
+    KeyFactory.getInstance("EC", SigningProvider.get()).generatePublic(X509EncodedKeySpec(spki))
+} catch (_: NoSuchAlgorithmException) {
+    SigningProvider.unavailable()
 } catch (_: GeneralSecurityException) {
     signingFailure()
 } catch (_: NullPointerException) {
@@ -113,7 +149,11 @@ internal fun signingTime(value: SigningDer): Long = try {
 }
 
 internal fun verifySignature(key: PublicKey, message: ByteArray, signature: ByteArray): Boolean = try {
-    val verifier = Signature.getInstance("SHA256withECDSA")
+    val verifier = try {
+        Signature.getInstance("SHA256withECDSA", SigningProvider.get())
+    } catch (_: NoSuchAlgorithmException) {
+        SigningProvider.unavailable()
+    }
     verifier.initVerify(key)
     verifier.update(message)
     verifier.verify(signature)

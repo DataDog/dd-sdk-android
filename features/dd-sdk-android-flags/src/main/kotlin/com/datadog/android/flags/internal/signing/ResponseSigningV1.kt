@@ -367,6 +367,9 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
         const val SIGNATURE_ENCODING = "signature-encoding"
         const val SIGNATURE_HIGH_S = "signature-high-s"
         const val SIGNATURE_MISMATCH = "signature-mismatch"
+
+        /** Android only: the pinned crypto provider (see [SigningProvider]) is missing. */
+        const val CRYPTO_PROVIDER = "crypto-provider"
         // endregion
 
         private val REASONS = mapOf(
