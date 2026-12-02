@@ -14,6 +14,7 @@ import dev.openfeature.kotlin.sdk.EvaluationMetadata
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
 import dev.openfeature.kotlin.sdk.FlagValueType
 import dev.openfeature.kotlin.sdk.HookContext
+import dev.openfeature.kotlin.sdk.ProviderMetadata
 import dev.openfeature.kotlin.sdk.exceptions.ErrorCode
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -111,7 +112,7 @@ internal class ExposureHookTest {
     fun `M ignore unsupported provider W finallyAfter`() {
         val evaluations = mutableListOf<ExposureEvaluation>()
         val fixture = fixture(evaluations::add)
-        val unsupported = object : dev.openfeature.kotlin.sdk.ProviderMetadata { override val name = "other" }
+        val unsupported = object : ProviderMetadata { override val name = "other" }
         val context = HookContext<Any>("root", FlagValueType.BOOLEAN, false, null, null, unsupported)
 
         fixture.hook.finallyAfter(context, fixture.details, emptyMap())

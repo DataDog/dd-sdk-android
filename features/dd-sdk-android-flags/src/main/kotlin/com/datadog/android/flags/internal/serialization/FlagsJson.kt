@@ -14,6 +14,7 @@ import com.datadog.android.flags.internal.model.PrecomputedDependencyEvaluation
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.model.PrecomputedFlagEvaluationError
 import com.datadog.android.flags.internal.model.SplitFeature
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
@@ -277,8 +278,8 @@ internal object FlagsJson {
 
     private fun writeDependencyEvaluations(
         dependencies: List<PrecomputedDependencyEvaluation>
-    ): com.google.gson.JsonArray? = dependencies.takeIf { it.isNotEmpty() }?.let { evaluations ->
-        com.google.gson.JsonArray().apply {
+    ): JsonArray? = dependencies.takeIf { it.isNotEmpty() }?.let { evaluations ->
+        JsonArray().apply {
             evaluations.forEach { dependency ->
                 add(
                     JsonObject().apply {

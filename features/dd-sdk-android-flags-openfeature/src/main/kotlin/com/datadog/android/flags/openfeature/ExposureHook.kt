@@ -7,6 +7,7 @@
 package com.datadog.android.flags.openfeature
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.openfeature.internal.exposure.DatadogProviderMetadata
 import com.datadog.android.flags.openfeature.internal.exposure.toDatadogDetails
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
@@ -88,7 +89,7 @@ class ExposureHook internal constructor(
     }
 
     private fun createEvaluation(
-        record: com.datadog.android.flags._FlagsInternalProxy.DatadogEvaluationDetails,
+        record: _FlagsInternalProxy.DatadogEvaluationDetails,
         rootSucceeded: Boolean,
         hookContext: HookContext<Any>
     ): ExposureEvaluation {

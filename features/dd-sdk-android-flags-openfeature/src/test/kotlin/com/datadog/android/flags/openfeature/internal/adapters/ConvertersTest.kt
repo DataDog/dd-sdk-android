@@ -10,6 +10,7 @@ import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.tools.unit.forge.BaseConfigurator
+import dev.openfeature.kotlin.sdk.EvaluationContext
 import dev.openfeature.kotlin.sdk.ImmutableContext
 import dev.openfeature.kotlin.sdk.Value
 import fr.xgouchet.elmyr.Forge
@@ -38,7 +39,7 @@ internal class ConvertersTest {
     @Test
     fun `M avoid attributes W toDatadogObservationContext() {attributes excluded}`() {
         // Given
-        val context = mock<dev.openfeature.kotlin.sdk.EvaluationContext>()
+        val context = mock<EvaluationContext>()
         whenever(context.getTargetingKey()).thenReturn("subject")
 
         // When

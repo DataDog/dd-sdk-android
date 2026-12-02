@@ -17,6 +17,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.internal.NoOpFlagsClient
 import com.datadog.android.flags.internal.evaluation.EvaluationContextOutcomeCallback
+import com.datadog.android.flags.internal.model.EvaluationValueType
 import com.datadog.android.flags.internal.model.ExtendedEvaluationDetailsCodec
 import com.datadog.android.flags.internal.model.OpenFeatureErrorCode
 import com.datadog.android.flags.internal.model.RootEvaluationDetails
@@ -31,6 +32,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import java.math.BigDecimal
 import com.datadog.android.flags.internal.model.DatadogEvaluationDetails as InternalDatadogEvaluationDetails
 
@@ -317,14 +319,14 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
         evaluationEvent = this?.evaluationEvent.toRuntimeMap()
     )
 
-    private fun Map<String, com.google.gson.JsonPrimitive>?.toRuntimeMap(): Map<String, Any> =
+    private fun Map<String, JsonPrimitive>?.toRuntimeMap(): Map<String, Any> =
         orEmpty().mapValues { (_, value) -> value.toRuntimeValue() ?: value.toString() }
 
     private fun FlagMetadataReader.routedFeatures(): RoutedFeatures? {
         val encodedKeys = get(ROOT_FEATURE_KEYS_METADATA_KEY) as? String ?: return null
         val keys = runCatching { JsonParser.parseString(encodedKeys).asJsonArray.map { it.asString } }.getOrNull()
             ?: return null
-        fun route(prefix: String): Map<String, com.google.gson.JsonPrimitive>? = keys.mapNotNull { key ->
+        fun route(prefix: String): Map<String, JsonPrimitive>? = keys.mapNotNull { key ->
             val value = get(prefix + key) ?: return@mapNotNull null
             val primitive = value.toJsonElement().takeIf { it.isJsonPrimitive }?.asJsonPrimitive
                 ?: return@mapNotNull null
@@ -351,19 +353,19 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
     }
 
     private fun String?.toEvaluationValueType(value: Any?) = when (this?.lowercase()) {
-        "boolean" -> com.datadog.android.flags.internal.model.EvaluationValueType.BOOLEAN
-        "string" -> com.datadog.android.flags.internal.model.EvaluationValueType.STRING
-        "integer" -> com.datadog.android.flags.internal.model.EvaluationValueType.INTEGER
+        "boolean" -> EvaluationValueType.BOOLEAN
+        "string" -> EvaluationValueType.STRING
+        "integer" -> EvaluationValueType.INTEGER
         "double", "float", "number", "numeric" ->
-            com.datadog.android.flags.internal.model.EvaluationValueType.DOUBLE
-        "object" -> com.datadog.android.flags.internal.model.EvaluationValueType.OBJECT
+            EvaluationValueType.DOUBLE
+        "object" -> EvaluationValueType.OBJECT
         else -> when (value) {
-            is Boolean -> com.datadog.android.flags.internal.model.EvaluationValueType.BOOLEAN
-            is String -> com.datadog.android.flags.internal.model.EvaluationValueType.STRING
-            is Byte, is Short, is Int, is Long -> com.datadog.android.flags.internal.model.EvaluationValueType.INTEGER
-            is Number -> com.datadog.android.flags.internal.model.EvaluationValueType.DOUBLE
+            is Boolean -> EvaluationValueType.BOOLEAN
+            is String -> EvaluationValueType.STRING
+            is Byte, is Short, is Int, is Long -> EvaluationValueType.INTEGER
+            is Number -> EvaluationValueType.DOUBLE
             null -> null
-            else -> com.datadog.android.flags.internal.model.EvaluationValueType.OBJECT
+            else -> EvaluationValueType.OBJECT
         }
     }
 

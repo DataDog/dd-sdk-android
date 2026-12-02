@@ -53,6 +53,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.math.BigDecimal
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -571,7 +572,7 @@ internal class DatadogFlagsClientExposureTest {
         observeFullEvaluationData = observeFullEvaluationData,
         allocationKey = "allocation",
         targetingRuleKey = null,
-        serialId = java.math.BigDecimal.valueOf(7),
+        serialId = BigDecimal.valueOf(7),
         doLog = doLog,
         isPresentInAssignment = present,
         exposureCacheHit = exposureCacheHit,
