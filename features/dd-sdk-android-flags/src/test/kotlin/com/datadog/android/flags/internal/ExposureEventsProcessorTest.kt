@@ -15,6 +15,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.privacy.TrackingConsent
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.DoubleForgery
@@ -69,7 +70,7 @@ internal class ExposureEventsProcessorTest {
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        testedProcessor = ExposureEventsProcessor(mockRecordWriter, mockTimeProvider)
+        testedProcessor = ExposureEventsProcessor(mockRecordWriter, mockTimeProvider, TrackingConsent.GRANTED)
         fakeFlag = forge.getForgery<PrecomputedFlag>().copy(
             allocationKey = fakeAllocationKey,
             variationKey = fakeVariationKey
@@ -126,7 +127,8 @@ internal class ExposureEventsProcessorTest {
     fun `M record without building events W processEvent() twice {writeEvents false}`() {
         // Given
         val fakeContext = EvaluationContext(targetingKey = fakeTargetingKey)
-        testedProcessor = ExposureEventsProcessor(mockRecordWriter, mockTimeProvider, writeEvents = false)
+        testedProcessor =
+            ExposureEventsProcessor(mockRecordWriter, mockTimeProvider, TrackingConsent.GRANTED, writeEvents = false)
 
         // When
         val first = testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
@@ -715,7 +717,7 @@ internal class ExposureEventsProcessorTest {
     fun `M keep cache updates ordered with writes W processEvent() { concurrent assignment changes }`() {
         // Given
         val blockingRecordWriter = BlockingRecordWriter()
-        testedProcessor = ExposureEventsProcessor(blockingRecordWriter, mockTimeProvider)
+        testedProcessor = ExposureEventsProcessor(blockingRecordWriter, mockTimeProvider, TrackingConsent.GRANTED)
         val context = EvaluationContext(targetingKey = fakeTargetingKey)
         val flagA = fakeFlag.copy(
             allocationKey = "allocation-a",
@@ -778,7 +780,8 @@ internal class ExposureEventsProcessorTest {
             Thread {
                 repeat(10) {
                     Thread.sleep(5)
-                    testedProcessor = ExposureEventsProcessor(mockRecordWriter, mockTimeProvider)
+                    testedProcessor =
+                        ExposureEventsProcessor(mockRecordWriter, mockTimeProvider, TrackingConsent.GRANTED)
                 }
             }
         }

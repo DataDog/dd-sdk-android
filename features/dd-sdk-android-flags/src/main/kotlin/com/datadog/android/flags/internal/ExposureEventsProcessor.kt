@@ -15,15 +15,18 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.UnparsedFlag
 import com.datadog.android.flags.model.UnparsedFlagWithFeatures
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.privacy.TrackingConsent
 
 /**
  * @param writer receives the exposure events to send.
  * @param timeProvider provides event timestamps.
+ * @param trackingConsent latest consent observed by the Flags feature.
  * @param writeEvents false to record exposures in the cache without building or writing events.
  */
 internal class ExposureEventsProcessor(
     private val writer: RecordWriter,
     private val timeProvider: TimeProvider,
+    private var trackingConsent: TrackingConsent,
     private val writeEvents: Boolean = true
 ) : EventsProcessor {
 
@@ -41,11 +44,20 @@ internal class ExposureEventsProcessor(
     @Suppress("UnsafeThirdPartyFunctionCall") // maxSize > 0
     private val exposuresSentCache = LruCache<CacheKey, CacheValue>(MAX_CACHE_ENTRIES)
 
+    override fun updateTrackingConsent(consent: TrackingConsent) {
+        synchronized(exposuresSentCache) {
+            trackingConsent = consent
+            if (consent == TrackingConsent.NOT_GRANTED) exposuresSentCache.evictAll()
+        }
+    }
+
     override fun processEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): Boolean {
         val cacheKey = CacheKey(targetingKey = context.targetingKey, flagKey = flagKey)
         val cacheValue = data.toCacheValue()
 
         synchronized(exposuresSentCache) {
+            // A synchronous evaluation can see the previous consent while a consent change is queued.
+            if (trackingConsent == TrackingConsent.NOT_GRANTED) return false
             val isRecorded = exposuresSentCache[cacheKey] == cacheValue
             if (!isRecorded) {
                 if (writeEvents) writeExposureEvent(buildExposureEvent(flagKey, context, data))

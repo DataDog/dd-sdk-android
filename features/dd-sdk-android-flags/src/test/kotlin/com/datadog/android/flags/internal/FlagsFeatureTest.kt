@@ -21,6 +21,7 @@ import com.datadog.android.flags.internal.selection.FlagSelectionError
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -196,6 +197,7 @@ internal class FlagsFeatureTest {
         val context = EvaluationContext(forge.anAlphabeticalString())
         val flagKey = forge.anAlphabeticalString()
         testedFeature.onInitialize(mockContext)
+        testedFeature.processor.updateTrackingConsent(TrackingConsent.GRANTED)
 
         // When
         val first = testedFeature.processor.processEvent(flagKey, context, flag)

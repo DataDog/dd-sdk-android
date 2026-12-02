@@ -26,6 +26,7 @@ import com.datadog.android.flags.internal.storage.RecordWriter
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.internal.flags.RumFlagEvaluationMessage
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.privacy.TrackingConsent
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import okhttp3.Call
@@ -416,6 +417,7 @@ internal class FlagsClientTrackingTest {
                 processor = ExposureEventsProcessor(
                     writer = mockExposureWriter,
                     timeProvider = mockTimeProvider,
+                    trackingConsent = TrackingConsent.GRANTED,
                     writeEvents = featureConfiguration.trackExposures
                 )
             }
