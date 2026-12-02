@@ -13,7 +13,7 @@ import com.datadog.android.flags.internal.evaluation.wireValue
 import com.datadog.android.flags.internal.model.AssignmentsResponse
 import com.datadog.android.flags.internal.model.PrecomputedAssignments
 import com.datadog.android.flags.internal.model.PrecomputedFlag
-import com.datadog.android.flags.internal.model.SplitFeature
+import com.datadog.android.flags.internal.model.SplitFeatureDestinations
 import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.internal.serialization.FlagsJson
 import com.google.gson.JsonElement
@@ -134,7 +134,7 @@ internal class PrecomputeMapper(
         val unknown = mutableSetOf<String>()
         flags.forEach { flag ->
             flag.features.forEach { feature ->
-                feature.destinations.forEach { if (it !in SplitFeature.KNOWN_DESTINATIONS) unknown.add(it) }
+                feature.destinations.forEach { if (it !in SplitFeatureDestinations.KNOWN_DESTINATIONS) unknown.add(it) }
             }
         }
         if (unknown.isEmpty()) return

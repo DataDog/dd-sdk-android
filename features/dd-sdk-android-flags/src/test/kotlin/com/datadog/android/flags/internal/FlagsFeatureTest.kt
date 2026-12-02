@@ -179,6 +179,37 @@ internal class FlagsFeatureTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [true, false])
+    fun `M report a repeat W processEvent() twice {consent denied}`(
+        trackExposures: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        testedFeature = FlagsFeature(mockSdkCore, FlagsConfiguration.Builder().trackExposures(trackExposures).build())
+        val flag = PrecomputedFlag(
+            "boolean",
+            "true",
+            true,
+            forge.anAlphabeticalString(),
+            forge.anAlphabeticalString(),
+            JSONObject(),
+            "TARGETING_MATCH"
+        )
+        val context = EvaluationContext(forge.anAlphabeticalString())
+        val flagKey = forge.anAlphabeticalString()
+        testedFeature.onInitialize(mockContext)
+        testedFeature.processor.updateTrackingConsent(TrackingConsent.NOT_GRANTED)
+
+        // When
+        val first = testedFeature.processor.processEvent(flagKey, context, flag)
+        val second = testedFeature.processor.processEvent(flagKey, context, flag)
+
+        // Then
+        assertThat(first).isFalse()
+        assertThat(second).isTrue()
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
     fun `M preserve startup deduplication W processEvent() + updateTrackingConsent() + processEvent()`(
         trackExposures: Boolean,
         forge: Forge

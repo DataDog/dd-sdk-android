@@ -8,7 +8,7 @@ package com.datadog.android.flags.internal
 
 import androidx.collection.LruCache
 import com.datadog.android.flags.internal.model.ExposureEvent
-import com.datadog.android.flags.internal.model.SplitFeature
+import com.datadog.android.flags.internal.model.SplitFeatureDestinations
 import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.storage.RecordWriter
 import com.datadog.android.flags.model.EvaluationContext
@@ -51,11 +51,10 @@ internal class ExposureEventsProcessor(
     override fun updateTrackingConsent(consent: TrackingConsent, previousConsent: TrackingConsent?) {
         synchronized(exposuresSentCache) {
             // A change notification can arrive before the initial context read.
-            val startedDuringDenial = trackingConsent == null && previousConsent == TrackingConsent.NOT_GRANTED
-            if (consent == TrackingConsent.NOT_GRANTED || startedDuringDenial) {
-                startupWritesValid = false
-                exposuresSentCache.evictAll()
-            }
+            val leftDenial = (trackingConsent ?: previousConsent) == TrackingConsent.NOT_GRANTED &&
+                consent != TrackingConsent.NOT_GRANTED
+            if (consent == TrackingConsent.NOT_GRANTED || leftDenial) startupWritesValid = false
+            if (leftDenial) exposuresSentCache.evictAll()
             trackingConsent = consent
         }
     }
@@ -65,8 +64,7 @@ internal class ExposureEventsProcessor(
         val cacheValue = data.toCacheValue()
 
         synchronized(exposuresSentCache) {
-            // A synchronous evaluation can see the previous consent while a consent change is queued.
-            if (trackingConsent == TrackingConsent.NOT_GRANTED) return false
+            // Synchronous evaluations use the cache as of the last applied consent change.
             val isRecorded = exposuresSentCache[cacheKey] == cacheValue
             if (!isRecorded) {
                 if (writeEvents) writeExposureEvent(buildExposureEvent(flagKey, context, data))
@@ -98,7 +96,7 @@ internal class ExposureEventsProcessor(
             ),
             serialId = data.serialId,
             features = (data as? UnparsedFlagWithFeatures)?.features
-                ?.forDestination(SplitFeature.DESTINATION_EXPOSURE)
+                ?.forDestination(SplitFeatureDestinations.DESTINATION_EXPOSURE)
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { ExposureEvent.Features(it.toMutableMap<String, Any?>()) }
         )

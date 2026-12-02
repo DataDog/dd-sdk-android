@@ -120,16 +120,24 @@ interface com.datadog.android.flags.model.UnparsedFlagWithConsent : UnparsedFlag
   val observeFullEvaluationData: Boolean
 interface com.datadog.android.flags.model.UnparsedFlagWithFeatures : UnparsedFlag
   val features: List<FlagSnapshotFeature>
-data class com.datadog.android.flags.model.FlagSnapshotFeature
+class com.datadog.android.flags.model.FlagSnapshotFeature
   constructor(key: String, value: Value, destinations: List<String>)
   sealed class Value
     constructor(scalar: Any)
-    data class Text : Value
+    override fun equals(other: Any?): Boolean
+    override fun hashCode(): Int
+    class Text : Value
       constructor(text: String)
-    data class Bool : Value
+      override fun toString(): String
+    class Bool : Value
       constructor(boolean: Boolean)
-    data class Numeric : Value
+      override fun toString(): String
+    class Numeric : Value
       constructor(number: Double)
+      override fun toString(): String
   constructor(key: String, value: String, destinations: List<String>)
   constructor(key: String, value: Boolean, destinations: List<String>)
   constructor(key: String, value: Double, destinations: List<String>)
+  override fun equals(other: Any?): Boolean
+  override fun hashCode(): Int
+  override fun toString(): String

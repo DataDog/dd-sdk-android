@@ -28,6 +28,8 @@ import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
@@ -90,6 +92,46 @@ internal class ExposureEventsProcessorTest {
         assertThat(first).isFalse()
         assertThat(second).isTrue()
         verify(mockRecordWriter).write(any())
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TrackingConsent::class, names = ["GRANTED", "PENDING"])
+    fun `M report a new exposure only after denial ends W updateTrackingConsent() and processEvent()`(
+        nextConsent: TrackingConsent
+    ) {
+        // Given
+        val context = EvaluationContext(targetingKey = fakeTargetingKey)
+        testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // When
+        testedProcessor.updateTrackingConsent(TrackingConsent.NOT_GRANTED)
+        val duringDenial = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+        testedProcessor.updateTrackingConsent(nextConsent)
+        val afterDenial = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // Then
+        assertThat(duringDenial).isTrue()
+        assertThat(afterDenial).isFalse()
+        verify(mockRecordWriter, times(2)).write(any())
+    }
+
+    @Test
+    fun `M keep a startup cache entry until denial ends W updateTrackingConsent() and processEvent()`() {
+        // Given
+        val context = EvaluationContext(targetingKey = fakeTargetingKey)
+        val processor = ExposureEventsProcessor(mockRecordWriter, mockTimeProvider, writeEvents = false)
+        processor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // When
+        processor.updateTrackingConsent(TrackingConsent.NOT_GRANTED)
+        val afterFirstObservation = processor.processEvent(fakeFlagKey, context, fakeFlag)
+        processor.updateTrackingConsent(TrackingConsent.GRANTED)
+        val afterGrant = processor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // Then
+        assertThat(afterFirstObservation).isTrue()
+        assertThat(afterGrant).isFalse()
+        verifyNoInteractions(mockRecordWriter)
     }
 
     @Test

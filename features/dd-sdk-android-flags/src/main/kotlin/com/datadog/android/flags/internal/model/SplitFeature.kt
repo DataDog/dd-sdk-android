@@ -10,6 +10,14 @@ import com.datadog.android.flags.model.FlagSnapshotFeature
 
 internal typealias SplitFeature = FlagSnapshotFeature
 
+internal object SplitFeatureDestinations {
+    const val DESTINATION_HOOK = "HOOK"
+    const val DESTINATION_EXPOSURE = "EXPOSURE"
+    const val DESTINATION_EVALUATION = "EVALUATION"
+
+    val KNOWN_DESTINATIONS = setOf(DESTINATION_HOOK, DESTINATION_EXPOSURE, DESTINATION_EVALUATION)
+}
+
 /** Features routed to [destination], keyed by feature key. */
 internal fun List<SplitFeature>.forDestination(destination: String): Map<String, Any> {
     if (isEmpty()) return emptyMap()

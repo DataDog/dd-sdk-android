@@ -22,7 +22,7 @@ import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.PrecomputedFlag
-import com.datadog.android.flags.internal.model.SplitFeature
+import com.datadog.android.flags.internal.model.SplitFeatureDestinations
 import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.ErrorCode
@@ -365,7 +365,7 @@ internal class DatadogFlagsClient(
                 observeFullEvaluationData
             ),
             features = (flag as? UnparsedFlagWithFeatures)?.features
-                ?.forDestination(SplitFeature.DESTINATION_EVALUATION).orEmpty()
+                ?.forDestination(SplitFeatureDestinations.DESTINATION_EVALUATION).orEmpty()
         )
     }
 
@@ -635,7 +635,7 @@ internal class DatadogFlagsClient(
         }
         metadata[OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY] = observeFullEvaluationData
         precomputedFlag.features.forEach { feature ->
-            if (SplitFeature.DESTINATION_HOOK in feature.destinations) {
+            if (SplitFeatureDestinations.DESTINATION_HOOK in feature.destinations) {
                 metadata[HOOK_FEATURE_METADATA_PREFIX + feature.key] = feature.value.scalar
             }
         }
