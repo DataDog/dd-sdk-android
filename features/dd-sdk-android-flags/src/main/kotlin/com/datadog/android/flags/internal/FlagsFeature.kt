@@ -33,7 +33,6 @@ import com.datadog.android.flags.internal.selection.FlagSelectionResult
 import com.datadog.android.flags.internal.selection.logDroppedFlagSelection
 import com.datadog.android.flags.internal.signing.InMemoryMinimumNotBeforeStore
 import com.datadog.android.flags.internal.signing.MinimumNotBeforeStore
-import com.datadog.android.flags.internal.signing.ResponseSigningContext
 import com.datadog.android.flags.internal.signing.SharedPreferencesMinimumNotBeforeStore
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
@@ -83,7 +82,7 @@ internal class FlagsFeature(
     internal val signingContext = if (flagsConfiguration.responseSigning.mode == ResponseSigningMode.OFF) {
         null
     } else {
-        ResponseSigningContext()
+        flagsConfiguration.responseSigningFactory?.context()
     }
 
     // region Storage Feature
@@ -160,7 +159,8 @@ internal class FlagsFeature(
                 SharedPreferencesMinimumNotBeforeStore.PREFERENCES_NAME,
                 MODE_PRIVATE
             )
-            if (preferences != null) minimumNotBefore = SharedPreferencesMinimumNotBeforeStore(preferences)
+            val factory = flagsConfiguration.responseSigningFactory
+            if (preferences != null && factory != null) minimumNotBefore = factory.minimumNotBeforeStore(preferences)
         }
         (flagSelectionResult as? FlagSelectionResult.Dropped)?.let {
             sdkCore.internalLogger.logDroppedFlagSelection(it.error)

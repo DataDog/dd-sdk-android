@@ -41,8 +41,6 @@ import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
 import com.datadog.android.flags.internal.repository.SigningFlagsRepository
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.internal.signing.ResponseSigningContext
-import com.datadog.android.flags.internal.signing.ResponseSigningState
-import com.datadog.android.flags.internal.signing.ResponseSigningTelemetry
 import com.datadog.android.flags.internal.signing.ResponseSigningTrustRoots
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
@@ -519,19 +517,14 @@ interface FlagsClient {
             val networkExecutorService = featureSdkCore.createSingleThreadExecutorService(
                 executorContext = FLAGS_NETWORK_EXECUTOR_NAME
             )
-            val signing = signingContext?.let {
-                ResponseSigningState(
+            val signing = signingContext?.let { context ->
+                configuration.responseSigningFactory?.state(
                     configuration.responseSigning,
                     featureSdkCore.internalLogger,
-                    context = it,
+                    context = context,
                     minimumNotBefore = flagsFeature.minimumNotBefore,
-                    telemetry = ResponseSigningTelemetry(
-                        featureSdkCore.internalLogger,
-                        signingDatadogContext?.site?.let { site ->
-                            ResponseSigningTelemetry.siteName(site.intakeEndpoint)
-                        }.orEmpty(),
-                        signingDatadogContext?.sdkVersion.orEmpty()
-                    ),
+                    intakeEndpoint = signingDatadogContext?.site?.intakeEndpoint,
+                    sdkVersion = signingDatadogContext?.sdkVersion.orEmpty(),
                     elapsedRealtimeMillis = { featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis() }
                 ) {
                     featureSdkCore.timeProvider.getDeviceTimestampMillis() / SIGNING_MILLIS_PER_SECOND

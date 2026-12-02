@@ -9,7 +9,9 @@
 package com.datadog.android.flags
 
 import com.datadog.android.flags.internal.selection.FlagSelection
+import com.datadog.android.flags.internal.signing.ResponseSigningComponents
 import com.datadog.android.flags.internal.signing.ResponseSigningConfiguration
+import com.datadog.android.flags.internal.signing.ResponseSigningFactory
 import com.datadog.android.flags.model.ErrorCode
 
 private const val DEFAULT_INITIALIZATION_TIMEOUT_MS = 5_000L
@@ -29,7 +31,9 @@ data class FlagsConfiguration internal constructor(
     internal val gracefulModeEnabled: Boolean,
     internal val initializationTimeoutMs: Long?,
     internal val responseSigning: ResponseSigningConfiguration,
-    internal val flagSelection: FlagSelection?
+    internal val flagSelection: FlagSelection?,
+    // Set only by Builder.experimentalResponseSigning, so R8 can remove the signing stack from apps that never opt in.
+    internal val responseSigningFactory: ResponseSigningFactory? = null
 ) {
     /**
      * Copies this configuration and preserves the initialization timeout and the flag selection.
@@ -56,7 +60,8 @@ data class FlagsConfiguration internal constructor(
         gracefulModeEnabled = gracefulModeEnabled,
         initializationTimeoutMs = initializationTimeoutMs,
         responseSigning = responseSigning,
-        flagSelection = flagSelection
+        flagSelection = flagSelection,
+        responseSigningFactory = responseSigningFactory
     )
 
     /**
@@ -74,6 +79,7 @@ data class FlagsConfiguration internal constructor(
         private var gracefulModeEnabled: Boolean = true
         private var initializationTimeoutMs: Long? = DEFAULT_INITIALIZATION_TIMEOUT_MS
         private var responseSigning = ResponseSigningConfiguration()
+        private var responseSigningFactory: ResponseSigningFactory? = null
         private var flagSelection: FlagSelection? = null
 
         /**
@@ -98,6 +104,7 @@ data class FlagsConfiguration internal constructor(
         @ExperimentalFlagsApi
         fun experimentalResponseSigning(mode: ResponseSigningMode): Builder {
             responseSigning = responseSigning.copy(mode = mode)
+            responseSigningFactory = ResponseSigningComponents
             return this
         }
 
@@ -336,7 +343,8 @@ data class FlagsConfiguration internal constructor(
             gracefulModeEnabled = gracefulModeEnabled,
             initializationTimeoutMs = initializationTimeoutMs,
             responseSigning = responseSigning,
-            flagSelection = flagSelection
+            flagSelection = flagSelection,
+            responseSigningFactory = responseSigningFactory
         )
 
         internal companion object {
