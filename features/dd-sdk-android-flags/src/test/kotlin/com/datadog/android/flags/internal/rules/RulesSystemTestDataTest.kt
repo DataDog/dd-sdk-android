@@ -6,7 +6,9 @@
 
 package com.datadog.android.flags.internal.rules
 
+import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.internal.rules.RulesSharedCases.Case
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
@@ -47,19 +49,72 @@ internal class RulesSystemTestDataTest {
         )
     }
 
+    /**
+     * The experimentation opt-out expectations, as the browser SDK runs them: each case also has a result for each
+     * opt-out mode, with the subject's `dd_experimentation_opt_out_at` attribute. An invalid attribute fails the
+     * evaluation with INVALID_CONTEXT before the flag lookup, so the evaluator does not run.
+     *
+     * `ufc.pb` has no randomization activations at this commit, so the cases run on the same flags converted from
+     * `ufc-config.json`, with their activations, as on iOS. The immediate cases read no activation, so they also run
+     * on `ufc.pb`.
+     */
+    @TestFactory
+    fun `M match the expected opt-out result W evaluate() {core suite capability}`(): List<DynamicTest> =
+        capabilityCases().flatMap { (case, capability, expected) ->
+            val mode = OPT_OUT_MODES.getValue(capability)
+            val evaluators = listOf(CONVERTED to convertedEvaluator) +
+                listOfNotNull((CANONICAL to evaluator).takeIf { mode == ExperimentationOptOutMode.IMMEDIATE })
+            evaluators.map { (source, sourceEvaluator) ->
+                DynamicTest.dynamicTest("$case $capability ($source)") {
+                    assertOptOutResult(case, mode, expected, sourceEvaluator)
+                }
+            }
+        }
+
     @Test
-    fun `M not run any capability W evaluate() {experimentation opt-out}`() {
+    fun `M have no randomization activation W decode() {canonical protobuf at the pinned commit}`() {
+        // When ufc.pb has activations, run the future-experiments-only cases on it too.
+        assertThat(canonicalConfiguration.flags.values.flatMap { it.allocations }.map { it.randomizationActivatedAt })
+            .containsOnlyNulls()
+    }
+
+    @Test
+    fun `M run every opt-out expectation W evaluate() {core suite capabilities}`() {
         // Given
-        val capabilities = allCases().mapNotNull { it.json["capabilities"]?.asJsonObject }
+        val capabilities = allCases().flatMap { it.json["capabilities"]?.asJsonObject?.keySet().orEmpty() }
 
         // Then
-        // Experimentation opt-out is not implemented: the cases run with the default options and check `result`.
-        assertThat(capabilities.flatMap { it.keySet() }.toSet()).isEqualTo(
-            setOf("experimentationOptOutImmediate", "experimentationOptOutFutureExperimentsOnly")
-        )
+        assertThat(capabilities).hasSize(TOTAL_CAPABILITIES)
+        assertThat(capabilities.toSet()).isEqualTo(OPT_OUT_MODES.keys)
+        assertThat(capabilityCases()).hasSize(TOTAL_CAPABILITIES)
     }
 
     private fun applicableCases(): List<Case> = allCases().filter { skipReason(it) == null }
+
+    private fun assertOptOutResult(
+        case: Case,
+        mode: ExperimentationOptOutMode,
+        expected: JsonObject,
+        sourceEvaluator: RulesEvaluator
+    ) {
+        val optOut = RulesExperimentationOptOut.of(mode, RulesSharedCases.contextOf(case))
+        if (optOut == null) {
+            val defaultValue = RulesSharedCases.toJson(RulesSharedCases.defaultValue(case))
+            assertThat(expected["reason"].asString).describedAs("$case").isEqualTo(RulesReason.ERROR.name)
+            assertThat(expected["errorCode"].asString).describedAs("$case")
+                .isEqualTo(RulesErrorCode.INVALID_CONTEXT.name)
+            assertThat(RulesSharedCases.sameValue(defaultValue, expected["value"])).describedAs("$case").isTrue()
+        } else {
+            val evaluation = RulesSharedCases.evaluate(sourceEvaluator, case, EVALUATION_TIME_MS, optOut)
+            RulesSharedCases.assertResult(case, evaluation, expected)
+        }
+    }
+
+    private fun capabilityCases(): List<Triple<Case, String, JsonObject>> = applicableCases().flatMap { case ->
+        case.json["capabilities"]?.asJsonObject?.entrySet().orEmpty().map { (capability, expected) ->
+            Triple(case, capability, expected.asJsonObject)
+        }
+    }
 
     private fun allCases(): List<Case> = CASE_FILES.flatMap { file ->
         RulesSharedCases.readCases(file, "${RulesSharedCases.ROOT}/evaluation-cases/$file")
@@ -85,6 +140,13 @@ internal class RulesSystemTestDataTest {
         const val EVALUATION_TIME_MS = 1_796_083_200_000L
 
         const val TOTAL_CASES = 398
+
+        // 28 expectations in immediate mode and 44 in future-experiments-only mode.
+        const val TOTAL_CAPABILITIES = 72
+        val OPT_OUT_MODES = mapOf(
+            "experimentationOptOutImmediate" to ExperimentationOptOutMode.IMMEDIATE,
+            "experimentationOptOutFutureExperimentsOnly" to ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY
+        )
         const val OMITTED_CASES = 20
         const val UNANNOTATED_CASES = 2
 
@@ -104,12 +166,31 @@ internal class RulesSystemTestDataTest {
             .map { it.asString }
             .toSet()
 
-        val evaluator = RulesEvaluator(
-            checkNotNull(
-                RulesConfigurationDecoder.decode(
-                    RulesSharedCases.readBytes("${RulesSharedCases.ROOT}/$CANONICAL_CONFIGURATION")
-                )
-            ) { "The canonical configuration must decode" }
-        )
+        const val CANONICAL = "ufc.pb"
+        const val CONVERTED = "converted ufc-config.json"
+
+        val canonicalConfiguration: RulesConfiguration = checkNotNull(
+            RulesConfigurationDecoder.decode(
+                RulesSharedCases.readBytes("${RulesSharedCases.ROOT}/$CANONICAL_CONFIGURATION")
+            )
+        ) { "The canonical configuration must decode" }
+
+        val evaluator = RulesEvaluator(canonicalConfiguration)
+
+        /** The flags of `ufc.pb`, converted from `ufc-config.json` with their randomization activations. */
+        val convertedEvaluator: RulesEvaluator = run {
+            val root = JsonParser.parseString(RulesSharedCases.readText("${RulesSharedCases.ROOT}/ufc-config.json"))
+                .asJsonObject
+            val flags = JsonObject()
+            for ((key, flag) in root["flags"].asJsonObject.entrySet()) {
+                if (key in canonicalConfiguration.flags) flags.add(key, flag)
+            }
+            root.add("flags", flags)
+            RulesEvaluator(
+                checkNotNull(RulesConfigurationDecoder.decode(UfcJsonEncoder().encode(root))) {
+                    "The converted configuration must decode"
+                }
+            )
+        }
     }
 }

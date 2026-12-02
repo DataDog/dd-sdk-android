@@ -143,14 +143,24 @@ internal class RulesPreparedConfiguration(val configuration: RulesConfiguration)
 internal sealed class PreparedFlag {
 
     /** A flag whose structure and conditions are valid. Its variation values are checked when selected. */
-    class Valid(val flag: UfcFlag, val allocations: List<PreparedAllocation>) : PreparedFlag()
+    class Valid(val flag: UfcFlag, val allocations: List<PreparedAllocation>) : PreparedFlag() {
+
+        /** Whether an allocation, reachable or not, has an invalid randomization activation. */
+        val hasInvalidActivation: Boolean = allocations.any { it.hasInvalidActivation }
+    }
 
     /** A flag that fails every evaluation with [RulesErrorCode.PARSE_ERROR]. */
     class Invalid(val message: String) : PreparedFlag()
 }
 
-/** An allocation and the positions of its time partition keys. */
+/** An allocation, the positions of its time partition keys, and its randomization activation. */
 internal class PreparedAllocation(val allocation: UfcAllocation) {
+
+    /** When the allocation's randomization started, or null when it is missing or invalid. */
+    val activation: RulesInstant? = allocation.randomizationActivatedAt?.let { RulesInstant.of(it) }
+
+    /** Whether the activation is set, but outside the range of a timestamp. */
+    val hasInvalidActivation: Boolean = allocation.randomizationActivatedAt != null && activation == null
 
     /** The indexes of the time partition keys, whose coordinate is the clock reading. */
     val timeDimensions: List<Int> = mutableListOf<Int>().apply {

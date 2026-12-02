@@ -11,6 +11,10 @@ import com.datadog.android.flags.internal.rules.UfcCondition.Kind
 /**
  * Resolves one flag: the first allocation whose time range, targeting condition and split all match the context.
  *
+ * With an experimentation opt-out ([RulesEvaluationSession.optOut]), an allocation that it excludes is skipped first,
+ * as in the browser SDK, so it evaluates no condition and no prerequisite. In future-experiments-only mode, a flag
+ * with an invalid randomization activation fails with [RulesErrorCode.PARSE_ERROR].
+ *
  * For each allocation, in order:
  * 1. When the allocation has time partition keys, at least one split must contain the clock reading on them.
  *    Like the server's evaluator, this check runs before targeting, so an allocation outside its time window
@@ -31,12 +35,16 @@ internal class RulesFlagResolver(
     private val configuration = session.prepared.configuration
 
     /** Returns the assignment of the first matching allocation, [RulesResolution.Unassigned], or a failure. */
-    fun resolve(): RulesResolution =
-        flag.allocations.firstNotNullOfOrNull { resolveAllocation(it) } ?: RulesResolution.Unassigned
+    fun resolve(): RulesResolution = when {
+        // Like the browser SDK: an invalid activation must not read as a missing one, which this mode excludes.
+        flag.hasInvalidActivation && session.optOut is RulesExperimentationOptOut.FutureExperimentsOnly ->
+            RulesResolution.Failed(RulesErrorCode.PARSE_ERROR, INVALID_ACTIVATION)
+        else -> flag.allocations.firstNotNullOfOrNull { resolveAllocation(it) } ?: RulesResolution.Unassigned
+    }
 
     private fun resolveAllocation(prepared: PreparedAllocation): RulesResolution? {
         val checkpoint = frame.checkpoint()
-        val isTargeted = isInTimeRange(prepared) &&
+        val isTargeted = !isExcluded(prepared) && isInTimeRange(prepared) &&
             (prepared.allocation.targetingConditionIndex?.let { matchesCondition(it) } ?: true)
         val dependencyFailure = session.failure
         return when {
@@ -45,6 +53,16 @@ internal class RulesFlagResolver(
             else -> selectSplit(prepared.allocation).also { if (it == null) frame.rollback(checkpoint) }
         }
     }
+
+    /** Whether the experimentation opt-out skips the allocation: it logs exposures, so it runs an experiment. */
+    private fun isExcluded(prepared: PreparedAllocation): Boolean = prepared.allocation.logExposureEvent &&
+        when (val optOut = session.optOut) {
+            RulesExperimentationOptOut.None -> false
+            RulesExperimentationOptOut.Immediate -> true
+            // A missing activation counts as after every opt-out, as in the browser SDK.
+            is RulesExperimentationOptOut.FutureExperimentsOnly ->
+                prepared.activation?.let { it >= optOut.cutoff } ?: true
+        }
 
     private fun isInTimeRange(prepared: PreparedAllocation): Boolean = prepared.timeDimensions.isEmpty() ||
         prepared.allocation.splits.any { split ->
@@ -124,6 +142,11 @@ internal class RulesFlagResolver(
         UfcReason.STATIC -> RulesReason.STATIC
         UfcReason.DEFAULT -> RulesReason.DEFAULT
         else -> RulesReason.UNKNOWN
+    }
+
+    private companion object {
+        // The browser SDK's message.
+        const val INVALID_ACTIVATION = "Invalid randomization activation timestamp"
     }
 }
 

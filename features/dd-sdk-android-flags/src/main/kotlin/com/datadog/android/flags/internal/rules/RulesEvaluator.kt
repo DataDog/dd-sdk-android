@@ -39,14 +39,17 @@ internal class RulesEvaluator(configuration: RulesConfiguration) {
      * @param defaultValue the value to return when the evaluation fails or no allocation matches.
      * @param context the targeting key and attributes.
      * @param evaluationTimeMs the clock reading, in Unix milliseconds, for allocation time ranges.
+     * @param optOut the subject's experimentation opt-out, which [RulesExperimentationOptOut.of] reads from the
+     * context.
      */
     fun <T : Any> evaluate(
         flagKey: String,
         defaultValue: T,
         context: RulesEvaluationContext,
-        evaluationTimeMs: Long
+        evaluationTimeMs: Long,
+        optOut: RulesExperimentationOptOut = RulesExperimentationOptOut.None
     ): RulesEvaluation<T> {
-        val session = RulesEvaluationSession(prepared, context, evaluationTimeMs, flagKey)
+        val session = RulesEvaluationSession(prepared, context, evaluationTimeMs, flagKey, optOut)
         val resolution = resolve(session, flagKey, defaultValue::class)
         return when (resolution) {
             is RulesResolution.Assigned -> read(resolution.assignment, defaultValue, session)

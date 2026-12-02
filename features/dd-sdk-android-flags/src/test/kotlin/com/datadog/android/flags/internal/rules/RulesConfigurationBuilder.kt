@@ -149,14 +149,15 @@ internal class RulesConfigurationBuilder {
             targetingConditionIndex: Int?,
             partitionKey: List<UfcPartitionKey> = emptyList(),
             splits: List<UfcSplit> = listOf(split(0)),
-            doLog: Boolean = true
+            doLog: Boolean = true,
+            activation: UfcTimestamp? = null
         ): UfcAllocation = UfcAllocation(
             key = key,
             targetingConditionIndex = targetingConditionIndex,
             partitionKey = partitionKey,
             splits = splits,
             logExposureEvent = doLog,
-            randomizationActivatedAt = null
+            randomizationActivatedAt = activation
         )
 
         fun split(

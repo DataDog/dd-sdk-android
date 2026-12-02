@@ -15,13 +15,16 @@ package com.datadog.android.flags.internal.rules
  * depth above [RulesPreparedConfiguration.maxDependencyDepth] fails the whole evaluation. The prerequisite where
  * the failure starts keeps its own error code; the flags that depend on it report [RulesErrorCode.GENERAL].
  *
+ * The experimentation opt-out ([optOut]) also applies to the prerequisite flags, as in the browser SDK.
+ *
  * Not thread-safe: one session serves one evaluation, on one thread.
  */
 internal class RulesEvaluationSession(
     val prepared: RulesPreparedConfiguration,
     val context: RulesEvaluationContext,
     val evaluationTimeMs: Long,
-    rootFlagKey: String
+    rootFlagKey: String,
+    val optOut: RulesExperimentationOptOut = RulesExperimentationOptOut.None
 ) {
 
     /** Matches the leaf conditions against [context]. */

@@ -76,9 +76,18 @@ internal object RulesSharedCases {
     }
 
     /** Evaluates [case] with the default value of its variation type, as an Android getter reads it. */
-    fun evaluate(evaluator: RulesEvaluator, case: Case, evaluationTimeMs: Long): RulesEvaluation<out Any> {
+    fun evaluate(
+        evaluator: RulesEvaluator,
+        case: Case,
+        evaluationTimeMs: Long,
+        optOut: RulesExperimentationOptOut = RulesExperimentationOptOut.None
+    ): RulesEvaluation<out Any> =
+        evaluator.evaluate(case.flag, defaultValue(case), contextOf(case), evaluationTimeMs, optOut)
+
+    /** The default value of [case], as the type that an Android getter of its variation type reads. */
+    fun defaultValue(case: Case): Any {
         val default = case.json["defaultValue"]
-        val defaultValue: Any = when (case.variationType) {
+        return when (case.variationType) {
             "BOOLEAN" -> default.asBoolean
             "STRING" -> default.asString
             "INTEGER" -> default.asInt
@@ -86,7 +95,6 @@ internal object RulesSharedCases {
             "JSON" -> JSONObject(default.toString())
             else -> error("Unknown variation type ${case.variationType}")
         }
-        return evaluator.evaluate(case.flag, defaultValue, contextOf(case), evaluationTimeMs)
     }
 
     /** Checks the value, reason and error code, and the serial ID, logging decision and features when present. */
