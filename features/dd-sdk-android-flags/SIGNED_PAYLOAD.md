@@ -2,7 +2,7 @@
 
 **Status: spike, not for merge.** This branch shows how a native Kotlin verifier for signed FFE payloads fits in the flags module. Nothing is turned on: `FlagsClient` passes `signedPayloadGate = null`, so the download does not change.
 
-The standalone verifier, its full tests and the PKIX research are in the `libdd-rc-mobile-spike` repository, folder `android-native/`, commit `e6d7b81` (branch `leo.romanovsky/android-native-verifier-90bf91`). Its `PARITY.md` explains how the Kotlin-only verifier reached 0 verdict differences from libdd-rc. That repository also has the libdd-rc option (option A) for comparison.
+The standalone verifier, its full tests and the PKIX research are in the `libdd-rc-mobile-spike` repository, folder `android-native/`, commit `b13fad6` (branch `leo.romanovsky/android-native-verifier-90bf91`). Its `PARITY.md` explains how the Kotlin-only verifier reached 0 verdict differences from libdd-rc. That repository also has the libdd-rc option (option A) for comparison.
 
 **TEST ONLY.** The vectors come from [ffe-system-test-data](https://github.com/DataDog/ffe-system-test-data), folder `response-signing/rc-detached/`, pinned at commit `44876adc6b41a57a267443b8c91925ff6c828513` (branch `leo.romanovsky/rc-detached-signing-vectors`). All prototypes (Android and iOS, native and libdd-rc) use these same vectors. `ci/sync-feature-flags-precomputed-fixtures.py` fetches them before unit tests into the git-ignored `src/test/resources/ffe-signed-payload/`, the same way as the reliability fixtures. The source entry sets `"exclude": ["keys/"]`, so the private test keys are never fetched into this repository. Never trust these roots in production.
 
@@ -23,6 +23,8 @@ python3 ci/sync-feature-flags-precomputed-fixtures.py --update --ref <full-upstr
 4. Check the chain with the webpki rules, in the webpki order: validity, `CA:TRUE` on issuers, `CA:FALSE` on the leaf, `pathLenConstraint`, EKU codeSigning "required only if present" (on the leaf and on intermediates), name chaining, certificate signatures, name constraints.
 5. The DC pin: a DNS SAN of the leaf equals the endpoint hostname.
 6. Verify the payload signature: ECDSA P-256 with SHA-256, strict ASN.1 DER.
+
+Algorithms: the mobile verifiers accept only ECDSA P-256 with SHA-256, from the leaf to the root (the `mobile-p256` profile, the same as the Swift-only verifier). A certificate signature with another algorithm gives `ChainVerify:Unsupported`. libdd-rc also allows P-384, P-521, Ed25519 and RSA.
 
 Own code parses the DER, in the two layers of libdd-rc: a lenient load when a certificate is added (x509-parser rules), then the strict webpki checks during chain verification. The envelope uses the prost rules (the last value wins, unknown fields are skipped). The platform does only the crypto (`java.security`). An optional second check with `CertPathValidator` (PKIX) is off by default, because PKIX rejects some chains that libdd-rc accepts.
 

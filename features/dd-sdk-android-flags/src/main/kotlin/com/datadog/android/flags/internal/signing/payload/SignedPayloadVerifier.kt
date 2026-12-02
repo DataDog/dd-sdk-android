@@ -140,7 +140,7 @@ internal class SignedPayloadVerifier(
         }
 
         // The payload signature. libdd-rc uses only the leaf key bits, as an ECDSA P-256 key.
-        if (!Ecdsa.verify(Ecdsa.Algorithm.ECDSA_P256_SHA256, leaf.key, payload, envelope.signature)) {
+        if (!Ecdsa.verifyP256(leaf.key, payload, envelope.signature)) {
             fail(RejectKind.SIGNATURE, "the payload signature is not valid")
         }
     }
@@ -246,7 +246,7 @@ internal class SignedPayloadVerifier(
         }
     }
 
-    /** webpki `verify_signed_data`: the algorithm comes from the signature and issuer key AlgorithmIdentifiers. */
+    /** webpki `verify_signed_data`, limited to ECDSA P-256 with SHA-256 (the `mobile-p256` profile). */
     private fun checkSignature(issuerSpki: Tlv, cert: ParsedCertificate, index: Int) {
         val s = DerReader.single(issuerSpki.buf, DerReader.SEQUENCE, issuerSpki.offset, issuerSpki.end).reader()
         val keyAlg = s.read(DerReader.SEQUENCE)
@@ -258,9 +258,11 @@ internal class SignedPayloadVerifier(
             fail(RejectKind.CERT_MALFORMED, "issuer key has unused bits")
         }
         val key = bits.buf.copyOfRange(bits.start + 1, bits.end)
-        val algorithm = Ecdsa.select(cert.signatureAlgorithm, keyAlg)
-            ?: fail(RejectKind.UNSUPPORTED, "certificate $index uses an unsupported signature algorithm")
-        if (!Ecdsa.verify(algorithm, key, cert.tbs.encoded(), cert.signatureValue)) {
+        // The mobile profile: ECDSA P-256 with SHA-256 only, from the leaf to the root.
+        if (!Ecdsa.isP256Sha256(cert.signatureAlgorithm, keyAlg)) {
+            fail(RejectKind.UNSUPPORTED, "certificate $index is not signed with ECDSA P-256 and SHA-256")
+        }
+        if (!Ecdsa.verifyP256(key, cert.tbs.encoded(), cert.signatureValue)) {
             fail(RejectKind.CERT_SIGNATURE_INVALID, "certificate $index signature is not valid")
         }
     }
