@@ -21,12 +21,14 @@ import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
+import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapSignatureGenerator
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
 import com.datadog.android.utils.verifyLog
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -39,11 +41,13 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -61,12 +65,15 @@ internal class PixelFallbackSnapshotProcessorTest {
     private val mockInternalLogger: InternalLogger = mock()
     private val mockCanvasWrapper: CanvasWrapper = mock()
     private val mockCanvas: Canvas = mock()
+    private val mockRecaptureTrigger: RecaptureTrigger = mock()
+    private val mockSignatureGenerator: BitmapSignatureGenerator = mock()
     private val fakeScheduler = FakeCaptureTaskScheduler()
     private var fakeNowNs = 0L
 
     @BeforeEach
     fun setUp() {
         whenever(mockCanvasWrapper.createCanvas(any())).thenReturn(mockCanvas)
+        whenever(mockSignatureGenerator.generateSignature(any())).thenReturn(null)
     }
 
     private fun generationContext(deadlineNs: Long): CaptureGenerationContext = CaptureGenerationContext(
@@ -769,7 +776,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
-    fun `M downgrade to a placeholder and ignore the late result W process { detector misses its deadline }`(
+    fun `M downgrade to a placeholder W process { detector misses its deadline }`(
         @StringForgery fakeScope: String
     ) {
         // Given
@@ -789,7 +796,428 @@ internal class PixelFallbackSnapshotProcessorTest {
             (FAKE_DEADLINE_NS - FAKE_NOW_NS) * PixelFallbackSnapshotProcessor.DETECTION_BUDGET_PERCENT / 100
         )
         assertPlaceholderWithoutUpload(processed.snapshot)
-        verifyNoInteractions(mockCanvasWrapper)
+    }
+
+    @Test
+    fun `M remember the late result W process { detector misses its deadline }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val fakeRegion = Rect(0, 0, 5, 5)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        val detector = SwitchableDetector()
+        val testedProcessor = createProcessor(detector)
+        val first = processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(listOf(fakeRegion)))
+        var detections = 0
+        detector.delegate = TextDetector { _, _ -> detections++ }
+
+        // When
+        val next = process(fixture, detector, testedProcessor = testedProcessor)
+
+        // Then
+        assertThat(first.snapshot.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        val inOrder = inOrder(mockCanvas, mockResourceResolver)
+        inOrder.verify(mockCanvas).drawRect(eq(fakeRegion), any<Paint>())
+        inOrder.verify(mockResourceResolver).resolveResourceIdFromBitmap(eq(fixture.bitmap), any())
+        assertResolved(next.snapshot, fakeResourceId)
+        assertThat(detections).isEqualTo(0)
+    }
+
+    @Test
+    fun `M remember the late result once W process { detector reports twice after its deadline }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
+        process(fixture, TextDetector { _, onComplete -> capturedOnComplete = onComplete })
+        fakeScheduler.scheduled.single().second()
+
+        // When
+        checkNotNull(capturedOnComplete).invoke(TextDetectionOutcome.Detected(emptyList()))
+        checkNotNull(capturedOnComplete).invoke(TextDetectionOutcome.Detected(emptyList()))
+
+        // Then
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            PixelFallbackSnapshotProcessor.IGNORED_DETECTION_MESSAGE,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M take the remembered resource without detecting W process { the same pixels resolved before }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        var detections = 0
+        val detector = TextDetector { _, onComplete ->
+            detections++
+            onComplete(TextDetectionOutcome.Detected(listOf(Rect(0, 0, 5, 5))))
+        }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        val processed = process(fixture, detector, testedProcessor = testedProcessor)
+
+        // Then
+        assertResolved(processed.snapshot, fakeResourceId)
+        assertThat(detections).isEqualTo(1)
+        verify(mockCanvasWrapper).createCanvas(fixture.bitmap)
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
+    }
+
+    @Test
+    fun `M detect again W process { the earlier detection reported Unavailable }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        var detections = 0
+        val detector = TextDetector { _, onComplete ->
+            detections++
+            onComplete(TextDetectionOutcome.Unavailable)
+        }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // Then
+        assertThat(detections).isEqualTo(2)
+    }
+
+    @Test
+    fun `M detect again W process { the pixels differ }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature + 1
+        stubResolution(fakeResourceId)
+        var detections = 0
+        val detector = TextDetector { _, onComplete ->
+            detections++
+            onComplete(TextDetectionOutcome.Detected(emptyList()))
+        }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        process(
+            fixture,
+            detector,
+            captures = listOf(PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)),
+            snapshot = fixture.twoPixelSnapshot,
+            testedProcessor = testedProcessor
+        )
+
+        // Then
+        assertThat(detections).isEqualTo(2)
+    }
+
+    @Test
+    fun `M detect every time W process { the pixels have no signature }`(@StringForgery fakeScope: String) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        stubResolution("fake-resource")
+        var detections = 0
+        val detector = TextDetector { _, onComplete ->
+            detections++
+            onComplete(TextDetectionOutcome.Detected(emptyList()))
+        }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // Then
+        assertThat(detections).isEqualTo(2)
+    }
+
+    @Test
+    fun `M detect again W process { the regions could not be painted before }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockCanvasWrapper.createCanvas(any())).thenReturn(null)
+        var detections = 0
+        val detector = TextDetector { _, onComplete ->
+            detections++
+            onComplete(TextDetectionOutcome.Detected(listOf(Rect(0, 0, 5, 5))))
+        }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // Then
+        assertThat(detections).isEqualTo(2)
+    }
+
+    @Test
+    fun `M detect again W process { the resource could not be resolved before }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(resourceId = null)
+        var detections = 0
+        val detector = TextDetector { _, onComplete ->
+            detections++
+            onComplete(TextDetectionOutcome.Detected(emptyList()))
+        }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // Then
+        assertThat(detections).isEqualTo(2)
+    }
+
+    @Test
+    fun `M request a recapture W process { a late result is remembered }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        val detector = SwitchableDetector()
+
+        // When
+        processLate(fixture, detector, createProcessor(detector), TextDetectionOutcome.Detected(emptyList()))
+
+        // Then
+        verify(mockRecaptureTrigger).requestRecapture()
+    }
+
+    @Test
+    fun `M not request a recapture W process { a late result is Unavailable }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        val detector = SwitchableDetector()
+
+        // When
+        processLate(fixture, detector, createProcessor(detector), TextDetectionOutcome.Unavailable)
+
+        // Then
+        verifyNoInteractions(mockRecaptureTrigger)
+        verifyNoInteractions(mockResourceResolver)
+    }
+
+    @Test
+    fun `M not request a recapture W process { a late result cannot be encoded }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(resourceId = null)
+        val detector = SwitchableDetector()
+
+        // When
+        processLate(fixture, detector, createProcessor(detector), TextDetectionOutcome.Detected(emptyList()))
+
+        // Then
+        verifyNoInteractions(mockRecaptureTrigger)
+    }
+
+    @Test
+    fun `M not encode W process { a late result has no regions that can be painted }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockCanvasWrapper.createCanvas(any())).thenReturn(null)
+        val detector = SwitchableDetector()
+
+        // When
+        processLate(
+            fixture,
+            detector,
+            createProcessor(detector),
+            TextDetectionOutcome.Detected(listOf(Rect(0, 0, 5, 5)))
+        )
+
+        // Then
+        verifyNoInteractions(mockResourceResolver)
+        verifyNoInteractions(mockRecaptureTrigger)
+    }
+
+    @Test
+    fun `M request one recapture W process { several late results are remembered }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature + 1
+        stubResolution(fakeResourceId)
+        val onCompletes = mutableListOf<(TextDetectionOutcome) -> Unit>()
+        process(
+            fixture,
+            TextDetector { _, onComplete -> onCompletes += onComplete },
+            captures = listOf(
+                fixture.pending,
+                PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)
+            ),
+            snapshot = fixture.twoPixelSnapshot
+        )
+        fakeScheduler.scheduled.single().second()
+
+        // When
+        onCompletes.forEach { it(TextDetectionOutcome.Detected(emptyList())) }
+
+        // Then
+        verify(mockRecaptureTrigger).requestRecapture()
+    }
+
+    @Test
+    fun `M request another recapture W process { a snapshot resolved entirely in between }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val laterBitmap: Bitmap = mock()
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(laterBitmap)) doReturn fakeSignature + 1
+        stubResolution(fakeResourceId)
+        val detector = SwitchableDetector()
+        val testedProcessor = createProcessor(detector)
+        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(emptyList()))
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(emptyList()), laterBitmap)
+
+        // Then
+        verify(mockRecaptureTrigger, times(2)).requestRecapture()
+    }
+
+    @Test
+    fun `M not request another recapture W process { a snapshot in between still has a placeholder }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val laterBitmap: Bitmap = mock()
+        val unsignedBitmap: Bitmap = mock()
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(laterBitmap)) doReturn fakeSignature + 1
+        stubResolution(fakeResourceId)
+        val detector = SwitchableDetector()
+        val testedProcessor = createProcessor(detector)
+        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(emptyList()))
+        detector.delegate = TextDetector { _, onComplete -> onComplete(TextDetectionOutcome.Unavailable) }
+        process(
+            fixture,
+            detector,
+            captures = listOf(PendingPixelCapture(fixture.pixelIdentity, fixture.ownerIdentity, unsignedBitmap)),
+            testedProcessor = testedProcessor
+        )
+
+        // When
+        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(emptyList()), laterBitmap)
+
+        // Then
+        verify(mockRecaptureTrigger).requestRecapture()
+    }
+
+    @Test
+    fun `M request another recapture W process { a snapshot without pixel captures in between }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val laterBitmap: Bitmap = mock()
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(laterBitmap)) doReturn fakeSignature + 1
+        stubResolution(fakeResourceId)
+        val detector = SwitchableDetector()
+        val testedProcessor = createProcessor(detector)
+        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(emptyList()))
+        process(fixture, detector, captures = emptyList(), testedProcessor = testedProcessor)
+
+        // When
+        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(emptyList()), laterBitmap)
+
+        // Then
+        verify(mockRecaptureTrigger, times(2)).requestRecapture()
+    }
+
+    @Test
+    fun `M not request another recapture W process { the generation expired in between }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val laterBitmap: Bitmap = mock()
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(laterBitmap)) doReturn fakeSignature + 1
+        stubResolution(fakeResourceId)
+        val detector = SwitchableDetector()
+        val testedProcessor = createProcessor(detector)
+        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(emptyList()))
+        fakeNowNs = FAKE_DEADLINE_NS + 1
+        process(fixture, detector, testedProcessor = testedProcessor)
+        fakeNowNs = 0L
+
+        // When
+        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(emptyList()), laterBitmap)
+
+        // Then
+        verify(mockRecaptureTrigger).requestRecapture()
     }
 
     @Test
@@ -824,7 +1252,32 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
-    fun `M neither paint nor encode W process { generation is over before the detector completes }`(
+    fun `M remember the result without using it W process { generation is over before the detector completes }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
+        val processed = process(fixture, TextDetector { _, onComplete -> capturedOnComplete = onComplete })
+
+        // When
+        fakeNowNs = FAKE_DEADLINE_NS + 1
+        checkNotNull(capturedOnComplete).invoke(TextDetectionOutcome.Detected(listOf(Rect(0, 0, 5, 5))))
+
+        // Then
+        verify(mockCanvasWrapper).createCanvas(fixture.bitmap)
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(eq(fixture.bitmap), any())
+        verify(mockRecaptureTrigger).requestRecapture()
+        val pixel = processed.snapshot.wireframes.single() as CapturedWireframe.Pixel
+        assertThat(pixel.resource).isEqualTo(PixelResource.Unresolved)
+    }
+
+    @Test
+    fun `M neither paint nor encode W process { generation is over before the detector completes, no signature }`(
         @StringForgery fakeScope: String
     ) {
         // Given
@@ -882,21 +1335,54 @@ internal class PixelFallbackSnapshotProcessorTest {
         }
     }
 
+    private class SwitchableDetector : TextDetector {
+        var delegate = TextDetector { _, _ -> }
+
+        override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
+            delegate.detectTextRegions(bitmap, onComplete)
+        }
+    }
+
+    private fun createProcessor(textDetector: TextDetector?) = PixelFallbackSnapshotProcessor(
+        resourceResolver = mockResourceResolver,
+        textDetector = textDetector,
+        internalLogger = mockInternalLogger,
+        detectionTimeoutScheduler = fakeScheduler,
+        recaptureTrigger = mockRecaptureTrigger,
+        signatureGenerator = mockSignatureGenerator,
+        canvasWrapper = mockCanvasWrapper
+    )
+
+    // Runs a capture whose detector only reports after the detection timeout has fired.
+    private fun processLate(
+        fixture: Fixture,
+        detector: SwitchableDetector,
+        testedProcessor: PixelFallbackSnapshotProcessor,
+        outcome: TextDetectionOutcome,
+        bitmap: Bitmap = fixture.bitmap
+    ): Processed {
+        var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
+        detector.delegate = TextDetector { _, onComplete -> capturedOnComplete = onComplete }
+        val processed = process(
+            fixture,
+            detector,
+            captures = listOf(PendingPixelCapture(fixture.pixelIdentity, fixture.ownerIdentity, bitmap)),
+            testedProcessor = testedProcessor
+        )
+        fakeScheduler.scheduled.last().second()
+        checkNotNull(capturedOnComplete).invoke(outcome)
+        return processed
+    }
+
     private fun process(
         fixture: Fixture,
         textDetector: TextDetector?,
         captures: List<PendingPixelCapture> = listOf(fixture.pending),
         snapshot: CapturedFullSnapshot = fixture.snapshot,
         deadlineNs: Long = FAKE_DEADLINE_NS,
-        results: MutableList<SnapshotProcessingResult> = mutableListOf()
+        results: MutableList<SnapshotProcessingResult> = mutableListOf(),
+        testedProcessor: PixelFallbackSnapshotProcessor = createProcessor(textDetector)
     ): Processed {
-        val testedProcessor = PixelFallbackSnapshotProcessor(
-            resourceResolver = mockResourceResolver,
-            textDetector = textDetector,
-            internalLogger = mockInternalLogger,
-            detectionTimeoutScheduler = fakeScheduler,
-            canvasWrapper = mockCanvasWrapper
-        )
         val work = testedProcessor.process(
             SnapshotProcessingRequest(generationContext(deadlineNs), snapshot, captures, fixture.identityFactory),
             SnapshotProcessingCallback { results += it }

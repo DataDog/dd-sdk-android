@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import androidx.collection.LruCache
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
@@ -20,12 +21,14 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.utils.CancellationAwareCallback
+import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapSignatureGenerator
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -40,21 +43,40 @@ import java.util.concurrent.atomic.AtomicReference
  * leave a capture unresolved or upload unmasked pixels: a detector that throws before reporting a
  * result, or does not complete within [DETECTION_BUDGET_PERCENT] of the time left when processing
  * starts, resolves that capture to a placeholder, and the rest of the snapshot still completes. Only
- * the first result a detector reports counts, even if it throws afterwards. A detection that has no
- * chance of being used is not acted on: once the generation has expired or been accepted,
- * [CaptureGenerationContext] invalidates every [CaptureWorkToken] this processor created, and a result
- * arriving then is neither masked nor encoded. A cooperative detector can skip stale work or stop
- * between inference steps. A call that blocks still holds the thread processing the snapshot: the
- * timeout ends its capture and the captures waiting behind it, but the captures that skip
- * detection start when it returns, and the snapshot is dropped at the generation deadline if that is later.
+ * the first result a detector reports counts, even if it throws afterwards. A cooperative detector can
+ * stop when the capture has expired and its result cannot be cached. A call that blocks
+ * holds the thread processing the snapshot: the timeout still ends it and the captures waiting behind
+ * it, but the captures that skip detection start when it returns, and the snapshot is dropped at the
+ * generation deadline if that is later.
+ *
+ * A result that its capture can no longer use never reaches the snapshot: once the generation has
+ * expired or been accepted, [CaptureGenerationContext] invalidates every [CaptureWorkToken] this
+ * processor created, and a capture that was given its placeholder keeps it. Such a result is still
+ * masked and encoded, only to be remembered.
+ *
+ * Each resource that was encoded after masking is remembered by the [signatureGenerator] signature of
+ * the pixels it came from, so that a later capture of the same pixels takes it without detecting
+ * again. The signature must cover every pixel, as a hit stands in for the capture: it never encodes
+ * the pixels it replaces, so a change that the signature missed shows the earlier masked pixels
+ * instead of exposing text. When a result is remembered too late for its own capture, one recapture
+ * is requested through [recaptureTrigger] so that the next capture uses it. Further ones wait for a
+ * snapshot in which every capture resolved, so that content which changes with every capture cannot
+ * keep the processor capturing.
  */
 internal class PixelFallbackSnapshotProcessor(
     private val resourceResolver: ResourceResolver,
     private val textDetector: TextDetector?,
     private val internalLogger: InternalLogger,
     private val detectionTimeoutScheduler: CaptureTaskScheduler,
+    private val recaptureTrigger: RecaptureTrigger,
+    private val signatureGenerator: BitmapSignatureGenerator = FullBitmapSignatureGenerator(),
     private val canvasWrapper: CanvasWrapper = CanvasWrapper(internalLogger)
 ) : CapturedSnapshotProcessor {
+
+    // The resource that each distinct set of pixels resolved to once its text was masked.
+    @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
+    private val resolvedContent = LruCache<Long, String>(MAX_RESOLVED_CONTENT_CACHE_SIZE)
+    private val lateRecaptureRequested = AtomicBoolean(false)
 
     override fun process(
         request: SnapshotProcessingRequest,
@@ -63,6 +85,7 @@ internal class PixelFallbackSnapshotProcessor(
         val pending = request.capturesInSnapshot()
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
+            if (pending.isEmpty()) lateRecaptureRequested.set(false)
             callback.onProcessed(
                 SnapshotProcessingResult.Completed(request.generation.id, request.snapshot as CapturedFullSnapshot)
             )
@@ -110,11 +133,18 @@ internal class PixelFallbackSnapshotProcessor(
         }
     }
 
+    private fun requestRecaptureOnce() {
+        if (lateRecaptureRequested.compareAndSet(false, true)) recaptureTrigger.requestRecapture()
+    }
+
     private fun finish(
         request: SnapshotProcessingRequest,
         outcomes: Map<Long, PixelOutcome>,
         callback: SnapshotProcessingCallback
     ) {
+        if (request.generation.isActive() && !outcomes.values.any { it is PixelOutcome.Placeholder }) {
+            lateRecaptureRequested.set(false)
+        }
         val resolvedSnapshot = applyOutcomes(request.snapshot as CapturedFullSnapshot, outcomes)
         callback.onProcessed(SnapshotProcessingResult.Completed(request.generation.id, resolvedSnapshot))
     }
@@ -198,12 +228,13 @@ internal class PixelFallbackSnapshotProcessor(
         // A capture that skips detection has none to wait for, so the timeout never applies to it.
         @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
         private val stage = AtomicReference(if (capture.skipsTextDetection) Stage.RESOLVING else Stage.PENDING)
+        private val detectionReported = AtomicBoolean(false)
 
         fun start() {
             val detector = textDetector
             when {
                 !token.isValid() -> failClosed()
-                capture.skipsTextDetection -> resolveBitmap()
+                capture.skipsTextDetection -> resolveBitmap(signature = null)
                 detector == null -> failClosed()
                 else -> detect(detector)
             }
@@ -216,14 +247,23 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
+        // The signature is taken before the detector or the masking touch the pixels.
         private fun detect(detector: TextDetector) {
             if (!advance(Stage.PENDING, Stage.DETECTING)) return
+            val signature = signatureGenerator.generateSignature(capture.bitmap)
+
+            @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and its keys are never null.
+            val remembered = signature?.let { resolvedContent.get(it) }
+            if (remembered != null) {
+                if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
+                return
+            }
             val called = guarded(DETECTION_FAILED_MESSAGE) {
                 val onComplete = object : CancellationAwareCallback<TextDetectionOutcome> {
-                    override fun shouldStop(): Boolean = !needsDetection()
+                    override fun shouldStop(): Boolean = signature == null && !needsDetection()
 
                     override fun invoke(result: TextDetectionOutcome) {
-                        onDetection(result)
+                        onDetection(result, signature)
                     }
                 }
                 detector.detectTextRegions(capture.bitmap, onComplete)
@@ -233,8 +273,8 @@ internal class PixelFallbackSnapshotProcessor(
 
         private fun needsDetection(): Boolean = stage.get() == Stage.DETECTING && token.isValid()
 
-        private fun onDetection(detection: TextDetectionOutcome) {
-            if (!advance(Stage.DETECTING, Stage.RESOLVING)) {
+        private fun onDetection(detection: TextDetectionOutcome, signature: Long?) {
+            if (!detectionReported.compareAndSet(false, true)) {
                 internalLogger.log(
                     level = InternalLogger.Level.WARN,
                     target = InternalLogger.Target.MAINTAINER,
@@ -243,32 +283,56 @@ internal class PixelFallbackSnapshotProcessor(
                 )
                 return
             }
-            resolveDetection(detection)
+            if (advance(Stage.DETECTING, Stage.RESOLVING) && token.isValid()) {
+                resolveDetection(detection, signature)
+            } else {
+                failClosed()
+                remember(detection, signature)
+            }
         }
 
-        private fun resolveDetection(detection: TextDetectionOutcome) {
-            if (!token.isValid()) {
-                failClosed()
-                return
-            }
+        private fun resolveDetection(detection: TextDetectionOutcome, signature: Long?) {
             when (detection) {
                 is TextDetectionOutcome.Unavailable -> failClosed()
                 is TextDetectionOutcome.Detected ->
-                    if (maskRegions(capture.bitmap, detection.regions)) resolveBitmap() else failClosed()
+                    if (maskRegions(capture.bitmap, detection.regions)) resolveBitmap(signature) else failClosed()
             }
         }
 
-        private fun resolveBitmap() {
+        // The signature is null for a capture that was not detected, which has nothing to remember.
+        private fun resolveBitmap(signature: Long?) {
             resourceResolver.resolveResourceIdFromBitmap(
                 capture.bitmap,
                 object : ResourceResolverCallback {
                     override fun onSuccess(resourceId: String) {
+                        if (signature != null) {
+                            @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
+                            resolvedContent.put(signature, resourceId)
+                        }
                         resolve(PixelOutcome.Resolved(resourceId))
                     }
 
                     override fun onFailure() {
                         failClosed()
                     }
+                }
+            )
+        }
+
+        // This capture has its placeholder already, so only the next capture of the same pixels gains.
+        private fun remember(detection: TextDetectionOutcome, signature: Long?) {
+            if (signature == null || detection !is TextDetectionOutcome.Detected) return
+            if (!maskRegions(capture.bitmap, detection.regions)) return
+            resourceResolver.resolveResourceIdFromBitmap(
+                capture.bitmap,
+                object : ResourceResolverCallback {
+                    override fun onSuccess(resourceId: String) {
+                        @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
+                        resolvedContent.put(signature, resourceId)
+                        requestRecaptureOnce()
+                    }
+
+                    override fun onFailure() = Unit
                 }
             )
         }
@@ -362,7 +426,10 @@ internal class PixelFallbackSnapshotProcessor(
         internal const val MASKING_FAILED_MESSAGE =
             "Painting the detected text regions failed; the pixel capture is replaced by a placeholder"
         internal const val IGNORED_DETECTION_MESSAGE =
-            "Text detection completed more than once or too late; the extra result is ignored"
+            "Text detection completed more than once; the extra result is ignored"
+
+        // A signature and a short resource id each: room for every distinct pixel capture on screen at once.
+        private const val MAX_RESOLVED_CONTENT_CACHE_SIZE = 200
     }
 }
 
