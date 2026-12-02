@@ -26,7 +26,7 @@ internal class RulesEvaluatorAllocationsTest {
 
     @ParameterizedTest(name = "time zone {0}")
     @ValueSource(strings = ["UTC", "Pacific/Kiritimati", "America/Los_Angeles", "Asia/Kathmandu"])
-    fun `M include the start and exclude the end W evaluate() {time range, any default time zone}`(zone: String) {
+    fun `M include the start and the end W evaluate() {time range, any default time zone}`(zone: String) {
         // Given
         val defaultZone = TimeZone.getDefault()
         val builder = windowFlag(START_MS, END_MS)
@@ -36,13 +36,15 @@ internal class RulesEvaluatorAllocationsTest {
             TimeZone.setDefault(TimeZone.getTimeZone(zone))
 
             // When
-            val values = listOf(START_MS - 1, START_MS, END_MS - 1, END_MS).map {
+            val values = listOf(START_MS - 1, START_MS, END_MS - 1, END_MS, END_MS + 1).map {
                 evaluator.evaluate(FLAG, "default", context(), it).value
             }
 
             // Then
-            // Time coordinates are Unix milliseconds: the default time zone does not change them.
-            assertThat(values).containsExactly("fallback", "window", "window", "fallback")
+            // Like the server's evaluator, the allocation is inactive only before its start or after its end. The
+            // browser SDK excludes the end instant. Time coordinates are Unix milliseconds: the default time zone
+            // does not change them.
+            assertThat(values).containsExactly("fallback", "window", "window", "window", "fallback")
         } finally {
             TimeZone.setDefault(defaultZone)
         }
@@ -97,7 +99,9 @@ internal class RulesEvaluatorAllocationsTest {
                     null,
                     partitionKey = listOf(key),
                     splits = listOf(
-                        // MD5("test-flag-alice") starts with bytes whose unsigned value modulo 10000 is 1556.
+                        // MD5("test-flag-alice") starts with bytes whose unsigned value modulo 10000 is 1556. A
+                        // shard range excludes its upper bound, unlike a time range.
+                        split(1, ranges = listOf(range(1550, 1556)), reason = UfcReason.SPLIT),
                         split(0, ranges = listOf(range(1556, 1557)), reason = UfcReason.SPLIT),
                         split(1, ranges = listOf(range(null, null)), reason = UfcReason.SPLIT)
                     )
@@ -108,7 +112,45 @@ internal class RulesEvaluatorAllocationsTest {
 
         // Then
         assertThat(evaluator.evaluate(FLAG, "", context("alice"), NOW_MS).value).isEqualTo("in")
+        // MD5("test-flag-bob") gives the shard 4787.
         assertThat(evaluator.evaluate(FLAG, "", context("bob"), NOW_MS).value).isEqualTo("out")
+    }
+
+    @Test
+    fun `M include the end of the time range only W evaluate() {time and shard partition keys}`() {
+        // Given
+        val builder = RulesConfigurationBuilder()
+        builder.flag(
+            FLAG,
+            UfcVariationType.STRING,
+            listOf(
+                builder.variation("in", builder.stringValue("in")),
+                builder.variation("out", builder.stringValue("out"))
+            ),
+            listOf(
+                allocation(
+                    "holdout",
+                    null,
+                    partitionKey = listOf(timeKey(), shardKey("test-flag-", builder.targetingKey(), 10_000)),
+                    splits = listOf(
+                        split(0, ranges = listOf(range(START_MS, END_MS), range(0, 1556)), reason = UfcReason.SPLIT),
+                        split(1, ranges = listOf(range(START_MS, END_MS), range(null, null)), reason = UfcReason.SPLIT)
+                    )
+                ),
+                allocation("fallback", null, splits = listOf(split(0)))
+            )
+        )
+        val evaluator = builder.evaluator()
+
+        // When
+        val atEnd = evaluator.evaluate(FLAG, "default", context("alice"), END_MS)
+        val afterEnd = evaluator.evaluate(FLAG, "default", context("alice"), END_MS + 1)
+
+        // Then
+        // At the end instant, the holdout is still active, and alice's shard 1556 is outside [0, 1556).
+        assertThat(atEnd.value).isEqualTo("out")
+        assertThat(atEnd.assignment?.allocationKey).isEqualTo("holdout")
+        assertThat(afterEnd.assignment?.allocationKey).isEqualTo("fallback")
     }
 
     @Test

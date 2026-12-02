@@ -14,7 +14,8 @@ import com.datadog.android.flags.internal.rules.UfcCondition.Kind
  * For each allocation, in order:
  * 1. When the allocation has time partition keys, at least one split must contain the clock reading on them.
  *    Like the server's evaluator, this check runs before targeting, so an allocation outside its time window
- *    evaluates no condition and no prerequisite.
+ *    evaluates no condition and no prerequisite. Also like the server's evaluator, a time range includes its end
+ *    instant (see [containsCoordinate]).
  * 2. The targeting condition must match. An allocation without one matches every context.
  * 3. The first split whose ranges contain the partition coordinates is selected. A coordinate is computed only for
  *    a range that bounds it: the clock reading for a time partition key, the shard of the attribute for an MD5
@@ -47,7 +48,9 @@ internal class RulesFlagResolver(
 
     private fun isInTimeRange(prepared: PreparedAllocation): Boolean = prepared.timeDimensions.isEmpty() ||
         prepared.allocation.splits.any { split ->
-            prepared.timeDimensions.all { split.ranges[it].containsUnsigned(session.evaluationTimeMs) }
+            prepared.timeDimensions.all {
+                split.ranges[it].containsCoordinate(session.evaluationTimeMs, isTimeRange = true)
+            }
         }
 
     /**
@@ -142,7 +145,9 @@ internal class RulesPartitionCoordinates(
     /** Whether every range of [split] contains its coordinate. An unbounded range needs no coordinate. */
     fun contains(split: UfcSplit): Boolean = split.ranges.indices.all { dimension ->
         val range = split.ranges[dimension]
-        (range.from == null && range.to == null) || coordinate(dimension)?.let { range.containsUnsigned(it) } == true
+        val isTimeRange = allocation.partitionKey[dimension].kind is UfcPartitionKey.Kind.Time
+        (range.from == null && range.to == null) ||
+            coordinate(dimension)?.let { range.containsCoordinate(it, isTimeRange) } == true
     }
 
     private fun coordinate(dimension: Int): Long? = values[dimension] ?: compute(dimension)?.also {
@@ -178,10 +183,21 @@ internal class RulesPartitionCoordinates(
     }
 }
 
-/** Whether the half-open range contains [coordinate], with the bounds read as unsigned 64-bit integers. */
-internal fun UfcPartitionRange.containsUnsigned(coordinate: Long): Boolean {
+/**
+ * Whether the range contains [coordinate], with the bounds read as unsigned 64-bit integers. The lower bound is
+ * included. `ufc.proto` says that every range excludes its upper bound, and a shard range does. A time range includes
+ * it, like the server's evaluator: the converter writes the end instant of an allocation as this bound, and the
+ * server keeps the allocation active until the clock is after its end instant. The browser SDK excludes it.
+ */
+internal fun UfcPartitionRange.containsCoordinate(coordinate: Long, isTimeRange: Boolean): Boolean {
+    val value = coordinate.toULong()
     val lower = from
     val upper = to
-    return (lower == null || coordinate.toULong() >= lower.toULong()) &&
-        (upper == null || coordinate.toULong() < upper.toULong())
+    val isAboveLower = lower == null || value >= lower.toULong()
+    val isBelowUpper = when {
+        upper == null -> true
+        isTimeRange -> value <= upper.toULong()
+        else -> value < upper.toULong()
+    }
+    return isAboveLower && isBelowUpper
 }
