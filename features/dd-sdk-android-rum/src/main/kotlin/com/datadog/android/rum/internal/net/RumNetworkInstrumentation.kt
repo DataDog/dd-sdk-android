@@ -129,14 +129,23 @@ class RumNetworkInstrumentation internal constructor(
      * @param requestInfo the request information
      * @param throwable the error that occurred
      */
-    fun stopResourceWithError(requestInfo: HttpRequestInfo, throwable: Throwable) = ifRumEnabled { sdkCore ->
+    fun stopResourceWithError(requestInfo: HttpRequestInfo, throwable: Throwable) =
+        stopResourceWithError(requestInfo, throwable, emptyMap(), null)
+
+    /** Stops a failed resource while retaining transport-specific metadata and an available HTTP status. */
+    fun stopResourceWithError(
+        requestInfo: HttpRequestInfo,
+        throwable: Throwable,
+        attributes: Map<String, Any?>,
+        statusCode: Int?
+    ) = ifRumEnabled { sdkCore ->
         sdkCore.networkMonitor?.stopResourceWithError(
             buildResourceId(requestInfo, generateUuid = false),
-            null,
+            statusCode,
             ERROR_MSG_FORMAT.format(Locale.US, networkInstrumentationName, requestInfo.method, requestInfo.url),
             RumErrorSource.NETWORK,
             throwable,
-            rumResourceAttributesProvider.onProvideAttributes(requestInfo, null, throwable)
+            attributes + rumResourceAttributesProvider.onProvideAttributes(requestInfo, null, throwable)
         )
     }
 

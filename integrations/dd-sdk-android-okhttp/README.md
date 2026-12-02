@@ -6,9 +6,21 @@ See the dedicated [Datadog SDK instrumentation for OkHttp documentation][1] to l
 
 ## LLM tracking proof of concept
 
-On the LLM POC branch, the classic `DatadogInterceptor` adds `llm.estimated_cost` to
-JSON and streamed LLM resources when the response contains a recognized model and
-both input and output token counts. The value is a `Double` in US dollars:
+On the LLM POC branch, both the classic `DatadogInterceptor` and
+`configureDatadogInstrumentation` with a `RumNetworkInstrumentationConfiguration`
+attach the same LLM metadata to requests to OpenAI, Anthropic and Gemini. Both paths
+use the same provider detection, response parser, streaming-body wrapper and pricing.
+RUM must be enabled; configuring only APM tracing does not produce LLM RUM attributes.
+
+JSON response bodies remain readable by the app. SSE responses are observed as the
+app reads them, without reading ahead; their RUM resource stops at EOF, close or a
+read failure. Streaming timings are omitted for non-2xx HTTP responses. Connection
+failures retain the provider, requested model and key-presence metadata when available.
+Non-LLM hosts are not parsed. Response capture is limited to 512 KiB, so oversized
+responses may have no model or usage metadata. Cronet is outside this POC.
+
+`llm.estimated_cost` is added to JSON and streamed LLM resources when the response
+contains a recognized model and both input and output token counts. The value is a `Double` in US dollars:
 `(input tokens × input price + output tokens × output price) / 1,000,000`.
 
 The table matches the iOS POC rates checked on December 2, 2026:

@@ -501,6 +501,40 @@ internal class RumNetworkInstrumentationTest {
     }
 
     @Test
+    fun `M preserve failure metadata and customer precedence W stopResourceWithError()`(
+        @Forgery fakeThrowable: Throwable,
+        @StringForgery fakeSharedKey: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeAttributes = forge.aMap { forge.aString() to forge.aString() } + (fakeSharedKey to "transport")
+        val fakeProviderAttributes = mapOf(fakeSharedKey to "customer")
+        whenever(
+            mockRumResourceAttributesProvider.onProvideAttributes(
+                any<HttpRequestInfo>(),
+                anyOrNull<HttpResponseInfo>(),
+                anyOrNull()
+            )
+        ) doReturn fakeProviderAttributes
+
+        // When
+        testedInstrumentation.stopResourceWithError(fakeRequestInfo, fakeThrowable, fakeAttributes, 200)
+
+        // Then
+        argumentCaptor<Map<String, Any?>> {
+            verify(mockRumMonitor).stopResourceWithError(
+                any<ResourceId>(),
+                eq(200),
+                any<String>(),
+                eq(RumErrorSource.NETWORK),
+                eq(fakeThrowable),
+                capture()
+            )
+            assertThat(firstValue).isEqualTo(fakeAttributes + fakeProviderAttributes)
+        }
+    }
+
+    @Test
     fun `M log warning W reportInstrumentationError()`(
         @StringForgery fakeErrorMessage: String
     ) {

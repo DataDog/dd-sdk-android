@@ -7,6 +7,7 @@
 package com.datadog.android.okhttp.internal
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.rum.internal.net.RumNetworkInstrumentation
 import com.datadog.android.rum.internal.net.verifyReportInstrumentationError
@@ -23,6 +24,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -40,6 +42,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.isA
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.io.IOException
@@ -76,6 +79,9 @@ internal class RumInstrumentationOkHttpAdapterTest {
     @Mock
     lateinit var mockDistributedTracingInstrumentation: ApmNetworkInstrumentation
 
+    @Mock
+    lateinit var mockResponseBody: ResponseBody
+
     @StringForgery(regex = "http(s?)://[a-z]+\\.com/[a-z]+")
     lateinit var fakeUrl: String
 
@@ -102,6 +108,24 @@ internal class RumInstrumentationOkHttpAdapterTest {
             mockRumNetworkInstrumentation,
             null
         )
+    }
+
+    @Test
+    fun `M leave LLM bodies untouched W intercept() {RUM disabled}`() {
+        // Given
+        val llmRequest = Request.Builder().url("https://api.openai.com/v1/chat/completions").build()
+        whenever(mockChain.request()) doReturn llmRequest
+        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn null
+        val fakeResponse = forgeResponse(200).newBuilder()
+            .header("Content-Type", "application/json").body(mockResponseBody).build()
+        whenever(mockChain.proceed(any())) doReturn fakeResponse
+
+        // When
+        val response = testedInterceptor.intercept(mockChain)
+
+        // Then
+        assertThat(response).isSameAs(fakeResponse)
+        verifyNoInteractions(mockResponseBody)
     }
 
     @Test
@@ -147,7 +171,9 @@ internal class RumInstrumentationOkHttpAdapterTest {
         verify(mockRumNetworkInstrumentation).startResource(any<OkHttpRequestInfo>())
         verify(mockRumNetworkInstrumentation).stopResourceWithError(
             any<OkHttpRequestInfo>(),
-            any<Throwable>()
+            any<Throwable>(),
+            eq(emptyMap<String, Any?>()),
+            eq(null)
         )
     }
 

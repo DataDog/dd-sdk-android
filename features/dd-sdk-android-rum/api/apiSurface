@@ -256,6 +256,7 @@ class com.datadog.android.rum.internal.net.RumNetworkInstrumentation
   fun startResource(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo)
   fun stopResource(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, responseInfo: com.datadog.android.api.instrumentation.network.HttpResponseInfo, attributes: Map<String, Any?> = emptyMap())
   fun stopResourceWithError(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, throwable: Throwable)
+  fun stopResourceWithError(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, throwable: Throwable, attributes: Map<String, Any?>, statusCode: Int?)
   fun reportInstrumentationError(message: () -> String)
   companion object 
     fun buildResourceId(request: com.datadog.android.api.instrumentation.network.HttpRequestInfo, generateUuid: Boolean): com.datadog.android.rum.resource.ResourceId
