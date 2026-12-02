@@ -472,6 +472,27 @@ internal class RumViewManagerScopeTest {
     }
 
     @Test
+    fun `M not notify view changed W handleEvent(AddFeatureFlagEvaluation) { bg view }`(
+        forge: Forge
+    ) {
+        // Given
+        testedScope.applicationDisplayed = true
+        testedScope.handleEvent(forge.validBackgroundEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // When
+        testedScope.handleEvent(
+            forge.addFeatureFlagEvaluationEvent(),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertThat(testedScope.childrenScopes.single().type).isEqualTo(RumViewType.BACKGROUND)
+        verifyNoInteractions(mockViewChangedListener)
+    }
+
+    @Test
     fun `M start a bg ViewScope W handleEvent { stopped view, event is relevant }`(
         forge: Forge
     ) {
@@ -739,6 +760,28 @@ internal class RumViewManagerScopeTest {
                 assertThat(it.frameRateVitalMonitor).isInstanceOf(NoOpVitalMonitor::class.java)
                 assertThat(it.type).isEqualTo(RumViewType.APPLICATION_LAUNCH)
             }
+    }
+
+    @Test
+    fun `M not notify view changed W handleEvent(AddFeatureFlagEvaluation) { AppLaunch view }`(
+        forge: Forge
+    ) {
+        // Given
+        DdRumContentProvider.processImportance = RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        testedScope.applicationDisplayed = false
+        testedScope.handleEvent(forge.applicationStartedEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // When
+        testedScope.handleEvent(
+            forge.addFeatureFlagEvaluationEvent(),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertThat(testedScope.childrenScopes.single().type).isEqualTo(RumViewType.APPLICATION_LAUNCH)
+        verifyNoInteractions(mockViewChangedListener)
     }
 
     @Test
