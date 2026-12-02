@@ -26,6 +26,7 @@ import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.internal.rum.RumViewType
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
+import com.datadog.android.internal.utils.isOrIsCausedByOutOfMemoryError
 import com.datadog.android.internal.utils.loggableStackTrace
 import com.datadog.android.rum.RumActionType
 import com.datadog.android.rum.RumAttributes
@@ -53,6 +54,8 @@ import com.datadog.android.rum.internal.metric.networksettled.NetworkSettledMetr
 import com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener
 import com.datadog.android.rum.internal.monitor.StorageEvent
 import com.datadog.android.rum.internal.profiling.isProfilerRunning
+import com.datadog.android.rum.internal.profiling.isProfilingOomTriggerRegistered
+import com.datadog.android.rum.internal.profiling.resolveOomErrorProfilingStatus
 import com.datadog.android.rum.internal.profiling.resolveProfilingQuotaReason
 import com.datadog.android.rum.internal.toError
 import com.datadog.android.rum.internal.toLongTask
@@ -751,21 +754,24 @@ internal open class RumViewScope(
         )
 
         val errorId = UUID.randomUUID().toString()
+        val isOomError = event.throwable.isOrIsCausedByOutOfMemoryError()
         // region profiling
-        var profilingStatus: ErrorEvent.Profiling? = null
         // Fatal ANR comes from last session, in this case we don't attach it to Profiling Event.
         // TODO RUM-15344: address non-fatal ANR over Android API 30
-        if (!isFatal) {
-            profilingStatus = if (isTriggeredByProfiling) {
-                resolveErrorProfilingStatus(datadogContext)
-                    ?: ErrorEvent.Profiling(
-                        status = ErrorEvent.ProfilingStatus.RUNNING
-                    )
-            } else if (event.throwable is ANRException) {
-                resolveErrorProfilingStatus(datadogContext)
-            } else {
-                null
-            }
+        val profilingStatus = when {
+            isOomError && datadogContext.isProfilingOomTriggerRegistered() ->
+                datadogContext.resolveOomErrorProfilingStatus(sessionId)
+
+            isFatal -> null
+
+            isTriggeredByProfiling -> resolveErrorProfilingStatus(datadogContext)
+                ?: ErrorEvent.Profiling(
+                    status = ErrorEvent.ProfilingStatus.RUNNING
+                )
+
+            event.throwable is ANRException -> resolveErrorProfilingStatus(datadogContext)
+
+            else -> null
         }
         // end region
 
@@ -932,7 +938,7 @@ internal open class RumViewScope(
             // Best-effort signal: for fatal crashes there is no onSuccess callback
             // (the app is crashing), so we send the signal immediately after
             // submitting the write.
-            if (event.throwable is OutOfMemoryError) {
+            if (isOomError) {
                 sdkCore.getFeature(Feature.PROFILING_FEATURE_NAME)?.sendEvent(
                     ProfilerEvent.RumOomErrorEvent(
                         id = errorId,
