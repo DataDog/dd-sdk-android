@@ -39,9 +39,10 @@ internal class ExtendedEvaluationDetailsProducerTest {
             doLog = false
         )
         val dependencies = listOf(
-            ResolvedDependencyEvaluation("decrypted-parent", selected, isPresentInAssignment = true),
+            ResolvedDependencyEvaluation("nested-parent", selected, isPresentInAssignment = true),
             ResolvedDependencyEvaluation("diamond-left", reachedNotPresent, isPresentInAssignment = false),
-            ResolvedDependencyEvaluation("diamond-shared", errorCode = "NATIVE_ONLY", errorMessage = "secret")
+            ResolvedDependencyEvaluation("diamond-shared", errorCode = "NATIVE_ONLY", errorMessage = "secret"),
+            ResolvedDependencyEvaluation("diamond-right", reachedNotPresent, isPresentInAssignment = false)
         )
         val inspected = mutableListOf<String>()
 
@@ -55,11 +56,11 @@ internal class ExtendedEvaluationDetailsProducerTest {
         val result = ExtendedEvaluationDetailsCodec.decode(encoded)
 
         // Then
-        assertThat(inspected).containsExactly("decrypted-parent")
+        assertThat(inspected).containsExactly("nested-parent")
         val envelope = checkNotNull(result) { "Expected a valid envelope" }
         assertThat(encoded).doesNotContain("evaluatedAtMs", "observeFullEvaluationData")
         assertThat(envelope.parentEvaluations.map { it.flagKey })
-            .containsExactly("decrypted-parent", "diamond-left", "diamond-shared")
+            .containsExactly("nested-parent", "diamond-left", "diamond-shared", "diamond-right")
         val first = envelope.parentEvaluations[0]
         assertThat(first.valueType).isEqualTo(EvaluationValueType.OBJECT)
         assertThat(first.value.toString()).isEqualTo("{\"a\":1,\"z\":2}")

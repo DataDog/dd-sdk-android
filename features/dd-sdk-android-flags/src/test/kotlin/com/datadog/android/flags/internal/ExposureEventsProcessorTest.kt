@@ -109,6 +109,25 @@ internal class ExposureEventsProcessorTest {
     }
 
     @Test
+    fun `M admit after captured hit is evicted W isEventRecorded() then processEvent()`() {
+        // Given
+        val fakeContext = EvaluationContext(targetingKey = fakeTargetingKey)
+        testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
+        val capturedHit = testedProcessor.isEventRecorded(fakeFlagKey, fakeContext, fakeFlag)
+        repeat(5_000) { index ->
+            testedProcessor.processEvent("eviction-$index", fakeContext, fakeFlag)
+        }
+
+        // When
+        val liveAdmission = testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
+
+        // Then
+        assertThat(capturedHit).isTrue()
+        assertThat(liveAdmission).isFalse()
+        verify(mockRecordWriter, times(5_002)).write(any())
+    }
+
+    @Test
     fun `M report a new exposure W processEvent() {variant or serial id changes}`(
         @StringForgery fakeOtherVariationKey: String,
         @LongForgery(min = 0L, max = Long.MAX_VALUE - 1) fakeSerialId: Long

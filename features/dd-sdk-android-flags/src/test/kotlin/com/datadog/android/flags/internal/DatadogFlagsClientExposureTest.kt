@@ -19,6 +19,7 @@ import com.datadog.android.flags.internal.model.SplitFeature
 import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.model.UnparsedFlag
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
@@ -39,6 +40,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -46,6 +48,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -220,6 +223,8 @@ internal class DatadogFlagsClientExposureTest {
     fun `M admit parent then root from immutable facts W observeOpenFeatureEvaluation`() {
         val parent = record("parent", exposureCacheHit = true)
         val root = record("root", exposureCacheHit = false)
+        whenever(mockProcessor.processEvent(eq("parent"), eq(fakeContext), any())) doReturn true
+        whenever(mockProcessor.processEvent(eq("root"), eq(fakeContext), any())) doReturn false
 
         testedClient.observeOpenFeatureEvaluation(
             fakeContext,
@@ -231,6 +236,68 @@ internal class DatadogFlagsClientExposureTest {
             verify(mockProcessor).processEvent(eq("parent"), eq(fakeContext), any())
             verify(mockProcessor).processEvent(eq("root"), eq(fakeContext), any())
         }
+    }
+
+    @Test
+    fun `M evaluate and annotate selected parent without exposure W observeOpenFeatureEvaluation {doLog false}`() {
+        testedClient = newClient(ExperimentationOptOut(), rumEnabled = true)
+        val parent = record("parent", doLog = false)
+
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(record("root"), listOf(parent)),
+            telemetryOptedOut = false
+        )
+
+        verify(mockEvaluationsFeature).processEvaluationAt(
+            flagKey = eq("parent"),
+            context = eq(fakeContext),
+            variantKey = eq("variant"),
+            allocationKey = eq("allocation"),
+            errorCode = isNull(),
+            errorMessage = isNull(),
+            observeFullEvaluationData = eq(false),
+            telemetryTargetingKey = eq(fakeContext.targetingKey),
+            preparedTargetingKey = anyOrNull(),
+            features = eq(emptyMap()),
+            evaluatedAtMs = eq(1_700_000_000_123L)
+        )
+        verify(mockRumEvaluationLogger).logEvaluation("parent", "variant")
+        verify(mockProcessor, never()).processEvent(eq("parent"), any(), any())
+    }
+
+    @Test
+    fun `M emit one canonical evaluation for failed parent W observeOpenFeatureEvaluation`() {
+        testedClient = newClient(ExperimentationOptOut(), rumEnabled = true)
+        val parent = record(
+            "parent",
+            reason = "ERROR",
+            errorCode = "GENERAL",
+            present = false,
+            doLog = false
+        )
+
+        testedClient.observeOpenFeatureEvaluation(
+            fakeContext,
+            _FlagsInternalProxy.ExtendedEvaluationDetails(record("root"), listOf(parent)),
+            telemetryOptedOut = false
+        )
+
+        verify(mockEvaluationsFeature, times(1)).processEvaluationAt(
+            flagKey = eq("parent"),
+            context = eq(fakeContext),
+            variantKey = isNull(),
+            allocationKey = isNull(),
+            errorCode = eq("GENERAL"),
+            errorMessage = isNull(),
+            observeFullEvaluationData = eq(false),
+            telemetryTargetingKey = eq(fakeContext.targetingKey),
+            preparedTargetingKey = anyOrNull(),
+            features = eq(emptyMap()),
+            evaluatedAtMs = eq(1_700_000_000_123L)
+        )
+        verify(mockRumEvaluationLogger, never()).logEvaluation(eq("parent"), any())
+        verify(mockProcessor, never()).processEvent(eq("parent"), any(), any())
     }
 
     @ParameterizedTest
@@ -293,6 +360,39 @@ internal class DatadogFlagsClientExposureTest {
             verify(mockProcessor).processEvent(eq("parent"), eq(fakeContext), any())
             verify(mockProcessor).processEvent(eq("root"), eq(fakeContext), any())
         }
+    }
+
+    @Test
+    fun `M retain captured assignment after repository snapshot replacement W OpenFeature finalize`() {
+        // Given
+        install(fakeFlag)
+        val proxy = _FlagsInternalProxy(testedClient)
+        val resolved = testedClient.resolveForOpenFeature(fakeFlagKey, false)
+        val capturedDetails = _FlagsInternalProxy.OpenFeatureEvaluationDetails(
+            flagKey = fakeFlagKey,
+            value = resolved.value,
+            valueType = "boolean",
+            variant = resolved.variant,
+            reason = resolved.reason?.name,
+            errorCode = resolved.errorCode?.name,
+            errorMessage = resolved.errorMessage,
+            metadata = _FlagsInternalProxy.FlagMetadataReader(resolved.flagMetadata::get)
+        )
+        val replacementContext = EvaluationContext("replacement-subject")
+        val replacement = fakeFlag.copy(allocationKey = "replacement-allocation", variationKey = "replacement-variant")
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn
+            FlagEvaluationSnapshot(replacement, replacementContext, false)
+        clearInvocations(mockFlagsRepository, mockProcessor)
+
+        // When
+        proxy.observeOpenFeatureEvaluation(fakeContext, capturedDetails)
+
+        // Then
+        verifyNoInteractions(mockFlagsRepository)
+        val flag = argumentCaptor<UnparsedFlag>()
+        verify(mockProcessor).processEvent(eq(fakeFlagKey), eq(fakeContext), flag.capture())
+        assertThat(flag.firstValue.allocationKey).isEqualTo(fakeFlag.allocationKey)
+        assertThat(flag.firstValue.variationKey).isEqualTo(fakeFlag.variationKey)
     }
 
     @Test
