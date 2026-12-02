@@ -77,9 +77,6 @@ internal enum class RejectKind(val libddRcError: String?) {
     /** A name constraint check went over the comparison budget. */
     CHAIN_WALK_LIMITS("ChainVerify:ChainWalkLimits"),
 
-    /** All explicit checks passed, but the platform PKIX validator rejected the chain. */
-    PLATFORM_PKIX(null),
-
     /** The payload signature does not verify under the leaf key. */
     SIGNATURE("Signature")
 }

@@ -60,8 +60,8 @@ internal object Fixtures {
     fun read(path: String): ByteArray = platformReadFixture(path)
 
     /** A verifier for [case], with the case certificates added. */
-    fun verifierFor(case: Case, usePlatformPkix: Boolean = true, timeMillis: Long = verificationTimeMillis) =
-        SignedPayloadVerifier(trustedRoots, case.endpointHostname, { timeMillis }, usePlatformPkix).also {
+    fun verifierFor(case: Case, timeMillis: Long = verificationTimeMillis) =
+        SignedPayloadVerifier(trustedRoots, case.endpointHostname, { timeMillis }).also {
             it.addCertificates(case.certs)
         }
 

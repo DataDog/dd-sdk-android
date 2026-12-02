@@ -180,26 +180,15 @@ internal class MutationFuzzTest {
         val times = (0 until 1000).map { random.nextLong() ushr 23 } + // 0 to about year 2039, in ms.
             listOf(notBefore, notAfter, notBefore - 1, notAfter + 1).map { it * 1000 } +
             listOf(notAfter * 1000 + 999, notBefore * 1000 - 1, -1L, 0L, Long.MAX_VALUE, Long.MIN_VALUE)
-        for (pkix in listOf(true, false)) {
-            for (t in times) {
-                val v = Fixtures.verifierFor(valid, usePlatformPkix = pkix, timeMillis = t)
-                val seconds = Math.floorDiv(t, 1000L)
-                val want = seconds in notBefore..notAfter
-                val result = v.verify(valid.payload, valid.envelope)
-                assertEquals("t=$t pkix=$pkix: $result", want, result == VerifyResult.Accepted)
-                if (!want) {
-                    val kind = (result as VerifyResult.Rejected).kind
-                    assertEquals(
-                        if (seconds <
-                            notBefore
-                        ) {
-                            RejectKind.CERT_NOT_YET_VALID
-                        } else {
-                            RejectKind.CERT_EXPIRED
-                        },
-                        kind
-                    )
-                }
+        for (t in times) {
+            val v = Fixtures.verifierFor(valid, timeMillis = t)
+            val seconds = Math.floorDiv(t, 1000L)
+            val want = seconds in notBefore..notAfter
+            val result = v.verify(valid.payload, valid.envelope)
+            assertEquals("t=$t: $result", want, result == VerifyResult.Accepted)
+            if (!want) {
+                val kind = (result as VerifyResult.Rejected).kind
+                assertEquals(if (seconds < notBefore) RejectKind.CERT_NOT_YET_VALID else RejectKind.CERT_EXPIRED, kind)
             }
         }
     }

@@ -19,16 +19,13 @@ package com.datadog.android.flags.internal.signing.payload
  * @param endpointHostname the RC endpoint, for example `config.datadoghq.com`, or an IP
  *   address. The leaf must have a DNS SAN (or an iPAddress SAN) that matches it (the DC pin).
  * @param clock gives the verification time in Unix epoch milliseconds.
- * @param usePlatformPkix if true, a chain must also pass the platform `CertPathValidator`.
- *   The default is false: PKIX rejects some chains that libdd-rc accepts.
  * @throws IllegalArgumentException if a root does not load or the hostname is not valid
  *   (libdd-rc `Setup`).
  */
 internal class SignedPayloadVerifier(
     trustedRootsDer: List<ByteArray>,
     endpointHostname: String,
-    private val clock: () -> Long,
-    private val usePlatformPkix: Boolean = false
+    private val clock: () -> Long
 ) {
     private val roots: Map<String, ParsedCertificate>
     private val hostname: ByteArray
@@ -132,12 +129,6 @@ internal class SignedPayloadVerifier(
 
         val now = Math.floorDiv(nowMillis, 1000L)
         verifyChain(path, root, now)
-
-        if (usePlatformPkix) {
-            PlatformPkix.validate(path.map { it.der }, root.der, now * 1000L)?.let {
-                fail(RejectKind.PLATFORM_PKIX, "platform PKIX rejected the chain: $it")
-            }
-        }
 
         // The payload signature. libdd-rc uses only the leaf key bits, as an ECDSA P-256 key.
         if (!Ecdsa.verifyP256(leaf.key, payload, envelope.signature)) {

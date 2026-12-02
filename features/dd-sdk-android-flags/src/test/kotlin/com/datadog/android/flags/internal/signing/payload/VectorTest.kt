@@ -12,15 +12,14 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 
 /**
- * Runs every case in the shared `vectors.json` (libdd-rc-mobile-spike), with and without
- * the platform PKIX gate. Each rejection kind must map to the `libdd_rc_error` of the case.
+ * Runs every case in the shared `vectors.json` (ffe-system-test-data). Each rejection kind must map to the `libdd_rc_error` of the case.
  */
 internal class VectorTest {
 
-    @ParameterizedTest(name = "{0} pkix={1}")
+    @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
-    fun `M give the libdd-rc result W verify() { shared vector }`(case: Fixtures.Case, usePlatformPkix: Boolean) {
-        val result = Fixtures.verifierFor(case, usePlatformPkix).verify(case.payload, case.envelope)
+    fun `M give the libdd-rc result W verify() { shared vector }`(case: Fixtures.Case) {
+        val result = Fixtures.verifierFor(case).verify(case.payload, case.envelope)
         if (case.expectedAccept) {
             assertEquals("${case.name}: ${case.description}", VerifyResult.Accepted, result)
         } else {
@@ -35,7 +34,7 @@ internal class VectorTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
-    fun `M match the proto bytes W encode() { envelope fields }`(case: Fixtures.Case, usePlatformPkix: Boolean) {
+    fun `M match the proto bytes W encode() { envelope fields }`(case: Fixtures.Case) {
         val expected = Fixtures.envelope(Fixtures.hex(case.certIdHex), Fixtures.base64(case.signatureB64))
         assertArrayEquals(expected, case.envelope)
     }
@@ -48,6 +47,6 @@ internal class VectorTest {
     companion object {
         @JvmStatic
         fun cases(): List<Arguments> =
-            Fixtures.cases.flatMap { c -> listOf(Arguments.of(c, true), Arguments.of(c, false)) }
+            Fixtures.cases.map { Arguments.of(it) }
     }
 }
