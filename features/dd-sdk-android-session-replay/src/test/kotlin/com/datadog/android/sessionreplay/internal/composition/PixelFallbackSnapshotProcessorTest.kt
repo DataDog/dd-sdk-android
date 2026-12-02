@@ -1321,6 +1321,219 @@ internal class PixelFallbackSnapshotProcessorTest {
         verifyNoInteractions(mockResourceResolver)
     }
 
+    @Test
+    fun `M detect once and resolve both W process { two captures have the same pixels }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        val onCompletes = mutableListOf<(TextDetectionOutcome) -> Unit>()
+        val processed = process(
+            fixture,
+            TextDetector { _, onComplete -> onCompletes += onComplete },
+            captures = listOf(
+                fixture.pending,
+                PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)
+            ),
+            snapshot = fixture.twoPixelSnapshot
+        )
+        assertThat(processed.results).isEmpty()
+
+        // When
+        onCompletes.single()(TextDetectionOutcome.Detected(emptyList()))
+
+        // Then
+        val resolved = PixelResource.Resolved(fakeResourceId, "image/webp")
+        assertThat(processed.snapshot.wireframes.map { (it as CapturedWireframe.Pixel).resource })
+            .containsExactly(resolved, resolved)
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
+    }
+
+    @Test
+    fun `M wait for the running detection W process { an earlier snapshot started it }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        var detections = 0
+        var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
+        val detector = TextDetector { _, onComplete ->
+            detections++
+            capturedOnComplete = onComplete
+        }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+        val second = process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        checkNotNull(capturedOnComplete).invoke(TextDetectionOutcome.Detected(emptyList()))
+
+        // Then
+        assertThat(detections).isEqualTo(1)
+        assertResolved(second.snapshot, fakeResourceId)
+    }
+
+    @Test
+    fun `M downgrade the waiting capture W process { the shared detection reports Unavailable }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
+        val detector = TextDetector { _, onComplete -> capturedOnComplete = onComplete }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+        val second = process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        checkNotNull(capturedOnComplete).invoke(TextDetectionOutcome.Unavailable)
+
+        // Then
+        assertPlaceholderWithoutUpload(second.snapshot)
+    }
+
+    @Test
+    fun `M downgrade the waiting capture W process { the shared detection cannot be encoded }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(resourceId = null)
+        var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
+        val detector = TextDetector { _, onComplete -> capturedOnComplete = onComplete }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+        val second = process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        checkNotNull(capturedOnComplete).invoke(TextDetectionOutcome.Detected(emptyList()))
+
+        // Then
+        assertThat(second.snapshot.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+    }
+
+    @Test
+    fun `M keep the placeholder and remember the result W process { the waiting capture timed out first }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        var detections = 0
+        var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
+        val detector = SwitchableDetector()
+        detector.delegate = TextDetector { _, onComplete ->
+            detections++
+            capturedOnComplete = onComplete
+        }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+        val second = process(fixture, detector, testedProcessor = testedProcessor)
+        fakeScheduler.scheduled.forEach { it.second() }
+
+        // When
+        checkNotNull(capturedOnComplete).invoke(TextDetectionOutcome.Detected(emptyList()))
+        val third = process(fixture, detector, testedProcessor = testedProcessor)
+
+        // Then
+        assertThat(second.results).hasSize(1)
+        assertThat(second.snapshot.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        assertResolved(third.snapshot, fakeResourceId)
+        assertThat(detections).isEqualTo(1)
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
+    }
+
+    @Test
+    fun `M stop waiting W process { the waiting capture timed out }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        val mockDetection: InFlightDetections.Detection = mock()
+        val mockInFlightDetections: InFlightDetections = mock {
+            on { join(eq(fakeSignature), any()) } doReturn InFlightDetections.Joined.Follows(mockDetection)
+        }
+        val detector = TextDetector { _, _ -> }
+        val testedProcessor = createProcessor(detector, mockInFlightDetections)
+        process(fixture, detector, testedProcessor = testedProcessor)
+
+        // When
+        fakeScheduler.scheduled.single().second()
+
+        // Then
+        verify(mockDetection).unfollow(any())
+    }
+
+    @Test
+    fun `M start a new detection W process { the running one is older than the limit }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        var detections = 0
+        val detector = TextDetector { _, _ -> detections++ }
+        val testedProcessor = createProcessor(detector)
+        process(fixture, detector, testedProcessor = testedProcessor)
+        fakeNowNs += InFlightDetections.DEFAULT_MAX_AGE_NS + 1
+
+        // When
+        process(fixture, detector, deadlineNs = fakeNowNs + FAKE_DEADLINE_NS, testedProcessor = testedProcessor)
+
+        // Then
+        assertThat(detections).isEqualTo(2)
+    }
+
+    @Test
+    fun `M not make the next capture wait W process { the detector throws before reporting }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature
+        var detections = 0
+        val detector = TextDetector { _, _ ->
+            detections++
+            error("fake detector failure")
+        }
+
+        // When
+        val processed = process(
+            fixture,
+            detector,
+            captures = listOf(
+                fixture.pending,
+                PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)
+            ),
+            snapshot = fixture.twoPixelSnapshot
+        )
+
+        // Then
+        assertThat(detections).isEqualTo(2)
+        assertThat(processed.snapshot.wireframes).allMatch { it is CapturedWireframe.PrivacyPlaceholder }
+    }
+
     private class Processed(val work: CancellableCaptureWork, val results: List<SnapshotProcessingResult>) {
         val snapshot: CapturedFullSnapshot get() = (results.single() as SnapshotProcessingResult.Completed).snapshot
     }
@@ -1343,12 +1556,16 @@ internal class PixelFallbackSnapshotProcessorTest {
         }
     }
 
-    private fun createProcessor(textDetector: TextDetector?) = PixelFallbackSnapshotProcessor(
+    private fun createProcessor(
+        textDetector: TextDetector?,
+        inFlightDetections: InFlightDetections = InFlightDetections(CaptureTimeProvider { fakeNowNs })
+    ) = PixelFallbackSnapshotProcessor(
         resourceResolver = mockResourceResolver,
         textDetector = textDetector,
         internalLogger = mockInternalLogger,
         detectionTimeoutScheduler = fakeScheduler,
         recaptureTrigger = mockRecaptureTrigger,
+        inFlightDetections = inFlightDetections,
         signatureGenerator = mockSignatureGenerator,
         canvasWrapper = mockCanvasWrapper
     )
