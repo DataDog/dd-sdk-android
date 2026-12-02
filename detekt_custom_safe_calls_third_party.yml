@@ -80,7 +80,6 @@ datadog:
       # endregion
       # region Gson
       - "com.google.gson.Gson.constructor()"
-      - "com.google.gson.Gson.getAdapter(java.lang.Class?)"
       - "com.google.gson.JsonArray.add(com.google.gson.JsonElement?)"
       - "com.google.gson.JsonArray.add(kotlin.Number?)"
       - "com.google.gson.JsonArray.add(kotlin.String?)"
@@ -118,7 +117,6 @@ datadog:
       - "com.google.gson.JsonPrimitive.constructor(kotlin.Boolean?)"
       - "com.google.gson.JsonPrimitive.constructor(kotlin.Number?)"
       - "com.google.gson.JsonPrimitive.constructor(kotlin.String?)"
-      - "com.google.gson.stream.JsonReader.constructor(java.io.Reader?)"
       # endregion
       # region Java Collections
       - "java.util.ArrayList.add(com.datadog.android.rum.internal.timeseries.DataPoint)"
