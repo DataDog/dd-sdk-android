@@ -15,8 +15,8 @@ import com.datadog.android.api.storage.EventType
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.sampling.RateBasedSampler
 import com.datadog.android.core.sampling.Sampler
-import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.attributes.LocalAttribute
+import com.datadog.android.internal.profiling.profilingContext
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.rumContext
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
@@ -331,12 +331,10 @@ internal class TelemetryEventHandler(
             sessionReplayFeatureContext[SESSION_REPLAY_TOUCH_PRIVACY_KEY] as? String
         val sessionReplayTextAndInputPrivacy =
             sessionReplayFeatureContext[SESSION_REPLAY_TEXT_AND_INPUT_PRIVACY_KEY] as? String
-        val profilingContext = datadogContext.featuresContext[Feature.PROFILING_FEATURE_NAME].orEmpty()
-        val profilingSampleRate = profilingContext[FeatureContextKeys.PROFILING_SAMPLE_RATE] as? Number
-        val profilingAppLaunchSampleRate =
-            profilingContext[FeatureContextKeys.PROFILING_APPLICATION_LAUNCH_SAMPLE_RATE] as? Number
-        val profilingAnrEnabled =
-            profilingContext[FeatureContextKeys.PROFILING_ANR_ENABLED] as? Boolean
+        val profilingContext = datadogContext.featuresContext[Feature.PROFILING_FEATURE_NAME]?.profilingContext()
+        val profilingSampleRate = profilingContext?.continuousSampleRate
+        val profilingAppLaunchSampleRate = profilingContext?.applicationLaunchSampleRate
+        val profilingAnrEnabled = profilingContext?.isAnrEnabled
         val viewTrackingStrategy = when (rumConfig?.viewTrackingStrategy) {
             is ActivityViewTrackingStrategy -> VTS.ACTIVITYVIEWTRACKINGSTRATEGY
             is FragmentViewTrackingStrategy -> VTS.FRAGMENTVIEWTRACKINGSTRATEGY
