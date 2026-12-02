@@ -19,8 +19,9 @@ import java.time.Instant
  * client rules endpoint, for tests. It follows the backend converter: it interns strings, attribute references,
  * regexes, versions, JSON values and conditions; it compiles each rule to an ALL condition and several rules to an
  * ANY condition; the `id` attribute falls back to the targeting key when it is null or absent; time windows become
- * a time partition key and shards become MD5 partition keys whose salt ends with `-`. A flag that it cannot convert
- * is omitted, like a disabled flag.
+ * a time partition key and shards become MD5 partition keys whose salt ends with `-`. A split without a reason gets the
+ * reason that the backend's compiler derives (see [derivedReason]). A flag that it cannot convert is omitted, like a
+ * disabled flag.
  */
 internal class UfcJsonEncoder {
 
@@ -70,7 +71,10 @@ internal class UfcJsonEncoder {
         val encodedVariations = variations.map { (_, variation) ->
             encodeVariation(variationType, variation.asJsonObject)
         }
-        val allocations = flag["allocations"].asJsonArray.map { encodeAllocation(it.asJsonObject, variationIndexes) }
+        val allocationObjects = flag["allocations"].asJsonArray.map { it.asJsonObject }
+        val allocations = allocationObjects.mapIndexed { index, allocation ->
+            encodeAllocation(allocation, variationIndexes, derivedReason(index, allocationObjects))
+        }
         return message { output ->
             output.writeEnum(2, variationType)
             encodedVariations.forEach { output.writeByteArray(3, it) }
@@ -90,7 +94,42 @@ internal class UfcJsonEncoder {
         }
     }
 
-    private fun encodeAllocation(allocation: JsonObject, variationIndexes: Map<String, Int>): ByteArray {
+    /**
+     * The reason of a split that has no JSON `reason`, as the backend's compiler derives it from the allocation list
+     * (the iOS SDK's test converter does the same): `SPLIT` for several splits or any shard, `TARGETING_MATCH` for an
+     * allocation with rules, `STATIC` for a first allocation without time window that no later allocation follows in
+     * reach, and `DEFAULT` otherwise.
+     */
+    private fun derivedReason(index: Int, allocations: List<JsonObject>): String {
+        val allocation = allocations[index]
+        val splits = allocation["splits"].asJsonArray.map { it.asJsonObject }
+        val hasShards = splits.any { it["shards"].asJsonArray.size() > 0 }
+        val hasRules = allocation["rules"]?.takeUnless { it.isJsonNull }?.asJsonArray?.isEmpty == false
+        // The allocations after the first one that serves every subject are unreachable.
+        val reachableCount = allocations.indexOfFirst { servesEverySubject(it) }.let {
+            if (it < 0) allocations.size else it + 1
+        }
+        return when {
+            splits.size > 1 || hasShards -> "SPLIT"
+            hasRules -> "TARGETING_MATCH"
+            index == 0 && reachableCount == 1 && !hasTimeWindow(allocation) -> "STATIC"
+            else -> "DEFAULT"
+        }
+    }
+
+    private fun servesEverySubject(allocation: JsonObject): Boolean =
+        allocation["rules"]?.takeUnless { it.isJsonNull }?.asJsonArray?.isEmpty != false &&
+            !hasTimeWindow(allocation) &&
+            allocation["splits"].asJsonArray.any { it.asJsonObject["shards"].asJsonArray.isEmpty }
+
+    private fun hasTimeWindow(allocation: JsonObject): Boolean =
+        allocation["startAt"]?.isJsonNull == false || allocation["endAt"]?.isJsonNull == false
+
+    private fun encodeAllocation(
+        allocation: JsonObject,
+        variationIndexes: Map<String, Int>,
+        derivedReason: String
+    ): ByteArray {
         val rules = allocation["rules"]?.takeUnless { it.isJsonNull }?.asJsonArray.orEmpty()
         val targeting = when (rules.size) {
             0 -> null
@@ -126,7 +165,7 @@ internal class UfcJsonEncoder {
             for (split in splits) {
                 for (ranges in splitRanges(split, shardKeys)) {
                     val allRanges = if (hasTimeWindow) listOf(startAt to endAt) + ranges else ranges
-                    output.writeByteArray(4, encodeSplit(split, allRanges, variationIndexes))
+                    output.writeByteArray(4, encodeSplit(split, allRanges, variationIndexes, derivedReason))
                 }
             }
             output.writeBool(5, allocation["doLog"]?.asBoolean ?: true)
@@ -156,7 +195,8 @@ internal class UfcJsonEncoder {
     private fun encodeSplit(
         split: JsonObject,
         ranges: List<Pair<Long?, Long?>>,
-        variationIndexes: Map<String, Int>
+        variationIndexes: Map<String, Int>,
+        derivedReason: String
     ): ByteArray = message { output ->
         for ((from, to) in ranges) {
             output.writeByteArray(
@@ -169,7 +209,7 @@ internal class UfcJsonEncoder {
         }
         output.writeUInt32(2, variationIndexes.getValue(split["variationKey"].asString))
         split["serialId"]?.takeUnless { it.isJsonNull }?.let { output.writeInt32(3, it.asInt) }
-        split["reason"]?.asString?.let { output.writeEnum(4, REASONS.getValue(it)) }
+        output.writeEnum(4, REASONS.getValue(split["reason"]?.asString ?: derivedReason))
         split["features"]?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { feature ->
             output.writeByteArray(5, encodeFeature(feature.asJsonObject))
         }

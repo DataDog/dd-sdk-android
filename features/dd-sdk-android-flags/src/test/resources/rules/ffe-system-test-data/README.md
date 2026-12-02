@@ -6,8 +6,9 @@ These files are copied unchanged from [DataDog/ffe-system-test-data](https://git
 - `rules-resources/generated/canonical-evaluator/ufc.pb`: the protobuf that the production converter generated from the suite's `ufc-config.json`.
 - `rules-resources/generated/manifest.json`: the flags that the converter omitted.
 - `evaluation-suites/dependent-flags/`: the `dependent-flags` suite. It has no generated protobuf, so `UfcJsonEncoder` converts its `ufc-config.json` in the test.
+- `evaluation-suites/regex/`: the `regex` suite, without `cases/backtracking.json`. Its inputs are made to be slow in a backtracking engine such as `java.util.regex`. `UfcJsonEncoder` also converts this suite's `ufc-config.json`.
 
-`RulesSystemTestDataTest` and `RulesDependentFlagsSystemTestDataTest` run them against `RulesEvaluator`. To update them, copy the same paths from a new commit and update the commit above.
+`RulesSystemTestDataTest`, `RulesDependentFlagsSystemTestDataTest` and `RulesRegexSystemTestDataTest` run them against `RulesEvaluator`. To update them, copy the same paths from a new commit and update the commit above.
 
 Source license: Apache License 2.0, as in this repository.
 

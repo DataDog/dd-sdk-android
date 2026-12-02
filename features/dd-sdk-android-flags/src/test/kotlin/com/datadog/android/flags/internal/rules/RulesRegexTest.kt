@@ -23,7 +23,7 @@ internal class RulesRegexTest {
     @CsvSource(
         delimiter = '|',
         value = [
-            "^([[:alnum:]._%+-]+)@capture\\.example$|^([0-9A-Za-z._%+-]+)@capture\\.example$",
+            "^([[:alnum:]._%+-]+)@capture\\.example$|^([0-9A-Za-z._%+-]+)@capture\\.example\\z",
             "[[:^digit:]]|[[^0-9]]",
             "[^[:space:]]|[^\\t\\n\\x0B\\f\\r ]",
             "[[:punct:]]|[!-/:-@\\[-`{-~]",
@@ -32,7 +32,15 @@ internal class RulesRegexTest {
             "(?u)\\bmañana\\b|\\bmañana\\b",
             "(?iu)abc|(?i)abc",
             "(?U)a+|a+",
-            "(?-u:\\w)|(?:\\w)",
+            "a$|a\\z",
+            "(?m)a$|(?m)a$",
+            "((?m)a$)b$|((?m)a$)b\\z",
+            "(?m:a$)b$|(?m:a$)b\\z",
+            "(?m)(?-m)a$|(?m)(?-m)a\\z",
+            "(?im-s:a$)|(?im-s:a$)",
+            "[$]\\$|[$]\\$",
+            "a\\sb|a[" + WHITE_SPACE + "]b",
+            "[^\\s]|[^" + WHITE_SPACE + "]",
             "(?i:abc)|(?i:abc)",
             "(?P<name>x)|(?<name>x)",
             "a\\vb|a\\x0Bb",
@@ -65,7 +73,11 @@ internal class RulesRegexTest {
             "a?+",
             "a{2}+",
             "*@datadoghq.com",
-            "(unclosed"
+            "(unclosed",
+            "(?-u:\\w)",
+            "(?i-u)a",
+            "(?R)a$",
+            "(?mR:a$)"
         ]
     )
     fun `M reject syntax that the Rust crate rejects W compile()`(pattern: String) {
@@ -141,12 +153,55 @@ internal class RulesRegexTest {
     }
 
     @Test
-    fun `M match before a final line feed W compile() {known difference from Rust}`() {
+    fun `M match $ only at the end of the text W compile() {multi-line mode off}`() {
         // Given
         val pattern = checkNotNull(RulesRegex.compile("abc$"))
+        val multiline = checkNotNull(RulesRegex.compile("(?m)abc$"))
 
         // Then
-        // Rust matches `$` only at the end of the text. java.util.regex also matches before a final `\n`.
-        assertThat(pattern.matcher("abc\n").find()).isTrue()
+        // Like Rust. java.util.regex and ICU also match `$` before a final `\n`.
+        assertThat(pattern.matcher("abc").find()).isTrue()
+        assertThat(pattern.matcher("abc\n").find()).isFalse()
+        assertThat(multiline.matcher("abc\nx").find()).isTrue()
+        assertThat(multiline.matcher("abc\n").find()).isTrue()
+    }
+
+    @ParameterizedTest(name = "{0} matches {1}: {2}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            // Unicode decimal digits: Arabic-Indic and fullwidth.
+            "^\\d+$|\u0663\u0664\u0665|true",
+            "^\\d+$|\uFF11\uFF12\uFF13|true",
+            "^\\D$|\u0663|false",
+            // Letters, marks and digits of any script are word characters.
+            "^\\w+$|man\u0303ana|true",
+            "^\\w+$|\u65E5\u672C|true",
+            "^\\W$|\u00E9|false",
+            // The White_Space property: no-break, ideographic and next-line spaces, but not the zero-width space.
+            "^a\\sb$|a\u00A0b|true",
+            "^a\\sb$|a\u3000b|true",
+            "^a\\sb$|a\u0085b|true",
+            "^a\\sb$|a\u000Bb|true",
+            "^a\\sb$|a\u200Bb|false",
+            "^a\\Sb$|a\u200Bb|true",
+            "^a[\\S]b$|a\u00A0b|false",
+            // A word boundary uses Unicode word characters.
+            "\\bfoo\\b|\u00E9foo|false",
+            "\\bfoo\\b|a foo b|true"
+        ]
+    )
+    fun `M match Unicode classes like the Rust crate W compile()`(pattern: String, input: String, expected: Boolean) {
+        // Given
+        val compiled = checkNotNull(RulesRegex.compile(pattern))
+
+        // Then
+        assertThat(compiled.matcher(input).find()).isEqualTo(expected)
+    }
+
+    private companion object {
+        // The Unicode White_Space property, as RulesRegex writes it for `\s`.
+        const val WHITE_SPACE = "\\x{9}-\\x{D}\\x{20}\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}" +
+            "\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}"
     }
 }

@@ -6,32 +6,53 @@
 
 package com.datadog.android.flags.internal.rules
 
+import android.annotation.SuppressLint
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
 
 /**
  * Compiles the regular expressions of regex conditions. The patterns use the syntax of the Rust `regex` crate,
- * which the server's evaluator uses, so [translate] rewrites the parts that `java.util.regex` reads differently:
+ * which the server's evaluator uses, so [translate] rewrites the parts that `java.util.regex` and Android's ICU
+ * engine read differently:
  *
+ * - `$` matches only at the end of the text, as `\z`, unless multi-line mode is on. Java and ICU also match before a
+ *   final `\n`.
+ * - `\s` is the Unicode `White_Space` property, written as explicit ranges. Java's `\s` is ASCII, and ICU's misses
+ *   U+000B and U+0085.
  * - An ASCII class such as `[[:alnum:]]` or `[[:^digit:]]` becomes explicit ASCII ranges. `java.util.regex` would
  *   read `[:alnum:]` as the characters `:`, `a`, `l`, `n`, `u` and `m`, and Android's ICU engine as a Unicode class.
- * - The inline flags `u` (Unicode, always on in Java), `U` (swap greed, which does not change whether a pattern
- *   matches) and `R` (CRLF mode) are removed, because Java and ICU do not read them the same way.
+ * - The inline flags `u` (Unicode mode, always on) and `U` (swap greed, which does not change whether a pattern
+ *   matches) are removed. `(?-u)` (ASCII mode) and the `R` flag (CRLF mode) have no translation, so they are
+ *   invalid, as on iOS.
  * - A named group `(?P<name>...)` becomes `(?<name>...)`.
  * - `\v` becomes the vertical tab, as in Rust: in Java it is a class of vertical whitespace.
  *
- * Syntax that the Rust crate rejects makes the pattern invalid, as on the server: look-around, atomic groups,
- * backreferences and possessive quantifiers.
+ * Syntax that the Rust crate rejects makes the pattern invalid, as on the server: look-around, atomic groups and
+ * backreferences.
  *
- * Patterns compile with [Pattern.UNICODE_CASE], so `(?i)` folds Unicode case like Rust, and with
- * [Pattern.UNIX_LINES], so only `\n` ends a line, like Rust.
+ * Patterns compile with [Pattern.UNICODE_CASE], so `(?i)` folds Unicode case like Rust, with [Pattern.UNIX_LINES],
+ * so only `\n` ends a line, like Rust, and with [Pattern.UNICODE_CHARACTER_CLASS] where the engine has it, so `\d`,
+ * `\w` and `\b` are Unicode-aware, like Rust. Android's ICU engine rejects that flag, and its `\d`, `\w` and `\b` are
+ * Unicode-aware already.
  *
- * Known differences: `$` also matches before a final `\n` in Java, `\d`, `\w`, `\s` and `\b` are ASCII on the JVM
- * (Unicode on Android's ICU engine), and the engine backtracks, so it has no linear-time guarantee.
+ * Known differences: a repetition of a repetition, such as `a*+`, is invalid here, because Java reads it as
+ * possessive, while Rust repeats the inner repetition. The engine backtracks, so it has no linear-time guarantee.
  */
 internal object RulesRegex {
 
-    private const val FLAGS = Pattern.UNICODE_CASE or Pattern.UNIX_LINES
+    // Probed once: the JVM has the flag, and Android's engine throws IllegalArgumentException for it. The constant is
+    // inlined at compile time, so reading it is safe below API 24, where the probe also fails.
+    @SuppressLint("InlinedApi")
+    private val UNICODE_CLASSES: Int = try {
+        Pattern.compile("", Pattern.UNICODE_CHARACTER_CLASS)
+        Pattern.UNICODE_CHARACTER_CLASS
+    } catch (_: PatternSyntaxException) {
+        0
+    } catch (_: IllegalArgumentException) {
+        0
+    }
+
+    private val FLAGS = Pattern.UNICODE_CASE or Pattern.UNIX_LINES or UNICODE_CLASSES
 
     /** Returns the compiled pattern, or null when the pattern is invalid. */
     fun compile(pattern: String): Pattern? {
@@ -53,6 +74,7 @@ internal object RulesRegex {
 private class RustPatternScanner(private val pattern: String) {
 
     private val output = StringBuilder()
+    private val scopes = RustFlagScopes(pattern.length)
     private var index = 0
     private var classDepth = 0
     private var afterQuantifier = false
@@ -77,7 +99,13 @@ private class RustPatternScanner(private val pattern: String) {
         val isValid = when {
             char == '+' && afterQuantifier -> false
             char == '(' -> group()
+            char == ')' -> {
+                scopes.close()
+                copy(1)
+            }
             char == '[' -> openClass()
+            // Rust's `$` is the end of the text unless multi-line mode is on. Java's also matches before a final `\n`.
+            char == '$' -> replace(if (scopes.isMultiline) "$" else "\\z", 1)
             repetition != null -> copy(repetition.value.length)
             else -> copy(1)
         }
@@ -117,49 +145,65 @@ private class RustPatternScanner(private val pattern: String) {
         return true
     }
 
-    /** Copies an escape. A backreference is invalid, and `\v` is the vertical tab. */
+    /**
+     * Copies an escape. A backreference is invalid, `\v` is the vertical tab, and `\s` and `\S` are the Unicode
+     * `White_Space` property and its complement.
+     */
     private fun escape(): Boolean {
         val next = pattern.getOrNull(index + 1)
         afterQuantifier = false
         return when {
             next == null -> copy(1)
             classDepth == 0 && (next in '1'..'9' || next == 'k') -> false
-            next == 'v' -> {
-                output.append("\\x0B")
-                index += 2
-                true
-            }
+            next == 'v' -> replace("\\x0B", 2)
+            next == 's' || next == 'S' -> replace(whiteSpace(isNegated = next == 'S', isInClass = classDepth > 0), 2)
             else -> copy(2)
         }
     }
 
-    /** Copies a group opening, removes the flags that Java reads differently, and rejects look-around. */
+    /** Copies a group opening, and rejects look-around and atomic groups. A flag group goes to [flagGroup]. */
     private fun group(): Boolean {
         val flags = matchHere(INLINE_FLAGS)
         return when {
             REJECTED_GROUPS.any { pattern.startsWith(it, index) } -> false
             pattern.startsWith(PYTHON_NAMED_GROUP, index) -> {
-                output.append("(?<")
-                index += PYTHON_NAMED_GROUP.length
-                true
+                scopes.open()
+                replace("(?<", PYTHON_NAMED_GROUP.length)
             }
-            flags != null && flags.groupValues[1].isNotEmpty() -> {
-                appendFlags(flags.groupValues[1], flags.groupValues[2])
-                index += flags.value.length
-                true
+            flags != null && flags.groupValues[1].isNotEmpty() -> flagGroup(flags)
+            else -> {
+                scopes.open()
+                copy(1)
             }
-            else -> copy(1)
         }
     }
 
-    private fun appendFlags(letters: String, end: String) {
-        val kept = letters.filter { it !in REMOVED_FLAGS }.trimEnd('-')
-        when {
-            kept.any { it != '-' } -> output.append("(?").append(kept).append(end)
-            end == ":" -> output.append("(?:")
-            // A flag group that only set removed flags: it has no effect left.
-            else -> Unit
+    /**
+     * A flag directive `(?flags)`, which changes the current group, or a flag group `(?flags:`. `(?-u)` and `R` have
+     * no translation, so they are invalid. The `m` flag decides how a later `$` is written.
+     */
+    private fun flagGroup(flags: MatchResult): Boolean {
+        val letters = flags.groupValues[1]
+        val end = flags.groupValues[2]
+        val disabled = letters.substringAfter('-', "")
+        val isValid = !letters.contains('R') && !disabled.contains('u')
+        if (isValid) {
+            val isMultiline = when {
+                disabled.contains('m') -> false
+                letters.contains('m') -> true
+                else -> scopes.isMultiline
+            }
+            if (end == ":") scopes.open(isMultiline) else scopes.set(isMultiline)
+            replace(flagsText(letters, end), flags.value.length)
         }
+        return isValid
+    }
+
+    /** Writes [text] for the next [length] characters of the pattern. */
+    private fun replace(text: String, length: Int): Boolean {
+        output.append(text)
+        index += length
+        return true
     }
 
     private fun copy(count: Int): Boolean {
@@ -196,14 +240,71 @@ private class RustPatternScanner(private val pattern: String) {
             "xdigit" to "0-9A-Fa-f"
         )
 
+        // The Unicode White_Space property, which `\s` matches in Rust, as the body of a character class.
+        const val WHITE_SPACE = "\\x{9}-\\x{D}\\x{20}\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}" +
+            "\\x{202F}\\x{205F}\\x{3000}"
+
         // Look-ahead, look-behind and atomic groups, which the Rust regex crate rejects.
         val REJECTED_GROUPS = listOf("(?=", "(?!", "(?<=", "(?<!", "(?>")
 
         const val PYTHON_NAMED_GROUP = "(?P<"
-        const val REMOVED_FLAGS = "uUR"
+        const val REMOVED_FLAGS = "uU"
 
         val INLINE_FLAGS = Regex("\\(\\?([a-zA-Z-]*)([:)])")
         val ASCII_CLASS = Regex("\\[:(\\^?)([a-z]+):]")
         val REPETITION = Regex("\\{[0-9]+(?:,[0-9]*)?}")
+
+        /** `\s` or `\S`, outside a class or as part of one. */
+        fun whiteSpace(isNegated: Boolean, isInClass: Boolean): String = when {
+            isNegated -> "[^$WHITE_SPACE]"
+            isInClass -> WHITE_SPACE
+            else -> "[$WHITE_SPACE]"
+        }
+
+        /** The Java form of a flag group: without the removed flags, or nothing for a directive with none left. */
+        fun flagsText(letters: String, end: String): String {
+            val kept = letters.filter { it !in REMOVED_FLAGS }.trimEnd('-')
+            return when {
+                kept.any { it != '-' } -> "(?$kept$end"
+                end == ":" -> "(?:"
+                else -> ""
+            }
+        }
+    }
+}
+
+/**
+ * The multi-line flag of each open group, with the whole pattern at depth 0. A flag directive such as `(?m)` changes
+ * the innermost group until it closes, in Rust and in Java.
+ */
+private class RustFlagScopes(maxDepth: Int) {
+
+    // The flags of each open group as bits, with the whole pattern at depth 0. A group needs at least one character,
+    // so the depth stays within the pattern's length.
+    private val flagsAt = IntArray(maxDepth + 1)
+    private var depth = 0
+
+    /** Whether multi-line mode is on at the current position. */
+    val isMultiline: Boolean
+        get() = flagsAt[depth] and MULTILINE != 0
+
+    /** Opens a group, with the flags of the enclosing group unless [isMultiline] says otherwise. */
+    fun open(isMultiline: Boolean = this.isMultiline) {
+        depth++
+        set(isMultiline)
+    }
+
+    /** Closes the innermost group. An unbalanced `)` is left for Java to reject. */
+    fun close() {
+        if (depth > 0) depth--
+    }
+
+    /** Sets the multi-line flag of the innermost group, for a flag directive. */
+    fun set(isMultiline: Boolean) {
+        flagsAt[depth] = if (isMultiline) MULTILINE else 0
+    }
+
+    private companion object {
+        const val MULTILINE = 1
     }
 }
