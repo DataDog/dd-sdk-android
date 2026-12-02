@@ -26,6 +26,13 @@
       "path": "response-signing/v1/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-v1",
       "commit": "0d4ed55dbbf39a115ed961e995250af02da0febe"
+    },
+    {
+      "name": "response-signing-ffe-v1",
+      "format": "tree",
+      "path": "response-signing/rc-detached/ffe-v1/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-ffe-v1",
+      "commit": "b696d088c90e4b8a14d170b897d60ce7da65fb41"
     }
   ]
 }
