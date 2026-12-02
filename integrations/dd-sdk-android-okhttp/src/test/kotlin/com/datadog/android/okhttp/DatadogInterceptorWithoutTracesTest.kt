@@ -10,6 +10,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.core.internal.net.DefaultFirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.sampling.Sampler
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.okhttp.trace.TracedRequestListener
 import com.datadog.android.okhttp.trace.TracingInterceptor
 import com.datadog.android.okhttp.trace.TracingInterceptorTest
@@ -19,6 +20,7 @@ import com.datadog.android.okhttp.trace.newSpanBuilderMock
 import com.datadog.android.okhttp.trace.newSpanContextMock
 import com.datadog.android.okhttp.trace.newSpanMock
 import com.datadog.android.okhttp.trace.newTracerMock
+import com.datadog.android.okhttp.utils.ScriptedSource
 import com.datadog.android.okhttp.utils.config.DatadogSingletonTestConfiguration
 import com.datadog.android.okhttp.utils.config.GlobalRumMonitorTestConfiguration
 import com.datadog.android.rum.RumErrorSource
@@ -52,12 +54,17 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.buffer
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -69,15 +76,18 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -150,6 +160,8 @@ internal class DatadogInterceptorWithoutTracesTest {
     var fakeRedacted404Resources: Boolean = true
 
     lateinit var forge: Forge
+
+    private var fakeNowNs = 0L
 
     // endregion
 
@@ -389,7 +401,153 @@ internal class DatadogInterceptorWithoutTracesTest {
         assertThat(response).isSameAs(fakeResponse)
     }
 
+    // region LLM requests
+
+    @Test
+    fun `M add LLM attributes once the app read the stream W intercept() {streamed LLM response}`() {
+        // Given
+        val stream = listOf(
+            """data: {"model":"gpt-4o-mini-2024-07-18","choices":[{"delta":{"content":"Hi"},""" +
+                """"finish_reason":null}],"usage":null}""" + "\n\n",
+            """data: {"model":"gpt-4o-mini-2024-07-18","choices":[{"delta":{},"finish_reason":"stop"}],""" +
+                """"usage":null}""" + "\n\n",
+            """data: {"model":"gpt-4o-mini-2024-07-18","choices":[],""" +
+                """"usage":{"prompt_tokens":12,"completion_tokens":3,"total_tokens":15}}""" + "\n\n",
+            "data: [DONE]\n\n"
+        )
+        val chunkTimesMs = listOf(500L, 600L, 1_600L, 1_700L)
+        val llmRequest = Request.Builder()
+            .url("https://api.openai.com/v1/chat/completions")
+            .post("""{"model":"gpt-4o-mini","stream":true}""".toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer test-key")
+            .build()
+        stubLlmChain(
+            llmRequest,
+            statusCode = 200,
+            contentType = "text/event-stream",
+            body = ScriptedSource(stream) { index -> fakeNowNs = TimeUnit.MILLISECONDS.toNanos(chunkTimesMs[index]) },
+            headers = mapOf("openai-processing-ms" to "420")
+        )
+
+        // When
+        val response = testedInterceptor.intercept(mockChain)
+        verify(rumMonitor.mockInstance, never())
+            .stopResource(any<ResourceId>(), anyOrNull(), anyOrNull(), any(), any<Map<String, Any?>>())
+        val appBody = checkNotNull(response.body).source().readUtf8()
+
+        // Then
+        assertThat(appBody).isEqualTo(stream.joinToString(""))
+        val attributes = captureStopResourceAttributes(statusCode = 200)
+        assertThat(attributes).containsAllEntriesOf(fakeResourceAttributes)
+        assertThat(attributes).containsAllEntriesOf(
+            mapOf(
+                "llm.model_provider" to "openai",
+                "llm.model_name" to "gpt-4o-mini-2024-07-18",
+                "llm.finish_reason" to "stop",
+                "llm.input_tokens" to 12L,
+                "llm.output_tokens" to 3L,
+                "llm.total_tokens" to 15L
+            )
+        )
+        assertThat(attributes["llm.time_to_first_token"] as? Double).isCloseTo(0.5, within(0.001))
+        assertThat(attributes["llm.longest_network_gap"] as? Double).isCloseTo(1.0, within(0.001))
+        assertThat(attributes["llm.time_per_output_token"] as? Double).isCloseTo(0.4, within(0.001))
+    }
+
+    @Test
+    fun `M add LLM attributes without stream timings W intercept() {streamed LLM error response}`() {
+        // Given
+        val errorBody = """{"error":{"code":503,"message":"This model is currently experiencing high demand.",""" +
+            """"status":"UNAVAILABLE"}}"""
+        val llmRequest = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/models/m:streamGenerateContent?alt=sse")
+            .build()
+        stubLlmChain(
+            llmRequest,
+            statusCode = 503,
+            contentType = "text/event-stream",
+            body = ScriptedSource(listOf(errorBody)) { fakeNowNs = TimeUnit.MILLISECONDS.toNanos(900) }
+        )
+
+        // When
+        checkNotNull(testedInterceptor.intercept(mockChain).body).source().readUtf8()
+
+        // Then
+        val attributes = captureStopResourceAttributes(statusCode = 503)
+        assertThat(attributes["llm.model_provider"]).isEqualTo("google")
+        assertThat(attributes).doesNotContainKeys(
+            "llm.model_name",
+            "llm.time_to_first_token",
+            "llm.longest_network_gap",
+            "llm.time_per_output_token"
+        )
+    }
+
+    @Test
+    fun `M add LLM attributes without waiting for the body W intercept() {JSON LLM response}`() {
+        // Given
+        val json = """{"model":"gpt-4o-mini-2024-07-18","choices":[{"finish_reason":"length"}],""" +
+            """"usage":{"prompt_tokens":12,"completion_tokens":3,"total_tokens":15}}"""
+        val llmRequest = Request.Builder().url("https://api.openai.com/v1/chat/completions").build()
+        stubLlmChain(
+            llmRequest,
+            statusCode = 200,
+            contentType = "application/json",
+            body = ScriptedSource(listOf(json))
+        )
+        val customerAttributes = fakeResourceAttributes + ("llm.model_name" to "customer-model")
+        @Suppress("DEPRECATION")
+        whenever(
+            mockRumAttributesProvider.onProvideAttributes(any<Request>(), anyOrNull<Response>(), anyOrNull<Throwable>())
+        ) doReturn customerAttributes
+
+        // When
+        val response = testedInterceptor.intercept(mockChain)
+
+        // Then
+        val attributes = captureStopResourceAttributes(statusCode = 200)
+        assertThat(attributes).containsAllEntriesOf(customerAttributes)
+        assertThat(attributes["llm.model_provider"]).isEqualTo("openai")
+        assertThat(attributes["llm.input_tokens"]).isEqualTo(12L)
+        assertThat(attributes["llm.finish_reason"]).isEqualTo("length")
+        assertThat(attributes).doesNotContainKeys("llm.time_to_first_token", "llm.longest_network_gap")
+        assertThat(checkNotNull(response.body).string()).isEqualTo(json)
+    }
+
+    // endregion
+
     // region Internal
+
+    private fun stubLlmChain(
+        request: Request,
+        statusCode: Int,
+        contentType: String,
+        body: ScriptedSource,
+        headers: Map<String, String> = emptyMap()
+    ) {
+        fakeNowNs = 0L
+        val stubTimeProvider = mock<TimeProvider> { on { getDeviceElapsedTimeNanos() } doAnswer { fakeNowNs } }
+        whenever(rumMonitor.mockSdkCore.timeProvider) doReturn stubTimeProvider
+        whenever(mockChain.request()) doReturn request
+        whenever(mockChain.proceed(any())) doAnswer { invocation ->
+            Response.Builder()
+                .request(invocation.getArgument(0))
+                .protocol(Protocol.HTTP_1_1)
+                .code(statusCode)
+                .message("fake")
+                .header(TracingInterceptor.HEADER_CT, contentType)
+                .apply { headers.forEach { (name, value) -> header(name, value) } }
+                .body(body.buffer().asResponseBody(contentType.toMediaType()))
+                .build()
+        }
+    }
+
+    private fun captureStopResourceAttributes(statusCode: Int): Map<String, Any?> {
+        val captor = argumentCaptor<Map<String, Any?>>()
+        verify(rumMonitor.mockInstance)
+            .stopResource(any<ResourceId>(), eq(statusCode), anyOrNull(), any(), captor.capture())
+        return captor.firstValue
+    }
 
     private fun stubChain(chain: Interceptor.Chain, statusCode: Int) {
         fakeResponse = forge.anOkHttpResponse(fakeRequest, statusCode) {

@@ -20,6 +20,7 @@ import com.datadog.android.okhttp.internal.RumResourceAttributesProviderCompatib
 import com.datadog.android.okhttp.internal.buildResourceId
 import com.datadog.android.okhttp.internal.graphql.OkHttpGraphQLAdapter
 import com.datadog.android.okhttp.internal.isStreaming
+import com.datadog.android.okhttp.internal.llm.OkHttpLlmAdapter
 import com.datadog.android.okhttp.internal.mimeType
 import com.datadog.android.okhttp.trace.TracedRequestListener
 import com.datadog.android.okhttp.trace.TracingInterceptor
@@ -118,6 +119,8 @@ open class DatadogInterceptor internal constructor(
 
     private val okHttpGraphQLAdapter = OkHttpGraphQLAdapter()
 
+    private val okHttpLlmAdapter = OkHttpLlmAdapter()
+
     // region Interceptor
 
     /** @inheritdoc */
@@ -133,6 +136,9 @@ open class DatadogInterceptor internal constructor(
                 @Suppress("UnsafeThirdPartyFunctionCall") // ClassCastException can't happen here.
                 tag(UUID::class.java, UUID.randomUUID())
                 okHttpGraphQLAdapter.convertHeadersToTag(originalRequest, this, internalLogger)
+                if (rumFeature != null) {
+                    okHttpLlmAdapter.tagRequest(originalRequest, this, sdkCore)
+                }
             }
             .safeBuild() ?: originalRequest
 
@@ -157,7 +163,7 @@ open class DatadogInterceptor internal constructor(
             )
         }
 
-        return doIntercept(chain, request)
+        return okHttpLlmAdapter.wrapResponse(request, doIntercept(chain, request))
     }
 
     // endregion
@@ -252,15 +258,46 @@ open class DatadogInterceptor internal constructor(
             )
         } ?: emptyMap()
 
+        val rumMonitor = GlobalRumMonitor.get(sdkCore) as? AdvancedNetworkRumMonitor
+        // LLM attributes come first, so that the customer's attributes win on key clashes.
+        okHttpLlmAdapter.onResponse(
+            request = request,
+            response = response,
+            sdkCore = sdkCore,
+            stopResource = { llmAttributes ->
+                @Suppress("DEPRECATION")
+                rumMonitor?.stopResource(
+                    requestId,
+                    statusCode,
+                    getBodyLength(response, sdkCore.internalLogger),
+                    kind,
+                    llmAttributes + attributes +
+                        rumResourceAttributesProvider.onProvideAttributes(request, response, null) +
+                        resourceHeaderAttributes
+                )
+            },
+            stopResourceWithError = { error, llmAttributes ->
+                stopStreamedResourceWithError(rumMonitor, request, statusCode, error, llmAttributes + attributes)
+            }
+        )
+    }
+
+    /** Stops the resource of a streamed response whose body failed while the app was reading it. */
+    private fun stopStreamedResourceWithError(
+        rumMonitor: AdvancedNetworkRumMonitor?,
+        request: Request,
+        statusCode: Int,
+        error: IOException,
+        attributes: Map<String, Any?>
+    ) {
         @Suppress("DEPRECATION")
-        (GlobalRumMonitor.get(sdkCore) as? AdvancedNetworkRumMonitor)?.stopResource(
-            requestId,
+        rumMonitor?.stopResourceWithError(
+            request.buildResourceId(generateUuid = false),
             statusCode,
-            getBodyLength(response, sdkCore.internalLogger),
-            kind,
-            attributes +
-                rumResourceAttributesProvider.onProvideAttributes(request, response, null) +
-                resourceHeaderAttributes
+            ERROR_MSG_FORMAT.format(Locale.US, request.method, request.url.toString()),
+            RumErrorSource.NETWORK,
+            error,
+            attributes + rumResourceAttributesProvider.onProvideAttributes(request, null, error)
         )
     }
 

@@ -7,11 +7,11 @@
 package com.datadog.android.okhttp.internal.llm
 
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.okhttp.utils.ScriptedSource
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import okio.Source
-import okio.Timeout
 import okio.buffer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -110,25 +110,4 @@ internal class LlmResponseBodyTest {
         maxCapturedBytes = maxCapturedBytes,
         onEnd = { ends += it }
     )
-
-    /** Returns one chunk per read, like a network source returning what has arrived so far. */
-    private class ScriptedSource(
-        chunks: List<String>,
-        private val failWith: IOException? = null
-    ) : Source {
-        private val remaining = ArrayDeque(chunks)
-        var readCount = 0
-            private set
-
-        override fun read(sink: Buffer, byteCount: Long): Long {
-            val chunk = remaining.removeFirstOrNull() ?: failWith?.let { throw it } ?: return -1L
-            readCount++
-            sink.writeUtf8(chunk)
-            return chunk.length.toLong()
-        }
-
-        override fun timeout(): Timeout = Timeout.NONE
-
-        override fun close() = Unit
-    }
 }
