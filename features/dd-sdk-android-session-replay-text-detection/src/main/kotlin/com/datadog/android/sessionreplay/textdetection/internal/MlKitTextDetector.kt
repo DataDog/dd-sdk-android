@@ -54,11 +54,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * until ML Kit ends it, even after its timeout has fired; otherwise captures arriving faster than
  * ML Kit recognizes would queue bitmaps without bound.
  *
- * A capture of more than [maxPixels] pixels resolves to [TextDetectionOutcome.Unavailable] without
- * starting recognition. A text-heavy capture that large takes longer than the time that Session
- * Replay gives detection, and ML Kit goes on working after that time is up, so the work would only
- * be discarded. A large capture without text, which would have finished in time, is given up as
- * well: its size is all that can be checked beforehand.
+ * A capture of more than [maxPixels] pixels, counted after the padding described below, resolves to
+ * [TextDetectionOutcome.Unavailable] without starting recognition. A text-heavy capture that large
+ * takes longer than the time that Session Replay gives detection, and ML Kit goes on working after
+ * that time is up, so the work would only be discarded. A large capture without text, which would
+ * have finished in time, is given up as well: its size is all that can be checked beforehand.
  *
  * ML Kit rejects an input with a side under 32 pixels, so a smaller capture is recognized as a copy
  * padded with transparent pixels at the right and bottom, which keeps the capture's coordinates.
@@ -107,8 +107,10 @@ internal class MlKitTextDetector(
         false
     }
 
-    // Multiplied as Long: the pixel count of a large bitmap does not fit an Int.
-    private fun Bitmap.exceedsPixelLimit(): Boolean = width.toLong() * height > maxPixels
+    // Counted as ML Kit gets the capture: a side under MIN_INPUT_SIZE_PX is padded up to it. Multiplied as Long,
+    // because the pixel count of a large bitmap does not fit an Int.
+    private fun Bitmap.exceedsPixelLimit(): Boolean =
+        width.coerceAtLeast(MIN_INPUT_SIZE_PX).toLong() * height.coerceAtLeast(MIN_INPUT_SIZE_PX) > maxPixels
 
     private fun tryAcquireSlot(): Boolean {
         if (inFlight.incrementAndGet() <= maxInFlight) return true

@@ -318,8 +318,47 @@ internal class MlKitSmallInputTest {
         assertThat((outcomes.single() as TextDetectionOutcome.Detected).regions).isEmpty()
     }
 
+    @Test
+    fun `M report Unavailable without allocating W detectTextRegions() {padded copy over the pixel limit}`() {
+        // Given
+        givenSourceSize(width = 1, height = 600_000)
+        val detector = createDetector(maxPixels = 600_000L)
+
+        // When
+        detector.detectTextRegions(mockSource, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        bitmaps.verifyNoInteractions()
+        assertThat(inputs).isEmpty()
+    }
+
+    @ParameterizedTest
+    @CsvSource("10,1000,true", "1000,10,true", "10,1001,false", "1001,10,false")
+    fun `M admit the capture only W detectTextRegions() {padded copy within the pixel limit}`(
+        width: Int,
+        height: Int,
+        admitted: Boolean
+    ) {
+        // Given
+        givenSourceSize(width, height)
+        val detector = createDetector(maxPixels = 32_000L)
+
+        // When
+        detector.detectTextRegions(mockSource, outcomes::add)
+
+        // Then
+        if (admitted) {
+            assertThat(inputs).containsExactly(mockPadded)
+        } else {
+            assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+            bitmaps.verifyNoInteractions()
+        }
+    }
+
     private fun createDetector(
         maxInFlight: Int = Int.MAX_VALUE,
+        maxPixels: Long = Long.MAX_VALUE,
         imageFactory: (Bitmap) -> InputImage = {
             inputs.add(it)
             mockImage
@@ -327,6 +366,7 @@ internal class MlKitSmallInputTest {
     ) = MlKitTextDetector(
         executor = mockExecutor,
         maxInFlight = maxInFlight,
+        maxPixels = maxPixels,
         recognizer = lazyOf(mockRecognizer),
         imageFactory = imageFactory,
         internalLogger = mockInternalLogger
