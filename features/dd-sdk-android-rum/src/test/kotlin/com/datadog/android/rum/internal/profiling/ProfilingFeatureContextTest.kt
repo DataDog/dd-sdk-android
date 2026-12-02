@@ -10,7 +10,10 @@ import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.profiling.quota.QuotaReason
+import com.datadog.android.rum.internal.domain.scope.toErrorQuotaReason
+import com.datadog.android.rum.model.ErrorEvent
 import com.datadog.android.rum.utils.forge.Configurator
+import com.datadog.android.rum.utils.withProfilingContext
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -143,7 +146,81 @@ internal class ProfilingFeatureContextTest {
         assertThat(result).isNull()
     }
 
-    private fun DatadogContext.withProfilingContext(vararg entries: Pair<String, Any?>): DatadogContext {
-        return copy(featuresContext = featuresContext + (Feature.PROFILING_FEATURE_NAME to mapOf(*entries)))
+    @Test
+    fun `M return RUNNING W resolveOomErrorProfilingStatus() {trigger registered, no quota denial}`() {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to true
+        )
+
+        // When
+        val result = datadogContext.resolveOomErrorProfilingStatus(fakeSessionId)
+
+        // Then
+        assertThat(result).isEqualTo(
+            ErrorEvent.Profiling(status = ErrorEvent.ProfilingStatus.RUNNING)
+        )
+    }
+
+    @Test
+    fun `M return STOPPED with quotaReason W resolveOomErrorProfilingStatus() {trigger registered, quota denied}`(
+        @Forgery fakeQuotaReason: QuotaReason
+    ) {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to true,
+            FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
+            FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeSessionId
+        )
+
+        // When
+        val result = datadogContext.resolveOomErrorProfilingStatus(fakeSessionId)
+
+        // Then
+        assertThat(result).isEqualTo(
+            ErrorEvent.Profiling(
+                status = ErrorEvent.ProfilingStatus.STOPPED,
+                quotaReason = fakeQuotaReason.toErrorQuotaReason()
+            )
+        )
+    }
+
+    @Test
+    fun `M return RUNNING W resolveOomErrorProfilingStatus() {trigger registered, stale quota denial}`(
+        @Forgery fakeQuotaReason: QuotaReason,
+        @StringForgery fakeOtherSessionId: String
+    ) {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to true,
+            FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
+            FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
+        )
+
+        // When
+        val result = datadogContext.resolveOomErrorProfilingStatus(fakeSessionId)
+
+        // Then
+        assertThat(result).isEqualTo(
+            ErrorEvent.Profiling(status = ErrorEvent.ProfilingStatus.RUNNING)
+        )
+    }
+
+    @Test
+    fun `M return null W resolveOomErrorProfilingStatus() {trigger not registered}`(
+        @Forgery fakeQuotaReason: QuotaReason
+    ) {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            FeatureContextKeys.PROFILING_OOM_TRIGGER_REGISTERED to false,
+            FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
+            FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeSessionId
+        )
+
+        // When
+        val result = datadogContext.resolveOomErrorProfilingStatus(fakeSessionId)
+
+        // Then
+        assertThat(result).isNull()
     }
 }
