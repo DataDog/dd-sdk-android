@@ -18,7 +18,6 @@ import okhttp3.Request
 import okio.Buffer
 import okio.ByteString.Companion.decodeBase64
 import java.io.IOException
-import java.math.BigInteger
 import java.security.GeneralSecurityException
 import java.security.NoSuchAlgorithmException
 import java.security.ProviderException
@@ -553,7 +552,7 @@ internal class ResponseSigningVerifier(
                     it.value.size - start in 1..32 &&
                         it.value.any { byte -> byte != 0.toByte() }
                 )
-                signingCheck(BigInteger(1, it.value) < P256_N)
+                signingCheck(belowOrder(signingSlice(it.value, start, it.value.size)))
             }
         }
 
@@ -570,7 +569,15 @@ internal class ResponseSigningVerifier(
 
         private fun hex(value: String): ByteArray = signingHex(value)
 
-        /** The order n of the P-256 group. */
-        private val P256_N = BigInteger("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 16)
+        /** True if the minimal unsigned big-endian [value] is below the order n of the P-256 group. */
+        private fun belowOrder(value: ByteArray): Boolean {
+            if (value.size != P256_N.size) return value.size < P256_N.size
+            var i = 0
+            while (i < value.size && value[i] == P256_N[i]) i++
+            return i < value.size && (value[i].toInt() and 255) < (P256_N[i].toInt() and 255)
+        }
+
+        /** The order n of the P-256 group, big-endian. */
+        private val P256_N = signingHex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
     }
 }

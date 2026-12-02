@@ -309,10 +309,12 @@ datadog:
       # region Response signing v1
       - "java.security.SecureRandom.nextBytes(kotlin.ByteArray?):java.security.ProviderException"
       - "java.security.Signature.getInstance(kotlin.String?):java.security.NoSuchAlgorithmException"
+      - "java.security.Signature.getInstance(kotlin.String?, java.security.Provider?):java.security.NoSuchAlgorithmException"
       - "java.security.Signature.initVerify(java.security.PublicKey?):java.security.InvalidKeyException"
       - "java.security.Signature.update(kotlin.ByteArray?):java.security.SignatureException"
       - "java.security.Signature.verify(kotlin.ByteArray?):java.security.SignatureException"
       - "java.security.KeyFactory.getInstance(kotlin.String?):java.security.NoSuchAlgorithmException"
+      - "java.security.KeyFactory.getInstance(kotlin.String?, java.security.Provider?):java.security.NoSuchAlgorithmException"
       - "java.security.KeyFactory.generatePublic(java.security.spec.KeySpec?):java.security.spec.InvalidKeySpecException"
       - "java.security.spec.X509EncodedKeySpec.constructor(kotlin.ByteArray?):java.lang.NullPointerException"
       - "kotlin.ByteArray.toByteString(kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"

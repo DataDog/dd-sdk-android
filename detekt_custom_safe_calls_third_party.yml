@@ -374,6 +374,7 @@ datadog:
       - "java.math.BigDecimal.toInt()"
       - "java.math.BigInteger.toHexString()"
       - "java.math.BigInteger.toLong()"
+      - "java.security.Security.getProvider(kotlin.String?)"
       - "java.nio.ByteBuffer.duplicate()"
       - "java.nio.ByteBuffer.hashCode()"
       - "java.nio.ByteBuffer.order(java.nio.ByteOrder?)"
