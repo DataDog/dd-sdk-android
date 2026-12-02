@@ -471,7 +471,7 @@ internal class DatadogFlagsClientExposureTest {
         observeFullEvaluationData = observeFullEvaluationData,
         allocationKey = "allocation",
         targetingRuleKey = null,
-        serialId = 7,
+        serialId = java.math.BigDecimal.valueOf(7),
         doLog = doLog,
         isPresentInAssignment = present,
         exposureCacheHit = exposureCacheHit,

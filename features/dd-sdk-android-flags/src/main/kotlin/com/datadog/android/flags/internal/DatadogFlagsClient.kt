@@ -1122,7 +1122,9 @@ internal class DatadogFlagsClient(
             variationKey = variant.orEmpty(),
             extraLogging = JSONObject(),
             reason = reason,
-            serialId = serialId,
+            // The extended details retain the wire number exactly. The existing native event model accepts only
+            // integral Long serial IDs, so narrow only at this writer boundary and omit incompatible values.
+            serialId = serialId?.let { runCatching { it.longValueExact() }.getOrNull() },
             observeFullEvaluationData = observeFullEvaluationData,
             features = routedFeatures.map { (key, entry) -> SplitFeature(key, entry.first, entry.second.sorted()) }
         )

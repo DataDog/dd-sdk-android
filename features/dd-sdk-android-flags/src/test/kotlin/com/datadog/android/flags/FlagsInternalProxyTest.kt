@@ -480,11 +480,36 @@ internal class FlagsInternalProxyTest {
         assertThat(results).allSatisfy { assertThat(it.parentEvaluations).isEmpty() }
     }
 
-    private fun openFeatureDetails(metadata: Map<String, Any>) = _FlagsInternalProxy.OpenFeatureEvaluationDetails(
+    @Test
+    fun `M retain non-integral parent serial ID W rehydrateEvaluationDetails()`() {
+        val envelope =
+            "{\"version\":1,\"parentEvaluations\":[{\"flagKey\":\"parent\",\"reason\":\"STATIC\"," +
+                "\"serialId\":7.5,\"doLog\":false,\"isPresentInAssignment\":false}]}"
+
+        val result = testedProxy.rehydrateEvaluationDetails(
+            openFeatureDetails(mapOf("__dd_extended_evaluation_details" to envelope))
+        )
+
+        assertThat(result.parentEvaluations.single().serialId).isEqualByComparingTo("7.5")
+    }
+
+    @Test
+    fun `M require variant presence for root assignment membership W rehydrateEvaluationDetails()`() {
+        val missing = testedProxy.rehydrateEvaluationDetails(openFeatureDetails(emptyMap(), variant = null))
+        val empty = testedProxy.rehydrateEvaluationDetails(openFeatureDetails(emptyMap(), variant = ""))
+
+        assertThat(missing.root.isPresentInAssignment).isFalse()
+        assertThat(empty.root.isPresentInAssignment).isTrue()
+    }
+
+    private fun openFeatureDetails(
+        metadata: Map<String, Any>,
+        variant: String? = "root-variant"
+    ) = _FlagsInternalProxy.OpenFeatureEvaluationDetails(
         flagKey = fakeFlagKey,
         value = true,
         valueType = "boolean",
-        variant = "root-variant",
+        variant = variant,
         reason = "TARGETING_MATCH",
         errorCode = null,
         errorMessage = null,
