@@ -9,6 +9,8 @@ package com.datadog.android.flags.internal.evaluation
 import com.datadog.android.flags.internal.evaluation.FlagsCoreEvaluator.ConfigurationError
 import com.datadog.android.flags.internal.evaluation.FlagsCoreEvaluator.Event
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
+import com.datadog.android.flags.internal.rules.RulesHashes
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
 import com.datadog.android.flags.internal.toMap
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.ResolutionDetails
@@ -367,13 +369,17 @@ internal class FlagsCoreEvaluatorTest {
         val flag = stringFlag("served").apply {
             add("extraLogging", JsonObject().apply { addProperty("experiment", "checkout") })
         }
-        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to flag), fakeContext, consent = true))
+        val fakeWire = wire(mapOf(fakeFlagKey to flag), fakeContext, consent = true)
+        testedEvaluator.setConfiguration(fakeWire)
         testedEvaluator.setContext(fakeContext)
+        val codec = PortableFlagsConfigurationCodec()
+        val configurationId = RulesHashes.md5Hex(checkNotNull(codec.identity(codec.decode(fakeWire))))
 
         // When
         val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
 
         // Then
+        // The allocation logs exposures, so the value also has the configuration ID, as in the browser.
         assertThat(result).isEqualTo(
             ResolutionDetails(
                 value = "served",
@@ -384,7 +390,8 @@ internal class FlagsCoreEvaluatorTest {
                 flagMetadata = mapOf(
                     "experiment" to "checkout",
                     "allocationKey" to "allocation",
-                    OBSERVE_FULL_EVALUATION_DATA to true
+                    OBSERVE_FULL_EVALUATION_DATA to true,
+                    FlagsCoreEvaluator.CONFIGURATION_ID_METADATA_KEY to checkNotNull(configurationId)
                 )
             )
         )
