@@ -32,17 +32,18 @@ import java.util.concurrent.atomic.AtomicBoolean
  * With experimentation opt-out enabled, an evaluation whose context a newer context replaced before recording
  * is a non-exposure.
  *
- * The callback runs for evaluations of a [DatadogFlagsProvider], set as the OpenFeature provider or wrapped by a
- * provider that returns its `metadata`. A wrapping provider also returns the Datadog provider's `hooks`, which
- * record every exposure; a wrapper that drops them records an exposure when this callback runs. Composed
- * providers such as `MultiProvider` skip provider hooks, so the SDK records no exposures under them.
+ * The callback runs for evaluations of a [DatadogFlagsProvider] or a [DatadogCoreProvider], set as the OpenFeature
+ * provider or wrapped by a provider that returns its `metadata`. A wrapping provider also returns the Datadog
+ * provider's `hooks`, which record every exposure; a wrapper that drops them records an exposure when this callback
+ * runs. Composed providers such as `MultiProvider` skip provider hooks, so the SDK records no exposures under them.
  *
  * An exception from the callback does not affect the evaluation. The first one is logged as a warning,
  * later ones at debug level. An `Error` from the callback reaches the caller of the evaluation, with the exposure
  * already recorded.
  *
  * @param callback receives each evaluation, on the evaluating thread. It must not do I/O.
- * @param internalLogger logs evaluations that come from a provider other than [DatadogFlagsProvider].
+ * @param internalLogger logs evaluations that come from a provider other than [DatadogFlagsProvider] and
+ * [DatadogCoreProvider].
  */
 class ExposureHook internal constructor(
     private val callback: ExposureCallback,
@@ -112,7 +113,7 @@ class ExposureHook internal constructor(
         private const val CALLBACK_FAILED_MESSAGE =
             "Exposure callback failed; later failures are logged at debug level."
         private const val UNSUPPORTED_PROVIDER_MESSAGE =
-            "ExposureHook only reports evaluations of a DatadogFlagsProvider set directly as the OpenFeature " +
-                "provider. Other evaluations are ignored."
+            "ExposureHook only reports evaluations of a DatadogFlagsProvider or a DatadogCoreProvider set directly " +
+                "as the OpenFeature provider. Other evaluations are ignored."
     }
 }
