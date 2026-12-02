@@ -60,13 +60,19 @@ import java.util.concurrent.atomic.AtomicReference
  * the pixels it replaces, so a change that the signature missed shows the earlier masked pixels
  * instead of exposing text. When a result is remembered too late for its own capture, one recapture
  * is requested through [recaptureTrigger] so that the next capture uses it. Further ones wait for a
- * snapshot in which every capture resolved, so that content which changes with every capture cannot
- * keep the processor capturing.
+ * snapshot in which every capture resolved or more captures resolved than in the snapshot before, so
+ * that content which changes with every capture cannot keep the processor capturing, while content
+ * that needs several rounds of detection gets them. A recapture asked for in the meantime goes out then.
  *
  * Captures of the same pixels share a detection. While one runs, another capture of those pixels
  * waits for its result instead of starting a new one, even if the detection began for an earlier
  * snapshot, and takes the resource that it resolved to. A capture that gives up waiting keeps its
  * placeholder, and the detection goes on to be remembered.
+ *
+ * A capture whose time ran out before its turn comes keeps its placeholder, and still detects when
+ * its turn comes, only to remember the result: otherwise the captures behind a slow one would never
+ * be detected, and a screen that does not change would keep its placeholders. These detections are
+ * bounded as the others are, by what the detector admits at once.
  */
 internal class PixelFallbackSnapshotProcessor(
     private val resourceResolver: ResourceResolver,
@@ -84,6 +90,10 @@ internal class PixelFallbackSnapshotProcessor(
     private val resolvedContent = LruCache<Long, String>(MAX_RESOLVED_CONTENT_CACHE_SIZE)
     private val lateRecaptureRequested = AtomicBoolean(false)
 
+    // A recapture that was asked for while another one was awaited, and goes out when that one is over.
+    private val recaptureMissed = AtomicBoolean(false)
+    private val lastResolvedCount = AtomicInteger(0)
+
     override fun process(
         request: SnapshotProcessingRequest,
         callback: SnapshotProcessingCallback
@@ -91,7 +101,11 @@ internal class PixelFallbackSnapshotProcessor(
         val pending = request.capturesInSnapshot()
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
-            if (pending.isEmpty()) lateRecaptureRequested.set(false)
+            if (pending.isEmpty()) {
+                lateRecaptureRequested.set(false)
+                recaptureMissed.set(false)
+                lastResolvedCount.set(0)
+            }
             callback.onProcessed(
                 SnapshotProcessingResult.Completed(request.generation.id, request.snapshot as CapturedFullSnapshot)
             )
@@ -140,7 +154,16 @@ internal class PixelFallbackSnapshotProcessor(
     }
 
     private fun requestRecaptureOnce() {
-        if (lateRecaptureRequested.compareAndSet(false, true)) recaptureTrigger.requestRecapture()
+        if (lateRecaptureRequested.compareAndSet(false, true)) {
+            recaptureTrigger.requestRecapture()
+        } else {
+            recaptureMissed.set(true)
+        }
+    }
+
+    private fun allowRecapture() {
+        lateRecaptureRequested.set(false)
+        if (recaptureMissed.getAndSet(false)) requestRecaptureOnce()
     }
 
     private fun finish(
@@ -148,8 +171,11 @@ internal class PixelFallbackSnapshotProcessor(
         outcomes: Map<Long, PixelOutcome>,
         callback: SnapshotProcessingCallback
     ) {
-        if (request.generation.isActive() && !outcomes.values.any { it is PixelOutcome.Placeholder }) {
-            lateRecaptureRequested.set(false)
+        if (request.generation.isActive()) {
+            var resolved = 0
+            outcomes.values.forEach { if (it is PixelOutcome.Resolved) resolved++ }
+            val progressed = resolved > lastResolvedCount.getAndSet(resolved)
+            if (progressed || !outcomes.values.any { it is PixelOutcome.Placeholder }) allowRecapture()
         }
         val resolvedSnapshot = applyOutcomes(request.snapshot as CapturedFullSnapshot, outcomes)
         callback.onProcessed(SnapshotProcessingResult.Completed(request.generation.id, resolvedSnapshot))
@@ -253,14 +279,15 @@ internal class PixelFallbackSnapshotProcessor(
         fun start() {
             val detector = textDetector
             when {
-                !token.isValid() -> failClosed()
-                capture.skipsTextDetection -> encode(signature = null, forThisCapture = true)
+                capture.skipsTextDetection ->
+                    if (token.isValid()) encode(signature = null, forThisCapture = true) else failClosed()
+
                 detector == null -> failClosed()
                 else -> detect(detector)
             }
         }
 
-        // Also ends a capture that has not started, so that it never calls the detector after the deadline.
+        // Also ends a capture that has not started, which still detects when its turn comes, only to remember.
         fun failClosedIfUndetected() {
             if (advance(Stage.PENDING, Stage.DONE) || advance(Stage.DETECTING, Stage.DONE)) {
                 waitingFor?.unfollow(this)
@@ -273,9 +300,10 @@ internal class PixelFallbackSnapshotProcessor(
             if (resourceId != null && token.isValid()) resolve(PixelOutcome.Resolved(resourceId)) else failClosed()
         }
 
-        // The signature is taken before the detector or the masking touch the pixels.
+        // The signature is taken before the detector or the masking touch the pixels. A capture that already has its
+        // placeholder, from the timeout or an expired generation, goes on: its result is only remembered.
         private fun detect(detector: TextDetector) {
-            if (!advance(Stage.PENDING, Stage.DETECTING)) return
+            advance(Stage.PENDING, Stage.DETECTING)
             val signature = signatureGenerator.generateSignature(capture.bitmap)
 
             @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and its keys are never null.
@@ -315,6 +343,8 @@ internal class PixelFallbackSnapshotProcessor(
 
                 is InFlightDetections.Joined.Follows -> {
                     waitingFor = joined.detection
+                    // A capture that already has its placeholder has no use for the result: the detection remembers it.
+                    if (stage.get() == Stage.DONE) joined.detection.unfollow(this)
                     false
                 }
             }
