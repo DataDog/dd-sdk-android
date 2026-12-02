@@ -37,7 +37,8 @@ import java.util.concurrent.atomic.AtomicLong
  * any client state, repository, cache or listener. The caller decides what to do with the result.
  *
  * @param sdkCore supplies the [com.datadog.android.api.context.DatadogContext] (site, client token, RUM context).
- * @param assignmentsReader executes the precomputed assignments request.
+ * @param assignmentsReader executes the precomputed assignments request. Its request factory must use the same
+ * [experimentationOptOutMode], so that an opted-out context sends `evaluation_options` as in the browser.
  * @param experimentationOptOutMode validates and acknowledges the experimentation opt-out attribute.
  * @param codec reads the response body, with the same rules as for a saved configuration.
  */
@@ -62,13 +63,12 @@ internal class PrecomputedConfigurationFetcher(
     fun fetch(context: JsonObject): PrecomputedConfigurationFetchResult {
         // The request needs a string targeting key, and a saved configuration with another one cannot be read back.
         val targetingKey = context.get(TARGETING_KEY)
-        if (targetingKey != null && !isString(targetingKey)) {
+        if ((targetingKey != null && !isString(targetingKey)) || hasInvalidOptOut(context)) {
             return failure(PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT)
         }
         // Fresh instances: the fetch must not share request state with any client.
         val authorization = AssignmentAuthorization(sdkCore.internalLogger, Any()).prepare(requestContext(context))
         val request = ExperimentationOptOut(experimentationOptOutMode).prepare(authorization.context, authorization)
-        if (request.invalid) return failure(PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT)
 
         val datadogContext = if (sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME) != null) {
             (sdkCore as? InternalSdkCore)?.getDatadogContext(setOf(Feature.RUM_FEATURE_NAME))
@@ -127,16 +127,17 @@ internal class PrecomputedConfigurationFetcher(
     }
 
     /**
-     * Returns the context for the request factory, which sends string attributes. Like the browser, a string attribute
-     * is sent as is, and another value as `JSON.stringify` writes it, so `30.0` is `30`.
+     * Returns the context for the request factory, which sends string attributes. Like the browser, every member of
+     * the context but the assignment token is an attribute, `targetingKey` included. A string is sent as is, and
+     * another value as `JSON.stringify` writes it, so `30.0` is `30`.
      */
     private fun requestContext(context: JsonObject): EvaluationContext {
         val attributes = mutableMapOf<String, String>()
         context.entrySet().forEach { (key, value) ->
-            when (key) {
-                TARGETING_KEY -> Unit
-                AssignmentAuthorization.ATTRIBUTE -> assignmentToken(value)?.let { attributes[key] = it }
-                else -> attributes[key] = if (isString(value)) value.asString else JavaScriptJson.stringify(value)
+            if (key == AssignmentAuthorization.ATTRIBUTE) {
+                assignmentToken(value)?.let { attributes[key] = it }
+            } else {
+                attributes[key] = if (isString(value)) value.asString else JavaScriptJson.stringify(value)
             }
         }
         return EvaluationContext(context.get(TARGETING_KEY)?.asString.orEmpty(), attributes)
@@ -168,6 +169,16 @@ internal class PrecomputedConfigurationFetcher(
         attributes?.get("evaluation_options") as? JsonObject
     } catch (_: JsonParseException) {
         null
+    }
+
+    /**
+     * Like the core and the browser's `experimentationOptOutPolicy`: when the opt-out is enabled, the opt-out member
+     * of the context, if present, must be a string with a valid timestamp.
+     */
+    private fun hasInvalidOptOut(context: JsonObject): Boolean {
+        val optOut = context.get(ExperimentationOptOut.ATTRIBUTE)
+        return experimentationOptOutMode != ExperimentationOptOutMode.DISABLED && optOut != null &&
+            !(isString(optOut) && ExperimentationOptOut.isValidTimestamp(optOut.asString))
     }
 
     private fun isString(value: JsonElement): Boolean = value.isJsonPrimitive && value.asJsonPrimitive.isString
