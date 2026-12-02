@@ -563,7 +563,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
-    fun `M downgrade to a placeholder W process { the timeout passes before a capture starts }`(
+    fun `M downgrade to a placeholder and still detect W process { the timeout passes before a capture starts }`(
         @StringForgery fakeScope: String
     ) {
         // Given
@@ -585,7 +585,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         )
 
         // Then
-        assertThat(detectionsStarted).isEqualTo(1)
+        assertThat(detectionsStarted).isEqualTo(2)
         assertThat(processed.snapshot.wireframes).hasSize(2)
         assertThat(processed.snapshot.wireframes).allMatch { it is CapturedWireframe.PrivacyPlaceholder }
         verify(mockResourceResolver, never()).resolveResourceIdFromBitmap(any(), any())
@@ -1532,6 +1532,200 @@ internal class PixelFallbackSnapshotProcessorTest {
         // Then
         assertThat(detections).isEqualTo(2)
         assertThat(processed.snapshot.wireframes).allMatch { it is CapturedWireframe.PrivacyPlaceholder }
+    }
+
+    @Test
+    fun `M remember the result W process { the timeout passed before the capture started }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature + 1
+        stubResolution(fakeResourceId)
+        var detections = 0
+        val detector = TextDetector { bitmap, onComplete ->
+            detections++
+            if (bitmap === fixture.bitmap) {
+                fakeScheduler.scheduled.single().second()
+            } else {
+                onComplete(TextDetectionOutcome.Detected(emptyList()))
+            }
+        }
+        val testedProcessor = createProcessor(detector)
+        val other = PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)
+        val first = process(
+            fixture,
+            detector,
+            captures = listOf(fixture.pending, other),
+            snapshot = fixture.twoPixelSnapshot,
+            testedProcessor = testedProcessor
+        )
+
+        // When
+        val next = process(
+            fixture,
+            detector,
+            captures = listOf(other),
+            snapshot = fixture.twoPixelSnapshot,
+            testedProcessor = testedProcessor
+        )
+
+        // Then
+        assertThat(first.snapshot.wireframes).allMatch { it is CapturedWireframe.PrivacyPlaceholder }
+        assertThat(detections).isEqualTo(2)
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(eq(fixture.otherBitmap), any())
+        verify(mockRecaptureTrigger).requestRecapture()
+        val resolved = next.snapshot.wireframes.filterIsInstance<CapturedWireframe.Pixel>().single {
+            it.identity ==
+                fixture.otherPixel
+        }
+        assertThat(resolved.resource).isEqualTo(PixelResource.Resolved(fakeResourceId, "image/webp"))
+    }
+
+    @Test
+    fun `M stop waiting W process { the capture already has its placeholder when it joins a running detection }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature + 1
+        val mockLeading: InFlightDetections.Detection = mock()
+        val mockFollowed: InFlightDetections.Detection = mock()
+        val mockInFlightDetections: InFlightDetections = mock {
+            on { join(eq(fakeSignature), any()) } doReturn InFlightDetections.Joined.Leads(mockLeading)
+            on { join(eq(fakeSignature + 1), any()) } doReturn InFlightDetections.Joined.Follows(mockFollowed)
+        }
+        val detector = TextDetector { _, _ -> fakeScheduler.scheduled.single().second() }
+
+        // When
+        process(
+            fixture,
+            detector,
+            captures = listOf(
+                fixture.pending,
+                PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)
+            ),
+            snapshot = fixture.twoPixelSnapshot,
+            testedProcessor = createProcessor(detector, mockInFlightDetections)
+        )
+
+        // Then
+        verify(mockFollowed).unfollow(any())
+    }
+
+    @Test
+    fun `M still detect W process { the generation is over before a capture starts }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        var detections = 0
+        val detector = TextDetector { _, _ ->
+            detections++
+            fakeNowNs = FAKE_DEADLINE_NS + 1
+        }
+
+        // When
+        process(
+            fixture,
+            detector,
+            captures = listOf(
+                fixture.pending,
+                PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)
+            ),
+            snapshot = fixture.twoPixelSnapshot
+        )
+
+        // Then
+        assertThat(detections).isEqualTo(2)
+    }
+
+    @Test
+    fun `M request another recapture W process { the last snapshot resolved more captures }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature + 1
+        stubResolution(fakeResourceId)
+        val detector = SwitchableDetector()
+        val testedProcessor = createProcessor(detector)
+        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(emptyList()))
+        var otherOnComplete: ((TextDetectionOutcome) -> Unit)? = null
+        detector.delegate = TextDetector { _, onComplete -> otherOnComplete = onComplete }
+        process(
+            fixture,
+            detector,
+            captures = listOf(
+                fixture.pending,
+                PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)
+            ),
+            snapshot = fixture.twoPixelSnapshot,
+            testedProcessor = testedProcessor
+        )
+        fakeScheduler.scheduled.last().second()
+
+        // When
+        checkNotNull(otherOnComplete).invoke(TextDetectionOutcome.Detected(emptyList()))
+
+        // Then
+        verify(mockRecaptureTrigger, times(2)).requestRecapture()
+    }
+
+    @Test
+    fun `M send the recapture that was missed W process { a result was remembered while one was awaited }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val thirdBitmap: Bitmap = mock()
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature + 1
+        whenever(mockSignatureGenerator.generateSignature(thirdBitmap)) doReturn fakeSignature + 2
+        stubResolution(fakeResourceId)
+        val onCompletes = mutableMapOf<Bitmap, (TextDetectionOutcome) -> Unit>()
+        val detector = TextDetector { bitmap, onComplete -> onCompletes[bitmap] = onComplete }
+        val testedProcessor = createProcessor(detector)
+        process(
+            fixture,
+            detector,
+            captures = listOf(
+                fixture.pending,
+                PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, fixture.otherBitmap)
+            ),
+            snapshot = fixture.twoPixelSnapshot,
+            testedProcessor = testedProcessor
+        )
+        fakeScheduler.scheduled.last().second()
+        checkNotNull(onCompletes[fixture.bitmap]).invoke(TextDetectionOutcome.Detected(emptyList()))
+        process(
+            fixture,
+            detector,
+            captures = listOf(
+                fixture.pending,
+                PendingPixelCapture(fixture.otherPixel, fixture.otherOwner, thirdBitmap)
+            ),
+            snapshot = fixture.twoPixelSnapshot,
+            testedProcessor = testedProcessor
+        )
+        checkNotNull(onCompletes[fixture.otherBitmap]).invoke(TextDetectionOutcome.Detected(emptyList()))
+        verify(mockRecaptureTrigger).requestRecapture()
+
+        // When
+        fakeScheduler.scheduled.last().second()
+
+        // Then
+        verify(mockRecaptureTrigger, times(2)).requestRecapture()
     }
 
     private class Processed(val work: CancellableCaptureWork, val results: List<SnapshotProcessingResult>) {
