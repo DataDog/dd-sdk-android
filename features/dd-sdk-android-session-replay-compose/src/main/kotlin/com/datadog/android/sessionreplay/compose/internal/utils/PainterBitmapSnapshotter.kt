@@ -160,7 +160,7 @@ internal class PainterBitmapSnapshotter(maxCacheBytes: Int = MAX_CACHE_BYTES) {
         snapshot?.recycle()
         internalLogger.log(
             InternalLogger.Level.ERROR,
-            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            InternalLogger.Target.MAINTAINER,
             { "Failed to snapshot Compose painter" },
             exception,
             onlyOnce = true

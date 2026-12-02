@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.ScaleFactor
 import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.api.InternalLogger
@@ -66,19 +67,37 @@ internal class PainterSnapshotResolver(
             if (specified && intrinsic.height.isFinite()) intrinsic.height else nodeSize.height
         )
 
-        @Suppress("TooGenericExceptionCaught") // ContentScale may be implemented by the host application.
-        val scale = try {
-            contentScale.computeScaleFactor(sourceSize, nodeSize)
-        } catch (error: Throwable) {
-            internalLogger.log(
-                InternalLogger.Level.ERROR,
-                listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
-                { "Failed to resolve Compose painter size" },
-                error,
-                onlyOnce = true
-            )
-            return null
-        }
+        val scale = computeScale(contentScale, sourceSize, nodeSize, internalLogger) ?: return null
         return Size(sourceSize.width * scale.scaleX, sourceSize.height * scale.scaleY)
+    }
+
+    // ContentScale may be implemented by the host application. Fatal errors such as OutOfMemoryError propagate.
+    @Suppress("TooGenericExceptionCaught")
+    private fun computeScale(
+        contentScale: ContentScale,
+        sourceSize: Size,
+        nodeSize: Size,
+        internalLogger: InternalLogger
+    ): ScaleFactor? {
+        return try {
+            contentScale.computeScaleFactor(sourceSize, nodeSize)
+        } catch (error: Exception) {
+            onScaleFailure(error, internalLogger)
+        } catch (error: AssertionError) {
+            onScaleFailure(error, internalLogger)
+        } catch (error: LinkageError) {
+            onScaleFailure(error, internalLogger)
+        }
+    }
+
+    private fun onScaleFailure(error: Throwable, internalLogger: InternalLogger): ScaleFactor? {
+        internalLogger.log(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            { "Failed to resolve Compose painter size" },
+            error,
+            onlyOnce = true
+        )
+        return null
     }
 }
