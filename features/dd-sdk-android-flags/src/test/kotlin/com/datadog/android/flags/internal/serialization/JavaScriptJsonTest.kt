@@ -97,11 +97,15 @@ internal class JavaScriptJsonTest {
     }
 
     @Test
-    fun `M keep all the digits W stringify() {integer types}`() {
+    fun `M write the nearest Double W stringify() {integer above 2^53}`() {
         // Then
-        assertThat(JavaScriptJson.stringify(JsonPrimitive(9_007_199_254_740_993L))).isEqualTo("9007199254740993")
+        assertThat(JavaScriptJson.stringify(JsonPrimitive(9_007_199_254_740_992L))).isEqualTo("9007199254740992")
+        assertThat(JavaScriptJson.stringify(JsonPrimitive(9_007_199_254_740_993L))).isEqualTo("9007199254740992")
+        assertThat(JavaScriptJson.stringify(JsonPrimitive(Long.MAX_VALUE))).isEqualTo("9223372036854776000")
+        assertThat(JavaScriptJson.stringify(JsonPrimitive(Long.MIN_VALUE))).isEqualTo("-9223372036854776000")
         assertThat(JavaScriptJson.stringify(JsonPrimitive(BigInteger.ONE.shiftLeft(70))))
-            .isEqualTo("1180591620717411303424")
+            .isEqualTo("1.1805916207174113e+21")
+        assertThat(JavaScriptJson.stringify(JsonPrimitive(BigInteger.ONE.shiftLeft(1024)))).isEqualTo("null")
     }
 
     @Test

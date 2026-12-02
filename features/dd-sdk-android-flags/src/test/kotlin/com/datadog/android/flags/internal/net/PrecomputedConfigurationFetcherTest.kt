@@ -251,6 +251,7 @@ internal class PrecomputedConfigurationFetcherTest {
             addProperty("large", 1.5e21)
             addProperty("small", 1e-7)
             addProperty("nan", Double.NaN)
+            addProperty("long", 9_007_199_254_740_993L)
         }
         whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any())) doReturn
             PrecomputedAssignmentsResponse(fakeBody, null)
@@ -260,6 +261,7 @@ internal class PrecomputedConfigurationFetcherTest {
 
         // Then
         assertThat(result.configuration.context?.get("age")?.asDouble).isEqualTo(30.0)
+        assertThat(result.configuration.context?.get("long")?.asLong).isEqualTo(9_007_199_254_740_993L)
         argumentCaptor<EvaluationContext> {
             verify(mockAssignmentsReader).readPrecomputedFlags(capture(), eq(fakeDatadogContext), any())
             assertThat(firstValue.attributes).isEqualTo(
@@ -268,7 +270,8 @@ internal class PrecomputedConfigurationFetcherTest {
                     "age" to "30",
                     "large" to "1.5e+21",
                     "small" to "1e-7",
-                    "nan" to "null"
+                    "nan" to "null",
+                    "long" to "9007199254740992"
                 )
             )
         }

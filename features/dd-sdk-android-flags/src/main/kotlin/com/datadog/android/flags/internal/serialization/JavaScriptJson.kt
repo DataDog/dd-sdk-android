@@ -9,7 +9,6 @@ package com.datadog.android.flags.internal.serialization
 import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
 import java.math.BigDecimal
-import java.math.BigInteger
 import java.math.MathContext
 import java.math.RoundingMode
 
@@ -18,7 +17,8 @@ import java.math.RoundingMode
  * text for the same typed attribute.
  *
  * A number is written as JavaScript writes a number (`Number.prototype.toString`): `30.0` is `30`, `1e21` is `1e+21`,
- * and NaN and the infinities are `null`. Object members keep their order.
+ * and NaN and the infinities are `null`. Like a JavaScript number, an integer above 2^53 becomes the nearest Double,
+ * so `9007199254740993` is `9007199254740992`. Object members keep their order.
  */
 internal object JavaScriptJson {
 
@@ -117,13 +117,10 @@ internal object JavaScriptJson {
         }
     }
 
-    private fun numberValue(number: Number): String = when (number) {
-        // An integer type keeps all its digits.
-        is Int, is Long, is Short, is Byte, is BigInteger -> number.toString()
-        else -> {
-            val double = number.toDouble()
-            if (double.isFinite()) numberText(double) else "null"
-        }
+    // The server also reads every numeric attribute as a Double, so an integer above 2^53 gets the same value there.
+    private fun numberValue(number: Number): String {
+        val double = number.toDouble()
+        return if (double.isFinite()) numberText(double) else "null"
     }
 
     /**
