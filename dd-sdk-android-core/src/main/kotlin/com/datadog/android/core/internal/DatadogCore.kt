@@ -210,8 +210,7 @@ internal class DatadogCore(
                 it.clearAllData()
             }
             getPersistenceExecutorService().executeSafe("Clear all data", internalLogger) {
-                coreFeature.deleteLastViewEvent()
-                coreFeature.deleteLastFatalAnrSent()
+                coreFeature.clearAllData()
             }
         }
     }
@@ -419,11 +418,6 @@ internal class DatadogCore(
                 { NO_NEED_TO_WRITE_LAST_VIEW_EVENT }
             )
         }
-    }
-
-    @WorkerThread
-    override fun deleteLastViewEvent() {
-        coreFeature.deleteLastViewEvent()
     }
 
     @WorkerThread

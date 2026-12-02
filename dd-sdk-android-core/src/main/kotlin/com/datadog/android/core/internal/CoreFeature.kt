@@ -234,7 +234,7 @@ internal class CoreFeature(
         val viewEvent = readLastViewEvent()
         if (viewEvent != null) {
             @Suppress("ThreadSafety") // called in worker thread context
-            deleteLastViewEvent()
+            lastViewEventFile.deleteSafe(internalLogger)
         }
         viewEvent
     }
@@ -424,19 +424,6 @@ internal class CoreFeature(
     }
 
     @WorkerThread
-    internal fun deleteLastViewEvent() {
-        if (lastViewEventFile.existsSafe(internalLogger)) {
-            lastViewEventFile.deleteSafe(internalLogger)
-        } else {
-            @Suppress("DEPRECATION")
-            val legacyViewEventFile = DatadogNdkCrashHandler.getLastViewEventFile(storageDir)
-            if (legacyViewEventFile.existsSafe(internalLogger)) {
-                legacyViewEventFile.deleteSafe(internalLogger)
-            }
-        }
-    }
-
-    @WorkerThread
     internal fun writeLastFatalAnrSent(anrTimestamp: Long) {
         // TODO RUM-3790 this is temporary solution for storing just a timestamp, later we will
         //  migrate to a dedicated data store solution (same applies to the last RUM view event)
@@ -445,28 +432,14 @@ internal class CoreFeature(
     }
 
     @WorkerThread
-    internal fun deleteLastFatalAnrSent() {
-        val file = File(storageDir, LAST_FATAL_ANR_SENT_FILE_NAME)
-        if (file.existsSafe(internalLogger)) {
-            file.deleteSafe(internalLogger)
-        }
+    internal fun clearAllData() {
+        lastViewEventFile.deleteSafe(internalLogger)
+        File(storageDir, LAST_FATAL_ANR_SENT_FILE_NAME).deleteSafe(internalLogger)
     }
 
     @WorkerThread
     private fun readLastViewEvent(): JsonObject? {
-        val lastViewEventFile = if (lastViewEventFile.existsSafe(internalLogger)) {
-            lastViewEventFile
-        } else {
-            @Suppress("DEPRECATION")
-            val legacyViewEventFile = DatadogNdkCrashHandler.getLastViewEventFile(storageDir)
-            if (legacyViewEventFile.existsSafe(internalLogger)) {
-                legacyViewEventFile
-            } else {
-                null
-            }
-        }
-
-        if (lastViewEventFile == null) return null
+        if (!lastViewEventFile.existsSafe(internalLogger)) return null
 
         val reader =
             BatchFileReaderWriter.create(internalLogger, localDataEncryption)
@@ -474,13 +447,8 @@ internal class CoreFeature(
             lastViewEventFile,
             TelemetryContext(featureName = Feature.RUM_FEATURE_NAME)
         )
-        return if (content.isEmpty()) {
-            null
-        } else {
-            @Suppress("UnsafeThirdPartyFunctionCall") // safe to call last, collection is not empty
-            String(content.last().data, Charsets.UTF_8).run {
-                JsonObjectDeserializer(internalLogger).deserialize(this)
-            }
+        return content.lastOrNull()?.let { lastEvent ->
+            JsonObjectDeserializer(internalLogger).deserialize(String(lastEvent.data, Charsets.UTF_8))
         }
     }
 

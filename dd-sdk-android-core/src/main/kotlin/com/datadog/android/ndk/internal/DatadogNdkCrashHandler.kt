@@ -20,7 +20,6 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 
-@Suppress("TooManyFunctions", "LongParameterList")
 internal class DatadogNdkCrashHandler(
     storageDir: File,
     private val dataPersistenceExecutorService: ExecutorService,
@@ -30,7 +29,7 @@ internal class DatadogNdkCrashHandler(
     internal val nativeCrashSourceType: String = "ndk"
 ) : NdkCrashHandler {
 
-    internal val ndkCrashDataDirectory: File = getNdkGrantedDir(storageDir)
+    internal val ndkCrashDataDirectory: File = File(storageDir, NDK_CRASH_REPORTS_FOLDER_NAME)
 
     internal var lastRumViewEvent: JsonObject? = null
     internal var lastNdkCrashLog: NdkCrashLog? = null
@@ -45,7 +44,13 @@ internal class DatadogNdkCrashHandler(
 
     override fun handleNdkCrash(sdkCore: FeatureSdkCore) {
         dataPersistenceExecutorService.executeSafe("NDK crash report ", internalLogger) {
-            checkAndHandleNdkCrashReport(sdkCore)
+            val ndkCrashLog = lastNdkCrashLog ?: return@executeSafe
+            val lastViewEvent = lastRumViewEvent
+            if (lastViewEvent != null) {
+                sendCrashRumEvent(sdkCore, ndkCrashLog, lastViewEvent)
+            }
+            lastRumViewEvent = null
+            lastNdkCrashLog = null
         }
     }
 
@@ -85,49 +90,8 @@ internal class DatadogNdkCrashHandler(
     }
 
     @WorkerThread
-    private fun checkAndHandleNdkCrashReport(sdkCore: FeatureSdkCore) {
-        val ndkCrashLog = lastNdkCrashLog
-        if (ndkCrashLog != null) {
-            handleNdkCrashLog(
-                sdkCore,
-                ndkCrashLog,
-                lastRumViewEvent
-            )
-            clearAllReferences()
-        }
-    }
-
-    private fun clearAllReferences() {
-        lastRumViewEvent = null
-        lastNdkCrashLog = null
-    }
-
-    @WorkerThread
-    private fun handleNdkCrashLog(
-        sdkCore: FeatureSdkCore,
-        ndkCrashLog: NdkCrashLog?,
-        lastViewEvent: JsonObject?
-    ) {
-        if (ndkCrashLog == null) {
-            return
-        }
-        val errorLogMessage = LOG_CRASH_MSG.format(Locale.US, ndkCrashLog.signalName)
-
-        if (lastViewEvent != null) {
-            sendCrashRumEvent(
-                sdkCore,
-                errorLogMessage,
-                ndkCrashLog,
-                lastViewEvent
-            )
-        }
-    }
-
-    @Suppress("StringLiteralDuplication")
-    @WorkerThread
     private fun sendCrashRumEvent(
         sdkCore: FeatureSdkCore,
-        errorLogMessage: String,
         ndkCrashLog: NdkCrashLog,
         lastViewEvent: JsonObject
     ) {
@@ -141,7 +105,7 @@ internal class DatadogNdkCrashHandler(
                     "timeSinceAppStartMs" to ndkCrashLog.timeSinceAppStartMs,
                     "signalName" to ndkCrashLog.signalName,
                     "stacktrace" to ndkCrashLog.stacktrace,
-                    "message" to errorLogMessage,
+                    "message" to LOG_CRASH_MSG.format(Locale.US, ndkCrashLog.signalName),
                     "lastViewEvent" to lastViewEvent
                 )
             )
@@ -181,10 +145,7 @@ internal class DatadogNdkCrashHandler(
 
     companion object {
 
-        private const val RUM_VIEW_EVENT_FILE_NAME = "last_view_event"
         internal const val CRASH_DATA_FILE_NAME = "crash_log"
-        internal const val USER_INFO_FILE_NAME = "user_information"
-        internal const val NETWORK_INFO_FILE_NAME = "network_information"
 
         internal const val LOG_CRASH_MSG = "NDK crash detected with signal: %s"
         internal const val ERROR_READ_NDK_DIR = "Error while trying to read the NDK crash directory"
@@ -195,39 +156,5 @@ internal class DatadogNdkCrashHandler(
         private const val STORAGE_VERSION = 2
 
         internal const val NDK_CRASH_REPORTS_FOLDER_NAME = "ndk_crash_reports_v$STORAGE_VERSION"
-        private const val NDK_CRASH_REPORTS_PENDING_FOLDER_NAME =
-            "ndk_crash_reports_intermediary_v$STORAGE_VERSION"
-
-        private fun getNdkGrantedDir(storageDir: File): File {
-            return File(storageDir, NDK_CRASH_REPORTS_FOLDER_NAME)
-        }
-
-        private fun getNdkPendingDir(storageDir: File): File {
-            return File(storageDir, NDK_CRASH_REPORTS_PENDING_FOLDER_NAME)
-        }
-
-        @Deprecated(
-            "We will still process this path to check file from the old SDK" +
-                " versions, but don't use it anymore for writing."
-        )
-        internal fun getLastViewEventFile(storageDir: File): File {
-            return File(getNdkGrantedDir(storageDir), RUM_VIEW_EVENT_FILE_NAME)
-        }
-
-        internal fun getPendingNetworkInfoFile(storageDir: File): File {
-            return File(getNdkPendingDir(storageDir), NETWORK_INFO_FILE_NAME)
-        }
-
-        internal fun getGrantedNetworkInfoFile(storageDir: File): File {
-            return File(getNdkGrantedDir(storageDir), NETWORK_INFO_FILE_NAME)
-        }
-
-        internal fun getPendingUserInfoFile(storageDir: File): File {
-            return File(getNdkPendingDir(storageDir), USER_INFO_FILE_NAME)
-        }
-
-        internal fun getGrantedUserInfoFile(storageDir: File): File {
-            return File(getNdkGrantedDir(storageDir), USER_INFO_FILE_NAME)
-        }
     }
 }

@@ -495,14 +495,14 @@ internal class DatadogCoreTest {
         testedCore.features.putAll(otherFeatures)
 
         // When
-        testedCore.updateFeatureContext(feature, fakeUseContextThread) {
+        testedCore.updateFeatureContext(feature, fakeUseContextThread) { outerContext ->
             Thread {
-                testedCore.updateFeatureContext(feature, fakeUseContextThread) {
-                    it.putAll(fakeContextA)
+                testedCore.updateFeatureContext(feature, fakeUseContextThread) { innerContext ->
+                    innerContext.putAll(fakeContextA)
                 }
             }.apply { start() }
                 .join()
-            it.putAll(fakeContextB)
+            outerContext.putAll(fakeContextB)
         }
 
         // Then
@@ -1245,19 +1245,6 @@ internal class DatadogCoreTest {
     }
 
     @Test
-    fun `M delete last view event W deleteLastViewEvent()`() {
-        // Given
-        val mockCoreFeature = mock<CoreFeature>()
-        testedCore.coreFeature = mockCoreFeature
-
-        // When
-        testedCore.deleteLastViewEvent()
-
-        // Then
-        verify(mockCoreFeature).deleteLastViewEvent()
-    }
-
-    @Test
     fun `M write last fatal ANR sent W writeLastFatalAnrSent()`(
         @LongForgery(min = 0L) fakeLastFatalAnrSent: Long
     ) {
@@ -1296,8 +1283,7 @@ internal class DatadogCoreTest {
         testedCore.features.forEach {
             verify(it.value).clearAllData()
         }
-        verify(mockCoreFeature).deleteLastFatalAnrSent()
-        verify(mockCoreFeature).deleteLastViewEvent()
+        verify(mockCoreFeature).clearAllData()
     }
 
     @Test

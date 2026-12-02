@@ -173,16 +173,14 @@ internal class DatadogNdkCrashHandlerTest {
     @Test
     fun `M clear crash data W prepareData()`(
         @StringForgery crashData: String,
-        @StringForgery networkInfo: String,
-        @StringForgery userInfo: String
+        @StringForgery extraData: String,
+        @StringForgery(regex = "[a-z]{16}") extraFileName: String
     ) {
         // Given
         fakeNdkCacheDir.mkdirs()
 
         File(fakeNdkCacheDir, DatadogNdkCrashHandler.CRASH_DATA_FILE_NAME).writeText(crashData)
-        File(fakeNdkCacheDir, DatadogNdkCrashHandler.NETWORK_INFO_FILE_NAME)
-            .writeText(networkInfo)
-        File(fakeNdkCacheDir, DatadogNdkCrashHandler.USER_INFO_FILE_NAME).writeText(userInfo)
+        File(fakeNdkCacheDir, extraFileName).writeText(extraData)
 
         // When
         testedHandler.prepareData()
