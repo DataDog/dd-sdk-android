@@ -14,11 +14,8 @@ internal class DnsNamesTest {
 
     private object Malformed
 
-    private fun result(presented: String, constraint: String, role: Role): Any = try {
-        DnsNames.matchesConstraint(presented.toByteArray(), constraint.toByteArray(), role)
-    } catch (e: DnsNames.MalformedException) {
-        Malformed
-    }
+    private fun result(presented: String, constraint: String, role: Role): Any =
+        DnsNames.matches(presented.toByteArray(), constraint.toByteArray(), role) ?: Malformed
 
     private fun check(table: List<Triple<String, String, Any>>, role: Role) {
         for ((presented, constraint, want) in table) {
@@ -61,7 +58,7 @@ internal class DnsNamesTest {
             Triple("*.example.com", "exampl.com", false),
             Triple("www.example.com", "www.example.com", true)
         ),
-        Role.CONSTRAINT_PERMITTED
+        Role.PERMITTED
     )
 
     @Test
@@ -72,7 +69,7 @@ internal class DnsNamesTest {
             Triple("*.example.com", "a.b.example.com", false),
             Triple("*.b.example.com", "a.b.example.com", false)
         ),
-        Role.CONSTRAINT_PERMITTED
+        Role.PERMITTED
     )
 
     @Test
@@ -85,15 +82,45 @@ internal class DnsNamesTest {
             Triple("*.example.com", "a.b.example.com", false),
             Triple("*.example.com", "www.other.com", false)
         ),
-        Role.CONSTRAINT_EXCLUDED
+        Role.EXCLUDED
     )
 
     @Test
     fun fixtureNamesUnderFixtureConstraints() {
-        assertEquals(true, result("config.datadoghq.com", "datadoghq.com", Role.CONSTRAINT_PERMITTED))
-        assertEquals(false, result("config.datadoghq.eu", "datadoghq.com", Role.CONSTRAINT_PERMITTED))
-        assertEquals(false, result("config.notdatadoghq.com", "datadoghq.com", Role.CONSTRAINT_PERMITTED))
-        assertEquals(true, result("datadoghq.com", "datadoghq.com", Role.CONSTRAINT_PERMITTED))
+        assertEquals(true, result("config.datadoghq.com", "datadoghq.com", Role.PERMITTED))
+        assertEquals(false, result("config.datadoghq.eu", "datadoghq.com", Role.PERMITTED))
+        assertEquals(false, result("config.notdatadoghq.com", "datadoghq.com", Role.PERMITTED))
+        assertEquals(true, result("datadoghq.com", "datadoghq.com", Role.PERMITTED))
+    }
+
+    @Test
+    fun pinMatchesLikeWebpki() {
+        val ref = Role.REFERENCE
+        assertEquals(
+            true,
+            DnsNames.matches("config.datadoghq.com".toByteArray(), "config.datadoghq.com".toByteArray(), ref)
+        )
+        assertEquals(
+            true,
+            DnsNames.matches("CONFIG.datadoghq.com".toByteArray(), "config.datadoghq.com".toByteArray(), ref)
+        )
+        assertEquals(
+            true,
+            DnsNames.matches("config.datadoghq.com".toByteArray(), "config.datadoghq.com.".toByteArray(), ref)
+        )
+        assertEquals(true, DnsNames.matches("*.datadoghq.com".toByteArray(), "config.datadoghq.com".toByteArray(), ref))
+        assertEquals(
+            false,
+            DnsNames.matches("*.datadoghq.com".toByteArray(), "a.config.datadoghq.com".toByteArray(), ref)
+        )
+        assertEquals(
+            false,
+            DnsNames.matches("config.datadoghq.eu".toByteArray(), "config.datadoghq.com".toByteArray(), ref)
+        )
+        assertEquals(
+            null,
+            DnsNames.matches("config.datadoghq.com.".toByteArray(), "config.datadoghq.com".toByteArray(), ref)
+        )
     }
 
     @Test
@@ -102,7 +129,7 @@ internal class DnsNamesTest {
         assertTrue(DnsNames.isValid("config.datadoghq.com.".toByteArray(), Role.REFERENCE, false))
         for (bad in listOf(
             "", ".", "a..b", "-a.com", "a-.com", "a.123", "a b.com", "*.datadoghq.com",
-            "x".repeat(64) + ".com"
+            "x".repeat(64) + ".com", "a.com.."
         )) {
             assertFalse("'$bad'", DnsNames.isValid(bad.toByteArray(), Role.REFERENCE, false))
         }

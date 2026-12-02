@@ -6,7 +6,7 @@
 
 package com.datadog.android.flags.internal.signing.payload
 
-/** Thrown when bytes are not strict DER. */
+/** Thrown when bytes are not valid DER for the reader that reads them. */
 internal class DerException(message: String) : Exception(message)
 
 /** One DER element: tag, and the [start, end) offsets of its value in [buf]. */
@@ -28,8 +28,13 @@ internal class Tlv(
     /** The tag, length and value bytes. */
     fun encoded(): ByteArray = buf.copyOfRange(offset, end)
 
-    /** A reader for the value of a constructed element. */
-    fun reader(): DerReader = DerReader(buf, start, end)
+    /** A strict reader for the value. */
+    fun reader(): DerReader = DerReader(buf, start, end, lenient = false)
+
+    /** A lenient reader for the value (see [DerReader]). */
+    fun lreader(): DerReader = DerReader(buf, start, end, lenient = true)
+
+    fun valueEquals(other: ByteArray): Boolean = rangeEquals(buf, start, end, other, 0, other.size)
 
     fun valueEquals(other: Tlv): Boolean = rangeEquals(buf, start, end, other.buf, other.start, other.end)
 
@@ -37,13 +42,19 @@ internal class Tlv(
 }
 
 /**
- * A strict DER reader. It accepts only low tag numbers, definite lengths and
- * minimal length encodings. It never reads outside [start, end).
+ * A DER reader. It reads only low tag numbers and definite lengths, and never reads
+ * outside [start, end).
+ *
+ * - Strict (webpki): lengths of at most 2 bytes, in the minimal form.
+ * - Lenient (x509-parser, which libdd-rc uses to load a certificate): long-form lengths of
+ *   any byte count, also when they are not minimal, up to 2^32 - 1.
  */
-internal class DerReader(private val buf: ByteArray, private var pos: Int, private val end: Int) {
-
-    constructor(buf: ByteArray) : this(buf, 0, buf.size)
-
+internal class DerReader(
+    private val buf: ByteArray,
+    private var pos: Int,
+    private val end: Int,
+    private val lenient: Boolean = false
+) {
     fun atEnd(): Boolean = pos >= end
 
     fun peekTag(): Int = if (pos < end) buf[pos].toInt() and 0xFF else -1
@@ -51,36 +62,45 @@ internal class DerReader(private val buf: ByteArray, private var pos: Int, priva
     fun read(): Tlv {
         val offset = pos
         if (end - pos < 2) throw DerException("truncated element")
-        val tag = buf[pos++].toInt() and 0xFF
+        val tag = u(pos++)
         if (tag and 0x1F == 0x1F) throw DerException("high tag numbers are not supported")
-        val first = buf[pos++].toInt() and 0xFF
-        val length: Int
-        if (first < 0x80) {
-            length = first
-        } else {
-            val count = first and 0x7F
-            // 0x80 is the indefinite length form. More than 3 bytes is never needed here.
-            if (count == 0 || count > 3) throw DerException("unsupported length form")
-            if (end - pos < count) throw DerException("truncated length")
-            var l = 0
-            for (i in 0 until count) l = (l shl 8) or (buf[pos++].toInt() and 0xFF)
-            if (buf[pos - count].toInt() == 0) throw DerException("non-minimal length")
-            if (l < 0x80) throw DerException("non-minimal length")
-            length = l
+        val first = u(pos++)
+        val length: Long = when {
+            first < 0x80 -> first.toLong()
+            !lenient && first == 0x81 -> {
+                if (end - pos < 1) throw DerException("truncated length")
+                val l = u(pos++)
+                if (l < 0x80) throw DerException("non-minimal length")
+                l.toLong()
+            }
+            !lenient && first == 0x82 -> {
+                if (end - pos < 2) throw DerException("truncated length")
+                val l = (u(pos) shl 8) or u(pos + 1)
+                pos += 2
+                if (l < 0x100) throw DerException("non-minimal length")
+                l.toLong()
+            }
+            lenient && first in 0x81..0xFE -> {
+                val count = first and 0x7F
+                if (end - pos < count) throw DerException("truncated length")
+                var l = 0L
+                for (i in 0 until count) {
+                    if (l ushr 24 != 0L) throw DerException("length too large")
+                    l = (l shl 8) or u(pos++).toLong()
+                }
+                l
+            }
+            else -> throw DerException("unsupported length form")
         }
         if (length > end - pos) throw DerException("truncated value")
         val start = pos
-        pos += length
+        pos += length.toInt()
         return Tlv(tag, buf, offset, start, pos)
     }
 
     fun read(expectedTag: Int): Tlv {
         val tlv = read()
-        if (tlv.tag !=
-            expectedTag
-        ) {
-            throw DerException("unexpected tag 0x%02x, want 0x%02x".format(tlv.tag, expectedTag))
-        }
+        if (tlv.tag != expectedTag) throw DerException("unexpected tag")
         return tlv
     }
 
@@ -91,23 +111,41 @@ internal class DerReader(private val buf: ByteArray, private var pos: Int, priva
         if (!atEnd()) throw DerException("trailing data")
     }
 
+    private fun u(i: Int) = buf[i].toInt() and 0xFF
+
     companion object {
         const val BOOLEAN = 0x01
         const val INTEGER = 0x02
         const val BIT_STRING = 0x03
         const val OCTET_STRING = 0x04
-        const val NULL = 0x05
         const val OID = 0x06
         const val UTC_TIME = 0x17
         const val GENERALIZED_TIME = 0x18
         const val SEQUENCE = 0x30
 
-        /** Reads exactly one element that fills all of [bytes]. */
-        fun single(bytes: ByteArray, expectedTag: Int): Tlv {
-            val r = DerReader(bytes)
-            val tlv = r.read(expectedTag)
+        /** Reads exactly one element with [tag] that fills [start, end) of [buf]. */
+        fun single(buf: ByteArray, tag: Int, start: Int = 0, end: Int = buf.size, lenient: Boolean = false): Tlv {
+            val r = DerReader(buf, start, end, lenient)
+            val tlv = r.read(tag)
             r.expectEnd()
             return tlv
+        }
+
+        /** [single] on the value of [tlv]. */
+        fun single(
+            tlv: Tlv,
+            tag: Int,
+            lenient: Boolean = false
+        ): Tlv = single(tlv.buf, tag, tlv.start, tlv.end, lenient)
+
+        /** A DER BOOLEAN: 0xFF or 0x00. */
+        fun boolean(tlv: Tlv): Boolean {
+            if (tlv.length != 1) throw DerException("bad BOOLEAN")
+            return when (tlv.buf[tlv.start].toInt() and 0xFF) {
+                0xFF -> true
+                0x00 -> false
+                else -> throw DerException("bad BOOLEAN")
+            }
         }
     }
 }

@@ -2,7 +2,7 @@
 
 **Status: spike, not for merge.** This branch shows how a native Kotlin verifier for signed FFE payloads fits in the flags module. Nothing is turned on: `FlagsClient` passes `signedPayloadGate = null`, so the download does not change.
 
-The standalone verifier, its full tests and the PKIX research are in the `libdd-rc-mobile-spike` repository, folder `android-native/`, commit `febec9b` (branch `leo.romanovsky/android-native-verifier-90bf91`). That repository also has the libdd-rc option (option A) for comparison.
+The standalone verifier, its full tests and the PKIX research are in the `libdd-rc-mobile-spike` repository, folder `android-native/`, commit `e6d7b81` (branch `leo.romanovsky/android-native-verifier-90bf91`). Its `PARITY.md` explains how the Kotlin-only verifier reached 0 verdict differences from libdd-rc. That repository also has the libdd-rc option (option A) for comparison.
 
 **TEST ONLY.** The vectors come from [ffe-system-test-data](https://github.com/DataDog/ffe-system-test-data), folder `response-signing/rc-detached/`, pinned at commit `44876adc6b41a57a267443b8c91925ff6c828513` (branch `leo.romanovsky/rc-detached-signing-vectors`). All prototypes (Android and iOS, native and libdd-rc) use these same vectors. `ci/sync-feature-flags-precomputed-fixtures.py` fetches them before unit tests into the git-ignored `src/test/resources/ffe-signed-payload/`, the same way as the reliability fixtures. The source entry sets `"exclude": ["keys/"]`, so the private test keys are never fetched into this repository. Never trust these roots in production.
 
@@ -24,7 +24,9 @@ python3 ci/sync-feature-flags-precomputed-fixtures.py --update --ref <full-upstr
 5. The DC pin: a DNS SAN of the leaf equals the endpoint hostname.
 6. Verify the payload signature: ECDSA P-256 with SHA-256, strict ASN.1 DER.
 
-Own code parses the DER. The platform does only the crypto (`java.security`) and an optional second check with `CertPathValidator` (PKIX). The verifier does not depend on PKIX for any rule, because PKIX alone accepts a wrong EKU, a leaf with `CA:TRUE` and a wrong hostname on every provider tested (Android API 36 `CertPathProvider`, Bouncy Castle 1.52 as the API 23 proxy, desktop JVM).
+Own code parses the DER, in the two layers of libdd-rc: a lenient load when a certificate is added (x509-parser rules), then the strict webpki checks during chain verification. The envelope uses the prost rules (the last value wins, unknown fields are skipped). The platform does only the crypto (`java.security`). An optional second check with `CertPathValidator` (PKIX) is off by default, because PKIX rejects some chains that libdd-rc accepts.
+
+**Parity with libdd-rc:** 0 verdict differences on the hardened corpus (1,361 cases, ffe-system-test-data PR #92) and on 60,000 fuzz inputs (seed 1), on the Android API 36 emulator (Conscrypt). The same code is in the spike, where the harness runs it. The verifier does not depend on PKIX for any rule, because PKIX alone accepts a wrong EKU, a leaf with `CA:TRUE` and a wrong hostname on every provider tested (Android API 36 `CertPathProvider`, Bouncy Castle 1.52 as the API 23 proxy, desktop JVM).
 
 ## Where it connects
 
@@ -63,7 +65,7 @@ The PR 4049 verifier cannot pass the libdd-rc vectors, because its contract diff
 | Intermediate EKU | Absent, the FFE OID, or `anyExtendedKeyUsage` | Absent or codeSigning |
 | Name constraints | The extension is rejected | Processed (webpki rules). The test intermediates have them. |
 | Hostname (DC pin) | None | Leaf DNS SAN equals the endpoint hostname |
-| Key usage and lifetime | Exact leaf and intermediate keyUsage bytes. Maximum leaf lifetime. | Not checked by libdd-rc. This verifier checks only keyCertSign on issuers. |
+| Key usage and lifetime | Exact leaf and intermediate keyUsage bytes. Maximum leaf lifetime. | Not checked by libdd-rc, and not by this verifier. |
 | Freshness | issued-at / expires-at in headers (at most 300 s), build-date clock floor, minimum-notBefore revocation floor | None. Certificate validity only. Revocation is out of band. |
 
 ## Tests on this branch
@@ -77,9 +79,9 @@ Run with:
 | Test class | Tests | What it checks |
 | --- | --- | --- |
 | `signing.payload.VectorTest` | 81 | All 20 shared vectors, with and without PKIX (40), the proto bytes of each envelope (40), and the case count (1). |
-| `signing.payload.MalformedInputTest` | 20 | Truncated envelopes, bad varints, bad `cert_id` sizes, truncated DER, empty inputs, non-strict DER signatures, bad constructor inputs. |
+| `signing.payload.MalformedInputTest` | 23 | Truncated envelopes, bad varints, bad `cert_id` sizes, the prost rules (last value wins, groups), truncated DER, empty inputs, non-strict DER signatures, bad constructor inputs. |
 | `signing.payload.MutationFuzzTest` | 12 | About 31,000 mutations of the valid case. None is accepted. |
-| `signing.payload.DnsNamesTest` | 5 | The webpki name constraint tables, ported. |
+| `signing.payload.DnsNamesTest` | 6 | The webpki name constraint tables, ported, and the pin matching. |
 | `signing.payload.PkixProbeTest` | 1 | What platform PKIX checks alone. |
 | `net.PrecomputedAssignmentsDownloaderSignedPayloadTest` | 6 | The hook: a valid response passes, a tampered body, a missing header, missing certificates and all 15 reject vectors give null, and no gate means no check. |
 
@@ -102,14 +104,14 @@ The R8 number is an upper bound: R8 keeps the verifier here because `Precomputed
 
 ## Checks on this branch
 
-- Unit tests: `testReleaseUnitTest` for the flags module, 1,337 tests, 0 failures. 125 of them are new.
+- Unit tests: `testReleaseUnitTest` for the flags module, 1,341 tests, 0 failures. 129 of them are new.
 - ktlint: passes.
 - API surface (`checkApiSurfaceChanges`, `apiCheck`): passes. All new types are `internal`.
-- detekt (`detektMain`): 243 findings, all in `internal/signing/payload/` (mostly `MagicNumber`, `UnsafeThirdPartyFunctionCall`, `ThrowingInternalException`). Not fixed, because this is a spike.
+- detekt (`detektMain`): 484 findings, all in `internal/signing/payload/` (mostly `MagicNumber` in the DER and algorithm tables, `UnsafeThirdPartyFunctionCall`, `ThrowingInternalException`). Not fixed, because this is a spike.
 
 ## Open questions
 
 - The server API: header names, or a signed envelope in the body.
 - Certificate delivery without Remote Configuration.
 - The production roots and the site to hostname map.
-- The real RC PKI profile: wildcard SANs, RSA, keyCertSign. libdd-rc accepts a wildcard SAN and an intermediate without keyCertSign. This verifier rejects both.
+- The real RC PKI profile: wildcard SANs, RSA, keyCertSign. libdd-rc accepts a wildcard SAN and an intermediate without keyCertSign, and this verifier now does the same.

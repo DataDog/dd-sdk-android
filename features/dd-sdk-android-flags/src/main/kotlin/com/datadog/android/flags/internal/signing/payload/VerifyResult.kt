@@ -26,7 +26,10 @@ internal sealed class VerifyResult {
  * It is null when libdd-rc has no equal rule (this verifier is stricter there).
  */
 internal enum class RejectKind(val libddRcError: String?) {
-    /** The `DetachedSignature` protobuf is not valid, or `cert_id` has a bad length. */
+    /**
+     * The `DetachedSignature` protobuf does not decode, `cert_id` is not 16 to 64 bytes, or the
+     * signature is empty or longer than 120 bytes (libdd-rc `Envelope:*`).
+     */
     MALFORMED_ENVELOPE("Envelope"),
 
     /** No known certificate has a Subject Key Identifier equal to `cert_id`. */
@@ -73,9 +76,6 @@ internal enum class RejectKind(val libddRcError: String?) {
 
     /** A name constraint check went over the comparison budget. */
     CHAIN_WALK_LIMITS("ChainVerify:ChainWalkLimits"),
-
-    /** An issuer has a keyUsage extension without keyCertSign. libdd-rc does not check this. */
-    ISSUER_KEY_USAGE(null),
 
     /** All explicit checks passed, but the platform PKIX validator rejected the chain. */
     PLATFORM_PKIX(null),

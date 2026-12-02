@@ -6,55 +6,43 @@
 
 package com.datadog.android.flags.internal.signing.payload
 
-/** A SAN entry or a name constraint base. [tag] is the full DER tag byte. */
-internal class GeneralName(val tag: Int, val value: ByteArray) {
-    companion object {
-        const val DNS = 0x82
-        const val URI = 0x86
-        const val IP = 0x87
-        const val DIRECTORY = 0xA4
-
-        private val KNOWN_TAGS = setOf(0xA0, 0x81, DNS, 0xA3, DIRECTORY, 0xA5, URI, IP, 0x88)
-
-        fun parse(tlv: Tlv): GeneralName {
-            if (tlv.tag !in KNOWN_TAGS) throw DerException("unknown GeneralName tag 0x%02x".format(tlv.tag))
-            return GeneralName(tlv.tag, tlv.value())
-        }
-    }
-}
-
-internal class NameConstraints(val permitted: List<GeneralName>?, val excluded: List<GeneralName>?)
-
 /**
- * The fields of an X.509 v3 certificate that the verifier checks.
+ * A certificate, in two layers, as in libdd-rc.
  *
- * [parse] returns null when the certificate cannot be read at all, or when it has no
- * SKI or no AKI keyIdentifier of 16 to 64 bytes. libdd-rc cannot load such a certificate.
- * Other rule failures are kept in [deferredError] and cause a rejection only when the
- * certificate is in a chain, as in webpki.
+ * 1. **Load** ([parse], libdd-rc `rc_crypto::Certificate::from_der`, which uses x509-parser).
+ *    A certificate that does not load never enters the cache. It needs the X.509 structure,
+ *    an SKI and an AKI keyIdentifier of 16 to 64 bytes, a serial of 1 to 20 bytes, and times
+ *    that `jiff` can hold. Lengths can be in a non-minimal long form. The first SKI and the
+ *    first AKI win. Trailing bytes inside the SKI, AKI and keyUsage values are ignored.
+ * 2. **Check** (webpki `Cert::from_der` and `verify_for_usage`). The stricter rules give a
+ *    `ChainVerify` error only when the certificate is in a chain. [deferredError] keeps the
+ *    first webpki `Cert::from_der` error. The extension values are parsed when webpki
+ *    parses them (see [SignedPayloadVerifier]).
  */
 internal class ParsedCertificate private constructor(
     val der: ByteArray,
+    /** The signed TBSCertificate (full TLV). */
     val tbs: Tlv,
+    /** The outer signature AlgorithmIdentifier. Its value selects the algorithm. */
     val signatureAlgorithm: Tlv,
     val signatureValue: ByteArray,
     val issuer: Tlv,
     val subject: Tlv,
+    /** The SubjectPublicKeyInfo TLV. webpki parses it when it checks a signature. */
     val spki: Tlv,
-    val notBefore: Long,
-    val notAfter: Long,
+    /** The subjectPublicKey bits. libdd-rc uses only these for the payload signature. */
+    val key: ByteArray,
+    /** The validity SEQUENCE. webpki parses it at check time. */
+    val validity: Tlv,
     val ski: ByteArray,
     val aki: ByteArray,
-    /** False if there is no basicConstraints extension. */
-    val isCa: Boolean,
-    val pathLen: Int?,
-    /** Null if there is no EKU extension. Each entry is the DER value of one OID. */
-    val eku: List<ByteArray>?,
-    val subjectAltNames: List<GeneralName>,
-    val nameConstraints: NameConstraints?,
-    /** The keyUsage bits, bit 0 is digitalSignature. Null if there is no keyUsage extension. */
-    val keyUsage: Int?,
-    val deferredError: Pair<RejectKind, String>?
+    /** The extension values (OCTET STRING contents) that webpki parses at check time. */
+    val basicConstraints: Tlv?,
+    val eku: Tlv?,
+    val subjectAltName: Tlv?,
+    val nameConstraints: Tlv?,
+    /** The first webpki `Cert::from_der` error, or null. */
+    val deferredError: RejectKind?
 ) {
     val skiHex: String = ski.toHex()
     val akiHex: String = aki.toHex()
@@ -63,32 +51,34 @@ internal class ParsedCertificate private constructor(
         const val MIN_KEY_ID = 16
         const val MAX_KEY_ID = 64
 
-        // OID value bytes for id-ce (2.5.29) extensions.
-        private val ID_CE = byteArrayOf(0x55, 0x1D)
-        private const val KEY_USAGE = 15
+        // id-ce (2.5.29) extension numbers.
         private const val SUBJECT_KEY_ID = 14
+        private const val KEY_USAGE = 15
         private const val SUBJECT_ALT_NAME = 17
         private const val BASIC_CONSTRAINTS = 19
         private const val NAME_CONSTRAINTS = 30
         private const val CRL_DISTRIBUTION_POINTS = 31
         private const val AUTHORITY_KEY_ID = 35
         private const val EXT_KEY_USAGE = 37
-
-        /** The extensions that webpki processes, so they can be critical. */
-        private val UNDERSTOOD_CRITICAL = setOf(
-            KEY_USAGE,
-            SUBJECT_ALT_NAME,
-            BASIC_CONSTRAINTS,
-            NAME_CONSTRAINTS,
-            CRL_DISTRIBUTION_POINTS,
-            EXT_KEY_USAGE
-        )
+        private val UNDERSTOOD =
+            setOf(
+                KEY_USAGE,
+                SUBJECT_ALT_NAME,
+                BASIC_CONSTRAINTS,
+                NAME_CONSTRAINTS,
+                CRL_DISTRIBUTION_POINTS,
+                EXT_KEY_USAGE
+            )
 
         // 1.3.6.1.4.1.11129.2.4.2, the SCT list. webpki understands it.
         private val SCT_LIST = byteArrayOf(0x2B, 0x06, 0x01, 0x04, 0x01, 0xD6.toByte(), 0x79, 0x02, 0x04, 0x02)
 
+        /** The largest time that `jiff::Timestamp` holds: 9999-12-30T22:00:00Z. */
+        private const val JIFF_MAX = 253_402_207_200L
+
+        /** Loads a certificate. Returns null if libdd-rc cannot load it. */
         fun parse(der: ByteArray): ParsedCertificate? = try {
-            parseOrThrow(der)
+            load(der)
         } catch (e: DerException) {
             null
         } catch (e: RuntimeException) {
@@ -96,209 +86,224 @@ internal class ParsedCertificate private constructor(
             null
         }
 
-        private fun parseOrThrow(der: ByteArray): ParsedCertificate? {
-            var deferred: Pair<RejectKind, String>? = null
-            fun defer(kind: RejectKind, message: String) {
-                if (deferred == null) deferred = kind to message
+        /** The id-ce extension number of [oid], or -1. */
+        private fun idCe(oid: Tlv): Int =
+            if (oid.length == 3 && oid.buf[oid.start] == 0x55.toByte() && oid.buf[oid.start + 1] == 0x1D.toByte()) {
+                (oid.buf[oid.start + 2].toInt() and 0xFF).takeIf { it < 64 } ?: -1
+            } else {
+                -1
             }
 
-            val cert = DerReader.single(der, DerReader.SEQUENCE).reader()
-            val tbs = cert.read(DerReader.SEQUENCE)
-            val outerAlg = cert.read(DerReader.SEQUENCE)
-            val sigBits = cert.read(DerReader.BIT_STRING)
-            cert.expectEnd()
-            if (sigBits.length < 1 || der[sigBits.start].toInt() != 0) throw DerException("signature has unused bits")
-            val signatureValue = der.copyOfRange(sigBits.start + 1, sigBits.end)
+        private fun understood(oid: Tlv): Boolean = idCe(oid) in UNDERSTOOD || oid.valueEquals(SCT_LIST)
 
-            val t = tbs.reader()
+        private fun load(der: ByteArray): ParsedCertificate? {
+            var deferred: RejectKind? = null
+            fun defer(kind: RejectKind) {
+                if (deferred == null) deferred = kind
+            }
+
+            val c = DerReader.single(der, DerReader.SEQUENCE, lenient = true).lreader()
+            if (!strictSkeleton(der)) defer(RejectKind.CERT_MALFORMED)
+            val tbs = c.read(DerReader.SEQUENCE)
+            val outerAlg = c.read(DerReader.SEQUENCE)
+            val sigBits = c.read(DerReader.BIT_STRING)
+            c.expectEnd()
+            if (sigBits.length < 1 || der[sigBits.start].toInt() != 0) return null
+            val signature = der.copyOfRange(sigBits.start + 1, sigBits.end)
+
+            val t = tbs.lreader()
             val version = t.readOptional(0xA0)
             if (version == null) {
-                defer(RejectKind.UNSUPPORTED, "certificate is not X.509 v3")
+                defer(RejectKind.UNSUPPORTED)
             } else {
-                val v = DerReader.single(version.value(), DerReader.INTEGER)
-                if (v.length != 1 ||
-                    v.buf[v.start].toInt() != 2
-                ) {
-                    defer(RejectKind.UNSUPPORTED, "certificate is not X.509 v3")
-                }
+                val v = DerReader.single(version, DerReader.INTEGER, lenient = true)
+                if (!(v.length == 1 && v.buf[v.start].toInt() == 2)) defer(RejectKind.UNSUPPORTED)
             }
-            t.read(DerReader.INTEGER) // The serial number. webpki accepts any INTEGER.
+            // rc_crypto `SerialNumber::new` asserts 1 to 20 bytes (libdd-rc panics there).
+            val serial = t.read(DerReader.INTEGER)
+            if (serial.length == 0 || serial.length > 20) return null
             val innerAlg = t.read(DerReader.SEQUENCE)
-            if (!innerAlg.encodedEquals(
-                    outerAlg
-                )
-            ) {
-                defer(RejectKind.CERT_MALFORMED, "inner and outer signature algorithms differ")
-            }
+            if (!innerAlg.encodedEquals(outerAlg)) defer(RejectKind.CERT_MALFORMED)
             val issuer = t.read(DerReader.SEQUENCE)
-            val validity = t.read(DerReader.SEQUENCE).reader()
-            val notBefore = readTime(validity.read())
-            val notAfter = readTime(validity.read())
-            validity.expectEnd()
-            if (notBefore > notAfter) defer(RejectKind.CERT_MALFORMED, "notBefore is after notAfter")
+            val validity = t.read(DerReader.SEQUENCE)
+            val v = validity.lreader()
+            repeat(2) { if (!loadTime(v.read())) return null }
+            v.expectEnd()
             val subject = t.read(DerReader.SEQUENCE)
             val spki = t.read(DerReader.SEQUENCE)
+            val s = spki.lreader()
+            // x509-parser reads the key AlgorithmIdentifier loosely: tag number 16 (the
+            // constructed bit is not checked), a universal primitive element, then an
+            // optional parameter that must parse. Trailing bytes are ignored.
+            val alg = s.read()
+            if (alg.tag and 0xDF != DerReader.SEQUENCE and 0xDF) return null
+            val a = alg.lreader()
+            if (a.read().tag and 0xE0 != 0) return null
+            if (!a.atEnd()) a.read()
+            val keyBits = s.read(DerReader.BIT_STRING)
+            if (keyBits.length < 1 || der[keyBits.start].toInt() != 0) return null
+            val key = der.copyOfRange(keyBits.start + 1, keyBits.end)
 
             var ski: ByteArray? = null
             var aki: ByteArray? = null
             var basicConstraints: Tlv? = null
-            var eku: List<ByteArray>? = null
-            var san: List<GeneralName> = emptyList()
-            var nameConstraints: NameConstraints? = null
-            var keyUsage: Int? = null
-            val seen = HashSet<String>()
+            var eku: Tlv? = null
+            var san: Tlv? = null
+            var nameConstraints: Tlv? = null
 
-            if (!t.atEnd()) {
-                // webpki rejects issuerUniqueID and subjectUniqueID: only [3] can follow.
-                val extensions = DerReader.single(t.read(0xA3).value(), DerReader.SEQUENCE).reader()
-                t.expectEnd()
-                while (!extensions.atEnd()) {
-                    val ext = extensions.read(DerReader.SEQUENCE).reader()
-                    val oid = ext.read(DerReader.OID)
-                    val criticalTlv = ext.readOptional(DerReader.BOOLEAN)
-                    val critical = criticalTlv != null && readBoolean(criticalTlv)
-                    val value = ext.read(DerReader.OCTET_STRING).value()
-                    ext.expectEnd()
+            // x509-parser reads issuerUniqueID and subjectUniqueID. webpki rejects them.
+            for (tag in intArrayOf(0x81, 0x82)) {
+                if (t.readOptional(tag) != null) defer(RejectKind.CERT_MALFORMED)
+            }
+            t.readOptional(0xA3)?.let { wrapper ->
+                val exts = DerReader.single(wrapper, DerReader.SEQUENCE, lenient = true).lreader()
+                // The webpki extensions seen, to find duplicates.
+                var seen = 0L
+                while (!exts.atEnd()) {
+                    val e = exts.read(DerReader.SEQUENCE).lreader()
+                    val oid = e.read(DerReader.OID)
+                    val critical = e.readOptional(DerReader.BOOLEAN)?.let { DerReader.boolean(it) } ?: false
+                    val value = e.read(DerReader.OCTET_STRING)
+                    e.expectEnd()
 
-                    val oidBytes = oid.value()
-                    if (!seen.add(oidBytes.toHex())) throw DerException("duplicate extension")
-                    val id = if (oidBytes.size == 3 && oidBytes[0] == ID_CE[0] && oidBytes[1] == ID_CE[1]) {
-                        oidBytes[2].toInt() and 0xFF
-                    } else {
-                        -1
+                    val id = idCe(oid)
+                    val isUnderstood = understood(oid)
+                    if (isUnderstood && id >= 0) {
+                        if (seen and (1L shl id) != 0L) defer(RejectKind.CERT_MALFORMED)
+                        seen = seen or (1L shl id)
                     }
                     when (id) {
-                        SUBJECT_KEY_ID -> ski = DerReader.single(value, DerReader.OCTET_STRING).value()
-                        AUTHORITY_KEY_ID -> aki = readAkiKeyId(value)
-                        BASIC_CONSTRAINTS -> basicConstraints = DerReader.single(value, DerReader.SEQUENCE)
-                        EXT_KEY_USAGE -> {
-                            val r = DerReader.single(value, DerReader.SEQUENCE).reader()
-                            val oids = ArrayList<ByteArray>()
-                            while (!r.atEnd()) oids.add(r.read(DerReader.OID).value())
-                            if (oids.isEmpty()) defer(RejectKind.CERT_MALFORMED, "empty EKU extension")
-                            eku = oids
+                        SUBJECT_KEY_ID -> if (ski == null) ski = value.lreader().read(DerReader.OCTET_STRING).value()
+                        AUTHORITY_KEY_ID -> if (aki == null) {
+                            val r = value.lreader().read(DerReader.SEQUENCE).lreader()
+                            aki = r.readOptional(0x80)?.value() ?: ByteArray(0)
                         }
-                        SUBJECT_ALT_NAME -> san = readGeneralNames(DerReader.single(value, DerReader.SEQUENCE).reader())
-                        NAME_CONSTRAINTS -> nameConstraints = readNameConstraints(value)
-                        KEY_USAGE -> keyUsage = readKeyUsage(value)
+                        BASIC_CONSTRAINTS -> basicConstraints = value
+                        EXT_KEY_USAGE -> eku = value
+                        SUBJECT_ALT_NAME -> san = value
+                        NAME_CONSTRAINTS -> nameConstraints = value
+                        CRL_DISTRIBUTION_POINTS -> if (!isSingle(
+                                value,
+                                DerReader.SEQUENCE
+                            )
+                        ) {
+                            defer(RejectKind.CERT_MALFORMED)
+                        }
                     }
-                    val understood = id in UNDERSTOOD_CRITICAL || oidBytes.contentEquals(SCT_LIST)
-                    if (critical &&
-                        !understood
-                    ) {
-                        defer(RejectKind.UNSUPPORTED, "unsupported critical extension ${oidBytes.toHex()}")
-                    }
+                    if (critical && !isUnderstood) defer(RejectKind.UNSUPPORTED)
                 }
             }
-
-            var isCa = false
-            var pathLen: Int? = null
-            basicConstraints?.reader()?.let { r ->
-                r.readOptional(DerReader.BOOLEAN)?.let { isCa = readBoolean(it) }
-                r.readOptional(DerReader.INTEGER)?.let { pathLen = readSmallUnsigned(it) }
-                r.expectEnd()
-            }
+            t.expectEnd()
 
             val skiValue = ski ?: return null
             val akiValue = aki ?: return null
             if (skiValue.size !in MIN_KEY_ID..MAX_KEY_ID || akiValue.size !in MIN_KEY_ID..MAX_KEY_ID) return null
-
             return ParsedCertificate(
-                der, tbs, outerAlg, signatureValue, issuer, subject, spki, notBefore, notAfter,
-                skiValue, akiValue, isCa, pathLen, eku, san, nameConstraints, keyUsage, deferred
+                der, tbs, outerAlg, signature, issuer, subject, spki, key, validity, skiValue, akiValue,
+                basicConstraints, eku, san, nameConstraints, deferred
             )
         }
 
-        private fun readBoolean(tlv: Tlv): Boolean {
-            if (tlv.length != 1) throw DerException("bad BOOLEAN")
-            return when (tlv.buf[tlv.start].toInt() and 0xFF) {
-                0xFF -> true
-                0x00 -> false
-                else -> throw DerException("bad BOOLEAN")
+        private fun isSingle(tlv: Tlv, tag: Int): Boolean = try {
+            DerReader.single(tlv, tag)
+            true
+        } catch (e: DerException) {
+            false
+        }
+
+        /**
+         * The TLV headers that webpki `Cert::from_der` reads, with its strict DER rules.
+         * webpki does not look inside the names, the key and most extension values here.
+         */
+        private fun strictSkeleton(der: ByteArray): Boolean = try {
+            val c = DerReader.single(der, DerReader.SEQUENCE).reader()
+            val tbs = c.read(DerReader.SEQUENCE)
+            c.read(DerReader.SEQUENCE)
+            c.read(DerReader.BIT_STRING)
+            c.expectEnd()
+            val t = tbs.reader()
+            t.readOptional(0xA0)?.let { DerReader.single(it, DerReader.INTEGER) }
+            t.read(DerReader.INTEGER)
+            repeat(5) { t.read(DerReader.SEQUENCE) }
+            if (!t.atEnd()) {
+                val e = t.read(0xA3)
+                t.expectEnd()
+                val l = DerReader.single(e, DerReader.SEQUENCE).reader()
+                while (!l.atEnd()) {
+                    val x = l.read(DerReader.SEQUENCE).reader()
+                    val oid = x.read(DerReader.OID)
+                    x.readOptional(DerReader.BOOLEAN)?.let { DerReader.boolean(it) }
+                    val v = x.read(DerReader.OCTET_STRING)
+                    x.expectEnd()
+                    if (oid.valueEquals(SCT_LIST)) {
+                        DerReader.single(v, DerReader.OCTET_STRING)
+                    } else if (understood(oid) && idCe(oid) != KEY_USAGE) {
+                        DerReader.single(v, DerReader.SEQUENCE)
+                    }
+                }
             }
+            true
+        } catch (e: DerException) {
+            false
         }
 
-        /** webpki reads pathLenConstraint as a u8. */
-        private fun readSmallUnsigned(tlv: Tlv): Int {
-            val b = tlv.value()
-            return when {
-                b.size == 1 && b[0] >= 0 -> b[0].toInt()
-                b.size == 2 && b[0].toInt() == 0 && b[1] < 0 -> b[1].toInt() and 0xFF
-                else -> throw DerException("pathLenConstraint is not in 0..255")
+        /**
+         * The load rule for a time (x509-parser, then `jiff`). x509-parser also reads three
+         * forms that webpki rejects later: UTCTime without seconds, UTCTime with an offset,
+         * and GeneralizedTime with a fraction.
+         */
+        private fun loadTime(t: Tlv): Boolean {
+            val v = t.value()
+            val strict = try {
+                time(t.tag, v)
+            } catch (e: DerException) {
+                null
             }
-        }
-
-        private fun readAkiKeyId(value: ByteArray): ByteArray? {
-            val r = DerReader.single(value, DerReader.SEQUENCE).reader()
-            val keyId = r.readOptional(0x80)?.value()
-            r.readOptional(0xA1)
-            r.readOptional(0x82)
-            r.expectEnd()
-            return keyId
-        }
-
-        private fun readGeneralNames(r: DerReader): List<GeneralName> {
-            val out = ArrayList<GeneralName>()
-            while (!r.atEnd()) out.add(GeneralName.parse(r.read()))
-            return out
-        }
-
-        private fun readNameConstraints(value: ByteArray): NameConstraints {
-            val r = DerReader.single(value, DerReader.SEQUENCE).reader()
-            val permitted = r.readOptional(0xA0)?.let { readSubtrees(it.reader()) }
-            val excluded = r.readOptional(0xA1)?.let { readSubtrees(it.reader()) }
-            r.expectEnd()
-            return NameConstraints(permitted, excluded)
-        }
-
-        /** RFC 5280 says minimum is 0 and maximum is absent, so DER has only the base. */
-        private fun readSubtrees(r: DerReader): List<GeneralName> {
-            val out = ArrayList<GeneralName>()
-            while (!r.atEnd()) {
-                val subtree = r.read(DerReader.SEQUENCE).reader()
-                out.add(GeneralName.parse(subtree.read()))
-                subtree.expectEnd()
+            if (strict != null) return strict <= JIFF_MAX
+            // Rebuild the RFC 5280 form, then use the strict parser for the date checks.
+            val rebuilt: ByteArray = when {
+                t.tag == DerReader.UTC_TIME && v.size == 11 && v[10] == 'Z'.code.toByte() ->
+                    v.copyOf(10) + byteArrayOf('0'.code.toByte(), '0'.code.toByte(), 'Z'.code.toByte())
+                t.tag == DerReader.UTC_TIME && v.size == 17 &&
+                    (v[12] == '+'.code.toByte() || v[12] == '-'.code.toByte()) &&
+                    (13 until 17).all { v[it] in '0'.code.toByte()..'9'.code.toByte() } ->
+                    v.copyOf(12) + byteArrayOf('Z'.code.toByte())
+                t.tag == DerReader.GENERALIZED_TIME && v.size >= 17 && v[14] == '.'.code.toByte() &&
+                    v.last() == 'Z'.code.toByte() &&
+                    (15 until v.size - 1).all { v[it] in '0'.code.toByte()..'9'.code.toByte() } ->
+                    v.copyOf(14) + byteArrayOf('Z'.code.toByte())
+                else -> return false
             }
-            return out
-        }
-
-        private fun readKeyUsage(value: ByteArray): Int {
-            val bits = DerReader.single(value, DerReader.BIT_STRING)
-            if (bits.length < 1 || bits.length > 3) throw DerException("bad keyUsage")
-            var v = 0
-            // Bit 0 is the most significant bit of the first content byte.
-            for (i in 1 until bits.length) {
-                val b = bits.buf[bits.start + i].toInt() and 0xFF
-                for (j in 0 until 8) if (b and (0x80 ushr j) != 0) v = v or (1 shl ((i - 1) * 8 + j))
+            return try {
+                time(t.tag, rebuilt)
+                true
+            } catch (e: DerException) {
+                false
             }
-            return v
         }
 
         /** Reads UTCTime or GeneralizedTime in the RFC 5280 form, as Unix seconds. */
-        private fun readTime(tlv: Tlv): Long {
-            val s = tlv.value()
+        fun time(tag: Int, s: ByteArray): Long {
             val year: Int
-            var i: Int
-            when (tlv.tag) {
-                DerReader.UTC_TIME -> {
-                    if (s.size != 13) throw DerException("bad UTCTime")
+            val i: Int
+            when {
+                tag == DerReader.UTC_TIME && s.size == 13 -> {
                     val yy = digits(s, 0, 2)
                     year = if (yy >= 50) 1900 + yy else 2000 + yy
                     i = 2
                 }
-                DerReader.GENERALIZED_TIME -> {
-                    if (s.size != 15) throw DerException("bad GeneralizedTime")
+                tag == DerReader.GENERALIZED_TIME && s.size == 15 -> {
                     year = digits(s, 0, 4)
                     i = 4
                 }
-                else -> throw DerException("bad time tag")
+                else -> throw DerException("bad time")
             }
-            val month = digits(s, i, 2); i += 2
-            val day = digits(s, i, 2); i += 2
-            val hour = digits(s, i, 2); i += 2
-            val minute = digits(s, i, 2); i += 2
-            val second = digits(s, i, 2); i += 2
-            if (s[i] != 'Z'.code.toByte()) throw DerException("time is not UTC")
+            val month = digits(s, i, 2)
+            val day = digits(s, i + 2, 2)
+            val hour = digits(s, i + 4, 2)
+            val minute = digits(s, i + 6, 2)
+            val second = digits(s, i + 8, 2)
+            if (s[i + 10] != 'Z'.code.toByte()) throw DerException("time is not UTC")
             if (month !in 1..12 || day < 1 || day > daysInMonth(year, month)) throw DerException("bad date")
             if (hour > 23 || minute > 59 || second > 59) throw DerException("bad time")
             return daysFromCivil(year, month, day) * 86400L + hour * 3600L + minute * 60L + second

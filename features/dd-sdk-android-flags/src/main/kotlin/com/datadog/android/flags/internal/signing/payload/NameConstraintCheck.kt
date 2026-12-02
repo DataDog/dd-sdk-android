@@ -7,58 +7,93 @@
 package com.datadog.android.flags.internal.signing.payload
 
 /**
- * Name constraint check. This is a port of `rustls-webpki` 0.103
- * `subject_name::check_name_constraints`, with one difference: webpki matches iPAddress
- * constraints, and this code rejects an IP SAN under any iPAddress constraint.
+ * GeneralName lists and the name constraint check. This is a port of `rustls-webpki` 0.103
+ * `subject_name::check_name_constraints`, which libdd-rc uses.
  */
 internal object NameConstraintCheck {
 
-    /** Returns null if [cert] conforms to [constraints], or the reason it does not. */
-    fun check(cert: ParsedCertificate, constraints: NameConstraints, budget: IntArray): Pair<RejectKind, String>? {
-        for (name in cert.subjectAltNames) {
-            conforms(name, constraints, budget)?.let { return it }
-        }
-        // webpki also checks the subject as a directoryName.
-        return conforms(DIRECTORY_NAME, constraints, budget)
+    // GeneralName tags (context-specific, full DER tag byte).
+    const val DNS = 0x82
+    const val URI = 0x86
+    const val IP = 0x87
+    const val DIRECTORY = 0xA4
+    private val KNOWN_TAGS = setOf(0xA0, 0x81, DNS, 0xA3, DIRECTORY, 0xA5, URI, IP, 0x88)
+
+    /** Thrown for a rejection. */
+    class Violation(val kind: RejectKind, message: String) : Exception(message)
+
+    private fun known(gn: Tlv): Tlv {
+        if (gn.tag !in KNOWN_TAGS) throw DerException("unknown GeneralName tag")
+        return gn
     }
 
-    private val DIRECTORY_NAME = GeneralName(GeneralName.DIRECTORY, ByteArray(0))
-    private val FAIL_CLOSED_TAGS = setOf(GeneralName.DIRECTORY, GeneralName.URI, GeneralName.IP)
+    /** The GeneralNames of a SAN extension value, checked as webpki does. */
+    fun generalNames(value: Tlv?): List<Tlv> {
+        if (value == null) return emptyList()
+        val r = DerReader.single(value, DerReader.SEQUENCE).reader()
+        val out = ArrayList<Tlv>()
+        while (!r.atEnd()) out.add(known(r.read()))
+        return out
+    }
 
-    private fun conforms(name: GeneralName, constraints: NameConstraints, budget: IntArray): Pair<RejectKind, String>? {
-        val violation = RejectKind.NAME_CONSTRAINT to "a certificate name is outside an issuer name constraint"
-        for ((permitted, subtrees) in listOf(true to constraints.permitted, false to constraints.excluded)) {
+    /** The permitted and excluded subtree bases of a NameConstraints extension value. */
+    fun parse(value: Tlv): Pair<List<Tlv>?, List<Tlv>?> {
+        val r = DerReader.single(value, DerReader.SEQUENCE).reader()
+        val permitted = r.readOptional(0xA0)?.let { bases(it) }
+        val excluded = r.readOptional(0xA1)?.let { bases(it) }
+        r.expectEnd()
+        return permitted to excluded
+    }
+
+    /** RFC 5280: minimum is 0 and maximum is absent, so DER has only the base. */
+    private fun bases(subtrees: Tlv): List<Tlv> {
+        val r = subtrees.reader()
+        val out = ArrayList<Tlv>()
+        while (!r.atEnd()) {
+            val sub = r.read(DerReader.SEQUENCE).reader()
+            out.add(known(sub.read()))
+            sub.expectEnd()
+        }
+        return out
+    }
+
+    /** Checks one name ([tag], [name]) against the constraints. [budget] counts down. */
+    fun conforms(tag: Int, name: ByteArray, permitted: List<Tlv>?, excluded: List<Tlv>?, budget: IntArray) {
+        for ((isPermitted, subtrees) in listOf(true to permitted, false to excluded)) {
             if (subtrees == null) continue
             var hasMatch = false
             var hasMismatch = false
             for (base in subtrees) {
-                if (--budget[0] < 0) return RejectKind.CHAIN_WALK_LIMITS to "too many name constraint comparisons"
-                val matches: Boolean = when {
-                    name.tag != base.tag -> continue
-                    name.tag == GeneralName.DNS -> try {
-                        val role = if (permitted) {
-                            DnsNames.Role.CONSTRAINT_PERMITTED
-                        } else {
-                            DnsNames.Role.CONSTRAINT_EXCLUDED
-                        }
-                        DnsNames.matchesConstraint(name.value, base.value, role)
-                    } catch (e: DnsNames.MalformedException) {
-                        return RejectKind.CERT_MALFORMED to (e.message ?: "malformed DNS name")
-                    }
-                    // directoryName, URI and iPAddress constraints are not matched. Fail closed:
-                    // no permitted subtree matches, and every excluded subtree matches.
-                    name.tag in FAIL_CLOSED_TAGS -> !permitted
-                    // Other name forms of the same type: webpki always rejects.
-                    else -> return violation
+                if (budget[0] ==
+                    0
+                ) {
+                    throw Violation(RejectKind.CHAIN_WALK_LIMITS, "too many name constraint comparisons")
                 }
-                if (permitted) {
+                budget[0]--
+                if (base.tag != tag) continue
+                val matches: Boolean = when (tag) {
+                    DNS -> DnsNames.matches(
+                        name,
+                        base.value(),
+                        if (isPermitted) DnsNames.Role.PERMITTED else DnsNames.Role.EXCLUDED
+                    ) ?: throw Violation(RejectKind.CERT_MALFORMED, "malformed DNS name or DNS name constraint")
+                    IP -> IpAddress.matchesConstraint(name, base.value())
+                        ?: throw Violation(RejectKind.CERT_MALFORMED, "malformed iPAddress name or constraint")
+                    // directoryName and URI constraints are not matched. Fail closed: no
+                    // permitted subtree matches, and every excluded subtree matches.
+                    DIRECTORY, URI -> !isPermitted
+                    // Other name forms of the same type: webpki always rejects.
+                    else -> throw Violation(RejectKind.NAME_CONSTRAINT, "unsupported name constraint form")
+                }
+                if (isPermitted) {
                     if (matches) hasMatch = true else hasMismatch = true
                 } else if (matches) {
-                    return violation
+                    throw Violation(RejectKind.NAME_CONSTRAINT, "a certificate name is in an excluded subtree")
                 }
             }
-            if (hasMismatch && !hasMatch) return violation
+            if (hasMismatch && !hasMatch) {
+                throw Violation(RejectKind.NAME_CONSTRAINT, "a certificate name is outside the permitted subtrees")
+            }
         }
-        return null
     }
 }

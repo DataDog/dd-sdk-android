@@ -7,77 +7,86 @@
 package com.datadog.android.flags.internal.signing.payload
 
 /**
- * `rc.x509.signature.v1.DetachedSignature { bytes cert_id = 1; bytes signature = 2; }`.
- *
- * The parser is stricter than a general protobuf parser:
- * - Fields 1 and 2 must be length-delimited and must occur at most one time each.
- * - Both fields must be present.
- * - Unknown fields of wire types 0, 1, 2 and 5 are skipped. Groups are rejected.
- * - A varint must have at most 10 bytes and must fit in 64 bits.
+ * `rc.x509.signature.v1.DetachedSignature { bytes cert_id = 1; bytes signature = 2; }`,
+ * decoded with the prost rules that libdd-rc uses:
+ * - A repeated field keeps the last value. A missing field is empty.
+ * - Unknown fields are skipped, also groups (wire types 3 and 4), up to the prost recursion limit.
+ * - Fields 1 and 2 must be length-delimited.
+ * - A varint has at most 10 bytes and fits in 64 bits. A key must fit in 32 bits, with a field number of 1 or more.
  */
 internal class DetachedSignature(val certId: ByteArray, val signature: ByteArray) {
 
     companion object {
-        /** No valid envelope is near this size. A larger input is rejected before parsing. */
-        const val MAX_ENVELOPE_BYTES = 4096
+        /** prost `RECURSION_LIMIT`. */
+        private const val RECURSION_LIMIT = 100
 
-        /** Parses [bytes], or returns an error message. */
-        fun parse(bytes: ByteArray): Pair<DetachedSignature?, String?> {
-            if (bytes.size > MAX_ENVELOPE_BYTES) return null to "envelope is larger than $MAX_ENVELOPE_BYTES bytes"
-            var certId: ByteArray? = null
-            var signature: ByteArray? = null
-            var pos = 0
-            while (pos < bytes.size) {
-                val (key, afterKey) = readVarint(bytes, pos) ?: return null to "bad varint in field key at $pos"
-                pos = afterKey
-                val field = key ushr 3
-                val wireType = (key and 7).toInt()
-                if (field == 0L || field > 0x1FFFFFFFL) return null to "bad field number $field"
-                when (wireType) {
-                    0 -> pos = (readVarint(bytes, pos) ?: return null to "bad varint value").second
-                    1 -> pos = skip(bytes, pos, 8) ?: return null to "truncated fixed64"
-                    5 -> pos = skip(bytes, pos, 4) ?: return null to "truncated fixed32"
-                    2 -> {
-                        val (len, afterLen) = readVarint(bytes, pos) ?: return null to "bad varint length"
-                        if (len < 0 || len > bytes.size - afterLen) return null to "length $len is out of bounds"
-                        val value = bytes.copyOfRange(afterLen, afterLen + len.toInt())
-                        pos = afterLen + len.toInt()
-                        when (field) {
-                            1L -> {
-                                if (certId != null) return null to "duplicate cert_id"
-                                certId = value
-                            }
-                            2L -> {
-                                if (signature != null) return null to "duplicate signature"
-                                signature = value
-                            }
-                        }
+        /** Decodes [bytes], or returns null. */
+        fun parse(bytes: ByteArray): DetachedSignature? {
+            val r = Cursor(bytes)
+            var certId = ByteArray(0)
+            var signature = ByteArray(0)
+            while (r.pos < bytes.size) {
+                val (field, wire) = r.key() ?: return null
+                when {
+                    (field == 1L || field == 2L) && wire == 2 -> {
+                        val v = r.bytes() ?: return null
+                        if (field == 1L) certId = v else signature = v
                     }
-                    else -> return null to "unsupported wire type $wireType"
+                    field == 1L || field == 2L -> return null
+                    else -> if (!r.skip(field, wire, 0)) return null
                 }
-                if (wireType != 2 && (field == 1L || field == 2L)) return null to "field $field has wire type $wireType"
             }
-            val id = certId ?: return null to "missing cert_id"
-            val sig = signature ?: return null to "missing signature"
-            return DetachedSignature(id, sig) to null
+            return DetachedSignature(certId, signature)
         }
+    }
 
-        /** Returns the value and the next offset, or null for a bad or truncated varint. */
-        private fun readVarint(bytes: ByteArray, start: Int): Pair<Long, Int>? {
-            var result = 0L
-            var pos = start
+    private class Cursor(val b: ByteArray) {
+        var pos = 0
+
+        fun varint(): Long? {
+            var v = 0L
             for (i in 0 until 10) {
-                if (pos >= bytes.size) return null
-                val b = bytes[pos++].toInt() and 0xFF
+                if (pos >= b.size) return null
+                val x = b[pos++].toInt() and 0xFF
                 // The 10th byte can hold only the top bit of a 64-bit value.
-                if (i == 9 && b > 1) return null
-                result = result or ((b and 0x7F).toLong() shl (7 * i))
-                if (b and 0x80 == 0) return result to pos
+                if (i == 9 && x > 1) return null
+                v = v or ((x and 0x7F).toLong() shl (7 * i))
+                if (x and 0x80 == 0) return v
             }
             return null
         }
 
-        private fun skip(bytes: ByteArray, pos: Int, count: Int): Int? =
-            if (bytes.size - pos >= count) pos + count else null
+        fun key(): Pair<Long, Int>? {
+            val k = varint() ?: return null
+            if (k < 0 || k > 0xFFFFFFFFL || k ushr 3 == 0L) return null
+            return (k ushr 3) to (k and 7).toInt()
+        }
+
+        fun bytes(): ByteArray? {
+            val n = varint() ?: return null
+            if (n < 0 || n > b.size - pos) return null
+            val v = b.copyOfRange(pos, pos + n.toInt())
+            pos += n.toInt()
+            return v
+        }
+
+        fun skip(field: Long, wire: Int, depth: Int): Boolean {
+            when (wire) {
+                0 -> varint() ?: return false
+                1 -> if (b.size - pos >= 8) pos += 8 else return false
+                5 -> if (b.size - pos >= 4) pos += 4 else return false
+                2 -> bytes() ?: return false
+                3 -> {
+                    if (depth >= RECURSION_LIMIT) return false
+                    while (true) {
+                        val (f, w) = key() ?: return false
+                        if (w == 4) return f == field
+                        if (!skip(f, w, depth + 1)) return false
+                    }
+                }
+                else -> return false
+            }
+            return true
+        }
     }
 }

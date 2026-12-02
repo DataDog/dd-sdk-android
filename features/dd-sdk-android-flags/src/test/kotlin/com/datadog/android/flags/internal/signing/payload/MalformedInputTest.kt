@@ -85,28 +85,50 @@ internal class MalformedInputTest {
     }
 
     @Test
-    fun oversizedEnvelope() {
+    fun largeEnvelopeIsAcceptedLikeProst() {
+        // prost has no size limit. A large unknown field is skipped.
         val big = Fixtures.envelope(certId, signature) + bytes(0x1A, 0xFF, 0x1F) + ByteArray(0xFFF)
-        assertTrue(big.size > DetachedSignature.MAX_ENVELOPE_BYTES)
-        assertRejected(RejectKind.MALFORMED_ENVELOPE, big)
+        assertEquals(VerifyResult.Accepted, verifier.verify(valid.payload, big))
     }
 
     @Test
-    fun missingDuplicateAndMistypedFields() {
+    fun missingAndMistypedFields() {
+        // A missing field is empty: cert_id then has a bad length, and the signature is empty.
         assertRejected(RejectKind.MALFORMED_ENVELOPE, bytes(0x0A, certId.size) + certId)
         assertRejected(RejectKind.MALFORMED_ENVELOPE, bytes(0x12, signature.size) + signature)
-        assertRejected(RejectKind.MALFORMED_ENVELOPE, valid.envelope + bytes(0x0A, certId.size) + certId)
-        assertRejected(RejectKind.MALFORMED_ENVELOPE, valid.envelope + bytes(0x12, signature.size) + signature)
         // cert_id as a varint (wire type 0), and signature as fixed32 (wire type 5).
         assertRejected(RejectKind.MALFORMED_ENVELOPE, bytes(0x08, 0x01) + valid.envelope)
         assertRejected(RejectKind.MALFORMED_ENVELOPE, valid.envelope + bytes(0x15, 1, 2, 3, 4))
-        // Groups (wire types 3 and 4) and wire types 6 and 7.
+        // A group that does not end, an end group without a start, and wire types 6 and 7.
         for (key in listOf(0x1B, 0x1C, 0x1E, 0x1F)) {
             assertRejected(
                 RejectKind.MALFORMED_ENVELOPE,
                 valid.envelope + bytes(key)
             )
         }
+    }
+
+    @Test
+    fun repeatedFieldKeepsTheLastValueLikeProst() {
+        val other = ByteArray(20) { 7 }
+        assertEquals(
+            VerifyResult.Accepted,
+            verifier.verify(
+                valid.payload,
+                Fixtures.envelope(other, signature) + valid.envelope
+            )
+        )
+        assertRejected(RejectKind.MISSING_LEAF_CERT, valid.envelope + bytes(0x0A, other.size) + other)
+        assertRejected(RejectKind.SIGNATURE, valid.envelope + bytes(0x12, 3, 0x30, 0x01, 0x00))
+    }
+
+    @Test
+    fun groupsAreSkippedLikeProst() {
+        // Field 3, start group (wire type 3), one varint field, end group (wire type 4).
+        val group = bytes(0x1B, 0x08, 0x01, 0x1C)
+        assertEquals(VerifyResult.Accepted, verifier.verify(valid.payload, group + valid.envelope))
+        // The end group must have the same field number.
+        assertRejected(RejectKind.MALFORMED_ENVELOPE, bytes(0x1B, 0x24) + valid.envelope)
     }
 
     @Test
@@ -125,8 +147,15 @@ internal class MalformedInputTest {
 
     @Test
     fun emptyAndOversizedSignatures() {
-        assertRejected(RejectKind.SIGNATURE, Fixtures.envelope(certId, ByteArray(0)))
-        assertRejected(RejectKind.SIGNATURE, Fixtures.envelope(certId, signature + ByteArray(121 - signature.size)))
+        // libdd-rc checks these lengths in the envelope, before the leaf lookup.
+        assertRejected(RejectKind.MALFORMED_ENVELOPE, Fixtures.envelope(certId, ByteArray(0)))
+        assertRejected(
+            RejectKind.MALFORMED_ENVELOPE,
+            Fixtures.envelope(
+                certId,
+                signature + ByteArray(121 - signature.size)
+            )
+        )
         assertRejected(RejectKind.SIGNATURE, Fixtures.envelope(certId, ByteArray(120) { 0x30 }))
     }
 
@@ -242,7 +271,6 @@ internal class MalformedInputTest {
     fun constructorRejectsBadInputs() {
         val clock = { Fixtures.verificationTimeMillis }
         val bad = listOf<() -> Unit>(
-            { SignedPayloadVerifier(emptyList(), "config.datadoghq.com", clock) },
             { SignedPayloadVerifier(listOf(ByteArray(0)), "config.datadoghq.com", clock) },
             { SignedPayloadVerifier(listOf(Fixtures.trustedRoots[0].copyOf(100)), "config.datadoghq.com", clock) },
             { SignedPayloadVerifier(Fixtures.trustedRoots, "", clock) },
@@ -261,6 +289,14 @@ internal class MalformedInputTest {
                 // Expected.
             }
         }
+    }
+
+    @Test
+    fun noTrustedRootGivesChainBuild() {
+        // libdd-rc accepts an empty root set. No chain then reaches a root.
+        val v = SignedPayloadVerifier(emptyList(), valid.endpointHostname, { Fixtures.verificationTimeMillis })
+        v.addCertificates(valid.certs)
+        assertRejected(RejectKind.CHAIN_BUILD, valid.envelope, v = v)
     }
 
     @Test
