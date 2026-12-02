@@ -20,18 +20,22 @@ import com.datadog.android.sessionreplay.SessionReplayConfiguration
 import com.datadog.android.sessionreplay.SessionReplayPrivacy
 
 /**
- * Shows large images under a countdown, as a carousel or a launcher does, and keeps changing the images once the test
- * calls [startChangingImages], so that Session Replay captures new images faster than it can process them.
+ * Shows large images under a countdown, as a carousel or a launcher does, and keeps changing the images between the
+ * test's calls to [startChangingImages] and [stopChangingImages], so that Session Replay captures new images faster
+ * than it can process them.
  *
  * Session Replay drops a snapshot whose images are not processed within a second, and snapshots a screen only when it
- * is drawn again, so the countdown ticks from the start to record the first images even on a slow device.
+ * is drawn again, so the countdown keeps ticking to record the images shown even on a slow device.
  */
 internal abstract class BaseSessionReplaySustainedImagesActivity : BaseSessionReplayActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickCount = 0
-    private var imagesTickCount = 0
     private var isChangingImages = false
+
+    @get:MainThread
+    var imagesTickCount = 0
+        private set
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -70,6 +74,11 @@ internal abstract class BaseSessionReplaySustainedImagesActivity : BaseSessionRe
     @MainThread
     fun startChangingImages() {
         isChangingImages = true
+    }
+
+    @MainThread
+    fun stopChangingImages() {
+        isChangingImages = false
     }
 
     @MainThread

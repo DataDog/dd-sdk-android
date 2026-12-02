@@ -36,8 +36,8 @@ internal class SrSustainedHardwareComposeImagesTest :
 
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.P)
     @Test
-    fun assessRecordedHardwareImagesWhileCarouselMovesMaskNone() {
-        assessRecordedImagesWhileImagesKeepChanging(
+    fun assessRecordedHardwareImagesAfterCarouselMovesMaskNone() {
+        assessRecordedImagesAfterImagesChange(
             expectedNewImageCount = SessionReplaySustainedComposeImagesActivity.CAROUSEL_IMAGE_COUNT -
                 BaseSessionReplaySustainedImagesActivity.SLOT_COUNT
         )

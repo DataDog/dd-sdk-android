@@ -36,8 +36,8 @@ internal class SrSustainedHardwareViewImagesTest :
 
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.P)
     @Test
-    fun assessRecordedHardwareImagesWhileImagesAreReplacedMaskNone() {
-        assessRecordedImagesWhileImagesKeepChanging(
+    fun assessRecordedHardwareImagesAfterImagesAreReplacedMaskNone() {
+        assessRecordedImagesAfterImagesChange(
             expectedNewImageCount = BaseSessionReplaySustainedImagesActivity.SLOT_COUNT
         )
     }

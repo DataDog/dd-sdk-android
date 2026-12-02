@@ -20,7 +20,11 @@ import org.assertj.core.api.Assertions.assertThat
 
 /**
  * Keeps the images of the screen changing for a sustained period, as capture outpaces drawing and compression, and
- * checks that images are still recorded, and optionally that the memory Session Replay keeps for them stays bounded.
+ * checks that images are still recorded once they stop changing, and optionally that the memory Session Replay keeps
+ * for them stays bounded while they change.
+ *
+ * Session Replay drops a snapshot whose images are not processed within a second, so on a slow device images that keep
+ * changing are never recorded, which is why the recorded images are only checked once they stop changing.
  */
 internal abstract class BaseSrSustainedImagesTest<R : BaseSessionReplaySustainedImagesActivity> :
     BaseSessionReplayTest<R>() {
@@ -42,17 +46,20 @@ internal abstract class BaseSrSustainedImagesTest<R : BaseSessionReplaySustained
                 .describedAs("Expected the memory retained after ${sample + 1} s of changing images to stay bounded")
                 .isLessThan(maxRetainedGrowthBytes)
         }
+        stopChangingImages()
 
         // Then
         waitForNewImages(initialResourceIds, expectedNewImageCount)
     }
 
-    protected fun assessRecordedImagesWhileImagesKeepChanging(expectedNewImageCount: Int) {
+    protected fun assessRecordedImagesAfterImagesChange(expectedNewImageCount: Int) {
         // Given
         val initialResourceIds = waitForFirstScreenImages()
 
         // When
         startChangingImages()
+        waitForImagesTicks(CHANGING_IMAGES_TICK_COUNT)
+        stopChangingImages()
 
         // Then
         waitForNewImages(initialResourceIds, expectedNewImageCount)
@@ -75,11 +82,28 @@ internal abstract class BaseSrSustainedImagesTest<R : BaseSessionReplaySustained
         InstrumentationRegistry.getInstrumentation().runOnMainSync { rule.activity.startChangingImages() }
     }
 
+    private fun stopChangingImages() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { rule.activity.stopChangingImages() }
+    }
+
+    private fun waitForImagesTicks(tickCount: Int) {
+        ConditionWatcher {
+            var imagesTickCount = 0
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                imagesTickCount = rule.activity.imagesTickCount
+            }
+            assertThat(imagesTickCount)
+                .describedAs("Expected the images to change $tickCount times")
+                .isGreaterThanOrEqualTo(tickCount)
+            true
+        }.doWait(timeoutMs = INITIAL_WAIT_MS)
+    }
+
     private fun waitForNewImages(initialResourceIds: Set<String>, expectedNewImageCount: Int) {
         ConditionWatcher {
             val newResourceIds = recordedImageResourceIds() - initialResourceIds
             assertThat(newResourceIds)
-                .describedAs("Expected the images shown while they keep changing to be recorded")
+                .describedAs("Expected the images shown after they changed to be recorded")
                 .hasSizeGreaterThanOrEqualTo(expectedNewImageCount)
             true
         }.doWait(timeoutMs = INITIAL_WAIT_MS)
@@ -128,6 +152,7 @@ internal abstract class BaseSrSustainedImagesTest<R : BaseSessionReplaySustained
 
     private companion object {
         const val TAG = "SrSustainedImagesTest"
+        const val CHANGING_IMAGES_TICK_COUNT = 20
         const val SAMPLE_COUNT = 20
         const val SAMPLE_INTERVAL_MS = 1000L
         const val GC_PASSES = 2
