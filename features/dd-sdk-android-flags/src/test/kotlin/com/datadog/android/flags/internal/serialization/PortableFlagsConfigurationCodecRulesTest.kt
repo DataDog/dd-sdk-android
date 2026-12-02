@@ -242,6 +242,30 @@ internal class PortableFlagsConfigurationCodecRulesTest {
     }
 
     @Test
+    fun `M leave out the retrieval metadata and created_at W identity()`() {
+        // Given
+        val body = checkNotNull(ProtobufBase64.decode(RULES_RESPONSE))
+        // created_at, field 1: seconds 1 and nanos 2.
+        val response = ProtobufBase64.encode(byteArrayOf(0x0A, 0x04, 0x08, 0x01, 0x10, 0x02) + body)
+        val wire = rulesWire(
+            """{"response":"$response","fetchedAt":1731939819456,"etag":"rules-etag"}""",
+            precomputed = PRECOMPUTED_ENTRY
+        )
+
+        // When
+        val identity = json(checkNotNull(testedCodec.identity(testedCodec.decode(wire))))
+
+        // Then
+        // Like the string of the browser's computeConfigurationId: no fetchedAt, no etag, and no rules created_at.
+        assertThat(identity.get("version").asInt).isEqualTo(1)
+        assertThat(identity.getAsJsonObject("precomputed").keySet()).containsExactly("response")
+        val rules = identity.getAsJsonObject("rules")
+        assertThat(rules.keySet()).containsExactly("response")
+        // The identity keeps the bytes of every other field.
+        assertThat(ProtobufBase64.decode(rules.get("response").asString)).isEqualTo(body)
+    }
+
+    @Test
     fun `M evaluate with the evaluator of the entry W decode() {rules entry}`() {
         // Given
         val rules = checkNotNull(testedCodec.decode(rulesWire("""{"response":"$RULES_RESPONSE"}""")).rules)
