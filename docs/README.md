@@ -27,6 +27,8 @@ The agent guide distinguishes those tasks from unit tests and static analysis.
 Use the [agent guide](../AGENTS.md) to select the skill for the current task.
 These links point to the tracked skill sources. The `.agents/skills/` and
 `.claude/skills/` directory aliases expose the same files to agent hosts.
+Link to the canonical `ai/skills/` paths, not to the aliases. Alias presence alone
+does not prove that an agent host loads a skill.
 Edit the source once rather than creating separate copies for each host.
 
 | Task | Skill and expected outcome |
