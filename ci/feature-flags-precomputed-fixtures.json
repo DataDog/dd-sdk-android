@@ -12,6 +12,13 @@
         "LICENSE": "LICENSE",
         "NOTICE": "NOTICE"
       }
+    },
+    {
+      "name": "response-signing-v1",
+      "format": "tree",
+      "path": "response-signing/v1/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-v1",
+      "commit": "60f8276e3501fc05b616291ba5a477ca9c5ff50f"
     }
   ]
 }
