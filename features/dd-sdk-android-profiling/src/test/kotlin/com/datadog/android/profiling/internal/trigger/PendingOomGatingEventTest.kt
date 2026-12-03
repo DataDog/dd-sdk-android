@@ -8,15 +8,24 @@ package com.datadog.android.profiling.internal.trigger
 
 import com.datadog.android.internal.profiling.ProfilingRumContext
 import com.datadog.android.profiling.forge.Configurator
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
+import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.mockito.Mockito
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.quality.Strictness
@@ -201,5 +210,87 @@ internal class PendingOomGatingEventTest {
 
         // Then
         assertThat(restored).isNull()
+    }
+
+    @Test
+    fun `M return null W fromJson() {malformed json}`(
+        @Forgery fakeGatingEvent: PendingOomGatingEvent
+    ) {
+        // Given
+        val serialized = fakeGatingEvent.toJson()
+        val truncated = serialized.substring(0, serialized.length / 2)
+
+        // When
+        val restored = PendingOomGatingEvent.fromJson(truncated)
+
+        // Then
+        assertThat(restored).isNull()
+    }
+
+    @Test
+    fun `M return null W fromJson() {string field has unexpected json type}`(
+        @Forgery fakeGatingEvent: PendingOomGatingEvent,
+        forge: Forge
+    ) {
+        // Given
+        val wrongValue: JsonElement = forge.anElementFrom(
+            JsonNull.INSTANCE,
+            JsonObject(),
+            JsonArray(),
+            JsonPrimitive(forge.aLong()),
+            JsonPrimitive(forge.aBool())
+        )
+        val json = JsonParser.parseString(fakeGatingEvent.toJson()).asJsonObject
+        json.add(PendingOomGatingEvent.KEY_ERROR_ID, wrongValue)
+
+        // When
+        val restored = PendingOomGatingEvent.fromJson(json.toString())
+
+        // Then
+        assertThat(restored).isNull()
+    }
+
+    @Test
+    fun `M return null W fromJson() {long field has unexpected json type}`(
+        @Forgery fakeGatingEvent: PendingOomGatingEvent,
+        forge: Forge
+    ) {
+        // Given
+        val wrongValue: JsonElement = forge.anElementFrom(
+            JsonNull.INSTANCE,
+            JsonObject(),
+            JsonArray(),
+            JsonPrimitive(forge.anAlphabeticalString()),
+            JsonPrimitive(forge.aBool())
+        )
+        val json = JsonParser.parseString(fakeGatingEvent.toJson()).asJsonObject
+        json.add(PendingOomGatingEvent.KEY_TIMESTAMP, wrongValue)
+
+        // When
+        val restored = PendingOomGatingEvent.fromJson(json.toString())
+
+        // Then
+        assertThat(restored).isNull()
+    }
+
+    @Test
+    fun `M propagate fatal error W fromJson() {fatal VM error}`(
+        @StringForgery fakeRaw: String,
+        forge: Forge
+    ) {
+        // Given
+        @Suppress("DEPRECATION")
+        val fakeError: Error = forge.anElementFrom(
+            OutOfMemoryError(forge.anAlphabeticalString()),
+            StackOverflowError(forge.anAlphabeticalString()),
+            ThreadDeath()
+        )
+        Mockito.mockStatic(JsonParser::class.java).use { mockedParser ->
+            mockedParser.`when`<JsonElement> { JsonParser.parseString(fakeRaw) }.thenThrow(fakeError)
+
+            // When / Then
+            assertThatThrownBy { PendingOomGatingEvent.fromJson(fakeRaw) }
+                .isSameAs(fakeError)
+        }
     }
 }

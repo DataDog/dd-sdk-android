@@ -8,7 +8,9 @@ package com.datadog.android.profiling.internal.trigger
 
 import com.datadog.android.internal.profiling.ProfilingRumContext
 import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 
 /**
  * A trigger-captured out-of-memory profile that could not be uploaded before the process died,
@@ -67,7 +69,7 @@ internal data class PendingOomProfile(
          * of the SDK, or left half-written by the process death it exists to survive, so nothing
          * about its shape is assumed.
          */
-        @Suppress("TooGenericExceptionCaught", "SwallowedException", "ReturnCount")
+        @Suppress("SwallowedException", "ReturnCount")
         fun fromJson(serialized: String): PendingOomProfile? {
             return try {
                 val json = JsonParser.parseString(serialized) as? JsonObject ?: return null
@@ -84,18 +86,24 @@ internal data class PendingOomProfile(
                         viewName = json.string(KEY_VIEW_NAME)
                     )
                 )
-            } catch (e: Throwable) {
+            } catch (e: JsonParseException) {
+                null
+            } catch (e: IllegalStateException) {
+                null
+            } catch (e: NumberFormatException) {
+                null
+            } catch (@Suppress("TooGenericExceptionCaught") e: NullPointerException) {
                 null
             }
         }
 
         private fun JsonObject.string(key: String): String? {
-            val primitive = getAsJsonPrimitive(key) ?: return null
+            val primitive = get(key) as? JsonPrimitive ?: return null
             return if (primitive.isString) primitive.asString else null
         }
 
         private fun JsonObject.long(key: String): Long? {
-            val primitive = getAsJsonPrimitive(key) ?: return null
+            val primitive = get(key) as? JsonPrimitive ?: return null
             return if (primitive.isNumber) primitive.asLong else null
         }
     }
