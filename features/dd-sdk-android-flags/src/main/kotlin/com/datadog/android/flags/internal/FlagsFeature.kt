@@ -8,6 +8,7 @@
 
 package com.datadog.android.flags.internal
 
+import android.app.Application
 import android.content.Context
 import android.content.Context.MODE_PRIVATE
 import android.content.SharedPreferences
@@ -37,6 +38,7 @@ import com.datadog.android.flags.internal.signing.SharedPreferencesMinimumNotBef
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.internal.storage.RecordWriter
+import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -78,6 +80,10 @@ internal class FlagsFeature(
     /** Persistent once the feature starts with signing on; shared by this feature's clients. */
     @Volatile
     internal var minimumNotBefore: MinimumNotBeforeStore = InMemoryMinimumNotBeforeStore()
+
+    // Timers pause in deep sleep, so the clients recheck their served flags when the app returns to the foreground.
+    @Volatile
+    private var processLifecycle: Pair<Application, ProcessLifecycleMonitor>? = null
 
     internal val signingContext = if (flagsConfiguration.responseSigning.mode == ResponseSigningMode.OFF) {
         null
@@ -152,6 +158,11 @@ internal class FlagsFeature(
         }
         isDebugBuild = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         isInitialized = true
+        (appContext as? Application)?.let { application ->
+            val monitor = ProcessLifecycleMonitor(ForegroundCallback { checkServedFlags() })
+            application.registerActivityLifecycleCallbacks(monitor)
+            processLifecycle = application to monitor
+        }
         signingContext?.let {
             it.start()
             // Some test or wrapper contexts return no preferences; the floor then lives in memory only.
@@ -176,11 +187,19 @@ internal class FlagsFeature(
 
     override fun onStop() {
         signingContext?.stop()
+        processLifecycle?.let { (application, monitor) -> application.unregisterActivityLifecycleCallbacks(monitor) }
+        processLifecycle = null
         dataWriter = NoOpRecordWriter()
         isInitialized = false // Allow re-initialization if feature is restarted
-        synchronized(registeredClients) {
-            registeredClients.clear()
+        val clients = synchronized(registeredClients) {
+            registeredClients.values.toList().also { registeredClients.clear() }
         }
+        clients.forEach { (it as? DatadogFlagsClient)?.stop() }
+    }
+
+    private fun checkServedFlags() {
+        val clients = synchronized(registeredClients) { registeredClients.values.toList() }
+        clients.forEach { (it as? DatadogFlagsClient)?.checkServedFlags() }
     }
 
     private fun createDataWriter(): RecordWriter = ExposureEventRecordWriter(sdkCore)
@@ -275,6 +294,16 @@ internal class FlagsFeature(
                 }
             }
         }
+    }
+
+    private class ForegroundCallback(private val onForeground: () -> Unit) : ProcessLifecycleMonitor.Callback {
+        override fun onStarted() = onForeground()
+
+        override fun onResumed() = Unit
+
+        override fun onStopped() = Unit
+
+        override fun onPaused() = Unit
     }
 
     internal companion object {

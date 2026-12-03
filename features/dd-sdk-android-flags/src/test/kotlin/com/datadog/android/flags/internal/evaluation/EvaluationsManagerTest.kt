@@ -21,7 +21,9 @@ import com.datadog.android.flags.FlagsAssignmentAuthorizationException
 import com.datadog.android.flags.FlagsContextSupersededException
 import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
+import com.datadog.android.flags.FlagsResponseSigningException
 import com.datadog.android.flags.FlagsStateListener
+import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.FlagsStateManager
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
@@ -36,6 +38,7 @@ import com.datadog.android.flags.internal.net.NetworkRequestFailedException
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsReader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResponse
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResult
+import com.datadog.android.flags.internal.net.SignedAssignmentsResponse
 import com.datadog.android.flags.internal.repository.DefaultFlagsRepository
 import com.datadog.android.flags.internal.repository.FlagsAssignmentsSnapshot
 import com.datadog.android.flags.internal.repository.FlagsInstallation
@@ -44,6 +47,7 @@ import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.internal.signing.ResponseSigningConfiguration
 import com.datadog.android.flags.internal.signing.ResponseSigningState
+import com.datadog.android.flags.internal.signing.VerifiedResponse
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
@@ -102,6 +106,69 @@ import java.util.concurrent.atomic.AtomicReference
 @ForgeConfiguration(ForgeConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 internal class EvaluationsManagerTest {
+    @OptIn(ExperimentalFlagsApi::class)
+    @ParameterizedTest(name = "expireVerifiedFlags={0}")
+    @ValueSource(booleans = [false, true])
+    fun `M fail with expired-proof W installation refuses the proof {required, clock behind verifiedAt}`(
+        expireVerifiedFlags: Boolean,
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given a verified response, and a device clock 31 s before its verification time
+        val verifiedAt = 1_800_000_000L
+        val proof = VerifiedResponse(
+            scope = "scope",
+            verifiedAt = verifiedAt,
+            issuedAt = verifiedAt,
+            expiresAt = verifiedAt + 300,
+            responseHeaders = emptyMap(),
+            anchorId = "anchor",
+            verifiedEffectiveAt = verifiedAt,
+            verifiedElapsedMs = 0L
+        )
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(
+            ResponseSigningMode.REQUIRED,
+            expireVerifiedFlags = expireVerifiedFlags
+        )
+        whenever(mockSigning.begin(any())) doReturn 1L
+        whenever(mockSigning.admit(eq(1L), any())) doAnswer {
+            it.getArgument<() -> Unit>(1).invoke()
+            true
+        }
+        whenever(mockSigning.now()) doReturn verifiedAt - ResponseSigningState.CLOCK_STEP_ALLOWANCE_SECONDS - 1
+        whenever(
+            mockAssignmentsDownloader.readSignedPrecomputedFlags(any(), any(), any(), anyOrNull(), eq(1L), any())
+        ) doReturn SignedAssignmentsResponse("response", proof)
+        whenever(mockPrecomputeMapper.map(eq("response"), anyOrNull())) doReturn PrecomputedAssignments(emptyMap())
+        whenever(
+            mockFlagsRepository.installSignedFlagsAndContext(any(), any(), anyOrNull(), anyOrNull(), any())
+        ) doReturn null
+        val manager = EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            initializationTimeoutMs = null, initializationTimeoutScheduler = { _, _ -> {} },
+            signing = mockSigning, experimentationOptOut = ExperimentationOptOut()
+        )
+        val failures = mutableListOf<Throwable>()
+
+        // When
+        manager.updateEvaluationsForContext(
+            EvaluationContext("subject"),
+            object : EvaluationContextCallback {
+                override fun onSuccess() = Unit
+
+                override fun onFailure(error: Throwable) {
+                    failures += error
+                }
+            }
+        )
+
+        // Then
+        val failure = failures.single()
+        assertThat(failure).isInstanceOf(FlagsResponseSigningException::class.java)
+        assertThat((failure as FlagsResponseSigningException).reason)
+            .isEqualTo(ResponseSigningFailureReason.EXPIRED_PROOF)
+    }
+
     @OptIn(ExperimentalFlagsApi::class)
     @ParameterizedTest
     @EnumSource(ResponseSigningMode::class, names = ["OBSERVE", "REQUIRED"])

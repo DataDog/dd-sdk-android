@@ -218,6 +218,9 @@ internal class EvaluationsManager(
 
     private var cancelMaxStaleAge: (() -> Unit)? = null
 
+    // Set when the Flags feature stops; the timers and the time checks then change no state.
+    private var stopped = false
+
     /**
      * Processes a new evaluation context by fetching flags and storing atomically.
      *
@@ -473,9 +476,7 @@ internal class EvaluationsManager(
                 val eligible = assignments != null && sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME) != null
                 val signingRejected = result as? PrecomputedAssignmentsResult.SigningRejected
                 // The signing state already logged the reason; the caller gets a signing error, not a network error.
-                val throwable = signingRejected?.let {
-                    FlagsResponseSigningException(it.reason).apply { reportedByContextUpdate = true }
-                }
+                val throwable = signingRejected?.let { FlagsResponseSigningException(it.reason) }
                     ?: failure(networkFailed = result == null, authorizationRejected = authorizationRejected)
                 var installed = false
                 var proofTimer: ProofTimer? = null
@@ -483,7 +484,8 @@ internal class EvaluationsManager(
                     synchronized(initializationTerminalLock) {
                         val current = ifCurrent(request) {
                             val outcome = takeCompletion(completion, callback)
-                            var installation = if (eligible && !response.isCancelled()) {
+                            val installable = eligible && !response.isCancelled()
+                            var installation = if (installable) {
                                 flagsRepository.installSignedFlagsAndContext(
                                     context,
                                     assignments.flags,
@@ -500,6 +502,9 @@ internal class EvaluationsManager(
                             val expired = signing.configuration.mode == ResponseSigningMode.REQUIRED &&
                                 proof != null && signing.isExpired(proof)
                             val strictExpiry = expired && signing.configuration.expireVerifiedFlags
+                            // A clock that moved back before verifiedAt makes installation refuse the proof.
+                            val clockBehind = installable && installation == null && proof != null &&
+                                signing.now() + ResponseSigningState.CLOCK_STEP_ALLOWANCE_SECONDS < proof.verifiedAt
                             if (installation != null && strictExpiry) {
                                 flagsRepository.retireVerifiedFlags(proof.expiresAt)
                                 installation = null
@@ -530,7 +535,7 @@ internal class EvaluationsManager(
                                     outcome,
                                     eligibleContext,
                                     authorizationRejected,
-                                    if (strictExpiry) {
+                                    if (strictExpiry || clockBehind) {
                                         FlagsResponseSigningException(ResponseSigningFailureReason.EXPIRED_PROOF)
                                     } else {
                                         throwable
@@ -604,6 +609,7 @@ internal class EvaluationsManager(
     private fun onProofTimer(signing: ResponseSigningState, token: Any) {
         var deadline = Long.MAX_VALUE
         val early = synchronized(initializationTerminalLock) {
+            if (inactiveLocked()) return
             deadline = proofExpiresAt
             proofExpiryToken === token && expiryNowLocked(signing) < deadline
         }
@@ -619,7 +625,10 @@ internal class EvaluationsManager(
         val signing = signing ?: return
         val now = signing.now()
         val check = synchronized(initializationTerminalLock) {
-            proofExpiryToken?.let { token ->
+            val token = proofExpiryToken
+            if (token == null || inactiveLocked()) {
+                null
+            } else {
                 when {
                     expiryNowLocked(signing) >= proofExpiresAt -> ProofCheck(token, ProofTime.EXPIRED, proofExpiresAt)
                     now + ResponseSigningState.CLOCK_STEP_ALLOWANCE_SECONDS < proofVerifiedAt ->
@@ -690,14 +699,26 @@ internal class EvaluationsManager(
     }
 
     private fun onClockRestored(token: Any) {
-        synchronized(initializationTerminalLock) {
-            val step = clockStep ?: return
-            if (proofExpiryToken !== token) return
-            clockStep = null
-            // Another transition since the clock step owns the state now.
-            if (stateRevision == step.revision) enqueueState(step.previous)
+        val restored = synchronized(initializationTerminalLock) {
+            val step = if (proofExpiryToken === token) clockStep else null
+            if (step != null) clockStep = null
+            val state = when {
+                step == null -> null
+                stateRevision == step.revision -> step.previous
+                // A refresh failed while the clock was behind; the verified flags are readable again.
+                refreshFailedLocked() && pendingRequestHasFallbackLocked() -> FlagsClientState.Stale
+                // Another transition since the clock step owns the state now.
+                else -> null
+            }
+            state?.let { enqueueState(it) }
+            state != null
         }
-        effects.drain()
+        if (restored) effects.drain()
+    }
+
+    private fun refreshFailedLocked(): Boolean {
+        val error = (currentState as? FlagsClientState.Error)?.error ?: return false
+        return error !is FlagsMaxStaleAgeException && error !is FlagsInvalidContextException
     }
 
     // At expires-at the client goes Stale, or Error with expireVerifiedFlags. A caller passes the deadline that it saw
@@ -706,7 +727,7 @@ internal class EvaluationsManager(
         val expireFlags = signing.configuration.expireVerifiedFlags
         val cancelTimer = synchronized(initializationTerminalLock) {
             val stepCurrent = clockStep?.revision == stateRevision
-            if (proofExpiryToken !== token || proofExpiresAt != deadline) return
+            if (inactiveLocked() || proofExpiryToken !== token || proofExpiresAt != deadline) return
             // The caller saw this proof expire; the clock is not read again, so a rollback cannot skip it. The
             // snapshot is retired even when no state change applies, for example in Error after a failed switch.
             if (expireFlags) flagsRepository.retireVerifiedFlags(proofExpiresAt)
@@ -735,8 +756,10 @@ internal class EvaluationsManager(
     fun checkMaxStaleAge() {
         if (maxStaleAgeMs == null || !flagsRepository.isPastMaxStaleAge()) return
         val changed = synchronized(initializationTerminalLock) {
-            val serving = currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
-                currentState == FlagsClientState.Reconciling
+            val serving = !inactiveLocked() && (
+                currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
+                    currentState == FlagsClientState.Reconciling
+                )
             if (serving) enqueueState(FlagsClientState.Error(FlagsMaxStaleAgeException()))
             serving
         }
@@ -756,10 +779,35 @@ internal class EvaluationsManager(
         val delayMs = flagsRepository.maxStaleAgeRemainingMs() ?: return
         val cancel = initializationTimeoutScheduler.schedule(delayMs) { checkMaxStaleAge() }
         val previous = synchronized(initializationTerminalLock) {
-            cancelMaxStaleAge.also { cancelMaxStaleAge = cancel }
+            if (stopped) cancel else cancelMaxStaleAge.also { cancelMaxStaleAge = cancel }
         }
         previous?.invoke()
     }
+
+    /** Rechecks proof expiry and maxStaleAge when the app returns to the foreground: timers pause in deep sleep. */
+    fun checkServedFlags() {
+        checkProofExpiry()
+        checkMaxStaleAge()
+    }
+
+    /** Cancels the proof and maxStaleAge timers when the Flags feature stops; the client then changes no state. */
+    fun stop() {
+        val cancellations = synchronized(initializationTerminalLock) {
+            stopped = true
+            proofExpiryToken = null
+            proofExpiresAt = Long.MAX_VALUE
+            expiringProof = null
+            clockStep = null
+            listOfNotNull(cancelProofExpiry, cancelMaxStaleAge).also {
+                cancelProofExpiry = null
+                cancelMaxStaleAge = null
+            }
+        }
+        cancellations.forEach { it() }
+    }
+
+    // Callers hold initializationTerminalLock, which is the signing lock when signing is on.
+    private fun inactiveLocked(): Boolean = stopped || signing?.isIdentityCurrent() == false
 
     private fun failureMessage(networkFailed: Boolean, authorizationRejected: Boolean): String = when {
         authorizationRejected -> AssignmentAuthorization.AUTHORIZATION_FAILED
@@ -1084,16 +1132,39 @@ internal class EvaluationsManager(
         effects.notifySafely { result?.cancelTimeout?.invoke() }
         val callback = result?.callback ?: return
         callbackExecutor.executeSafe("Deliver evaluation context callback", internalLogger) {
+            // A queued success can run after an expiry changed the state, so it reports the live expiry outcome.
+            val live = if (error == null) liveOutcome(state) else Outcome(state, error)
             effects.notifySafely {
+                val liveError = live.error
                 when {
-                    callback is EvaluationContextOutcomeCallback && error == null -> callback.onSuccess(state)
-                    callback is EvaluationContextOutcomeCallback && error != null -> callback.onFailure(error, state)
-                    error == null -> callback.onSuccess()
-                    else -> callback.onFailure(error)
+                    callback is EvaluationContextOutcomeCallback && liveError == null -> callback.onSuccess(live.state)
+                    callback is EvaluationContextOutcomeCallback && liveError != null ->
+                        callback.onFailure(liveError, live.state)
+                    liveError == null -> callback.onSuccess()
+                    else -> callback.onFailure(liveError)
                 }
             }
         }
     }
+
+    private fun liveOutcome(state: FlagsClientState): Outcome {
+        checkServedFlags()
+        val live = synchronized(initializationTerminalLock) { currentState }
+        val error = (live as? FlagsClientState.Error)?.error
+        val expiry = if (error != null && isExpiry(error)) error else null
+        // Only REQUIRED proof expiry moves Ready to Stale without a request.
+        val required = signing?.configuration?.mode == ResponseSigningMode.REQUIRED
+        return when {
+            expiry != null -> Outcome(live, expiry)
+            required && state == FlagsClientState.Ready && live == FlagsClientState.Stale -> Outcome(live, null)
+            else -> Outcome(state, null)
+        }
+    }
+
+    private fun isExpiry(error: Throwable): Boolean = error is FlagsMaxStaleAgeException ||
+        (error as? FlagsResponseSigningException)?.reason == ResponseSigningFailureReason.EXPIRED_PROOF
+
+    private class Outcome(val state: FlagsClientState, val error: Throwable?)
 
     private object InlineExecutor : Executor {
         override fun execute(command: Runnable) = command.run()

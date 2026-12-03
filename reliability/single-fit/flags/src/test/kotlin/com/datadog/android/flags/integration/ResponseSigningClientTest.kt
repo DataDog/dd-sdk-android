@@ -115,6 +115,10 @@ internal class ResponseSigningClientTest {
     private var observeFullEvaluationData = false
     private var endpoint = "https://flags.example.test/assignments?dd_env=test"
     private var beforeResponse: () -> Unit = {}
+
+    // When true, context callbacks wait in callbackQueue until the test runs them.
+    private var holdCallbacks = false
+    private val callbackQueue = ArrayDeque<Runnable>()
     private lateinit var testedClient: FlagsClient
 
     @BeforeEach
@@ -1703,13 +1707,10 @@ internal class ResponseSigningClientTest {
                 }
                 queue.removeFirst().run()
                 contextSet.join()
-                // Then
+                // Then: each failure is one provider event, which sets the Error status once.
                 val signingFailure = kind == "unsigned"
-                val expectedEvents = if (signingFailure) 0 else 1
-                // A 403 keeps its provider event, so OpenFeature reports it as an event and as the thrown error.
-                assertThat(initializeCounts).isEqualTo(1 + expectedEvents to expectedEvents)
-                assertThat(errorStatuses.size to errorEvents.size)
-                    .isEqualTo(2 * (1 + expectedEvents) to 2 * expectedEvents)
+                assertThat(initializeCounts).isEqualTo(1 to 1)
+                assertThat(errorStatuses.size to errorEvents.size).isEqualTo(2 to 2)
                 assertThat(OpenFeatureAPI.getStatus()).isInstanceOf(OpenFeatureStatus.Error::class.java)
                 if (signingFailure) {
                     assertThat(errorStatuses).allSatisfy {
@@ -1720,6 +1721,159 @@ internal class ResponseSigningClientTest {
                 OpenFeatureAPI.shutdown()
             }
         }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `M report installation expiry once W OpenFeatureAPI {required, expireVerifiedFlags}`() = runTest {
+        // Given a response with 1 s left, and a clock that passes expires-at after the repository admits the proof
+        signedAt = now - PROOF_WINDOW_SECONDS + 1
+        stepAfterVerification = 2
+        stepAtElapsedRead = 3
+        create(ResponseSigningMode.REQUIRED, expireVerifiedFlags = true)
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val errorStatuses = mutableListOf<OpenFeatureStatus.Error>()
+        val errorEvents = mutableListOf<OpenFeatureProviderEvents.ProviderError>()
+        backgroundScope.launch(dispatcher) {
+            OpenFeatureAPI.statusFlow.filterIsInstance<OpenFeatureStatus.Error>().collect { errorStatuses += it }
+        }
+        backgroundScope.launch(dispatcher) {
+            OpenFeatureAPI.observe<OpenFeatureProviderEvents.ProviderError>().collect { errorEvents += it }
+        }
+        try {
+            // When
+            val initialize = launch(dispatcher) {
+                OpenFeatureAPI.setProviderAndWait(
+                    testedClient.asOpenFeatureProvider(),
+                    ImmutableContext("subject"),
+                    dispatcher
+                )
+            }
+            queue.removeFirst().run()
+            initialize.join()
+            // Then
+            assertThat(stepAfterVerification).isNull()
+            assertThat(errorEvents).hasSize(1)
+            assertThat(errorEvents.single().error.message).startsWith("Flag response signing failed (expired-proof)")
+            assertThat(errorStatuses).hasSize(1)
+            assertThat(OpenFeatureAPI.getStatus()).isInstanceOf(OpenFeatureStatus.Error::class.java)
+        } finally {
+            OpenFeatureAPI.shutdown()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `M keep the expiry status W OpenFeatureAPI {required, expireVerifiedFlags, success callback delayed}`() =
+        runTest {
+            // Given
+            create(ResponseSigningMode.REQUIRED, expireVerifiedFlags = true)
+            holdCallbacks = true
+            val dispatcher = UnconfinedTestDispatcher(testScheduler)
+            try {
+                val initialize = launch(dispatcher) {
+                    OpenFeatureAPI.setProviderAndWait(
+                        testedClient.asOpenFeatureProvider(),
+                        ImmutableContext("subject"),
+                        dispatcher
+                    )
+                }
+                queue.removeFirst().run()
+                assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+                // When the proof expires before the success callback runs
+                advanceClock(PROOF_WINDOW_SECONDS)
+                holdCallbacks = false
+                while (callbackQueue.isNotEmpty()) callbackQueue.removeFirst().run()
+                initialize.join()
+                // Then OpenFeature keeps the expiry, not the delayed Ready
+                assertExpiredState(expireVerifiedFlags = true)
+                assertThat(OpenFeatureAPI.getStatus()).isInstanceOf(OpenFeatureStatus.Error::class.java)
+            } finally {
+                OpenFeatureAPI.shutdown()
+            }
+        }
+
+    @ParameterizedTest(name = "expireVerifiedFlags={0}")
+    @ValueSource(booleans = [false, true])
+    fun `M fail with expired-proof W clock moves back at verification {required}`(expireVerifiedFlags: Boolean) {
+        // Given a clock that moves back 31 s at the elapsed-time read of verification, after its wall-clock read
+        stepAfterVerification = -CLOCK_STEP_ALLOWANCE_SECONDS - 1
+        stepAtElapsedRead = 1
+        create(ResponseSigningMode.REQUIRED, expireVerifiedFlags = expireVerifiedFlags)
+        val failures = mutableListOf<Throwable>()
+        // When
+        testedClient.setEvaluationContext(EvaluationContext("subject"), failureCallback(failures))
+        queue.removeFirst().run()
+        // Then
+        assertThat(stepAfterVerification).isNull()
+        val failure = failures.single()
+        assertThat(failure).isInstanceOf(FlagsResponseSigningException::class.java)
+        assertThat((failure as FlagsResponseSigningException).reason)
+            .isEqualTo(ResponseSigningFailureReason.EXPIRED_PROOF)
+        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
+    }
+
+    @Test
+    fun `M go Stale W clock returns after a failed refresh {required, expireVerifiedFlags}`() {
+        // Given
+        create(ResponseSigningMode.REQUIRED, expireVerifiedFlags = true)
+        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
+        queue.removeFirst().run()
+        val verifiedAt = now
+        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
+        now = verifiedAt - CLOCK_STEP_ALLOWANCE_SECONDS - 1
+        testedClient.resolveBooleanValue("critical-demo", false)
+        assertExpiredState(expireVerifiedFlags = true)
+        responseKind = "403"
+        queue.removeFirst().run()
+        assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
+        // When the clock returns into the proof window
+        now = verifiedAt + 1
+        val value = testedClient.resolveBooleanValue("critical-demo", false)
+        // Then the readable verified flags are reported as Stale
+        assertThat(value).isTrue()
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+    }
+
+    @ParameterizedTest(name = "expireVerifiedFlags={0}")
+    @ValueSource(booleans = [false, true])
+    fun `M change no state W proof expires after the feature stops {required}`(expireVerifiedFlags: Boolean) {
+        // Given
+        create(ResponseSigningMode.REQUIRED, expireVerifiedFlags = expireVerifiedFlags)
+        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
+        queue.removeFirst().run()
+        val states = mutableListOf<FlagsClientState>()
+        testedClient.state.addListener(object : FlagsStateListener {
+            override fun onStateChanged(newState: FlagsClientState) {
+                states += newState
+            }
+        })
+        // When
+        stubCore.stopFeatures()
+        advanceClock(PROOF_WINDOW_SECONDS)
+        // Then: the listener got only the current state when it was added.
+        assertThat(states).containsExactly(FlagsClientState.Ready)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+    }
+
+    @Test
+    fun `M change no state W maxStaleAge passes after the feature stops`() {
+        // Given
+        create(null, maxStaleAgeMs = PROOF_WINDOW_SECONDS * 1000)
+        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
+        queue.removeFirst().run()
+        val states = mutableListOf<FlagsClientState>()
+        testedClient.state.addListener(object : FlagsStateListener {
+            override fun onStateChanged(newState: FlagsClientState) {
+                states += newState
+            }
+        })
+        // When
+        stubCore.stopFeatures()
+        advanceClock(PROOF_WINDOW_SECONDS + 1)
+        // Then: the listener got only the current state when it was added.
+        assertThat(states).containsExactly(FlagsClientState.Ready)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+    }
 
     private fun failureCallback(failures: MutableList<Throwable>) = object : EvaluationContextCallback {
         override fun onSuccess() = Unit
@@ -1824,12 +1978,14 @@ internal class ResponseSigningClientTest {
             }
             override fun createSingleThreadExecutorService(executorContext: String): ExecutorService {
                 val executor = StubExecutorService(executorContext)
-                return if (executorContext == "flags-network") {
-                    object : ExecutorService by executor {
+                return when {
+                    executorContext == "flags-network" -> object : ExecutorService by executor {
                         override fun execute(command: Runnable) { queue.add(command) }
                     }
-                } else {
-                    executor
+                    executorContext == "flags-callbacks" && holdCallbacks -> object : ExecutorService by executor {
+                        override fun execute(command: Runnable) { callbackQueue.add(command) }
+                    }
+                    else -> executor
                 }
             }
             override fun createOkHttpCallFactory(block: OkHttpClient.Builder.() -> Unit): Call.Factory {

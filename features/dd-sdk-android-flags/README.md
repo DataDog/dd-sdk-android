@@ -72,7 +72,8 @@ limit. The option applies in every response signing mode, also when signing is o
 - When the age reaches the limit, the client stops serving the flags. Its state changes to
   `FlagsClientState.Error` with a `FlagsMaxStaleAgeException`, and evaluations return defaults.
 - A new response returns the client to `FlagsClientState.Ready`.
-- The SDK applies the limit with a timer and with a check on each flag read.
+- The SDK applies the limit with a timer, with a check on each flag read, and with a check when the app returns
+  to the foreground.
 
 This limits how long a proxy or a network attacker that blocks refreshes can keep old flags in use.
 
@@ -237,13 +238,17 @@ When the proof of the last verified response expires in `REQUIRED` mode:
 - With `expireVerifiedFlags(true)`, the client stops serving the flags, its state changes to
   `FlagsClientState.Error`, and evaluations return defaults. This applies from `Ready` and from
   `Stale`. This gives the strict guarantee.
-- The SDK detects expiry with a timer at `expires-at` and with a check on each flag read, so
-  the state and its event change at the first of the two. Expiry also applies while a refresh is
+- The SDK detects expiry with a timer at `expires-at`, with a check on each flag read, and with a check
+  when the app returns to the foreground, so the state and its event change at the first of them. The timer
+  pauses while the device is in deep sleep; the foreground check covers that time. When the Flags feature
+  stops, its clients change their state no more. Expiry also applies while a refresh is
   `Reconciling`; the refresh stays pending, and its verified response restores `Ready`.
 - The device clock may step back at most 30 s before the time of admission (the same allowance as
   for `issued-at`). A larger step is handled as at expiry: `Stale` with the verified flags, or `Error`
   with `expired-proof` when `expireVerifiedFlags(true)`. When the clock returns into the proof window,
-  the state returns to what it was before the step.
+  the state returns to what it was before the step. If a refresh failed while the clock was behind and the
+  verified flags are eligible again, the state changes to `Stale`. A response that arrives while the clock is
+  behind its verification time fails with `expired-proof`.
 - A wall-clock step during the process does not extend a proof. The expiry clock is the later of the
   verifier clock (below) and the verification time plus the elapsed time since verification
   (`SystemClock.elapsedRealtime`). The verification time is the later of `issued-at` and the verifier
@@ -473,7 +478,8 @@ The SDK also establishes a subject boundary when the server returns an HTTP 401 
 `FlagsAssignmentAuthorizationException` for this rejection. An eligible same-subject fallback remains available and
 keeps the client `Stale`, but the callback still reports the failed refresh. Removing a token or retrying does not
 restore another subject's assignments. A successful download or an eligible same-subject fallback clears the boundary.
-The SDK does not automatically refresh tokens, retry the update, or verify signed assignment responses.
+The SDK does not automatically refresh tokens or retry the update. To verify signed assignment responses, see
+[Response signing (experimental)](#response-signing-experimental).
 
 Without a token or an `ASSIGNMENT_AUTHORIZATION_FAILED` rejection, the SDK does not establish a subject boundary, and
 evaluation works the same as in environments that do not require subject authorization. Missing, empty, and unusable

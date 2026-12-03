@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import com.datadog.android.flags.model.EvaluationContext as DatadogEvaluationContext
@@ -103,7 +104,9 @@ class DatadogFlagsProvider private constructor(
 
     private val exposureDecisions = ExposureDecisions()
     private val nextDecisionId = AtomicInteger(0)
-    private val contextOperationsInFlight = AtomicInteger(0)
+
+    // The last client error that observe() sent as a ProviderError; OpenFeature already set its Error status.
+    private val publishedError = AtomicReference<Throwable?>()
 
     override val metadata: ProviderMetadata = DatadogProviderMetadata(PROVIDER_NAME, exposureDecisions, internalLogger)
 
@@ -122,7 +125,8 @@ class DatadogFlagsProvider private constructor(
      *
      * @param initialContext The initial evaluation context to set (optional)
      * @throws java.util.concurrent.CancellationException as internal OpenFeature control flow if a newer context
-     * replaces this request before its result is processed, or matching cached assignments leave the provider stale.
+     * replaces this request before its result is processed, or matching cached assignments leave the provider stale. It
+     * also ends the method when [observe] already reported the failure as a provider error.
      * @throws OpenFeatureError if initialization fails or reaches the configured Flags initialization timeout
      * without matching cached assignments
      */
@@ -142,7 +146,8 @@ class DatadogFlagsProvider private constructor(
      * @param oldContext The previous evaluation context
      * @param newContext The new evaluation context to set
      * @throws java.util.concurrent.CancellationException as internal OpenFeature control flow if a newer context
-     * replaces this request before its result is processed, or matching cached assignments leave the provider stale.
+     * replaces this request before its result is processed, or matching cached assignments leave the provider stale. It
+     * also ends the method when [observe] already reported the failure as a provider error.
      * @throws OpenFeatureError if the provider is unable to set the new context.
      */
     override suspend fun onContextSet(
@@ -232,9 +237,9 @@ class DatadogFlagsProvider private constructor(
      * **Provider emits** (via this Flow):
      * - [FlagsClientState.Ready] → [OpenFeatureProviderEvents.ProviderReady]
      * - [FlagsClientState.Stale] → [OpenFeatureProviderEvents.ProviderStale]
-     * - [FlagsClientState.Error] → [OpenFeatureProviderEvents.ProviderError], except for a response signing failure
-     *   that [initialize] or [onContextSet] throws: that error already sets the Error status. A proof expiry while
-     *   either method runs keeps its event.
+     * - [FlagsClientState.Error] → [OpenFeatureProviderEvents.ProviderError]. When [initialize] or [onContextSet]
+     *   fails with an error that this event already reported, the method ends with a cancellation, so OpenFeature
+     *   sets the Error status only once.
      *
      * **SDK emits** (not from provider):
      * - [PROVIDER_RECONCILING]: SDK emits while [onContextSet] is executing
@@ -258,11 +263,12 @@ class DatadogFlagsProvider private constructor(
                     FlagsClientState.Reconciling -> null // SDK emits PROVIDER_RECONCILING
                     FlagsClientState.Ready -> OpenFeatureProviderEvents.ProviderReady
                     FlagsClientState.Stale -> OpenFeatureProviderEvents.ProviderStale
-                    is FlagsClientState.Error ->
-                        if (isReportedByContextOperation(newState.error)) null else providerError(newState.error)
+                    is FlagsClientState.Error -> providerError(newState.error)
                 }
                 contextUpdateAdmission.publishStateIfAdmitted {
-                    providerEvent?.let { trySend(it) }
+                    val sent = providerEvent?.let { trySend(it).isSuccess } == true
+                    @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable value.
+                    if (sent && newState is FlagsClientState.Error) publishedError.set(newState.error)
                 }
             }
         }
@@ -316,17 +322,13 @@ class DatadogFlagsProvider private constructor(
         } else {
             null
         }
-        contextOperationsInFlight.incrementAndGet()
-        val outcome = try {
-            flagsClient.setEvaluationContextSuspend(
-                datadogContext,
-                telemetryOptedOut,
-                isCurrentOperation = { contextUpdateAdmission.isCurrent(operation) },
-                admitUpdate = { registration -> contextUpdateAdmission.admit(operation, registration) }
-            )
-        } finally {
-            contextOperationsInFlight.decrementAndGet()
-        }
+        val outcome = flagsClient.setEvaluationContextSuspend(
+            datadogContext,
+            telemetryOptedOut,
+            isCurrentOperation = { contextUpdateAdmission.isCurrent(operation) },
+            admitUpdate = { registration -> contextUpdateAdmission.admit(operation, registration) },
+            isPublished = { error -> publishedError.get() === error }
+        )
         if (outcome == ContextUpdateOutcome.STALE) {
             // OpenFeature Kotlin 0.6.2 unconditionally publishes Ready when initialize() or onContextSet()
             // returns. Cancellation is the only completion path that skips that overwrite, leaving the
@@ -345,12 +347,6 @@ class DatadogFlagsProvider private constructor(
             else -> OpenFeatureError.GeneralError(cause?.message ?: "Unable to fetch feature flags")
         }
     )
-
-    // OpenFeature sets the Error status from the error that initialize() or onContextSet() throws. A provider event
-    // for the same signing failure would make listeners see it twice. Other failures keep their event.
-    private fun isReportedByContextOperation(error: Throwable?): Boolean =
-        error != null && contextOperationsInFlight.get() > 0 &&
-            _FlagsInternalProxy(flagsClient).isReportedByContextUpdate(error)
 
     private fun targetingContext(context: OpenFeatureEvaluationContext?): DatadogEvaluationContext =
         context?.toDatadogEvaluationContext(experimentationOptOutEnabled) ?: DatadogEvaluationContext.EMPTY

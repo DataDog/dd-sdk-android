@@ -715,9 +715,7 @@ interface FlagsClient {
             mode: ResponseSigningMode,
             signingContext: ResponseSigningContext?
         ): FlagsResponseSigningException? = if (mode == ResponseSigningMode.REQUIRED && signingContext == null) {
-            FlagsResponseSigningException(ResponseSigningFailureReason.UNSUPPORTED_SITE).apply {
-                reportedByContextUpdate = true
-            }
+            FlagsResponseSigningException(ResponseSigningFailureReason.UNSUPPORTED_SITE)
         } else {
             null
         }

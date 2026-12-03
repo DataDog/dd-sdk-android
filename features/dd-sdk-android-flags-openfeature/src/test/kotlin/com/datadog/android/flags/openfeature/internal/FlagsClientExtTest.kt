@@ -98,6 +98,27 @@ internal class FlagsClientExtTest {
             .hasMessage(errorMessage)
     }
 
+    @Test
+    fun `M cancel W setEvaluationContextSuspend() {failure already published as a provider error}`(
+        @StringForgery targetingKey: String,
+        @StringForgery errorMessage: String
+    ) {
+        // Given
+        val context = EvaluationContext(targetingKey = targetingKey)
+        val error = IllegalStateException(errorMessage)
+        doAnswer { invocation ->
+            invocation.getArgument<EvaluationContextCallback>(1).onFailure(error)
+            Unit
+        }.whenever(mockFlagsClient).setEvaluationContext(eq(context), any())
+
+        // When / Then
+        assertThatThrownBy {
+            runBlocking {
+                mockFlagsClient.setEvaluationContextSuspend(context, isPublished = { it === error })
+            }
+        }.isInstanceOf(CancellationException::class.java)
+    }
+
     @Mock
     lateinit var mockFlagsClient: FlagsClient
 

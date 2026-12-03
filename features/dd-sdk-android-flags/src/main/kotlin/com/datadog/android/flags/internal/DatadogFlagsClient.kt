@@ -166,6 +166,10 @@ internal class DatadogFlagsClient(
         evaluationTelemetryOptOut = evaluationTelemetryOptOutParameterEnabled && optOut
     }
 
+    internal fun checkServedFlags() = evaluationsManager.checkServedFlags()
+
+    internal fun stop() = evaluationsManager.stop()
+
     private fun isSubjectOptedOut(subject: String?): Boolean =
         evaluationTelemetryOptOut ||
             (subjectOptOut[requestedSubject] == true) || (subjectOptOut[subject] == true)
@@ -416,8 +420,7 @@ internal class DatadogFlagsClient(
 
     private fun evaluationSnapshot(flagKey: String): EvaluationSnapshot {
         // A read after expires-at changes the state at once, even before the expiry timer runs.
-        evaluationsManager.checkProofExpiry()
-        evaluationsManager.checkMaxStaleAge()
+        evaluationsManager.checkServedFlags()
         flagsRepository.waitForPersistenceLoad()
         // Keep the subject decision alive until it has been captured with the
         // assignments. Repository reads inside this lock must not wait for persistence.
