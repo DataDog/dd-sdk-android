@@ -2682,7 +2682,7 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M recover deferred gating event and upload immediately W onOutOfMemoryDetected() {within max age}`(
+    fun `M recover deferred gating event and write immediately W onOutOfMemoryDetected() {within max age}`(
         @Forgery fakePerfettoResult: PerfettoResult,
         @Forgery fakeGatingEvent: PendingOomGatingEvent,
         @LongForgery(min = 1_000L, max = 1_000_000L) fakeGatingTimestampMs: Long,
@@ -2728,7 +2728,7 @@ internal class ProfilingFeatureTest {
             eq(expectedPendingProfile.rumErrorId),
             eq(expectedPendingProfile.rumContext)
         )
-        assertUploadedProfile(resultCaptor.firstValue, expectedPendingProfile)
+        assertWrittenProfile(resultCaptor.firstValue, expectedPendingProfile)
     }
 
     @Test
@@ -2766,7 +2766,7 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M clear then upload the persisted profile W onInitialize() {within max age}`(
+    fun `M clear then write the persisted profile W onInitialize() {within max age}`(
         @Forgery fakePendingOomProfile: PendingOomProfile,
         @LongForgery(min = 1_000L, max = 1_000_000L) fakeStartMs: Long,
         @LongForgery(min = 0L, max = 1_000L) fakeAgeMs: Long
@@ -2792,7 +2792,7 @@ internal class ProfilingFeatureTest {
             eq(fakePendingProfile.rumErrorId),
             eq(fakePendingProfile.rumContext)
         )
-        assertUploadedProfile(resultCaptor.firstValue, fakePendingProfile)
+        assertWrittenProfile(resultCaptor.firstValue, fakePendingProfile)
     }
 
     @Test
@@ -2867,7 +2867,7 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M upload the persisted profile W onInitialize() {current session quota denied}`(
+    fun `M write the persisted profile W onInitialize() {current session quota denied}`(
         @Forgery fakePendingOomProfile: PendingOomProfile,
         @LongForgery(min = 1_000L, max = 1_000_000L) fakeStartMs: Long,
         @LongForgery(min = 0L, max = 1_000L) fakeAgeMs: Long
@@ -2893,11 +2893,11 @@ internal class ProfilingFeatureTest {
             eq(fakePendingProfile.rumErrorId),
             eq(fakePendingProfile.rumContext)
         )
-        assertUploadedProfile(resultCaptor.firstValue, fakePendingProfile)
+        assertWrittenProfile(resultCaptor.firstValue, fakePendingProfile)
     }
 
     @Test
-    fun `M not upload anything W onInitialize() {no pending profile}`() {
+    fun `M not write anything W onInitialize() {no pending profile}`() {
         // Given
         stubStoredString(ProfilingStorage.KEY_PENDING_OOM_PROFILE, null)
         deferSchedulerExecutor()
@@ -2986,7 +2986,7 @@ internal class ProfilingFeatureTest {
         whenever(mockSharedPreferencesStorage.getString(eq(key), anyOrNull())) doReturn value
     }
 
-    private fun assertUploadedProfile(actual: PerfettoResult, expected: PendingOomProfile) {
+    private fun assertWrittenProfile(actual: PerfettoResult, expected: PendingOomProfile) {
         assertThat(actual.start).isEqualTo(expected.startMs)
         assertThat(actual.end).isEqualTo(expected.endMs)
         assertThat(actual.startReason).isEqualTo(ProfilingStartReason.OUT_OF_MEMORY)
