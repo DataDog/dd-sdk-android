@@ -18,8 +18,8 @@ import java.security.PublicKey
  * response-signing `PROFILE.md`. The checks run in the order of the corpus rule codes, so each failure carries the
  * first rule code that the response breaks.
  *
- * This class does not read certificates. It skips the chain rules (corpus step 9) and verifies the signature with
- * the leaf public key that the caller gives.
+ * This class does not read certificates. The caller runs the chain rules (corpus step 9) between [checkResponse] and
+ * [verifySignature], and gives the leaf public key to [verifySignature].
  *
  * The signature base contains the client token and authorization in clear text, so it is never logged.
  *
@@ -45,46 +45,50 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
     private class Parameters(val created: Long, val expires: Long, val keyid: String)
 
     /**
-     * Verifies the RFC 9421 proof of a response. The request has the SDK's `Accept-Signature` and `Content-Digest`.
+     * Corpus steps 1 to 8: the request, the proof syntax, the covered components, the parameters, the leaf and chain
+     * header encoding, the covered values and the proof window. The caller then runs the chain rules (step 9) on
+     * [ParsedProof.leafCertificate] and [ParsedProof.chain], and calls [verifySignature] with the leaf public key.
      *
-     * @param request the SDK's own request.
+     * @param request the SDK's own request, with its `Accept-Signature` and `Content-Digest`.
      * @param status the HTTP status of the response.
      * @param headers the response headers, each field line kept apart.
      * @param body the response body bytes.
      * @param nowSeconds the current time, in epoch seconds.
-     * @param leafPublicKey the public key of the leaf certificate in the response headers.
      */
     @Suppress("LongParameterList") // Each value is one input of the profile.
-    fun verifyResponse(
+    fun checkResponse(
         request: Request,
         status: Int,
         headers: Headers,
         body: ByteArray,
-        nowSeconds: Long,
-        leafPublicKey: PublicKey
-    ): ResponseResult = try {
-        verify(request, status, headers, body, nowSeconds, leafPublicKey)
+        nowSeconds: Long
+    ): ResponseResult<ParsedProof> = result { parse(request, status, headers, body, nowSeconds) }
+
+    /**
+     * Corpus steps 10 and 11, after the chain rules: the response `Content-Digest`, the signature encoding, then the
+     * ECDSA P-256 signature check with [leafPublicKey].
+     *
+     * @param proof the result of [checkResponse].
+     * @param leafPublicKey the public key of [ParsedProof.leafCertificate].
+     */
+    fun verifySignature(proof: ParsedProof, leafPublicKey: PublicKey): ResponseResult<ParsedProof> = result {
+        val digest = digest(proof.digestHeader, RESPONSE_DIGEST_SYNTAX)
+        v1Check(digest.contentEquals(proof.bodySha256), RESPONSE_DIGEST)
+        val signature = der(proof.signature)
+        v1Check(
+            verifySignature(providerName, leafPublicKey, proof.signatureBase.toByteArray(Charsets.US_ASCII), signature),
+            SIGNATURE_MISMATCH
+        )
+        proof
+    }
+
+    private fun <T : Any> result(check: () -> T): ResponseResult<T> = try {
+        ResponseResult.Accepted(check())
     } catch (exception: SigningCheckException) {
         ResponseResult.Rejected(reason(exception.rule), exception.rule)
     }
 
-    /** The signature base of a response, after the checks of steps 1 to 7; for conformance tests only. */
-    fun signatureBase(request: Request, status: Int, headers: Headers): String {
-        val sent = signedRequest(request)
-        val proof = proof(headers)
-        val covered = covered(proof.input, sent, request)
-        return signatureBase(covered, proof.input, request, status, responseValues(covered, request, headers))
-    }
-
-    @Suppress("LongParameterList") // Each value is one input of the profile.
-    private fun verify(
-        request: Request,
-        status: Int,
-        headers: Headers,
-        body: ByteArray,
-        now: Long,
-        leafPublicKey: PublicKey
-    ): ResponseResult.Verified {
+    private fun parse(request: Request, status: Int, headers: Headers, body: ByteArray, now: Long): ParsedProof {
         v1Check(body.size <= MAX_RESPONSE_BYTES, RESPONSE_TOO_LARGE)
         val sent = signedRequest(request)
         v1Check(status == 200, RESPONSE_STATUS)
@@ -97,20 +101,16 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         val responseValues = responseValues(covered, request, headers)
         val base = signatureBase(covered, proof.input, request, status, responseValues)
         checkProofWindow(now, parameters.created, parameters.expires)
-        // Step 9 (the chain rules) is the caller's: it gives the leaf public key.
-        val digest = digest(proof.digest, RESPONSE_DIGEST_SYNTAX)
-        v1Check(digest.contentEquals(body.sha256()), RESPONSE_DIGEST)
-        val signature = der(proof.signature)
-        v1Check(
-            verifySignature(providerName, leafPublicKey, base.toByteArray(Charsets.US_ASCII), signature),
-            SIGNATURE_MISMATCH
-        )
-        return ResponseResult.Verified(
+        return ParsedProof(
             issuedAt = parameters.created,
             expiresAt = parameters.expires,
             coveredHeaders = responseValues.filterKeys { it in ACT_ON_HEADERS },
             leafCertificate = leaf,
-            chain = chain
+            chain = chain,
+            signatureBase = base,
+            digestHeader = proof.digest,
+            signature = proof.signature,
+            bodySha256 = body.sha256()
         )
     }
 

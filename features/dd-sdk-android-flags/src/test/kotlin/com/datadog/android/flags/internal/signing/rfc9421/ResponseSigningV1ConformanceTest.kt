@@ -27,28 +27,34 @@ import java.security.spec.X509EncodedKeySpec
  * Response signing v1 conformance: every response case of the shared corpus, fetched from ffe-system-test-data at the
  * pin in `ci/feature-flags-precomputed-fixtures.json`.
  *
- * [ResponseSigningV1] does not run the chain rules (corpus step 9). The test gives it the public key of the leaf in the
- * response. A case that breaks a chain rule must pass every other rule, so [ResponseSigningV1] accepts it.
+ * [ResponseSigningV1] does not run the chain rules (corpus step 9). The test gives [ResponseSigningV1.verifySignature]
+ * the public key of the leaf in the response. A case that breaks a chain rule must pass every other rule, so
+ * [ResponseSigningV1] accepts it.
  */
 internal class ResponseSigningV1ConformanceTest {
 
     @TestFactory
-    fun `M match the corpus W verifyResponse() {corpus response cases}`(): List<DynamicTest> =
+    fun `M match the corpus W checkResponse() + verifySignature() {corpus response cases}`(): List<DynamicTest> =
         cases.map { case ->
             DynamicTest.dynamicTest(case["id"].asString) {
                 // Given
                 val response = case.getAsJsonObject("response")
                 val headers = headers(response.getAsJsonArray("headers"))
 
+                val testedVerifier = ResponseSigningV1()
+
                 // When
-                val result = ResponseSigningV1().verifyResponse(
+                val parsed = testedVerifier.checkResponse(
                     request(case.getAsJsonObject("request")),
                     response["status"].asInt,
                     headers,
                     bytes(response["body_base64"].asString),
-                    case["now"].asLong,
-                    leafPublicKey(headers)
+                    case["now"].asLong
                 )
+                val result = when (parsed) {
+                    is ResponseResult.Accepted -> testedVerifier.verifySignature(parsed.value, leafPublicKey(headers))
+                    is ResponseResult.Rejected -> parsed
+                }
 
                 // Then
                 assertThat(mismatch(case, result)).describedAs(case["id"].asString).isNull()
@@ -56,7 +62,7 @@ internal class ResponseSigningV1ConformanceTest {
         }
 
     @Test
-    fun `M cover every case W verifyResponse() {cases that B decides, and chain cases}`() {
+    fun `M count the chain cases W corpus load {cases outside this verifier}`() {
         // When
         val chainCases = cases.count { it.rule() in CHAIN_RULES }
 
@@ -66,18 +72,21 @@ internal class ResponseSigningV1ConformanceTest {
     }
 
     @Test
-    fun `M build the corpus signature base W signatureBase() {accepted cases}`() {
+    fun `M build the corpus signature base W checkResponse() {accepted cases}`() {
         // Given
         val accepted = cases.filter { it["expected_accept"].asBoolean }
 
         // When
         val bases = accepted.associate { case ->
             val response = case.getAsJsonObject("response")
-            case["id"].asString to ResponseSigningV1().signatureBase(
+            val parsed = ResponseSigningV1().checkResponse(
                 request(case.getAsJsonObject("request")),
                 response["status"].asInt,
-                headers(response.getAsJsonArray("headers"))
+                headers(response.getAsJsonArray("headers")),
+                bytes(response["body_base64"].asString),
+                case["now"].asLong
             )
+            case["id"].asString to (parsed as? ResponseResult.Accepted)?.value?.signatureBase
         }
 
         // Then
@@ -90,13 +99,13 @@ internal class ResponseSigningV1ConformanceTest {
 
     /** Null when [result] matches the corpus [case]; else what differs. */
     @Suppress("ReturnCount") // One return for each kind of difference.
-    private fun mismatch(case: JsonObject, result: ResponseResult): String? {
+    private fun mismatch(case: JsonObject, result: ResponseResult<ParsedProof>): String? {
         val rule = case.rule()
         if (rule in CHAIN_RULES) {
             return (result as? ResponseResult.Rejected)?.let { "chain case rejected by rule ${it.rule}" }
         }
         if (case["expected_accept"].asBoolean) {
-            val verified = result as? ResponseResult.Verified
+            val verified = (result as? ResponseResult.Accepted)?.value
                 ?: return "rejected: rule ${(result as ResponseResult.Rejected).rule}"
             val expected = case.getAsJsonObject("verified_response_headers").entrySet()
                 .associate { (name, value) -> name to value.asString }

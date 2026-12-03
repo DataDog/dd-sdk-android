@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import java.math.BigInteger
 import java.security.KeyPair
+import java.security.PublicKey
 
 /**
  * The response signing v1 rules that the shared corpus does not cover, or covers only with a fixed key
@@ -45,7 +46,7 @@ internal class ResponseSigningV1Test {
     }
 
     @Test
-    fun `M return the verified proof W verifyResponse()`() {
+    fun `M return the parsed proof W checkResponse() + verifySignature()`() {
         // Given
         val request = V1TestSigner.request()
 
@@ -53,7 +54,7 @@ internal class ResponseSigningV1Test {
         val result = verify(request, sign(request))
 
         // Then
-        val verified = result as ResponseResult.Verified
+        val verified = (result as ResponseResult.Accepted).value
         assertThat(verified.issuedAt).isEqualTo(fakeNow)
         assertThat(verified.expiresAt).isEqualTo(fakeNow + 300)
         assertThat(verified.coveredHeaders).isEmpty()
@@ -62,7 +63,7 @@ internal class ResponseSigningV1Test {
     }
 
     @Test
-    fun `M return covered headers only W verifyResponse()`(
+    fun `M return covered headers only W checkResponse()`(
         @StringForgery(regex = "[a-z-]{1,32}") fakeFlag: String,
         @LongForgery(min = 0L, max = 2_000_000_000L) fakeMinimum: Long
     ) {
@@ -77,8 +78,8 @@ internal class ResponseSigningV1Test {
         )
 
         // When
-        val uncoveredResult = verify(request, uncovered) as ResponseResult.Verified
-        val coveredResult = verify(request, covered) as ResponseResult.Verified
+        val uncoveredResult = (verify(request, uncovered) as ResponseResult.Accepted).value
+        val coveredResult = (verify(request, covered) as ResponseResult.Accepted).value
 
         // Then
         assertThat(uncoveredResult.coveredHeaders).isEmpty()
@@ -86,7 +87,7 @@ internal class ResponseSigningV1Test {
     }
 
     @Test
-    fun `M reject W verifyResponse() {high-S signature}`() {
+    fun `M reject W verifySignature() {high-S signature}`() {
         // Given
         val request = V1TestSigner.request()
         val headers = sign(request) { raw ->
@@ -101,7 +102,7 @@ internal class ResponseSigningV1Test {
     }
 
     @Test
-    fun `M reject W verifyResponse() {Accept-Signature has another member}`() {
+    fun `M reject W checkResponse() {Accept-Signature has another member}`() {
         // Given
         val request = V1TestSigner.request(acceptSignature = V1TestSigner.acceptSignature() + ", other=(\"@status\")")
 
@@ -113,33 +114,33 @@ internal class ResponseSigningV1Test {
     }
 
     @Test
-    fun `M reject W verifyResponse() {public key of another leaf}`() {
+    fun `M reject W verifySignature() {public key of another leaf}`() {
         // Given
         val request = V1TestSigner.request()
         val headers = sign(request)
 
         // When
-        val result = testedVerifier.verifyResponse(request, 200, headers, BODY, fakeNow, V1TestSigner.keyPair().public)
+        val result = verify(request, headers, leafPublicKey = V1TestSigner.keyPair().public)
 
         // Then
         assertRejected(result, ResponseSigningReason.INVALID_SIGNATURE, ResponseSigningV1.SIGNATURE_MISMATCH)
     }
 
     @Test
-    fun `M reject W verifyResponse() {body larger than the limit}`() {
+    fun `M reject W checkResponse() {body larger than the limit}`() {
         // Given
         val request = V1TestSigner.request()
         val body = ByteArray(ResponseSigningV1.MAX_RESPONSE_BYTES + 1)
 
         // When
-        val result = testedVerifier.verifyResponse(request, 200, sign(request), body, fakeNow, fakeKeys.public)
+        val result = verify(request, sign(request), body)
 
         // Then
         assertRejected(result, ResponseSigningReason.RESPONSE_TOO_LARGE, ResponseSigningV1.RESPONSE_TOO_LARGE)
     }
 
     @Test
-    fun `M fail closed W verifyResponse() {crypto provider missing}`(
+    fun `M fail closed W verifySignature() {crypto provider missing}`(
         @StringForgery(regex = "Missing[A-Za-z]{8}") fakeProvider: String
     ) {
         // Given
@@ -153,8 +154,16 @@ internal class ResponseSigningV1Test {
         assertRejected(result, ResponseSigningReason.UNAVAILABLE_CRYPTO, ResponseSigningV1.CRYPTO_PROVIDER)
     }
 
-    private fun verify(request: Request, headers: Headers): ResponseResult =
-        testedVerifier.verifyResponse(request, 200, headers, BODY, fakeNow, fakeKeys.public)
+    private fun verify(
+        request: Request,
+        headers: Headers,
+        body: ByteArray = BODY,
+        leafPublicKey: PublicKey = fakeKeys.public
+    ): ResponseResult<ParsedProof> =
+        when (val parsed = testedVerifier.checkResponse(request, 200, headers, body, fakeNow)) {
+            is ResponseResult.Accepted -> testedVerifier.verifySignature(parsed.value, leafPublicKey)
+            is ResponseResult.Rejected -> parsed
+        }
 
     private fun sign(
         request: Request,
@@ -173,7 +182,7 @@ internal class ResponseSigningV1Test {
         signature
     )
 
-    private fun assertRejected(result: ResponseResult, reason: ResponseSigningReason, rule: String) {
+    private fun assertRejected(result: ResponseResult<ParsedProof>, reason: ResponseSigningReason, rule: String) {
         val rejected = result as ResponseResult.Rejected
         assertThat(rejected.rule).isEqualTo(rule)
         assertThat(rejected.reason).isEqualTo(reason)

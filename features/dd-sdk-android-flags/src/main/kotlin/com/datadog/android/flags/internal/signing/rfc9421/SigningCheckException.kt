@@ -7,13 +7,13 @@
 package com.datadog.android.flags.internal.signing.rfc9421
 
 /**
- * A bounded validation failure with its rule code (see [ResponseSigningV1]). It never leaves [ResponseSigningV1]:
- * [ResponseSigningV1.verifyResponse] returns it as [ResponseResult.Rejected].
+ * A bounded validation failure with its rule code (see [ResponseSigningV1]). [ResponseSigningV1.checkResponse] and
+ * [ResponseSigningV1.verifySignature] return it as [ResponseResult.Rejected].
  */
 internal class SigningCheckException(val rule: String, cause: Throwable? = null) :
     IllegalArgumentException("Invalid response signing input: $rule", cause)
 
-@Suppress("ThrowingInternalException") // ResponseSigningV1.verifyResponse catches this bounded validation failure.
+@Suppress("ThrowingInternalException") // checkResponse and verifySignature catch this bounded validation failure.
 internal fun v1Failure(rule: String, cause: Throwable? = null): Nothing = throw SigningCheckException(rule, cause)
 
 internal fun v1Check(condition: Boolean, rule: String) {
