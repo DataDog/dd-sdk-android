@@ -357,9 +357,10 @@ internal class ProfilingFeature(
         previousSessionTriggerProfiles.forEach {
             dropTriggerProfile(it, LOG_TRIGGER_PROFILING_DROPPED_SESSION_ENDED)
         }
-        // Only spend a quota check on tracked sessions sampled for continuous profiling or owning the
-        // app launch profile. Trigger profiles request their own check when they are matched.
-        if (isTracked && (continuousProfilingScheduler?.currentSessionSampled == true || isLaunchSession)) {
+        val shouldCheckQuota = continuousProfilingScheduler?.currentSessionSampled == true ||
+            isLaunchSession ||
+            profiler.isOomTriggerRegistered
+        if (isTracked && shouldCheckQuota) {
             checkQuotaIfCurrentSession(sessionId)
         }
         // A held launch profile can be decided now: its session is untracked, or has just ended.
