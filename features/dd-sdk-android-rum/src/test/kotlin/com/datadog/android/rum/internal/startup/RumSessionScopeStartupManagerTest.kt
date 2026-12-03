@@ -20,6 +20,7 @@ import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.utils.DdTagsUtils
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.profiling.ProfilerEvent
+import com.datadog.android.internal.profiling.ProfilingContext
 import com.datadog.android.internal.profiling.ProfilingRumContext
 import com.datadog.android.internal.profiling.quota.QuotaReason
 import com.datadog.android.internal.rum.RumContext
@@ -176,7 +177,10 @@ internal class RumSessionScopeStartupManagerTest {
             featuresContext = fakeDatadogContext.featuresContext.let {
                 if (forge.aBool()) {
                     it.toMutableMap().apply {
-                        put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
+                        put(
+                            Feature.PROFILING_FEATURE_NAME,
+                            mapOf(FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(isProfilerRunning = true))
+                        )
                     }
                 } else {
                     it
@@ -267,9 +271,11 @@ internal class RumSessionScopeStartupManagerTest {
                 put(
                     Feature.PROFILING_FEATURE_NAME,
                     mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to true,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to rumContext.sessionId
+                        FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(
+                            isProfilerRunning = true,
+                            quotaDeniedReason = fakeQuotaReason,
+                            quotaDeniedSessionId = rumContext.sessionId
+                        )
                     )
                 )
             }
@@ -314,9 +320,11 @@ internal class RumSessionScopeStartupManagerTest {
                 put(
                     Feature.PROFILING_FEATURE_NAME,
                     mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to rumContext.sessionId
+                        FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(
+                            isProfilerRunning = false,
+                            quotaDeniedReason = fakeQuotaReason,
+                            quotaDeniedSessionId = rumContext.sessionId
+                        )
                     )
                 )
             }
@@ -362,9 +370,11 @@ internal class RumSessionScopeStartupManagerTest {
                 put(
                     Feature.PROFILING_FEATURE_NAME,
                     mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
+                        FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(
+                            isProfilerRunning = false,
+                            quotaDeniedReason = fakeQuotaReason,
+                            quotaDeniedSessionId = fakeOtherSessionId
+                        )
                     )
                 )
             }
@@ -409,9 +419,11 @@ internal class RumSessionScopeStartupManagerTest {
                 put(
                     Feature.PROFILING_FEATURE_NAME,
                     mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to rumContext.sessionId
+                        FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(
+                            isProfilerRunning = false,
+                            quotaDeniedReason = fakeQuotaReason,
+                            quotaDeniedSessionId = rumContext.sessionId
+                        )
                     )
                 )
             }
@@ -464,9 +476,11 @@ internal class RumSessionScopeStartupManagerTest {
                 put(
                     Feature.PROFILING_FEATURE_NAME,
                     mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to true,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to rumContext.sessionId
+                        FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(
+                            isProfilerRunning = true,
+                            quotaDeniedReason = fakeQuotaReason,
+                            quotaDeniedSessionId = rumContext.sessionId
+                        )
                     )
                 )
             }
@@ -523,9 +537,11 @@ internal class RumSessionScopeStartupManagerTest {
                 put(
                     Feature.PROFILING_FEATURE_NAME,
                     mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
+                        FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(
+                            isProfilerRunning = false,
+                            quotaDeniedReason = fakeQuotaReason,
+                            quotaDeniedSessionId = fakeOtherSessionId
+                        )
                     )
                 )
             }

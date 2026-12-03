@@ -581,14 +581,18 @@ internal open class RumViewScope(
 
     @WorkerThread
     private fun onAddViewAttributes(event: RumRawEvent.AddViewAttributes) {
+        if (stopped) return
         viewAttributes.putAll(event.attributes)
+        sendViewChanged()
     }
 
     @WorkerThread
     private fun onRemoveViewAttributes(event: RumRawEvent.RemoveViewAttributes) {
+        if (stopped) return
         event.attributes.forEach {
             viewAttributes.remove(it)
         }
+        sendViewChanged()
     }
 
     @WorkerThread
@@ -598,9 +602,7 @@ internal open class RumViewScope(
         writeScope: EventWriteScope,
         writer: DataWriter<Any>
     ) {
-        stopScope(event, datadogContext, writeScope, writer) {
-            memoizedParentAttributes = parentScope.getCustomAttributes().toMap()
-        }
+        stopScope(event, datadogContext, writeScope, writer)
     }
 
     @WorkerThread
@@ -615,7 +617,6 @@ internal open class RumViewScope(
         if (shouldStop && !stopped) {
             stopScope(event, datadogContext, writeScope, writer) {
                 viewAttributes.putAll(event.attributes)
-                memoizedParentAttributes = parentScope.getCustomAttributes().toMap()
             }
         }
     }
@@ -1181,6 +1182,7 @@ internal open class RumViewScope(
 
     /**
      * Marks this scope as stopped, and clean up every thing that needs to.
+     * The parent attributes are memoized so that events sent after the stop don't pick up attributes added later.
      * This action and the side effect are only performed if the scope has not already been marked as stopped.
      * @param event the event triggering the stopping
      * @param datadogContext the datadog context
@@ -1199,6 +1201,7 @@ internal open class RumViewScope(
         if (!stopped) {
             sideEffect()
 
+            memoizedParentAttributes = parentScope.getCustomAttributes().toMap()
             stopped = true
             resolveViewDuration(event)
             sendViewUpdate(event, datadogContext, writeScope, writer)
@@ -1720,7 +1723,7 @@ internal open class RumViewScope(
         viewChangedListener?.onViewChanged(
             RumViewInfo(
                 key = key,
-                attributes = viewAttributes,
+                attributes = viewAttributes.toMap(),
                 isActive = isActive()
             )
         )

@@ -138,7 +138,7 @@ internal class RumViewManagerScope(
             lastStoppedViewTime = null
         } else if (event is RumRawEvent.StopSession) {
             stopped = true
-        } else if (childrenScopes.count { it.isActive() } == 0) {
+        } else if (!stopped && childrenScopes.count { it.isActive() } == 0) {
             handleOrphanEvent(event, datadogContext, writeScope, writer)
         }
 
@@ -238,7 +238,7 @@ internal class RumViewManagerScope(
             }
         }
 
-        if (event is RumRawEvent.AddViewLoadingTime && !hasActiveView) {
+        if (event is RumRawEvent.AddViewLoadingTime && !hasActiveView && !stopped) {
             sdkCore.internalLogger.log(
                 InternalLogger.Level.WARN,
                 InternalLogger.Target.USER,
@@ -390,7 +390,8 @@ internal class RumViewManagerScope(
             ),
             eventTime = event.eventTime,
             initialAttributes = emptyMap(),
-            viewChangedListener = viewChangedListener,
+            // Only foreground views can be restarted in a new session
+            viewChangedListener = null,
             firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
             cpuVitalMonitor = NoOpVitalMonitor(),
             memoryVitalMonitor = NoOpVitalMonitor(),
@@ -441,7 +442,8 @@ internal class RumViewManagerScope(
             ),
             eventTime = time,
             initialAttributes = emptyMap(),
-            viewChangedListener = viewChangedListener,
+            // Only foreground views can be restarted in a new session
+            viewChangedListener = null,
             firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
             cpuVitalMonitor = NoOpVitalMonitor(),
             memoryVitalMonitor = NoOpVitalMonitor(),
