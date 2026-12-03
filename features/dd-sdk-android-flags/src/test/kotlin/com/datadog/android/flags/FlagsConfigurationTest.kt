@@ -6,7 +6,9 @@
 
 package com.datadog.android.flags
 
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.internal.selection.FlagSelection
+import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -14,6 +16,9 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
 
 @ExtendWith(ForgeExtension::class)
 internal class FlagsConfigurationTest {
@@ -28,17 +33,43 @@ internal class FlagsConfigurationTest {
     }
 
     @Test
-    fun `M set the maximum stale age W maxStaleAge() {any signing mode}`(
-        @LongForgery(min = 0L, max = 86_400_000L) fakeMaxStaleAgeMs: Long,
-        @LongForgery(max = 0L) fakeNegativeMs: Long
+    fun `M set the maximum stale age W maxStaleAge() {positive value}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeMaxStaleAgeMs: Long
     ) {
+        // Given
+        val mockLogger = mock<InternalLogger>()
+
         // When
-        val configured = FlagsConfiguration.Builder().maxStaleAge(fakeMaxStaleAgeMs).build()
-        val negative = FlagsConfiguration.Builder().maxStaleAge(fakeNegativeMs).build()
+        val configured = FlagsConfiguration.Builder(mockLogger).maxStaleAge(fakeMaxStaleAgeMs).build()
 
         // Then
         assertThat(configured.maxStaleAgeMs).isEqualTo(fakeMaxStaleAgeMs)
-        assertThat(negative.maxStaleAgeMs).isZero()
+        verifyNoInteractions(mockLogger)
+    }
+
+    @Test
+    fun `M ignore the value and warn W maxStaleAge() {zero or negative value}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeMaxStaleAgeMs: Long,
+        @LongForgery(max = 1L) fakeInvalidMs: Long
+    ) {
+        // Given
+        val mockLogger = mock<InternalLogger>()
+
+        // When
+        val configured = FlagsConfiguration.Builder(mockLogger)
+            .maxStaleAge(fakeMaxStaleAgeMs)
+            .maxStaleAge(fakeInvalidMs)
+            .build()
+
+        // Then
+        assertThat(configured.maxStaleAgeMs).isNull()
+        mockLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            "maxStaleAge($fakeInvalidMs) is ignored: the value must be greater than 0. " +
+                "The flags have no maximum stale age."
+        )
+        verifyNoMoreInteractions(mockLogger)
     }
 
     // region Builder Tests

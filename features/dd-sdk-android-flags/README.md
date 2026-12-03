@@ -65,6 +65,8 @@ The `FlagsConfiguration.Builder` supports the following options:
 `maxStaleAge(maxStaleAgeMs)` sets the maximum age of the flags that the client serves. By default, there is no
 limit. The option applies in every response signing mode, also when signing is off.
 
+- The value is in milliseconds and must be greater than 0. The builder ignores a value of 0 or less and logs a
+  warning. The configuration then has no limit, as when the option is not set.
 - The age counts from the time the client received the flags from the server.
 - For flags in memory, the SDK measures the age on the elapsed-time clock (`SystemClock.elapsedRealtime`). A
   change of the device clock does not extend it.

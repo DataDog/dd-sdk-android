@@ -8,11 +8,13 @@
 
 package com.datadog.android.flags
 
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.internal.selection.FlagSelection
 import com.datadog.android.flags.internal.signing.ResponseSigningComponents
 import com.datadog.android.flags.internal.signing.ResponseSigningConfiguration
 import com.datadog.android.flags.internal.signing.ResponseSigningFactory
 import com.datadog.android.flags.model.ErrorCode
+import java.util.Locale
 
 private const val DEFAULT_INITIALIZATION_TIMEOUT_MS = 5_000L
 
@@ -71,7 +73,7 @@ data class FlagsConfiguration internal constructor(
      * A Builder class for a [FlagsConfiguration].
      */
     @Suppress("TooManyFunctions") // Each public option has one builder method.
-    class Builder {
+    class Builder internal constructor(private val internalLogger: InternalLogger) {
         private var trackExposures: Boolean = true
         private var trackEvaluations: Boolean = true
         private var customExposureEndpoint: String? = null
@@ -85,6 +87,9 @@ data class FlagsConfiguration internal constructor(
         private var responseSigning = ResponseSigningConfiguration()
         private var responseSigningFactory: ResponseSigningFactory? = null
         private var flagSelection: FlagSelection? = null
+
+        /** Creates a builder with the default options. */
+        constructor() : this(InternalLogger.UNBOUND)
 
         /**
          * Experimental. Response signing is in preview and works only on the Datadog staging site. The API can change
@@ -152,12 +157,19 @@ data class FlagsConfiguration internal constructor(
          *
          * By default, there is no limit.
          *
-         * @param maxStaleAgeMs the maximum age in milliseconds. Zero or a negative value stops serving flags as soon
-         * as they are checked.
+         * @param maxStaleAgeMs the maximum age in milliseconds. It must be greater than 0. The builder ignores a value
+         * of 0 or less and logs a warning. The configuration then has no limit, as when this option is not set.
          * @return this builder.
          */
         fun maxStaleAge(maxStaleAgeMs: Long): Builder {
-            this.maxStaleAgeMs = maxStaleAgeMs.coerceAtLeast(0L)
+            this.maxStaleAgeMs = maxStaleAgeMs.takeIf { it > 0 }
+            if (maxStaleAgeMs <= 0) {
+                internalLogger.log(
+                    InternalLogger.Level.WARN,
+                    InternalLogger.Target.USER,
+                    { INVALID_MAX_STALE_AGE_MESSAGE.format(Locale.US, maxStaleAgeMs) }
+                )
+            }
             return this
         }
 
@@ -353,6 +365,8 @@ data class FlagsConfiguration internal constructor(
         )
 
         internal companion object {
+            internal const val INVALID_MAX_STALE_AGE_MESSAGE =
+                "maxStaleAge(%d) is ignored: the value must be greater than 0. The flags have no maximum stale age."
             private const val DEFAULT_EVALUATION_FLUSH_INTERVAL_MS = 10_000L // 10 seconds
             private const val MIN_EVALUATION_FLUSH_INTERVAL_MS = 1_000L // 1 second
             private const val MAX_EVALUATION_FLUSH_INTERVAL_MS = 60_000L // 60 seconds
