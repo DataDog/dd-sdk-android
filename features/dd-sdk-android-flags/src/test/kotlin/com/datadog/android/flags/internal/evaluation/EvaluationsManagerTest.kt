@@ -1907,6 +1907,52 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
+    fun `M stay Ready W checkMaxStaleAge() {new flags installed after the unlocked age check}`() {
+        // Given
+        val realStateManager = FlagsStateManager(
+            DDCoreStateHolder.create(
+                initialState = FlagsClientState.NotReady,
+                onStateChanged = FlagsStateListener::onStateChanged
+            )
+        )
+        val testedManager = EvaluationsManager(
+            sdkCore = mockSdkCore,
+            executorService = mockExecutorService,
+            internalLogger = mockInternalLogger,
+            flagsRepository = mockFlagsRepository,
+            assignmentsReader = mockAssignmentsDownloader,
+            precomputeMapper = mockPrecomputeMapper,
+            flagStateManager = realStateManager,
+            initializationTimeoutMs = null,
+            initializationTimeoutScheduler = { _, _ -> {} },
+            experimentationOptOut = ExperimentationOptOut(),
+            maxStaleAgeMs = 1_000L
+        )
+        val publicContext = EvaluationContext(fakeTargetingKey, emptyMap())
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>()))
+            .thenReturn(PrecomputedAssignmentsResponse(EMPTY_FLAGS_RESPONSE_JSON, null))
+        whenever(mockPrecomputeMapper.map(EMPTY_FLAGS_RESPONSE_JSON)).thenReturn(PrecomputedAssignments(emptyMap()))
+        testedManager.updateEvaluationsForContext(publicContext)
+        var installedDuringCheck = false
+        whenever(mockFlagsRepository.isPastMaxStaleAge()).thenAnswer {
+            if (installedDuringCheck) {
+                false
+            } else {
+                // A refresh installs new flags between the unlocked check and the state lock.
+                installedDuringCheck = true
+                testedManager.updateEvaluationsForContext(publicContext)
+                true
+            }
+        }
+
+        // When
+        testedManager.checkMaxStaleAge()
+
+        // Then
+        assertThat(realStateManager.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+    }
+
+    @Test
     fun `M notify first flags once W successful response arrives after initialization timeout`() {
         // Given
         whenever(mockSdkCore.internalLogger).thenReturn(mockInternalLogger)

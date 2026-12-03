@@ -195,7 +195,8 @@ internal class EvaluationsManager(
     fun checkMaxStaleAge() {
         if (maxStaleAgeMs == null || !flagsRepository.isPastMaxStaleAge()) return
         val changed = synchronized(initializationTerminalLock) {
-            val serving = !stopped && (
+            // An installation can run between the first check and the lock, so check again under the lock.
+            val serving = !stopped && flagsRepository.isPastMaxStaleAge() && (
                 currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
                     currentState == FlagsClientState.Reconciling
                 )
@@ -533,6 +534,8 @@ internal class EvaluationsManager(
         request: ExperimentationOptOut.Request,
         capturedContext: EvaluationContext?
     ): EvaluationContext? {
+        // Flags retired by maxStaleAge are not a fallback, even when the fetch captured their context.
+        if (flagsRepository.isPastMaxStaleAge()) return null
         val installedContext = flagsRepository.getAssignmentsSnapshot()?.context ?: capturedContext
         return when {
             installedContext != null -> installedContext

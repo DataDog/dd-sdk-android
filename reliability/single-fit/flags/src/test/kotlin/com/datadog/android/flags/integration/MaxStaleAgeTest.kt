@@ -51,6 +51,7 @@ internal class MaxStaleAgeTest {
     private val states = mutableListOf<FlagsClientState>()
     private var nowMs = 0L
     private var failRequests = false
+    private var onRequest: () -> Unit = {}
     private lateinit var testedClient: FlagsClient
 
     @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L)
@@ -64,7 +65,10 @@ internal class MaxStaleAgeTest {
         nowMs = fakeStartMs
         stubCore = createStubSdkCore(forge)
         stubCore.stubDataStore(Feature.FLAGS_FEATURE_NAME, store)
-        stubCore.stubNetworkResponses { request -> if (failRequests) null else response(request) }
+        stubCore.stubNetworkResponses { request ->
+            onRequest()
+            if (failRequests) null else response(request)
+        }
     }
 
     @AfterEach
@@ -193,6 +197,23 @@ internal class MaxStaleAgeTest {
         // Then
         assertThat(states).isEmpty()
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+    }
+
+    @Test
+    fun `M stay Error(FlagsMaxStaleAgeException) W setEvaluationContext() fails {limit passes during the fetch}`() {
+        // Given
+        create(fakeMaxStaleAgeMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        failRequests = true
+        onRequest = { advanceClock(fakeMaxStaleAgeMs) }
+        states.clear()
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isFalse()
+        assertThat(states).doesNotContain(FlagsClientState.Stale)
     }
 
     private fun advanceClock(deltaMs: Long) {
