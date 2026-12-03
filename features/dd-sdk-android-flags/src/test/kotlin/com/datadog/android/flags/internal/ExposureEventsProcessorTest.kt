@@ -92,6 +92,21 @@ internal class ExposureEventsProcessorTest {
     }
 
     @Test
+    fun `M report a new exposure again W clearExposureCache()`() {
+        // Given
+        val fakeContext = EvaluationContext(targetingKey = fakeTargetingKey)
+        assertThat(testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)).isFalse()
+        assertThat(testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)).isTrue()
+
+        // When
+        testedProcessor.clearExposureCache()
+
+        // Then
+        assertThat(testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)).isFalse()
+        verify(mockRecordWriter, times(2)).write(any())
+    }
+
+    @Test
     fun `M report a new exposure W processEvent() {variant or serial id changes}`(
         @StringForgery fakeOtherVariationKey: String,
         @LongForgery(min = 0L, max = Long.MAX_VALUE - 1) fakeSerialId: Long

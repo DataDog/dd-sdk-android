@@ -12,6 +12,9 @@ import com.datadog.tools.annotation.NoOpImplementation
 
 @NoOpImplementation
 internal interface EventsProcessor {
+    /** Clears recorded exposure assignments. */
+    fun clearExposureCache() = Unit
+
     /**
      * Records the exposure and writes it when it was not recorded yet.
      * @return true if the same exposure was already recorded for this subject.

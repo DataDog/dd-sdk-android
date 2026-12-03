@@ -28,6 +28,8 @@ import com.datadog.android.flags.internal.selection.logDroppedFlagSelection
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.internal.storage.RecordWriter
+import com.datadog.android.privacy.TrackingConsent
+import com.datadog.android.privacy.TrackingConsentProviderCallback
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -42,7 +44,7 @@ internal typealias LogWithPolicy = (String, InternalLogger.Level) -> Unit
 internal class FlagsFeature(
     private val sdkCore: FeatureSdkCore,
     internal val flagsConfiguration: FlagsConfiguration
-) : StorageBackedFeature {
+) : StorageBackedFeature, TrackingConsentProviderCallback {
 
     @Volatile
     internal var processor: EventsProcessor = NoOpEventsProcessor()
@@ -150,6 +152,12 @@ internal class FlagsFeature(
         isInitialized = false // Allow re-initialization if feature is restarted
         synchronized(registeredClients) {
             registeredClients.clear()
+        }
+    }
+
+    override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
+        if (previousConsent == TrackingConsent.NOT_GRANTED && newConsent != TrackingConsent.NOT_GRANTED) {
+            processor.clearExposureCache()
         }
     }
 

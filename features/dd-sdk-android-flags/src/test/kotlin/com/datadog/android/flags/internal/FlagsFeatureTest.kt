@@ -21,6 +21,7 @@ import com.datadog.android.flags.internal.selection.FlagSelectionError
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -209,6 +210,37 @@ internal class FlagsFeatureTest {
         } else {
             verify(mockSdkCore, never()).getFeature(FLAGS_FEATURE_NAME)
         }
+    }
+
+    @ParameterizedTest(name = "{0} to {1}")
+    @MethodSource("trackingConsentTransitions")
+    fun `M clear exposure cache only when leaving denied consent W onConsentUpdated()`(
+        previousConsent: TrackingConsent,
+        newConsent: TrackingConsent,
+        shouldClear: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        val flag = PrecomputedFlag(
+            "boolean",
+            "true",
+            true,
+            forge.anAlphabeticalString(),
+            forge.anAlphabeticalString(),
+            JSONObject(),
+            "TARGETING_MATCH"
+        )
+        val context = EvaluationContext(forge.anAlphabeticalString())
+        val flagKey = forge.anAlphabeticalString()
+        testedFeature.onInitialize(mockContext)
+        assertThat(testedFeature.processor.processEvent(flagKey, context, flag)).isFalse()
+        assertThat(testedFeature.processor.processEvent(flagKey, context, flag)).isTrue()
+
+        // When
+        testedFeature.onConsentUpdated(previousConsent, newConsent)
+
+        // Then
+        assertThat(testedFeature.processor.processEvent(flagKey, context, flag)).isEqualTo(!shouldClear)
     }
 
     @Test
@@ -600,6 +632,17 @@ internal class FlagsFeatureTest {
     // endregion
 
     companion object {
+        @JvmStatic
+        fun trackingConsentTransitions(): List<Arguments> = TrackingConsent.entries.flatMap { previousConsent ->
+            TrackingConsent.entries.map { newConsent ->
+                Arguments.of(
+                    previousConsent,
+                    newConsent,
+                    previousConsent == TrackingConsent.NOT_GRANTED && newConsent != TrackingConsent.NOT_GRANTED
+                )
+            }
+        }
+
         @JvmStatic
         fun selectionsWithoutValues() = listOf(
             Arguments.of("empty lists", emptyList<String>(), emptyList<String>()),
