@@ -161,7 +161,7 @@ internal class SemanticsUtils(
     @UiThread
     internal fun resolveSemanticsPainter(
         semanticsNode: SemanticsNode,
-        isContentMasked: Boolean,
+        imagePrivacy: ImagePrivacy,
         internalLogger: InternalLogger
     ): BitmapInfo? {
         val painter = resolvePainter(semanticsNode) ?: return null
@@ -178,9 +178,15 @@ internal class SemanticsUtils(
         val contentScale = reflectionUtils.getContentScale(semanticsNode)
         val alignment = reflectionUtils.getAlignment(semanticsNode)
 
+        // Masked content is replaced by a placeholder, which only needs the bitmap size.
+        val isContentMasked = when (imagePrivacy) {
+            ImagePrivacy.MASK_ALL -> true
+            ImagePrivacy.MASK_LARGE_ONLY -> isContextualImage
+            ImagePrivacy.MASK_NONE -> false
+        }
+
         // An ALPHA_8 painter is snapshotted to keep its tint; without a snapshot, the untinted mask is converted
-        // downstream via Alpha8BitmapConverter. Masked content is replaced by a placeholder, which only needs the
-        // bitmap size.
+        // downstream via Alpha8BitmapConverter.
         // The resource resolver copies the bitmap, or records it when it is a hardware bitmap from API 28, only once
         // the capture is admitted, so unchanged or refused images are never copied.
         val finalBitmap = if (bitmap?.config == Bitmap.Config.ALPHA_8 && !isContentMasked) {

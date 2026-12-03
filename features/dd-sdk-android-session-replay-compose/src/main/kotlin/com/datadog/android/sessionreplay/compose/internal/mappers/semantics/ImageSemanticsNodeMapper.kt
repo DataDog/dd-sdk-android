@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
 import com.datadog.android.sessionreplay.compose.internal.data.SemanticsWireframe
 import com.datadog.android.sessionreplay.compose.internal.data.UiContext
@@ -36,11 +35,7 @@ internal class ImageSemanticsNodeMapper(
         val containerBounds = resolveBounds(semanticsNode, parentContext)
         val imagePrivacy =
             semanticsUtils.getImagePrivacyOverride(semanticsNode) ?: parentContext.imagePrivacy
-        val bitmapInfo = semanticsUtils.resolveSemanticsPainter(
-            semanticsNode,
-            isContentMasked = imagePrivacy == ImagePrivacy.MASK_ALL,
-            internalLogger
-        )
+        val bitmapInfo = semanticsUtils.resolveSemanticsPainter(semanticsNode, imagePrivacy, internalLogger)
         val containerFrames = resolveModifierWireframes(semanticsNode, parentContext).toMutableList()
         val imageWireframe = if (bitmapInfo != null) {
             val scaledImageInfo = calculateScaledImageBounds(
