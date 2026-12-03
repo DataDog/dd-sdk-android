@@ -15,7 +15,8 @@ import org.junit.jupiter.api.TestFactory
 
 /**
  * The ffe-v1 chain-only cases (ffe-system-test-data `response-signing/rc-detached/ffe-v1/`), fetched at the pin in
- * `ci/feature-flags-precomputed-fixtures.json`. Each case must give the corpus verdict and the corpus rule code.
+ * `ci/feature-flags-precomputed-fixtures.json`. Each case must give the corpus verdict, the corpus rule code and
+ * the SDK reason of that rule code, as the ffe-v1 README defines it.
  *
  * The leaf signature rules (`signature-*`) run after the chain, on the response signature, so they are not part of
  * [CertificateChainVerifier]. For a case that fails only one of them, the chain must verify.
@@ -23,7 +24,7 @@ import org.junit.jupiter.api.TestFactory
 internal class CertificateChainFfeV1ConformanceTest {
 
     @TestFactory
-    fun `M match the ffe-v1 verdict and rule code W verifyChain() {ffe-v1 chain-only cases}`(): List<DynamicTest> {
+    fun `M match the ffe-v1 rule code and reason W verifyChain() {ffe-v1 chain-only cases}`(): List<DynamicTest> {
         val groups = groups()
         val cases = groups.flatMap { group ->
             group.getAsJsonArray("cases").map { group["group"].asString + "/" + it.asJsonObject["name"].asString to it }
@@ -42,8 +43,16 @@ internal class CertificateChainFfeV1ConformanceTest {
 
                 // Then
                 assertThat((result as? ChainResult.Rejected)?.rule).describedAs(id).isEqualTo(wantRule)
+                assertThat((result as? ChainResult.Rejected)?.reason?.code).describedAs(id)
+                    .isEqualTo(wantRule?.let { sdkReason(it) })
             }
         }
+    }
+
+    private fun sdkReason(rule: String): String = when (rule) {
+        "chain-count", "certificate-size" -> "invalid-proof"
+        "certificate-time" -> "expired-proof"
+        else -> "invalid-certificate"
     }
 
     private fun verify(case: JsonObject): ChainResult = CertificateChainVerifier().verifyChain(
