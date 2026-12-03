@@ -1,0 +1,82 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.flags.internal.signing
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import okio.ByteString.Companion.decodeBase64
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.TestFactory
+
+/**
+ * The ffe-v1 chain-only cases (ffe-system-test-data `response-signing/rc-detached/ffe-v1/`), fetched at the pin in
+ * `ci/feature-flags-precomputed-fixtures.json`. Each case must give the corpus verdict and the corpus rule code.
+ *
+ * The leaf signature rules (`signature-*`) run after the chain, on the response signature, so they are not part of
+ * [CertificateChainVerifier]. For a case that fails only one of them, the chain must verify.
+ */
+internal class CertificateChainFfeV1ConformanceTest {
+
+    @TestFactory
+    fun `M match the ffe-v1 verdict and rule code W verifyChain() {ffe-v1 chain-only cases}`(): List<DynamicTest> {
+        val groups = groups()
+        val cases = groups.flatMap { group ->
+            group.getAsJsonArray("cases").map { group["group"].asString + "/" + it.asJsonObject["name"].asString to it }
+        }
+        assertThat(cases).hasSize(CASE_COUNT)
+        return cases.map { (id, element) ->
+            DynamicTest.dynamicTest(id) {
+                // Given
+                val case = element.asJsonObject
+                val want = case.getAsJsonObject("expected").getAsJsonObject("ffe-v1")
+                val wantRule = want["rule_code"].takeUnless { it.isJsonNull }?.asString
+                    ?.takeUnless { it.startsWith(SIGNATURE_RULE_PREFIX) }
+
+                // When
+                val result = verify(case)
+
+                // Then
+                assertThat((result as? ChainResult.Rejected)?.rule).describedAs(id).isEqualTo(wantRule)
+            }
+        }
+    }
+
+    private fun verify(case: JsonObject): ChainResult = CertificateChainVerifier().verifyChain(
+        leaf = bytes(case["leaf_b64"].asString),
+        intermediates = case.getAsJsonArray("intermediates_b64").map { bytes(it.asString) },
+        environment = ResponseSigningEnvironment(
+            origin = null,
+            roots = listOf(case["root_b64"].asString),
+            leafHost = "ff-cdn." + case["site"].asString
+        ),
+        now = case["now"].asLong,
+        createdAt = case["created"].asLong,
+        expiresAt = case["expires"].asLong
+    )
+
+    private fun groups(): List<JsonObject> {
+        val index = json("SOURCE.json")
+        val names = index.getAsJsonObject("files").keySet().filter { it.endsWith(".json") }.sorted()
+        assertThat(names).hasSize(GROUP_COUNT)
+        return names.map { json(it) }
+    }
+
+    private fun json(name: String): JsonObject {
+        val stream = checkNotNull(javaClass.classLoader?.getResourceAsStream("$FOLDER/$name")) { "Missing $name" }
+        return JsonParser.parseString(stream.use { it.readBytes() }.toString(Charsets.UTF_8)).asJsonObject
+    }
+
+    private fun bytes(value: String): ByteArray = checkNotNull(value.decodeBase64()).toByteArray()
+
+    private companion object {
+        const val FOLDER = "response-signing-ffe-v1"
+        const val GROUP_COUNT = 10
+        const val CASE_COUNT = 1060
+        const val SIGNATURE_RULE_PREFIX = "signature-"
+    }
+}
