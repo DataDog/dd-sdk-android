@@ -98,6 +98,30 @@ internal class MaxStaleAgeTest {
     }
 
     @Test
+    fun `M be past the limit W receivedAt() {stored time not valid}`(
+        @LongForgery(min = 1_000_000L, max = 2_000_000_000_000L) fakeNowMs: Long,
+        @LongForgery(max = 1L) fakeStoredAtMs: Long
+    ) {
+        // When
+        val receivedElapsedMs = testedMaxStaleAge.receivedAt(fakeStoredAtMs, fakeNowMs)
+
+        // Then
+        assertThat(testedMaxStaleAge.isPast(receivedElapsedMs)).isTrue()
+    }
+
+    @Test
+    fun `M return the limit W remainingMs() {limit near Long MAX_VALUE}`(
+        @LongForgery(min = 0L, max = 1_000L) fakeOffsetMs: Long
+    ) {
+        // Given
+        val fakeLimitMs = Long.MAX_VALUE - fakeOffsetMs
+        val maxStaleAge = MaxStaleAge(fakeLimitMs) { fakeElapsedMs }
+
+        // When / Then
+        assertThat(maxStaleAge.remainingMs(maxStaleAge.receivedNow())).isEqualTo(fakeLimitMs)
+    }
+
+    @Test
     fun `M never be past W isPast() {no limit}`(
         @LongForgery(min = 0L) fakeReceivedElapsedMs: Long
     ) {

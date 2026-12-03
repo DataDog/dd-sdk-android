@@ -20,6 +20,7 @@ import com.datadog.android.flags.FlagsAssignmentAuthorizationException
 import com.datadog.android.flags.FlagsContextSupersededException
 import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
+import com.datadog.android.flags.FlagsMaxStaleAgeException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.internal.FlagsStateManager
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
@@ -39,15 +40,18 @@ import com.datadog.android.flags.internal.repository.FlagsAssignmentsSnapshot
 import com.datadog.android.flags.internal.repository.FlagsInstallation
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
+import com.datadog.android.flags.internal.repository.RequestTime
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.internal.utils.DDCoreStateHolder
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -75,6 +79,7 @@ import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.isA
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -256,6 +261,12 @@ internal class EvaluationsManagerTest {
     @Mock
     lateinit var mockFlagsFeatureScope: FeatureScope
 
+    @Mock
+    lateinit var mockIdleExecutorService: ExecutorService
+
+    @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
     @StringForgery
     lateinit var fakeTargetingKey: String
 
@@ -301,7 +312,7 @@ internal class EvaluationsManagerTest {
             fakeDatadogContext
         }
 
-        whenever(mockFlagsRepository.installFlagsAndContext(any(), any(), anyOrNull(), any())).thenAnswer {
+        whenever(mockFlagsRepository.installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())).thenAnswer {
             FlagsInstallation { onInstalled -> onInstalled() }
         }
 
@@ -681,7 +692,9 @@ internal class EvaluationsManagerTest {
         evaluationsManager.updateEvaluationsForContext(context)
 
         // Then
-        verify(mockFlagsRepository).installFlagsAndContext(context, expectedFlags, null, false)
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(context), eq(expectedFlags), isNull(), eq(false), anyOrNull())
         verify(mockInternalLogger, times(2)).log(
             eq(InternalLogger.Level.DEBUG),
             eq(InternalLogger.Target.MAINTAINER),
@@ -742,7 +755,7 @@ internal class EvaluationsManagerTest {
         evaluationsManager.updateEvaluationsForContext(context, callback)
 
         // Then
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
         verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Ready)
         verify(callback).onFailure(any())
@@ -938,7 +951,9 @@ internal class EvaluationsManagerTest {
         evaluationsManager.updateEvaluationsForContext(publicContext)
 
         // Then
-        verify(mockFlagsRepository).installFlagsAndContext(sanitizedContext, emptyMap(), null, false)
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(sanitizedContext), eq(emptyMap()), isNull(), eq(false), anyOrNull())
     }
 
     @Test
@@ -1021,7 +1036,9 @@ internal class EvaluationsManagerTest {
         // Then
         verify(mockCallback).onSuccess()
         verify(mockCallback, never()).onFailure(any())
-        verify(mockFlagsRepository).installFlagsAndContext(publicContext, emptyMap(), null, fakeConsent)
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(publicContext), eq(emptyMap()), isNull(), eq(fakeConsent), anyOrNull())
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -1657,7 +1674,9 @@ internal class EvaluationsManagerTest {
         // Then
         verify(mockCallback).onFailure(any<FlagsInitializationTimeoutException>())
         verify(mockCallback, never()).onSuccess()
-        verify(mockFlagsRepository).installFlagsAndContext(context, emptyMap(), null, false)
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(context), eq(emptyMap()), isNull(), eq(false), anyOrNull())
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -2345,7 +2364,9 @@ internal class EvaluationsManagerTest {
             additionalProperties = mapOf("reason" to fakeIgnoredReason)
         )
         assertThat(capturedLogMessages()).contains("Successfully processed context $fakeTargetingKey with 0 flags")
-        verify(mockFlagsRepository).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false))
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false), anyOrNull())
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -2369,7 +2390,7 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
     }
 
@@ -2394,7 +2415,7 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
     }
 
@@ -2444,7 +2465,9 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(mockFlagsRepository).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false))
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false), anyOrNull())
     }
 
     @Test
@@ -2777,6 +2800,7 @@ internal class EvaluationsManagerTest {
 
     companion object {
         private const val QUEUED_TIMEOUT_MS = 1_000L
+        private const val MAX_STALE_AGE_MS = 60_000L
         private val ENCODED_RESPONSE_JSON = """
             {"data":{"attributes":{
               "obfuscated":true,
@@ -2823,7 +2847,7 @@ internal class EvaluationsManagerTest {
         verify(newerCallback).onSuccess()
         verify(firstCallback).onFailure(isA<FlagsContextSupersededException>())
         verify(firstCallback, never()).onSuccess()
-        verify(mockFlagsRepository, never()).installFlagsAndContext(eq(first), any(), anyOrNull(), any())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(eq(first), any(), anyOrNull(), any(), anyOrNull())
     }
 
     @ParameterizedTest
@@ -2867,5 +2891,222 @@ internal class EvaluationsManagerTest {
             verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
         }
         verify(mockFlagsRepository).hasConfigurationForContext(fakeNewer)
+    }
+
+    // region maxStaleAge
+
+    @Test
+    fun `M replace the maxStaleAge timer W updateEvaluationsForContext() twice`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = maxStaleAgeManager(scheduler)
+        whenever(mockFlagsRepository.maxStaleAgeRemainingMs()) doReturn fakeRemainingMs
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // Then
+        assertThat(scheduler.delays).containsExactly(fakeRemainingMs, fakeRemainingMs)
+        assertThat(scheduler.cancelled).containsExactly(0)
+    }
+
+    @Test
+    fun `M cancel the maxStaleAge timer and change no state W stop()`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = maxStaleAgeManager(scheduler)
+        whenever(mockFlagsRepository.maxStaleAgeRemainingMs()) doReturn fakeRemainingMs
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+
+        // When
+        testedManager.stop()
+        scheduler.actions.single().invoke()
+
+        // Then
+        assertThat(scheduler.cancelled).containsExactly(0)
+        verify(mockFlagsStateManager, never()).updateState(isA<FlagsClientState.Error>())
+    }
+
+    @Test
+    fun `M schedule no timer and change no state W checkMaxStaleAge() {no limit}`() {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = maxStaleAgeManager(scheduler, maxStaleAgeMs = null)
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+
+        // When
+        testedManager.checkMaxStaleAge()
+
+        // Then
+        assertThat(scheduler.delays).isEmpty()
+        verify(mockFlagsStateManager, never()).updateState(isA<FlagsClientState.Error>())
+    }
+
+    @Test
+    fun `M publish Error W checkMaxStaleAge() {Reconciling, flags past maxStaleAge}`() {
+        // Given
+        val testedManager = maxStaleAgeManager(RecordingScheduler(), executorService = mockIdleExecutorService)
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+
+        // When
+        testedManager.checkMaxStaleAge()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(2)).updateState(capture())
+            assertThat(firstValue).isEqualTo(FlagsClientState.Reconciling)
+            assertThat(
+                (secondValue as FlagsClientState.Error).error
+            ).isInstanceOf(FlagsMaxStaleAgeException::class.java)
+        }
+    }
+
+    @Test
+    fun `M change no state W checkMaxStaleAge() {NotReady}`() {
+        // Given
+        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+
+        // When
+        testedManager.checkMaxStaleAge()
+
+        // Then
+        verifyNoInteractions(mockFlagsStateManager)
+    }
+
+    @Test
+    fun `M change no state W checkMaxStaleAge() {Error from a failed fetch}`() {
+        // Given
+        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+
+        // When
+        testedManager.checkMaxStaleAge()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(2)).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error)
+                .isInstanceOf(NetworkRequestFailedException::class.java)
+        }
+    }
+
+    @Test
+    fun `M keep FlagsMaxStaleAgeException W updateEvaluationsForContext() fails {flags retired}`() {
+        // Given
+        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(4)).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsMaxStaleAgeException::class.java)
+        }
+    }
+
+    @Test
+    fun `M publish no second Error W updateEvaluationsForContext() fails {limit passed during the fetch}`() {
+        // Given
+        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doAnswer {
+            whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+            testedManager.checkMaxStaleAge()
+            null
+        }
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(4)).updateState(capture())
+            assertThat(allValues.filterIsInstance<FlagsClientState.Error>()).hasSize(1)
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsMaxStaleAgeException::class.java)
+        }
+    }
+
+    @Test
+    fun `M install the flags with the request time W updateEvaluationsForContext()`(
+        @LongForgery(min = 0L, max = 1_000_000_000L) fakeElapsedMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long,
+        @LongForgery(min = 1L, max = 60_000L) fakeRequestDurationMs: Long
+    ) {
+        // Given
+        whenever(mockSdkCore.timeProvider) doReturn mockTimeProvider
+        whenever(mockTimeProvider.getDeviceElapsedRealtimeMillis()) doReturn fakeElapsedMs
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeTimestampMs
+        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doAnswer {
+            whenever(mockTimeProvider.getDeviceElapsedRealtimeMillis()) doReturn fakeElapsedMs + fakeRequestDurationMs
+            whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeTimestampMs + fakeRequestDurationMs
+            EMPTY_FLAGS_RESPONSE
+        }
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // Then
+        verify(mockFlagsRepository).installFlagsAndContext(
+            any(),
+            any(),
+            anyOrNull(),
+            any(),
+            eq(RequestTime(fakeElapsedMs, fakeTimestampMs))
+        )
+    }
+
+    // endregion
+
+    private fun maxStaleAgeManager(
+        scheduler: RecordingScheduler,
+        maxStaleAgeMs: Long? = MAX_STALE_AGE_MS,
+        executorService: ExecutorService = mockExecutorService
+    ): EvaluationsManager {
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn
+            EMPTY_FLAGS_RESPONSE
+        whenever(mockPrecomputeMapper.map(EMPTY_FLAGS_RESPONSE_JSON)) doReturn PrecomputedAssignments(emptyMap())
+        return EvaluationsManager(
+            sdkCore = mockSdkCore,
+            executorService = executorService,
+            internalLogger = mockInternalLogger,
+            flagsRepository = mockFlagsRepository,
+            assignmentsReader = mockAssignmentsDownloader,
+            precomputeMapper = mockPrecomputeMapper,
+            flagStateManager = mockFlagsStateManager,
+            initializationTimeoutMs = null,
+            initializationTimeoutScheduler = { _, _ -> {} },
+            experimentationOptOut = ExperimentationOptOut(),
+            maxStaleAgeMs = maxStaleAgeMs,
+            maxStaleAgeScheduler = scheduler
+        )
+    }
+
+    private class RecordingScheduler : InitializationTimeoutScheduler {
+        val delays = mutableListOf<Long>()
+        val actions = mutableListOf<() -> Unit>()
+        val cancelled = mutableListOf<Int>()
+
+        override fun schedule(timeoutMs: Long, action: () -> Unit): () -> Unit {
+            val index = delays.size
+            delays += timeoutMs
+            actions += action
+            return { cancelled += index }
+        }
     }
 }

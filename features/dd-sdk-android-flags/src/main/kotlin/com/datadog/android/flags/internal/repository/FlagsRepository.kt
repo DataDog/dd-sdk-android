@@ -14,12 +14,17 @@ import com.datadog.android.flags.model.EvaluationContext
 internal interface FlagsRepository {
     fun getEvaluationContext(): EvaluationContext?
 
-    /** Installs memory only. The caller must complete storage and notifications outside its locks. */
+    /**
+     * Installs memory only. The caller must complete storage and notifications outside its locks.
+     *
+     * [requestTime] is when the SDK sent the request for [flags]; null uses the time of the installation.
+     */
     fun installFlagsAndContext(
         context: EvaluationContext,
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation? = null,
-        observeFullEvaluationData: Boolean = false
+        observeFullEvaluationData: Boolean = false,
+        requestTime: RequestTime? = null
     ): FlagsInstallation
 
     /** Waits for initial persistence loading, up to the repository's timeout. Call without holding locks. */

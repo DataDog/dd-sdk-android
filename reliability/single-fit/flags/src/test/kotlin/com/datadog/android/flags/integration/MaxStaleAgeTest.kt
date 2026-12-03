@@ -50,6 +50,9 @@ internal class MaxStaleAgeTest {
     private val userMessages = mutableListOf<String>()
     private val states = mutableListOf<FlagsClientState>()
     private var nowMs = 0L
+
+    // The device clock moves by this offset; the elapsed-time clock does not.
+    private var wallOffsetMs = 0L
     private var failRequests = false
     private var onRequest: () -> Unit = {}
     private lateinit var testedClient: FlagsClient
@@ -214,7 +217,136 @@ internal class MaxStaleAgeTest {
         // Then
         assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isFalse()
         assertThat(states).doesNotContain(FlagsClientState.Stale)
+        assertThat(states.filter { it.isMaxStaleAgeError() }).hasSize(1)
+        assertThat(testedClient.state.getCurrentState().isMaxStaleAgeError()).isTrue()
     }
+
+    @Test
+    fun `M go back to Ready W setEvaluationContext() {limit passes during a successful fetch}`(forge: Forge) {
+        // Given
+        val fakeRequestDurationMs = forge.aLong(min = 1L, max = fakeMaxStaleAgeMs / 2)
+        create(fakeMaxStaleAgeMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        advanceClock(fakeMaxStaleAgeMs - fakeRequestDurationMs)
+        onRequest = { advanceClock(fakeRequestDurationMs) }
+        states.clear()
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(states.filter { it.isMaxStaleAgeError() }).hasSize(1)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+        assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isTrue()
+    }
+
+    @Test
+    fun `M count the age from the request W the timer runs {slow response}`(forge: Forge) {
+        // Given
+        val fakeRequestDurationMs = forge.aLong(min = 1L, max = fakeMaxStaleAgeMs / 2)
+        create(fakeMaxStaleAgeMs)
+        onRequest = { nowMs += fakeRequestDurationMs }
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        onRequest = {}
+        advanceClock(fakeMaxStaleAgeMs - fakeRequestDurationMs - 1)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+
+        // When
+        advanceClock(1)
+
+        // Then
+        assertThat(testedClient.state.getCurrentState().isMaxStaleAgeError()).isTrue()
+    }
+
+    @Test
+    fun `M count the age of cached flags from the request W restart {slow response}`(forge: Forge) {
+        // Given
+        val fakeRequestDurationMs = forge.aLong(min = 1L, max = fakeMaxStaleAgeMs / 2)
+        create(fakeMaxStaleAgeMs)
+        onRequest = { nowMs += fakeRequestDurationMs }
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        onRequest = {}
+        stubCore.stopFeatures()
+        failRequests = true
+        create(fakeMaxStaleAgeMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        advanceClock(fakeMaxStaleAgeMs - fakeRequestDurationMs - 1)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+
+        // When
+        advanceClock(1)
+
+        // Then
+        assertThat(testedClient.state.getCurrentState().isMaxStaleAgeError()).isTrue()
+    }
+
+    @Test
+    fun `M go to Error W the timer runs {device clock moved back}`() {
+        // Given
+        create(fakeMaxStaleAgeMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        wallOffsetMs = -10 * fakeMaxStaleAgeMs
+
+        // When
+        advanceClock(fakeMaxStaleAgeMs)
+
+        // Then
+        assertThat(testedClient.state.getCurrentState().isMaxStaleAgeError()).isTrue()
+        assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isFalse()
+    }
+
+    @Test
+    fun `M restart the age W setEvaluationContext() {refresh before maxStaleAge}`(forge: Forge) {
+        // Given
+        val fakeRefreshAfterMs = forge.aLong(min = 1L, max = fakeMaxStaleAgeMs)
+        create(fakeMaxStaleAgeMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        advanceClock(fakeRefreshAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // When
+        advanceClock(fakeMaxStaleAgeMs - 1)
+
+        // Then
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+        assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isTrue()
+    }
+
+    @Test
+    fun `M return defaults W resolveBooleanValue() {maxStaleAge is 0}`() {
+        // Given
+        create(0L)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // When
+        val value = testedClient.resolveBooleanValue(FLAG_KEY, false)
+
+        // Then
+        assertThat(value).isFalse()
+        assertThat(testedClient.state.getCurrentState().isMaxStaleAgeError()).isTrue()
+    }
+
+    @Test
+    fun `M return defaults W resolveBooleanValue() {new context, cached flags older than maxStaleAge}`() {
+        // Given
+        create(fakeMaxStaleAgeMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        nowMs += fakeMaxStaleAgeMs
+        create(fakeMaxStaleAgeMs)
+        var valueDuringFetch: Boolean? = null
+        onRequest = { valueDuringFetch = testedClient.resolveBooleanValue(FLAG_KEY, false) }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(OTHER_TARGETING_KEY), null)
+
+        // Then
+        assertThat(valueDuringFetch).isFalse()
+        assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isTrue()
+    }
+
+    private fun FlagsClientState.isMaxStaleAgeError(): Boolean =
+        (this as? FlagsClientState.Error)?.error is FlagsMaxStaleAgeException
 
     private fun advanceClock(deltaMs: Long) {
         nowMs += deltaMs
@@ -245,7 +377,7 @@ internal class MaxStaleAgeTest {
             }
 
             override val timeProvider = object : TimeProvider by stubCore.timeProvider {
-                override fun getDeviceTimestampMillis() = nowMs
+                override fun getDeviceTimestampMillis() = nowMs + wallOffsetMs
                 override fun getDeviceElapsedRealtimeMillis() = nowMs
             }
 
@@ -276,6 +408,7 @@ internal class MaxStaleAgeTest {
 
     companion object {
         private const val TARGETING_KEY = "subject"
+        private const val OTHER_TARGETING_KEY = "other-subject"
         private const val FLAG_KEY = "critical-demo"
         private const val ENDPOINT = "https://flags.example.test/assignments"
         private val RESPONSE_BODY = """

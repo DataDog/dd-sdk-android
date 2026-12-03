@@ -1020,6 +1020,65 @@ internal class DefaultFlagsRepositoryTest {
         assertThat(testedRepository.isPastMaxStaleAge()).isTrue()
     }
 
+    @Test
+    fun `M count the age from the request W installFlagsAndContext() {request time}`(
+        @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1L, max = 5_000L) fakeRequestDurationMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
+    ) {
+        // Given
+        val repository = maxStaleAgeRepository(fakeLimitMs)
+        val requestTime = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        fakeElapsedMs += fakeRequestDurationMs
+
+        // When
+        repository.installFlagsAndContext(testContext, singleFlagMap, requestTime = requestTime).complete {}
+
+        // Then
+        assertThat(repository.maxStaleAgeRemainingMs()).isEqualTo(fakeLimitMs - fakeRequestDurationMs)
+        argumentCaptor<FlagsStateEntry> {
+            verify(mockDataStore).setValue(any(), capture(), any(), anyOrNull(), any())
+            assertThat(firstValue.lastUpdateTimestamp).isEqualTo(fakeTimestampMs)
+        }
+    }
+
+    @Test
+    fun `M not serve cached flags W load cached flags {stored time not valid, maxStaleAge}`(
+        forge: Forge,
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(max = 1L) fakeStoredAtMs: Long
+    ) {
+        // Given
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn forge.aLong(min = 1_700_000_000_000L)
+        val callback = preparePersistenceLoad(forge, maxStaleAge = maxStaleAge(fakeLimitMs))
+
+        // When
+        callback.onSuccess(DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeStoredAtMs)))
+
+        // Then
+        assertThat(testedRepository.getAssignmentsSnapshot()).isNull()
+    }
+
+    @Test
+    fun `M not serve a late cache load W load cached flags {flags retired by maxStaleAge}`(
+        forge: Forge,
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeNowMs: Long
+    ) {
+        // Given
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
+        val callback = preparePersistenceLoad(forge, maxStaleAge = maxStaleAge(fakeLimitMs))
+        testedRepository.installFlagsAndContext(testContext, multipleFlagsMap).complete {}
+        fakeElapsedMs += fakeLimitMs
+        check(testedRepository.isPastMaxStaleAge())
+
+        // When
+        callback.onSuccess(DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs)))
+
+        // Then
+        assertThat(testedRepository.getAssignmentsSnapshot()).isNull()
+    }
+
     // endregion
 
     private fun maxStaleAge(limitMs: Long) = MaxStaleAge(limitMs) { fakeElapsedMs }

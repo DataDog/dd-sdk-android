@@ -80,6 +80,7 @@ internal class DefaultFlagsRepository(
     ) { loadedState ->
         // State fetched with a different selection holds a different set of flags.
         val persistedState = loadedState?.takeIf { it.flagSelection == flagSelection }
+        // Flags retired by maxStaleAge keep the slot closed, so a late load cannot serve the old cache.
         val cachedState = try {
             persistedState?.let {
                 FlagsState(
@@ -96,7 +97,7 @@ internal class DefaultFlagsRepository(
                         it.lastUpdateTimestamp,
                         featureSdkCore.timeProvider.getDeviceTimestampMillis()
                     )
-                ).takeIf { state -> atomicState.compareAndSet(null, state) }
+                ).takeIf { state -> !retiredByAge.get() && atomicState.compareAndSet(null, state) }
             }
         } finally {
             persistenceLoadedLatch.countDown()
@@ -110,9 +111,11 @@ internal class DefaultFlagsRepository(
         context: EvaluationContext,
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
-        observeFullEvaluationData: Boolean
+        observeFullEvaluationData: Boolean,
+        requestTime: RequestTime?
     ): FlagsInstallation {
-        val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, maxStaleAge.receivedNow())
+        val receivedElapsedMs = requestTime?.elapsedRealtimeMs ?: maxStaleAge.receivedNow()
+        val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, receivedElapsedMs)
 
         val previousState = atomicState.getAndSet(newState)
         retiredByAge.set(false)
@@ -121,7 +124,7 @@ internal class DefaultFlagsRepository(
         persistenceLoadedLatch.countDown()
 
         return FlagsInstallation { onInstalled ->
-            persistFlags(context, flags, obfuscation, observeFullEvaluationData)
+            persistFlags(context, flags, obfuscation, observeFullEvaluationData, requestTime)
             try {
                 onInstalled()
             } finally {
@@ -134,13 +137,16 @@ internal class DefaultFlagsRepository(
         context: EvaluationContext,
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
-        observeFullEvaluationData: Boolean
+        observeFullEvaluationData: Boolean,
+        requestTime: RequestTime?
     ) {
         try {
             persistenceManager.saveFlagsState(
                 context = context,
                 flags = flags,
-                currentTimestamp = featureSdkCore.timeProvider.getDeviceTimestampMillis(),
+                // maxStaleAge counts the age of cached flags from the request.
+                currentTimestamp = requestTime?.deviceTimestampMs
+                    ?: featureSdkCore.timeProvider.getDeviceTimestampMillis(),
                 callback = object : DataStoreWriteCallback {
                     override fun onSuccess() {
                     }

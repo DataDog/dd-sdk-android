@@ -17,6 +17,7 @@ import com.datadog.android.flags.FlagsContextSupersededException
 import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
 import com.datadog.android.flags.FlagsMaxStaleAgeException
+import com.datadog.android.flags.MAX_STALE_AGE_MESSAGE
 import com.datadog.android.flags.internal.FlagsStateManager
 import com.datadog.android.flags.internal.diagnostics.UUIDv7Generator
 import com.datadog.android.flags.internal.model.PrecomputedAssignments
@@ -29,6 +30,7 @@ import com.datadog.android.flags.internal.net.PrecomputedAssignmentsReader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResponse
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResult
 import com.datadog.android.flags.internal.repository.FlagsRepository
+import com.datadog.android.flags.internal.repository.RequestTime
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.internal.selection.logIgnoredFlagSelection
 import com.datadog.android.flags.model.EvaluationContext
@@ -106,7 +108,8 @@ private class InitializationCompletion(private var callback: EvaluationContextCa
  * @param experimentationOptOut validates contexts and prevents superseded installations
  * @param callbackExecutor delivers customer callbacks outside state delivery and network operations
  * @param assignmentAuthorization extracts assignment credentials and enforces subject isolation
- * @param maxStaleAgeMs the maximum age of served flags from their receipt; null is no limit
+ * @param maxStaleAgeMs the maximum age of served flags from their request; null is no limit
+ * @param maxStaleAgeScheduler schedules the maxStaleAge check of the served flags
  */
 @Suppress("TooManyFunctions") // Each step of the fetch, install and completion lifecycle is a separate function.
 internal class EvaluationsManager(
@@ -123,7 +126,8 @@ internal class EvaluationsManager(
     private val callbackExecutor: Executor = InlineExecutor,
     private val assignmentAuthorization: AssignmentAuthorization =
         AssignmentAuthorization(internalLogger, experimentationOptOut.stateLock),
-    private val maxStaleAgeMs: Long? = null
+    private val maxStaleAgeMs: Long? = null,
+    private val maxStaleAgeScheduler: InitializationTimeoutScheduler = initializationTimeoutScheduler
 ) {
     private val instanceId = UUIDv7Generator.generate(sdkCore.timeProvider.getDeviceTimestampMillis()).toString()
     private val fetchSequence = AtomicLong(0)
@@ -264,6 +268,11 @@ internal class EvaluationsManager(
                 cachedContext.set(
                     if (flagsRepository.hasConfiguration()) flagsRepository.getEvaluationContext() else null
                 )
+                // maxStaleAge counts the age of the flags from the request, not from their installation.
+                val requestTime = RequestTime(
+                    sdkCore.timeProvider.getDeviceElapsedRealtimeMillis(),
+                    sdkCore.timeProvider.getDeviceTimestampMillis()
+                )
                 val result = datadogContext?.let { datadogContext ->
                     val assignmentToken = request.assignmentAuthorization?.token
                     if (assignmentToken == null) {
@@ -287,7 +296,8 @@ internal class EvaluationsManager(
                                 assignments,
                                 response.flagSelectionIgnoredReason,
                                 initializationCompletion,
-                                callback
+                                callback,
+                                requestTime
                             )
                         } else {
                             handleRequestFailure(
@@ -391,14 +401,16 @@ internal class EvaluationsManager(
                         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
                     }
                 }
-                // The timeout already published Stale for this request. A late failure cannot make that accepted
-                // cache ineligible, but a request that had no timeout fallback still uses the terminal result.
-                if (timeoutFallback == null) {
-                    if (fallback.usable) {
-                        enqueueState(FlagsClientState.Stale)
-                    } else {
-                        enqueueState(FlagsClientState.Error(throwable))
+                when {
+                    // Retired flags keep the age as the cause, and an Error that already reports it is not repeated.
+                    flagsRepository.isPastMaxStaleAge() -> if (!isMaxStaleAgeError(currentState)) {
+                        enqueueState(FlagsClientState.Error(FlagsMaxStaleAgeException()))
                     }
+                    // The timeout already published Stale for this request. A late failure cannot make that accepted
+                    // cache ineligible, but a request that had no timeout fallback still uses the terminal result.
+                    timeoutFallback != null -> Unit
+                    fallback.usable -> enqueueState(FlagsClientState.Stale)
+                    else -> enqueueState(FlagsClientState.Error(throwable))
                 }
                 enqueueCompletion(result, throwable)
             }
@@ -414,12 +426,13 @@ internal class EvaluationsManager(
         assignments: PrecomputedAssignments,
         flagSelectionIgnoredReason: String?,
         initializationCompletion: InitializationCompletion?,
-        callback: EvaluationContextCallback?
+        callback: EvaluationContextCallback?,
+        requestTime: RequestTime
     ) {
         val context = request.context
         val installed = synchronized(initializationTerminalLock) {
             val isCurrent = ifCurrent(request) {
-                installCurrentFlags(request, context, assignments, initializationCompletion, callback)
+                installCurrentFlags(request, context, assignments, initializationCompletion, callback, requestTime)
             }
             if (!isCurrent) {
                 enqueueCompletion(
@@ -447,13 +460,15 @@ internal class EvaluationsManager(
         context: EvaluationContext,
         assignments: PrecomputedAssignments,
         initializationCompletion: InitializationCompletion?,
-        callback: EvaluationContextCallback?
+        callback: EvaluationContextCallback?,
+        requestTime: RequestTime
     ) {
         val installation = flagsRepository.installFlagsAndContext(
             context,
             assignments.flags,
             assignments.obfuscation,
-            assignments.observeFullEvaluationData
+            assignments.observeFullEvaluationData,
+            requestTime
         )
         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
         if (acceptedTimeoutFallback?.request === request) acceptedTimeoutFallback = null
@@ -555,14 +570,17 @@ internal class EvaluationsManager(
 
     // One timer for the served flags: each Ready or Stale state replaces it.
     private fun scheduleMaxStaleAgeCheck() {
-        if (maxStaleAgeMs == null) return
+        if (maxStaleAgeMs == null || synchronized(initializationTerminalLock) { stopped }) return
         val delayMs = flagsRepository.maxStaleAgeRemainingMs() ?: return
-        val cancel = initializationTimeoutScheduler.schedule(delayMs) { checkMaxStaleAge() }
+        val cancel = maxStaleAgeScheduler.schedule(delayMs) { checkMaxStaleAge() }
         val previous = synchronized(initializationTerminalLock) {
             if (stopped) cancel else cancelMaxStaleAge.also { cancelMaxStaleAge = cancel }
         }
         previous?.invoke()
     }
+
+    private fun isMaxStaleAgeError(state: FlagsClientState): Boolean =
+        (state as? FlagsClientState.Error)?.error is FlagsMaxStaleAgeException
 
     private fun takeCompletion(
         initializationCompletion: InitializationCompletion?,
@@ -611,9 +629,6 @@ internal class EvaluationsManager(
 
     companion object {
         private const val SUPERSEDED_MESSAGE = "A newer evaluation context replaced this request."
-        internal const val MAX_STALE_AGE_MESSAGE =
-            "The flag assignments reached the maximum stale age. Evaluations return defaults" +
-                " until new assignments arrive."
         private const val FETCH_AND_STORE_OPERATION_NAME = "Fetch and store flags for evaluation context"
         private const val INVALID_RESPONSE_MESSAGE = "Unable to read the feature flags response."
         private const val NETWORK_REQUEST_FAILED_MESSAGE =

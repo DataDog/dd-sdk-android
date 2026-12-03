@@ -214,19 +214,25 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
-         * Sets the maximum age of the served flags, measured from the receipt of the last response.
+         * Sets the maximum age of the served flags, measured from the time the SDK sent the request for them.
          *
-         * When the age reaches the limit, the client stops serving the flags, its state changes to
-         * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsMaxStaleAgeException], and
-         * evaluations return defaults until a new response arrives. This limits how long a network attacker, or a
-         * proxy that blocks refreshes, can keep old flags in use.
+         * When the age reaches the limit, the client stops serving the flags, and its state changes to
+         * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsMaxStaleAgeException]. Evaluations
+         * return the default value with [ErrorCode.PROVIDER_NOT_READY]. This limits how long a network attacker, or
+         * a proxy that blocks refreshes, can keep old flags in use.
+         *
+         * The client requests new flags only when the app calls [FlagsClient.setEvaluationContext]. After the limit,
+         * evaluations return the default values until the app calls it again and the request succeeds. Call it more
+         * often than the limit to keep the flags in use.
          *
          * For flags in memory, the age is measured on the elapsed-time clock, so a change of the device clock does
-         * not extend it. For flags loaded from the local cache, the age uses the device clock at the time of storage.
+         * not extend it. For flags loaded from the local cache, the age uses the device clock and the request time
+         * stored with the flags.
          *
          * By default, there is no limit.
          *
-         * @param maxStaleAgeMs the maximum age in milliseconds. A negative value becomes 0.
+         * @param maxStaleAgeMs the maximum age in milliseconds. A negative value becomes 0. With 0, the client
+         * stops serving each response when it arrives.
          * @return this [Builder] instance for method chaining.
          */
         fun maxStaleAge(maxStaleAgeMs: Long): Builder = apply {

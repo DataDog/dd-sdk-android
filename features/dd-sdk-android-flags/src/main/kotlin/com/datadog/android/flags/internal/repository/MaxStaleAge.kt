@@ -15,16 +15,32 @@ package com.datadog.android.flags.internal.repository
 internal class MaxStaleAge(private val limitMs: Long?, private val elapsedRealtimeMs: () -> Long) {
     fun receivedNow(): Long = elapsedRealtimeMs()
 
-    /** The elapsed-time receipt of flags stored at [storedAtMs], when the device clock reads [nowMs]. */
-    fun receivedAt(storedAtMs: Long, nowMs: Long): Long = elapsedRealtimeMs() - (nowMs - storedAtMs).coerceAtLeast(0L)
+    /**
+     * The elapsed-time receipt of flags requested at [storedAtMs], when the device clock reads [nowMs]. A stored time
+     * that is not valid fails closed: the flags count as past the limit.
+     */
+    fun receivedAt(storedAtMs: Long, nowMs: Long): Long = if (storedAtMs <= 0L) {
+        elapsedRealtimeMs() - (limitMs ?: 0L)
+    } else {
+        elapsedRealtimeMs() - (nowMs - storedAtMs).coerceAtLeast(0L)
+    }
 
     fun isPast(receivedElapsedMs: Long): Boolean =
         limitMs != null && elapsedRealtimeMs() - receivedElapsedMs >= limitMs
 
+    // Subtracts the age from the limit, so a limit near Long.MAX_VALUE does not overflow.
     fun remainingMs(receivedElapsedMs: Long): Long? =
-        limitMs?.let { (receivedElapsedMs + it - elapsedRealtimeMs()).coerceAtLeast(0L) }
+        limitMs?.let { (it - (elapsedRealtimeMs() - receivedElapsedMs)).coerceAtLeast(0L) }
 
     companion object {
         val NONE = MaxStaleAge(null) { 0L }
     }
 }
+
+/**
+ * The time at which the SDK sent a flags request. maxStaleAge counts the age of the flags from it.
+ *
+ * @param elapsedRealtimeMs the elapsed-time clock in milliseconds
+ * @param deviceTimestampMs the device clock in milliseconds, stored with the flags
+ */
+internal data class RequestTime(val elapsedRealtimeMs: Long, val deviceTimestampMs: Long)

@@ -118,6 +118,24 @@ internal class FlagsFeature(
         cancellation
     }
 
+    // One executor for every maxStaleAge timer of this feature, created at the first timer.
+    private val maxStaleAgeExecutorLock = Any()
+    private var maxStaleAgeExecutor: ScheduledExecutorService? = null
+
+    internal val maxStaleAgeScheduler = InitializationTimeoutScheduler { delayMs, action ->
+        val future = getOrCreateMaxStaleAgeExecutor().scheduleSafe(
+            operationName = MAX_STALE_AGE_OPERATION_NAME,
+            delay = delayMs.coerceAtLeast(0),
+            unit = TimeUnit.MILLISECONDS,
+            internalLogger = sdkCore.internalLogger,
+            runnable = { action() }
+        )
+        val cancellation: () -> Unit = {
+            future?.cancel(false)
+        }
+        cancellation
+    }
+
     // endregion
 
     override val name: String = FLAGS_FEATURE_NAME
@@ -152,6 +170,20 @@ internal class FlagsFeature(
             registeredClients.values.toList().also { registeredClients.clear() }
         }
         clients.forEach { (it as? DatadogFlagsClient)?.stop() }
+        synchronized(maxStaleAgeExecutorLock) {
+            maxStaleAgeExecutor.also { maxStaleAgeExecutor = null }
+        }?.shutdownSafely()
+    }
+
+    private fun getOrCreateMaxStaleAgeExecutor(): ScheduledExecutorService = synchronized(maxStaleAgeExecutorLock) {
+        maxStaleAgeExecutor ?: sdkCore.createScheduledExecutorService(MAX_STALE_AGE_EXECUTOR_NAME).also { executor ->
+            // A replaced timer leaves the queue at once, and shutdown drops the timers that are left.
+            if (executor is ScheduledThreadPoolExecutor) {
+                executor.removeOnCancelPolicy = true
+                executor.executeExistingDelayedTasksAfterShutdownPolicy = false
+            }
+            maxStaleAgeExecutor = executor
+        }
     }
 
     private fun createDataWriter(): RecordWriter = ExposureEventRecordWriter(sdkCore)
@@ -252,6 +284,8 @@ internal class FlagsFeature(
         private const val LOG_TAG = "[Datadog Flags]"
         private const val INITIALIZATION_TIMEOUT_EXECUTOR_NAME = "flags-initialization-timeout"
         private const val INITIALIZATION_TIMEOUT_OPERATION_NAME = "Wait for Flags initialization"
+        private const val MAX_STALE_AGE_EXECUTOR_NAME = "flags-max-stale-age"
+        private const val MAX_STALE_AGE_OPERATION_NAME = "Check the Flags maximum stale age"
     }
 }
 
