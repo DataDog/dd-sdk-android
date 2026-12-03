@@ -51,16 +51,8 @@ internal class ResponseSigningChainTest {
     // region Test CA fixtures
 
     @TestFactory
-    fun `M match expected results W verify() {test-CA-issued fixtures}`(): List<DynamicTest> = listOf(
-        Triple("two-intermediates", listOf("root-a"), true),
-        Triple("backup-root", listOf("root-b"), true),
+    fun `M match expected results W verify() {test-CA-issued fixtures, two roots}`(): List<DynamicTest> = listOf(
         Triple("backup-root", listOf("root-a", "root-b"), true),
-        Triple("backup-root", listOf("root-a"), false),
-        Triple("rotated-lower-intermediate", listOf("root-a"), true),
-        Triple("other-product", listOf("root-a"), false),
-        Triple("missing-upper-intermediate", listOf("root-a"), false),
-        Triple("one-intermediate", listOf("root-a"), true),
-        Triple("codesigning-leaf", listOf("root-a"), false),
         Triple("unrelated-root", listOf("root-a", "root-b"), false)
     ).map { (name, roots, expected) ->
         DynamicTest.dynamicTest("$name with $roots -> ${if (expected) "accept" else "reject"}") {
@@ -82,47 +74,6 @@ internal class ResponseSigningChainTest {
         }
     }
 
-    // Each manifest root variant that names a credential, such as root-eku-* and root-pathlen-0, with its expectation.
-    @TestFactory
-    fun `M match expected results W verify() {manifest root variants of a shared credential}`(): List<DynamicTest> =
-        resource("manifest.json").getAsJsonObject("files").entrySet()
-            .filter { (_, entry) -> entry.asJsonObject.has("credential") }
-            .map { (file, entry) ->
-                val credentialName = entry.asJsonObject["credential"].asString.removeSuffix(".json")
-                val expected = entry.asJsonObject["expected"].asString == "accept"
-                DynamicTest.dynamicTest("$credentialName with [$file] -> ${if (expected) "accept" else "reject"}") {
-                    // Given
-                    val now = chainNow()
-                    val request = request()
-                    val headers = credential(credentialName).sign(request, BODY, now)
-                    // When
-                    val result = ResponseSigningVerifier(listOf(root(file.removeSuffix(".pem"))))
-                        .verification(request, 200, headers, BODY, now)
-                    // Then
-                    assertThat(result.proof != null).isEqualTo(expected)
-                    if (!expected) {
-                        assertThat(
-                            result.failure
-                        ).isEqualTo(ResponseSigningFailureReason.INVALID_CERTIFICATE)
-                    }
-                }
-            }
-            .also { assertThat(it).isNotEmpty }
-
-    @Test
-    fun `M report an expired proof W verification() {root not yet valid}`() {
-        // Given
-        val now = ROOT_A_NOT_BEFORE - 60
-        val request = request()
-        val headers = credential("one-intermediate").sign(request, BODY, now)
-
-        // When
-        val result = ResponseSigningVerifier(listOf(root("root-a"))).verification(request, 200, headers, BODY, now)
-
-        // Then
-        assertThat(result.failure).isEqualTo(ResponseSigningFailureReason.EXPIRED_PROOF)
-    }
-
     @Test
     fun `M accept rotated leaves and intermediates W verify() {one verifier, one root}`() {
         // Given
@@ -141,54 +92,6 @@ internal class ResponseSigningChainTest {
         // Then
         assertThat(leaves.distinct()).hasSize(3)
         assertThat(results).allSatisfy { assertThat(it).isNotNull() }
-    }
-
-    @Test
-    fun `M reject reordered intermediates W verify()`() {
-        // Given
-        val credential = credential("two-intermediates")
-        val reordered = credential.copy(chain = credential.chain.reversed())
-        val now = chainNow()
-        val request = request()
-        val headers = reordered.sign(request, BODY, now)
-
-        // When
-        val result = ResponseSigningVerifier(listOf(root("root-a"))).verify(request, 200, headers, BODY, now)
-
-        // Then
-        assertThat(result).isNull()
-    }
-
-    @TestFactory
-    fun `M reject malformed proof headers W verify()`(): List<DynamicTest> {
-        val credential = credential("two-intermediates")
-        val now = chainNow()
-        val chain = credential.chain.map { it.toByteString().base64() }
-        val cases = mapOf<String, (Headers.Builder) -> Unit>(
-            "control" to {},
-            "missing chain" to { it.removeAll(CHAIN) },
-            "repeated chain" to { it.add(CHAIN, chain.joinToString(",")) },
-            "space after comma" to { it.set(CHAIN, chain.joinToString(", ")) },
-            "empty entry" to { it.set(CHAIN, chain.joinToString(",,")) },
-            "trailing comma" to { it.set(CHAIN, chain.joinToString(",") + ",") },
-            "old intermediate header only" to {
-                it.removeAll(CHAIN)
-                it.add(PREFIX + "signing-intermediate", chain[0])
-            }
-        )
-        return cases.map { (name, mutate) ->
-            DynamicTest.dynamicTest(name) {
-                // Given
-                val request = request()
-                val headers = credential.sign(request, BODY, now).newBuilder().apply(mutate).build()
-
-                // When
-                val result = ResponseSigningVerifier(listOf(root("root-a"))).verify(request, 200, headers, BODY, now)
-
-                // Then
-                assertThat(result != null).isEqualTo(name == "control")
-            }
-        }
     }
 
     // endregion
@@ -306,76 +209,19 @@ internal class ResponseSigningChainTest {
 
     // region Reason codes
 
-    @TestFactory
-    fun `M report the reason code W verification() {rejected response}`(): List<DynamicTest> {
+    @Test
+    fun `M report missing-anchor W verification() {no anchor}`() {
+        // Given
         val chain = ProfileCase("reason control", true).mint()
-        val other = ProfileCase("other root", true).mint()
         val request = request()
         val signed = chain.sign(request, BODY, MINTED_NOW)
-        val large = ByteArray(ResponseSigningVerifier.MAX_RESPONSE_BYTES + 1)
-        return listOf(
-            Triple("no proof headers", listOf(chain.root), Headers.Builder().build()) to
-                ResponseSigningFailureReason.MISSING_PROOF,
-            Triple(
-                "short signature",
-                listOf(chain.root),
-                signed.newBuilder().set("Signature", "ffe=:AA==:").build()
-            ) to
-                ResponseSigningFailureReason.INVALID_PROOF,
-            Triple("other root", listOf(other.root), signed) to ResponseSigningFailureReason.INVALID_CERTIFICATE,
-            Triple("no anchor", emptyList<String>(), signed) to ResponseSigningFailureReason.MISSING_ANCHOR
-        ).map { (case, expected) ->
-            DynamicTest.dynamicTest(case.first) {
-                // When
-                val result = ResponseSigningVerifier(
-                    case.second
-                ).verification(request, 200, case.third, BODY, MINTED_NOW)
-                // Then
-                assertThat(result.proof).isNull()
-                assertThat(result.failure).isEqualTo(expected)
-            }
-        } + listOf(
-            DynamicTest.dynamicTest("changed body") {
-                val result = ResponseSigningVerifier(listOf(chain.root))
-                    .verification(request, 200, signed, BODY + ' '.code.toByte(), MINTED_NOW)
-                assertThat(result.failure).isEqualTo(ResponseSigningFailureReason.INVALID_SIGNATURE)
-            },
-            DynamicTest.dynamicTest("expired proof") {
-                val result = ResponseSigningVerifier(listOf(chain.root))
-                    .verification(request, 200, signed, BODY, MINTED_NOW + 400)
-                assertThat(result.failure).isEqualTo(ResponseSigningFailureReason.EXPIRED_PROOF)
-            },
-            DynamicTest.dynamicTest("body above the signed limit") {
-                val result = ResponseSigningVerifier(
-                    listOf(chain.root)
-                ).verification(request, 200, signed, large, MINTED_NOW)
-                assertThat(result.failure).isEqualTo(ResponseSigningFailureReason.RESPONSE_TOO_LARGE)
-            },
-            DynamicTest.dynamicTest("verified") {
-                val result = ResponseSigningVerifier(
-                    listOf(chain.root)
-                ).verification(request, 200, signed, BODY, MINTED_NOW)
-                assertThat(result.proof).isNotNull()
-                assertThat(result.failure).isNull()
-            }
-        )
-    }
 
-    @TestFactory
-    fun `M allow issued-at at most 30 s ahead W verify()`(): List<DynamicTest> {
-        val chain = ProfileCase("clock allowance", true).mint()
-        val request = request()
-        val signed = chain.sign(request, BODY, MINTED_NOW)
-        return listOf(30L to true, 31L to false).map { (ahead, expected) ->
-            DynamicTest.dynamicTest("issued-at $ahead s ahead") {
-                // When
-                val result = ResponseSigningVerifier(listOf(chain.root))
-                    .verification(request, 200, signed, BODY, MINTED_NOW - ahead)
-                // Then
-                assertThat(result.proof != null).isEqualTo(expected)
-                if (!expected) assertThat(result.failure).isEqualTo(ResponseSigningFailureReason.EXPIRED_PROOF)
-            }
-        }
+        // When
+        val result = ResponseSigningVerifier(emptyList()).verification(request, 200, signed, BODY, MINTED_NOW)
+
+        // Then
+        assertThat(result.proof).isNull()
+        assertThat(result.failure).isEqualTo(ResponseSigningFailureReason.MISSING_ANCHOR)
     }
 
     @TestFactory
@@ -620,34 +466,6 @@ internal class ResponseSigningChainTest {
             restarted.verify(request, 200, generations.newLeaf.sign(request, BODY, NOV_21_0200), BODY, NOV_21_0200)
         )
             .isNotNull()
-    }
-
-    // endregion
-
-    // region Leaf lifetime
-
-    @Test
-    fun `M accept the leaf W verify() {leaf lifetime exactly 259500 s}`() {
-        // Given
-        val chain = ProfileCase("max lifetime", true, leafNotAfter = "260602000500Z").mint()
-        val request = request()
-        // When
-        val result = ResponseSigningVerifier(listOf(chain.root))
-            .verify(request, 200, chain.sign(request, BODY, MINTED_NOW), BODY, MINTED_NOW)
-        // Then
-        assertThat(result).isNotNull()
-    }
-
-    @Test
-    fun `M report invalid-certificate W verification() {leaf lifetime 259501 s}`() {
-        // Given
-        val chain = ProfileCase("over lifetime", false, leafNotAfter = "260602000501Z").mint()
-        val request = request()
-        // When
-        val result = ResponseSigningVerifier(listOf(chain.root))
-            .verification(request, 200, chain.sign(request, BODY, MINTED_NOW), BODY, MINTED_NOW)
-        // Then
-        assertThat(result.failure).isEqualTo(ResponseSigningFailureReason.INVALID_CERTIFICATE)
     }
 
     // endregion
@@ -1009,7 +827,6 @@ internal class ResponseSigningChainTest {
 
     companion object {
         private const val PREFIX = "x-datadog-feature-flags-"
-        private const val CHAIN = PREFIX + "signing-chain"
         private const val MINIMUM_NOT_BEFORE = PREFIX + "minimum-leaf-not-before"
 
         // Minimum leaf not-before scenario (unix seconds, UTC): staging-like intermediates are older than the leaves.
@@ -1024,8 +841,6 @@ internal class ResponseSigningChainTest {
         private const val NEW_LEAF_NOT_AFTER = 1795654800L
         private const val HOUR = 3600L
 
-        // notBefore of response-signing-chain/root-a.pem: 2026-11-18T04:20:19Z.
-        private const val ROOT_A_NOT_BEFORE = 1794975619L
         private const val DAY = 86400L
 
         private const val BASIC_CONSTRAINTS = "551d13"

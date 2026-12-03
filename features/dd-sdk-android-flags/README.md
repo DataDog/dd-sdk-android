@@ -92,66 +92,32 @@ The API can change or be removed in a minor release, based on customer feedback.
 The SDK does not send `X-stream`. Signed and unsigned requests keep their ordinary transport selection.
 The edge buffers the responses that it signs, because a proof covers the whole body.
 
-The protocol is response signing v1: the FFE profile of RFC 9421 HTTP Message Signatures (ffe-system-test-data
-`response-signing` profile, `PROFILE.md`). An earlier draft with a custom binary transcript
-was removed before release.
+The protocol is response signing v1: the FFE profile of RFC 9421 HTTP Message Signatures. The rules are in
+ffe-system-test-data `response-signing/v1/PROFILE.md`. Android adds these details:
 
-- A signed request sends `Accept-Signature` with label `ffe`, exactly the profile required set, a new
-  32-character lowercase hex nonce from `SecureRandom`, the profile `tag` and `alg="ecdsa-p256-sha256"`. It
-  also sends `Content-Digest: sha-256=:<base64>:` over the exact request body. It sends no capability. The
-  request body is never compressed.
-- The response carries `Signature-Input` and `Signature` (label `ffe`), the leaf, the chain, and
-  `x-datadog-feature-flags-content-digest` over the decoded body.
-- The SDK parses `Signature-Input`, `Signature` and the digest headers with a strict RFC 8941 parser. A
-  duplicate parameter key or a second `ffe` member fails. Other labels are ignored. An unknown signature
-  parameter, a parameter on the `Signature` member, and a component parameter other than `req` fail.
-  `;req=?1` is the same parsed value as `;req`. The `@signature-params` line is the parsed member
-  serialized again, not the received bytes.
-- The SDK builds the signature base from its own request copy and from the response. It never uses a base
-  that the server sends, and it never logs the base, because the base contains the client token.
-- The signature is raw `r || s` (64 bytes). The SDK checks that `r` and `s` are in `[1, n-1]` and converts
-  them to DER for `SHA256withECDSA`, because the P1363 format is not on every Android API level.
-- The SDK acts on `dd-flag-selection-ignored` and `x-datadog-feature-flags-minimum-leaf-not-before` only when
-  the signature covers them.
-- Byte sequences must be canonical base64: padding is required, and the value must encode back to the same
-  text. The signature must be low-s (`s <= n/2`); a high-s signature gives `signature-high-s`.
-- When the edge does not sign, it can send `x-datadog-feature-flags-signing-skipped: <reason>`. The header is
-  not authenticated. The SDK never acts on it. It puts a bounded reason token (`[a-z0-9_-]`, at most 64
-  characters, else `invalid`) in the maintainer log and, in `OBSERVE` only, in the `signing_skipped`
+- A signed request sends `Accept-Signature` with the profile required set and a new 32-character lowercase hex
+  nonce from `SecureRandom`. It also sends `Content-Digest: sha-256=:<base64>:` over the exact request body. It
+  sends no capability, and the request body is never compressed.
+- The SDK builds the signature base from its own request copy and from the response. It never logs the base,
+  because the base contains the client token. The response body limit is 2 MiB.
+- The SDK converts the raw `r || s` signature to DER for `SHA256withECDSA`, because the P1363 format is not on
+  every Android API level. A high-s signature gives `signature-high-s`.
+- The SDK never acts on `x-datadog-feature-flags-signing-skipped`. It puts a bounded reason token (`[a-z0-9_-]`,
+  at most 64 characters, else `invalid`) in the maintainer log and, in `OBSERVE` only, in the `signing_skipped`
   telemetry property.
-- The response body limit is 2 MiB. The SDK parses the same bytes that it hashed.
 
 A failure has the cross-SDK reason code of the table below and a rule code. The rule code goes to the
 `rule` telemetry property and to the maintainer log. It is never in the user message, and it adds no
-telemetry identity. The codes are the rule codes of the shared corpus `README.md`, in check order:
+telemetry identity. The rule codes and their check order are in the shared corpus `README.md`. Android adds
+three rule codes:
 
-| Rule code | Reason |
-| --- | --- |
-| `request-shape` (Android only: not a POST over HTTPS, user info, fragment, or a body over 1 MiB), `accept-signature`, `request-digest`, `duplicate-request-header`, `request-header-not-ascii`, `combined-semantic-header` | `unsupported-request` |
-| `response-status`, `signature-input-syntax`, `signature-syntax`, `duplicate-proof` | `invalid-proof` |
-| `missing-proof` | `missing-proof` |
-| `component-not-allowed`, `component-duplicate`, `required-component-missing`, `request-header-not-covered` | `invalid-proof` |
-| `parameter-alg`, `parameter-tag`, `parameter-nonce`, `parameter-keyid`, `parameter-created`, `parameter-expires`, `parameter-unknown` | `invalid-proof` |
-| `certificate-base64`, `certificate-size`, `chain-count`, `chain-encoding` | `invalid-proof` |
-| `covered-component-absent`, `multiple-field-lines`, `header-value-not-ascii`, `combined-response-header`, `minimum-leaf-not-before` (Android only: a covered value that is not canonical unix seconds) | `invalid-proof` |
-| `response-time`, `certificate-time` | `expired-proof` |
-| `chain` (Android only: one code for every chain rule) | `invalid-certificate` |
-| `response-digest-syntax`, `signature-length`, `signature-encoding`, `signature-high-s` | `invalid-proof` |
-| `response-digest`, `signature-mismatch` | `invalid-signature` |
+- `request-shape` (`unsupported-request`): not a POST over HTTPS, user info, a fragment, or a body over 1 MiB.
+- `minimum-leaf-not-before` (`invalid-proof`): a covered value that is not canonical unix seconds.
+- `chain` (`invalid-certificate`): one code for every chain rule.
 
-A covered response header value with a comma, other than the chain, is `combined-response-header`. So a stack
-that joins two field lines fails as `invalid-proof`.
-
-A response carries the leaf in `x-datadog-feature-flags-signing-certificate` and
-1 to 3 intermediates in `x-datadog-feature-flags-signing-chain`. The chain value is
-standard base64 DER entries joined by `,` without spaces. Index 0 issued the leaf, each
-next entry issued the previous one, and a pinned root issued the last entry. The signature
-covers both headers. X.509 v3 certificate encoding is unchanged. The leaf extended key usage must contain the FFE
-assignment-signing purpose and must not contain `anyExtendedKeyUsage`. The purpose OID
-is a placeholder until Datadog assigns the production value. An intermediate at
-index `i` must have a path length of at least `i`. An intermediate or root extended key
-usage, if present, must contain the FFE purpose or `anyExtendedKeyUsage`. A root path
-length, if present, must admit every intermediate.
+A response carries the leaf in `x-datadog-feature-flags-signing-certificate` and 1 to 3 intermediates in
+`x-datadog-feature-flags-signing-chain`. The chain rules are in `PROFILE.md`. The FFE extended key usage
+purpose OID is a placeholder until Datadog assigns the production value.
 
 Response signing is disabled by default. A client that does not opt in sends the same
 requests as before and handles responses as before.
@@ -262,41 +228,24 @@ When the proof of the last verified response expires in `REQUIRED` mode:
 
 Clock floor (the device owner can set the clock back):
 
-- Every time check of the proof and the chain uses `effectiveNow`, the highest of the device clock,
-  the release build floor, and the issued-at high-water mark of the trust anchor. The checks are
-  `issued-at <= effectiveNow + 30`, `expires-at > effectiveNow`, and each certificate is valid at
-  `effectiveNow`. The reason codes do not change: an expiry gives `expired-proof`.
-- The build floor is a unix time compiled into each release (`ResponseSigningVerifier.BUILD_FLOOR`).
-  Each release sets it to the release date or shortly before it. A device clock set before the floor
-  cannot make valid a leaf that expired before the release.
-- The high-water mark is the highest `issued-at` of a fully verified response, per trust anchor, and it
-  never goes down. One response raises it to at most the device clock plus 30 s, so a leaked key cannot
-  move it far into the future. A device clock set back below the mark cannot make an older proof or
-  leaf valid again. A device clock that is behind real time, but above the mark, behaves as before.
-- The SDK stores the mark next to the minimum leaf not-before, in the same SharedPreferences. When a
-  write is lost, the SDK keeps the value in memory for the process and accepts the response. A value
-  that a backup restore brings back is lower, so it is safe.
-  Several SDK cores share the same SharedPreferences instance, and each update locks it, so a lower value
-  never overwrites a higher one.
+- Every time check of the proof and the chain uses `effectiveNow`: the highest of the device clock, the release
+  build floor (`ResponseSigningVerifier.BUILD_FLOOR`), and the issued-at high-water mark of the trust anchor.
+  An expiry gives `expired-proof`.
+- The high-water mark is the highest `issued-at` of a fully verified response, per trust anchor. It never goes
+  down. One response raises it to at most the device clock plus 30 s.
 - The 30 s backward-step allowance (above) applies to the device clock. It never lowers `effectiveNow`.
 
-Minimum leaf not-before revocation (draft wire; the edge does not send it in this prototype):
+Minimum leaf not-before (draft wire; the edge does not send it in this prototype):
 
-- A response can carry `x-datadog-feature-flags-minimum-leaf-not-before`: unix seconds, one canonical
-  decimal value. The SDK acts on it only when the signature covers it. It ignores a value that is not
-  covered.
-- The SDK accepts the value only from a fully verified response. It ignores a value that is
-  lower than the stored value. It ignores a value that is greater than the `notBefore` of the
-  leaf in the same response, with the reason `minimum-not-before-ignored`, because a response
-  must never revoke its own leaf.
-- The SDK stores the highest value per trust anchor (the key is SHA-256 of the root DER) in
-  SharedPreferences, next to the issued-at high-water mark. These are the only data that `REQUIRED`
-  mode persists. They hold no flag data.
-- On each verification, the SDK rejects a leaf whose `notBefore` is lower than the stored value,
-  with the reason `revoked-certificate`. `REQUIRED` fails closed, and `OBSERVE` accepts the
-  response as unverified. Both modes store new values.
-- The floor applies to leaves only. The SDK never compares it with intermediates, so a new leaf
-  under older, long-lived intermediates still verifies.
+- The SDK acts on `x-datadog-feature-flags-minimum-leaf-not-before` (unix seconds, one canonical decimal value)
+  only from a fully verified response whose signature covers it. It keeps the highest value per trust anchor.
+  It ignores a value above the leaf `notBefore` of the same response (`minimum-not-before-ignored`).
+- A leaf whose `notBefore` is lower than the stored value gives `revoked-certificate`. `REQUIRED` fails closed,
+  and `OBSERVE` accepts the response as unverified. The floor applies to leaves only, never to intermediates.
+- The SDK stores the floor and the high-water mark per trust anchor (SHA-256 of the root DER) in
+  SharedPreferences. These are the only data that `REQUIRED` mode persists. Each update locks the
+  SharedPreferences, so a lower value never overwrites a higher one. When a write is lost, the SDK keeps the
+  value in memory for the process.
 
 ```kotlin
 @OptIn(ExperimentalFlagsApi::class)
@@ -306,45 +255,12 @@ val strictConfig = FlagsConfiguration.Builder()
     .build()
 ```
 
-Observe mode keeps one persisted entry per client, under the key `flags-…signing-v1-observe-state-<client name>`.
-No client name can produce this key. The entry is tagged with a hash of the request scope: the
-emitted token, endpoint and query, environment, evaluation context, and bound request headers. The RUM
-application ID is not part of the scope. When a transport changes the request, the entry uses the
-scope of the request that the transport sent. A client built in another signing mode removes the
-entries that this mode left on disk.
-The client reads the observe entry only after it forms the request, so the first opt-in is a cold start.
-Old client-name-only cache entries are not imported. A valid proof also creates a separate
-verified memory fallback, which unsigned observations cannot overwrite or extend.
-Persisted entries are never treated as verified.
+`OBSERVE` keeps one persisted entry per client (`flags-…signing-v1-observe-state-<client name>`), tagged with a
+hash of the request scope. The RUM application ID is not part of the scope. A client built in another signing
+mode removes these entries. Persisted entries are never treated as verified, and unsigned observations cannot
+overwrite or extend the verified memory fallback.
 
-The draft verifies complete buffered JSON assignment responses over HTTPS, before parsing
-or installing them. It does not introduce a streaming protocol. The shared conformance
-corpus and native host-JVM tests are development evidence; Android device/provider tests,
-iOS API review, production anchor provisioning, and operational rollout approval remain
-release prerequisites.
-
-The signing fixtures come from ffe-system-test-data through the shared fixture pipeline. Two sources in
-`ci/feature-flags-precomputed-fixtures.json` pin the RFC 9421 profile corpus and
-`response-signing/chain/`. The fetch writes them to the git-ignored `src/test/resources/response-signing-v1/` and
-`src/test/resources/response-signing-chain/` folders before unit tests and instrumented test assets are built.
-`SOURCE.json` in each folder records the commit and file checksums.
-A case `anchor_der_base64` replaces the file anchor for that case.
-Clients do not run the `signing_cases`, because they hold no signing keys.
-`rejection_reason` is a rule code; the tests do not compare native error messages.
-`ResponseSigningV1ConformanceTest` runs every response case. It asserts the decision, the `sdk_reason`, the
-exact signature base of each accepted case, and the rule code outside the chain rules. OkHttp keeps repeated
-field lines apart, so the test also asserts the `rule_code_informative` codes. A `platform_dependent` case must only
-reject. The Android instrumented test checks the corpus checksum and counts and asserts each decision and
-`sdk_reason` with the device crypto providers. `ResponseSigningV1Test` tests each verifier rule with responses
-that it signs with the chain credentials.
-`ResponseSigningChainTest` adds test-CA-issued chains and minted profile cases, including
-nonminimal KeyUsage named bits, with the fetched test-only credentials in `src/test/resources/response-signing-chain/`.
-
-```shell
-python3 ci/sync-feature-flags-precomputed-fixtures.py
-python3 ci/sync-feature-flags-precomputed-fixtures.py --verify
-./gradlew :features:dd-sdk-android-flags:connectedDebugAndroidTest
-```
+The signing tests are in [Shared precomputed response tests](#shared-precomputed-response-tests).
 
 #### Disable RUM integration
 
@@ -909,3 +825,17 @@ A PR that changes only the pin runs the `test:single-fit-flags` GitLab job, whic
 It waits when an update PR is already open. Normal SDK CI must pass before merge.
 Merge the upstream fixture contract before merging its consumer PRs.
 The update workflow never merges or publishes an SDK release.
+
+### Response signing tests
+
+Three more sources pin the signing corpora: `response-signing-v1` (the RFC 9421 profile corpus),
+`response-signing-chain` and `response-signing-ffe-v1`. The fetch writes them to git-ignored folders in
+`features/dd-sdk-android-flags/src/test/resources/`.
+
+- `ResponseSigningV1ConformanceTest` runs every v1 response case. It asserts the decision, the `sdk_reason`, the
+  exact signature base of each accepted case, and the rule code outside the chain rules.
+- `ResponseSigningFfeV1ConformanceTest` runs every ffe-v1 chain case.
+- The instrumented test checks the corpus checksum and counts, and asserts each decision and `sdk_reason` with
+  the device crypto providers: `./gradlew :features:dd-sdk-android-flags:connectedDebugAndroidTest`.
+- `ResponseSigningV1Test`, `ResponseSigningChainTest` and `ResponseSigningChainHardeningTest` keep only the
+  checks that the corpus does not have.
