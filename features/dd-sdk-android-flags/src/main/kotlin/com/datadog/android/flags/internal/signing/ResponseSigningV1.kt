@@ -357,6 +357,12 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
 
         /** Android only: one code for every v1 chain rule (rule 8); the v1 checks do not name the rule. */
         const val CHAIN = "chain"
+
+        // The RC certificate profile rules that have their own code, in check order.
+        const val LEAF_SAN = "leaf-san"
+        const val NAME_CONSTRAINTS = "name-constraints"
+        const val NAME_CONSTRAINTS_PERMITTED = "name-constraints-permitted"
+        const val LEAF_SITE_HOST = "leaf-site-host"
         const val CERTIFICATE_TIME = "certificate-time"
         const val RESPONSE_DIGEST_SYNTAX = "response-digest-syntax"
         const val RESPONSE_DIGEST = "response-digest"
@@ -374,6 +380,10 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
             RESPONSE_TIME to ResponseSigningFailureReason.EXPIRED_PROOF,
             CERTIFICATE_TIME to ResponseSigningFailureReason.EXPIRED_PROOF,
             CHAIN to ResponseSigningFailureReason.INVALID_CERTIFICATE,
+            LEAF_SAN to ResponseSigningFailureReason.INVALID_CERTIFICATE,
+            NAME_CONSTRAINTS to ResponseSigningFailureReason.INVALID_CERTIFICATE,
+            NAME_CONSTRAINTS_PERMITTED to ResponseSigningFailureReason.INVALID_CERTIFICATE,
+            LEAF_SITE_HOST to ResponseSigningFailureReason.INVALID_CERTIFICATE,
             RESPONSE_DIGEST to ResponseSigningFailureReason.INVALID_SIGNATURE,
             SIGNATURE_MISMATCH to ResponseSigningFailureReason.INVALID_SIGNATURE
         ) + listOf(

@@ -9,9 +9,9 @@
 package com.datadog.android.flags
 
 import com.datadog.android.Datadog
-import com.datadog.android.DatadogSite
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
+import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_EVALUATIONS_FEATURE_NAME
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
 import com.datadog.android.api.feature.Feature.Companion.RUM_FEATURE_NAME
@@ -42,7 +42,7 @@ import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
 import com.datadog.android.flags.internal.repository.SigningFlagsRepository
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.internal.signing.ResponseSigningContext
-import com.datadog.android.flags.internal.signing.ResponseSigningTrustRoots
+import com.datadog.android.flags.internal.signing.ResponseSigningEnvironment
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionDetails
@@ -439,14 +439,15 @@ interface FlagsClient {
     companion object {
         private const val SIGNING_MILLIS_PER_SECOND = 1000
         private const val RESPONSE_SIGNING_STAGING_ONLY =
-            "Flags response signing is supported only on the Datadog staging site in this SDK version. " +
+            "Flags response signing is supported only on the Datadog staging site and its flags endpoint in this SDK" +
+                " version. " +
                 "Production support comes in a later release."
         internal val RESPONSE_SIGNING_REQUIRED_UNAVAILABLE_MESSAGE =
             ResponseSigningFailureReason.UNSUPPORTED_SITE.message +
-                " ResponseSigningMode.REQUIRED fails every flag fetch on this site and sends no request." +
+                " ResponseSigningMode.REQUIRED fails every flag fetch on this site or endpoint and sends no request." +
                 " Remove ResponseSigningMode.REQUIRED or use ResponseSigningMode.OBSERVE."
         internal const val RESPONSE_SIGNING_OBSERVE_UNAVAILABLE_MESSAGE = RESPONSE_SIGNING_STAGING_ONLY +
-            " ResponseSigningMode.OBSERVE has no effect on this site: requests are sent without signing," +
+            " ResponseSigningMode.OBSERVE has no effect on this site or endpoint: requests are sent without signing," +
             " and flags are not verified."
         private const val DEFAULT_CLIENT_NAME = "default"
 
@@ -544,9 +545,9 @@ interface FlagsClient {
             val signingDatadogContext = flagsFeature.signingContext?.let {
                 (featureSdkCore as? InternalSdkCore)?.getDatadogContext()
             }
-            val signingContext = flagsFeature.signingContext?.takeIf {
-                signingAvailable(featureSdkCore, signingMode, signingDatadogContext?.site)
-            }
+            val signingSetup =
+                signingSetup(featureSdkCore, configuration, flagsFeature.signingContext, signingDatadogContext)
+            val signingContext = signingSetup?.first
             val unsupportedSigningError = unsupportedSigningError(signingMode, signingContext)
             val experimentationOptOut = ExperimentationOptOut(
                 experimentationOptOutMode,
@@ -559,9 +560,10 @@ interface FlagsClient {
             val networkExecutorService = featureSdkCore.createSingleThreadExecutorService(
                 executorContext = FLAGS_NETWORK_EXECUTOR_NAME
             )
-            val signing = signingContext?.let { context ->
+            val signing = signingSetup?.let { (context, environment) ->
                 configuration.responseSigningFactory?.state(
                     configuration.responseSigning,
+                    environment,
                     featureSdkCore.internalLogger,
                     context = context,
                     minimumNotBefore = flagsFeature.minimumNotBefore,
@@ -720,15 +722,20 @@ interface FlagsClient {
             null
         }
 
-        // The staging site is the only site with a pinned anchor. Elsewhere OBSERVE keeps today's requests.
-        private fun signingAvailable(
+        // Only the staging flags endpoint has pinned anchors. Elsewhere OBSERVE keeps today's requests.
+        private fun signingSetup(
             featureSdkCore: FeatureSdkCore,
-            mode: ResponseSigningMode,
-            site: DatadogSite?
-        ): Boolean {
-            val available = ResponseSigningTrustRoots.isAvailable(site)
-            if (!available) {
-                val required = mode == ResponseSigningMode.REQUIRED
+            configuration: FlagsConfiguration,
+            signingContext: ResponseSigningContext?,
+            datadogContext: DatadogContext?
+        ): Pair<ResponseSigningContext, ResponseSigningEnvironment>? {
+            if (signingContext == null) return null
+            val environment = configuration.responseSigning.environment(
+                datadogContext?.site,
+                configuration.customFlagEndpoint
+            )
+            if (environment == null) {
+                val required = configuration.responseSigning.mode == ResponseSigningMode.REQUIRED
                 featureSdkCore.internalLogger.log(
                     if (required) InternalLogger.Level.ERROR else InternalLogger.Level.WARN,
                     InternalLogger.Target.USER,
@@ -742,7 +749,7 @@ interface FlagsClient {
                     onlyOnce = true
                 )
             }
-            return available
+            return environment?.let { signingContext to it }
         }
 
         private fun createRumEvaluationLogger(featureSdkCore: FeatureSdkCore): RumEvaluationLogger {

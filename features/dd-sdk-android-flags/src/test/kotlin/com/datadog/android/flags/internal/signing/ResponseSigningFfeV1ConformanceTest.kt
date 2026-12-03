@@ -25,8 +25,8 @@ import java.lang.reflect.Method
  * parsers of [ResponseSigningV1], [ResponseSigningVerifier.chain], and, for a case with a leaf signature, the r || s
  * rules and [verifySignature].
  *
- * The verdict is normative. The SDK reports one rule code for every v1 chain rule, so the test compares the rule
- * code only for the leaf signature rules.
+ * The verdict is normative. The SDK reports one rule code for most v1 chain rules, so the test compares the rule
+ * code only for the leaf signature rules and the RC profile rules that have their own code.
  *
  * The chain step also checks the RFC 9421 proof window, which needs `expires > now`. A case with
  * `expires == now` tests only the chain, so the test passes `expires = now + 1`. This cannot change a certificate
@@ -56,7 +56,10 @@ internal class ResponseSigningFfeV1ConformanceTest {
                     } else {
                         assertThat(got).describedAs(id).isNotNull()
                         val code = want["rule_code"].asString
-                        if (code in SIGNATURE_RULES) assertThat(got).describedAs(id).isEqualTo(code)
+                        val profileRule = (code in PROFILE_RULES || got in PROFILE_RULES) && id !in SERIAL_FIRST
+                        if (code in SIGNATURE_RULES || profileRule) {
+                            assertThat(got).describedAs(id).isEqualTo(code)
+                        }
                     }
                 }
             }
@@ -68,7 +71,10 @@ internal class ResponseSigningFfeV1ConformanceTest {
         val now = case["now"].asLong
         val created = case["created"].asLong
         val expires = case["expires"].asLong.let { if (it == now) now + 1 else it }
-        val verifier = ResponseSigningVerifier(listOf(case["root_b64"].asString))
+        val verifier = ResponseSigningVerifier(
+            listOf(case["root_b64"].asString),
+            leafHost = "ff-cdn." + case["site"].asString
+        )
         val v1 = ResponseSigningV1(verifier)
         return try {
             val leaf = LEAF_HEADER.invoke(
@@ -125,13 +131,32 @@ internal class ResponseSigningFfeV1ConformanceTest {
 
     private companion object {
         const val FOLDER = "response-signing-ffe-v1"
-        const val GROUP_COUNT = 9
+        const val GROUP_COUNT = 10
 
         val SIGNATURE_RULES = setOf(
             ResponseSigningV1.SIGNATURE_LENGTH,
             ResponseSigningV1.SIGNATURE_ENCODING,
             ResponseSigningV1.SIGNATURE_HIGH_S,
             ResponseSigningV1.SIGNATURE_MISMATCH
+        )
+
+        val PROFILE_RULES = setOf(
+            ResponseSigningV1.LEAF_SAN,
+            ResponseSigningV1.NAME_CONSTRAINTS,
+            ResponseSigningV1.NAME_CONSTRAINTS_PERMITTED,
+            ResponseSigningV1.LEAF_SITE_HOST
+        )
+
+        /**
+         * Cases with a serial of more than 20 octets and a leaf SAN without the site host. The SDK rejects the serial
+         * when it reads the certificate, so it reports `chain`; the corpus reports `leaf-site-host`. Both reject.
+         */
+        val SERIAL_FIRST = setOf(
+            "v1-fuzz-regressions/fuzz_036",
+            "v1-fuzz-regressions/fuzz_038",
+            "v1-fuzz-regressions/fuzz_068",
+            "v1-fuzz-regressions/fuzz_083",
+            "v1-fuzz-regressions/fuzz_092"
         )
 
         /** Cases where the SDK is deliberately stricter than the ffe-v1 profile. There is none. */

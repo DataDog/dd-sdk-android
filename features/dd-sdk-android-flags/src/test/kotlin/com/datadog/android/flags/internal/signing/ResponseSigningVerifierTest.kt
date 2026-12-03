@@ -24,27 +24,50 @@ import java.security.cert.X509Certificate
 
 internal class ResponseSigningVerifierTest {
     @TestFactory
-    fun `M allow signing only on the staging site W isAvailable()`(): List<DynamicTest> =
+    fun `M allow signing only on the staging endpoint W environment() {site endpoint}`(): List<DynamicTest> =
         DatadogSite.values().map { site ->
             DynamicTest.dynamicTest(site.name) {
                 // When
-                val result = ResponseSigningTrustRoots.isAvailable(site)
+                val result = ResponseSigningConfiguration(ResponseSigningMode.REQUIRED).environment(site, null)
                 // Then
-                assertThat(result).isEqualTo(site == DatadogSite.STAGING)
+                assertThat(result).isEqualTo(ResponseSigningTrustRoots.STAGING.takeIf { site == DatadogSite.STAGING })
             }
         } + DynamicTest.dynamicTest("unknown site") {
-            assertThat(ResponseSigningTrustRoots.isAvailable(null)).isFalse()
+            assertThat(ResponseSigningConfiguration().environment(null, null)).isNull()
         }
 
+    @TestFactory
+    fun `M match the endpoint origin W environment() {custom endpoint on staging}`(): List<DynamicTest> = listOf(
+        "https://preview.ff-cdn.datad0g.com/precompute-assignments" to true,
+        "https://PREVIEW.ff-cdn.datad0g.com:443/other/path?x=1" to true,
+        "https://ff-cdn.datad0g.com/precompute-assignments" to false,
+        "https://preview.ff-cdn.datad0g.com:8443/precompute-assignments" to false,
+        "http://preview.ff-cdn.datad0g.com/precompute-assignments" to false,
+        "https://proxy.example.com/precompute-assignments" to false,
+        "not a url" to false
+    ).map { (endpoint, expected) ->
+        DynamicTest.dynamicTest(endpoint) {
+            // When
+            val result = ResponseSigningConfiguration(ResponseSigningMode.REQUIRED)
+                .environment(DatadogSite.STAGING, endpoint)
+            // Then
+            assertThat(result).isEqualTo(ResponseSigningTrustRoots.STAGING.takeIf { expected })
+        }
+    }
+
     @Test
-    fun `M pin only the staging root W anchors {production configuration}`() {
+    fun `M pin only the staging root W environment() {production configuration}`() {
         // When
-        val anchors = ResponseSigningConfiguration(ResponseSigningMode.REQUIRED).anchors
+        val environment = checkNotNull(
+            ResponseSigningConfiguration(ResponseSigningMode.REQUIRED).environment(DatadogSite.STAGING, null)
+        )
         // Then
-        assertThat(anchors).containsExactly(ResponseSigningTrustRoots.STAGING_ROOT)
-        val der = checkNotNull(anchors.single().decodeBase64())
+        assertThat(environment.roots).containsExactly(ResponseSigningTrustRoots.STAGING_ROOT)
+        assertThat(environment.origin).isEqualTo("https://preview.ff-cdn.datad0g.com")
+        assertThat(environment.leafHost).isEqualTo("ff-cdn.datad0g.com")
+        val der = checkNotNull(environment.roots.single().decodeBase64())
         assertThat(der.sha256().hex()).isEqualTo(STAGING_ROOT_SHA256)
-        assertThat(der.base64()).isEqualTo(anchors.single())
+        assertThat(der.base64()).isEqualTo(environment.roots.single())
     }
 
     @Test
@@ -66,14 +89,19 @@ internal class ResponseSigningVerifierTest {
     }
 
     @Test
-    fun `M keep test roots out of production W anchors {test override}`() {
+    fun `M keep test roots out of production W environment() {test override}`() {
         // Given
         val roots = mutableListOf(resource("corpus.json")["anchor_der_base64"].asString)
+        val configuration = ResponseSigningConfiguration(ResponseSigningMode.REQUIRED, roots.toList())
         // When
-        val anchors = ResponseSigningConfiguration(ResponseSigningMode.REQUIRED, roots.toList()).anchors
+        val environment = configuration.environment(DatadogSite.STAGING, "http://localhost:8080/flags")
         roots.clear()
         // Then
-        assertThat(anchors).hasSize(1).doesNotContain(ResponseSigningTrustRoots.STAGING_ROOT)
+        checkNotNull(environment)
+        assertThat(environment.roots).hasSize(1).doesNotContain(ResponseSigningTrustRoots.STAGING_ROOT)
+        assertThat(environment.origin).isNull()
+        assertThat(environment.leafHost).isEqualTo(ResponseSigningTrustRoots.STAGING.leafHost)
+        assertThat(configuration.environment(DatadogSite.US1, null)).isNull()
     }
 
     @TestFactory

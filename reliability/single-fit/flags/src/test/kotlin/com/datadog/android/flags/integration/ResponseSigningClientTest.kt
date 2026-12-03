@@ -603,17 +603,24 @@ internal class ResponseSigningClientTest {
     }
 
     @Test
-    fun `M reject test chains W setEvaluationContext() {required with the pinned staging anchor}`() {
+    fun `M fail closed without a request W setEvaluationContext() {REQUIRED, custom endpoint not in the table}`() {
         // Given
         create(ResponseSigningMode.REQUIRED, roots = null)
+        val failures = mutableListOf<Throwable>()
+        val callback = object : EvaluationContextCallback {
+            override fun onSuccess() = Unit
+            override fun onFailure(error: Throwable) {
+                failures += error
+            }
+        }
         // When
-        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
-        queue.removeFirst().run()
+        testedClient.setEvaluationContext(EvaluationContext("subject"), callback)
+        while (queue.isNotEmpty()) queue.removeFirst().run()
         // Then
-        assertThat(requests).hasSize(1)
-        assertThat(requests.single().header("accept-signature"))
-            .contains("tag=\"datadog.feature-flags.precomputed-assignments.v1\"")
-        assertThat(requests.single().header(PREFIX + "signature-version")).isNull()
+        assertThat(requests).isEmpty()
+        assertThat(failures).singleElement().isInstanceOf(FlagsResponseSigningException::class.java)
+        assertThat((failures.single() as FlagsResponseSigningException).reason)
+            .isEqualTo(ResponseSigningFailureReason.UNSUPPORTED_SITE)
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
         assertThat(store.operations).isZero()
     }

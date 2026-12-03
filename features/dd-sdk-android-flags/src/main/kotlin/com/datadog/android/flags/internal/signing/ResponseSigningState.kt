@@ -8,10 +8,13 @@
 
 package com.datadog.android.flags.internal.signing
 
+import com.datadog.android.DatadogSite
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.ResponseSigningMode
+import com.datadog.android.flags.internal.getFlagsEndpoint
+import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
 import com.datadog.android.flags.model.EvaluationContext
 import okhttp3.Headers
 import okhttp3.Request
@@ -21,7 +24,7 @@ import java.security.SecureRandom
 
 /**
  * @param mode the customer opt-in; OFF sends today's requests unchanged
- * @param testTrustedRoots test-only anchors; empty in production, which pins [ResponseSigningTrustRoots.STAGING_ROOT]
+ * @param testTrustedRoots test-only anchors; empty in production, which uses [ResponseSigningTrustRoots]
  * @param expireVerifiedFlags REQUIRED only: true stops serving verified flags at proof expiry instead of going stale
  * @param buildFloor the verifier clock floor in unix seconds; tests that replay older fixtures set 0
  */
@@ -31,13 +34,22 @@ internal data class ResponseSigningConfiguration(
     val expireVerifiedFlags: Boolean = false,
     val buildFloor: Long = ResponseSigningVerifier.BUILD_FLOOR
 ) {
-    val anchors: List<String> get() = testTrustedRoots.ifEmpty { listOf(ResponseSigningTrustRoots.STAGING_ROOT) }
+    /**
+     * The environment of the flags request endpoint ([customFlagEndpoint], else the [site] endpoint), or null: then
+     * signing is not available. Test roots replace the roots of the site environment and admit any origin.
+     */
+    fun environment(site: DatadogSite?, customFlagEndpoint: String?): ResponseSigningEnvironment? {
+        val siteEndpoint = site?.getFlagsEndpoint(PrecomputedAssignmentsRequestFactory.PREVIEW_CUSTOMER_DOMAIN)
+        if (testTrustedRoots.isEmpty()) return ResponseSigningTrustRoots.environment(customFlagEndpoint ?: siteEndpoint)
+        return ResponseSigningTrustRoots.environment(siteEndpoint)?.copy(origin = null, roots = testTrustedRoots)
+    }
 }
 
 /** Serializes request generations with admission; no response can change trust anchors. */
 @Suppress("TooManyFunctions") // Each generation, scope and admission check is a separate locked operation.
 internal class ResponseSigningState(
     val configuration: ResponseSigningConfiguration,
+    environment: ResponseSigningEnvironment,
     private val logger: InternalLogger,
     private val context: ResponseSigningContext = ResponseSigningContext(),
     minimumNotBefore: MinimumNotBeforeStore = InMemoryMinimumNotBeforeStore(),
@@ -51,7 +63,13 @@ internal class ResponseSigningState(
     private var requestedContext: EvaluationContext? = null
     private var expectedScope: String? = null
     val verifier =
-        ResponseSigningVerifier(configuration.anchors, minimumNotBefore, configuration.buildFloor) { reason ->
+        ResponseSigningVerifier(
+            environment.roots,
+            minimumNotBefore,
+            configuration.buildFloor,
+            leafHost = environment.leafHost,
+            origin = environment.origin
+        ) { reason ->
             // Draft revocation details stay in debug output; telemetry carries only the shared event.
             logger.log(
                 InternalLogger.Level.INFO,

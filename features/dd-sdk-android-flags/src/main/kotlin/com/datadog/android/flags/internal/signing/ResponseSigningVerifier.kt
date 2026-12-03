@@ -50,6 +50,9 @@ internal data class VerifiedResponse(
  * verified responses
  * @param buildFloor unix seconds below which the verifier never moves its clock; production passes [BUILD_FLOOR], and
  * 0 turns it off for fixtures that run at older times
+ * @param leafHost the host that one leaf SAN dNSName must equal (ASCII case-insensitive), from the endpoint table
+ * @param origin the endpoint origin that the anchors are for; another request origin has no anchor. Null (tests only)
+ * admits any origin
  * @param report receives [REVOKED_CERTIFICATE] and [MINIMUM_NOT_BEFORE_IGNORED]
  */
 // Time windows, DER OIDs and integer widths are frozen protocol constants; v1 shares the chain and state functions.
@@ -58,6 +61,8 @@ internal class ResponseSigningVerifier(
     anchors: List<String>,
     private val minimumNotBefore: MinimumNotBeforeStore = InMemoryMinimumNotBeforeStore(),
     private val buildFloor: Long = 0L,
+    private val leafHost: String = ResponseSigningTrustRoots.STAGING.leafHost,
+    private val origin: String? = null,
     private val report: (String) -> Unit = {}
 ) {
     private val anchors = anchors.toList()
@@ -120,6 +125,11 @@ internal class ResponseSigningVerifier(
         elapsedMs: Long
     ): VerifiedResponse {
         signingCheck(anchors.isNotEmpty(), ResponseSigningFailureReason.MISSING_ANCHOR)
+        // The second check after the client gate: the anchors are for one endpoint origin only.
+        signingCheck(
+            origin == null || ResponseSigningTrustRoots.origin(request.url) == origin,
+            ResponseSigningFailureReason.MISSING_ANCHOR
+        )
         return v1.verify(request, status, headers, body, now, elapsedMs)
     }
 
@@ -192,31 +202,49 @@ internal class ResponseSigningVerifier(
         val leaf = certificate(leafBytes)
         // Index 0 issued the leaf; each next intermediate issued the previous one.
         val intermediates = chainBytes.map { certificate(it) }
+        // Profile order: the leaf (SAN first), then each intermediate (nameConstraints first).
+        val names = leaf.subjectAltNames()
+        signingCheck(NAME_CONSTRAINTS_OID !in leaf.extensions, rule = NAME_CONSTRAINTS)
         leaf.restrictLeaf()
-        intermediates.forEachIndexed { index, intermediate -> intermediate.restrictIntermediate(index) }
+        val constraints = intermediates.mapIndexed { index, intermediate ->
+            intermediate.permittedSubtrees().also { intermediate.restrictIntermediate(index) }
+        }
         val last = intermediates[intermediates.size - 1]
-        val anchor = anchors.asSequence().mapNotNull { root ->
+        val issuers = anchors.mapNotNull { root ->
             try {
                 val rootBytes = base64(root, 4096)
-                val rootId = rootBytes.signingBytes().sha256().hex()
-                certificate(rootBytes).takeIf { parent ->
-                    parent.covers(effectiveNow(rootId, now), issued, expires) &&
-                        parent.admitsChain(intermediates.size) && last.issuedBy(parent)
-                }?.let { rootId }
+                val parent = certificate(rootBytes)
+                if (last.issuedBy(parent)) rootBytes.signingBytes().sha256().hex() to parent else null
             } catch (_: GeneralSecurityException) {
                 null
             } catch (_: IllegalArgumentException) {
                 null
             }
-        }.firstOrNull()
-        // A root that issued the chain but is outside its validity is a time failure, not a path failure.
-        signingCheck(
-            anchor != null || !issuedByRootOutsideValidity(last, intermediates.size),
-            ResponseSigningFailureReason.EXPIRED_PROOF
-        )
+        }
+        val anchor = issuers.firstOrNull { (rootId, parent) ->
+            parent.covers(effectiveNow(rootId, now), issued, expires) && parent.admitsChain(intermediates.size)
+        }?.first
+        if (anchor == null) {
+            signingCheck(issuers.none { NAME_CONSTRAINTS_OID in it.second.extensions }, rule = NAME_CONSTRAINTS)
+            // A root that issued the chain but is outside its validity is a time failure, not a path failure.
+            signingCheck(
+                issuers.none { it.second.admitsChain(intermediates.size) },
+                ResponseSigningFailureReason.EXPIRED_PROOF
+            )
+        }
         signingCheck(anchor != null && leaf.issuedBy(intermediates[0]))
         signingCheck(intermediates.zipWithNext().all { (child, parent) -> child.issuedBy(parent) })
         val anchorId = anchor ?: signingFailure()
+        // Each name-constrained intermediate applies; the subtrees of one certificate are a union.
+        signingCheck(
+            constraints.all { permitted ->
+                permitted == null || names.all { name -> permitted.any { within(name, it) } }
+            },
+            rule = NAME_CONSTRAINTS_PERMITTED
+        )
+        signingCheck(names.any { it.equals(leafHost, ignoreCase = true) }, rule = LEAF_SITE_HOST)
+        // The issuance policy bound; the build floor relies on it to expire every leaked leaf.
+        signingCheck(leaf.notAfter - leaf.notBefore <= MAX_LEAF_LIFETIME_SECONDS)
         val at = effectiveNow(anchorId, now)
         // The proof window again, at the anchor clock that the high-water mark raised.
         signingCheck(inWindow(at, issued, expires), ResponseSigningFailureReason.EXPIRED_PROOF, PROOF_TIME_RULE)
@@ -225,17 +253,6 @@ internal class ResponseSigningVerifier(
             ResponseSigningFailureReason.EXPIRED_PROOF
         )
         return VerifiedChain(leaf, intermediates, anchorId, at)
-    }
-
-    private fun issuedByRootOutsideValidity(last: Certificate, count: Int): Boolean = anchors.any { root ->
-        try {
-            val parent = certificate(base64(root, 4096))
-            parent.admitsChain(count) && last.issuedBy(parent)
-        } catch (_: GeneralSecurityException) {
-            false
-        } catch (_: IllegalArgumentException) {
-            false
-        }
     }
 
     // Draft leaf-only revocation: runs only after the signature, so only an authentic chain can raise or meet the
@@ -281,16 +298,26 @@ internal class ResponseSigningVerifier(
             return verifySignature(parent.publicKey, tbs.encoded, signature)
         }
 
+        /** The leaf SAN dNSNames, lowercased: at least one, dNSName entries only, each nonempty. */
+        fun subjectAltNames(): List<String> {
+            val names = extensions[SUBJECT_ALT_NAME]?.second?.let { dnsNames(it) }.orEmpty()
+            signingCheck(names.isNotEmpty(), rule = LEAF_SAN)
+            return names
+        }
+
+        /** The permitted dNSName subtrees of an intermediate, lowercased, or null without nameConstraints. */
+        fun permittedSubtrees(): List<String>? = extensions[NAME_CONSTRAINTS_OID]?.let { (critical, value) ->
+            signingCheck(critical, rule = NAME_CONSTRAINTS)
+            permittedNames(value)
+        }
+
         fun restrictLeaf() {
-            val basic = extensions[BASIC_CONSTRAINTS] ?: signingFailure()
             val usage = extensions[KEY_USAGE] ?: signingFailure()
-            signingCheck(basic.first && usage.first)
-            signingCheck(basic.second.contentEquals(hex("3000")))
-            signingCheck(usage.second.contentEquals(hex("03020780")))
+            signingCheck(usage.first && usage.second.contentEquals(hex("03020780")))
+            // Optional; when present, cA FALSE (the DER default, so omitted) and no path length, critical or not.
+            extensions[BASIC_CONSTRAINTS]?.let { signingCheck(it.second.contentEquals(hex("3000"))) }
             val eku = extendedKeyUsages(extensions[EXTENDED_KEY_USAGE]?.second ?: signingFailure())
-            signingCheck(FFE_ASSIGNMENT_SIGNING_EKU in eku && ANY_EXTENDED_KEY_USAGE !in eku)
-            // The issuance policy bound; the build floor relies on it to expire every leaked leaf.
-            signingCheck(notAfter - notBefore <= MAX_LEAF_LIFETIME_SECONDS)
+            signingCheck(!eku.any { it !in LEAF_EXTENDED_KEY_USAGES })
         }
 
         fun restrictIntermediate(index: Int) {
@@ -301,18 +328,20 @@ internal class ResponseSigningVerifier(
             signingCheck(fields.size == 2 && fields[0].encoded.contentEquals(hex("0101ff")))
             signingCheck(pathLength(fields[1]) >= index)
             signingCheck(usage.second.contentEquals(hex("03020106")))
-            val eku = extensions[EXTENDED_KEY_USAGE]?.second?.let { extendedKeyUsages(it) }
-            signingCheck(eku == null || FFE_ASSIGNMENT_SIGNING_EKU in eku || ANY_EXTENDED_KEY_USAGE in eku)
+            signingCheck(issuerUsage())
         }
 
         /** A pinned root may omit EKU and path length; when present, they must admit this chain. */
         fun admitsChain(count: Int): Boolean {
             val length = extensions[BASIC_CONSTRAINTS]?.second
                 ?.let { basic -> SigningDer.read(basic).sequence().firstOrNull { it.tag == 2 } }
-            val eku = extensions[EXTENDED_KEY_USAGE]?.second?.let { extendedKeyUsages(it) }
-            return (length == null || pathLength(length) >= count) &&
-                (eku == null || FFE_ASSIGNMENT_SIGNING_EKU in eku || ANY_EXTENDED_KEY_USAGE in eku)
+            return (length == null || pathLength(length) >= count) && issuerUsage() &&
+                NAME_CONSTRAINTS_OID !in extensions
         }
+
+        private fun issuerUsage(): Boolean =
+            extensions[EXTENDED_KEY_USAGE]?.second?.let { extendedKeyUsages(it) }
+                ?.any { it in ISSUER_EXTENDED_KEY_USAGES } ?: true
     }
 
     // Explicit checks preserve the restricted certificate profile.
@@ -352,8 +381,10 @@ internal class ResponseSigningVerifier(
             signingCheck(!extensions.containsKey(oid))
             val critical = fields.size == 3
             if (critical) signingCheck(fields[1].encoded.contentEquals(hex("0101ff")))
-            signingCheck(!critical || oid in setOf("551d13", "551d0f", "551d25", "551d0e", "551d23"))
-            signingCheck(oid !in setOf("551d1e", "551d21", "551d24", "551d36"))
+            signingCheck(
+                !critical || oid in setOf("551d13", "551d0f", "551d25", "551d0e", "551d23", "551d11", "551d1e")
+            )
+            signingCheck(oid !in setOf("551d21", "551d24", "551d36"))
             val value = fields[fields.size - 1].value
             SigningDer.read(value)
             if (oid == "551d0e") identifier(value, false)
@@ -408,12 +439,26 @@ internal class ResponseSigningVerifier(
 
         // OID contents (without tag and length) of anyExtendedKeyUsage 2.5.29.37.0.
         private const val ANY_EXTENDED_KEY_USAGE = "551d2500"
+
+        // OID contents (without tag and length) of id-kp-codeSigning 1.3.6.1.5.5.7.3.3.
+        private const val CODE_SIGNING_EKU = "2b06010505070303"
+        private val LEAF_EXTENDED_KEY_USAGES = setOf(FFE_ASSIGNMENT_SIGNING_EKU, CODE_SIGNING_EKU)
+        private val ISSUER_EXTENDED_KEY_USAGES = LEAF_EXTENDED_KEY_USAGES + ANY_EXTENDED_KEY_USAGE
+        private const val SUBJECT_ALT_NAME = "551d11"
+        private const val NAME_CONSTRAINTS_OID = "551d1e"
+        private const val DNS_NAME_TAG = 0x82
+        private const val PERMITTED_SUBTREES_TAG = 0xa0
+        private const val LEAF_SAN = ResponseSigningV1.LEAF_SAN
+        private const val NAME_CONSTRAINTS = ResponseSigningV1.NAME_CONSTRAINTS
+        private const val NAME_CONSTRAINTS_PERMITTED = ResponseSigningV1.NAME_CONSTRAINTS_PERMITTED
+        private const val LEAF_SITE_HOST = ResponseSigningV1.LEAF_SITE_HOST
         const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
         const val REVOKED_CERTIFICATE = "revoked-certificate"
         const val MINIMUM_NOT_BEFORE_IGNORED = "minimum-not-before-ignored"
         private const val MAX_SAFE_INTEGER = 9007199254740991L
         private const val AUTHORITY_KEY_ID = "551d23"
         private const val SUBJECT_KEY_ID = "551d0e"
+        private val VISIBLE_ASCII: IntRange = 0x21..0x7e
         const val MAX_REQUEST_BYTES = 1024 * 1024
         private const val HTTPS_PORT = 443
         private const val HTTP_PORT = 80
@@ -512,6 +557,43 @@ internal class ResponseSigningVerifier(
                 it.value.signingBytes().hex()
             }.toSet()
         }
+
+        // The leaf SAN: dNSName entries only, each nonempty.
+        private fun dnsNames(bytes: ByteArray): List<String> = try {
+            SigningDer.read(bytes).sequence().map { name ->
+                signingCheck(name.tag == DNS_NAME_TAG && name.value.isNotEmpty(), rule = LEAF_SAN)
+                dnsName(name.value, LEAF_SAN)
+            }
+        } catch (exception: SigningCheckException) {
+            signingFailure(rule = exception.rule ?: LEAF_SAN)
+        }
+
+        // Permitted dNSName subtrees only: no excluded subtrees, no minimum or maximum, no empty, leading-dot or
+        // wildcard name.
+        private fun permittedNames(bytes: ByteArray): List<String> = try {
+            val fields = SigningDer.read(bytes).sequence()
+            signingCheck(fields.size == 1 && fields[0].tag == PERMITTED_SUBTREES_TAG, rule = NAME_CONSTRAINTS)
+            val subtrees = fields[0].children
+            signingCheck(subtrees.isNotEmpty(), rule = NAME_CONSTRAINTS)
+            subtrees.map { subtree ->
+                val base = subtree.sequence()
+                signingCheck(base.size == 1 && base[0].tag == DNS_NAME_TAG, rule = NAME_CONSTRAINTS)
+                dnsName(base[0].value, NAME_CONSTRAINTS).also {
+                    signingCheck(it.isNotEmpty() && !it.startsWith(".") && '*' !in it, rule = NAME_CONSTRAINTS)
+                }
+            }
+        } catch (exception: SigningCheckException) {
+            signingFailure(rule = exception.rule ?: NAME_CONSTRAINTS)
+        }
+
+        // IA5String with visible ASCII only, lowercased for the ASCII case-insensitive match.
+        private fun dnsName(value: ByteArray, rule: String): String {
+            signingCheck(!value.any { it.toInt() !in VISIBLE_ASCII }, rule = rule)
+            return value.toString(Charsets.US_ASCII).lowercase(Locale.US)
+        }
+
+        /** [name] equals [subtree] or ends with "." + [subtree]. A `*` is an ordinary character. */
+        private fun within(name: String, subtree: String): Boolean = name == subtree || name.endsWith(".$subtree")
 
         // Decode a non-negative DER INTEGER; values beyond Long saturate because they admit any chain depth.
         private fun pathLength(node: SigningDer): Long {

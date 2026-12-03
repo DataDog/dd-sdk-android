@@ -25,6 +25,8 @@ import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.Signature
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.security.spec.PKCS8EncodedKeySpec
 
 /**
@@ -132,7 +134,7 @@ internal class ResponseSigningV1Test {
     @Test
     fun `M report an expired proof W verification() {root not yet valid}`() {
         // Given
-        now = ROOT_A_NOT_BEFORE - 60
+        now = rootNotBefore() - 60
         val request = request()
 
         // When
@@ -156,6 +158,23 @@ internal class ResponseSigningV1Test {
         // Then
         assertThat(newerResult.failure).isNull()
         assertFailure(olderResult, ResponseSigningFailureReason.EXPIRED_PROOF, ResponseSigningV1.RESPONSE_TIME)
+    }
+
+    @Test
+    fun `M verify only on the table origin W verification() {verifier for one endpoint origin}`() {
+        // Given
+        val request = request()
+        val headers = sign(request)
+        val staging = ResponseSigningVerifier(listOf(root()), origin = ResponseSigningTrustRoots.STAGING.origin)
+        val other = ResponseSigningVerifier(listOf(root()), origin = "https://proxy.example.com")
+
+        // When
+        val accepted = staging.verification(request, 200, headers, BODY, now)
+        val rejected = other.verification(request, 200, headers, BODY, now)
+
+        // Then
+        assertThat(accepted.failure).isNull()
+        assertThat(rejected.failure).isEqualTo(ResponseSigningFailureReason.MISSING_ANCHOR)
     }
 
     // endregion
@@ -340,6 +359,11 @@ internal class ResponseSigningV1Test {
         chainBytes("root-a.pem").toString(Charsets.US_ASCII).lines()
             .filter { it.isNotBlank() && !it.startsWith("-----") }.joinToString("")
 
+    private fun rootNotBefore(): Long = (
+        CertificateFactory.getInstance("X.509").generateCertificate(chainBytes("root-a.pem").inputStream())
+            as X509Certificate
+        ).notBefore.time / 1000
+
     private fun chainResource(name: String): JsonObject =
         JsonParser.parseString(chainBytes(name).toString(Charsets.UTF_8)).asJsonObject
 
@@ -353,8 +377,6 @@ internal class ResponseSigningV1Test {
     companion object {
         private const val NONCE = "00112233445566778899aabbccddeeff"
 
-        // notBefore of response-signing-chain/root-a.pem: 2026-11-18T04:20:19Z.
-        private const val ROOT_A_NOT_BEFORE = 1794975619L
         private const val ALG = "ecdsa-p256-sha256"
         private const val SELECTION_IGNORED = "dd-flag-selection-ignored"
         private const val MINIMUM_LEAF = "x-datadog-feature-flags-minimum-leaf-not-before"

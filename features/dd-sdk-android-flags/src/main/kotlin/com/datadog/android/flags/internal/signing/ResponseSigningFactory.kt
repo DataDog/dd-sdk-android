@@ -24,6 +24,7 @@ internal interface ResponseSigningFactory {
     @Suppress("LongParameterList") // The state needs the client's clocks, logger and identity.
     fun state(
         configuration: ResponseSigningConfiguration,
+        environment: ResponseSigningEnvironment,
         logger: InternalLogger,
         context: ResponseSigningContext,
         minimumNotBefore: MinimumNotBeforeStore,
@@ -43,6 +44,7 @@ internal object ResponseSigningComponents : ResponseSigningFactory {
 
     override fun state(
         configuration: ResponseSigningConfiguration,
+        environment: ResponseSigningEnvironment,
         logger: InternalLogger,
         context: ResponseSigningContext,
         minimumNotBefore: MinimumNotBeforeStore,
@@ -52,6 +54,7 @@ internal object ResponseSigningComponents : ResponseSigningFactory {
         nowSeconds: () -> Long
     ): ResponseSigningState = ResponseSigningState(
         configuration,
+        environment,
         logger,
         context = context,
         minimumNotBefore = minimumNotBefore,

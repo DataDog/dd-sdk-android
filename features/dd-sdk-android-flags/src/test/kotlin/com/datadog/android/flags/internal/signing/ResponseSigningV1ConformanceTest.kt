@@ -36,7 +36,10 @@ internal class ResponseSigningV1ConformanceTest {
             DynamicTest.dynamicTest(case["id"].asString) {
                 // Given
                 val anchor = case["anchor_der_base64"]?.asString ?: corpus["anchor_der_base64"].asString
-                val testedVerifier = ResponseSigningVerifier(listOf(anchor))
+                val testedVerifier = ResponseSigningVerifier(
+                    listOf(anchor),
+                    leafHost = "ff-cdn." + case["site"].asString
+                )
                 val request = request(case.getAsJsonObject("request"))
                 val response = case.getAsJsonObject("response")
 

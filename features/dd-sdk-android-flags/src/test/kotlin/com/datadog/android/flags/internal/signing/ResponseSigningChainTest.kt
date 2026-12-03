@@ -160,15 +160,20 @@ internal class ResponseSigningChainTest {
             ProfileCase("control: two intermediates", true),
             ProfileCase("control: three intermediates", true, pathLengths = listOf(0, 1, 2), rootPathLength = 3),
             ProfileCase("control: one intermediate", true, pathLengths = listOf(0), rootPathLength = 1),
-            ProfileCase("leaf EKU contains FFE and other purposes", true, leafEku = listOf(SERVER_AUTH, FFE, CODE)),
+            ProfileCase("leaf EKU with FFE and codeSigning", true, leafEku = listOf(FFE, CODE)),
+            ProfileCase("leaf EKU contains serverAuth", false, leafEku = listOf(SERVER_AUTH, FFE, CODE)),
             ProfileCase("leaf EKU critical", true, leafEkuCritical = true),
-            ProfileCase("leaf EKU codeSigning only", false, leafEku = listOf(CODE)),
+            ProfileCase("leaf EKU codeSigning only", true, leafEku = listOf(CODE)),
+            ProfileCase("leaf basicConstraints absent", true, leafBasic = null),
+            ProfileCase("leaf basicConstraints not critical", true, leafBasicCritical = false),
+            ProfileCase("leaf SAN absent", false, leafSan = null),
             ProfileCase("leaf EKU other product only", false, leafEku = listOf(OTHER_PRODUCT)),
             ProfileCase("leaf EKU contains anyExtendedKeyUsage", false, leafEku = listOf(FFE, ANY)),
             ProfileCase("leaf EKU absent", false, leafEku = null),
             ProfileCase("leaf EKU empty", false, leafEku = emptyList()),
             ProfileCase("intermediate EKU with FFE", true, intermediateEku = listOf(FFE)),
             ProfileCase("intermediate EKU with anyExtendedKeyUsage", true, intermediateEku = listOf(ANY)),
+            ProfileCase("intermediate EKU codeSigning only", true, intermediateEku = listOf(CODE)),
             ProfileCase("intermediate EKU serverAuth only", false, intermediateEku = listOf(SERVER_AUTH)),
             ProfileCase("intermediate pathLen above index", true, pathLengths = listOf(5, 7)),
             ProfileCase("intermediate pathLen 300 (two-byte INTEGER)", true, pathLengths = listOf(300, 300)),
@@ -185,7 +190,7 @@ internal class ResponseSigningChainTest {
             ProfileCase("root EKU with FFE", true, rootEku = listOf(FFE)),
             ProfileCase("root EKU with anyExtendedKeyUsage", true, rootEku = listOf(ANY)),
             ProfileCase("root EKU with FFE and other purposes", true, rootEku = listOf(CODE, FFE)),
-            ProfileCase("root EKU codeSigning only", false, rootEku = listOf(CODE)),
+            ProfileCase("root EKU codeSigning only", true, rootEku = listOf(CODE)),
             ProfileCase("root EKU other product only", false, rootEku = listOf(OTHER_PRODUCT)),
             ProfileCase("four intermediates", false, pathLengths = listOf(0, 1, 2, 3), rootPathLength = 4)
         )
@@ -667,7 +672,8 @@ internal class ResponseSigningChainTest {
                         listOf(
                             extension(BASIC_CONSTRAINTS, true, "3000".decodeHex().toByteArray()),
                             extension(KEY_USAGE, true, "03020780".decodeHex().toByteArray()),
-                            extension(EKU, false, eku(listOf(FFE)))
+                            extension(EKU, false, eku(listOf(FFE))),
+                            extension(SUBJECT_ALT_NAME, false, san(listOf(LEAF_HOST)))
                         ),
                         notBefore,
                         notAfter
@@ -725,6 +731,9 @@ internal class ResponseSigningChainTest {
         val rootPathLength: Int? = 2,
         val leafEku: List<String>? = listOf(FFE),
         val leafEkuCritical: Boolean = false,
+        val leafBasic: String? = "3000",
+        val leafBasicCritical: Boolean = true,
+        val leafSan: List<String>? = listOf(LEAF_HOST),
         val intermediateEku: List<String>? = null,
         val intermediateBasicCritical: Boolean = true,
         val intermediateKeyUsage: String = "03020106",
@@ -747,11 +756,12 @@ internal class ResponseSigningChainTest {
                 ).also { issuer = it }
             }.reversed()
             val leafKey = keyPair()
-            val leafExtensions = mutableListOf(
-                extension(BASIC_CONSTRAINTS, true, "3000".decodeHex().toByteArray()),
-                extension(KEY_USAGE, true, leafKeyUsage.decodeHex().toByteArray())
+            val leafExtensions = listOfNotNull(
+                leafBasic?.let { extension(BASIC_CONSTRAINTS, leafBasicCritical, it.decodeHex().toByteArray()) },
+                extension(KEY_USAGE, true, leafKeyUsage.decodeHex().toByteArray()),
+                leafEku?.let { extension(EKU, leafEkuCritical, eku(it)) },
+                leafSan?.let { extension(SUBJECT_ALT_NAME, false, san(it)) }
             )
-            leafEku?.let { leafExtensions.add(extension(EKU, leafEkuCritical, eku(it))) }
             val leaf = Minted.mint("ffe-signer", leafKey, issuer, leafExtensions, leafNotBefore, leafNotAfter)
             return MintedChain(
                 root.der.toByteString().base64(),
@@ -848,6 +858,8 @@ internal class ResponseSigningChainTest {
         private const val EKU = "551d25"
         private const val SUBJECT_KEY_ID = "551d0e"
         private const val AUTHORITY_KEY_ID = "551d23"
+        private const val SUBJECT_ALT_NAME = "551d11"
+        private const val LEAF_HOST = "ff-cdn.datad0g.com"
         private const val FFE = "2b06010401868d1f0101"
         private const val OTHER_PRODUCT = "2b06010401868d1f0102"
         private const val ANY = "551d2500"
@@ -868,6 +880,8 @@ internal class ResponseSigningChainTest {
                 eku?.let { extension(EKU, false, eku(it)) }
             )
         }
+
+        fun san(names: List<String>): ByteArray = der(0x30, *names.map { der(0x82, it.toByteArray()) }.toTypedArray())
 
         fun eku(oids: List<String>): ByteArray = der(0x30, *oids.map { der(6, it.hex()) }.toTypedArray())
 

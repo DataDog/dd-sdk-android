@@ -6,9 +6,21 @@
 
 package com.datadog.android.flags.internal.signing
 
-import com.datadog.android.DatadogSite
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** The pinned trust anchor. Responses never supply or replace it. */
+/**
+ * One signing environment: the flags endpoint [origin] (`https://` + authority, see
+ * [ResponseSigningVerifier.authority]), its pinned [roots] (padded base64 DER) and the [leafHost] that one leaf SAN
+ * dNSName must equal. A null [origin] admits any origin; only test roots use it.
+ */
+internal data class ResponseSigningEnvironment(
+    val origin: String?,
+    val roots: List<String>,
+    val leafHost: String
+)
+
+/** The pinned trust anchors, per endpoint. Responses never supply or replace them. */
 internal object ResponseSigningTrustRoots {
 
     /**
@@ -25,6 +37,20 @@ internal object ResponseSigningTrustRoots {
             "EBClAcDvRdYNMAoGCCqGSM49BAMCA0cAMEQCIC6R3Cx6TgUbrKOr+jG2wvrbmNLt97tVUqEOne3nKrdtAiAXfSsjQefOVfiEFg+5" +
             "G3ksGZzZTkfOPxf0Zl1WOqmrgA=="
 
-    /** Signing is available only when the SDK targets the staging site. Production has no anchor yet. */
-    fun isAvailable(site: DatadogSite?): Boolean = site == DatadogSite.STAGING
+    /** The staging flags endpoint. Production has no entry yet. */
+    val STAGING: ResponseSigningEnvironment = ResponseSigningEnvironment(
+        origin = "https://preview.ff-cdn.datad0g.com",
+        roots = listOf(STAGING_ROOT),
+        leafHost = "ff-cdn.datad0g.com"
+    )
+
+    private val ENVIRONMENTS = listOf(STAGING)
+
+    /** The environment of the flags [endpoint] URL, by origin, or null: then signing is not available. */
+    fun environment(endpoint: String?): ResponseSigningEnvironment? {
+        val url = endpoint?.toHttpUrlOrNull() ?: return null
+        return ENVIRONMENTS.firstOrNull { it.origin == origin(url) }
+    }
+
+    fun origin(url: HttpUrl): String = url.scheme + "://" + ResponseSigningVerifier.authority(url)
 }

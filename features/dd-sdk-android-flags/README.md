@@ -110,23 +110,34 @@ ffe-system-test-data `response-signing/v1/PROFILE.md`. Android adds these detail
 
 A failure has the cross-SDK reason code of the table below and a rule code. The rule code goes to the
 `rule` telemetry property and to the maintainer log. It is never in the user message, and it adds no
-telemetry identity. The rule codes and their check order are in the shared corpus `README.md`. Android adds
-three rule codes:
+telemetry identity. The rule codes and their check order are in the shared corpus `README.md`. Android reports
+the corpus codes for the RC certificate profile rules: `leaf-san`, `name-constraints`,
+`name-constraints-permitted` and `leaf-site-host`. Android adds three rule codes:
 
 - `request-shape` (`unsupported-request`): not a POST over HTTPS, user info, a fragment, or a body over 1 MiB.
 - `minimum-leaf-not-before` (`invalid-proof`): a covered value that is not canonical unix seconds.
-- `chain` (`invalid-certificate`): one code for every chain rule.
+- `chain` (`invalid-certificate`): one code for every other chain rule.
 
 A response carries the leaf in `x-datadog-feature-flags-signing-certificate` and 1 to 3 intermediates in
-`x-datadog-feature-flags-signing-chain`. The chain rules are in `PROFILE.md`. The FFE extended key usage
-purpose OID is a placeholder until Datadog assigns the production value.
+`x-datadog-feature-flags-signing-chain`. The chain rules are in `PROFILE.md` and the ffe-v1 corpus `README.md`
+(the RC certificate profile):
+
+- The leaf has a SAN with dNSName entries only. One entry equals the leaf host of the endpoint
+  (`ff-cdn.datad0g.com` for staging), ASCII case-insensitive. The SDK does not use the request host.
+- An intermediate can have a critical nameConstraints extension with permitted dNSName subtrees only. Each leaf SAN
+  entry must be inside the subtrees of each constrained intermediate. The leaf and the root cannot have one.
+- The leaf extended key usage holds only codeSigning or the FFE purpose, or both. An issuer extended key usage is
+  absent, or has codeSigning, the FFE purpose or anyExtendedKeyUsage. The FFE purpose OID is a placeholder until
+  Datadog assigns the production value.
+- The leaf basicConstraints is optional. When present, it has cA FALSE and no path length.
 
 Response signing is disabled by default. A client that does not opt in sends the same
 requests as before and handles responses as before.
 
-Staging only; production is not supported yet. Signing works only when the SDK targets
-`DatadogSite.STAGING`. Production has no root or EKU yet, and support comes in a later release.
-For every other site:
+Staging only; production is not supported yet. Signing works only when the flags request goes to the staging
+endpoint, `https://preview.ff-cdn.datad0g.com`: the SDK targets `DatadogSite.STAGING`, and a custom flag
+endpoint, if set, has this origin. Production has no root or EKU yet, and support comes in a later release.
+For every other site, and for a custom flag endpoint with another origin (for example a proxy):
 
 - `REQUIRED` fails closed. The client logs an error once, sends no assignment request, and fails
   every fetch with `FlagsResponseSigningException` (reason `unsupported-site`). The client state is `Error`, and evaluations
@@ -141,9 +152,10 @@ val flagsConfig = FlagsConfiguration.Builder()
     .build()
 ```
 
-The SDK pins one root: `CN=Datadog Customer Signing Root CA - staging`, SHA-256
-`0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934`. A response never
-supplies the root. The SDK uses no system trust store and downloads no certificates.
+One table (`ResponseSigningTrustRoots`) gives each endpoint origin its roots and its leaf host. An endpoint can
+have more than one root. Staging pins one root: `CN=Datadog Customer Signing Root CA - staging`, SHA-256
+`0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934`. The verifier also checks the request origin
+against the table, and another origin gives `missing-anchor`. A response never supplies the root. The SDK uses no system trust store and downloads no certificates.
 Every certificate, including the root, must satisfy `notBefore <= now < notAfter`. A root that issued the
 chain but is outside its validity gives `expired-proof`, as on iOS and the browser.
 Each child validity must be inside its parent validity. The SDK does not check leaf issuance freshness.
@@ -185,14 +197,14 @@ bytes, serials, URLs or the targeting context.
 | --- | --- |
 | `unsupported-request` | The SDK cannot sign this request shape. |
 | `unavailable-crypto` | The platform crypto API is not available. |
-| `missing-anchor` | No trusted root is configured for this site. |
+| `missing-anchor` | No trusted root is configured for this site or endpoint. |
 | `missing-proof` | The response has no signature headers. |
 | `invalid-proof` | The signature headers are present but not valid. |
 | `response-too-large` | The body is larger than the signed size limit. |
 | `invalid-certificate` | The certificate chain does not chain to the pinned root, or a chain rule fails. |
 | `invalid-signature` | The signature does not match the request and response. |
 | `expired-proof` | The proof is expired or not yet valid. |
-| `unsupported-site` | Signing is not available on this Datadog site. |
+| `unsupported-site` | Signing is not available on this Datadog site or flag endpoint. |
 | `revoked-certificate` | Draft revocation: the leaf is older than the stored minimum leaf not-before. |
 
 When the proof of the last verified response expires in `REQUIRED` mode:
@@ -836,7 +848,9 @@ Three more sources pin the signing corpora: `response-signing-v1` (the RFC 9421 
 
 - `ResponseSigningV1ConformanceTest` runs every v1 response case. It asserts the decision, the `sdk_reason`, the
   exact signature base of each accepted case, and the rule code outside the chain rules.
-- `ResponseSigningFfeV1ConformanceTest` runs every ffe-v1 chain case.
+- `ResponseSigningFfeV1ConformanceTest` runs every ffe-v1 chain case. It asserts the verdict, and the rule code
+  for the leaf signature rules and the RC profile codes. Five fuzz cases have a serial of more than 20 octets and
+  a wrong SAN host: the SDK rejects the serial first and reports `chain`, and the corpus gives `leaf-site-host`.
 - The instrumented test checks the corpus checksum and counts, and asserts each decision and `sdk_reason` with
   the device crypto providers: `./gradlew :features:dd-sdk-android-flags:connectedDebugAndroidTest`.
 - `ResponseSigningV1Test`, `ResponseSigningChainTest` and `ResponseSigningChainHardeningTest` keep only the
