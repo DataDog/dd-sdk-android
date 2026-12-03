@@ -29,8 +29,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -604,9 +602,8 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
         )
     }
 
-    @ParameterizedTest
-    @EnumSource(ImagePrivacy::class)
-    fun `M resolve painter content only when shown W map { image privacy }`(fakeImagePrivacy: ImagePrivacy) {
+    @Test
+    fun `M resolve painter with the image privacy W map()`(@Forgery fakeImagePrivacy: ImagePrivacy) {
         // Given
         val mockSemanticsNode = mockSemanticsNodeWithBound()
         whenever(mockSemanticsUtils.resolveInnerBounds(any(), any())) doReturn rectToBounds(fakeBounds, fakeDensity)
@@ -617,11 +614,7 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
         testedMapper.map(mockSemanticsNode, fakeUiContext, mockAsyncJobStatusCallback, mockInternalLogger)
 
         // Then
-        verify(mockSemanticsUtils).resolveSemanticsPainter(
-            mockSemanticsNode,
-            fakeImagePrivacy == ImagePrivacy.MASK_ALL,
-            mockInternalLogger
-        )
+        verify(mockSemanticsUtils).resolveSemanticsPainter(mockSemanticsNode, fakeImagePrivacy, mockInternalLogger)
     }
 
     // endregion
