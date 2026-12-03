@@ -10,10 +10,13 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.context.NetworkInfo
 import com.datadog.android.api.feature.EventWriteScope
+import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
+import com.datadog.android.internal.profiling.ProfilingContext
+import com.datadog.android.internal.profiling.quota.QuotaReason
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.utils.loggableStackTrace
 import com.datadog.android.rum.RumAttributes
@@ -39,6 +42,7 @@ import com.datadog.android.rum.resource.ResourceId
 import com.datadog.android.rum.utils.asTimingsPayload
 import com.datadog.android.rum.utils.config.GlobalRumMonitorTestConfiguration
 import com.datadog.android.rum.utils.forge.Configurator
+import com.datadog.android.rum.utils.withProfilingContext
 import com.datadog.android.utils.verifyLog
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
@@ -3930,6 +3934,285 @@ internal class RumResourceScopeTest {
             assertThat(firstValue)
                 .hasSessionId(fakeParentContext.sessionId)
                 .hasSessionTimeseries(true)
+        }
+    }
+
+    @Test
+    fun `M set profiling status RUNNING W handleEvent(StopResourceWithError) {direct OOM, trigger registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeOomMessage: String
+    ) {
+        // Given
+        val fakeThrowable = OutOfMemoryError(fakeOomMessage)
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = true)
+        )
+        mockEvent = RumRawEvent.StopResourceWithError(
+            fakeKey,
+            null,
+            message,
+            source,
+            fakeThrowable,
+            emptyMap(),
+            timeWithOffset(RESOURCE_DURATION_MS)
+        )
+
+        // When
+        testedScope.handleEvent(mockEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.RUNNING)
+                .hasProfilingQuotaReason(null)
+        }
+    }
+
+    @Test
+    fun `M set profiling status RUNNING W handleEvent(StopResourceWithError) {wrapped OOM, trigger registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeOuterMessage: String,
+        @StringForgery fakeOomMessage: String
+    ) {
+        // Given
+        val fakeThrowable = RuntimeException(fakeOuterMessage, OutOfMemoryError(fakeOomMessage))
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = true)
+        )
+        mockEvent = RumRawEvent.StopResourceWithError(
+            fakeKey,
+            null,
+            message,
+            source,
+            fakeThrowable,
+            emptyMap(),
+            timeWithOffset(RESOURCE_DURATION_MS)
+        )
+
+        // When
+        testedScope.handleEvent(mockEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.RUNNING)
+                .hasProfilingQuotaReason(null)
+        }
+    }
+
+    @Test
+    fun `M not set profiling status W handleEvent(StopResourceWithError) {OOM, trigger not registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeOomMessage: String
+    ) {
+        // Given
+        val fakeThrowable = OutOfMemoryError(fakeOomMessage)
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = false)
+        )
+        mockEvent = RumRawEvent.StopResourceWithError(
+            fakeKey,
+            null,
+            message,
+            source,
+            fakeThrowable,
+            emptyMap(),
+            timeWithOffset(RESOURCE_DURATION_MS)
+        )
+
+        // When
+        testedScope.handleEvent(mockEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue).hasNoProfiling()
+        }
+    }
+
+    @Test
+    fun `M not set profiling status W handleEvent(StopResourceWithError) {OOM, profiling context absent}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeOomMessage: String
+    ) {
+        // Given
+        val fakeThrowable = OutOfMemoryError(fakeOomMessage)
+        val datadogContext = fakeDatadogContext.copy(
+            featuresContext = fakeDatadogContext.featuresContext - Feature.PROFILING_FEATURE_NAME
+        )
+        mockEvent = RumRawEvent.StopResourceWithError(
+            fakeKey,
+            null,
+            message,
+            source,
+            fakeThrowable,
+            emptyMap(),
+            timeWithOffset(RESOURCE_DURATION_MS)
+        )
+
+        // When
+        testedScope.handleEvent(mockEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue).hasNoProfiling()
+        }
+    }
+
+    @Test
+    fun `M not set profiling status W handleEvent(StopResourceWithError) {non-OOM, trigger registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeErrorMessage: String
+    ) {
+        // Given
+        val fakeThrowable = RuntimeException(fakeErrorMessage)
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = true)
+        )
+        mockEvent = RumRawEvent.StopResourceWithError(
+            fakeKey,
+            null,
+            message,
+            source,
+            fakeThrowable,
+            emptyMap(),
+            timeWithOffset(RESOURCE_DURATION_MS)
+        )
+
+        // When
+        testedScope.handleEvent(mockEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue).hasNoProfiling()
+        }
+    }
+
+    @Test
+    fun `M send Error W handleEvent(StopResourceWithError) {getCause throws recoverable Error}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeErrorMessage: String,
+        @StringForgery fakeCauseErrorMessage: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeRecoverableError: Error = forge.anElementFrom(
+            AssertionError(fakeCauseErrorMessage),
+            NoSuchMethodError(fakeCauseErrorMessage)
+        )
+        val fakeThrowable: Throwable = object : RuntimeException(fakeErrorMessage) {
+            override val cause: Throwable
+                get() = throw fakeRecoverableError
+        }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = true)
+        )
+        mockEvent = RumRawEvent.StopResourceWithError(
+            fakeKey,
+            null,
+            message,
+            source,
+            fakeThrowable,
+            emptyMap(),
+            timeWithOffset(RESOURCE_DURATION_MS)
+        )
+
+        // When
+        testedScope.handleEvent(mockEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue)
+                .hasMessage(message)
+                .hasNoProfiling()
+        }
+    }
+
+    @Test
+    fun `M set profiling STOPPED W handleEvent(StopResourceWithError) {OOM, quota denied}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeOomMessage: String,
+        @Forgery fakeQuotaReason: QuotaReason
+    ) {
+        // Given
+        val fakeThrowable = OutOfMemoryError(fakeOomMessage)
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isOomTriggerRegistered = true,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
+        )
+        mockEvent = RumRawEvent.StopResourceWithError(
+            fakeKey,
+            null,
+            message,
+            source,
+            fakeThrowable,
+            emptyMap(),
+            timeWithOffset(RESOURCE_DURATION_MS)
+        )
+
+        // When
+        testedScope.handleEvent(mockEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.STOPPED)
+                .hasProfilingQuotaReason(fakeQuotaReason)
+        }
+    }
+
+    @Test
+    fun `M set profiling RUNNING W handleEvent(StopResourceWithError) {OOM, stale quota denial}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeOomMessage: String,
+        @Forgery fakeQuotaReason: QuotaReason,
+        @StringForgery fakeOtherSessionId: String
+    ) {
+        // Given
+        val fakeThrowable = OutOfMemoryError(fakeOomMessage)
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isOomTriggerRegistered = true,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
+        )
+        mockEvent = RumRawEvent.StopResourceWithError(
+            fakeKey,
+            null,
+            message,
+            source,
+            fakeThrowable,
+            emptyMap(),
+            timeWithOffset(RESOURCE_DURATION_MS)
+        )
+
+        // When
+        testedScope.handleEvent(mockEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.RUNNING)
+                .hasProfilingQuotaReason(null)
         }
     }
 

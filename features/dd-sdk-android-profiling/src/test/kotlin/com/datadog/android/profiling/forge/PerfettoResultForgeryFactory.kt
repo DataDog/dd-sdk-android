@@ -11,14 +11,15 @@ import com.datadog.android.profiling.internal.perfetto.ProfileType
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.ForgeryFactory
 
-internal class PerfettoResultFactory : ForgeryFactory<PerfettoResult> {
+internal class PerfettoResultForgeryFactory : ForgeryFactory<PerfettoResult> {
     override fun getForgery(forge: Forge): PerfettoResult {
         return PerfettoResult(
             start = forge.aLong(),
             startReason = forge.getForgery(),
             end = forge.aLong(),
             resultFilePath = forge.anAlphabeticalString(),
-            profileTypes = listOf(forge.anElementFrom(ProfileType.entries))
+            profileTypes = listOf(forge.anElementFrom(ProfileType.entries)),
+            bootNtpOffsetNs = forge.aLong()
         )
     }
 }

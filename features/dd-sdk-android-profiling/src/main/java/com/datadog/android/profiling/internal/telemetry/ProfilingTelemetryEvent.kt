@@ -23,7 +23,8 @@ internal sealed class ProfilingTelemetryEvent {
         val hasNoStackSamples: Boolean? = null
     ) : ProfilingTelemetryEvent()
 
-    data class AnrTriggerResult(
+    data class TriggerResult(
+        val triggerType: Int,
         val errorCode: Int,
         val errorMessage: String?,
         val fileSize: Long,

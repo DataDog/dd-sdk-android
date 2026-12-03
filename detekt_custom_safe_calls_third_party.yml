@@ -850,6 +850,7 @@ datadog:
       - "kotlin.collections.MutableCollection.sumOf(kotlin.Function1)"
       - "kotlin.collections.MutableCollection.sum()"
       - "kotlin.collections.List.sortedByDescending(kotlin.Function1)"
+      - "kotlin.collections.List.toIntArray()"
       - "kotlin.emptyArray()"
       - "kotlin.enums.EnumEntries.any(kotlin.Function1)"
       - "kotlin.enums.EnumEntries.associateBy(kotlin.Function1)"
