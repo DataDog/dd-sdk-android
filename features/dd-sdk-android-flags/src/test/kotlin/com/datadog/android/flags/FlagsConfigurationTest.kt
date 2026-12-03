@@ -4,10 +4,13 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:OptIn(ExperimentalFlagsApi::class)
+
 package com.datadog.android.flags
 
 import com.datadog.android.flags.internal.selection.FlagSelection
 import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -32,6 +35,49 @@ internal class FlagsConfigurationTest {
         assertThat(configuration.gracefulModeEnabled).isTrue()
         assertThat(configuration.initializationTimeoutMs).isEqualTo(5_000L)
         assertThat(configuration.flagSelection).isNull()
+    }
+
+    @Test
+    fun `M have no maximum stale age W build() {maxStaleAge not set}`() {
+        // When / Then
+        assertThat(FlagsConfiguration.Builder().build().maxStaleAgeMs).isNull()
+    }
+
+    @Test
+    fun `M set the maximum stale age W maxStaleAge() {non-negative value}`(
+        @LongForgery(min = 0L, max = 86_400_000L) fakeMaxStaleAgeMs: Long
+    ) {
+        // When
+        val configuration = FlagsConfiguration.Builder().maxStaleAge(fakeMaxStaleAgeMs).build()
+
+        // Then
+        assertThat(configuration.maxStaleAgeMs).isEqualTo(fakeMaxStaleAgeMs)
+    }
+
+    @Test
+    fun `M use 0 W maxStaleAge() {negative value}`(
+        @LongForgery(max = 0L) fakeNegativeMs: Long
+    ) {
+        // When
+        val configuration = FlagsConfiguration.Builder().maxStaleAge(fakeNegativeMs).build()
+
+        // Then
+        assertThat(configuration.maxStaleAgeMs).isZero()
+    }
+
+    @Test
+    fun `M keep the maximum stale age W copy()`(
+        @LongForgery(min = 0L, max = 86_400_000L) fakeMaxStaleAgeMs: Long,
+        @BoolForgery fakeTrackExposures: Boolean
+    ) {
+        // Given
+        val configuration = FlagsConfiguration.Builder().maxStaleAge(fakeMaxStaleAgeMs).build()
+
+        // When
+        val copied = configuration.copy(trackExposures = fakeTrackExposures)
+
+        // Then
+        assertThat(copied.maxStaleAgeMs).isEqualTo(fakeMaxStaleAgeMs)
     }
 
     @Test

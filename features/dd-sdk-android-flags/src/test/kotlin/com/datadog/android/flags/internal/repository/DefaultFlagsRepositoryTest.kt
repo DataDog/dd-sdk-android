@@ -23,7 +23,9 @@ import com.datadog.android.flags.internal.selection.FlagSelectionResult
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -45,7 +47,6 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
-import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -72,6 +73,12 @@ internal class DefaultFlagsRepositoryTest {
     @Mock
     lateinit var mockDataStore: DataStoreHandler
 
+    @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
+    @LongForgery(min = 0L, max = 1_000_000_000L)
+    var fakeElapsedMs: Long = 0L
+
     private lateinit var testedRepository: DefaultFlagsRepository
 
     private lateinit var testContext: EvaluationContext
@@ -81,7 +88,7 @@ internal class DefaultFlagsRepositoryTest {
     @BeforeEach
     fun `set up`(forge: Forge) {
         whenever(mockFeatureSdkCore.internalLogger) doReturn mockInternalLogger
-        whenever(mockFeatureSdkCore.timeProvider) doReturn mock()
+        whenever(mockFeatureSdkCore.timeProvider) doReturn mockTimeProvider
         whenever(
             mockDataStore.value<FlagsStateEntry>(
                 key = any(),
@@ -779,7 +786,8 @@ internal class DefaultFlagsRepositoryTest {
 
     private fun preparePersistenceLoad(
         forge: Forge,
-        flagSelection: CanonicalFlagSelection? = null
+        flagSelection: CanonicalFlagSelection? = null,
+        maxStaleAge: MaxStaleAge = MaxStaleAge.NONE
     ): DataStoreReadCallback<FlagsStateEntry> {
         lateinit var callback: DataStoreReadCallback<FlagsStateEntry>
         doAnswer {
@@ -790,7 +798,8 @@ internal class DefaultFlagsRepositoryTest {
             mockFeatureSdkCore,
             forge.anAlphabeticalString(),
             mockDataStore,
-            flagSelection
+            flagSelection,
+            maxStaleAge = maxStaleAge
         )
         return callback
     }
@@ -915,4 +924,117 @@ internal class DefaultFlagsRepositoryTest {
     }
 
     // endregion
+
+    // region maxStaleAge
+
+    @Test
+    fun `M serve the flags W getEvaluationSnapshot() {age below maxStaleAge}`(
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long
+    ) {
+        // Given
+        val repository = maxStaleAgeRepository(fakeLimitMs)
+        repository.installFlagsAndContext(testContext, singleFlagMap).complete {}
+        fakeElapsedMs += fakeLimitMs - 1
+
+        // When
+        val snapshot = repository.getEvaluationSnapshot(singleFlagMap.keys.first())
+
+        // Then
+        assertThat(snapshot?.flag).isEqualTo(singleFlagMap.values.first())
+        assertThat(repository.isPastMaxStaleAge()).isFalse()
+        assertThat(repository.maxStaleAgeRemainingMs()).isEqualTo(1L)
+    }
+
+    @Test
+    fun `M retire the flags W getEvaluationSnapshot() {age at maxStaleAge}`(
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long
+    ) {
+        // Given
+        val repository = maxStaleAgeRepository(fakeLimitMs)
+        repository.installFlagsAndContext(testContext, singleFlagMap).complete {}
+        fakeElapsedMs += fakeLimitMs
+
+        // When
+        val snapshot = repository.getEvaluationSnapshot(singleFlagMap.keys.first())
+
+        // Then
+        assertThat(snapshot).isNull()
+        assertThat(repository.hasConfiguration()).isFalse()
+        assertThat(repository.isPastMaxStaleAge()).isTrue()
+        assertThat(repository.maxStaleAgeRemainingMs()).isNull()
+    }
+
+    @Test
+    fun `M serve new flags W installFlagsAndContext() {flags retired by maxStaleAge}`(
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long
+    ) {
+        // Given
+        val repository = retiredMaxStaleAgeRepository(fakeLimitMs)
+
+        // When
+        repository.installFlagsAndContext(testContext, multipleFlagsMap).complete {}
+
+        // Then
+        assertThat(repository.isPastMaxStaleAge()).isFalse()
+        assertThat(repository.getAssignmentsSnapshot()?.flags).isEqualTo(multipleFlagsMap)
+        assertThat(repository.maxStaleAgeRemainingMs()).isEqualTo(fakeLimitMs)
+    }
+
+    @Test
+    fun `M count the age from storage W load cached flags {maxStaleAge}`(
+        forge: Forge,
+        @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_000_000L, max = 2_000_000_000_000L) fakeNowMs: Long
+    ) {
+        // Given
+        val fakeStoredAgeMs = forge.aLong(min = 0L, max = fakeLimitMs)
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
+        val callback = preparePersistenceLoad(forge, maxStaleAge = maxStaleAge(fakeLimitMs))
+
+        // When
+        callback.onSuccess(
+            DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs - fakeStoredAgeMs))
+        )
+
+        // Then
+        assertThat(testedRepository.maxStaleAgeRemainingMs()).isEqualTo(fakeLimitMs - fakeStoredAgeMs)
+    }
+
+    @Test
+    fun `M not serve cached flags W load cached flags {older than maxStaleAge}`(
+        forge: Forge,
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_000_000L, max = 2_000_000_000_000L) fakeNowMs: Long
+    ) {
+        // Given
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
+        val callback = preparePersistenceLoad(forge, maxStaleAge = maxStaleAge(fakeLimitMs))
+
+        // When
+        callback.onSuccess(
+            DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs - fakeLimitMs))
+        )
+
+        // Then
+        assertThat(testedRepository.getAssignmentsSnapshot()).isNull()
+        assertThat(testedRepository.isPastMaxStaleAge()).isTrue()
+    }
+
+    // endregion
+
+    private fun maxStaleAge(limitMs: Long) = MaxStaleAge(limitMs) { fakeElapsedMs }
+
+    private fun maxStaleAgeRepository(limitMs: Long) = DefaultFlagsRepository(
+        featureSdkCore = mockFeatureSdkCore,
+        dataStore = mockDataStore,
+        flagSelection = null,
+        instanceName = "default",
+        maxStaleAge = maxStaleAge(limitMs)
+    )
+
+    private fun retiredMaxStaleAgeRepository(limitMs: Long) = maxStaleAgeRepository(limitMs).also {
+        it.installFlagsAndContext(testContext, singleFlagMap).complete {}
+        fakeElapsedMs += limitMs
+        check(it.isPastMaxStaleAge())
+    }
 }

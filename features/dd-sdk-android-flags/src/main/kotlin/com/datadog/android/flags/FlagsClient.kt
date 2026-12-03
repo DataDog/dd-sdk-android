@@ -30,6 +30,7 @@ import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsDownloader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
 import com.datadog.android.flags.internal.repository.DefaultFlagsRepository
+import com.datadog.android.flags.internal.repository.MaxStaleAge
 import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.model.EvaluationContext
@@ -534,6 +535,9 @@ interface FlagsClient {
                     instanceName = name,
                     flagSelection = flagsFeature.flagSelection,
                     experimentationOptOutMode = experimentationOptOutMode,
+                    maxStaleAge = MaxStaleAge(configuration.maxStaleAgeMs) {
+                        featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
+                    },
                     deliverFirstFlags = { delivery ->
                         val worker = featureSdkCore.createSingleThreadExecutorService(FLAGS_FIRST_FLAGS_EXECUTOR_NAME)
                         try {
@@ -586,7 +590,8 @@ interface FlagsClient {
                 callbackExecutor = EvaluationCallbackDispatcher(featureSdkCore.internalLogger) {
                     featureSdkCore.createSingleThreadExecutorService(FLAGS_CALLBACK_EXECUTOR_NAME)
                 },
-                assignmentAuthorization = assignmentAuthorization
+                assignmentAuthorization = assignmentAuthorization,
+                maxStaleAgeMs = configuration.maxStaleAgeMs
             )
 
             val rumEvaluationLogger = createRumEvaluationLogger(featureSdkCore)

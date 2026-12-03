@@ -3,6 +3,9 @@ public abstract interface class com/datadog/android/flags/EvaluationContextCallb
 	public abstract fun onSuccess ()V
 }
 
+public abstract interface annotation class com/datadog/android/flags/ExperimentalFlagsApi : java/lang/annotation/Annotation {
+}
+
 public final class com/datadog/android/flags/ExperimentationOptOutMode : java/lang/Enum {
 	public static final field DISABLED Lcom/datadog/android/flags/ExperimentationOptOutMode;
 	public static final field FUTURE_EXPERIMENTS_ONLY Lcom/datadog/android/flags/ExperimentationOptOutMode;
@@ -84,6 +87,7 @@ public final class com/datadog/android/flags/FlagsConfiguration$Builder {
 	public final fun flagSelection (Ljava/util/List;Ljava/util/List;)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun gracefulModeEnabled (Z)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun initializationTimeout (J)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
+	public final fun maxStaleAge (J)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun rumIntegrationEnabled (Z)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun trackEvaluations (Z)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun trackExposures (Z)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
@@ -99,6 +103,9 @@ public final class com/datadog/android/flags/FlagsInitializationTimeoutException
 }
 
 public final class com/datadog/android/flags/FlagsInvalidContextException : java/lang/IllegalArgumentException {
+}
+
+public final class com/datadog/android/flags/FlagsMaxStaleAgeException : java/lang/RuntimeException {
 }
 
 public abstract interface class com/datadog/android/flags/FlagsStateListener {

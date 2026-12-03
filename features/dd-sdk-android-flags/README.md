@@ -129,6 +129,28 @@ val flagsConfig = FlagsConfiguration.Builder()
 - If the server ignores a selection, the SDK loads the full flag configuration and logs an error with the reason. A reason that the SDK does not know is reported as `unknown`.
 - With a custom flag endpoint, the proxy must forward the `DD-Flag-Selection-Ignored` response header. Otherwise, the SDK cannot report a selection that the server ignored.
 
+#### Limit the age of served flags (experimental)
+
+`maxStaleAge(maxStaleAgeMs)` sets the maximum age of the flags that the client serves. It is experimental and requires `@OptIn(ExperimentalFlagsApi::class)`. The API can change or be removed in a minor release.
+
+```kotlin
+@OptIn(ExperimentalFlagsApi::class)
+val flagsConfig = FlagsConfiguration.Builder()
+    .maxStaleAge(8 * 60 * 60 * 1000L) // 8 hours
+    .build()
+```
+
+- By default, there is no limit.
+- The value is in milliseconds. A negative value becomes 0.
+- The age counts from the time the client received the flags from the server.
+- For flags in memory, the SDK measures the age on the elapsed-time clock (`SystemClock.elapsedRealtime`). A change of the device clock does not extend it.
+- For flags loaded from the local cache, the SDK uses the device clock at the time of storage. A `Stale` client that serves cached flags keeps them only for the rest of the limit.
+- When the age reaches the limit, the client stops serving the flags. Its state changes to `FlagsClientState.Error` with a `FlagsMaxStaleAgeException`, and evaluations return the default values.
+- A new successful response returns the client to `FlagsClientState.Ready`.
+- The SDK applies the limit with a timer and with a check on each flag evaluation.
+
+This limits how long an attacker or a proxy that blocks flag refreshes can keep old flags in use.
+
 ## Use the Feature Flags SDK
 
 ### Create a Flags client

@@ -36,6 +36,12 @@ internal interface FlagsRepository {
     fun hasConfigurationForContext(context: EvaluationContext): Boolean
 
     fun getAssignmentsSnapshot(): FlagsAssignmentsSnapshot?
+
+    /** Applies maxStaleAge to the served flags. True when it retired them and no newer flags are installed. */
+    fun isPastMaxStaleAge(): Boolean = false
+
+    /** Milliseconds until maxStaleAge retires the served flags; null without a limit or without flags. */
+    fun maxStaleAgeRemainingMs(): Long? = null
 }
 
 internal data class FlagsAssignmentsSnapshot(val flags: Map<String, PrecomputedFlag>, val context: EvaluationContext)

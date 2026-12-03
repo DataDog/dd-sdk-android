@@ -25,7 +25,9 @@ data class FlagsConfiguration internal constructor(
     internal val rumIntegrationEnabled: Boolean,
     internal val gracefulModeEnabled: Boolean,
     internal val initializationTimeoutMs: Long?,
-    internal val flagSelection: FlagSelection?
+    internal val flagSelection: FlagSelection?,
+    // The maximum age of served flags from their receipt; null is no limit.
+    internal val maxStaleAgeMs: Long? = null
 ) {
     /**
      * Copies this configuration and preserves the initialization timeout and the flag selection.
@@ -51,12 +53,14 @@ data class FlagsConfiguration internal constructor(
         rumIntegrationEnabled = rumIntegrationEnabled,
         gracefulModeEnabled = gracefulModeEnabled,
         initializationTimeoutMs = initializationTimeoutMs,
-        flagSelection = flagSelection
+        flagSelection = flagSelection,
+        maxStaleAgeMs = maxStaleAgeMs
     )
 
     /**
      * A Builder class for a [FlagsConfiguration].
      */
+    @Suppress("TooManyFunctions") // Each public option has one builder method.
     class Builder {
         private var trackExposures: Boolean = true
         private var trackEvaluations: Boolean = true
@@ -68,6 +72,7 @@ data class FlagsConfiguration internal constructor(
         private var gracefulModeEnabled: Boolean = true
         private var initializationTimeoutMs: Long? = DEFAULT_INITIALIZATION_TIMEOUT_MS
         private var flagSelection: FlagSelection? = null
+        private var maxStaleAgeMs: Long? = null
 
         /**
          * Sets whether exposures should be logged to the dedicated exposures intake endpoint.
@@ -209,6 +214,27 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
+         * Experimental. Sets the maximum age of the served flags, measured from the receipt of the last response.
+         *
+         * When the age reaches the limit, the client stops serving the flags, its state changes to
+         * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsMaxStaleAgeException], and
+         * evaluations return defaults until a new response arrives. This limits how long a network attacker, or a
+         * proxy that blocks refreshes, can keep old flags in use.
+         *
+         * For flags in memory, the age is measured on the elapsed-time clock, so a change of the device clock does
+         * not extend it. For flags loaded from the local cache, the age uses the device clock at the time of storage.
+         *
+         * By default, there is no limit.
+         *
+         * @param maxStaleAgeMs the maximum age in milliseconds. A negative value becomes 0.
+         * @return this [Builder] instance for method chaining.
+         */
+        @ExperimentalFlagsApi
+        fun maxStaleAge(maxStaleAgeMs: Long): Builder = apply {
+            this.maxStaleAgeMs = maxStaleAgeMs.coerceAtLeast(0L)
+        }
+
+        /**
          * Sets whether RUM evaluation logging is enabled.
          * This adds the result of evaluating a feature flag to the view.
          * Enabled by default.
@@ -254,7 +280,8 @@ data class FlagsConfiguration internal constructor(
             rumIntegrationEnabled = rumIntegrationEnabled,
             gracefulModeEnabled = gracefulModeEnabled,
             initializationTimeoutMs = initializationTimeoutMs,
-            flagSelection = flagSelection
+            flagSelection = flagSelection,
+            maxStaleAgeMs = maxStaleAgeMs
         )
 
         internal companion object {
