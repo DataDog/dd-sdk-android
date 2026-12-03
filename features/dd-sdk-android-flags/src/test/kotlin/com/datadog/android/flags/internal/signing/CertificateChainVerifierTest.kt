@@ -112,7 +112,8 @@ internal class CertificateChainVerifierTest {
         ProfileCase("leaf SAN hyphen last", "leaf-san", leafSan = listOf(LEAF_HOST, "a-.datad0g.com")),
         ProfileCase("leaf SAN 64-byte label", "leaf-san", leafSan = listOf(LEAF_HOST, "a".repeat(64) + ".datad0g.com")),
         ProfileCase("leaf SAN 63-byte label", null, leafSan = listOf(LEAF_HOST, "a".repeat(63) + ".datad0g.com")),
-        ProfileCase("intermediate SAN", "intermediate-san", intermediateSan = listOf(LEAF_HOST))
+        ProfileCase("intermediate SAN", "intermediate-san", intermediateSan = listOf(LEAF_HOST)),
+        ProfileCase("leaf SAN with an explicit critical FALSE", "certificate-encoding", leafSanExplicitFalse = true)
     ).map { case ->
         DynamicTest.dynamicTest(case.name) {
             // Given
@@ -262,6 +263,9 @@ internal class CertificateChainVerifierTest {
         "http://preview.ff-cdn.datad0g.com/precompute-assignments" to false,
         "https://preview.ff-cdn.datadoghq.com/precompute-assignments" to false,
         "https://proxy.example.com/precompute-assignments" to false,
+        "https://user@preview.ff-cdn.datad0g.com/precompute-assignments" to false,
+        "https://:secret@preview.ff-cdn.datad0g.com/precompute-assignments" to false,
+        "blob:https://preview.ff-cdn.datad0g.com/precompute-assignments" to false,
         "not a url" to false
     ).map { (endpoint, expected) ->
         DynamicTest.dynamicTest(endpoint) {
@@ -431,7 +435,8 @@ internal class CertificateChainVerifierTest {
         val leafKeyUsage: String = "03020780",
         val leafNotAfter: String = "260602000000Z",
         val nameConstraints: List<String>? = null,
-        val intermediateSan: List<String>? = null
+        val intermediateSan: List<String>? = null,
+        val leafSanExplicitFalse: Boolean = false
     ) {
         fun mint(): MintedChain {
             val root = Minted.mint("Root", keyPair(), null, caExtensions(rootPathLength, true, "03020106", rootEku))
@@ -457,7 +462,13 @@ internal class CertificateChainVerifierTest {
                 leafBasic?.let { extension(BASIC_CONSTRAINTS, leafBasicCritical, it.hex()) },
                 extension(KEY_USAGE, true, leafKeyUsage.hex()),
                 leafEku?.let { extension(EKU, leafEkuCritical, eku(it)) },
-                leafSan?.let { extension(SUBJECT_ALT_NAME, false, san(it)) }
+                leafSan?.let {
+                    if (leafSanExplicitFalse) {
+                        der(0x30, der(6, SUBJECT_ALT_NAME.hex()), "010100".hex(), der(4, san(it)))
+                    } else {
+                        extension(SUBJECT_ALT_NAME, false, san(it))
+                    }
+                }
             )
             val leaf = Minted.mint("ffe-signer", leafKey, issuer, leafExtensions, "260530000000Z", leafNotAfter)
             return MintedChain(root.der, intermediates.map { it.der }, leaf.der, leafKey)

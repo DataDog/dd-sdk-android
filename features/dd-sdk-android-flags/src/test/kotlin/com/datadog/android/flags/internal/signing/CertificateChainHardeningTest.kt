@@ -35,6 +35,7 @@ internal class CertificateChainHardeningTest {
     @AfterEach
     fun `tear down`() {
         Security.removeProvider(AcceptAllProvider.NAME)
+        Security.removeProvider(BrokenProvider.NAME)
     }
 
     // region crypto provider
@@ -106,6 +107,16 @@ internal class CertificateChainHardeningTest {
         // Then
         assertThat((rejected as? ChainResult.Rejected)?.rule).isEqualTo(CertificateChainVerifier.CHAIN_LINK)
         assertThat(accepted).isInstanceOf(ChainResult.Verified::class.java)
+    }
+
+    @Test
+    fun `M propagate a programming error W verifyChain() {provider throws IllegalStateException}`() {
+        // Given
+        Security.addProvider(BrokenProvider())
+
+        // When / Then
+        assertThatThrownBy { verify(CertificateChainVerifier(BrokenProvider.NAME), base.leaf, base.chain) }
+            .isInstanceOf(IllegalStateException::class.java)
     }
 
     // endregion
@@ -196,6 +207,7 @@ internal class CertificateChainHardeningTest {
             byteArrayOf(0x01, 0x01, 0x01), // BOOLEAN that is not 0x00 or 0xFF
             byteArrayOf(0x30, 0x00, 0x00), // trailing byte
             byteArrayOf(0x31, 0x06, 0x02, 0x01, 0x02, 0x02, 0x01, 0x01), // SET OF out of order
+            byteArrayOf(0x03, 0x02, 0x07, 0x01), // BIT STRING with nonzero padding bits
             "170d3939313334303030303030305a".decodeHex().toByteArray() // UTCTime with month 13
         )
         var nested = byteArrayOf(0x05, 0x00)
@@ -252,6 +264,33 @@ internal class CertificateChainHardeningTest {
 
         companion object {
             const val NAME = "AcceptAllTestProvider"
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private class BrokenProvider : Provider(NAME, 1.0, "Test provider whose signature check has a bug") {
+        init {
+            put("Signature.SHA256withECDSA", Broken::class.java.name)
+            put("KeyFactory.EC", AcceptAllProvider.SunEcKeyFactory::class.java.name)
+        }
+
+        class Broken : SignatureSpi() {
+            override fun engineInitVerify(publicKey: PublicKey?) = Unit
+            override fun engineInitSign(privateKey: PrivateKey?) = Unit
+            override fun engineUpdate(b: Byte) = Unit
+            override fun engineUpdate(b: ByteArray?, off: Int, len: Int) = Unit
+            override fun engineSign(): ByteArray = ByteArray(0)
+            override fun engineVerify(sigBytes: ByteArray?): Boolean = error("Test bug")
+
+            @Deprecated("Deprecated in Java")
+            override fun engineSetParameter(param: String?, value: Any?) = Unit
+
+            @Deprecated("Deprecated in Java")
+            override fun engineGetParameter(param: String?): Any? = null
+        }
+
+        companion object {
+            const val NAME = "BrokenTestProvider"
         }
     }
 

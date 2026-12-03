@@ -49,10 +49,14 @@ internal object ResponseSigningTrustRoots {
     private const val HTTPS_PORT = 443
     private const val HTTP_PORT = 80
 
-    /** The environment of the flags [endpoint] URL, by origin, or null: then signing is not available. */
+    /**
+     * The environment of the flags [endpoint] URL, by origin, or null: then signing is not available. Only an https
+     * URL without userinfo has an environment.
+     */
     fun environment(endpoint: String?): ResponseSigningEnvironment? {
         val url = endpoint?.toHttpUrlOrNull() ?: return null
-        return ENVIRONMENTS.firstOrNull { it.origin == origin(url) }
+        val signable = url.isHttps && url.username.isEmpty() && url.password.isEmpty()
+        return ENVIRONMENTS.firstOrNull { signable && it.origin == origin(url) }
     }
 
     /** The scheme, `://`, the lowercase host (IPv6 in brackets) and the port if it is not the default port. */
