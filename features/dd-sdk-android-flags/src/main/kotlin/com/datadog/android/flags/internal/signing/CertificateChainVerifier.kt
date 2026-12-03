@@ -16,6 +16,7 @@ internal enum class SigningFailureReason(val code: String) {
     UNAVAILABLE_CRYPTO("unavailable-crypto"),
     MISSING_ANCHOR("missing-anchor"),
     INVALID_CERTIFICATE("invalid-certificate"),
+    INVALID_PROOF("invalid-proof"),
     EXPIRED_PROOF("expired-proof"),
     UNSUPPORTED_SITE("unsupported-site")
 }
@@ -80,7 +81,10 @@ internal class CertificateChainVerifier(
         signingCheck(roots.isNotEmpty(), MISSING_ANCHOR)
         val window = Window(now, createdAt, expiresAt)
         val host = environment.leafHost.lowercase(Locale.US)
-        // A backup root can follow the current one. Report the failure under a root that issued the chain.
+        // A backup root can follow the current one. The first root that verifies the chain wins. Else report the
+        // first failure that is not chain-root, and chain-root only when every root gives it. With one root, this
+        // is that root's failure. With several roots, the reported failure can come from a root that did not issue
+        // the chain (for example its own profile rule): replace this choice before a second root is added.
         val failures = mutableListOf<SigningCheckException>()
         roots.firstNotNullOfOrNull { root ->
             try {
@@ -272,6 +276,7 @@ internal class CertificateChainVerifier(
         if (role == Role.LEAF) {
             certificate.names = dnsNames(values[SUBJECT_ALT_NAME] ?: signingFailure(LEAF_SAN))
         }
+        signingCheck(role != Role.INTERMEDIATE || SUBJECT_ALT_NAME !in values, INTERMEDIATE_SAN)
         val purposes = values[EXTENDED_KEY_USAGE]?.let { extendedKeyUsages(it, ekuRule(role)) }
         when (role) {
             Role.LEAF -> {
@@ -339,7 +344,7 @@ internal class CertificateChainVerifier(
         }.toSet()
     }
 
-    /** The leaf SAN dNSNames, lowercased: at least one, dNSName entries only, each nonempty. */
+    /** The leaf SAN dNSNames, lowercased: at least one, dNSName entries only, each in the RFC 5280 DNS syntax. */
     private fun dnsNames(extension: Extension): List<String> {
         val node = SigningDer.read(extension.value)
         signingCheck(node.tag == SEQUENCE_TAG && node.children.isNotEmpty(), LEAF_SAN)
@@ -351,7 +356,7 @@ internal class CertificateChainVerifier(
 
     /**
      * The permitted dNSName subtrees of a critical nameConstraints, lowercased: no excluded subtrees, no minimum or
-     * maximum, and no empty, leading-dot or wildcard name.
+     * maximum, and each name in the RFC 5280 DNS syntax.
      */
     private fun permittedNames(extension: Extension): List<String> {
         signingCheck(extension.critical, NAME_CONSTRAINTS)
@@ -366,9 +371,7 @@ internal class CertificateChainVerifier(
                 subtree.tag == SEQUENCE_TAG && subtree.children.size == 1 && subtree.children[0].tag == DNS_NAME_TAG,
                 NAME_CONSTRAINTS
             )
-            dnsName(subtree.children[0].value, NAME_CONSTRAINTS).also {
-                signingCheck(it.isNotEmpty() && !it.startsWith(".") && '*' !in it, NAME_CONSTRAINTS)
-            }
+            dnsName(subtree.children[0].value, NAME_CONSTRAINTS)
         }
     }
 
@@ -390,6 +393,7 @@ internal class CertificateChainVerifier(
         const val LEAF_EKU: String = "leaf-eku"
         const val LEAF_BASIC_CONSTRAINTS: String = "leaf-basic-constraints"
         const val LEAF_KEY_USAGE: String = "leaf-key-usage"
+        const val INTERMEDIATE_SAN: String = "intermediate-san"
         const val INTERMEDIATE_EKU: String = "intermediate-eku"
         const val INTERMEDIATE_BASIC_CONSTRAINTS: String = "intermediate-basic-constraints"
         const val INTERMEDIATE_PATH_LENGTH: String = "intermediate-path-length"
@@ -420,6 +424,11 @@ internal class CertificateChainVerifier(
         private const val MAX_PATH_LENGTH = 255L
         private const val MAX_SERIAL_BYTES = 20
         private val KEY_ID_BYTES = 16..64
+        private val DNS_NAME_LENGTH = 1..253
+
+        // RFC 5280 preferred name syntax, lowercased: dot-separated labels of 1 to 63 letters, digits and hyphens,
+        // with no hyphen first or last.
+        private val DNS_NAME = Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
         private const val BYTE_MASK = 0xff
 
         private const val BOOLEAN_TAG = 0x01
@@ -433,7 +442,6 @@ internal class CertificateChainVerifier(
         private const val DNS_NAME_TAG = 0x82
         private const val PERMITTED_SUBTREES_TAG = 0xa0
         private const val EXTENSIONS_TAG = 0xa3
-        private val VISIBLE_ASCII: IntRange = 0x21..0x7e
 
         private val VERSION_3 = signingHex("a003020102")
         private val TRUE = signingHex("0101ff")
@@ -482,6 +490,7 @@ internal class CertificateChainVerifier(
 
         internal fun reason(rule: String): SigningFailureReason = when (rule) {
             CERTIFICATE_TIME -> SigningFailureReason.EXPIRED_PROOF
+            CHAIN_COUNT, CERTIFICATE_SIZE -> SigningFailureReason.INVALID_PROOF
             CRYPTO_PROVIDER -> SigningFailureReason.UNAVAILABLE_CRYPTO
             MISSING_ANCHOR -> SigningFailureReason.MISSING_ANCHOR
             UNSUPPORTED_SITE -> SigningFailureReason.UNSUPPORTED_SITE
@@ -501,13 +510,14 @@ internal class CertificateChainVerifier(
             }
         }
 
-        /** [name] equals [subtree] or ends with "." + [subtree]. A `*` is an ordinary character. */
+        /** [name] equals [subtree] or ends with "." + [subtree]. */
         private fun within(name: String, subtree: String): Boolean = name == subtree || name.endsWith(".$subtree")
 
-        // IA5String with visible ASCII only, lowercased for the ASCII case-insensitive match.
+        // An IA5String in the RFC 5280 DNS syntax, lowercased for the ASCII case-insensitive match.
         private fun dnsName(value: ByteArray, rule: String): String {
-            signingCheck(value.all { it.toInt() in VISIBLE_ASCII }, rule)
-            return value.toString(Charsets.US_ASCII).lowercase(Locale.US)
+            val name = value.toString(Charsets.US_ASCII).lowercase(Locale.US)
+            signingCheck(value.size in DNS_NAME_LENGTH && name.matches(DNS_NAME), rule)
+            return name
         }
 
         /** A DER `ECDSA-Sig-Value` with 1 <= r, s < n. The check does not depend on the provider. */

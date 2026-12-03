@@ -118,12 +118,18 @@ private const val GENERALIZED_TIME_TAG = 24
 private const val UTC_TIME_CENTURY_CUTOFF = 50
 private const val MILLIS_PER_SECOND = 1000
 private const val TIME_RULE = CertificateChainVerifier.CERTIFICATE_ENCODING
+private val UTC_TIME = Regex("[0-9]{12}Z")
+private val GENERALIZED_TIME = Regex("[0-9]{14}Z")
 
-/** A DER UTCTime or GeneralizedTime as unix seconds. A date that does not exist is a failure. */
-internal fun signingTime(value: SigningDer): Long = try {
-    signingCheck(value.tag == UTC_TIME_TAG || value.tag == GENERALIZED_TIME_TAG, TIME_RULE)
-    val encoded = value.value.toString(Charsets.US_ASCII)
-    val full = if (value.tag == UTC_TIME_TAG) {
+/** A DER UTCTime or GeneralizedTime as unix seconds. A date that does not exist or is before 1970 is a failure. */
+internal fun signingTime(value: SigningDer): Long = signingTime(value.tag, value.value)
+
+/** A DER UTCTime ([tag] 23) or GeneralizedTime ([tag] 24) content as unix seconds. */
+internal fun signingTime(tag: Int, value: ByteArray): Long = try {
+    signingCheck(tag == UTC_TIME_TAG || tag == GENERALIZED_TIME_TAG, TIME_RULE)
+    val encoded = value.toString(Charsets.US_ASCII)
+    signingCheck(encoded.matches(if (tag == UTC_TIME_TAG) UTC_TIME else GENERALIZED_TIME), TIME_RULE)
+    val full = if (tag == UTC_TIME_TAG) {
         val year = encoded.take(2).toIntOrNull() ?: signingFailure(TIME_RULE)
         (if (year >= UTC_TIME_CENTURY_CUTOFF) "19" else "20") + encoded
     } else {
@@ -134,7 +140,7 @@ internal fun signingTime(value: SigningDer): Long = try {
         timeZone = TimeZone.getTimeZone("UTC")
     }
     val date = format.parse(full) ?: signingFailure(TIME_RULE)
-    signingCheck(format.format(date) == full, TIME_RULE)
+    signingCheck(format.format(date) == full && date.time >= 0, TIME_RULE)
     date.time / MILLIS_PER_SECOND
 } catch (_: ParseException) {
     signingFailure(TIME_RULE)

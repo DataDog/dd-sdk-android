@@ -89,8 +89,8 @@ internal class SigningDer private constructor(
                         check(!(b == 128.toByte() && (i == 0 || value[i - 1].toInt() and 128 == 0)))
                     }
                 }
-                23 -> check(value.toString(Charsets.US_ASCII).matches(Regex("[0-9]{12}Z")))
-                24 -> check(value.toString(Charsets.US_ASCII).matches(Regex("[0-9]{14}Z")))
+                // Every time value is a real date, as in the reference, not only the certificate validity.
+                23, 24 -> signingTime(tag, value)
                 0x31 -> children.zipWithNext().forEach { (a, b) ->
                     check(signingCompare(a.encoded, b.encoded) <= 0)
                 }

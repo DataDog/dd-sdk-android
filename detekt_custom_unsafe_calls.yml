@@ -219,11 +219,13 @@ datadog:
       - "kotlin.ByteArray.copyOf(kotlin.Int):java.lang.NegativeArraySizeException"
       - "kotlin.ByteArray.copyOfRange(kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
       - "kotlin.ByteArray.get(kotlin.Int):java.lang.IndexOutOfBoundsException"
+      - "kotlin.ByteArray.toByteString(kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
       - "kotlin.Char.digitToInt():kotlin:IllegalArgumentException"
       - "kotlin.Double.roundToLong():java.lang.IllegalArgumentException"
       - "kotlin.DoubleArray.copyOf(kotlin.Int):java.lang.NegativeArraySizeException"
       - "kotlin.DoubleArray.copyInto(kotlin.DoubleArray, kotlin.Int, kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException"
       - "kotlin.DoubleArray.fill(kotlin.Double, kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
+      - "kotlin.String.decodeHex():java.lang.IllegalArgumentException"
       - "kotlin.String.encodeToByteArray(kotlin.Int, kotlin.Int, kotlin.Boolean):java.nio.charset.CharacterCodingException,java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
       - "kotlin.String.format(kotlin.Array):java.util.IllegalFormatException"
       - "kotlin.String.get(kotlin.Int):java.lang.IndexOutOfBoundsException"
@@ -259,8 +261,6 @@ datadog:
       - "kotlinx.coroutines.withContext(kotlin.coroutines.CoroutineContext, kotlin.coroutines.SuspendFunction1):kotlinx.coroutines.CancellationException"
       # endregion
       # region OkHttp
-      - "kotlin.ByteArray.toByteString(kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
-      - "kotlin.String.decodeHex():java.lang.IllegalArgumentException"
       - "okhttp3.Cache.close():java.io.IOException"
       - "okhttp3.Cache.evictAll():java.io.IOException"
       - "okhttp3.Call.execute():java.io.IOException"

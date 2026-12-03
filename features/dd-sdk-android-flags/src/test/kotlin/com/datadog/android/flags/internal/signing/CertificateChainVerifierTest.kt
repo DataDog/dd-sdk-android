@@ -84,7 +84,35 @@ internal class CertificateChainVerifierTest {
         ProfileCase("root EKU with anyExtendedKeyUsage", null, rootEku = listOf(ANY)),
         ProfileCase("root EKU codeSigning only", null, rootEku = listOf(CODE)),
         ProfileCase("root EKU other product only", "root-eku", rootEku = listOf(OTHER_PRODUCT)),
-        ProfileCase("four intermediates", "chain-count", pathLengths = listOf(0, 1, 2, 3), rootPathLength = 4)
+        ProfileCase("four intermediates", "chain-count", pathLengths = listOf(0, 1, 2, 3), rootPathLength = 4),
+        ProfileCase("leaf SAN entry with a space", "leaf-san", leafSan = listOf(LEAF_HOST, "a b.datad0g.com")),
+        ProfileCase("nameConstraints control", null, nameConstraints = listOf("datad0g.com")),
+        ProfileCase(
+            "nameConstraints underscore",
+            "name-constraints",
+            nameConstraints = listOf("datad0g.com", "a_b.com")
+        ),
+        ProfileCase("nameConstraints empty label", "name-constraints", nameConstraints = listOf("datad0g.com", "a..b")),
+        ProfileCase("nameConstraints trailing dot", "name-constraints", nameConstraints = listOf("datad0g.com.")),
+        ProfileCase(
+            "nameConstraints 254 characters",
+            "name-constraints",
+            nameConstraints = listOf("datad0g.com", "a".repeat(250) + ".com")
+        ),
+        ProfileCase("nameConstraints hyphen first", "name-constraints", nameConstraints = listOf("-datad0g.com")),
+        ProfileCase(
+            "nameConstraints 253 characters",
+            null,
+            nameConstraints = listOf(
+                "datad0g.com",
+                "${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}"
+            )
+        ),
+        ProfileCase("leaf SAN wildcard", "leaf-san", leafSan = listOf(LEAF_HOST, "*.datad0g.com")),
+        ProfileCase("leaf SAN hyphen last", "leaf-san", leafSan = listOf(LEAF_HOST, "a-.datad0g.com")),
+        ProfileCase("leaf SAN 64-byte label", "leaf-san", leafSan = listOf(LEAF_HOST, "a".repeat(64) + ".datad0g.com")),
+        ProfileCase("leaf SAN 63-byte label", null, leafSan = listOf(LEAF_HOST, "a".repeat(63) + ".datad0g.com")),
+        ProfileCase("intermediate SAN", "intermediate-san", intermediateSan = listOf(LEAF_HOST))
     ).map { case ->
         DynamicTest.dynamicTest(case.name) {
             // Given
@@ -205,6 +233,22 @@ internal class CertificateChainVerifierTest {
         assertThat(result.reason).isEqualTo(SigningFailureReason.MISSING_ANCHOR)
     }
 
+    @TestFactory
+    fun `M report invalid-proof W verifyChain() {proof structure rules}`(): List<DynamicTest> {
+        val chain = ProfileCase("control", null).mint()
+        return listOf(
+            "chain-count" to verify(chain.copy(intermediates = emptyList())),
+            "certificate-size" to verify(chain.copy(leaf = ByteArray(4097)))
+        ).map { (rule, result) ->
+            DynamicTest.dynamicTest(rule) {
+                // Then
+                check(result is ChainResult.Rejected) { "Expected a rejected chain" }
+                assertThat(result.rule).isEqualTo(rule)
+                assertThat(result.reason).isEqualTo(SigningFailureReason.INVALID_PROOF)
+            }
+        }
+    }
+
     // endregion
 
     // region Endpoint table
@@ -308,7 +352,6 @@ internal class CertificateChainVerifierTest {
 
     @TestFactory
     fun `M decode certificate validity W signingTime()`(): List<DynamicTest> = listOf(
-        Triple(23, "500101000000Z", -631152000L),
         Triple(23, "700101000000Z", 0L),
         Triple(23, "490101000000Z", 2493072000L),
         Triple(24, "20500101000000Z", 2524608000L)
@@ -327,15 +370,18 @@ internal class CertificateChainVerifierTest {
 
     @TestFactory
     fun `M reject invalid certificate validity W signingTime()`(): List<DynamicTest> = listOf(
-        "20260229000000Z",
-        "20261301000000Z",
-        "20260101240000Z",
-        "20260101000060Z",
-        "00000101000000Z"
-    ).map { value ->
+        24 to "20260229000000Z",
+        24 to "20261301000000Z",
+        24 to "20260101240000Z",
+        24 to "20260101000060Z",
+        24 to "00000101000000Z",
+        24 to "15000229000000Z",
+        24 to "19691231235959Z",
+        23 to "501231235959Z"
+    ).map { (tag, value) ->
         DynamicTest.dynamicTest(value) {
             // Given
-            val der = byteArrayOf(24, value.length.toByte()) + value.toByteArray(Charsets.US_ASCII)
+            val der = byteArrayOf(tag.toByte(), value.length.toByte()) + value.toByteArray(Charsets.US_ASCII)
 
             // When / Then
             assertThatThrownBy { signingTime(SigningDer.read(der)) }.isInstanceOf(SigningCheckException::class.java)
@@ -361,7 +407,7 @@ internal class CertificateChainVerifierTest {
         expiresAt = expiresAt
     )
 
-    private class MintedChain(
+    private data class MintedChain(
         val root: ByteArray,
         val intermediates: List<ByteArray>,
         val leaf: ByteArray,
@@ -383,7 +429,9 @@ internal class CertificateChainVerifierTest {
         val intermediateKeyUsage: String = "03020106",
         val rootEku: List<String>? = null,
         val leafKeyUsage: String = "03020780",
-        val leafNotAfter: String = "260602000000Z"
+        val leafNotAfter: String = "260602000000Z",
+        val nameConstraints: List<String>? = null,
+        val intermediateSan: List<String>? = null
     ) {
         fun mint(): MintedChain {
             val root = Minted.mint("Root", keyPair(), null, caExtensions(rootPathLength, true, "03020106", rootEku))
@@ -394,7 +442,14 @@ internal class CertificateChainVerifierTest {
                     "Intermediate $index",
                     keyPair(),
                     issuer,
-                    caExtensions(pathLengths[index], intermediateBasicCritical, intermediateKeyUsage, intermediateEku)
+                    caExtensions(pathLengths[index], intermediateBasicCritical, intermediateKeyUsage, intermediateEku) +
+                        listOfNotNull(
+                            nameConstraints?.takeIf { index == 0 }?.let { names ->
+                                val subtrees = names.map { der(0x30, der(0x82, it.toByteArray())) }
+                                extension(NAME_CONSTRAINTS, true, der(0x30, der(0xa0, *subtrees.toTypedArray())))
+                            },
+                            intermediateSan?.takeIf { index == 0 }?.let { extension(SUBJECT_ALT_NAME, false, san(it)) }
+                        )
                 ).also { issuer = it }
             }.reversed()
             val leafKey = keyPair()
@@ -465,6 +520,7 @@ internal class CertificateChainVerifierTest {
         const val SUBJECT_KEY_ID = "551d0e"
         const val AUTHORITY_KEY_ID = "551d23"
         const val SUBJECT_ALT_NAME = "551d11"
+        const val NAME_CONSTRAINTS = "551d1e"
         const val LEAF_HOST = "ff-cdn.datad0g.com"
         const val FFE = "2b06010401868d1f0101"
         const val OTHER_PRODUCT = "2b06010401868d1f0102"

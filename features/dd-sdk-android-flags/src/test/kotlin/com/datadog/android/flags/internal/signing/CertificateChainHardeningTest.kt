@@ -9,15 +9,21 @@ package com.datadog.android.flags.internal.signing
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.decodeHex
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.math.BigInteger
+import java.security.Key
+import java.security.KeyFactory
+import java.security.KeyFactorySpi
 import java.security.PrivateKey
 import java.security.Provider
 import java.security.PublicKey
 import java.security.Security
 import java.security.SignatureSpi
+import java.security.spec.KeySpec
 import java.util.Random
 
 /**
@@ -83,6 +89,23 @@ internal class CertificateChainHardeningTest {
         // Then
         assertThat((leafResult as? ChainResult.Rejected)?.rule).isEqualTo(CertificateChainVerifier.CHAIN_LINK)
         assertThat((intermediateResult as? ChainResult.Rejected)?.rule).isEqualTo(CertificateChainVerifier.CHAIN_ROOT)
+    }
+
+    @Test
+    fun `M reject W verifyChain() {certificate signature r = n, provider accepts every signature}`() {
+        // Given
+        Security.addProvider(AcceptAllProvider())
+        val verifier = CertificateChainVerifier(AcceptAllProvider.NAME)
+        val leafAtOrder = withSignature(base.leaf, P256_ORDER, BigInteger.ONE)
+        val leafBelowOrder = withSignature(base.leaf, P256_ORDER - BigInteger.ONE, BigInteger.ONE)
+
+        // When
+        val rejected = verify(verifier, leafAtOrder, base.chain)
+        val accepted = verify(verifier, leafBelowOrder, base.chain)
+
+        // Then
+        assertThat((rejected as? ChainResult.Rejected)?.rule).isEqualTo(CertificateChainVerifier.CHAIN_LINK)
+        assertThat(accepted).isInstanceOf(ChainResult.Verified::class.java)
     }
 
     // endregion
@@ -171,7 +194,9 @@ internal class CertificateChainHardeningTest {
             byteArrayOf(0x1F, 0x01, 0x00), // high tag number
             byteArrayOf(0x02, 0x02, 0x00, 0x01), // non-minimal INTEGER
             byteArrayOf(0x01, 0x01, 0x01), // BOOLEAN that is not 0x00 or 0xFF
-            byteArrayOf(0x30, 0x00, 0x00) // trailing byte
+            byteArrayOf(0x30, 0x00, 0x00), // trailing byte
+            byteArrayOf(0x31, 0x06, 0x02, 0x01, 0x02, 0x02, 0x01, 0x01), // SET OF out of order
+            "170d3939313334303030303030305a".decodeHex().toByteArray() // UTCTime with month 13
         )
         var nested = byteArrayOf(0x05, 0x00)
         repeat(25) { nested = byteArrayOf(0x30, nested.size.toByte()) + nested }
@@ -180,10 +205,13 @@ internal class CertificateChainHardeningTest {
 
         // When / Then
         rejected.forEachIndexed { i, bytes ->
-            assertThat(runCatching { SigningDer.read(bytes) }.isFailure).describedAs("input $i").isTrue
+            assertThatThrownBy { SigningDer.read(bytes) }.describedAs("input $i")
+                .isInstanceOf(SigningCheckException::class.java)
         }
-        assertThat(runCatching { SigningDer.read(nested) }.isFailure).describedAs("depth 25").isTrue
-        assertThat(runCatching { SigningDer.read(many) }.isFailure).describedAs("600 nodes").isTrue
+        assertThatThrownBy { SigningDer.read(nested) }.describedAs("depth 25")
+            .isInstanceOf(SigningCheckException::class.java)
+        assertThatThrownBy { SigningDer.read(many) }.describedAs("600 nodes")
+            .isInstanceOf(SigningCheckException::class.java)
     }
 
     // endregion
@@ -195,6 +223,16 @@ internal class CertificateChainHardeningTest {
     private class AcceptAllProvider : Provider(NAME, 1.0, "Test provider that accepts every signature") {
         init {
             put("Signature.SHA256withECDSA", AcceptAll::class.java.name)
+            put("KeyFactory.EC", SunEcKeyFactory::class.java.name)
+        }
+
+        class SunEcKeyFactory : KeyFactorySpi() {
+            private val delegate = KeyFactory.getInstance("EC", SigningProvider.JVM)
+            override fun engineGeneratePublic(keySpec: KeySpec?): PublicKey = delegate.generatePublic(keySpec)
+            override fun engineGeneratePrivate(keySpec: KeySpec?): PrivateKey = delegate.generatePrivate(keySpec)
+            override fun <T : KeySpec?> engineGetKeySpec(key: Key?, keySpec: Class<T>?): T =
+                delegate.getKeySpec(key, keySpec)
+            override fun engineTranslateKey(key: Key?): Key = delegate.translateKey(key)
         }
 
         class AcceptAll : SignatureSpi() {
@@ -278,6 +316,7 @@ internal class CertificateChainHardeningTest {
         const val SEED = 0x5EED_FFE1L
         const val RANDOM_EDITS = 3000
         const val LEAF_HOST = "ff-cdn.datad0g.com"
+        val P256_ORDER = BigInteger("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 16)
 
         val baseCase: JsonObject by lazy {
             val stream = checkNotNull(CertificateChainHardeningTest::class.java.classLoader)
