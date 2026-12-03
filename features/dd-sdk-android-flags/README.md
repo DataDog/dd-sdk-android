@@ -179,10 +179,10 @@ supplies the root. The SDK uses no system trust store and downloads no certifica
 Every certificate, including the root, must satisfy `notBefore <= now < notAfter`. A root that issued the
 chain but is outside its validity gives `expired-proof`, as on iOS and the browser.
 Each child validity must be inside its parent validity. The SDK does not check leaf issuance freshness.
-A leaf validity (`notAfter - notBefore`) of more than 432300 s (120 h plus a 5 min backdate, the issuance
+A leaf validity (`notAfter - notBefore`) of more than 259500 s (72 h plus a 5 min backdate, the issuance
 policy) gives `invalid-certificate`. The build floor relies on this bound. Intermediates have no such limit.
 
-The server rotates the leaf daily inside a 120-hour validity window. Each response carries
+The server rotates the leaf daily inside a 72-hour validity window. Each response carries
 its own leaf and chain. The SDK does not pin or cache a leaf or intermediate identity, so any
 valid chain under the root passes. Routine leaf and intermediate rotation needs no SDK update
 or prior successful fetch. An SDK version stops verifying responses after its bundled root certificate expires.

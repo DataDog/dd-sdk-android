@@ -390,8 +390,8 @@ internal class ResponseSigningVerifier(
          */
         const val BUILD_FLOOR = 1795564800L
 
-        /** Longest leaf validity (`notAfter - notBefore`): 120 h plus a 5 min backdate, as the edge and issuance. */
-        const val MAX_LEAF_LIFETIME_SECONDS = 432300L
+        /** Longest leaf validity (`notAfter - notBefore`): 72 h plus a 5 min backdate, as the edge and issuance. */
+        const val MAX_LEAF_LIFETIME_SECONDS = 259500L
         private const val PROOF_TIME_RULE = ResponseSigningV1.RESPONSE_TIME
 
         // Domain of the local cache and admission scope only; no signature covers it.

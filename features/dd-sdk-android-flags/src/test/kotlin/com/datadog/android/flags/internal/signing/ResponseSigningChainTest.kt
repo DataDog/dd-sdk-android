@@ -627,9 +627,9 @@ internal class ResponseSigningChainTest {
     // region Leaf lifetime
 
     @Test
-    fun `M accept the leaf W verify() {leaf lifetime exactly 432300 s}`() {
+    fun `M accept the leaf W verify() {leaf lifetime exactly 259500 s}`() {
         // Given
-        val chain = ProfileCase("max lifetime", true, leafNotAfter = "260604000500Z").mint()
+        val chain = ProfileCase("max lifetime", true, leafNotAfter = "260602000500Z").mint()
         val request = request()
         // When
         val result = ResponseSigningVerifier(listOf(chain.root))
@@ -639,9 +639,9 @@ internal class ResponseSigningChainTest {
     }
 
     @Test
-    fun `M report invalid-certificate W verification() {leaf lifetime 432301 s}`() {
+    fun `M report invalid-certificate W verification() {leaf lifetime 259501 s}`() {
         // Given
-        val chain = ProfileCase("over lifetime", false, leafNotAfter = "260604000501Z").mint()
+        val chain = ProfileCase("over lifetime", false, leafNotAfter = "260602000501Z").mint()
         val request = request()
         // When
         val result = ResponseSigningVerifier(listOf(chain.root))
@@ -861,10 +861,10 @@ internal class ResponseSigningChainTest {
                 return Generations(
                     root = root.der.toByteString().base64(),
                     anchorId = sha(root.der).toByteString().hex(),
-                    // Leaves stay within the 120 h leaf lifetime.
-                    oldLeaf = leaf("ffe-old", old, "261117000000Z", "261122000000Z"),
-                    previousLeaf = leaf("ffe-previous", current, "261120060000Z", "261125060000Z"),
-                    newLeaf = leaf("ffe-new", current, "261121010000Z", "261126010000Z")
+                    // Leaves stay within the 72 h leaf lifetime.
+                    oldLeaf = leaf("ffe-old", old, "261118120000Z", "261121120000Z"),
+                    previousLeaf = leaf("ffe-previous", current, "261120060000Z", "261123060000Z"),
+                    newLeaf = leaf("ffe-new", current, "261121010000Z", "261124010000Z")
                 )
             }
         }
@@ -913,7 +913,7 @@ internal class ResponseSigningChainTest {
         val rootEku: List<String>? = null,
         val leafKeyUsage: String = "03020780",
         val leafNotBefore: String = "260530000000Z",
-        val leafNotAfter: String = "260603000000Z"
+        val leafNotAfter: String = "260602000000Z"
     ) {
         fun mint(): MintedChain {
             val rootKey = keyPair()
