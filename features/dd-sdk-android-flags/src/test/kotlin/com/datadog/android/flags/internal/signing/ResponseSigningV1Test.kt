@@ -67,6 +67,20 @@ internal class ResponseSigningV1Test {
     }
 
     @Test
+    fun `M fail closed without a fallback W verification() {RUST, no Rust core}`() {
+        // Given
+        val request = request()
+        testedVerifier = ResponseSigningVerifier(listOf(root()), store, rust = { null })
+
+        // When
+        val result = verify(request, sign(request))
+
+        // Then
+        assertFailure(result, ResponseSigningFailureReason.UNAVAILABLE_CRYPTO, ResponseSigningV1.CRYPTO_PROVIDER)
+        assertThat(result.proof).isNull()
+    }
+
+    @Test
     fun `M reject a high-S signature W verification()`() {
         // Given
         val request = request()

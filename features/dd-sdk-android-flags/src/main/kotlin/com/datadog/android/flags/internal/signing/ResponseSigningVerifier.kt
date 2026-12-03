@@ -53,6 +53,9 @@ internal data class VerifiedResponse(
  * @param leafHost the host that one leaf SAN dNSName must equal (ASCII case-insensitive), from the endpoint table
  * @param origin the endpoint origin that the anchors are for; another request origin has no anchor. Null (tests only)
  * admits any origin
+ * @param rust null for the Kotlin verifier ([com.datadog.android.flags.VerifierImplementation.NATIVE]); else the
+ * source of the Rust core, which then verifies the path, the chain signatures and the message signature. A null core
+ * fails every verification closed
  * @param report receives [REVOKED_CERTIFICATE] and [MINIMUM_NOT_BEFORE_IGNORED]
  */
 // Time windows, DER OIDs and integer widths are frozen protocol constants; v1 shares the chain and state functions.
@@ -63,6 +66,7 @@ internal class ResponseSigningVerifier(
     private val buildFloor: Long = 0L,
     private val leafHost: String = ResponseSigningTrustRoots.STAGING.leafHost,
     private val origin: String? = null,
+    private val rust: (() -> RustChainVerifier?)? = null,
     private val report: (String) -> Unit = {}
 ) {
     private val anchors = anchors.toList()
@@ -150,8 +154,14 @@ internal class ResponseSigningVerifier(
      * The chain rules under the pinned anchors (profile rule 8). A root that issued the chain but is outside its
      * validity gives [ResponseSigningFailureReason.EXPIRED_PROOF], as on iOS and the browser.
      */
-    internal fun chain(leafBytes: ByteArray, chainBytes: List<ByteArray>, now: Long, issued: Long, expires: Long) =
-        chainCheck { verifiedChain(leafBytes, chainBytes, now, issued, expires) }
+    internal fun chain(
+        leafBytes: ByteArray,
+        chainBytes: List<ByteArray>,
+        now: Long,
+        issued: Long,
+        expires: Long,
+        signed: SignedMessage? = null
+    ) = chainCheck { verifiedChain(leafBytes, chainBytes, now, issued, expires, signed) }
 
     /** Client state of a response whose signature verified: the leaf floor, then the issued-at high-water mark. */
     internal fun admit(chain: VerifiedChain, issued: Long, now: Long, announcedMinimum: Long?) {
@@ -169,12 +179,19 @@ internal class ResponseSigningVerifier(
 
     private fun inWindow(at: Long, issued: Long, expires: Long): Boolean = issued <= at + 30 && expires > at
 
-    /** [verifiedAt] is the anchor clock ([effectiveNow]) that the chain was checked at. */
+    /** The message and the DER signature that the Rust core verifies with the leaf key. */
+    internal class SignedMessage(val message: ByteArray, val signature: ByteArray)
+
+    /**
+     * [verifiedAt] is the anchor clock ([effectiveNow]) that the chain was checked at. [signatureValid] is the result
+     * of the Rust core for [SignedMessage], or null for the Kotlin verifier.
+     */
     internal class VerifiedChain(
         val leaf: Certificate,
         val intermediates: List<Certificate>,
         val anchorId: String,
-        val verifiedAt: Long
+        val verifiedAt: Long,
+        val signatureValid: Boolean? = null
     )
 
     /** Any parse, profile, path or validity failure of the chain is [ResponseSigningFailureReason.INVALID_CERTIFICATE]. */
@@ -197,8 +214,11 @@ internal class ResponseSigningVerifier(
         chainBytes: List<ByteArray>,
         now: Long,
         issued: Long,
-        expires: Long
+        expires: Long,
+        signed: SignedMessage?
     ): VerifiedChain {
+        // With the Rust core, Kotlin checks each link without its signature, and the core verifies the signatures.
+        val crypto = rust == null
         val leaf = certificate(leafBytes)
         // Index 0 issued the leaf; each next intermediate issued the previous one.
         val intermediates = chainBytes.map { certificate(it) }
@@ -214,27 +234,30 @@ internal class ResponseSigningVerifier(
             try {
                 val rootBytes = base64(root, 4096)
                 val parent = certificate(rootBytes)
-                if (last.issuedBy(parent)) rootBytes.signingBytes().sha256().hex() to parent else null
+                val id = rootBytes.signingBytes().sha256().hex()
+                if (last.issuedBy(parent, crypto)) Issuer(id, parent, rootBytes) else null
             } catch (_: GeneralSecurityException) {
                 null
             } catch (_: IllegalArgumentException) {
                 null
             }
         }
-        val anchor = issuers.firstOrNull { (rootId, parent) ->
-            parent.covers(effectiveNow(rootId, now), issued, expires) && parent.admitsChain(intermediates.size)
-        }?.first
+        val anchor = issuers.firstOrNull { issuer ->
+            issuer.root.covers(effectiveNow(issuer.id, now), issued, expires) &&
+                issuer.root.admitsChain(intermediates.size)
+        }
         if (anchor == null) {
-            signingCheck(issuers.none { NAME_CONSTRAINTS_OID in it.second.extensions }, rule = NAME_CONSTRAINTS)
+            signingCheck(issuers.none { NAME_CONSTRAINTS_OID in it.root.extensions }, rule = NAME_CONSTRAINTS)
             // A root that issued the chain but is outside its validity is a time failure, not a path failure.
             signingCheck(
-                issuers.none { it.second.admitsChain(intermediates.size) },
+                issuers.none { it.root.admitsChain(intermediates.size) },
                 ResponseSigningFailureReason.EXPIRED_PROOF
             )
         }
-        signingCheck(anchor != null && leaf.issuedBy(intermediates[0]))
-        signingCheck(intermediates.zipWithNext().all { (child, parent) -> child.issuedBy(parent) })
-        val anchorId = anchor ?: signingFailure()
+        signingCheck(anchor != null && leaf.issuedBy(intermediates[0], crypto))
+        signingCheck(intermediates.zipWithNext().all { (child, parent) -> child.issuedBy(parent, crypto) })
+        val issuer = anchor ?: signingFailure()
+        val anchorId = issuer.id
         // Each name-constrained intermediate applies; the subtrees of one certificate are a union.
         signingCheck(
             constraints.all { permitted ->
@@ -252,7 +275,44 @@ internal class ResponseSigningVerifier(
             leaf.covers(at, issued, expires) && intermediates.all { it.covers(at, issued, expires) },
             ResponseSigningFailureReason.EXPIRED_PROOF
         )
-        return VerifiedChain(leaf, intermediates, anchorId, at)
+        val signatureValid = rust?.let { source ->
+            val core = source() ?: SigningProvider.unavailable()
+            rustSignature(core, issuer.bytes, leaf, leafBytes, chainBytes, at, signed)
+        }
+        return VerifiedChain(leaf, intermediates, anchorId, at, signatureValid)
+    }
+
+    private class Issuer(val id: String, val root: Certificate, val bytes: ByteArray)
+
+    /**
+     * The Rust core at the anchor clock [at]: the path from the leaf to [root], the chain signatures and the message
+     * signature. Returns false only for a wrong message signature, which the caller reports after the digest check.
+     */
+    @Suppress("LongParameterList") // The inputs of one core call.
+    private fun rustSignature(
+        core: RustChainVerifier,
+        root: ByteArray,
+        leaf: Certificate,
+        leafBytes: ByteArray,
+        chainBytes: List<ByteArray>,
+        at: Long,
+        signed: SignedMessage?
+    ): Boolean {
+        // The core finds the leaf by its SKI; the profile does not require one, so a leaf without it is a Rust gap.
+        val keyId = leaf.extensions[SUBJECT_KEY_ID]?.second?.let { identifier(it, false) } ?: ByteArray(0)
+        val kind = core.verify(
+            root,
+            listOf(leafBytes) + chainBytes,
+            leafHost,
+            at,
+            signed?.message ?: ByteArray(0),
+            RustChainVerifier.envelope(keyId, signed?.signature ?: NO_SIGNATURE)
+        )
+        return when (kind) {
+            RustChainVerifier.Kind.ACCEPTED -> true
+            RustChainVerifier.Kind.SIGNATURE -> false
+            else -> RustChainVerifier.failure(kind)
+        }
     }
 
     // Draft leaf-only revocation: runs only after the signature, so only an authentic chain can raise or meet the
@@ -285,8 +345,9 @@ internal class ResponseSigningVerifier(
             return notBefore <= now && now < notAfter && issued >= notBefore && expires <= notAfter
         }
 
+        /** [crypto] false checks the linkage only; the Rust core then verifies the signature. */
         @Suppress("ReturnCount") // Reject each issuer linkage before invoking native cryptography.
-        fun issuedBy(parent: Certificate): Boolean {
+        fun issuedBy(parent: Certificate, crypto: Boolean = true): Boolean {
             if (!tbs.children[3].encoded.contentEquals(parent.tbs.children[5].encoded) ||
                 notBefore < parent.notBefore || notAfter > parent.notAfter
             ) {
@@ -295,7 +356,7 @@ internal class ResponseSigningVerifier(
             val aki = extensions[AUTHORITY_KEY_ID]?.second?.let { identifier(it, true) }
             val ski = parent.extensions[SUBJECT_KEY_ID]?.second?.let { identifier(it, false) }
             if (aki != null && ski != null && !aki.contentEquals(ski)) return false
-            return verifySignature(parent.publicKey, tbs.encoded, signature)
+            return !crypto || verifySignature(parent.publicKey, tbs.encoded, signature)
         }
 
         /** The leaf SAN dNSNames, lowercased: at least one, dNSName entries only, each nonempty. */
@@ -456,6 +517,9 @@ internal class ResponseSigningVerifier(
         const val REVOKED_CERTIFICATE = "revoked-certificate"
         const val MINIMUM_NOT_BEFORE_IGNORED = "minimum-not-before-ignored"
         private const val MAX_SAFE_INTEGER = 9007199254740991L
+
+        // A placeholder signature when the response signature does not encode; the caller reports that rule later.
+        private val NO_SIGNATURE = byteArrayOf(0)
         private const val AUTHORITY_KEY_ID = "551d23"
         private const val SUBJECT_KEY_ID = "551d0e"
         private val VISIBLE_ASCII: IntRange = 0x21..0x7e

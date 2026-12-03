@@ -274,6 +274,11 @@ hash of the request scope. The RUM application ID is not part of the scope. A cl
 mode removes these entries. Persisted entries are never treated as verified, and unsigned observations cannot
 overwrite or extend the verified memory fallback.
 
+Proof of concept: `verifierImplementation(VerifierImplementation.RUST)` selects the libdd-rc Rust verify core for
+the chain and signature checks. It needs the optional
+[`dd-sdk-android-flags-rust`](../dd-sdk-android-flags-rust/README.md) module. Without that module, every signed
+response fails closed. The default, `NATIVE`, needs no native code.
+
 The signing tests are in [Shared precomputed response tests](#shared-precomputed-response-tests).
 
 #### Disable RUM integration
@@ -855,3 +860,7 @@ Three more sources pin the signing corpora: `response-signing-v1` (the RFC 9421 
   the device crypto providers: `./gradlew :features:dd-sdk-android-flags:connectedDebugAndroidTest`.
 - `ResponseSigningV1Test`, `ResponseSigningChainTest` and `ResponseSigningChainHardeningTest` keep only the
   checks that the corpus does not have.
+- With `-Pdd.flags.rustHostLibraryDir=<folder>`, the two conformance tests also run with `VerifierImplementation.RUST`
+  on a host build of the Rust core. `src/test/resources/response-signing-rust-gaps.json` lists the known Rust gaps
+  by case name, and a listed case must still diverge. See the
+  [`dd-sdk-android-flags-rust` README](../dd-sdk-android-flags-rust/README.md).

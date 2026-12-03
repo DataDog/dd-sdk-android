@@ -72,8 +72,18 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
         val minimum = responseValues[MINIMUM_LEAF_NOT_BEFORE_HEADER]?.let { minimumLeafNotBefore(it) }
         val created = parameters.created
         verifier.checkProofWindow(now, created, parameters.expires, RESPONSE_TIME)
+        val message = base.toByteArray(Charsets.US_ASCII)
+        // A signature that does not encode fails after the digest check, as with the Kotlin verifier.
+        var encodingFailure: SigningCheckException? = null
+        val signature = try {
+            der(proof.signature)
+        } catch (exception: SigningCheckException) {
+            encodingFailure = exception
+            null
+        }
         val verifiedChain = try {
-            verifier.chain(leaf, chain, now, created, parameters.expires)
+            val signed = signature?.let { ResponseSigningVerifier.SignedMessage(message, it) }
+            verifier.chain(leaf, chain, now, created, parameters.expires, signed)
         } catch (exception: SigningCheckException) {
             val rule = exception.rule
                 ?: if (exception.reason == ResponseSigningFailureReason.EXPIRED_PROOF) CERTIFICATE_TIME else CHAIN
@@ -81,10 +91,10 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
         }
         val digest = digest(proof.digest, RESPONSE_DIGEST_SYNTAX)
         v1Check(digest.contentEquals(body.signingBytes().sha256().toByteArray()), RESPONSE_DIGEST)
-        v1Check(
-            verifySignature(verifiedChain.leaf.publicKey, base.toByteArray(Charsets.US_ASCII), der(proof.signature)),
-            SIGNATURE_MISMATCH
-        )
+        encodingFailure?.let { signingFailure(it.reason, it, it.rule) }
+        val signatureValid = verifiedChain.signatureValid
+            ?: verifySignature(verifiedChain.leaf.publicKey, message, signature ?: signingFailure())
+        v1Check(signatureValid, SIGNATURE_MISMATCH)
         verifier.admit(verifiedChain, created, now, minimum)
         return VerifiedResponse(
             scope = ResponseSigningVerifier.scope(request),

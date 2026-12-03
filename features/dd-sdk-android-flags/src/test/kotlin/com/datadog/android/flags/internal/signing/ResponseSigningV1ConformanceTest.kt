@@ -9,6 +9,7 @@
 package com.datadog.android.flags.internal.signing
 
 import com.datadog.android.flags.ExperimentalFlagsApi
+import com.datadog.android.flags.VerifierImplementation
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -32,13 +33,17 @@ internal class ResponseSigningV1ConformanceTest {
 
     @TestFactory
     fun `M match the corpus W verification() {corpus response cases}`(): List<DynamicTest> =
+        RustTestCore.implementations.flatMap { implementation -> tests(implementation) }
+
+    private fun tests(implementation: VerifierImplementation): List<DynamicTest> =
         corpus.getAsJsonArray("cases").map { it.asJsonObject }.map { case ->
-            DynamicTest.dynamicTest(case["id"].asString) {
+            DynamicTest.dynamicTest("${implementation.name} " + case["id"].asString) {
                 // Given
                 val anchor = case["anchor_der_base64"]?.asString ?: corpus["anchor_der_base64"].asString
                 val testedVerifier = ResponseSigningVerifier(
                     listOf(anchor),
-                    leafHost = "ff-cdn." + case["site"].asString
+                    leafHost = "ff-cdn." + case["site"].asString,
+                    rust = RustTestCore.source(implementation)
                 )
                 val request = request(case.getAsJsonObject("request"))
                 val response = case.getAsJsonObject("response")
@@ -53,28 +58,31 @@ internal class ResponseSigningV1ConformanceTest {
                 )
 
                 // Then
-                val override = PROFILE_OVERRIDES[case["id"].asString]
-                if (override != null) {
-                    assertThat(result.rule).isEqualTo(override)
-                } else if (case["expected_accept"].asBoolean) {
-                    assertThat(result.failure).describedAs("rule ${result.rule}").isNull()
-                    val proof = checkNotNull(result.proof)
-                    val expected = case.getAsJsonObject("verified_response_headers").entrySet()
-                        .associate { (name, value) -> name to value.asString }
-                    assertThat(proof.responseHeaders).isEqualTo(expected)
-                } else {
-                    assertThat(result.proof).isNull()
-                    if (case["platform_dependent"]?.asBoolean != true) {
-                        assertThat(result.failure?.code).describedAs("rule ${result.rule}")
-                            .isEqualTo(case["sdk_reason"].asString)
-                    }
-                    // OkHttp keeps repeated field lines apart, so the informative rule codes also match.
-                    if (result.rule != ResponseSigningV1.CHAIN) {
-                        assertThat(result.rule).isEqualTo(case["rejection_reason"].asString)
-                    }
-                }
+                RustTestCore.check(case["id"].asString, implementation, RustTestCore.gaps("v1"), mismatch(case, result))
             }
         }
+
+    /** Null when [result] matches the corpus [case]; else what differs. */
+    @Suppress("ReturnCount") // One return for each kind of difference.
+    private fun mismatch(case: JsonObject, result: ResponseSigningVerifier.Verification): String? {
+        val got = "reason ${result.failure?.code}, rule ${result.rule}"
+        val override = PROFILE_OVERRIDES[case["id"].asString]
+        if (override != null) return if (result.rule == override) null else "$got, override $override"
+        if (case["expected_accept"].asBoolean) {
+            val proof = result.proof ?: return "rejected: $got"
+            val expected = case.getAsJsonObject("verified_response_headers").entrySet()
+                .associate { (name, value) -> name to value.asString }
+            return if (proof.responseHeaders == expected) null else "headers ${proof.responseHeaders}"
+        }
+        if (result.proof != null) return "accepted"
+        val reason = case["sdk_reason"].asString
+        if (case["platform_dependent"]?.asBoolean != true && result.failure?.code != reason) {
+            return "$got, corpus reason $reason"
+        }
+        // OkHttp keeps repeated field lines apart, so the informative rule codes also match.
+        val rule = case["rejection_reason"].asString
+        return if (result.rule != ResponseSigningV1.CHAIN && result.rule != rule) "$got, corpus rule $rule" else null
+    }
 
     @Test
     fun `M build the corpus signature base W verification() {accepted cases}`() {

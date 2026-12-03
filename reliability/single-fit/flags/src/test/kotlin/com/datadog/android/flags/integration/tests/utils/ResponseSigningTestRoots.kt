@@ -11,6 +11,7 @@ package com.datadog.android.flags.integration.tests.utils
 import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.ResponseSigningMode
+import com.datadog.android.flags.VerifierImplementation
 
 /**
  * Opts into response signing with test-only anchors. The public API pins the staging root only, and test
@@ -21,7 +22,8 @@ internal fun FlagsConfiguration.Builder.responseSigningWithTestRoots(
     mode: ResponseSigningMode,
     roots: List<String>,
     expireVerifiedFlags: Boolean = false,
-    buildFloor: Long = 0L
+    buildFloor: Long = 0L,
+    verifierImplementation: VerifierImplementation = VerifierImplementation.NATIVE
 ): FlagsConfiguration.Builder {
     experimentalResponseSigning(mode)
     val configuration = Class.forName("com.datadog.android.flags.internal.signing.ResponseSigningConfiguration")
@@ -29,9 +31,10 @@ internal fun FlagsConfiguration.Builder.responseSigningWithTestRoots(
             ResponseSigningMode::class.java,
             List::class.java,
             Boolean::class.javaPrimitiveType,
-            Long::class.javaPrimitiveType
+            Long::class.javaPrimitiveType,
+            VerifierImplementation::class.java
         )
-        .newInstance(mode, roots.toList(), expireVerifiedFlags, buildFloor)
+        .newInstance(mode, roots.toList(), expireVerifiedFlags, buildFloor, verifierImplementation)
     FlagsConfiguration.Builder::class.java.getDeclaredField("responseSigning").apply {
         isAccessible = true
         set(this@responseSigningWithTestRoots, configuration)

@@ -10,6 +10,7 @@ package com.datadog.android.flags.internal.signing
 
 import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ResponseSigningFailureReason
+import com.datadog.android.flags.VerifierImplementation
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import okio.ByteString.Companion.decodeBase64
@@ -36,44 +37,46 @@ internal class ResponseSigningFfeV1ConformanceTest {
 
     @TestFactory
     fun `M match the ffe-v1 verdict W chain() {ffe-v1 chain-only cases}`(): List<DynamicTest> =
-        groups().flatMap { group ->
-            group.getAsJsonArray("cases").map { it.asJsonObject }.map { case ->
-                val id = group["group"].asString + "/" + case["name"].asString
-                DynamicTest.dynamicTest(id) {
-                    // Given
-                    val want = case.getAsJsonObject("expected").getAsJsonObject("ffe-v1")
-                    val wantAccept = want["verdict"].asString == "accept"
+        RustTestCore.implementations.flatMap { implementation -> tests(implementation) }
 
-                    // When
-                    val got = run(case)
+    private fun tests(implementation: VerifierImplementation): List<DynamicTest> = groups().flatMap { group ->
+        group.getAsJsonArray("cases").map { it.asJsonObject }.map { case ->
+            val id = group["group"].asString + "/" + case["name"].asString
+            DynamicTest.dynamicTest("${implementation.name} " + id) {
+                // Given
+                val want = case.getAsJsonObject("expected").getAsJsonObject("ffe-v1")
 
-                    // Then
-                    if (got != null) assertThat(got).describedAs("$id: not a clean reject").doesNotStartWith("crash:")
-                    if (id in SDK_STRICTER) {
-                        assertThat(got).describedAs(id).isNotNull()
-                    } else if (wantAccept) {
-                        assertThat(got).describedAs(id).isNull()
-                    } else {
-                        assertThat(got).describedAs(id).isNotNull()
-                        val code = want["rule_code"].asString
-                        val profileRule = (code in PROFILE_RULES || got in PROFILE_RULES) && id !in SERIAL_FIRST
-                        if (code in SIGNATURE_RULES || profileRule) {
-                            assertThat(got).describedAs(id).isEqualTo(code)
-                        }
-                    }
-                }
+                // When
+                val got = run(case, implementation)
+
+                // Then
+                RustTestCore.check(id, implementation, RustTestCore.gaps("ffe-v1"), mismatch(id, want, got))
             }
         }
+    }
+
+    /** Null when [got] matches the corpus [want]; else what differs. */
+    @Suppress("ReturnCount") // One return for each kind of difference.
+    private fun mismatch(id: String, want: JsonObject, got: String?): String? {
+        if (got != null && got.startsWith("crash:")) return "not a clean reject: $got"
+        if (id in SDK_STRICTER) return if (got == null) "accepted" else null
+        if (want["verdict"].asString == "accept") return got?.let { "rejected with $it" }
+        if (got == null) return "accepted"
+        val code = want["rule_code"].asString
+        val profileRule = (code in PROFILE_RULES || got in PROFILE_RULES) && id !in SERIAL_FIRST
+        return if ((code in SIGNATURE_RULES || profileRule) && got != code) "rule $got, corpus $code" else null
+    }
 
     /** Returns null (accept) or the SDK rule code. */
     @Suppress("ReturnCount") // Each verifier step reports its own rule code.
-    private fun run(case: JsonObject): String? {
+    private fun run(case: JsonObject, implementation: VerifierImplementation): String? {
         val now = case["now"].asLong
         val created = case["created"].asLong
         val expires = case["expires"].asLong.let { if (it == now) now + 1 else it }
         val verifier = ResponseSigningVerifier(
             listOf(case["root_b64"].asString),
-            leafHost = "ff-cdn." + case["site"].asString
+            leafHost = "ff-cdn." + case["site"].asString,
+            rust = RustTestCore.source(implementation)
         )
         val v1 = ResponseSigningV1(verifier)
         return try {
@@ -86,8 +89,22 @@ internal class ResponseSigningFfeV1ConformanceTest {
 
             @Suppress("UNCHECKED_CAST")
             val chain = CHAIN_HEADER.invoke(v1, header) as List<ByteArray>
+            // As ResponseSigningV1.verify: the signature encodes before the chain step and fails after it.
+            val signedCase = case.getAsJsonObject("leaf_signature")
+            val encoding = signedCase?.let { signed ->
+                try {
+                    Result.success(DER.invoke(v1, bytes(signed["signature_b64"].asString)) as ByteArray)
+                } catch (exception: InvocationTargetException) {
+                    Result.failure(exception)
+                }
+            }
+            val signed = signedCase?.let { signedJson ->
+                encoding?.getOrNull()?.let {
+                    ResponseSigningVerifier.SignedMessage(bytes(signedJson["message_b64"].asString), it)
+                }
+            }
             val verified = try {
-                verifier.chain(leaf, chain, now, created, expires)
+                verifier.chain(leaf, chain, now, created, expires, signed)
             } catch (exception: SigningCheckException) {
                 // As ResponseSigningV1.verify: a chain failure without a rule is certificate-time or chain.
                 return exception.rule ?: if (exception.reason == ResponseSigningFailureReason.EXPIRED_PROOF) {
@@ -96,11 +113,11 @@ internal class ResponseSigningFfeV1ConformanceTest {
                     ResponseSigningV1.CHAIN
                 }
             }
-            case.getAsJsonObject("leaf_signature")?.let { signed ->
-                val der = DER.invoke(v1, bytes(signed["signature_b64"].asString)) as ByteArray
-                if (!verifySignature(verified.leaf.publicKey, bytes(signed["message_b64"].asString), der)) {
-                    return ResponseSigningV1.SIGNATURE_MISMATCH
-                }
+            signedCase?.let { signedJson ->
+                val der = encoding?.getOrThrow() as ByteArray
+                val valid = verified.signatureValid
+                    ?: verifySignature(verified.leaf.publicKey, bytes(signedJson["message_b64"].asString), der)
+                if (!valid) return ResponseSigningV1.SIGNATURE_MISMATCH
             }
             null
         } catch (exception: InvocationTargetException) {

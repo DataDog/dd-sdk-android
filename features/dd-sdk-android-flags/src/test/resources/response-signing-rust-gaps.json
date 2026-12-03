@@ -1,0 +1,61 @@
+{
+  "_comment": [
+    "Known Rust gaps: corpus cases where VerifierImplementation.RUST does not match the pinned corpus.",
+    "Each value is the ddrc_thin::Kind number of the core. Every gap is reported to the libdd-rc option A owners.",
+    "The conformance tests fail when a listed case matches the corpus, so this list stays current."
+  ],
+  "libdd_rc_commit": "fb5bacc51d587dc7fb0438d4c9383103679e3684",
+  "corpus_commit": "69afe5bb965592daf87f8acfc625640e49bf57ac",
+  "kinds": {
+    "1": "MalformedEnvelope",
+    "2": "MissingLeafCert",
+    "4": "CertMalformed",
+    "6": "SignerIsCa",
+    "13": "RequiredEku",
+    "19": "SetupRootRejected"
+  },
+  "ffe-v1": {
+    "v1-integers/intermediate_path_length_256": 4,
+    "v1-integers/intermediate_path_length_2_31": 4,
+    "v1-integers/intermediate_path_length_2_31_minus_1": 4,
+    "v1-integers/intermediate_path_length_2_32": 4,
+    "v1-integers/intermediate_path_length_2_32_plus_1": 4,
+    "v1-integers/intermediate_path_length_2_63": 4,
+    "v1-integers/intermediate_path_length_2_64": 4,
+    "v1-integers/intermediate_path_length_2_64_plus_1": 4,
+    "v1-integers/intermediate_ski_and_leaf_aki_15_bytes": 2,
+    "v1-integers/intermediate_ski_and_leaf_aki_1_bytes": 2,
+    "v1-integers/intermediate_ski_and_leaf_aki_65_bytes": 2,
+    "v1-integers/leaf_ski_15_bytes": 1,
+    "v1-integers/leaf_ski_1_bytes": 1,
+    "v1-integers/leaf_ski_65_bytes": 1,
+    "v1-integers/leaf_ski_missing": 1,
+    "v1-rc-profile/rc_issuer_eku_any": 13,
+    "v1-rc-profile/rc_issuer_eku_ffe": 13,
+    "v1-rc-profile/rc_leaf_eku_ffe": 13,
+    "v1-rules/intermediate_eku_any": 13,
+    "v1-rules/intermediate_eku_ffe": 13,
+    "v1-rules/leaf_aki_missing": 2,
+    "v1-rules/leaf_eku_ffe_only": 13
+  },
+  "v1": {
+    "absent-optional-key-identifiers": 1,
+    "canonical-subject-integer": 6,
+    "chain-differs-from-signed-chain": 13,
+    "extension-profile-valid": 6,
+    "intermediate-pathlen-one": 13,
+    "isolated-valid": 19,
+    "leaf-expires-in-299-seconds": 13,
+    "leaf-expires-in-301-seconds": 13,
+    "valid-2032-rotated-intermediate-no-history": 13,
+    "valid-cross-issued-lower-intermediate": 13,
+    "valid-intermediate-eku-any": 13,
+    "valid-intermediate-eku-code-signing": 13,
+    "valid-intermediate-eku-ffe": 13,
+    "valid-leaf-lifetime-at-limit": 13,
+    "valid-nested-integer": 19,
+    "valid-root-pathlen-equals-chain-length": 13,
+    "valid-rotated-leaf": 13,
+    "valid-three-intermediates": 13
+  }
+}
