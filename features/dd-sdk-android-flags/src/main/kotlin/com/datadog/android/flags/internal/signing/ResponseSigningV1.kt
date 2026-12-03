@@ -228,7 +228,7 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
         val s = signingSlice(raw, 32, 64)
         v1Check(inScalarRange(r) && inScalarRange(s), SIGNATURE_ENCODING)
         // Low-s only, so that each proof has one signature encoding.
-        v1Check(compareUnsigned(s, P256_HALF_N) <= 0, SIGNATURE_HIGH_S)
+        v1Check(signingCompare(s, P256_HALF_N) <= 0, SIGNATURE_HIGH_S)
         val integers = derInteger(r) + derInteger(s)
         return byteArrayOf(0x30, integers.size.toByte()) + integers
     }
@@ -318,9 +318,6 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
         private val NONCE = Regex("[0-9a-f]{32}")
         private val KEYID = Regex("[0-9a-f]{64}")
         private val PRINTABLE = 0x20..0x7e
-
-        // P-256 group order n, big-endian.
-        private val P256_N = signingHex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
 
         // floor(n / 2), big-endian: the largest low-s value.
         private val P256_HALF_N = signingHex("7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8")
@@ -528,16 +525,7 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
 
         /** `1 <= x < n` for a 32-byte big-endian scalar. */
         private fun inScalarRange(value: ByteArray): Boolean =
-            compareUnsigned(value, P256_N) < 0 && value.any { it != 0.toByte() }
-
-        /** Compares two 32-byte big-endian unsigned values. */
-        private fun compareUnsigned(value: ByteArray, other: ByteArray): Int {
-            var comparison = 0
-            for (index in value.indices) {
-                if (comparison == 0) comparison = (value[index].toInt() and 255) - (other[index].toInt() and 255)
-            }
-            return comparison
-        }
+            signingCompare(value, P256_N) < 0 && value.any { it != 0.toByte() }
 
         /** Minimal DER INTEGER of an unsigned big-endian value. */
         private fun derInteger(value: ByteArray): ByteArray {

@@ -75,6 +75,21 @@ internal fun signingSlice(value: ByteArray, start: Int, end: Int): ByteArray {
     }
 }
 
+/** The order n of the P-256 group, big-endian. */
+internal val P256_N: ByteArray = signingHex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
+
+/**
+ * Compares unsigned bytes left to right, then the length. This is the DER `SET OF` order, and the numeric order of
+ * big-endian values of the same length.
+ */
+internal fun signingCompare(a: ByteArray, b: ByteArray): Int {
+    for (i in 0 until minOf(a.size, b.size)) {
+        val difference = (a[i].toInt() and BYTE_MASK) - (b[i].toInt() and BYTE_MASK)
+        if (difference != 0) return difference
+    }
+    return a.size - b.size
+}
+
 /**
  * The one JCA provider for every response signing key and signature. It is chosen by name, never by position:
  * an app can insert its own provider at position 1, and `getInstance(algorithm)` would then use it.
@@ -119,6 +134,7 @@ internal fun signingPublicKey(spki: ByteArray): PublicKey = try {
     signingFailure()
 }
 
+private const val BYTE_MASK = 0xff
 private const val UTC_TIME_TAG = 23
 private const val GENERALIZED_TIME_TAG = 24
 private const val UTC_TIME_CENTURY_CUTOFF = 50

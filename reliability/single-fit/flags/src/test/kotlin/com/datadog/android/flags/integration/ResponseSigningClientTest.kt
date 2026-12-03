@@ -73,8 +73,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.ScheduledExecutorService
@@ -245,38 +247,32 @@ internal class ResponseSigningClientTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(ResponseSigningMode::class, names = ["OBSERVE", "REQUIRED"])
-    fun `M apply optional proof policy W setEvaluationContext() {tampered body}`(mode: ResponseSigningMode) {
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource(
+        "OBSERVE, tampered, invalid-signature",
+        "REQUIRED, tampered, invalid-signature",
+        "OBSERVE, unsigned, missing-proof",
+        "REQUIRED, unsigned, missing-proof"
+    )
+    fun `M apply optional proof policy W setEvaluationContext() {rejected response}`(
+        mode: ResponseSigningMode,
+        kind: String,
+        code: String
+    ) {
         // Given
         create(mode)
-        responseKind = "tampered"
+        responseKind = kind
         // When
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()
         // Then
+        // A rejected 200 (for example, from an edge before credential publication) fails closed in REQUIRED and is
+        // reported in OBSERVE.
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isEqualTo(
             mode == ResponseSigningMode.OBSERVE
         )
         assertThat(requests).hasSize(1)
-    }
-
-    @ParameterizedTest
-    @EnumSource(ResponseSigningMode::class, names = ["OBSERVE", "REQUIRED"])
-    fun `M apply optional proof policy W setEvaluationContext() {unsigned}`(mode: ResponseSigningMode) {
-        // Given
-        create(mode)
-        responseKind = "unsigned"
-        // When
-        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
-        queue.removeFirst().run()
-        // Then
-        // An unsigned 200 (edge before credential publication) fails closed in REQUIRED and is reported in OBSERVE.
-        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isEqualTo(
-            mode == ResponseSigningMode.OBSERVE
-        )
-        assertThat(requests).hasSize(1)
-        assertThat(signingEvents()).anyMatch { it["result"] == "unverified" && it["reason"] == "missing-proof" }
+        assertThat(signingEvents()).anyMatch { it["result"] == "unverified" && it["reason"] == code }
     }
 
     @ParameterizedTest
@@ -306,26 +302,15 @@ internal class ResponseSigningClientTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(ResponseSigningMode::class, names = ["OBSERVE", "REQUIRED"])
-    fun `M reject redirects W setEvaluationContext() {custom transport follows}`(mode: ResponseSigningMode) {
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource("OBSERVE, redirect", "REQUIRED, redirect", "OBSERVE, 403", "REQUIRED, 403")
+    fun `M use no flags W setEvaluationContext() {redirect from a custom transport, or 403 with signed headers}`(
+        mode: ResponseSigningMode,
+        kind: String
+    ) {
         // Given
         create(mode)
-        responseKind = "redirect"
-        // When
-        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
-        queue.removeFirst().run()
-        // Then
-        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
-        assertThat(requests).hasSize(1)
-    }
-
-    @ParameterizedTest
-    @EnumSource(ResponseSigningMode::class, names = ["OBSERVE", "REQUIRED"])
-    fun `M preserve HTTP errors W setEvaluationContext() {403 with signed headers}`(mode: ResponseSigningMode) {
-        // Given
-        create(mode)
-        responseKind = "403"
+        responseKind = kind
         // When
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()
@@ -379,18 +364,24 @@ internal class ResponseSigningClientTest {
         assertThat(store.operations).isZero()
     }
 
-    @Test
-    fun `M go stale and keep verified flags W proof expires {required, default}`() {
+    @ParameterizedTest(name = "expireVerifiedFlags={0}")
+    @ValueSource(booleans = [false, true])
+    fun `M apply the expiry policy, then recover W proof expires {required}`(expireVerifiedFlags: Boolean) {
         // Given
-        create(ResponseSigningMode.REQUIRED)
+        create(ResponseSigningMode.REQUIRED, expireVerifiedFlags = expireVerifiedFlags)
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
         // When
         advanceClock(PROOF_WINDOW_SECONDS)
-        // Then
-        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
-        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
+        // Then the default keeps the verified flags as Stale; the strict policy returns defaults
+        val state = testedClient.state.getCurrentState()
+        if (expireVerifiedFlags) {
+            assertThat((state as FlagsClientState.Error).error).hasMessageContaining("expired")
+        } else {
+            assertThat(state).isEqualTo(FlagsClientState.Stale)
+        }
+        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isEqualTo(!expireVerifiedFlags)
         // When a new verified response arrives
         signedAt = now
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
@@ -400,7 +391,7 @@ internal class ResponseSigningClientTest {
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
         // When the app restarts
         stubCore.stopFeatures()
-        create(ResponseSigningMode.REQUIRED)
+        create(ResponseSigningMode.REQUIRED, expireVerifiedFlags = expireVerifiedFlags)
         // Then
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
         assertThat(store.operations).isZero()
@@ -462,12 +453,16 @@ internal class ResponseSigningClientTest {
         assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
     }
 
-    @Test
-    fun `M go to error without Stale W maxStaleAge is shorter than the proof window {required}`() {
+    @ParameterizedTest(name = "mode={0}")
+    @EnumSource(ResponseSigningMode::class, names = ["REQUIRED"])
+    @NullSource
+    fun `M go to error without Stale W maxStaleAge passes {shorter than the proof window}`(mode: ResponseSigningMode?) {
         // Given
-        create(ResponseSigningMode.REQUIRED, maxStaleAgeMs = 60_000L)
+        create(mode, maxStaleAgeMs = 60_000L)
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
         val states = mutableListOf<FlagsClientState>()
         testedClient.state.addListener(object : FlagsStateListener {
             override fun onStateChanged(newState: FlagsClientState) {
@@ -479,23 +474,7 @@ internal class ResponseSigningClientTest {
         advanceClock(60)
         // Then
         assertThat(states).doesNotContain(FlagsClientState.Stale)
-        assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
-        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
-    }
-
-    @Test
-    fun `M go to error and return defaults W maxStaleAge passes {signing off}`() {
-        // Given
-        create(null, maxStaleAgeMs = 60_000L)
-        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
-        queue.removeFirst().run()
-        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
-        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
-        // When
-        advanceClock(60)
-        // Then
         val state = testedClient.state.getCurrentState()
-        assertThat(state).isInstanceOf(FlagsClientState.Error::class.java)
         assertThat((state as FlagsClientState.Error).error).isInstanceOf(FlagsMaxStaleAgeException::class.java)
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
     }
@@ -517,34 +496,6 @@ internal class ResponseSigningClientTest {
         create(null, maxStaleAgeMs = 600_000L)
         // Then
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
-    }
-
-    @Test
-    fun `M go to error and return defaults W proof expires {required, expireVerifiedFlags}`() {
-        // Given
-        create(ResponseSigningMode.REQUIRED, expireVerifiedFlags = true)
-        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
-        queue.removeFirst().run()
-        // When
-        advanceClock(PROOF_WINDOW_SECONDS)
-        // Then
-        val state = testedClient.state.getCurrentState()
-        assertThat(state).isInstanceOf(FlagsClientState.Error::class.java)
-        assertThat((state as FlagsClientState.Error).error).hasMessageContaining("expired")
-        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
-        // When a new verified response arrives
-        signedAt = now
-        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
-        queue.removeFirst().run()
-        // Then
-        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
-        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
-        // When the app restarts
-        stubCore.stopFeatures()
-        create(ResponseSigningMode.REQUIRED, expireVerifiedFlags = true)
-        // Then
-        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
-        assertThat(store.operations).isZero()
     }
 
     @Test
@@ -747,11 +698,16 @@ internal class ResponseSigningClientTest {
         // Then
         assertThat(requests).isEmpty()
         assertThat(failures).hasSize(2).allSatisfy {
-            assertThat(it).isInstanceOf(FlagsResponseSigningException::class.java)
-                .hasMessageStartingWith("Flag response signing failed (unsupported-site): ")
+            assertThat(it).isInstanceOf(FlagsResponseSigningException::class.java).hasMessage(
+                "Flag response signing failed (unsupported-site): Signing is not available on this Datadog site." +
+                    " Response signing supports only the staging site in this release. Production is not supported yet."
+            )
         }
         assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
+        // The client logs the site error once, not once per fetch.
+        assertThat(userMessages.count { it.contains("ResponseSigningMode.REQUIRED fails every flag fetch") })
+            .isEqualTo(1)
     }
 
     @Test

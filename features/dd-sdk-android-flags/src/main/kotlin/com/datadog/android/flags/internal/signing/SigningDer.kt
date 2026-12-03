@@ -92,16 +92,10 @@ internal class SigningDer private constructor(
                 }
                 23 -> signingCheck(value.toString(Charsets.US_ASCII).matches(Regex("[0-9]{12}Z")))
                 24 -> signingCheck(value.toString(Charsets.US_ASCII).matches(Regex("[0-9]{14}Z")))
-                0x31 -> children.zipWithNext().forEach { (a, b) -> signingCheck(compare(a.encoded, b.encoded) <= 0) }
+                0x31 -> children.zipWithNext().forEach { (a, b) ->
+                    signingCheck(signingCompare(a.encoded, b.encoded) <= 0)
+                }
             }
-        }
-
-        private fun compare(a: ByteArray, b: ByteArray): Int {
-            for (i in 0 until minOf(a.size, b.size)) {
-                val difference = (a[i].toInt() and 255) - (b[i].toInt() and 255)
-                if (difference != 0) return difference
-            }
-            return a.size - b.size
         }
     }
 }

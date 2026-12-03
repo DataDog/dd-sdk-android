@@ -570,14 +570,7 @@ internal class ResponseSigningVerifier(
         private fun hex(value: String): ByteArray = signingHex(value)
 
         /** True if the minimal unsigned big-endian [value] is below the order n of the P-256 group. */
-        private fun belowOrder(value: ByteArray): Boolean {
-            if (value.size != P256_N.size) return value.size < P256_N.size
-            var i = 0
-            while (i < value.size && value[i] == P256_N[i]) i++
-            return i < value.size && (value[i].toInt() and 255) < (P256_N[i].toInt() and 255)
-        }
-
-        /** The order n of the P-256 group, big-endian. */
-        private val P256_N = signingHex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
+        private fun belowOrder(value: ByteArray): Boolean =
+            value.size < P256_N.size || (value.size == P256_N.size && signingCompare(value, P256_N) < 0)
     }
 }
