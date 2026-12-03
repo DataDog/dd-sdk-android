@@ -14,6 +14,7 @@ import com.datadog.android.flags.internal.model.SplitFeature
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
+import org.json.JSONException
 import org.json.JSONObject
 
 /** Generated model adapters, legacy JSON conversions, and encoding validation. */
@@ -24,6 +25,7 @@ internal object FlagsJson {
     }
 
     @Throws(JsonParseException::class)
+    @Suppress("ThrowsCount") // Report each invalid assignment field.
     fun readAssignment(json: JsonObject): PrecomputedFlag {
         // Preserve JSONObject's string conversion, including JSON variants and explicit null.
         STRING_FIELDS.forEach { field ->
@@ -42,10 +44,16 @@ internal object FlagsJson {
         val features = SplitFeaturesJson.normalize(json.get(FEATURES))
         if (features == null) json.remove(FEATURES) else json.add(FEATURES, features)
 
+        if (!json.has("extraLogging")) json.add("extraLogging", JsonObject())
+        // An unsupported variationType stays in the flag, so that the flag resolves with PARSE_ERROR.
         val assignment = Assignment.fromJsonObject(json)
 
-        @Suppress("UnsafeThirdPartyFunctionCall") // Generated JSON is a valid object.
-        val extraLogging = JSONObject(assignment.extraLogging.toJson().toString())
+        @Suppress("UnsafeThirdPartyFunctionCall") // Normalize JSONObject failures for the response mapper.
+        val extraLogging = try {
+            JSONObject(assignment.extraLogging.toJson().toString())
+        } catch (exception: JSONException) {
+            throw JsonParseException("Invalid assignment extraLogging", exception)
+        }
         return PrecomputedFlag(
             variationType = assignment.variationType,
             variationValue = assignment.variationValue,

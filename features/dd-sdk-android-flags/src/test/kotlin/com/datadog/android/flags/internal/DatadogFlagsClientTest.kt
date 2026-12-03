@@ -15,6 +15,8 @@ import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
+import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
+import com.datadog.android.flags.internal.evaluation.EvaluationContextOutcomeCallback
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
@@ -27,6 +29,8 @@ import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientEvent
+import com.datadog.android.flags.model.FlagsClientState
+import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.utils.verifyLog
@@ -237,6 +241,188 @@ internal class DatadogFlagsClientTest {
         verify(mockRepository).getEvaluationSnapshot(fakeJsonKey)
         verify(mockRepository, never()).getEvaluationContext()
         verify(mockRepository).waitForPersistenceLoad()
+    }
+
+    @Test
+    fun `M return general error and default W resolve() {protected cross subject assignments}`(forge: Forge) {
+        // Given
+        val flag = forge.getForgery<PrecomputedFlag>().copy(
+            variationType = VariationType.BOOLEAN.value,
+            variationValue = "true",
+            doLog = true
+        )
+        val installedContext = EvaluationContext("installed")
+        val experimentationOptOut = ExperimentationOptOut()
+        val assignmentAuthorization = AssignmentAuthorization(
+            mockInternalLogger,
+            experimentationOptOut.stateLock
+        )
+        assignmentAuthorization.prepare(
+            EvaluationContext(
+                "requested",
+                mapOf(AssignmentAuthorization.ATTRIBUTE to "header.payload.signature")
+            )
+        )
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeJsonKey)) doReturn
+            FlagEvaluationSnapshot(flag, installedContext, false)
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().trackExposures(true).build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            null,
+            mockFlagsStateManager,
+            false,
+            experimentationOptOut,
+            assignmentAuthorization
+        )
+
+        // When
+        val result = testedClient.resolve(fakeJsonKey, false)
+
+        // Then
+        assertThat(result.value).isFalse()
+        assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(result.errorMessage)
+            .isEqualTo("Flag '$fakeJsonKey': ${AssignmentAuthorization.AUTHORIZATION_FAILED}")
+        verifyNoInteractions(mockProcessor)
+    }
+
+    @Test
+    fun `M not return previous subject value W resolve() {authorized subject switch completes during read}`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeFlag = forge.getForgery<PrecomputedFlag>().copy(
+            variationType = VariationType.BOOLEAN.value,
+            variationValue = "true"
+        )
+        val fakeInstalledContext = EvaluationContext("installed-subject")
+        val experimentationOptOut = ExperimentationOptOut()
+        val assignmentAuthorization = AssignmentAuthorization(
+            mockInternalLogger,
+            experimentationOptOut.stateLock
+        )
+        val authorizationRequest = assignmentAuthorization.prepare(
+            EvaluationContext(
+                "requested-subject",
+                mapOf(AssignmentAuthorization.ATTRIBUTE to "header.payload.signature")
+            )
+        )
+        val snapshotRead = CountDownLatch(1)
+        val releaseSnapshot = CountDownLatch(1)
+        val switchStarted = CountDownLatch(1)
+        val switchCompleted = CountDownLatch(1)
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeJsonKey)).thenAnswer {
+            snapshotRead.countDown()
+            check(releaseSnapshot.await(5, TimeUnit.SECONDS))
+            FlagEvaluationSnapshot(fakeFlag, fakeInstalledContext, false)
+        }
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            null,
+            mockFlagsStateManager,
+            false,
+            experimentationOptOut,
+            assignmentAuthorization
+        )
+        val executor = Executors.newFixedThreadPool(2)
+
+        try {
+            // When
+            val resolution = executor.submit<ResolutionDetails<Boolean>> {
+                testedClient.resolve(fakeJsonKey, false)
+            }
+            assertThat(snapshotRead.await(5, TimeUnit.SECONDS)).isTrue()
+            val subjectSwitch = executor.submit {
+                switchStarted.countDown()
+                assignmentAuthorization.onAssignmentsAccepted(authorizationRequest)
+                switchCompleted.countDown()
+            }
+            assertThat(switchStarted.await(5, TimeUnit.SECONDS)).isTrue()
+            val switchCompletedBeforeSnapshot = switchCompleted.await(250, TimeUnit.MILLISECONDS)
+            releaseSnapshot.countDown()
+            val result = resolution.get(5, TimeUnit.SECONDS)
+            subjectSwitch.get(5, TimeUnit.SECONDS)
+
+            // Then
+            assertThat(switchCompletedBeforeSnapshot).isFalse()
+            assertThat(result.value).isFalse()
+            assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
+        } finally {
+            releaseSnapshot.countDown()
+            executor.shutdownNow()
+            assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue()
+        }
+    }
+
+    @Test
+    fun `M exclude assignment token W trackFlagExposure()`(forge: Forge) {
+        // Given
+        val token = "header.payload.signature"
+        val context = EvaluationContext(
+            "subject",
+            mapOf(AssignmentAuthorization.ATTRIBUTE to token, "plan" to "premium")
+        )
+        val flag = forge.getForgery<PrecomputedFlag>().copy(doLog = true)
+        val capturedContext = argumentCaptor<EvaluationContext>()
+
+        // When
+        testedClient.trackFlagExposure(fakeJsonKey, flag, context)
+
+        // Then
+        verify(mockProcessor).processEvent(eq(fakeJsonKey), capturedContext.capture(), eq(flag))
+        assertThat(capturedContext.firstValue.attributes).isEqualTo(mapOf("plan" to "premium"))
+    }
+
+    @Test
+    fun `M exclude assignment token W trackFlagEvaluationEvent()`(forge: Forge) {
+        // Given
+        val token = "header.payload.signature"
+        val context = EvaluationContext(
+            "subject",
+            mapOf(AssignmentAuthorization.ATTRIBUTE to token, "plan" to "premium")
+        )
+        val flag = forge.getForgery<PrecomputedFlag>()
+        val mockEvaluationsFeature = mock<EvaluationsFeature>()
+        val capturedContext = argumentCaptor<EvaluationContext>()
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().trackEvaluations(true).build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            mockEvaluationsFeature,
+            mockFlagsStateManager,
+            false,
+            ExperimentationOptOut()
+        )
+
+        // When
+        testedClient.trackFlagEvaluationEvent(fakeJsonKey, flag, context, null)
+
+        // Then
+        verify(mockEvaluationsFeature).processEvaluation(
+            eq(fakeJsonKey),
+            capturedContext.capture(),
+            eq(flag.variationKey),
+            eq(flag.allocationKey),
+            isNull(),
+            isNull(),
+            eq(flag.observeFullEvaluationData),
+            eq(context.targetingKey),
+            any(),
+            any()
+        )
+        assertThat(capturedContext.firstValue.attributes).isEqualTo(mapOf("plan" to "premium"))
     }
 
     @ParameterizedTest
@@ -638,8 +824,8 @@ internal class DatadogFlagsClientTest {
             experimentationOptOut = ExperimentationOptOut()
         )
         val proxy = _FlagsInternalProxy(testedClient)
-        proxy.setEvaluationContext(fakeContext, null, true)
-        proxy.setEvaluationContext(fakeOtherContext, null, false)
+        testedClient.setEvaluationContext(fakeContext, null, true)
+        testedClient.setEvaluationContext(fakeOtherContext, null, false)
 
         // When
         proxy.trackFlagSnapshotEvaluation(fakeFlagKey, fakeFlag, fakeContext, fakeTelemetryTargetingKey)
@@ -680,7 +866,7 @@ internal class DatadogFlagsClientTest {
         )
         val testedProxy = _FlagsInternalProxy(testedClient)
         if (perSubject) {
-            testedProxy.setEvaluationContext(fakeContext, null, telemetryOptedOut)
+            testedClient.setEvaluationContext(fakeContext, null, telemetryOptedOut)
         } else {
             testedClient.setEvaluationTelemetryOptOut(telemetryOptedOut)
         }
@@ -750,8 +936,8 @@ internal class DatadogFlagsClientTest {
             experimentationOptOut = ExperimentationOptOut()
         )
         val testedProxy = _FlagsInternalProxy(testedClient)
-        testedProxy.setEvaluationContext(fakeContext, null, !requestedSubjectOptedOut)
-        testedProxy.setEvaluationContext(fakeNextContext, null, requestedSubjectOptedOut)
+        testedClient.setEvaluationContext(fakeContext, null, !requestedSubjectOptedOut)
+        testedClient.setEvaluationContext(fakeNextContext, null, requestedSubjectOptedOut)
 
         // When
         testedProxy.trackFlagSnapshotEvaluation(fakeKey, fakeFlag, fakeContext)
@@ -1152,6 +1338,38 @@ internal class DatadogFlagsClientTest {
         assertThat(result.errorCode).isEqualTo(ErrorCode.PARSE_ERROR)
         assertThat(result.errorMessage)
             .isEqualTo("Flag '$fakeFlagKey': Failed to parse value '$fakeVariationValue' as Int")
+        verifyNoInteractions(mockProcessor)
+    }
+
+    @Test
+    fun `M return default with PARSE_ERROR W resolve() { unsupported variation type }`(forge: Forge) {
+        // Given
+        val fakeFlagKey = forge.anAlphabeticalString()
+        val fakeVariationType = forge.anAlphabeticalString(size = 12) + "-type"
+        val fakeFlag = forge.getForgery<PrecomputedFlag>().copy(variationType = fakeVariationType, doLog = true)
+        val fakeBoolean = forge.aBool()
+        val fakeString = forge.anAlphabeticalString()
+        val fakeInt = forge.anInt()
+        val fakeDouble = forge.aDouble()
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn
+            FlagEvaluationSnapshot(fakeFlag, fakeDefaultContext, false)
+
+        // When
+        val results = listOf(
+            fakeBoolean to testedClient.resolve(fakeFlagKey, fakeBoolean),
+            fakeString to testedClient.resolve(fakeFlagKey, fakeString),
+            fakeInt to testedClient.resolve(fakeFlagKey, fakeInt),
+            fakeDouble to testedClient.resolve(fakeFlagKey, fakeDouble)
+        )
+
+        // Then
+        results.forEach { (defaultValue, result) ->
+            assertThat(result.value).isEqualTo(defaultValue)
+            assertThat(result.errorCode).isEqualTo(ErrorCode.PARSE_ERROR)
+            assertThat(result.reason).isEqualTo(ResolutionReason.ERROR)
+            assertThat(result.errorMessage)
+                .isEqualTo("Flag '$fakeFlagKey': Unsupported variation type '$fakeVariationType'")
+        }
         verifyNoInteractions(mockProcessor)
     }
 
@@ -2307,15 +2525,46 @@ internal class DatadogFlagsClientTest {
 
     // region Internal APIs exposed through _FlagsInternalProxy
 
+    @Test
+    fun `M report request outcome W setEvaluationContext() {internal proxy}`(forge: Forge) {
+        // Given
+        val fakeContext = EvaluationContext(forge.anAlphabeticalString())
+        val fakeError = RuntimeException(forge.anAlphabeticalString())
+        var completionState: FlagsClientState? = null
+        var completionError: Throwable? = null
+        val testedProxy = _FlagsInternalProxy(testedClient)
+
+        // When
+        testedProxy.setEvaluationContextWithOutcome(fakeContext, null) { state, error ->
+            completionState = state
+            completionError = error
+        }
+        val callbackCaptor = argumentCaptor<EvaluationContextCallback>()
+        verify(mockEvaluationsManager).updateEvaluationsForContext(
+            eq(fakeContext),
+            callbackCaptor.capture(),
+            any()
+        )
+        val callback = checkNotNull(callbackCaptor.firstValue as? EvaluationContextOutcomeCallback) {
+            "Expected a state-aware callback"
+        }
+        callback.onFailure(fakeError, FlagsClientState.Stale)
+
+        // Then
+        assertThat(completionState).isEqualTo(FlagsClientState.Stale)
+        assertThat(completionError).isSameAs(fakeError)
+    }
+
     @ParameterizedTest
     @EnumSource(ExperimentationOptOutMode::class)
     fun `M validate one assignment snapshot W getFlagAssignmentsSnapshot() {context changes during read}`(
-        mode: ExperimentationOptOutMode
+        mode: ExperimentationOptOutMode,
+        forge: Forge
     ) {
         // Given
         val policy = ExperimentationOptOut(mode)
         policy.prepare(fakeDefaultContext)
-        val fakeFlags = mapOf(fakeJsonKey to mock<PrecomputedFlag>())
+        val fakeFlags = mapOf(fakeJsonKey to forge.getForgery<PrecomputedFlag>())
         whenever(mockFlagsRepository.getAssignmentsSnapshot()).thenAnswer {
             policy.prepare(EvaluationContext("new-subject"))
             FlagsAssignmentsSnapshot(fakeFlags, fakeDefaultContext)
@@ -2336,11 +2585,11 @@ internal class DatadogFlagsClientTest {
     }
 
     @Test
-    fun `M delegate to repository W getFlagAssignmentsSnapshot()`() {
+    fun `M delegate to repository W getFlagAssignmentsSnapshot()`(forge: Forge) {
         // Given
         val mockSnapshot = mapOf<String, PrecomputedFlag>(
-            "flag1" to mock(),
-            "flag2" to mock()
+            "flag1" to forge.getForgery(),
+            "flag2" to forge.getForgery()
         )
         whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
             FlagsAssignmentsSnapshot(mockSnapshot, fakeDefaultContext)
@@ -2352,6 +2601,52 @@ internal class DatadogFlagsClientTest {
         assertThat(result).isSameAs(mockSnapshot)
         verify(mockFlagsRepository).getAssignmentsSnapshot()
         verify(mockFlagsRepository).waitForPersistenceLoad()
+    }
+
+    @Test
+    fun `M omit unsupported variation types W getFlagAssignmentsSnapshot()`(forge: Forge) {
+        // Given
+        val fakeFlag = forge.getForgery<PrecomputedFlag>()
+        val snapshot = mapOf(
+            "unsupported" to fakeFlag.copy(variationType = forge.anAlphabeticalString(size = 12) + "-type"),
+            "text" to fakeFlag.copy(variationType = VariationType.STRING.value)
+        )
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
+            FlagsAssignmentsSnapshot(snapshot, fakeDefaultContext)
+
+        // When
+        val result = testedClient.getFlagAssignmentsSnapshot()
+        val contextResult = testedClient.getFlagAssignmentsSnapshot(fakeDefaultContext)
+
+        // Then
+        assertThat(result).containsOnlyKeys("text")
+        assertThat(contextResult).isEqualTo(result)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["1e400", "-1e400", "1e-400", "100000000000000000001", "9007199254740993"])
+    fun `M omit unrepresentable numeric assignments W getFlagAssignmentsSnapshot()`(
+        fakeLiteral: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeFlag = forge.getForgery<PrecomputedFlag>()
+        val snapshot = mapOf(
+            "unrepresentable" to fakeFlag.copy(variationType = "number", variationValue = fakeLiteral),
+            "integer" to fakeFlag.copy(variationType = "integer", variationValue = "9007199254740992"),
+            "fraction" to fakeFlag.copy(variationType = "float", variationValue = "4503599627370497.5"),
+            "text" to fakeFlag.copy(variationType = "string", variationValue = fakeLiteral)
+        )
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
+            FlagsAssignmentsSnapshot(snapshot, fakeDefaultContext)
+
+        // When
+        val result = testedClient.getFlagAssignmentsSnapshot()
+        val contextResult = testedClient.getFlagAssignmentsSnapshot(fakeDefaultContext)
+
+        // Then
+        assertThat(result).containsOnlyKeys("integer", "fraction", "text")
+        assertThat(contextResult).isEqualTo(result)
     }
 
     @Test

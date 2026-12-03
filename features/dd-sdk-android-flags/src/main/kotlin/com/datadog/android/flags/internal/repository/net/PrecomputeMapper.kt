@@ -14,6 +14,7 @@ import com.datadog.android.flags.internal.model.AssignmentsResponse
 import com.datadog.android.flags.internal.model.PrecomputedAssignments
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.model.SplitFeature
+import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.internal.serialization.FlagsJson
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -31,6 +32,18 @@ internal class PrecomputeMapper(
     internal fun map(
         rawJson: String,
         experimentationOptOut: ExperimentationOptOut.Request? = null
+    ): PrecomputedAssignments? = mapInternal(rawJson, experimentationOptOut, redactErrors = false)
+
+    internal fun map(
+        rawJson: String,
+        experimentationOptOut: ExperimentationOptOut.Request?,
+        redactErrors: Boolean
+    ): PrecomputedAssignments? = mapInternal(rawJson, experimentationOptOut, redactErrors)
+
+    private fun mapInternal(
+        rawJson: String,
+        experimentationOptOut: ExperimentationOptOut.Request?,
+        redactErrors: Boolean
     ): PrecomputedAssignments? = try {
         val attributes = AssignmentsResponse.fromJson(rawJson).data.attributes
         val metadata = JsonObject().apply {
@@ -44,11 +57,12 @@ internal class PrecomputeMapper(
             val observeFullEvaluationData = FlagsJson.readConsent(metadata)
             val flags = attributes.flags.additionalProperties
             if (obfuscation != null) FlagsJson.validateKeys(flags.keys.iterator())
-            val assignments = flags.mapValues {
-                FlagsJson.readAssignment(FlagsJson.objectValue(it.value)).copy(
+            val assignments = flags.mapValues { (_, value) ->
+                FlagsJson.readAssignment(FlagsJson.objectValue(value)).copy(
                     observeFullEvaluationData = observeFullEvaluationData
                 )
             }
+            if (assignments.values.any { !VariationType.isSupported(it.variationType) }) warnUnsupportedType()
             warnUnknownDestinations(assignments.values)
             PrecomputedAssignments(assignments, obfuscation, observeFullEvaluationData)
         } else {
@@ -69,22 +83,51 @@ internal class PrecomputeMapper(
             null
         }
     } catch (e: JsonParseException) {
-        internalLogger.log(
-            level = InternalLogger.Level.WARN,
-            target = InternalLogger.Target.MAINTAINER,
-            messageBuilder = { ERROR_FAILED_TO_PARSE_RESPONSE },
-            throwable = e
-        )
+        logParseFailure(e, redactErrors)
+        null
+    }
 
+    private fun warnUnsupportedType() {
         internalLogger.log(
             level = InternalLogger.Level.WARN,
-            target = InternalLogger.Target.TELEMETRY,
-            messageBuilder = { ERROR_FAILED_TO_PARSE_RESPONSE },
-            throwable = e,
+            target = InternalLogger.Target.USER,
+            messageBuilder = {
+                "A flag in the precomputed response has an unsupported variationType and resolves with PARSE_ERROR."
+            },
             onlyOnce = true
         )
+    }
 
-        null
+    private fun logParseFailure(exception: JsonParseException, redactErrors: Boolean) {
+        if (redactErrors) {
+            // Parser exceptions can quote server-controlled response text. Never attach one for credentialed requests.
+            internalLogger.log(
+                level = InternalLogger.Level.WARN,
+                target = InternalLogger.Target.MAINTAINER,
+                messageBuilder = { ERROR_FAILED_TO_PARSE_RESPONSE }
+            )
+            internalLogger.log(
+                level = InternalLogger.Level.WARN,
+                target = InternalLogger.Target.TELEMETRY,
+                messageBuilder = { ERROR_FAILED_TO_PARSE_RESPONSE },
+                onlyOnce = true
+            )
+        } else {
+            internalLogger.log(
+                level = InternalLogger.Level.WARN,
+                target = InternalLogger.Target.MAINTAINER,
+                messageBuilder = { ERROR_FAILED_TO_PARSE_RESPONSE },
+                throwable = exception
+            )
+
+            internalLogger.log(
+                level = InternalLogger.Level.WARN,
+                target = InternalLogger.Target.TELEMETRY,
+                messageBuilder = { ERROR_FAILED_TO_PARSE_RESPONSE },
+                throwable = exception,
+                onlyOnce = true
+            )
+        }
     }
 
     private fun warnUnknownDestinations(flags: Collection<PrecomputedFlag>) {

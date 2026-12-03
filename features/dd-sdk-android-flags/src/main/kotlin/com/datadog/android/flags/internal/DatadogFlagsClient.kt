@@ -18,6 +18,7 @@ import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.aggregation.EvaluationPrivacy
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKeyCache
+import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.PrecomputedFlag
@@ -40,22 +41,24 @@ import org.json.JSONObject
  * This implementation fetches precomputed flag values from the local repository and handles
  * type conversion with appropriate fallback to default values.
  *
- * Thread safety: Resolve methods capture assignments and the subject policy together.
- * When opt-out is disabled, reads do not acquire the policy lock. [setEvaluationContext] is thread-safe
- * but triggers asynchronous background operations for fetching updated flag evaluations.
+ * Thread safety: Resolve methods wait for persistence without the policy lock, then capture assignments and the
+ * subject policy together under that lock. [setEvaluationContext] is thread-safe but triggers asynchronous background
+ * operations for fetching updated flag evaluations.
  *
  * @param featureSdkCore the SDK core for logging and internal operations
  * @param evaluationsManager manages flag evaluations and network requests
  * @param flagsRepository local storage for precomputed flag values
- * @param flagsConfiguration configuration for the flags feature
+ * @param flagsConfiguration configuration for the flags feature, narrowed by this client's options
  * @param rumEvaluationLogger responsible for sending flag evaluations to RUM.
  * @param exposureProcessor responsible for writing exposure batches to be sent to flags backend.
  * @param evaluationsFeature the evaluations subfeature for accessing processor and context (optional).
  * @param flagStateManager channel for managing state change listeners
  * @param evaluationTelemetryOptOutParameterEnabled whether this client accepts the local telemetry policy
  * @param experimentationOptOut validates the requested context before assignment resolution
+ * @param assignmentAuthorization prevents resolving retained assignments for another authorized subject
+ * @param trackExposures false to treat evaluations of this client as non-exposures, without recording them
  */
-@Suppress("TooManyFunctions") // All functions are necessary for flag evaluation lifecycle
+@Suppress("TooManyFunctions", "LargeClass") // All functions are necessary for flag evaluation lifecycle
 internal class DatadogFlagsClient(
     internal val featureSdkCore: FeatureSdkCore,
     private val evaluationsManager: EvaluationsManager,
@@ -66,7 +69,10 @@ internal class DatadogFlagsClient(
     private val evaluationsFeature: EvaluationsFeature?,
     flagStateManager: FlagsStateManager,
     internal val evaluationTelemetryOptOutParameterEnabled: Boolean,
-    internal val experimentationOptOut: ExperimentationOptOut
+    internal val experimentationOptOut: ExperimentationOptOut,
+    private val assignmentAuthorization: AssignmentAuthorization =
+        AssignmentAuthorization(null, experimentationOptOut.stateLock),
+    private val trackExposures: Boolean = true
 ) : FlagsClient {
 
     private val replayTargetingKeyCache = EvaluationTargetingKeyCache()
@@ -139,7 +145,8 @@ internal class DatadogFlagsClient(
             if (telemetryOptedOut != null) subjectOptOut[context.targetingKey] = telemetryOptedOut
             requestedSubject = context.targetingKey
             pendingSubjects[context.targetingKey] = (pendingSubjects[context.targetingKey] ?: 0) + 1
-            experimentationOptOut.prepare(context)
+            val authorization = assignmentAuthorization.prepare(snapshotContext)
+            experimentationOptOut.prepare(authorization.context, authorization)
         }
         evaluationsManager.updatePreparedEvaluations(request, callback) {
             synchronized(telemetryLock) {
@@ -292,7 +299,8 @@ internal class DatadogFlagsClient(
             resolution.telemetryTargetingKey
         )
         val details = createSuccessResolution(flag, resolution.value, resolution.observeFullEvaluationData)
-        val isExposure = flag.doLog && flag.variationKey.isNotBlank() && flag.allocationKey.isNotBlank()
+        val isExposure = trackExposures && flag.doLog &&
+            flag.variationKey.isNotBlank() && flag.allocationKey.isNotBlank()
         return if (isExposure && isCurrentResolutionContext(context)) {
             _FlagsInternalProxy.DeferredExposureResolution(details, context) {
                 val isCurrent = isCurrentResolutionContext(context)
@@ -410,17 +418,17 @@ internal class DatadogFlagsClient(
         flagsRepository.waitForPersistenceLoad()
         // Keep the subject decision alive until it has been captured with the
         // assignments. Repository reads inside this lock must not wait for persistence.
-        return if (evaluationTelemetryOptOutParameterEnabled || experimentationOptOut.enabled) {
-            synchronized(telemetryLock) { readEvaluationSnapshot(flagKey) }
-        } else {
-            readEvaluationSnapshot(flagKey)
-        }
+        return synchronized(telemetryLock) { readEvaluationSnapshot(flagKey) }
     }
 
     private fun readEvaluationSnapshot(flagKey: String): EvaluationSnapshot {
         val snapshot = flagsRepository.getEvaluationSnapshot(flagKey)
-        val policy = experimentationOptOut.resolutionContext(snapshot?.context)
-        val context = if (experimentationOptOut.enabled) policy.context else snapshot?.context
+        val policy = resolutionContext(snapshot?.context)
+        val context = if (experimentationOptOut.enabled || policy.errorCode == ErrorCode.GENERAL) {
+            policy.context
+        } else {
+            snapshot?.context
+        }
         val observeFullEvaluationData = snapshot?.observeFullEvaluationData == true
         val telemetryTargetingKey = if (policy.errorCode != null) {
             requestedTargetingKeyCache.get(context?.targetingKey, observeFullEvaluationData)
@@ -444,15 +452,7 @@ internal class DatadogFlagsClient(
     ): InternalResolution.Error<T> {
         val ready = snapshot.context != null
         val error = snapshot.errorCode ?: if (ready) ErrorCode.FLAG_NOT_FOUND else ErrorCode.PROVIDER_NOT_READY
-        val message = when (error) {
-            ErrorCode.INVALID_CONTEXT -> ExperimentationOptOut.INVALID_CONTEXT_MESSAGE
-            ErrorCode.FLAG_NOT_FOUND -> "Flag not found"
-            else -> if (experimentationOptOut.enabled) {
-                "Assignments for the current evaluation context are not available."
-            } else {
-                "Provider not ready - call setEvaluationContext() before resolving flags"
-            }
-        }
+        val message = unavailableResolutionMessage(error, experimentationOptOut.enabled)
         return InternalResolution.Error(
             flagKey,
             defaultValue,
@@ -530,6 +530,11 @@ internal class DatadogFlagsClient(
             is TypeMismatchException -> {
                 errorCode = ErrorCode.TYPE_MISMATCH
                 errorMessage = exception.message ?: "Type mismatch"
+            }
+
+            is UnsupportedVariationTypeException -> {
+                errorCode = ErrorCode.PARSE_ERROR
+                errorMessage = exception.message ?: "Unsupported variation type"
             }
 
             else -> {
@@ -767,10 +772,12 @@ internal class DatadogFlagsClient(
      */
     internal fun getFlagAssignmentsSnapshot(context: EvaluationContext): Map<String, UnparsedFlag>? {
         flagsRepository.waitForPersistenceLoad()
+        val targetingContext = assignmentAuthorization.targetingContext(context)
         return synchronized(telemetryLock) {
             flagsRepository.getAssignmentsSnapshot()
-                ?.takeIf { it.context == context && experimentationOptOut.resolutionError(it.context) == null }
+                ?.takeIf { it.context == targetingContext && resolutionContext(it.context).errorCode == null }
                 ?.flags
+                ?.let { FlagValueConverter.exportable(it) }
         }
     }
 
@@ -785,8 +792,8 @@ internal class DatadogFlagsClient(
         flagsRepository.waitForPersistenceLoad()
         return synchronized(telemetryLock) {
             val snapshot = flagsRepository.getAssignmentsSnapshot()
-            if (snapshot != null && experimentationOptOut.resolutionError(snapshot.context) == null) {
-                snapshot.flags
+            if (snapshot != null && resolutionContext(snapshot.context).errorCode == null) {
+                FlagValueConverter.exportable(snapshot.flags)
             } else {
                 emptyMap()
             }
@@ -804,23 +811,29 @@ internal class DatadogFlagsClient(
         context: EvaluationContext,
         telemetryTargetingKey: String? = context.targetingKey
     ) {
+        val targetingContext = assignmentAuthorization.targetingContext(context)
         val optedOut = synchronized(telemetryLock) {
-            if (experimentationOptOut.resolutionError(context) != null) return
-            isSubjectOptedOut(context.targetingKey)
+            if (resolutionContext(targetingContext).errorCode != null) return
+            isSubjectOptedOut(targetingContext.targetingKey)
         }
         trackResolution(
             flagKey,
             flag,
-            context,
+            targetingContext,
             optedOut,
             telemetryTargetingKey = telemetryTargetingKey
         )
     }
 
-    /** Records the exposure, and sends it unless exposure tracking is off. */
+    /**
+     * Records the exposure, and sends it unless exposure tracking is off.
+     * A client without exposure tracking neither records nor sends it.
+     */
     internal fun trackFlagExposure(flagKey: String, flag: UnparsedFlag, context: EvaluationContext) {
-        if (!isCurrentResolutionContext(context)) return
-        if (flag.doLog) exposureProcessor.processEvent(flagKey, context, flag)
+        if (!trackExposures || !flag.doLog) return
+        val targetingContext = assignmentAuthorization.targetingContext(context)
+        if (!isCurrentResolutionContext(targetingContext)) return
+        exposureProcessor.processEvent(flagKey, targetingContext, flag)
     }
 
     internal fun trackFlagEvaluationEvent(
@@ -831,10 +844,11 @@ internal class DatadogFlagsClient(
         observeFullEvaluationData: Boolean = (flag as? UnparsedFlagWithConsent)?.observeFullEvaluationData == true,
         telemetryTargetingKey: String? = context.targetingKey
     ) {
-        val policy = experimentationOptOut.resolutionContext(context)
-        val requestedError = flag == null && errorCode != null && policy.context == context
+        val targetingContext = assignmentAuthorization.targetingContext(context)
+        val policy = resolutionContext(targetingContext)
+        val requestedError = flag == null && errorCode != null && policy.context == targetingContext
         if (policy.errorCode != null && !requestedError) return
-        if (!flagsConfiguration.trackEvaluations || isEvaluationTelemetryOptedOut(context)) {
+        if (!flagsConfiguration.trackEvaluations || isEvaluationTelemetryOptedOut(targetingContext)) {
             return
         }
 
@@ -842,7 +856,7 @@ internal class DatadogFlagsClient(
         val sanitizedErrorCode = EvaluationPrivacy.errorCode(errorCode, null)
         writeEvaluationEvent(
             flagKey = flagKey,
-            context = context,
+            context = targetingContext,
             variantKey = flag?.variationKey.takeIf { sanitizedErrorCode == null },
             allocationKey = flag?.allocationKey.takeIf { sanitizedErrorCode == null },
             errorCode = sanitizedErrorCode,
@@ -854,9 +868,10 @@ internal class DatadogFlagsClient(
     }
 
     internal fun trackFlagRumEvaluation(flagKey: String, variantKey: String, context: EvaluationContext) {
-        if (!isCurrentResolutionContext(context)) return
+        val targetingContext = assignmentAuthorization.targetingContext(context)
+        if (!isCurrentResolutionContext(targetingContext)) return
         if (flagsConfiguration.rumIntegrationEnabled && variantKey.isNotBlank() &&
-            !isEvaluationTelemetryOptedOut(context)
+            !isEvaluationTelemetryOptedOut(targetingContext)
         ) {
             logEvaluation(flagKey, variantKey)
         }
@@ -864,9 +879,22 @@ internal class DatadogFlagsClient(
 
     // endregion
 
-    private fun isCurrentResolutionContext(context: EvaluationContext): Boolean =
-        !experimentationOptOut.enabled ||
-            synchronized(telemetryLock) { experimentationOptOut.resolutionError(context) == null }
+    private fun isCurrentResolutionContext(targetingContext: EvaluationContext): Boolean =
+        synchronized(telemetryLock) { resolutionContext(targetingContext).errorCode == null }
+
+    private fun resolutionContext(installedContext: EvaluationContext?): ExperimentationOptOut.ResolutionContext {
+        val optOut = experimentationOptOut.resolutionContext(installedContext)
+        val authorization = assignmentAuthorization.resolutionContext(installedContext)
+        return when {
+            optOut.errorCode == ErrorCode.INVALID_CONTEXT -> optOut
+            authorization.errorCode != null -> ExperimentationOptOut.ResolutionContext(
+                authorization.context ?: EvaluationContext.EMPTY,
+                authorization.errorCode
+            )
+
+            else -> optOut
+        }
+    }
 
     private companion object {
         const val OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY = "__dd_observe_full_evaluation_data"
@@ -874,3 +902,17 @@ internal class DatadogFlagsClient(
         const val HOOK_FEATURE_METADATA_PREFIX = "__dd_feature."
     }
 }
+
+private fun unavailableResolutionMessage(error: ErrorCode, experimentationOptOutEnabled: Boolean): String =
+    when (error) {
+        ErrorCode.GENERAL -> AssignmentAuthorization.AUTHORIZATION_FAILED
+        ErrorCode.INVALID_CONTEXT -> ExperimentationOptOut.INVALID_CONTEXT_MESSAGE
+        ErrorCode.FLAG_NOT_FOUND -> "Flag not found"
+        ErrorCode.PARSE_ERROR,
+        ErrorCode.TYPE_MISMATCH,
+        ErrorCode.PROVIDER_NOT_READY -> if (experimentationOptOutEnabled) {
+            "Assignments for the current evaluation context are not available."
+        } else {
+            "Provider not ready - call setEvaluationContext() before resolving flags"
+        }
+    }

@@ -17,6 +17,7 @@ import com.datadog.android.rum.RumErrorSource
 import com.datadog.android.rum.RumResourceKind
 import com.datadog.android.rum.RumResourceMethod
 import com.datadog.android.rum.configuration.ViewEventWriteConfig
+import com.datadog.android.rum.integration.tests.assertj.RumEventAssert
 import com.datadog.android.rum.integration.tests.assertj.hasRumEvent
 import com.datadog.android.rum.integration.tests.assertj.hasRumViewUpdateEvent
 import com.datadog.android.rum.integration.tests.elmyr.RumIntegrationForgeConfigurator
@@ -28,6 +29,7 @@ import com.datadog.android.tests.assertj.StubEventsAssert.Companion.assertThat
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
+import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
@@ -36,6 +38,7 @@ import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
+import fr.xgouchet.elmyr.annotation.StringForgeryType
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -372,7 +375,7 @@ class ManualTrackingRumTest {
         // Then
         val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
         assertThat(eventsWritten)
-            .hasSize(6)
+            .hasSize(5)
             .hasRumEvent(index = 0) {
                 // Initial view
                 hasService(stubSdkCore.getDatadogContext().service)
@@ -433,7 +436,7 @@ class ManualTrackingRumTest {
                 hasActionName(actionName2)
             }
             .hasRumViewUpdateEvent(index = 4) {
-                // View updated with second action (diff part of DiffThenFullView at docVersion=4)
+                // View updated with second action
                 application { hasId(fakeApplicationId) }
                 session {
                     hasType(ViewUpdateEvent.ViewUpdateEventSessionType.USER)
@@ -457,11 +460,68 @@ class ManualTrackingRumTest {
                 }
                 hasNoOptionalFields()
             }
-            .hasRumEvent(index = 5) {
-                // Full view checkpoint at docVersion=4
+    }
+
+    // Keep in sync with RumViewEventWriterImpl.FULL_VIEW_EVERY_N_UPDATES.
+    @Test
+    fun `M send full view checkpoint every 10 document versions W startView() + addAction() {9 actions}`(
+        @StringForgery viewKey: String,
+        @StringForgery viewName: String,
+        forge: Forge
+    ) {
+        // Given
+        val rumMonitor = GlobalRumMonitor.get(stubSdkCore)
+        val actionNames = List(9) { forge.anAlphabeticalString() }
+
+        // When
+        rumMonitor.startView(viewKey, viewName)
+        actionNames.forEach {
+            stubSdkCore.advanceTimeBy(100)
+            rumMonitor.addAction(RumActionType.CUSTOM, it)
+        }
+
+        // Then
+        val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
+        assertThat(eventsWritten)
+            .hasSize(20)
+            .hasRumEvent(index = 0) {
+                // Initial view
+                hasType("view")
+                hasViewUrl(viewKey)
+                hasDocumentVersion(2)
+            }
+            .hasRumViewUpdateEvent(index = 14) {
+                dd { hasDocumentVersion(9) }
+                view { action { hasCount(7) } }
+            }
+            .hasRumEvent(index = 15) {
+                hasType("action")
+                hasActionName(actionNames[7])
+            }
+            .hasRumViewUpdateEvent(index = 16) {
+                // diff part of DiffThenFullView at docVersion=10
+                dd { hasDocumentVersion(10) }
+                view { action { hasCount(8) } }
+            }
+            .hasRumEvent(index = 17) {
+                // Full view checkpoint at docVersion=10
                 hasType("view")
                 hasViewUrl(viewKey)
                 hasViewIsActive(true)
+                hasDocumentVersion(10)
+                hasActionCount(8)
+            }
+            .hasRumEvent(index = 18) {
+                hasType("action")
+                hasActionName(actionNames[8])
+            }
+            .hasRumViewUpdateEvent(index = 19) {
+                // Diffs resume after the checkpoint
+                dd { hasDocumentVersion(11) }
+                view {
+                    hasTimeSpent(TimeUnit.MILLISECONDS.toNanos(900))
+                    action { hasCount(9) }
+                }
             }
     }
 
@@ -920,7 +980,7 @@ class ManualTrackingRumTest {
         val expectedSecondViewLoadingTime = TimeUnit.MILLISECONDS.toNanos(100)
         val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
         assertThat(eventsWritten)
-            .hasSize(4)
+            .hasSize(3)
             .hasRumEvent(index = 0) {
                 hasService(stubSdkCore.getDatadogContext().service)
                 hasApplicationId(fakeApplicationId)
@@ -958,7 +1018,6 @@ class ManualTrackingRumTest {
                 hasNoOptionalFields()
             }
             .hasRumViewUpdateEvent(index = 2) {
-                // diff part of DiffThenFullView at docVersion=4
                 application { hasId(fakeApplicationId) }
                 session {
                     hasType(ViewUpdateEvent.ViewUpdateEventSessionType.USER)
@@ -984,12 +1043,6 @@ class ManualTrackingRumTest {
                     hasNoOptionalViewFields()
                 }
                 hasNoOptionalFields()
-            }
-            .hasRumEvent(index = 3) {
-                // Full view checkpoint at docVersion=4
-                hasType("view")
-                hasViewUrl(key)
-                hasViewIsActive(true)
             }
     }
 
@@ -1213,6 +1266,109 @@ class ManualTrackingRumTest {
                 doesNotHaveSessionReplaySampleRate()
                 doesNotHaveTraceSampleRate()
             }
+    }
+
+    // endregion
+
+    // region Global Attributes
+
+    @RepeatedTest(16)
+    fun `M send view event with global attribute W addAttribute() + startView() + stopSession()`(
+        @StringForgery viewKey: String,
+        @StringForgery viewName: String,
+        @StringForgery(StringForgeryType.ALPHABETICAL) attributeKey: String,
+        @StringForgery attributeValue: String
+    ) {
+        // Given
+        val rumMonitor = GlobalRumMonitor.get(stubSdkCore)
+        rumMonitor.addAttribute(attributeKey, attributeValue)
+
+        // When
+        rumMonitor.startView(viewKey, viewName)
+        stubSdkCore.advanceTimeBy(100)
+        rumMonitor.stopSession()
+
+        // Then
+        val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
+        assertThat(eventsWritten)
+            .hasSize(3)
+            .hasRumEvent(index = 2) {
+                hasType("view")
+                hasViewIsActive(false)
+                hasContextAttribute(attributeKey, attributeValue)
+            }
+    }
+
+    @RepeatedTest(16)
+    fun `M send pending action with global attribute W addAttribute() + startAction() + stopSession()`(
+        @StringForgery viewKey: String,
+        @StringForgery viewName: String,
+        @StringForgery actionName: String,
+        @StringForgery(StringForgeryType.ALPHABETICAL) attributeKey: String,
+        @StringForgery attributeValue: String
+    ) {
+        // Given
+        val rumMonitor = GlobalRumMonitor.get(stubSdkCore)
+        rumMonitor.addAttribute(attributeKey, attributeValue)
+        rumMonitor.startView(viewKey, viewName)
+
+        // When
+        rumMonitor.startAction(RumActionType.TAP, actionName, emptyMap())
+        stubSdkCore.advanceTimeBy(100)
+        rumMonitor.stopSession()
+
+        // Then
+        val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
+        assertThat(eventsWritten)
+            .hasSize(5)
+            .hasRumEvent(index = 2) {
+                hasType("action")
+                hasActionName(actionName)
+                hasContextAttribute(attributeKey, attributeValue)
+            }
+    }
+
+    // endregion
+
+    // region View attributes after view switch
+
+    @RepeatedTest(16)
+    fun `M not leak view attribute into view A W startView(A) + startResource() + startView(B) + addViewAttributes()`(
+        @StringForgery fakeViewKeyA: String,
+        @StringForgery fakeViewKeyB: String,
+        @StringForgery fakeResourceKey: String,
+        @StringForgery(regex = "http(s?)://[a-z]+\\.com/[a-z]+") fakeResourceUrl: String,
+        @StringForgery fakeAttributeKey: String,
+        @StringForgery fakeAttributeValue: String
+    ) {
+        // Given
+        val testedMonitor = GlobalRumMonitor.get(stubSdkCore)
+
+        // When
+        testedMonitor.startView(fakeViewKeyA, fakeViewKeyA)
+        testedMonitor.startResource(fakeResourceKey, RumResourceMethod.GET, fakeResourceUrl)
+        stubSdkCore.advanceTimeBy(50)
+        testedMonitor.startView(fakeViewKeyB, fakeViewKeyB)
+        stubSdkCore.advanceTimeBy(50)
+        testedMonitor.addViewAttributes(mapOf(fakeAttributeKey to fakeAttributeValue))
+        stubSdkCore.advanceTimeBy(50)
+        testedMonitor.stopResource(fakeResourceKey, 200, 10L, RumResourceKind.NATIVE)
+        stubSdkCore.advanceTimeBy(50)
+
+        // Then
+        val events = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
+            .map { JsonParser.parseString(it.eventData).asJsonObject }
+        // view updates are diffs without view.name, so filter by view.id
+        val viewAId = events
+            .first {
+                it.get("type")?.asString == "view" && it.getAsJsonObject("view")?.get("name")?.asString == fakeViewKeyA
+            }
+            .getAsJsonObject("view").get("id").asString
+        val viewAEvents = events.filter { it.getAsJsonObject("view")?.get("id")?.asString == viewAId }
+        assertThat(viewAEvents).isNotEmpty
+        viewAEvents.forEach {
+            RumEventAssert.assertThat(it).doesNotHaveField("context.$fakeAttributeKey")
+        }
     }
 
     // endregion

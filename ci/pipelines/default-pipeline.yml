@@ -56,6 +56,13 @@ stages:
         "-Dorg.gradle.logging.stacktrace=all"
       )
 
+      # On these branches we want to build and run tests from scratch.
+      case "${CI_COMMIT_BRANCH:-}" in
+        develop|release*|dogfooding*)
+          export DD_CI_RERUN_TASKS=true
+          ;;
+      esac
+
       printf -v configured_gradle_options ' %q' "${gradle_options[@]}"
       export GRADLE_OPTS="${GRADLE_OPTS:-}$configured_gradle_options"
 
@@ -216,7 +223,7 @@ test:kover:
     - !reference [ .snippets, setup-gradle ]
   script:
     # The init script `gradle-cache-cleanup.init.gradle.kts` runs Gradle cache cleanup AFTER the build.
-    # Cache-entry retention policies: https://docs.gradle.org/9.8.2/userguide/directory_layout.html#dir:gradle_user_home:configure_cache_cleanup
+    # Cache-entry retention policies: https://docs.gradle.org/9.9.2/userguide/directory_layout.html#dir:gradle_user_home:configure_cache_cleanup
     # We force the cache cleanup only here because right now only test:kover uploads the new cache to GitLab.
     - >-
       DD_TAGS="test.configuration.variant:release" ./gradlew
@@ -273,6 +280,8 @@ test:build-instrumented-apks:
         :instrumented:integration:assembleDebug
         :instrumented:integration:assembleDebugAndroidTest
         :features:dd-sdk-android-ndk:assembleDebugAndroidTest
+        :features:dd-sdk-android-session-replay-compose:assembleDebugAndroidTest
+        :reliability:single-fit:session-replay-compose:assembleDebugAndroidTest
         :reliability:single-fit:flags:assembleReleaseAndroidTest
     - >-
         sha256sum build/flags-device-artifacts/*.aar
@@ -287,6 +296,8 @@ test:build-instrumented-apks:
       - "instrumented/integration/build/outputs/apk/debug/*.apk"
       - "instrumented/integration/build/outputs/apk/androidTest/debug/*.apk"
       - "features/dd-sdk-android-ndk/build/outputs/apk/androidTest/debug/*.apk"
+      - "features/dd-sdk-android-session-replay-compose/build/outputs/apk/androidTest/debug/*.apk"
+      - "reliability/single-fit/session-replay-compose/build/outputs/apk/androidTest/debug/*.apk"
       - "reliability/single-fit/flags/build/outputs/apk/androidTest/release/*.apk"
       - "build/flags-device-artifacts/"
 

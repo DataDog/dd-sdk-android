@@ -9,43 +9,61 @@ package com.datadog.android.sessionreplay.internal.recorder.resources
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.StateListDrawable
 import android.util.DisplayMetrics
+import android.view.View
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.async.RecordedDataQueueHandler
 import com.datadog.android.sessionreplay.internal.utils.DrawableUtils
 import com.datadog.android.sessionreplay.internal.utils.PathUtils
+import com.datadog.android.sessionreplay.recorder.resources.DefaultDrawableCopier
 import com.datadog.android.sessionreplay.recorder.resources.DrawableCopier
+import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.annotation.IntForgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
+import org.mockito.Mockito.mockingDetails
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.stub
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Future
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -81,9 +99,6 @@ internal class ResourceResolverTest {
     lateinit var mockExecutorService: ExecutorService
 
     @Mock
-    lateinit var mockResourcesLRUCache: ResourcesLRUCache
-
-    @Mock
     lateinit var mockDisplayMetrics: DisplayMetrics
 
     @Mock
@@ -94,9 +109,6 @@ internal class ResourceResolverTest {
 
     @Mock
     lateinit var mockBitmap: Bitmap
-
-    @Mock
-    lateinit var mockStateListDrawable: StateListDrawable
 
     @Mock
     lateinit var mockBitmapCachesManager: BitmapCachesManager
@@ -116,9 +128,29 @@ internal class ResourceResolverTest {
     @Mock
     lateinit var mockAlpha8ResourceCache: Alpha8ResourceCache
 
+    @Mock
+    lateinit var mockPendingImageRequests: PendingImageRequests
+
+    @Mock
+    lateinit var mockCopiedBitmap: Bitmap
+
+    @Mock
+    lateinit var mockBuildSdkVersionProvider: BuildSdkVersionProvider
+
+    @Mock
+    lateinit var mockReservationEstimator: ImageReservationEstimator
+
+    @Mock
+    lateinit var mockBitmapCopier: BitmapCopier
+
+    @Mock
+    lateinit var mockCapturedBitmap: CapturedBitmap
+
     private var fakeBitmapWidth: Int = 1
 
     private var fakeBitmapHeight: Int = 1
+
+    private var fakeArgbByteCount: Long = 1L
 
     @StringForgery
     lateinit var fakeResourceKey: String
@@ -130,21 +162,26 @@ internal class ResourceResolverTest {
 
     @BeforeEach
     fun setup(forge: Forge) {
-        whenever(mockDrawableCopier.copy(eq(mockBitmapDrawable), any())).thenReturn(
-            mockBitmapDrawable
-        )
-        whenever(mockBitmapCachesManager.generateResourceKeyFromDrawable(mockDrawable)).thenReturn(fakeResourceKey)
-        whenever(mockDrawableCopier.copy(eq(mockDrawable), any())).thenReturn(mockDrawable)
         fakeImageCompressionByteArray = forge.aString().toByteArray()
+        fakeBitmapWidth = forge.anInt(min = 1, max = 1000)
+        fakeBitmapHeight = forge.anInt(min = 1, max = 1000)
+        fakeArgbByteCount = forge.aLong(min = 1)
 
-        fakeBitmapWidth = forge.anInt(min = 1)
-        fakeBitmapHeight = forge.anInt(min = 1)
+        // Small enough for the captures a test keeps in flight together to fit in the budget.
+        val maxFakeReservedBytes = PendingImageRequests.MAX_PENDING_BYTES / 4
+        val fakeBitmapReservedBytes = forge.aLong(min = 1, max = maxFakeReservedBytes)
+        mockReservationEstimator.stub {
+            on { argbBytes(any<Bitmap>()) } doReturn fakeArgbByteCount
+            on { estimateBitmapBytes(any(), any(), any(), any()) } doReturn fakeBitmapReservedBytes
+        }
+        whenever(mockBitmapCopier.captureBitmap(any(), any(), any(), any())).thenReturn(mockCapturedBitmap)
+        whenever(mockCapturedBitmap.prepare()).thenReturn(mockCopiedBitmap)
 
+        whenever(mockDrawableCopier.copy(eq(mockBitmapDrawable), any())).thenReturn(mockBitmapDrawable)
+        whenever(mockDrawableCopier.copy(eq(mockDrawable), any())).thenReturn(mockDrawable)
+        whenever(mockBitmapCachesManager.generateResourceKeyFromDrawable(any())).thenReturn(fakeResourceKey)
         whenever(mockMD5HashGenerator.generate(any())).thenReturn(fakeResourceId)
-
-        whenever(mockWebPImageCompression.compressBitmap(any()))
-            .thenReturn(fakeImageCompressionByteArray)
-
+        whenever(mockWebPImageCompression.compressBitmap(any())).thenReturn(fakeImageCompressionByteArray)
         whenever(
             mockDrawableUtils.createBitmapOfApproxSizeFromDrawable(
                 drawable = any(),
@@ -160,16 +197,11 @@ internal class ResourceResolverTest {
         }
 
         // executeSafe is an extension so we have to mock the internal execute function
-        whenever(
-            mockExecutorService.execute(
-                any()
-            )
-        ).then {
-            (it.arguments[0] as Runnable).run()
-            mock<Future<Boolean>>()
+        whenever(mockExecutorService.execute(any())).then {
+            it.getArgument<Runnable>(0).run()
+            null
         }
 
-        whenever(mockBitmap.isRecycled).thenReturn(false)
         whenever(mockBitmap.width).thenReturn(fakeBitmapWidth)
         whenever(mockBitmap.height).thenReturn(fakeBitmapHeight)
         whenever(mockBitmapDrawable.bitmap).thenReturn(mockBitmap)
@@ -178,221 +210,7 @@ internal class ResourceResolverTest {
     }
 
     @Test
-    fun `M get data from cache W resolveResourceIdFromDrawable() { cache hit with resourceId }`() {
-        // Given
-        whenever(mockBitmapCachesManager.getFromResourceCache(fakeResourceKey)).thenReturn(fakeResourceId)
-
-        whenever(mockWebPImageCompression.compressBitmap(any()))
-            .thenReturn(fakeImageCompressionByteArray)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verifyNoInteractions(mockDrawableUtils)
-        verify(mockSerializerCallback).onSuccess(fakeResourceId)
-    }
-
-    @Test
-    fun `M retry image creation once W resolveResourceIdFromDrawable() { image recycled while working on it }`() {
-        // Given
-        whenever(mockDrawableUtils.createScaledBitmap(any(), anyOrNull()))
-            .thenReturn(mockBitmap)
-        whenever(mockBitmapDrawable.bitmap).thenReturn(mockBitmap)
-
-        whenever(mockBitmap.isRecycled)
-            .thenReturn(false)
-            .thenReturn(true)
-
-        val emptyByteArray = ByteArray(0)
-
-        whenever(mockBitmapCachesManager.getFromResourceCache(fakeResourceKey))
-            .thenReturn(null)
-
-        whenever(mockWebPImageCompression.compressBitmap(any()))
-            .thenReturn(emptyByteArray)
-            .thenReturn(fakeImageCompressionByteArray)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockDrawableUtils).createBitmapOfApproxSizeFromDrawable(
-            drawable = any(),
-            drawableWidth = any(),
-            drawableHeight = any(),
-            displayMetrics = any(),
-            requestedSizeInBytes = anyOrNull(),
-            config = anyOrNull(),
-            bitmapCreationCallback = any()
-        )
-    }
-
-    @Test
-    fun `M send onReady W resolveResourceIdFromDrawable(Drawable) { failed to get image data }`() {
-        // Given
-        whenever(mockBitmap.isRecycled)
-            .thenReturn(true)
-            .thenReturn(false)
-
-        val emptyByteArray = ByteArray(0)
-
-        whenever(mockWebPImageCompression.compressBitmap(any()))
-            .thenReturn(emptyByteArray)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockSerializerCallback).onFailure()
-    }
-
-    @Test
-    fun `M call onFailure W copy bitmap return null`() {
-        // Given
-        whenever(
-            mockDrawableCopier.copy(
-                originalDrawable = mockDrawable,
-                resources = mockResources
-            )
-        ).doReturn(null)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockSerializerCallback).onFailure()
-    }
-
-    @Test
-    fun `M send onReady W resolveResourceIdFromDrawable(Bitmap) { failed to get image data }`() {
-        // Given
-        whenever(mockBitmap.isRecycled)
-            .thenReturn(true)
-            .thenReturn(false)
-
-        val emptyByteArray = ByteArray(0)
-
-        whenever(mockWebPImageCompression.compressBitmap(any()))
-            .thenReturn(emptyByteArray)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromBitmap(
-            bitmap = mockBitmap,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockSerializerCallback).onFailure()
-    }
-
-    @Test
-    fun `M calculate resourceId W resolveResourceIdFromDrawable() { cache miss }`() {
-        // Given
-        whenever(mockResourcesLRUCache.get(fakeResourceKey)).thenReturn(null)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockDrawableUtils).createBitmapOfApproxSizeFromDrawable(
-            drawable = any(),
-            drawableWidth = any(),
-            drawableHeight = any(),
-            displayMetrics = any(),
-            requestedSizeInBytes = anyOrNull(),
-            config = anyOrNull(),
-            bitmapCreationCallback = any()
-        )
-    }
-
-    @Test
-    fun `M return failure W resolveResourceIdFromDrawable { createBitmapOfApproxSizeFromDrawable failed }`() {
-        // Given
-        whenever(mockResourcesLRUCache.get(fakeResourceKey)).thenReturn(null)
-        whenever(
-            mockDrawableUtils.createBitmapOfApproxSizeFromDrawable(
-                drawable = any(),
-                drawableWidth = any(),
-                drawableHeight = any(),
-                displayMetrics = any(),
-                requestedSizeInBytes = anyOrNull(),
-                config = anyOrNull(),
-                bitmapCreationCallback = any()
-            )
-        ).then {
-            (it.getArgument<ResourceResolver.BitmapCreationCallback>(6)).onFailure()
-        }
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockSerializerCallback).onFailure()
-    }
-
-    @Test
-    fun `M use the same ThreadPoolExecutor W build()`() {
+    fun `M use the same ThreadPoolExecutor W ResourceResolver() { two instances }`() {
         // When
         val instance1 = ResourceResolver(
             applicationContext = mockApplicationContext,
@@ -422,314 +240,550 @@ internal class ResourceResolverTest {
     }
 
     @Test
-    fun `M not try to cache resourceId W resolveResourceIdFromDrawable() { and did not get resourceId }`() {
+    fun `M register the bitmap caches W registerCallbacks()`() {
+        // When
+        testedResourceResolver.registerCallbacks()
+
+        // Then
+        verify(mockBitmapCachesManager).registerCallbacks(mockApplicationContext)
+    }
+
+    @Test
+    fun `M unregister the bitmap caches W unregisterCallbacks()`() {
+        // When
+        testedResourceResolver.unregisterCallbacks()
+
+        // Then
+        verify(mockBitmapCachesManager).unregisterCallbacks(mockApplicationContext)
+    }
+
+    @Test
+    fun `M not register the bitmap caches W resolveResourceIdFromBitmap() + resolveResourceIdFromDrawable()`() {
+        // When
+        resolveBitmap(mockSerializerCallback)
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockBitmapCachesManager, never()).registerCallbacks(any())
+    }
+
+    // region drawable capture
+
+    @Test
+    fun `M get data from cache W resolveResourceIdFromDrawable() { cache hit with resourceId }`() {
         // Given
-        whenever(mockMD5HashGenerator.generate(any())).thenReturn(null)
+        whenever(mockBitmapCachesManager.getFromResourceCache(fakeResourceKey)).thenReturn(fakeResourceId)
 
         // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockStateListDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
+        resolveDrawable(mockSerializerCallback)
 
         // Then
-        verify(mockResourcesLRUCache, times(0)).put(any(), any())
+        verifyNoInteractions(mockDrawableUtils)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
     }
 
     @Test
-    fun `M not use bitmap from bitmapDrawable W resolveResourceIdFromDrawable() { no bitmap }`() {
-        // Given
-        whenever(mockBitmapDrawable.bitmap).thenReturn(null)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockDrawableUtils, times(1)).createBitmapOfApproxSizeFromDrawable(
-            drawable = any(),
-            drawableWidth = any(),
-            drawableHeight = any(),
-            displayMetrics = any(),
-            requestedSizeInBytes = anyOrNull(),
-            config = anyOrNull(),
-            bitmapCreationCallback = any()
-        )
-    }
-
-    @Test
-    fun `M not use bitmap from bitmapDrawable W resolveResourceIdFromDrawable() { bitmap was recycled }`() {
-        // Given
-        whenever(mockBitmap.isRecycled).thenReturn(true)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockDrawableUtils, times(1)).createBitmapOfApproxSizeFromDrawable(
-            drawable = any(),
-            drawableWidth = any(),
-            drawableHeight = any(),
-            displayMetrics = any(),
-            requestedSizeInBytes = anyOrNull(),
-            config = anyOrNull(),
-            bitmapCreationCallback = any()
-        )
-    }
-
-    @Test
-    fun `M use scaled bitmap from bitmapDrawable W resolveResourceIdFromDrawable() { has bitmap }`() {
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockDrawableUtils).createScaledBitmap(
-            any(),
-            anyOrNull()
-        )
-    }
-
-    @Test
-    fun `M draw bitmap W resolveResourceIdFromDrawable() { bitmapDrawable where bitmap has no width }`() {
-        // Given
-        whenever(mockBitmap.width).thenReturn(0)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockDrawableUtils, never()).createScaledBitmap(
-            any(),
-            anyOrNull()
-        )
-        verify(mockDrawableUtils, times(1)).createBitmapOfApproxSizeFromDrawable(
-            drawable = any(),
-            drawableWidth = any(),
-            drawableHeight = any(),
-            displayMetrics = any(),
-            requestedSizeInBytes = anyOrNull(),
-            config = anyOrNull(),
-            bitmapCreationCallback = any()
-        )
-    }
-
-    @Test
-    fun `M draw bitmap W resolveResourceIdFromDrawable() { bitmapDrawable where bitmap has no height }`() {
-        // Given
-        whenever(mockBitmap.height).thenReturn(0)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockDrawableUtils, never()).createScaledBitmap(
-            any(),
-            anyOrNull()
-        )
-        verify(mockDrawableUtils, times(1)).createBitmapOfApproxSizeFromDrawable(
-            drawable = any(),
-            drawableWidth = any(),
-            drawableHeight = any(),
-            displayMetrics = any(),
-            requestedSizeInBytes = anyOrNull(),
-            config = anyOrNull(),
-            bitmapCreationCallback = any()
-        )
-    }
-
-    @Test
-    fun `M not cache bitmap W resolveResourceIdFromDrawable() { BitmapDrawable with bitmap not resized }`() {
-        // Given
-        whenever(mockDrawableUtils.createScaledBitmap(any(), anyOrNull()))
-            .thenReturn(mockBitmap)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockBitmapCachesManager, never()).putInBitmapPool(any())
-    }
-
-    @Test
-    fun `M cache bitmap W resolveResourceIdFromDrawable() { BitmapDrawable width was resized }`(
-        @Mock mockResizedBitmap: Bitmap,
-        @StringForgery fakeString: String
+    fun `M use cache key W resolveResourceIdFromDrawable() { cache hit, key provided }`(
+        @StringForgery fakeCacheKey: String
     ) {
         // Given
-        val fakeByteArray = fakeString.toByteArray()
-        assertThat(fakeByteArray).isNotEmpty()
-
-        whenever(mockBitmap.isRecycled).thenReturn(false)
-        whenever(mockResizedBitmap.width).thenReturn(fakeBitmapWidth - 1)
-        whenever(mockResizedBitmap.height).thenReturn(fakeBitmapHeight)
-
-        whenever(mockWebPImageCompression.compressBitmap(mockResizedBitmap)).thenReturn(fakeByteArray)
-        whenever(mockDrawableUtils.createScaledBitmap(any(), anyOrNull())).thenReturn(mockResizedBitmap)
+        whenever(mockBitmapCachesManager.getFromResourceCache(fakeCacheKey)).thenReturn(fakeResourceId)
 
         // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
+        resolveDrawable(mockSerializerCallback, customResourceIdCacheKey = fakeCacheKey)
 
         // Then
-        verify(mockBitmapCachesManager).putInBitmapPool(any())
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
     }
 
     @Test
-    fun `M cache bitmap W resolveResourceIdFromDrawable() { BitmapDrawable height was resized }`(
-        @Mock mockResizedBitmap: Bitmap,
-        @StringForgery fakeString: String
+    fun `M use cache key W resolveResourceIdFromDrawable() { cache miss, key provided }`(
+        @StringForgery fakeCacheKey: String
     ) {
         // Given
-        val fakeByteArray = fakeString.toByteArray()
-        assertThat(fakeByteArray).isNotEmpty()
-
-        whenever(mockBitmap.isRecycled).thenReturn(false)
-        whenever(mockResizedBitmap.width).thenReturn(fakeBitmapWidth)
-        whenever(mockResizedBitmap.height).thenReturn(fakeBitmapHeight - 1)
-
-        whenever(mockWebPImageCompression.compressBitmap(mockResizedBitmap)).thenReturn(fakeByteArray)
-        whenever(mockDrawableUtils.createScaledBitmap(any(), anyOrNull())).thenReturn(mockResizedBitmap)
+        whenever(mockBitmapCachesManager.getFromResourceCache(fakeCacheKey)).thenReturn(null)
 
         // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
+        resolveDrawable(mockSerializerCallback, customResourceIdCacheKey = fakeCacheKey)
 
         // Then
-        verify(mockBitmapCachesManager).putInBitmapPool(any())
+        verify(mockBitmapCachesManager).putInResourceCache(fakeCacheKey, fakeResourceId)
     }
 
     @Test
-    fun `M cache bitmap W resolveResourceIdFromDrawable() { from BitmapDrawable with null bitmap }`() {
+    fun `M use original drawable for cache write W resolveResourceIdFromDrawable() { cache miss }`(
+        @Mock mockCopiedDrawable: Drawable
+    ) {
         // Given
-        whenever(mockBitmapCachesManager.getFromResourceCache(fakeResourceKey))
-            .thenReturn(null)
-        whenever(mockBitmapDrawable.bitmap).thenReturn(null)
+        whenever(mockDrawableCopier.copy(mockDrawable, mockResources)).thenReturn(mockCopiedDrawable)
 
         // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
+        resolveDrawable(mockSerializerCallback)
 
         // Then
-        verify(mockBitmapCachesManager, times(1)).putInBitmapPool(any())
+        verify(mockBitmapCachesManager, times(2)).generateResourceKeyFromDrawable(mockDrawable)
     }
 
     @Test
-    fun `M cache bitmap W resolveResourceIdFromDrawable() { not a BitmapDrawable }`() {
+    fun `M use copy of the drawable for creating the bitmap W resolveResourceIdFromDrawable() { cache miss }`(
+        @Mock mockCopiedDrawable: Drawable
+    ) {
         // Given
-        val mockLayerDrawable = mock<LayerDrawable>()
-        whenever(mockDrawableCopier.copy(any(), any())).thenReturn(mockLayerDrawable)
+        whenever(mockDrawableCopier.copy(mockDrawable, mockResources)).thenReturn(mockCopiedDrawable)
+
         // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockLayerDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
+        resolveDrawable(mockSerializerCallback)
 
         // Then
-        verify(mockBitmapCachesManager, times(1)).putInBitmapPool(any())
+        verifyDrawn(mockCopiedDrawable)
     }
 
     @Test
-    fun `M return all callbacks W resolveResourceIdFromDrawable(Drawable) { multiple threads, first takes longer }`(
+    fun `M only copy the drawable in work thread W resolveResourceIdFromDrawable()`() {
+        // Given
+        val tasks = captureTasks()
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+        val copiedBeforeTheTaskRan = mockingDetails(mockDrawableCopier).invocations.isNotEmpty()
+        tasks.single().run()
+
+        // Then
+        assertThat(copiedBeforeTheTaskRan).isFalse()
+        verify(mockDrawableCopier).copy(mockDrawable, mockResources)
+    }
+
+    @Test
+    fun `M fail the capture W resolveResourceIdFromDrawable() { copier returns null }`() {
+        // Given
+        whenever(mockDrawableCopier.copy(mockDrawable, mockResources)).thenReturn(null)
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+    }
+
+    @Test
+    fun `M fail the capture and report W resolveResourceIdFromDrawable() { copying throws }`(forge: Forge) {
+        // Given
+        val fakeError = forge.anElementFrom(IllegalStateException(), NullPointerException(), Exception())
+        whenever(mockDrawableCopier.copy(mockDrawable, mockResources)).thenAnswer { throw fakeError }
+
+        // When
+        assertDoesNotThrow { resolveDrawable(mockSerializerCallback) }
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        mockLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            "Unable to copy a drawable for Session Replay",
+            throwable = fakeError,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M fail the capture and propagate W resolveResourceIdFromDrawable() { copying throws an error }`() {
+        // Given
+        val fakeError = StackOverflowError()
+        whenever(mockDrawableCopier.copy(mockDrawable, mockResources)).thenThrow(fakeError)
+
+        // When
+        val actualError = assertThrows<StackOverflowError> { resolveDrawable(mockSerializerCallback) }
+
+        // Then
+        assertThat(actualError).isSameAs(fakeError)
+        verify(mockSerializerCallback).onFailure()
+    }
+
+    @Test
+    fun `M capture the drawable W resolveResourceIdFromDrawable() { child of a detached wrapper }`(
+        @Mock mockWrapper: InsetDrawable
+    ) {
+        // Given
+        whenever(mockDrawable.callback).thenReturn(mockWrapper)
+        testedResourceResolver = createResourceResolver(drawableReferenceFactory = { WeakReference(null) })
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockDrawableCopier).copy(mockDrawable, mockResources)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M capture the drawable W resolveResourceIdFromDrawable() { callback other than a view }`(
+        @Mock mockDrawableCallback: Drawable.Callback
+    ) {
+        // Given
+        whenever(mockDrawable.callback).thenReturn(mockDrawableCallback)
+        testedResourceResolver = createResourceResolver(drawableReferenceFactory = { WeakReference(null) })
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockDrawableCopier).copy(mockDrawable, mockResources)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M capture the drawable W resolveResourceIdFromDrawable() { wrapper callbacks in a loop }`(
+        @Mock mockWrapper: InsetDrawable
+    ) {
+        // Given
+        whenever(mockDrawable.callback).thenReturn(mockWrapper)
+        whenever(mockWrapper.callback).thenReturn(mockWrapper)
+        testedResourceResolver = createResourceResolver(drawableReferenceFactory = { WeakReference(null) })
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M fail without copying W resolveResourceIdFromDrawable() { child of a view's wrapper released }`(
+        @Mock mockWrapper: LayerDrawable,
+        @Mock mockView: View
+    ) {
+        // Given
+        whenever(mockDrawable.callback).thenReturn(mockWrapper)
+        whenever(mockWrapper.callback).thenReturn(mockView)
+        testedResourceResolver = createResourceResolver(drawableReferenceFactory = { WeakReference(null) })
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        verifyNoInteractions(mockDrawableCopier)
+    }
+
+    @Test
+    fun `M fail without copying W resolveResourceIdFromDrawable() { attached drawable released before the task runs }`(
+        @Mock mockView: View
+    ) {
+        // Given
+        whenever(mockDrawable.callback).thenReturn(mockView)
+        testedResourceResolver = createResourceResolver(drawableReferenceFactory = { WeakReference(null) })
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        verifyNoInteractions(mockDrawableCopier)
+    }
+
+    @Test
+    fun `M capture the drawable W resolveResourceIdFromDrawable() { detached drawable }`() {
+        // Given
+        testedResourceResolver = createResourceResolver(drawableReferenceFactory = { WeakReference(null) })
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockDrawableCopier).copy(mockDrawable, mockResources)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M hold the drawable weakly and reserve nothing W resolveResourceIdFromDrawable() { attached to a view }`(
+        @Mock mockView: View
+    ) {
+        // Given
+        whenever(mockDrawable.callback).thenReturn(mockView)
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey(isAttached = true)),
+            eq(0L),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
+    fun `M hold the drawable strongly and reserve nothing W resolveResourceIdFromDrawable() { detached }`(
+        @IntForgery(min = 1) fakeAllocationByteCount: Int
+    ) {
+        // Given
+        whenever(mockBitmap.allocationByteCount).thenReturn(fakeAllocationByteCount)
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey(drawable = mockBitmapDrawable)),
+            eq(0L),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
+    fun `M capture again W resolveResourceIdFromDrawable() twice { drawable changes while the worker reads it }`(
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val tasks = captureTasks()
+        resolveDrawable(mockSerializerCallback)
+        whenever(mockDrawableCopier.copy(mockDrawable, mockResources)).thenAnswer {
+            resolveDrawable(mockOtherCallback)
+            mockDrawable
+        }
+
+        // When
+        tasks.single().run()
+
+        // Then
+        assertThat(tasks).hasSize(2)
+    }
+
+    @Test
+    fun `M fail the capture W resolveResourceIdFromDrawable() { too many detached drawables held }`() {
+        // Given
+        val tasks = captureTasks()
+        repeat(PendingImageRequests.MAX_HELD_DRAWABLES) {
+            resolveDrawable(mock<ResourceResolverCallback>(), drawable = mock<Drawable>())
+        }
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mock<Drawable>())
+
+        // Then
+        assertThat(tasks).hasSize(PendingImageRequests.MAX_HELD_DRAWABLES)
+        verify(mockSerializerCallback).onFailure()
+    }
+
+    @Test
+    fun `M fail the capture and propagate W resolveResourceIdFromDrawable() { drawing throws an error }`() {
+        // Given
+        val fakeError = StackOverflowError()
+        whenever(
+            mockDrawableUtils.createBitmapOfApproxSizeFromDrawable(
+                drawable = any(),
+                drawableWidth = any(),
+                drawableHeight = any(),
+                displayMetrics = any(),
+                requestedSizeInBytes = anyOrNull(),
+                config = anyOrNull(),
+                bitmapCreationCallback = any()
+            )
+        ).thenThrow(fakeError)
+
+        // When
+        val actualError = assertThrows<StackOverflowError> { resolveDrawable(mockSerializerCallback) }
+
+        // Then
+        assertThat(actualError).isSameAs(fakeError)
+        verify(mockSerializerCallback).onFailure()
+    }
+
+    @Test
+    fun `M not schedule work W resolveResourceIdFromDrawable() { capture joined or refused }`() {
+        // Given
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockPendingImageRequests).start(eq(drawableRequestKey()), any(), eq(mockSerializerCallback), any())
+        verifyNoInteractions(mockExecutorService)
+    }
+
+    @Test
+    fun `M resolve the image once for both captures W resolveResourceIdFromDrawable() { image in flight }`(
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val tasks = captureTasks()
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+        resolveDrawable(mockOtherCallback)
+        tasks.toList().forEach { it.run() }
+
+        // Then
+        assertThat(tasks).hasSize(1)
+        verify(mockDrawableCopier).copy(mockDrawable, mockResources)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        verify(mockOtherCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M use the published resource and release the capture W resolveResourceIdFromDrawable() { resolved meanwhile }`(
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        whenever(mockBitmapCachesManager.getFromResourceCache(fakeResourceKey)).thenReturn(null, fakeResourceId, null)
+        val tasks = captureTasks()
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+        resolveDrawable(mockOtherCallback)
+
+        // Then
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        assertThat(tasks).hasSize(1)
+    }
+
+    @Test
+    fun `M capture each size W resolveResourceIdFromDrawable() twice { drawable in flight at another size }`(
+        @Mock mockOtherCallback: ResourceResolverCallback,
+        @IntForgery(min = 1, max = 1000) fakeWidth: Int,
+        @IntForgery(min = 1, max = 1000) fakeHeight: Int
+    ) {
+        // Given
+        val tasks = captureTasks()
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawableWidth = fakeWidth, drawableHeight = fakeHeight)
+        resolveDrawable(mockOtherCallback, drawableWidth = fakeWidth + 1, drawableHeight = fakeHeight)
+
+        // Then
+        assertThat(tasks).hasSize(2)
+    }
+
+    @Test
+    fun `M capture with each copier W resolveResourceIdFromDrawable() twice { in flight, another copier }`(
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val tasks = captureTasks()
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+        resolveDrawable(mockOtherCallback, drawableCopier = copierOf(mockDrawable))
+
+        // Then
+        assertThat(tasks).hasSize(2)
+    }
+
+    @Test
+    fun `M capture with each copier W resolveResourceIdFromDrawable() twice { in flight, same copier class }`(
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val tasks = captureTasks()
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawableCopier = copierOf(mockDrawable))
+        resolveDrawable(mockOtherCallback, drawableCopier = copierOf(mockDrawable))
+
+        // Then
+        assertThat(tasks).hasSize(2)
+    }
+
+    @Test
+    fun `M resolve once W resolveResourceIdFromDrawable() twice { in flight, default copiers }`(
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val tasks = captureTasks()
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawableCopier = DefaultDrawableCopier())
+        resolveDrawable(mockOtherCallback, drawableCopier = DefaultDrawableCopier())
+
+        // Then
+        assertThat(tasks).hasSize(1)
+    }
+
+    @Test
+    fun `M capture the detached drawable W resolveResourceIdFromDrawable() twice { attached, then detached }`(
+        @Mock mockView: View,
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        testedResourceResolver = createResourceResolver(drawableReferenceFactory = { WeakReference(null) })
+        val tasks = captureTasks()
+        whenever(mockDrawable.callback).thenReturn(mockView)
+        resolveDrawable(mockSerializerCallback)
+        whenever(mockDrawable.callback).thenReturn(null)
+
+        // When
+        resolveDrawable(mockOtherCallback)
+        tasks.toList().forEach { it.run() }
+
+        // Then
+        assertThat(tasks).hasSize(2)
+        verify(mockSerializerCallback).onFailure()
+        verify(mockOtherCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M capture each drawable W resolveResourceIdFromDrawable() twice { custom key of two drawables }`(
+        @StringForgery fakeCacheKey: String,
+        @Mock mockOtherDrawable: Drawable,
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        whenever(mockDrawableCopier.copy(eq(mockOtherDrawable), any())).thenReturn(mockOtherDrawable)
+        val tasks = captureTasks()
+
+        // When
+        resolveDrawable(mockSerializerCallback, customResourceIdCacheKey = fakeCacheKey)
+        resolveDrawable(mockOtherCallback, drawable = mockOtherDrawable, customResourceIdCacheKey = fakeCacheKey)
+        tasks.toList().forEach { it.run() }
+
+        // Then
+        assertThat(tasks).hasSize(2)
+        verify(mockDrawableCopier).copy(mockDrawable, mockResources)
+        verify(mockDrawableCopier).copy(mockOtherDrawable, mockResources)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        verify(mockOtherCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M resolve the image once W resolveResourceIdFromDrawable() twice { custom key of one drawable }`(
+        @StringForgery fakeCacheKey: String,
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val tasks = captureTasks()
+
+        // When
+        resolveDrawable(mockSerializerCallback, customResourceIdCacheKey = fakeCacheKey)
+        resolveDrawable(mockOtherCallback, customResourceIdCacheKey = fakeCacheKey)
+        tasks.toList().forEach { it.run() }
+
+        // Then
+        assertThat(tasks).hasSize(1)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        verify(mockOtherCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M only send resource once W resolveResourceIdFromDrawable() twice { same image }`() {
+        // When
+        resolveDrawable(mockSerializerCallback)
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockRecordedDataQueueHandler).addResourceItem(
+            identifier = eq(fakeResourceId),
+            resourceData = eq(fakeImageCompressionByteArray),
+            mimeType = anyOrNull()
+        )
+    }
+
+    @Test
+    fun `M return all callbacks W resolveResourceIdFromDrawable() { multiple threads }`(
         @Mock mockFirstCallback: ResourceResolverCallback,
         @Mock mockSecondCallback: ResourceResolverCallback,
         @Mock mockFirstDrawable: Drawable,
@@ -742,40 +796,26 @@ internal class ResourceResolverTest {
         // Given
         whenever(mockBitmapCachesManager.generateResourceKeyFromDrawable(mockFirstDrawable)).thenReturn(fakeFirstKey)
         whenever(mockBitmapCachesManager.generateResourceKeyFromDrawable(mockSecondDrawable)).thenReturn(fakeSecondKey)
-        whenever(mockBitmapCachesManager.getFromResourceCache(fakeFirstKey))
-            .thenReturn(fakeFirstResourceId)
-        whenever(mockBitmapCachesManager.getFromResourceCache(fakeSecondKey))
-            .thenReturn(fakeSecondResourceId)
+        whenever(mockBitmapCachesManager.getFromResourceCache(fakeFirstKey)).thenReturn(fakeFirstResourceId)
+        whenever(mockBitmapCachesManager.getFromResourceCache(fakeSecondKey)).thenReturn(fakeSecondResourceId)
 
         val countDownLatch = CountDownLatch(2)
         val thread1 = Thread {
-            testedResourceResolver.resolveResourceIdFromDrawable(
-                resources = mockResources,
-                applicationContext = mockApplicationContext,
-                displayMetrics = mockDisplayMetrics,
-                originalDrawable = mockFirstDrawable,
-                drawableCopier = mockDrawableCopier,
+            resolveDrawable(
+                mockFirstCallback,
+                drawable = mockFirstDrawable,
                 drawableWidth = fakeBitmapWidth,
-                drawableHeight = fakeBitmapHeight,
-                customResourceIdCacheKey = null,
-                resourceResolverCallback = mockFirstCallback
+                drawableHeight = fakeBitmapHeight
             )
-            Thread.sleep(1500)
             countDownLatch.countDown()
         }
         val thread2 = Thread {
-            testedResourceResolver.resolveResourceIdFromDrawable(
-                resources = mockResources,
-                applicationContext = mockApplicationContext,
-                displayMetrics = mockDisplayMetrics,
-                originalDrawable = mockSecondDrawable,
-                drawableCopier = mockDrawableCopier,
+            resolveDrawable(
+                mockSecondCallback,
+                drawable = mockSecondDrawable,
                 drawableWidth = fakeBitmapWidth,
-                drawableHeight = fakeBitmapHeight,
-                customResourceIdCacheKey = null,
-                resourceResolverCallback = mockSecondCallback
+                drawableHeight = fakeBitmapHeight
             )
-            Thread.sleep(500)
             countDownLatch.countDown()
         }
 
@@ -784,17 +824,764 @@ internal class ResourceResolverTest {
         thread2.start()
 
         // Then
-        countDownLatch.await()
+        assertThat(countDownLatch.await(5, TimeUnit.SECONDS)).isTrue()
         verify(mockFirstCallback).onSuccess(fakeFirstResourceId)
         verify(mockSecondCallback).onSuccess(fakeSecondResourceId)
     }
 
     @Test
-    fun `M return all callbacks W resolveResourceIdFromDrawable(Bitmap) { multiple threads, first takes longer }`(
+    fun `M fail the capture W resolveResourceIdFromDrawable() { task rejected }`() {
+        // Given
+        val fakeRejection = RejectedExecutionException()
+        whenever(mockExecutorService.execute(any())).thenThrow(fakeRejection)
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        mockLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            "Unable to schedule resolveResourceId task on the executor",
+            throwable = fakeRejection
+        )
+    }
+
+    @Test
+    fun `M fail the capture and rethrow W resolveResourceIdFromDrawable() { executor throws }`() {
+        // Given
+        val fakeError = OutOfMemoryError()
+        whenever(mockExecutorService.execute(any())).thenThrow(fakeError)
+
+        // When / Then
+        assertThatThrownBy { resolveDrawable(mockSerializerCallback) }.isSameAs(fakeError)
+        verify(mockSerializerCallback).onFailure()
+    }
+
+    @Test
+    fun `M return failure W resolveResourceIdFromDrawable() { createBitmapOfApproxSizeFromDrawable failed }`() {
+        // Given
+        whenever(
+            mockDrawableUtils.createBitmapOfApproxSizeFromDrawable(
+                drawable = any(),
+                drawableWidth = any(),
+                drawableHeight = any(),
+                displayMetrics = any(),
+                requestedSizeInBytes = anyOrNull(),
+                config = anyOrNull(),
+                bitmapCreationCallback = any()
+            )
+        ).then {
+            (it.getArgument<ResourceResolver.BitmapCreationCallback>(6)).onFailure()
+        }
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+    }
+
+    @Test
+    fun `M not try to cache resourceId W resolveResourceIdFromDrawable() { hash fails }`() {
+        // Given
+        whenever(mockMD5HashGenerator.generate(any())).thenReturn(null)
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        verify(mockBitmapCachesManager, never()).putInResourceCache(any(), any())
+    }
+
+    @Test
+    fun `M return the raster to the pool before failing W resolveResourceIdFromDrawable() { compression fails }`() {
+        // Given
+        whenever(mockWebPImageCompression.compressBitmap(mockBitmap)).thenReturn(ByteArray(0))
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        inOrder(mockBitmapCachesManager, mockSerializerCallback) {
+            verify(mockBitmapCachesManager).putInBitmapPool(mockBitmap)
+            verify(mockSerializerCallback).onFailure()
+        }
+    }
+
+    @Test
+    fun `M cache bitmap W resolveResourceIdFromDrawable() { not a BitmapDrawable }`(
+        @Mock mockLayerDrawable: LayerDrawable
+    ) {
+        // Given
+        whenever(mockDrawableCopier.copy(mockLayerDrawable, mockResources)).thenReturn(mockLayerDrawable)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockLayerDrawable)
+
+        // Then
+        verify(mockBitmapCachesManager).putInBitmapPool(mockBitmap)
+    }
+
+    @Test
+    fun `M draw the drawable W resolveResourceIdFromDrawable() { bitmap drawable without a usable bitmap }`(
+        forge: Forge
+    ) {
+        // Given
+        when (forge.anInt(min = 0, max = 3)) {
+            0 -> whenever(mockBitmapDrawable.bitmap).thenReturn(null)
+            1 -> whenever(mockBitmap.width).thenReturn(0)
+            else -> whenever(mockBitmap.height).thenReturn(0)
+        }
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verifyDrawn(mockBitmapDrawable)
+        verifyNoInteractions(mockBitmapCopier)
+    }
+
+    @Test
+    fun `M fail without drawing W resolveResourceIdFromDrawable() { bitmap that cannot be drawn into a raster }`(
+        forge: Forge
+    ) {
+        // Given
+        whenever(mockReservationEstimator.isDrawableBitmapTooLargeToCapture(mockBitmap)).thenReturn(true)
+        when (forge.anInt(min = 0, max = 3)) {
+            0 -> whenever(mockBitmap.isRecycled).thenReturn(true)
+            1 -> whenever(mockReservationEstimator.isHardwareBitmap(mockBitmap)).thenReturn(true)
+            else -> whenever(mockReservationEstimator.isUnpremultiplied(mockBitmap)).thenReturn(true)
+        }
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        verifyNoInteractions(mockDrawableUtils)
+    }
+
+    @Test
+    fun `M draw the drawable W resolveResourceIdFromDrawable() { tiled bitmap with unpremultiplied alpha }`(
+        @BoolForgery fakeIsTiledHorizontally: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        whenever(mockReservationEstimator.isDrawableBitmapTooLargeToCapture(mockBitmap)).thenReturn(true)
+        whenever(mockReservationEstimator.isUnpremultiplied(mockBitmap)).thenReturn(true)
+        val fakeTileMode = forge.getForgery<Shader.TileMode>()
+        if (fakeIsTiledHorizontally) {
+            whenever(mockBitmapDrawable.tileModeX).thenReturn(fakeTileMode)
+        } else {
+            whenever(mockBitmapDrawable.tileModeY).thenReturn(fakeTileMode)
+        }
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verifyDrawn(mockBitmapDrawable)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M draw the copier's drawable W resolveResourceIdFromDrawable() { hardware bitmap replaced by the copier }`() {
+        // Given
+        whenever(mockReservationEstimator.isHardwareBitmap(mockBitmap)).thenReturn(true)
+        whenever(mockDrawableCopier.copy(mockBitmapDrawable, mockResources)).thenReturn(mockDrawable)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verifyDrawn(mockDrawable)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M scale the bitmap and compress the result W resolveResourceIdFromDrawable() { bitmap drawable }`(
+        @Mock mockScaledBitmap: Bitmap,
+        @BoolForgery fakeIsHardware: Boolean,
+        @BoolForgery fakeIsScaledDown: Boolean
+    ) {
+        // Given
+        whenever(mockReservationEstimator.isHardwareBitmap(mockBitmap)).thenReturn(fakeIsHardware)
+        whenever(mockReservationEstimator.isScaledDown(mockBitmap, fakeArgbByteCount)).thenReturn(fakeIsScaledDown)
+        whenever(
+            mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware = fakeIsHardware && fakeIsScaledDown)
+        ).thenReturn(mockScaledBitmap)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verify(mockWebPImageCompression).compressBitmap(mockScaledBitmap)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M not cache bitmap W resolveResourceIdFromDrawable() { BitmapDrawable with bitmap not resized }`() {
+        // Given
+        whenever(mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware = false)).thenReturn(mockBitmap)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        verify(mockBitmapCachesManager, never()).putInBitmapPool(any())
+        verify(mockBitmap, never()).recycle()
+    }
+
+    @Test
+    fun `M release a copy made by scaling W resolveResourceIdFromDrawable() { copy not pooled }`(
+        @Mock mockScaledCopy: Bitmap
+    ) {
+        // Given
+        whenever(mockScaledCopy.width).thenReturn(fakeBitmapWidth)
+        whenever(mockScaledCopy.height).thenReturn(fakeBitmapHeight)
+        whenever(mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware = false)).thenReturn(mockScaledCopy)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        inOrder(mockWebPImageCompression, mockScaledCopy, mockSerializerCallback) {
+            verify(mockWebPImageCompression).compressBitmap(mockScaledCopy)
+            verify(mockScaledCopy).recycle()
+            verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        }
+        verify(mockBitmapCachesManager, never()).putInBitmapPool(any())
+        verify(mockBitmap, never()).recycle()
+    }
+
+    @Test
+    fun `M cache bitmap W resolveResourceIdFromDrawable() { BitmapDrawable scaled down }`(
+        @Mock mockScaledBitmap: Bitmap,
+        @BoolForgery fakeIsWidthScaledDown: Boolean
+    ) {
+        // Given
+        if (fakeIsWidthScaledDown) {
+            whenever(mockScaledBitmap.width).thenReturn(fakeBitmapWidth - 1)
+            whenever(mockScaledBitmap.height).thenReturn(fakeBitmapHeight)
+        } else {
+            whenever(mockScaledBitmap.width).thenReturn(fakeBitmapWidth)
+            whenever(mockScaledBitmap.height).thenReturn(fakeBitmapHeight - 1)
+        }
+        whenever(mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware = false))
+            .thenReturn(mockScaledBitmap)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        inOrder(mockBitmapCachesManager, mockSerializerCallback) {
+            verify(mockBitmapCachesManager).putInBitmapPool(mockScaledBitmap)
+            verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        }
+        verify(mockScaledBitmap, never()).recycle()
+    }
+
+    @Test
+    fun `M release the copy instead of caching it W resolveResourceIdFromDrawable() { copy made for the capture }`(
+        @Mock mockScaledBitmap: Bitmap,
+        forge: Forge
+    ) {
+        // Given
+        whenever(mockScaledBitmap.width).thenReturn(fakeBitmapWidth - 1)
+        whenever(mockScaledBitmap.height).thenReturn(fakeBitmapHeight - 1)
+        val isScaledHardware = when (forge.anInt(min = 0, max = 3)) {
+            0 -> {
+                whenever(mockReservationEstimator.isHardwareBitmap(mockBitmap)).thenReturn(true)
+                whenever(mockReservationEstimator.isScaledDown(mockBitmap, fakeArgbByteCount)).thenReturn(true)
+                true
+            }
+
+            1 -> {
+                whenever(mockReservationEstimator.isUnpremultiplied(mockBitmap)).thenReturn(true)
+                false
+            }
+
+            else -> {
+                whenever(mockBitmapCopier.isRgbaF16Bitmap(mockBitmap)).thenReturn(true)
+                false
+            }
+        }
+        whenever(mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware)).thenReturn(mockScaledBitmap)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        inOrder(mockWebPImageCompression, mockScaledBitmap, mockSerializerCallback) {
+            verify(mockWebPImageCompression).compressBitmap(mockScaledBitmap)
+            verify(mockScaledBitmap).recycle()
+            verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        }
+        verify(mockBitmapCachesManager, never()).putInBitmapPool(any())
+    }
+
+    @Test
+    fun `M release the copy and fail W resolveResourceIdFromDrawable() { hash fails }`(
+        @Mock mockScaledCopy: Bitmap
+    ) {
+        // Given
+        whenever(mockScaledCopy.width).thenReturn(fakeBitmapWidth)
+        whenever(mockScaledCopy.height).thenReturn(fakeBitmapHeight)
+        whenever(mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware = false)).thenReturn(mockScaledCopy)
+        whenever(mockMD5HashGenerator.generate(any())).thenReturn(null)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        inOrder(mockScaledCopy, mockSerializerCallback) {
+            verify(mockScaledCopy).recycle()
+            verify(mockSerializerCallback).onFailure()
+        }
+        verifyNoInteractions(mockDrawableUtils)
+    }
+
+    @Test
+    fun `M release the copy and draw the drawable instead W resolveResourceIdFromDrawable() { compression fails }`(
+        @Mock mockScaledCopy: Bitmap
+    ) {
+        // Given
+        whenever(mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware = false)).thenReturn(mockScaledCopy)
+        whenever(mockWebPImageCompression.compressBitmap(mockScaledCopy)).thenReturn(ByteArray(0))
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        inOrder(mockWebPImageCompression, mockScaledCopy, mockDrawableUtils, mockSerializerCallback) {
+            verify(mockWebPImageCompression).compressBitmap(mockScaledCopy)
+            verify(mockScaledCopy).recycle()
+            verify(mockDrawableUtils).createBitmapOfApproxSizeFromDrawable(
+                drawable = eq(mockBitmapDrawable),
+                drawableWidth = any(),
+                drawableHeight = any(),
+                displayMetrics = any(),
+                requestedSizeInBytes = anyOrNull(),
+                config = anyOrNull(),
+                bitmapCreationCallback = any()
+            )
+            verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        }
+    }
+
+    @Test
+    fun `M keep the bitmap and draw the drawable W resolveResourceIdFromDrawable() { compression fails, no copy }`() {
+        // Given
+        whenever(mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware = false)).thenReturn(mockBitmap)
+        whenever(mockWebPImageCompression.compressBitmap(mockBitmap))
+            .thenReturn(ByteArray(0))
+            .thenReturn(fakeImageCompressionByteArray)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verify(mockBitmap, never()).recycle()
+        verifyDrawn(mockBitmapDrawable)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M draw the drawable instead W resolveResourceIdFromDrawable() { scaling its bitmap fails }`() {
+        // Given
+        whenever(mockBitmapCopier.scaleDrawableBitmap(mockBitmap, isScaledHardware = false)).thenReturn(null)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verifyDrawn(mockBitmapDrawable)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M capture the copier's bitmap W resolveResourceIdFromDrawable() { copier returns another bitmap }`(
+        @Mock mockCopiedDrawable: BitmapDrawable,
+        @Mock mockOtherBitmap: Bitmap,
+        @Mock mockScaledBitmap: Bitmap
+    ) {
+        // Given
+        useCopiedBitmapDrawable(mockCopiedDrawable, mockOtherBitmap)
+        whenever(mockBitmapCopier.scaleDrawableBitmap(mockOtherBitmap, isScaledHardware = false))
+            .thenReturn(mockScaledBitmap)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verify(mockWebPImageCompression).compressBitmap(mockScaledBitmap)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M draw the copied drawable W resolveResourceIdFromDrawable() { copier's bitmap too large to capture }`(
+        @Mock mockCopiedDrawable: BitmapDrawable,
+        @Mock mockOtherBitmap: Bitmap
+    ) {
+        // Given
+        useCopiedBitmapDrawable(mockCopiedDrawable, mockOtherBitmap)
+        whenever(mockReservationEstimator.isDrawableBitmapTooLargeToCapture(mockOtherBitmap)).thenReturn(true)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verifyDrawn(mockCopiedDrawable)
+        verifyNoInteractions(mockBitmapCopier)
+    }
+
+    // endregion
+
+    // region bitmap capture
+
+    @Test
+    fun `M fail without capturing W resolveResourceIdFromBitmap() { bitmap recycled }`() {
+        // Given
+        whenever(mockBitmap.isRecycled).thenReturn(true)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        verifyNoInteractions(mockBitmapCopier)
+    }
+
+    @Test
+    fun `M fail without capturing W resolveResourceIdFromBitmap() { bitmap too large to capture }`() {
+        // Given
+        whenever(mockReservationEstimator.isTooLargeToCapture(mockBitmap)).thenReturn(true)
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        verifyNoInteractions(mockPendingImageRequests, mockBitmapCopier, mockExecutorService)
+    }
+
+    @Test
+    fun `M reserve the estimated bytes W resolveResourceIdFromBitmap()`(
+        @LongForgery(min = 1) fakeReservedBytes: Long,
+        forge: Forge
+    ) {
+        // Given
+        val fakeConfig = forge.aValueFrom(Bitmap.Config::class.java)
+        useBitmapConfig(fakeConfig)
+        whenever(
+            mockReservationEstimator.estimateBitmapBytes(
+                mockBitmap,
+                fakeArgbByteCount,
+                isAlpha8 = fakeConfig == Bitmap.Config.ALPHA_8,
+                isHardware = fakeConfig == Bitmap.Config.HARDWARE
+            )
+        ).thenReturn(fakeReservedBytes)
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockPendingImageRequests).start(any(), eq(fakeReservedBytes), eq(mockSerializerCallback), any())
+    }
+
+    @Test
+    fun `M capture on the calling thread and prepare in the task W resolveResourceIdFromBitmap()`(forge: Forge) {
+        // Given
+        val fakeConfig = forge.aValueFrom(Bitmap.Config::class.java)
+        useBitmapConfig(fakeConfig)
+        val tasks = captureTasks()
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+        val preparedBeforeTheTaskRan = mockingDetails(mockCapturedBitmap).invocations.isNotEmpty()
+        tasks.single().run()
+
+        // Then
+        assertThat(preparedBeforeTheTaskRan).isFalse()
+        inOrder(mockBitmapCopier, mockExecutorService, mockCapturedBitmap) {
+            verify(mockBitmapCopier).captureBitmap(
+                mockBitmap,
+                fakeArgbByteCount,
+                isAlpha8 = fakeConfig == Bitmap.Config.ALPHA_8,
+                isHardware = fakeConfig == Bitmap.Config.HARDWARE
+            )
+            verify(mockExecutorService).execute(any())
+            verify(mockCapturedBitmap).prepare()
+        }
+    }
+
+    @Test
+    fun `M compress the prepared bitmap and release it before completing W resolveResourceIdFromBitmap()`() {
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        inOrder(mockWebPImageCompression, mockCopiedBitmap, mockBitmapCachesManager, mockSerializerCallback) {
+            verify(mockWebPImageCompression).compressBitmap(mockCopiedBitmap)
+            verify(mockCopiedBitmap).recycle()
+            verify(mockBitmapCachesManager).putInResourceCache(any(), eq(fakeResourceId))
+            verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        }
+        verify(mockCapturedBitmap, never()).release()
+        verify(mockBitmap, never()).recycle()
+    }
+
+    @Test
+    fun `M release the prepared bitmap before failing W resolveResourceIdFromBitmap() { compression fails }`() {
+        // Given
+        whenever(mockWebPImageCompression.compressBitmap(mockCopiedBitmap)).thenReturn(ByteArray(0))
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        inOrder(mockCopiedBitmap, mockSerializerCallback) {
+            verify(mockCopiedBitmap).recycle()
+            verify(mockSerializerCallback).onFailure()
+        }
+    }
+
+    @Test
+    fun `M release the prepared bitmap and fail W resolveResourceIdFromBitmap() { compression throws }`() {
+        // Given
+        val fakeError = IllegalStateException()
+        whenever(mockWebPImageCompression.compressBitmap(mockCopiedBitmap)).thenThrow(fakeError)
+
+        // When
+        val actualError = assertThrows<IllegalStateException> { resolveBitmap(mockSerializerCallback) }
+
+        // Then
+        assertThat(actualError).isSameAs(fakeError)
+        inOrder(mockCopiedBitmap, mockSerializerCallback) {
+            verify(mockCopiedBitmap).recycle()
+            verify(mockSerializerCallback).onFailure()
+        }
+    }
+
+    @Test
+    fun `M fail without scheduling work W resolveResourceIdFromBitmap() { capture fails }`() {
+        // Given
+        whenever(mockBitmapCopier.captureBitmap(any(), any(), any(), any())).thenReturn(null)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        verifyNoInteractions(mockExecutorService)
+    }
+
+    @Test
+    fun `M fail the capture and propagate W resolveResourceIdFromBitmap() { capture throws an error }`() {
+        // Given
+        val fakeError = OutOfMemoryError()
+        whenever(mockBitmapCopier.captureBitmap(any(), any(), any(), any())).thenThrow(fakeError)
+
+        // When
+        val actualError = assertThrows<OutOfMemoryError> { resolveBitmap(mockSerializerCallback) }
+
+        // Then
+        assertThat(actualError).isSameAs(fakeError)
+        verify(mockSerializerCallback).onFailure()
+        verifyNoInteractions(mockExecutorService)
+    }
+
+    @Test
+    fun `M fail without compressing W resolveResourceIdFromBitmap() { preparing the capture fails }`() {
+        // Given
+        whenever(mockCapturedBitmap.prepare()).thenReturn(null)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        verifyNoInteractions(mockWebPImageCompression)
+    }
+
+    @Test
+    fun `M release the capture and fail W resolveResourceIdFromBitmap() { task rejected }`() {
+        // Given
+        val fakeRejection = RejectedExecutionException()
+        whenever(mockExecutorService.execute(any())).thenThrow(fakeRejection)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        inOrder(mockCapturedBitmap, mockSerializerCallback) {
+            verify(mockCapturedBitmap).release()
+            verify(mockSerializerCallback).onFailure()
+        }
+        verify(mockCapturedBitmap, never()).prepare()
+        mockLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            "Unable to schedule resolveResourceId task on the executor",
+            throwable = fakeRejection
+        )
+    }
+
+    @Test
+    fun `M release the capture, fail and rethrow W resolveResourceIdFromBitmap() { executor throws }`() {
+        // Given
+        val fakeError = OutOfMemoryError()
+        whenever(mockExecutorService.execute(any())).thenThrow(fakeError)
+
+        // When / Then
+        assertThatThrownBy { resolveBitmap(mockSerializerCallback) }.isSameAs(fakeError)
+        inOrder(mockCapturedBitmap, mockSerializerCallback) {
+            verify(mockCapturedBitmap).release()
+            verify(mockSerializerCallback).onFailure()
+        }
+    }
+
+    @Test
+    fun `M not capture W resolveResourceIdFromBitmap() { capture joined or refused }`() {
+        // Given
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockPendingImageRequests).start(any(), any(), eq(mockSerializerCallback), any())
+        verifyNoInteractions(mockBitmapCopier, mockExecutorService)
+    }
+
+    @Test
+    fun `M capture the bitmap once for both captures W resolveResourceIdFromBitmap() { bitmap in flight }`(
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val tasks = captureTasks()
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+        resolveBitmap(mockOtherCallback)
+        tasks.toList().forEach { it.run() }
+
+        // Then
+        assertThat(tasks).hasSize(1)
+        verify(mockBitmapCopier).captureBitmap(mockBitmap, fakeArgbByteCount, isAlpha8 = false, isHardware = false)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        verify(mockOtherCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M use the published resource and release the capture W resolveResourceIdFromBitmap() { resolved meanwhile }`(
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        whenever(mockBitmapCachesManager.getFromResourceCache(any())).thenReturn(null, fakeResourceId, null)
+        val tasks = captureTasks()
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+        resolveBitmap(mockOtherCallback)
+
+        // Then
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        verify(mockBitmapCopier).captureBitmap(mockBitmap, fakeArgbByteCount, isAlpha8 = false, isHardware = false)
+        assertThat(tasks).hasSize(1)
+    }
+
+    @Test
+    fun `M capture and compress once W resolveResourceIdFromBitmap() twice { unchanged bitmap }`(
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        useFakeResourceCache()
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+        resolveBitmap(mockOtherCallback)
+
+        // Then
+        verify(mockBitmapCopier).captureBitmap(mockBitmap, fakeArgbByteCount, isAlpha8 = false, isHardware = false)
+        verify(mockWebPImageCompression).compressBitmap(mockCopiedBitmap)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        verify(mockOtherCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M capture again W resolveResourceIdFromBitmap() twice { bitmap changed in between }`(
+        @IntForgery(min = 0, max = 1_000_000) fakeGenerationId: Int
+    ) {
+        // Given
+        useFakeResourceCache()
+        whenever(mockBitmap.generationId).thenReturn(fakeGenerationId, fakeGenerationId + 1)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockBitmapCopier, times(2))
+            .captureBitmap(mockBitmap, fakeArgbByteCount, isAlpha8 = false, isHardware = false)
+    }
+
+    @Test
+    fun `M capture again W resolveResourceIdFromBitmap() twice { alpha flag or color space changed in between }`(
+        @Mock mockColorSpace: ColorSpace,
+        @Mock mockOtherColorSpace: ColorSpace,
+        forge: Forge
+    ) {
+        // Given
+        useFakeResourceCache()
+        when (forge.anInt(min = 0, max = 3)) {
+            0 -> whenever(mockBitmap.hasAlpha()).thenReturn(true, false)
+            1 -> whenever(mockBitmap.isPremultiplied).thenReturn(true, false)
+            else -> {
+                whenever(mockBuildSdkVersionProvider.isAtLeastO).thenReturn(true)
+                whenever(mockBitmap.colorSpace).thenReturn(mockColorSpace, mockOtherColorSpace)
+            }
+        }
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockBitmapCopier, times(2))
+            .captureBitmap(mockBitmap, fakeArgbByteCount, isAlpha8 = false, isHardware = false)
+    }
+
+    @Test
+    fun `M fail without throwing W resolveResourceIdFromBitmap() { recycled while its key is made }`() {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastO).thenReturn(true)
+        whenever(mockBitmap.colorSpace).thenThrow(IllegalStateException())
+        whenever(mockBitmapCopier.captureBitmap(any(), any(), any(), any())).thenReturn(null)
+
+        // When
+        assertDoesNotThrow { resolveBitmap(mockSerializerCallback) }
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+    }
+
+    @Test
+    fun `M return all callbacks W resolveResourceIdFromBitmap() { multiple threads }`(
         @Mock mockFirstCallback: ResourceResolverCallback,
         @Mock mockSecondCallback: ResourceResolverCallback,
         @Mock mockFirstBitmap: Bitmap,
         @Mock mockSecondBitmap: Bitmap,
+        @Mock mockFirstCapturedBitmap: CapturedBitmap,
+        @Mock mockSecondCapturedBitmap: CapturedBitmap,
+        @Mock mockFirstCopy: Bitmap,
+        @Mock mockSecondCopy: Bitmap,
         @StringForgery fakeFirstResourceId: String,
         @StringForgery fakeSecondResourceId: String,
         forge: Forge
@@ -802,8 +1589,14 @@ internal class ResourceResolverTest {
         // Given
         val firstBitmapCompression = forge.aString().toByteArray()
         val secondBitmapCompression = forge.aString().toByteArray()
-        whenever(mockWebPImageCompression.compressBitmap(mockFirstBitmap)).thenReturn(firstBitmapCompression)
-        whenever(mockWebPImageCompression.compressBitmap(mockSecondBitmap)).thenReturn(secondBitmapCompression)
+        whenever(mockBitmapCopier.captureBitmap(eq(mockFirstBitmap), any(), any(), any()))
+            .thenReturn(mockFirstCapturedBitmap)
+        whenever(mockBitmapCopier.captureBitmap(eq(mockSecondBitmap), any(), any(), any()))
+            .thenReturn(mockSecondCapturedBitmap)
+        whenever(mockFirstCapturedBitmap.prepare()).thenReturn(mockFirstCopy)
+        whenever(mockSecondCapturedBitmap.prepare()).thenReturn(mockSecondCopy)
+        whenever(mockWebPImageCompression.compressBitmap(mockFirstCopy)).thenReturn(firstBitmapCompression)
+        whenever(mockWebPImageCompression.compressBitmap(mockSecondCopy)).thenReturn(secondBitmapCompression)
         whenever(mockMD5HashGenerator.generate(firstBitmapCompression)).thenReturn(fakeFirstResourceId)
         whenever(mockMD5HashGenerator.generate(secondBitmapCompression)).thenReturn(fakeSecondResourceId)
         val countDownLatch = CountDownLatch(2)
@@ -812,7 +1605,6 @@ internal class ResourceResolverTest {
                 bitmap = mockFirstBitmap,
                 resourceResolverCallback = mockFirstCallback
             )
-            Thread.sleep(1500)
             countDownLatch.countDown()
         }
         val thread2 = Thread {
@@ -820,7 +1612,6 @@ internal class ResourceResolverTest {
                 bitmap = mockSecondBitmap,
                 resourceResolverCallback = mockSecondCallback
             )
-            Thread.sleep(500)
             countDownLatch.countDown()
         }
 
@@ -829,212 +1620,102 @@ internal class ResourceResolverTest {
         thread2.start()
 
         // Then
-        countDownLatch.await()
+        assertThat(countDownLatch.await(5, TimeUnit.SECONDS)).isTrue()
         verify(mockFirstCallback).onSuccess(fakeFirstResourceId)
         verify(mockSecondCallback).onSuccess(fakeSecondResourceId)
     }
 
+    // endregion
+
+    // region Alpha8 bitmap tests
+
     @Test
-    fun `M failover to bitmap creation W resolveResourceIdFromDrawable() { bitmapDrawable returned empty bytearray }`(
-        @Mock mockCreatedBitmap: Bitmap
+    fun `M return cached resourceId W resolveResourceIdFromBitmap() { ALPHA_8 bitmap, cache hit }`(
+        @Mock mockAlpha8Copy: Bitmap,
+        @Mock mockCacheKey: Alpha8CacheKey
     ) {
         // Given
-        whenever(mockBitmapDrawable.bitmap).thenReturn(mockBitmap)
-        whenever(mockBitmap.width).thenReturn(fakeBitmapWidth)
-        whenever(mockBitmap.height).thenReturn(fakeBitmapHeight)
-
-        whenever(mockBitmap.isRecycled)
-            .thenReturn(true)
-            .thenReturn(false)
-
-        val emptyByteArray = ByteArray(0)
-        whenever(mockWebPImageCompression.compressBitmap(mockBitmap))
-            .thenReturn(emptyByteArray)
-
-        whenever(mockWebPImageCompression.compressBitmap(mockCreatedBitmap))
-            .thenReturn(fakeImageCompressionByteArray)
-
-        whenever(mockDrawableUtils.createScaledBitmap(mockBitmap))
-            .thenReturn(mockBitmap)
-            .thenReturn(mockCreatedBitmap)
+        usePreparedAlpha8Bitmap(mockAlpha8Copy)
+        whenever(mockAlpha8ResourceCache.generateKey(mockAlpha8Copy)).thenReturn(mockCacheKey)
+        whenever(mockAlpha8ResourceCache.get(mockCacheKey)).thenReturn(fakeResourceId)
 
         // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = fakeBitmapWidth,
-            drawableHeight = fakeBitmapHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockDrawableUtils).createBitmapOfApproxSizeFromDrawable(
-            drawable = any(),
-            drawableWidth = any(),
-            drawableHeight = any(),
-            displayMetrics = any(),
-            requestedSizeInBytes = anyOrNull(),
-            config = anyOrNull(),
-            bitmapCreationCallback = any()
-        )
-    }
-
-    @Test
-    fun `M only send resource once W resolveResourceIdFromDrawable() { call twice on the same image }`(
-        @Mock mockCreatedBitmap: Bitmap,
-        @StringForgery fakeResourceId: String,
-        @StringForgery fakeResource: String
-    ) {
-        // Given
-        whenever(mockBitmapDrawable.bitmap).thenReturn(mockBitmap)
-        whenever(mockBitmap.width).thenReturn(fakeBitmapWidth)
-        whenever(mockBitmap.height).thenReturn(fakeBitmapHeight)
-        whenever(mockMD5HashGenerator.generate(any())).thenReturn(fakeResourceId)
-
-        whenever(mockBitmap.isRecycled)
-            .thenReturn(true)
-            .thenReturn(false)
-
-        val fakeByteArray = fakeResource.toByteArray()
-        whenever(mockWebPImageCompression.compressBitmap(mockBitmap))
-            .thenReturn(fakeByteArray)
-
-        whenever(mockWebPImageCompression.compressBitmap(mockCreatedBitmap))
-            .thenReturn(fakeImageCompressionByteArray)
-
-        whenever(mockDrawableUtils.createScaledBitmap(mockBitmap))
-            .thenReturn(mockBitmap)
-            .thenReturn(mockCreatedBitmap)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = fakeBitmapWidth,
-            drawableHeight = fakeBitmapHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-
-        // second time
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = fakeBitmapWidth,
-            drawableHeight = fakeBitmapHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        verify(mockRecordedDataQueueHandler, times(1)).addResourceItem(
-            identifier = eq(fakeResourceId),
-            resourceData = eq(fakeByteArray),
-            mimeType = anyOrNull()
-        )
-
-        // second time
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockBitmapDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = fakeBitmapWidth,
-            drawableHeight = fakeBitmapHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        verify(mockRecordedDataQueueHandler, times(1)).addResourceItem(
-            identifier = eq(fakeResourceId),
-            resourceData = eq(fakeByteArray),
-            mimeType = anyOrNull()
-        )
-    }
-
-    @Test
-    fun `M proceed to copy drawable W resolveResourceId() { cache miss }`() {
-        // Given
-        // getFromResourceCache returns null by default (cache miss)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockDrawableCopier).copy(mockDrawable, mockResources)
-    }
-
-    @Test
-    fun `M use cache key W resolveResourceId() { cache hit, key provided } `(
-        @StringForgery fakeCacheKey: String
-    ) {
-        // Given
-        whenever(mockBitmapCachesManager.getFromResourceCache(fakeCacheKey)).thenReturn(fakeResourceId)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = fakeCacheKey,
-            resourceResolverCallback = mockSerializerCallback
-        )
+        resolveBitmap(mockSerializerCallback)
 
         // Then
         verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        verifyNoInteractions(mockAlpha8BitmapConverter, mockWebPImageCompression)
     }
 
     @Test
-    fun `M use cache key W resolveResourceId() { cache miss, key provided } `(
-        @StringForgery fakeCacheKey: String
+    fun `M convert, cache and release W resolveResourceIdFromBitmap() { ALPHA_8 bitmap, cache miss }`(
+        @Mock mockAlpha8Copy: Bitmap,
+        @Mock mockConvertedBitmap: Bitmap,
+        @Mock mockCacheKey: Alpha8CacheKey
     ) {
         // Given
-        whenever(mockBitmapCachesManager.getFromResourceCache(fakeCacheKey)).thenReturn(null)
+        usePreparedAlpha8Bitmap(mockAlpha8Copy)
+        whenever(mockAlpha8ResourceCache.generateKey(mockAlpha8Copy)).thenReturn(mockCacheKey)
+        whenever(mockAlpha8ResourceCache.get(mockCacheKey)).thenReturn(null)
+        whenever(mockAlpha8BitmapConverter.convertAlpha8BitmapToArgb8888(mockAlpha8Copy))
+            .thenReturn(mockConvertedBitmap)
 
         // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = fakeCacheKey,
-            resourceResolverCallback = mockSerializerCallback
-        )
+        resolveBitmap(mockSerializerCallback)
 
         // Then
-        verify(mockBitmapCachesManager).putInResourceCache(fakeCacheKey, fakeResourceId)
+        inOrder(
+            mockAlpha8BitmapConverter,
+            mockWebPImageCompression,
+            mockConvertedBitmap,
+            mockAlpha8ResourceCache,
+            mockAlpha8Copy,
+            mockSerializerCallback
+        ) {
+            verify(mockAlpha8BitmapConverter).convertAlpha8BitmapToArgb8888(mockAlpha8Copy)
+            verify(mockWebPImageCompression).compressBitmap(mockConvertedBitmap)
+            verify(mockConvertedBitmap).recycle()
+            verify(mockAlpha8ResourceCache).put(mockCacheKey, fakeResourceId)
+            verify(mockAlpha8Copy).recycle()
+            verify(mockSerializerCallback).onSuccess(fakeResourceId)
+        }
     }
 
-    private fun createResourceResolver(): ResourceResolver = ResourceResolver(
+    @Test
+    fun `M fail W resolveResourceIdFromBitmap() { ALPHA_8 conversion fails }`(
+        @Mock mockAlpha8Copy: Bitmap
+    ) {
+        // Given
+        usePreparedAlpha8Bitmap(mockAlpha8Copy)
+        whenever(mockAlpha8BitmapConverter.convertAlpha8BitmapToArgb8888(mockAlpha8Copy)).thenReturn(null)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        verifyNoInteractions(mockWebPImageCompression)
+    }
+
+    @Test
+    fun `M not use alpha8 cache W resolveResourceIdFromBitmap() { non-alpha8 bitmap }`() {
+        // Given
+        whenever(mockCopiedBitmap.config).thenReturn(Bitmap.Config.ARGB_8888)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verifyNoInteractions(mockAlpha8ResourceCache, mockAlpha8BitmapConverter)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    // endregion
+
+    private fun createResourceResolver(
+        pendingImageRequests: PendingImageRequests = PendingImageRequests(mockLogger, maxHeapBytes = Long.MAX_VALUE),
+        drawableReferenceFactory: (Drawable) -> WeakReference<Drawable> = { WeakReference(it) }
+    ): ResourceResolver = ResourceResolver(
         applicationContext = mockApplicationContext,
         logger = mockLogger,
         pathUtils = mockPathUtils,
@@ -1045,223 +1726,103 @@ internal class ResourceResolverTest {
         recordedDataQueueHandler = mockRecordedDataQueueHandler,
         bitmapCachesManager = mockBitmapCachesManager,
         alpha8BitmapConverter = mockAlpha8BitmapConverter,
-        alpha8ResourceCache = mockAlpha8ResourceCache
+        alpha8ResourceCache = mockAlpha8ResourceCache,
+        pendingImageRequests = pendingImageRequests,
+        drawableReferenceFactory = drawableReferenceFactory,
+        buildSdkVersionProvider = mockBuildSdkVersionProvider,
+        reservationEstimator = mockReservationEstimator,
+        bitmapCopier = mockBitmapCopier
     )
 
-    @Test
-    fun `M use original drawable for cache write W resolveResourceId() { cache miss }`(
-        @Mock mockCopiedDrawable: Drawable
-    ) {
-        // Given
-        whenever(mockDrawableCopier.copy(mockDrawable, mockResources)).thenReturn(mockCopiedDrawable)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockBitmapCachesManager, times(2)).generateResourceKeyFromDrawable(mockDrawable)
+    private fun resolveBitmap(callback: ResourceResolverCallback) {
+        testedResourceResolver.resolveResourceIdFromBitmap(bitmap = mockBitmap, resourceResolverCallback = callback)
     }
 
-    @Test
-    fun `M use copy of the drawable for creating the bitmap W resolveResourceId() { cache miss }`(
-        @Mock mockCopiedDrawable: Drawable
+    private fun resolveDrawable(
+        callback: ResourceResolverCallback,
+        drawable: Drawable = mockDrawable,
+        drawableWidth: Int = 0,
+        drawableHeight: Int = 0,
+        customResourceIdCacheKey: String? = null,
+        drawableCopier: DrawableCopier = mockDrawableCopier
     ) {
-        // Given
-        whenever(mockDrawableCopier.copy(mockDrawable, mockResources)).thenReturn(mockCopiedDrawable)
-
-        // When
         testedResourceResolver.resolveResourceIdFromDrawable(
             resources = mockResources,
-            applicationContext = mockApplicationContext,
             displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
+            originalDrawable = drawable,
+            drawableCopier = drawableCopier,
+            drawableWidth = drawableWidth,
+            drawableHeight = drawableHeight,
+            customResourceIdCacheKey = customResourceIdCacheKey,
+            resourceResolverCallback = callback
         )
+    }
 
-        // Then
+    private fun useFakeResourceCache() {
+        val fakeResourceCache = mutableMapOf<String, String>()
+        doAnswer {
+            fakeResourceCache[it.getArgument(0)] = it.getArgument(1)
+        }.whenever(mockBitmapCachesManager).putInResourceCache(any(), any())
+        whenever(mockBitmapCachesManager.getFromResourceCache(any())).thenAnswer {
+            fakeResourceCache[it.getArgument<String>(0)]
+        }
+    }
+
+    private fun captureTasks(): MutableList<Runnable> {
+        val tasks = mutableListOf<Runnable>()
+        whenever(mockExecutorService.execute(any())).then {
+            tasks += it.getArgument<Runnable>(0)
+            null
+        }
+        return tasks
+    }
+
+    private fun useBitmapConfig(config: Bitmap.Config) {
+        whenever(mockBitmap.config).thenReturn(config)
+        whenever(mockReservationEstimator.isHardwareBitmap(mockBitmap)).thenReturn(config == Bitmap.Config.HARDWARE)
+    }
+
+    private fun usePreparedAlpha8Bitmap(preparedBitmap: Bitmap) {
+        whenever(mockBitmap.config).thenReturn(Bitmap.Config.ALPHA_8)
+        whenever(preparedBitmap.config).thenReturn(Bitmap.Config.ALPHA_8)
+        whenever(mockCapturedBitmap.prepare()).thenReturn(preparedBitmap)
+    }
+
+    private fun useCopiedBitmapDrawable(copiedDrawable: BitmapDrawable, bitmap: Bitmap) {
+        whenever(bitmap.width).thenReturn(fakeBitmapWidth)
+        whenever(bitmap.height).thenReturn(fakeBitmapHeight)
+        whenever(copiedDrawable.bitmap).thenReturn(bitmap)
+        whenever(mockDrawableCopier.copy(mockBitmapDrawable, mockResources)).thenReturn(copiedDrawable)
+    }
+
+    // Like the copier a mapper creates for each snapshot, each call makes another instance of the same class.
+    private fun copierOf(copy: Drawable) = DrawableCopier { _, _ -> copy }
+
+    private fun drawableRequestKey(
+        drawable: Drawable = mockDrawable,
+        width: Int = 0,
+        height: Int = 0,
+        isAttached: Boolean = false
+    ): CaptureKey = CaptureKey.OfDrawable(
+        drawable = drawable,
+        copier = mockDrawableCopier,
+        resources = mockResources,
+        displayMetrics = mockDisplayMetrics,
+        width = width,
+        height = height,
+        customResourceIdCacheKey = null,
+        holdsDrawableStrongly = !isAttached
+    )
+
+    private fun verifyDrawn(drawable: Drawable) {
         verify(mockDrawableUtils).createBitmapOfApproxSizeFromDrawable(
-            drawable = eq(mockCopiedDrawable),
+            drawable = eq(drawable),
             drawableWidth = any(),
             drawableHeight = any(),
             displayMetrics = any(),
-            requestedSizeInBytes = any(),
-            config = any(),
+            requestedSizeInBytes = anyOrNull(),
+            config = anyOrNull(),
             bitmapCreationCallback = any()
         )
     }
-
-    @Test
-    fun `M only copy the drawable in work thread W resolveResourceIdFromDrawable`() {
-        // Given
-        whenever(
-            mockExecutorService.execute(
-                any()
-            )
-        ).then {
-            // do nothing to simulate that work thread doesn't execute the task.
-            mock<Future<Boolean>>()
-        }
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verifyNoInteractions(mockDrawableCopier)
-
-        // Given
-        whenever(
-            mockExecutorService.execute(
-                any()
-            )
-        ).then {
-            (it.arguments[0] as Runnable).run()
-            mock<Future<Boolean>>()
-        }
-
-        // When
-        testedResourceResolver.resolveResourceIdFromDrawable(
-            resources = mockResources,
-            applicationContext = mockApplicationContext,
-            displayMetrics = mockDisplayMetrics,
-            originalDrawable = mockDrawable,
-            drawableCopier = mockDrawableCopier,
-            drawableWidth = mockDrawable.intrinsicWidth,
-            drawableHeight = mockDrawable.intrinsicHeight,
-            customResourceIdCacheKey = null,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockDrawableCopier).copy(mockDrawable, mockResources)
-    }
-
-    // region Alpha8 bitmap tests
-
-    @Test
-    fun `M return cached resourceId W resolveResourceIdFromBitmap { alpha8 bitmap, cache hit }`(
-        @StringForgery fakeResourceId: String,
-        @Mock mockAlpha8Bitmap: Bitmap,
-        @Mock mockCacheKey: Alpha8CacheKey
-    ) {
-        // Given
-        whenever(mockAlpha8Bitmap.config).thenReturn(Bitmap.Config.ALPHA_8)
-        whenever(mockAlpha8ResourceCache.generateKey(mockAlpha8Bitmap)).thenReturn(mockCacheKey)
-        whenever(mockAlpha8ResourceCache.get(mockCacheKey)).thenReturn(fakeResourceId)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromBitmap(
-            bitmap = mockAlpha8Bitmap,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockSerializerCallback).onSuccess(fakeResourceId)
-        verifyNoInteractions(mockAlpha8BitmapConverter)
-        verifyNoInteractions(mockWebPImageCompression)
-    }
-
-    @Test
-    fun `M convert and process W resolveResourceIdFromBitmap { alpha8 bitmap, cache miss }`(
-        @StringForgery fakeResourceId: String,
-        @Mock mockAlpha8Bitmap: Bitmap,
-        @Mock mockConvertedBitmap: Bitmap,
-        @Mock mockCacheKey: Alpha8CacheKey
-    ) {
-        // Given
-        whenever(mockAlpha8Bitmap.config).thenReturn(Bitmap.Config.ALPHA_8)
-        whenever(mockAlpha8ResourceCache.generateKey(mockAlpha8Bitmap)).thenReturn(mockCacheKey)
-        whenever(mockAlpha8ResourceCache.get(mockCacheKey)).thenReturn(null)
-        whenever(mockAlpha8BitmapConverter.convertAlpha8BitmapToArgb8888(mockAlpha8Bitmap))
-            .thenReturn(mockConvertedBitmap)
-        whenever(mockWebPImageCompression.compressBitmap(mockConvertedBitmap))
-            .thenReturn(fakeImageCompressionByteArray)
-        whenever(mockMD5HashGenerator.generate(fakeImageCompressionByteArray))
-            .thenReturn(fakeResourceId)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromBitmap(
-            bitmap = mockAlpha8Bitmap,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockAlpha8BitmapConverter).convertAlpha8BitmapToArgb8888(mockAlpha8Bitmap)
-        verify(mockWebPImageCompression).compressBitmap(mockConvertedBitmap)
-        verify(mockConvertedBitmap).recycle()
-        verify(mockAlpha8ResourceCache).put(mockCacheKey, fakeResourceId)
-        verify(mockSerializerCallback).onSuccess(fakeResourceId)
-    }
-
-    @Test
-    fun `M fail W resolveResourceIdFromBitmap { alpha8 conversion fails }`(
-        @Mock mockAlpha8Bitmap: Bitmap,
-        @Mock mockCacheKey: Alpha8CacheKey
-    ) {
-        // Given
-        whenever(mockAlpha8Bitmap.config).thenReturn(Bitmap.Config.ALPHA_8)
-        whenever(mockAlpha8ResourceCache.generateKey(mockAlpha8Bitmap)).thenReturn(mockCacheKey)
-        whenever(mockAlpha8ResourceCache.get(mockCacheKey)).thenReturn(null)
-        whenever(mockAlpha8BitmapConverter.convertAlpha8BitmapToArgb8888(mockAlpha8Bitmap))
-            .thenReturn(null)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromBitmap(
-            bitmap = mockAlpha8Bitmap,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verify(mockSerializerCallback).onFailure()
-        verifyNoInteractions(mockWebPImageCompression)
-    }
-
-    @Test
-    fun `M not use alpha8 cache W resolveResourceIdFromBitmap { non-alpha8 bitmap }`(
-        @StringForgery fakeResourceId: String
-    ) {
-        // Given
-        whenever(mockBitmap.config).thenReturn(Bitmap.Config.ARGB_8888)
-        whenever(mockBitmap.isRecycled).thenReturn(false)
-        whenever(mockWebPImageCompression.compressBitmap(mockBitmap))
-            .thenReturn(fakeImageCompressionByteArray)
-        whenever(mockMD5HashGenerator.generate(fakeImageCompressionByteArray))
-            .thenReturn(fakeResourceId)
-
-        // When
-        testedResourceResolver.resolveResourceIdFromBitmap(
-            bitmap = mockBitmap,
-            resourceResolverCallback = mockSerializerCallback
-        )
-
-        // Then
-        verifyNoInteractions(mockAlpha8ResourceCache)
-        verifyNoInteractions(mockAlpha8BitmapConverter)
-        verify(mockSerializerCallback).onSuccess(fakeResourceId)
-    }
-
-    // endregion
 }

@@ -6,10 +6,6 @@ description: >-
 when_to_use: >-
   Writing new tests, adding regression coverage, fixing failing tests,
   or refactoring test fixtures and assertions.
-paths:
-  - "**/src/test/**/*.kt"
-  - "**/src/testFixtures/**/*.kt"
-  - "**/*Test.kt"
 ---
 
 # dd-sdk-android Test Writing Guide
@@ -237,12 +233,9 @@ verify(mockWriter).write(argThat { name == fakeName })
 
 ### Logger verification — always use `verifyLog` / `verifyApiUsage`
 
-**Never call `verify(mockInternalLogger).log(...)` directly.** Use the `InternalLoggerUtils` extensions:
-
-- Core (shared via testFixtures): `dd-sdk-android-core/src/testFixtures/kotlin/com/datadog/android/utils/InternalLoggerUtils.kt`
-- Per-module copies, e.g. `integrations/dd-sdk-android-cronet/src/test/kotlin/com/datadog/android/api/InternalLoggerUtils.kt`
-
-Use whichever copy is already imported in the test module. Always assert the message, not only level and target.
+**Never call `verify(mockInternalLogger).log(...)` directly.** Use the `InternalLoggerUtils` extensions from core testFixtures
+(`dd-sdk-android-core/src/testFixtures/kotlin/com/datadog/android/utils/InternalLoggerUtils.kt`).
+Always assert the message, not only level and target.
 
 #### `verifyLog`
 
@@ -291,8 +284,8 @@ mockInternalLogger.verifyLog(
 
 ```kotlin
 mockInternalLogger.verifyApiUsage(
-    expectedApiUsageEvent = InternalTelemetryEvent.ApiUsage.NetworkInstrumentation(...),
-    expectedSamplingRate = 15f
+    apiUsage = InternalTelemetryEvent.ApiUsage.NetworkInstrumentation(...),
+    samplingRate = 15f
 )
 ```
 
@@ -364,8 +357,6 @@ internal class Configurator : BaseConfigurator() {
     }
 }
 ```
-
-Location: `src/test/kotlin/com/datadog/android/*/utils/forge/Configurator.kt`
 
 ## Assertions (AssertJ)
 
@@ -505,6 +496,6 @@ val value = maybeNull!!
 13. **Prove it can fail** — after writing a test, briefly break the code under test (or invert the assertion) and check it goes red.
 14. **No low-value tests** — don't test data class getters or language features; remove tests covered by another test; merge near-duplicates into one test with forged inputs (see [Parametrized and repeated tests](#parametrized-and-repeated-tests)). Split a test that is hard to follow, and drop artificial scenarios that can't happen in production.
 15. **No reflection or static mocks for code we own** — they break silently on refactors; make the member `internal` instead.
-16. **E2E-style tests** belong in `reliability/single-fit`, not in feature module unit or instrumented tests. `single-fit` tests prefer stubs (e.g. from `stub-core`) over mocks.
+16. **E2E-style tests** belong in `reliability/single-fit`, not in feature module unit or instrumented tests. `single-fit` tests prefer stubs (e.g. from `stub-core`) over mocks. Shared fixtures from other repositories are not committed: pin them in `ci/` and fetch them before tests, as `reliability/single-fit/flags` does with `ci/feature-flags-precomputed-fixtures.json`.
 17. **Test the intended behavior** — derive expectations from what the code is supposed to do, not from what it currently does. If a scenario makes no sense (e.g. a non-ANR result passed to `onAnrDetected`), question the production code instead of encoding its behavior in a test.
 18. **Named arguments** — when the meaning of an argument isn't clear at the call site (several booleans or numbers in a row), use named arguments.

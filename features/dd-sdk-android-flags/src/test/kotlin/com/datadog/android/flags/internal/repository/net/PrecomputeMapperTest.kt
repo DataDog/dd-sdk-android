@@ -9,6 +9,7 @@ package com.datadog.android.flags.internal.repository.net
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.DoubleForgery
@@ -70,6 +71,32 @@ internal class PrecomputeMapperTest {
     @BeforeEach
     fun `set up`() {
         testedMapper = PrecomputeMapper(mockInternalLogger)
+    }
+
+    @Test
+    fun `M warn once and keep every flag W map() {unsupported variation type}`(@BoolForgery fakeConsent: Boolean) {
+        // Given
+        val unknown = buildFlagJson("future-type", true)
+        val valid = buildFlagJson(VariationType.BOOLEAN.value, true)
+        val json = JSONObject(buildValidJson(mapOf("unknown" to unknown, fakeFlagKey to valid))).apply {
+            getJSONObject("data").getJSONObject("attributes").put("observeFullEvaluationData", fakeConsent)
+        }.toString()
+
+        // When
+        val result = testedMapper.map(json)
+
+        // Then
+        val assignments = checkNotNull(result)
+        assertThat(assignments.flags.keys).containsExactlyInAnyOrder("unknown", fakeFlagKey)
+        assertThat(assignments.flags.getValue("unknown").variationType).isEqualTo("future-type")
+        assertThat(assignments.observeFullEvaluationData).isEqualTo(fakeConsent)
+        assertThat(assignments.flags.getValue(fakeFlagKey).observeFullEvaluationData).isEqualTo(fakeConsent)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            "A flag in the precomputed response has an unsupported variationType and resolves with PARSE_ERROR.",
+            onlyOnce = true
+        )
     }
 
     @Test
@@ -594,6 +621,23 @@ internal class PrecomputeMapperTest {
             eq(null)
         )
         assertThat(messageCaptor.firstValue.invoke()).isEqualTo("Failed to parse precomputed response")
+    }
+
+    @Test
+    fun `M redact parser throwable W map() {credentialed response}`() {
+        // Given
+        val invalidJson = "{ reflected-secret"
+
+        // When
+        val result = testedMapper.map(invalidJson, null, redactErrors = true)
+
+        // Then
+        assertThat(result).isNull()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            "Failed to parse precomputed response"
+        )
     }
 
     @Test
