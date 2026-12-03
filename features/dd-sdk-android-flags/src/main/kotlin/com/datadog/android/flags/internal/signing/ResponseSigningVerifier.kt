@@ -226,22 +226,14 @@ internal class ResponseSigningVerifier(
         val names = leaf.subjectAltNames()
         signingCheck(NAME_CONSTRAINTS_OID !in leaf.extensions, rule = NAME_CONSTRAINTS)
         leaf.restrictLeaf()
+        leaf.requireKeyIdentifiers(root = false)
         val constraints = intermediates.mapIndexed { index, intermediate ->
-            intermediate.permittedSubtrees().also { intermediate.restrictIntermediate(index) }
-        }
-        val last = intermediates[intermediates.size - 1]
-        val issuers = anchors.mapNotNull { root ->
-            try {
-                val rootBytes = base64(root, 4096)
-                val parent = certificate(rootBytes)
-                val id = rootBytes.signingBytes().sha256().hex()
-                if (last.issuedBy(parent, crypto)) Issuer(id, parent, rootBytes) else null
-            } catch (_: GeneralSecurityException) {
-                null
-            } catch (_: IllegalArgumentException) {
-                null
+            intermediate.permittedSubtrees().also {
+                intermediate.restrictIntermediate(index)
+                intermediate.requireKeyIdentifiers(root = false)
             }
         }
+        val issuers = issuers(intermediates[intermediates.size - 1], crypto)
         val anchor = issuers.firstOrNull { issuer ->
             issuer.root.covers(effectiveNow(issuer.id, now), issued, expires) &&
                 issuer.root.admitsChain(intermediates.size)
@@ -258,6 +250,9 @@ internal class ResponseSigningVerifier(
         signingCheck(intermediates.zipWithNext().all { (child, parent) -> child.issuedBy(parent, crypto) })
         val issuer = anchor ?: signingFailure()
         val anchorId = issuer.id
+        // The leaf SKI is unique in the chain, so a lookup by SKI (libdd-rc) finds the leaf.
+        val leafKeyId = leaf.subjectKeyId()
+        signingCheck((intermediates + issuer.root).none { it.subjectKeyId().contentEquals(leafKeyId) })
         // Each name-constrained intermediate applies; the subtrees of one certificate are a union.
         signingCheck(
             constraints.all { permitted ->
@@ -283,6 +278,21 @@ internal class ResponseSigningVerifier(
     }
 
     private class Issuer(val id: String, val root: Certificate, val bytes: ByteArray)
+
+    /** The pinned roots that issued [last], the top intermediate. A root needs an SKI; a malformed anchor is skipped. */
+    private fun issuers(last: Certificate, crypto: Boolean): List<Issuer> = anchors.mapNotNull { root ->
+        try {
+            val rootBytes = base64(root, 4096)
+            val parent = certificate(rootBytes)
+            parent.requireKeyIdentifiers(root = true)
+            val id = rootBytes.signingBytes().sha256().hex()
+            if (last.issuedBy(parent, crypto)) Issuer(id, parent, rootBytes) else null
+        } catch (_: GeneralSecurityException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
 
     /**
      * The Rust core at the anchor clock [at]: the path from the leaf to [root], the chain signatures and the message
@@ -353,10 +363,21 @@ internal class ResponseSigningVerifier(
             ) {
                 return false
             }
-            val aki = extensions[AUTHORITY_KEY_ID]?.second?.let { identifier(it, true) }
-            val ski = parent.extensions[SUBJECT_KEY_ID]?.second?.let { identifier(it, false) }
-            if (aki != null && ski != null && !aki.contentEquals(ski)) return false
+            val aki = authorityKeyId() ?: return false
+            if (!aki.contentEquals(parent.subjectKeyId())) return false
             return !crypto || verifySignature(parent.publicKey, tbs.encoded, signature)
+        }
+
+        /** The subjectKeyIdentifier, or null without the extension. */
+        fun subjectKeyId(): ByteArray? = extensions[SUBJECT_KEY_ID]?.second?.let { identifier(it, false) }
+
+        /** The keyIdentifier of the authorityKeyIdentifier, or null without it. */
+        fun authorityKeyId(): ByteArray? = extensions[AUTHORITY_KEY_ID]?.second?.let { identifier(it, true) }
+
+        /** The leaf and each intermediate: an SKI and an AKI keyIdentifier of 16 to 64 bytes. A root: the SKI only. */
+        fun requireKeyIdentifiers(root: Boolean) {
+            signingCheck(subjectKeyId()?.size in KEY_ID_BYTES)
+            if (!root) signingCheck(authorityKeyId()?.size in KEY_ID_BYTES)
         }
 
         /** The leaf SAN dNSNames, lowercased: at least one, dNSName entries only, each nonempty. */
@@ -377,8 +398,9 @@ internal class ResponseSigningVerifier(
             signingCheck(usage.first && usage.second.contentEquals(hex("03020780")))
             // Optional; when present, cA FALSE (the DER default, so omitted) and no path length, critical or not.
             extensions[BASIC_CONSTRAINTS]?.let { signingCheck(it.second.contentEquals(hex("3000"))) }
+            // Required, and it must contain codeSigning (webpki `required_if_present`); other purposes may be present.
             val eku = extendedKeyUsages(extensions[EXTENDED_KEY_USAGE]?.second ?: signingFailure())
-            signingCheck(!eku.any { it !in LEAF_EXTENDED_KEY_USAGES })
+            signingCheck(CODE_SIGNING_EKU in eku)
         }
 
         fun restrictIntermediate(index: Int) {
@@ -389,20 +411,23 @@ internal class ResponseSigningVerifier(
             signingCheck(fields.size == 2 && fields[0].encoded.contentEquals(hex("0101ff")))
             signingCheck(pathLength(fields[1]) >= index)
             signingCheck(usage.second.contentEquals(hex("03020106")))
-            signingCheck(issuerUsage())
+            // No EKU, or one with codeSigning (webpki `required_if_present`); FFE or anyExtendedKeyUsage alone rejects.
+            signingCheck(
+                extensions[EXTENDED_KEY_USAGE]?.second?.let { CODE_SIGNING_EKU in extendedKeyUsages(it) } ?: true
+            )
         }
 
         /** A pinned root may omit EKU and path length; when present, they must admit this chain. */
         fun admitsChain(count: Int): Boolean {
             val length = extensions[BASIC_CONSTRAINTS]?.second
                 ?.let { basic -> SigningDer.read(basic).sequence().firstOrNull { it.tag == 2 } }
-            return (length == null || pathLength(length) >= count) && issuerUsage() &&
+            return (length == null || pathLength(length) >= count) && rootUsage() &&
                 NAME_CONSTRAINTS_OID !in extensions
         }
 
-        private fun issuerUsage(): Boolean =
+        private fun rootUsage(): Boolean =
             extensions[EXTENDED_KEY_USAGE]?.second?.let { extendedKeyUsages(it) }
-                ?.any { it in ISSUER_EXTENDED_KEY_USAGES } ?: true
+                ?.any { it in ROOT_EXTENDED_KEY_USAGES } ?: true
     }
 
     // Explicit checks preserve the restricted certificate profile.
@@ -503,8 +528,10 @@ internal class ResponseSigningVerifier(
 
         // OID contents (without tag and length) of id-kp-codeSigning 1.3.6.1.5.5.7.3.3.
         private const val CODE_SIGNING_EKU = "2b06010505070303"
-        private val LEAF_EXTENDED_KEY_USAGES = setOf(FFE_ASSIGNMENT_SIGNING_EKU, CODE_SIGNING_EKU)
-        private val ISSUER_EXTENDED_KEY_USAGES = LEAF_EXTENDED_KEY_USAGES + ANY_EXTENDED_KEY_USAGE
+
+        // A root EKU (webpki does not read a trust anchor EKU); leaves and intermediates need codeSigning.
+        private val ROOT_EXTENDED_KEY_USAGES =
+            setOf(FFE_ASSIGNMENT_SIGNING_EKU, CODE_SIGNING_EKU, ANY_EXTENDED_KEY_USAGE)
         private const val SUBJECT_ALT_NAME = "551d11"
         private const val NAME_CONSTRAINTS_OID = "551d1e"
         private const val DNS_NAME_TAG = 0x82
@@ -517,6 +544,8 @@ internal class ResponseSigningVerifier(
         const val REVOKED_CERTIFICATE = "revoked-certificate"
         const val MINIMUM_NOT_BEFORE_IGNORED = "minimum-not-before-ignored"
         private const val MAX_SAFE_INTEGER = 9007199254740991L
+        private const val MAX_PATH_LENGTH = 255L
+        private val KEY_ID_BYTES = 16..64
 
         // A placeholder signature when the response signature does not encode; the caller reports that rule later.
         private val NO_SIGNATURE = byteArrayOf(0)
@@ -660,11 +689,12 @@ internal class ResponseSigningVerifier(
         private fun within(name: String, subtree: String): Boolean = name == subtree || name.endsWith(".$subtree")
 
         // Decode a non-negative DER INTEGER; values beyond Long saturate because they admit any chain depth.
+        // At most 255, as webpki reads it.
         private fun pathLength(node: SigningDer): Long {
-            signingCheck(node.tag == 2 && node.value[0].toInt() and 128 == 0)
-            if (node.value.size > 8) return Long.MAX_VALUE
+            signingCheck(node.tag == 2 && node.value[0].toInt() and 128 == 0 && node.value.size <= 2)
             var value = 0L
             for (byte in node.value) value = (value shl 8) or (byte.toInt() and 255).toLong()
+            signingCheck(value <= MAX_PATH_LENGTH)
             return value
         }
 

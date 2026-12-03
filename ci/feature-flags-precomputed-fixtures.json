@@ -18,21 +18,21 @@
       "format": "tree",
       "path": "response-signing/chain/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-chain",
-      "commit": "69afe5bb965592daf87f8acfc625640e49bf57ac"
+      "commit": "60f8276e3501fc05b616291ba5a477ca9c5ff50f"
     },
     {
       "name": "response-signing-v1",
       "format": "tree",
       "path": "response-signing/v1/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-v1",
-      "commit": "69afe5bb965592daf87f8acfc625640e49bf57ac"
+      "commit": "60f8276e3501fc05b616291ba5a477ca9c5ff50f"
     },
     {
       "name": "response-signing-ffe-v1",
       "format": "tree",
       "path": "response-signing/rc-detached/ffe-v1/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-ffe-v1",
-      "commit": "69afe5bb965592daf87f8acfc625640e49bf57ac"
+      "commit": "60f8276e3501fc05b616291ba5a477ca9c5ff50f"
     }
   ]
 }

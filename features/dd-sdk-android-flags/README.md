@@ -126,9 +126,14 @@ A response carries the leaf in `x-datadog-feature-flags-signing-certificate` and
   (`ff-cdn.datad0g.com` for staging), ASCII case-insensitive. The SDK does not use the request host.
 - An intermediate can have a critical nameConstraints extension with permitted dNSName subtrees only. Each leaf SAN
   entry must be inside the subtrees of each constrained intermediate. The leaf and the root cannot have one.
-- The leaf extended key usage holds only codeSigning or the FFE purpose, or both. An issuer extended key usage is
-  absent, or has codeSigning, the FFE purpose or anyExtendedKeyUsage. The FFE purpose OID is a placeholder until
-  Datadog assigns the production value.
+- The leaf extended key usage is required and contains codeSigning. Other purposes can also be present. An
+  intermediate extended key usage is absent, or contains codeSigning. These are the libdd-rc and webpki rules. A root
+  extended key usage is absent, or has codeSigning, the FFE purpose or anyExtendedKeyUsage. The FFE purpose OID is a
+  placeholder until Datadog assigns the production value.
+- The leaf and each intermediate have a subjectKeyIdentifier and an authorityKeyIdentifier keyIdentifier of 16 to 64
+  bytes. Each authorityKeyIdentifier equals the subjectKeyIdentifier of the issuer. The root has a
+  subjectKeyIdentifier. No other certificate of the chain has the leaf subjectKeyIdentifier.
+- A pathLenConstraint is at most 255.
 - The leaf basicConstraints is optional. When present, it has cA FALSE and no path length.
 
 Response signing is disabled by default. A client that does not opt in sends the same
@@ -862,5 +867,5 @@ Three more sources pin the signing corpora: `response-signing-v1` (the RFC 9421 
   checks that the corpus does not have.
 - With `-Pdd.flags.rustHostLibraryDir=<folder>`, the two conformance tests also run with `VerifierImplementation.RUST`
   on a host build of the Rust core. `src/test/resources/response-signing-rust-gaps.json` lists the known Rust gaps
-  by case name, and a listed case must still diverge. See the
+  by case name (none at corpus `60f8276`), and a listed case must still diverge. See the
   [`dd-sdk-android-flags-rust` README](../dd-sdk-android-flags-rust/README.md).
