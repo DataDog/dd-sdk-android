@@ -7,6 +7,8 @@
 package com.datadog.android.flags.internal
 
 import androidx.collection.LruCache
+import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
+import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.flags.internal.model.ExposureEvent
 import com.datadog.android.flags.internal.model.SplitFeatureDestinations
 import com.datadog.android.flags.internal.model.forDestination
@@ -20,13 +22,13 @@ import com.datadog.android.privacy.TrackingConsent
 /**
  * @param writer receives the exposure events to send.
  * @param timeProvider provides event timestamps.
- * @param trackingConsent latest observed consent, or null until the initial observation.
+ * @param sdkCore resolves the consent-aware write scope when an event is queued.
  * @param writeEvents false to record exposures in the cache without building or writing events.
  */
 internal class ExposureEventsProcessor(
     private val writer: RecordWriter,
     private val timeProvider: TimeProvider,
-    private var trackingConsent: TrackingConsent? = null,
+    private val sdkCore: FeatureSdkCore,
     private val writeEvents: Boolean = true
 ) : EventsProcessor {
 
@@ -43,6 +45,8 @@ internal class ExposureEventsProcessor(
 
     @Suppress("UnsafeThirdPartyFunctionCall") // maxSize > 0
     private val exposuresSentCache = LruCache<CacheKey, CacheValue>(MAX_CACHE_ENTRIES)
+
+    private var trackingConsent: TrackingConsent? = null
 
     // A denied startup handoff stays invalid even if consent changes back before the context worker runs it.
     @Volatile
@@ -103,10 +107,11 @@ internal class ExposureEventsProcessor(
     }
 
     private fun writeExposureEvent(record: ExposureEvent) {
-        if (trackingConsent == null) {
-            writer.write(record) { startupWritesValid }
-        } else {
-            writer.write(record)
+        val provisional = trackingConsent == null
+        sdkCore.getFeature(FLAGS_FEATURE_NAME)?.withWriteContext { _, writeScope ->
+            if (!provisional || startupWritesValid) {
+                writeScope { batchWriter -> writer.write(record, batchWriter) }
+            }
         }
     }
 

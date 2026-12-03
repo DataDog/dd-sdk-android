@@ -148,7 +148,7 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     }
 
     @Test
-    fun `M_deliverOneExposure_W_setTrackingConsent_deniedThenGranted`() {
+    fun mustDeliverOneExposure_whenDeniedConsentBecomesGranted() {
         // Given
         val exposureFlagKey = startWithExposureFlag(TrackingConsent.NOT_GRANTED)
         assertTrue(booleanValue(exposureFlagKey))
@@ -164,7 +164,7 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     }
 
     @Test
-    fun `M_deliverOneExposure_W_setTrackingConsent_pendingThenDeniedThenGranted`() {
+    fun mustDeliverOneExposure_whenPendingConsentIsDeniedThenGranted() {
         // Given
         val exposureFlagKey = startWithExposureFlag(TrackingConsent.PENDING)
         assertTrue(booleanValue(exposureFlagKey))
@@ -181,7 +181,7 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     }
 
     @Test
-    fun `M_deliverBufferedExposure_W_setTrackingConsent_pendingThenGranted`() {
+    fun mustDeliverBufferedExposure_whenPendingConsentBecomesGranted() {
         // Given
         val exposureFlagKey = startWithExposureFlag(TrackingConsent.PENDING)
 

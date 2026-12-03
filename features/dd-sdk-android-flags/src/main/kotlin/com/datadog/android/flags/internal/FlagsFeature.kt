@@ -138,10 +138,11 @@ internal class FlagsFeature(
         (flagSelectionResult as? FlagSelectionResult.Dropped)?.let {
             sdkCore.internalLogger.logDroppedFlagSelection(it.error)
         }
-        dataWriter = createDataWriter()
+        dataWriter = ExposureEventRecordWriter()
         // With exposure tracking off the cache still records, so evaluations keep correct exposure verdicts.
         processor = ExposureEventsProcessor(
             writer = dataWriter,
+            sdkCore = sdkCore,
             timeProvider = sdkCore.timeProvider,
             writeEvents = flagsConfiguration.trackExposures
         )
@@ -158,8 +159,6 @@ internal class FlagsFeature(
             registeredClients.clear()
         }
     }
-
-    private fun createDataWriter(): RecordWriter = ExposureEventRecordWriter(sdkCore)
 
     // region FlagsClient Management
 

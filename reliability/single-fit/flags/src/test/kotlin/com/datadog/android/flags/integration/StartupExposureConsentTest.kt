@@ -46,6 +46,7 @@ internal class StartupExposureConsentTest {
     private val contextTasks = ArrayDeque<() -> Unit>()
     private var consent = TrackingConsent.NOT_GRANTED
     private val writes = mutableListOf<TrackingConsent>()
+    private var writeContextRequests = 0
 
     @BeforeEach
     fun `set up`(forge: Forge) {
@@ -75,6 +76,7 @@ internal class StartupExposureConsentTest {
         drainContext()
 
         // Then
+        assertThat(writeContextRequests).isEqualTo(1)
         assertThat(writes).containsExactly(initial)
         assertThat(fixture.events(FLAGS_FEATURE_NAME)).hasSize(1)
     }
@@ -142,6 +144,7 @@ internal class StartupExposureConsentTest {
             withFeatureContexts: Set<String>,
             callback: (DatadogContext, EventWriteScope) -> Unit
         ) {
+            writeContextRequests++
             contextTasks.addLast {
                 scope.withWriteContext(withFeatureContexts) { ctx, write ->
                     callback(ctx.copy(trackingConsent = consent)) { block ->

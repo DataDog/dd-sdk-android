@@ -6,11 +6,11 @@
 
 package com.datadog.android.flags.internal.storage
 
+import androidx.annotation.WorkerThread
+import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.flags.internal.model.ExposureEvent
 
 internal interface RecordWriter {
-    fun write(record: ExposureEvent) = write(record) { true }
-
-    /** Checks [isValid] on the context worker before handing the event to storage. */
-    fun write(record: ExposureEvent, isValid: () -> Boolean)
+    @WorkerThread
+    fun write(record: ExposureEvent, batchWriter: EventBatchWriter)
 }
