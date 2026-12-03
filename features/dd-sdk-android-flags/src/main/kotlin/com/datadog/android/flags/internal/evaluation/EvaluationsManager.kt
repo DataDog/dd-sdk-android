@@ -19,6 +19,7 @@ import com.datadog.android.flags.FlagsAssignmentAuthorizationException
 import com.datadog.android.flags.FlagsContextSupersededException
 import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
+import com.datadog.android.flags.FlagsMaxStaleAgeException
 import com.datadog.android.flags.FlagsResponseSigningException
 import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.ResponseSigningMode
@@ -165,6 +166,7 @@ private class InitializationCompletion(private var callback: EvaluationContextCa
  * @param callbackExecutor delivers customer callbacks outside state delivery and network operations
  * @param assignmentAuthorization extracts assignment credentials and enforces subject isolation
  * @param unsupportedSigningError fails every fetch without a request; null unless signing is required but unavailable
+ * @param maxStaleAgeMs the maximum age of served flags from their receipt, in every signing mode; null is no limit
  */
 // Each step of the fetch, install and completion lifecycle is a separate function.
 @Suppress("TooManyFunctions", "LargeClass")
@@ -183,7 +185,8 @@ internal class EvaluationsManager(
     private val callbackExecutor: Executor = InlineExecutor,
     private val assignmentAuthorization: AssignmentAuthorization =
         AssignmentAuthorization(internalLogger, experimentationOptOut.stateLock),
-    private val unsupportedSigningError: Throwable? = null
+    private val unsupportedSigningError: Throwable? = null,
+    private val maxStaleAgeMs: Long? = null
 ) {
     private val instanceId = UUIDv7Generator.generate(sdkCore.timeProvider.getDeviceTimestampMillis()).toString()
     private val fetchSequence = AtomicLong(0)
@@ -213,8 +216,7 @@ internal class EvaluationsManager(
     private var clockStep: ClockStep? = null
     private var cancelProofExpiry: (() -> Unit)? = null
 
-    // REQUIRED without expireVerifiedFlags: the proof expired, and the timer now runs to the end of the stale limit.
-    private var stalePhase = false
+    private var cancelMaxStaleAge: (() -> Unit)? = null
 
     /**
      * Processes a new evaluation context by fetching flags and storing atomically.
@@ -497,8 +499,7 @@ internal class EvaluationsManager(
                             val proof = response?.proof
                             val expired = signing.configuration.mode == ResponseSigningMode.REQUIRED &&
                                 proof != null && signing.isExpired(proof)
-                            val strictExpiry = expired &&
-                                (signing.configuration.expireVerifiedFlags || signing.isPastStaleLimit(proof))
+                            val strictExpiry = expired && signing.configuration.expireVerifiedFlags
                             if (installation != null && strictExpiry) {
                                 flagsRepository.retireVerifiedFlags(proof.expiresAt)
                                 installation = null
@@ -575,7 +576,6 @@ internal class EvaluationsManager(
         proofVerifiedAt = proof.verifiedAt
         expiringProof = proof
         clockStep = null
-        stalePhase = false
         val previous = cancelProofExpiry
         cancelProofExpiry = null
         return ProofTimer(token, previous)
@@ -700,41 +700,13 @@ internal class EvaluationsManager(
         effects.drain()
     }
 
-    // Without expireVerifiedFlags, expiry has two phases: at expires-at the client goes Stale and the same timer moves
-    // to the end of the stale limit; there it expires as with expireVerifiedFlags. A caller passes the deadline that it
-    // saw pass: when another caller has moved that deadline, this one has nothing left to do.
+    // At expires-at the client goes Stale, or Error with expireVerifiedFlags. A caller passes the deadline that it saw
+    // pass: when another caller has handled that deadline, this one has nothing left to do.
     private fun onProofExpired(signing: ResponseSigningState, token: Any, deadline: Long) {
-        enterStalePhase(signing, token, deadline)?.let { expireProof(signing, token, it) }
-    }
-
-    // Returns the deadline that expireProof must match, or null when no expiry is due now.
-    private fun enterStalePhase(signing: ResponseSigningState, token: Any, deadline: Long): Long? {
-        var started = false
-        val expiry = synchronized(initializationTerminalLock) {
-            if (proofExpiryToken !== token || proofExpiresAt != deadline) return null
-            startStalePhaseLocked(signing).also { started = it == null }
-        }
-        if (started) {
-            effects.drain()
-            internalLogger.log(
-                InternalLogger.Level.WARN,
-                InternalLogger.Target.USER,
-                { VERIFIED_FLAGS_STALE_MESSAGE },
-                onlyOnce = true
-            )
-            scheduleProofTimer(signing, token)
-        }
-        return expiry
-    }
-
-    private fun expireProof(signing: ResponseSigningState, token: Any, deadline: Long) {
-        var staleLimit = false
-        var expireFlags = false
+        val expireFlags = signing.configuration.expireVerifiedFlags
         val cancelTimer = synchronized(initializationTerminalLock) {
             val stepCurrent = clockStep?.revision == stateRevision
             if (proofExpiryToken !== token || proofExpiresAt != deadline) return
-            staleLimit = stalePhase
-            expireFlags = signing.configuration.expireVerifiedFlags || staleLimit
             // The caller saw this proof expire; the clock is not read again, so a rollback cannot skip it. The
             // snapshot is retired even when no state change applies, for example in Error after a failed switch.
             if (expireFlags) flagsRepository.retireVerifiedFlags(proofExpiresAt)
@@ -743,7 +715,6 @@ internal class EvaluationsManager(
             proofExpiresAt = Long.MAX_VALUE
             expiringProof = null
             clockStep = null
-            stalePhase = false
             val cancel = cancelProofExpiry
             cancelProofExpiry = null
             // A clock step already published the same expired state.
@@ -755,38 +726,39 @@ internal class EvaluationsManager(
         internalLogger.log(
             InternalLogger.Level.WARN,
             InternalLogger.Target.USER,
-            {
-                when {
-                    staleLimit -> VERIFIED_FLAGS_STALE_LIMIT_MESSAGE
-                    expireFlags -> VERIFIED_FLAGS_EXPIRED_MESSAGE
-                    else -> VERIFIED_FLAGS_STALE_MESSAGE
-                }
-            },
+            { if (expireFlags) VERIFIED_FLAGS_EXPIRED_MESSAGE else VERIFIED_FLAGS_STALE_MESSAGE },
             onlyOnce = true
         )
     }
 
-    /**
-     * The first phase of a stale expiry: Stale where expiry applies, and the timer deadline moves to the end of the
-     * stale limit. Returns null when the stale phase starts. Otherwise returns the deadline that expireProof must
-     * match: the current deadline with expireVerifiedFlags, in the second phase, or when no stale state applies, and
-     * the end of the stale limit when it has already passed, for example with a zero stale age.
-     */
-    private fun startStalePhaseLocked(signing: ResponseSigningState): Long? {
-        val stepCurrent = clockStep?.revision == stateRevision
-        val applies = expiryAppliesLocked(expireFlags = false)
-        val starts = !signing.configuration.expireVerifiedFlags && !stalePhase &&
-            (applies || stepCurrent || currentState == FlagsClientState.Stale)
-        if (starts) {
-            stalePhase = true
-            proofExpiresAt = signing.staleDeadline(proofExpiresAt)
-            clockStep = null
+    /** Read-time maxStaleAge check; the timer does it when no read happens. */
+    fun checkMaxStaleAge() {
+        if (maxStaleAgeMs == null || !flagsRepository.isPastMaxStaleAge()) return
+        val changed = synchronized(initializationTerminalLock) {
+            val serving = currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
+                currentState == FlagsClientState.Reconciling
+            if (serving) enqueueState(FlagsClientState.Error(FlagsMaxStaleAgeException()))
+            serving
         }
-        // The stale limit has passed too: expire now, without a Stale step.
-        val expiry = if (!starts || expiryNowLocked(signing) >= proofExpiresAt) proofExpiresAt else null
-        // A clock step already published Stale.
-        if (expiry == null && applies && !stepCurrent) enqueueState(FlagsClientState.Stale)
-        return expiry
+        if (!changed) return
+        effects.drain()
+        internalLogger.log(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            { MAX_STALE_AGE_MESSAGE },
+            onlyOnce = true
+        )
+    }
+
+    // One timer for the served flags: each Ready or Stale state replaces it.
+    private fun scheduleMaxStaleAgeCheck() {
+        if (maxStaleAgeMs == null) return
+        val delayMs = flagsRepository.maxStaleAgeRemainingMs() ?: return
+        val cancel = initializationTimeoutScheduler.schedule(delayMs) { checkMaxStaleAge() }
+        val previous = synchronized(initializationTerminalLock) {
+            cancelMaxStaleAge.also { cancelMaxStaleAge = cancel }
+        }
+        previous?.invoke()
     }
 
     private fun failureMessage(networkFailed: Boolean, authorizationRejected: Boolean): String = when {
@@ -989,6 +961,7 @@ internal class EvaluationsManager(
                 complete(result, state)
             }
         }
+        effects.enqueue { scheduleMaxStaleAgeCheck() }
     }
 
     // Timeout completion atomically reconciles request, state, and fallback policy.
@@ -1071,6 +1044,9 @@ internal class EvaluationsManager(
     private fun enqueueState(state: FlagsClientState) {
         setStateLocked(state)
         effects.enqueue { flagStateManager.updateState(state) }
+        if (state == FlagsClientState.Ready || state == FlagsClientState.Stale) {
+            effects.enqueue { scheduleMaxStaleAgeCheck() }
+        }
     }
 
     private fun setStateLocked(state: FlagsClientState) {
@@ -1128,13 +1104,13 @@ internal class EvaluationsManager(
         private const val MILLIS_PER_SECOND = 1000L
         internal const val VERIFIED_FLAGS_STALE_MESSAGE =
             "The proof of the last verified flag assignments expired. The client keeps serving them as stale" +
-                " until a new verified response arrives, for at most the maximum stale age."
+                " until a new verified response arrives."
         internal const val VERIFIED_FLAGS_CLOCK_BEHIND_MESSAGE =
             "The device clock moved back before the last verified flag assignments. They are handled as expired" +
                 " until the clock returns into their proof window."
-        internal const val VERIFIED_FLAGS_STALE_LIMIT_MESSAGE =
-            "The last verified flag assignments reached the maximum stale age. Evaluations return defaults" +
-                " until a new verified response arrives."
+        internal const val MAX_STALE_AGE_MESSAGE =
+            "The flag assignments reached the maximum stale age. Evaluations return defaults" +
+                " until new assignments arrive."
         internal const val VERIFIED_FLAGS_EXPIRED_MESSAGE =
             "The proof of the last verified flag assignments expired. Evaluations return defaults" +
                 " until a new verified response arrives."

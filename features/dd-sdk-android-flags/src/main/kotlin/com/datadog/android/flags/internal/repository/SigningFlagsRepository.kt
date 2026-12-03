@@ -17,13 +17,15 @@ import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.signing.ResponseSigningState
 import com.datadog.android.flags.internal.signing.VerifiedResponse
 import com.datadog.android.flags.model.EvaluationContext
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /** Verified state is never persisted or replaced by an unsigned observation. */
 internal class SigningFlagsRepository(
     private val ordinaryFactory: (String) -> FlagsRepository,
     private val signing: ResponseSigningState,
-    private val deliverFirstFlags: (Runnable) -> Unit
+    private val deliverFirstFlags: (Runnable) -> Unit,
+    private val maxStaleAge: MaxStaleAge = MaxStaleAge.NONE
 ) : FlagsRepository {
     private data class VerifiedFlags(
         val context: EvaluationContext,
@@ -35,6 +37,9 @@ internal class SigningFlagsRepository(
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
     }
     private val verified = AtomicReference<VerifiedFlags?>(null)
+
+    // Set when maxStaleAge retires the verified flags; a new verified response clears it.
+    private val retiredByAge = AtomicBoolean(false)
     private val required = signing.configuration.mode == ResponseSigningMode.REQUIRED
     private val keepExpired = required && !signing.configuration.expireVerifiedFlags
     override val firstFlags = FirstFlagsLatch()
@@ -59,22 +64,41 @@ internal class SigningFlagsRepository(
 
     override fun waitForPersistenceLoad() = ordinary().waitForPersistenceLoad()
 
-    // By default, required mode keeps serving the last verified flags after proof expiry, until the stale limit; the
-    // client reports Stale.
+    // By default, required mode keeps serving the last verified flags after proof expiry; the client reports Stale.
+    // maxStaleAge, when set, limits their age from receipt in every mode.
     private fun current(): VerifiedFlags? {
-        verified.get()?.let { retireVerifiedFlags(signing.expiryNow(it.proof)) }
+        verified.get()?.let { state ->
+            retireVerifiedFlags(signing.expiryNow(state.proof))
+            @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable snapshot.
+            if (maxStaleAge.isPast(state.proof.verifiedElapsedMs) && verified.compareAndSet(state, null)) {
+                retiredByAge.set(true)
+            }
+        }
         return verified.get()?.takeIf { signing.permits(it.context, it.proof, allowStale = keepExpired) }
     }
 
-    // Past the stale limit (proof expiry with expireVerifiedFlags), a retired snapshot stays retired: only a new
-    // verified response serves flags again.
+    // With expireVerifiedFlags, a snapshot retired at proof expiry stays retired: only a new verified response serves
+    // flags again.
     override fun retireVerifiedFlags(now: Long) {
-        if (!required) return
+        if (!required || keepExpired) return
         val state = verified.get() ?: return
-        if (signing.staleDeadline(state.proof.expiresAt) <= now) {
+        if (state.proof.expiresAt <= now) {
             @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable snapshot.
             verified.compareAndSet(state, null)
         }
+    }
+
+    override fun isPastMaxStaleAge(): Boolean = if (required) {
+        current()
+        retiredByAge.get()
+    } else {
+        ordinary().isPastMaxStaleAge()
+    }
+
+    override fun maxStaleAgeRemainingMs(): Long? = if (required) {
+        verified.get()?.let { maxStaleAge.remainingMs(it.proof.verifiedElapsedMs) }
+    } else {
+        ordinary().maxStaleAgeRemainingMs()
     }
 
     override fun installFlagsAndContext(
@@ -95,12 +119,10 @@ internal class SigningFlagsRepository(
         proof: VerifiedResponse?,
         observeFullEvaluationData: Boolean
     ): FlagsInstallation? {
-        // By default, a proof that expired between verification and installation still installs, inside the stale
-        // limit; the client is Stale.
-        if (proof != null && signing.permits(context, proof, allowExpired = keepExpired) &&
-            !signing.isPastStaleLimit(proof)
-        ) {
+        // By default, a proof that expired between verification and installation still installs; the client is Stale.
+        if (proof != null && signing.permits(context, proof, allowExpired = keepExpired)) {
             verified.set(VerifiedFlags(context, flags, obfuscation, proof, observeFullEvaluationData))
+            retiredByAge.set(false)
         } else if (required) {
             return null
         }

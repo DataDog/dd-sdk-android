@@ -19,29 +19,26 @@ import org.junit.jupiter.api.extension.ExtendWith
 internal class FlagsConfigurationTest {
 
     @Test
-    fun `M keep stale flags for 8 hours W build() {default}`() {
+    fun `M set no maximum stale age W build() {default}`() {
         // When
         val configuration = FlagsConfiguration.Builder().build()
 
         // Then
-        assertThat(configuration.responseSigning.staleLimitSeconds).isEqualTo(8L * 60 * 60)
+        assertThat(configuration.maxStaleAgeMs).isNull()
     }
 
-    @OptIn(ExperimentalFlagsApi::class)
     @Test
-    fun `M set the stale limit W maxStaleAge()`(
+    fun `M set the maximum stale age W maxStaleAge() {any signing mode}`(
         @LongForgery(min = 0L, max = 86_400_000L) fakeMaxStaleAgeMs: Long,
         @LongForgery(max = 0L) fakeNegativeMs: Long
     ) {
         // When
         val configured = FlagsConfiguration.Builder().maxStaleAge(fakeMaxStaleAgeMs).build()
         val negative = FlagsConfiguration.Builder().maxStaleAge(fakeNegativeMs).build()
-        val strict = FlagsConfiguration.Builder().maxStaleAge(fakeMaxStaleAgeMs).expireVerifiedFlags(true).build()
 
         // Then
-        assertThat(configured.responseSigning.staleLimitSeconds).isEqualTo(fakeMaxStaleAgeMs / 1000)
-        assertThat(negative.responseSigning.staleLimitSeconds).isZero()
-        assertThat(strict.responseSigning.staleLimitSeconds).isZero()
+        assertThat(configured.maxStaleAgeMs).isEqualTo(fakeMaxStaleAgeMs)
+        assertThat(negative.maxStaleAgeMs).isZero()
     }
 
     // region Builder Tests

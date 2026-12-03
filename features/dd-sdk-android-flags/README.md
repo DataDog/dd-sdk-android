@@ -60,6 +60,28 @@ Flags.enable(flagsConfig)
 
 The `FlagsConfiguration.Builder` supports the following options:
 
+#### Maximum stale age
+
+`maxStaleAge(maxStaleAgeMs)` sets the maximum age of the flags that the client serves. By default, there is no
+limit. The option applies in every response signing mode, also when signing is off.
+
+- The age counts from the time the client received the flags from the server.
+- For flags in memory, the SDK measures the age on the elapsed-time clock (`SystemClock.elapsedRealtime`). A
+  change of the device clock does not extend it.
+- For flags loaded from the local cache, the SDK uses the device clock at the time of storage.
+- When the age reaches the limit, the client stops serving the flags. Its state changes to
+  `FlagsClientState.Error` with a `FlagsMaxStaleAgeException`, and evaluations return defaults.
+- A new response returns the client to `FlagsClientState.Ready`.
+- The SDK applies the limit with a timer and with a check on each flag read.
+
+This limits how long a proxy or a network attacker that blocks refreshes can keep old flags in use.
+
+```kotlin
+val config = FlagsConfiguration.Builder()
+    .maxStaleAge(8 * 60 * 60 * 1000L) // 8 hours
+    .build()
+```
+
 #### Response signing (experimental)
 
 Response signing is experimental. `ResponseSigningMode` and
@@ -210,10 +232,8 @@ When the proof of the last verified response expires in `REQUIRED` mode:
   and its state changes to `FlagsClientState.Stale`. The OpenFeature provider sends
   `PROVIDER_STALE`. A network attacker can block refreshes and keep the flags at their last
   verified values. The attacker cannot forge values.
-- The stale time has a limit: `maxStaleAge(maxStaleAgeMs)`, 8 hours by default. It is measured on the
-  expiry clock below, so a wall-clock step back does not extend it. When it ends, the client stops serving
-  the flags, its state changes to `FlagsClientState.Error` with `expired-proof`, and evaluations return
-  defaults until a new verified response arrives. A value of 0 behaves as `expireVerifiedFlags(true)`.
+- Response signing sets no limit on the stale time. To set one, use the general
+  [maximum stale age](#maximum-stale-age) option. It counts from receipt, not from proof expiry.
 - With `expireVerifiedFlags(true)`, the client stops serving the flags, its state changes to
   `FlagsClientState.Error`, and evaluations return defaults. This applies from `Ready` and from
   `Stale`. This gives the strict guarantee.

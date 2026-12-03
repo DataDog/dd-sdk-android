@@ -33,7 +33,9 @@ data class FlagsConfiguration internal constructor(
     internal val responseSigning: ResponseSigningConfiguration,
     internal val flagSelection: FlagSelection?,
     // Set only by Builder.experimentalResponseSigning, so R8 can remove the signing stack from apps that never opt in.
-    internal val responseSigningFactory: ResponseSigningFactory? = null
+    internal val responseSigningFactory: ResponseSigningFactory? = null,
+    // The maximum age of served flags from their receipt, in every signing mode; null is no limit.
+    internal val maxStaleAgeMs: Long? = null
 ) {
     /**
      * Copies this configuration and preserves the initialization timeout and the flag selection.
@@ -61,7 +63,8 @@ data class FlagsConfiguration internal constructor(
         initializationTimeoutMs = initializationTimeoutMs,
         responseSigning = responseSigning,
         flagSelection = flagSelection,
-        responseSigningFactory = responseSigningFactory
+        responseSigningFactory = responseSigningFactory,
+        maxStaleAgeMs = maxStaleAgeMs
     )
 
     /**
@@ -78,6 +81,7 @@ data class FlagsConfiguration internal constructor(
         private var rumIntegrationEnabled: Boolean = true
         private var gracefulModeEnabled: Boolean = true
         private var initializationTimeoutMs: Long? = DEFAULT_INITIALIZATION_TIMEOUT_MS
+        private var maxStaleAgeMs: Long? = null
         private var responseSigning = ResponseSigningConfiguration()
         private var responseSigningFactory: ResponseSigningFactory? = null
         private var flagSelection: FlagSelection? = null
@@ -134,26 +138,26 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
-         * Experimental. Response signing is in preview and works only on the Datadog staging site. The API can change
-         * or be removed in a minor release, based on customer feedback.
+         * Sets the maximum age of the flags that the client serves. The age counts from the time the client received
+         * the flags from the server. This applies to flags in memory and to flags loaded from the local cache, in
+         * every response signing mode.
          *
-         * Sets how long the client keeps serving the last verified flags as
-         * [com.datadog.android.flags.model.FlagsClientState.Stale] after their proof expires. This option has an
-         * effect only with [ResponseSigningMode.REQUIRED] and when [expireVerifiedFlags] is off.
+         * When the age reaches the limit, the client stops serving the flags, its state changes to
+         * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsMaxStaleAgeException], and
+         * evaluations return defaults until a new response arrives. This limits how long a network attacker or a
+         * proxy that blocks refreshes can keep old flags in use.
          *
-         * The time is measured on the elapsed-time clock, so a change of the device clock does not extend it. When it
-         * ends, the client stops serving the flags, its state changes to
-         * [com.datadog.android.flags.model.FlagsClientState.Error], and evaluations return defaults until a new
-         * verified response arrives. This limits how long a network attacker that blocks refreshes can keep old
-         * flags in use.
+         * For flags in memory, the age is measured on the elapsed-time clock, so a change of the device clock does
+         * not extend it. For flags loaded from the local cache, the age uses the device clock at the time of storage.
          *
-         * @param maxStaleAgeMs the stale time in milliseconds. The default is 8 hours. Zero or a negative value stops
-         * serving the flags at proof expiry, as [expireVerifiedFlags] does.
+         * By default, there is no limit.
+         *
+         * @param maxStaleAgeMs the maximum age in milliseconds. Zero or a negative value stops serving flags as soon
+         * as they are checked.
          * @return this builder.
          */
-        @ExperimentalFlagsApi
         fun maxStaleAge(maxStaleAgeMs: Long): Builder {
-            responseSigning = responseSigning.copy(maxStaleAgeMs = maxStaleAgeMs.coerceAtLeast(0L))
+            this.maxStaleAgeMs = maxStaleAgeMs.coerceAtLeast(0L)
             return this
         }
 
@@ -344,7 +348,8 @@ data class FlagsConfiguration internal constructor(
             initializationTimeoutMs = initializationTimeoutMs,
             responseSigning = responseSigning,
             flagSelection = flagSelection,
-            responseSigningFactory = responseSigningFactory
+            responseSigningFactory = responseSigningFactory,
+            maxStaleAgeMs = maxStaleAgeMs
         )
 
         internal companion object {

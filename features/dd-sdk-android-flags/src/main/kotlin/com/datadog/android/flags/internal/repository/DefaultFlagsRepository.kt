@@ -22,6 +22,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 internal class DefaultFlagsRepository(
@@ -34,13 +35,15 @@ internal class DefaultFlagsRepository(
     private val deliverFirstFlags: (Runnable) -> Unit = Runnable::run,
     experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
     responseSigningCacheScope: String? = null,
-    observeSigning: Boolean = false
+    observeSigning: Boolean = false,
+    private val maxStaleAge: MaxStaleAge = MaxStaleAge.NONE
 ) : FlagsRepository {
     private data class FlagsState(
         val context: EvaluationContext,
         val flags: Map<String, PrecomputedFlag>,
         val obfuscation: FlagKeyObfuscation?,
-        val observeFullEvaluationData: Boolean
+        val observeFullEvaluationData: Boolean,
+        val receivedElapsedMs: Long
     ) {
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
 
@@ -50,8 +53,20 @@ internal class DefaultFlagsRepository(
     private val atomicState = AtomicReference<FlagsState?>(null)
     private val obfuscationSupported = (featureSdkCore as? InternalSdkCore)?.source == "android"
 
+    // Set when maxStaleAge retires the served flags; a new installation clears it.
+    private val retiredByAge = AtomicBoolean(false)
+
     private val readableState: FlagsState?
-        get() = atomicState.get()?.takeIf { it.obfuscation == null || obfuscationSupported }
+        get() = currentState()?.takeIf { it.obfuscation == null || obfuscationSupported }
+
+    // Flags past maxStaleAge stay retired: only a new installation serves flags again.
+    private fun currentState(): FlagsState? {
+        val state = atomicState.get()
+        if (state == null || !maxStaleAge.isPast(state.receivedElapsedMs)) return state
+        @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable state.
+        if (atomicState.compareAndSet(state, null)) retiredByAge.set(true)
+        return null
+    }
 
     @Suppress("UnsafeThirdPartyFunctionCall") // CountDownLatch rejects negative counts; 1 is valid.
     private val persistenceLoadedLatch = CountDownLatch(1)
@@ -82,7 +97,11 @@ internal class DefaultFlagsRepository(
                         )
                     },
                     it.obfuscation,
-                    it.observeFullEvaluationData
+                    it.observeFullEvaluationData,
+                    maxStaleAge.receivedAt(
+                        it.lastUpdateTimestamp,
+                        featureSdkCore.timeProvider.getDeviceTimestampMillis()
+                    )
                 ).takeIf { state -> atomicState.compareAndSet(null, state) }
             }
         } finally {
@@ -99,9 +118,10 @@ internal class DefaultFlagsRepository(
         obfuscation: FlagKeyObfuscation?,
         observeFullEvaluationData: Boolean
     ): FlagsInstallation {
-        val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData)
+        val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, maxStaleAge.receivedNow())
 
         val previousState = atomicState.getAndSet(newState)
+        retiredByAge.set(false)
         val firstInstallation = previousState == null ||
             (previousState.obfuscation != null && !obfuscationSupported)
         persistenceLoadedLatch.countDown()
@@ -155,6 +175,14 @@ internal class DefaultFlagsRepository(
             )
         }
     }
+
+    override fun isPastMaxStaleAge(): Boolean {
+        currentState()
+        return retiredByAge.get()
+    }
+
+    override fun maxStaleAgeRemainingMs(): Long? =
+        atomicState.get()?.let { maxStaleAge.remainingMs(it.receivedElapsedMs) }
 
     override fun getAssignmentsSnapshot(): FlagsAssignmentsSnapshot? {
         val state = readableState ?: return null

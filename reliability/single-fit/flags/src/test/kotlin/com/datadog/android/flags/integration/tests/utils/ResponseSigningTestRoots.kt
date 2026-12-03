@@ -21,8 +21,7 @@ internal fun FlagsConfiguration.Builder.responseSigningWithTestRoots(
     mode: ResponseSigningMode,
     roots: List<String>,
     expireVerifiedFlags: Boolean = false,
-    buildFloor: Long = 0L,
-    maxStaleAgeMs: Long = DEFAULT_MAX_STALE_AGE_MS
+    buildFloor: Long = 0L
 ): FlagsConfiguration.Builder {
     experimentalResponseSigning(mode)
     val configuration = Class.forName("com.datadog.android.flags.internal.signing.ResponseSigningConfiguration")
@@ -30,16 +29,12 @@ internal fun FlagsConfiguration.Builder.responseSigningWithTestRoots(
             ResponseSigningMode::class.java,
             List::class.java,
             Boolean::class.javaPrimitiveType,
-            Long::class.javaPrimitiveType,
             Long::class.javaPrimitiveType
         )
-        .newInstance(mode, roots.toList(), expireVerifiedFlags, buildFloor, maxStaleAgeMs)
+        .newInstance(mode, roots.toList(), expireVerifiedFlags, buildFloor)
     FlagsConfiguration.Builder::class.java.getDeclaredField("responseSigning").apply {
         isAccessible = true
         set(this@responseSigningWithTestRoots, configuration)
     }
     return this
 }
-
-/** The SDK default maximum stale age: 8 hours. */
-internal const val DEFAULT_MAX_STALE_AGE_MS = 8L * 60 * 60 * 1000

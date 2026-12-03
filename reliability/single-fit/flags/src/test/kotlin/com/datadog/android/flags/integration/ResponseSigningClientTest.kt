@@ -30,13 +30,13 @@ import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.FlagsContextSupersededException
 import com.datadog.android.flags.FlagsInitializationTimeoutException
+import com.datadog.android.flags.FlagsMaxStaleAgeException
 import com.datadog.android.flags.FlagsResponseSigningException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.integration.FlagsClientTest.Companion.createStubSdkCore
 import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeConfigurator
-import com.datadog.android.flags.integration.tests.utils.DEFAULT_MAX_STALE_AGE_MS
 import com.datadog.android.flags.integration.tests.utils.responseSigningWithTestRoots
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
@@ -403,14 +403,28 @@ internal class ResponseSigningClientTest {
     }
 
     @Test
-    fun `M go to error and return defaults W stale limit ends {required, default max stale age}`() {
+    fun `M keep serving stale flags W proof expired long ago {required, no maximum stale age}`() {
         // Given
         create(ResponseSigningMode.REQUIRED)
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()
-        advanceClock(PROOF_WINDOW_SECONDS)
         // When
-        advanceClock(DEFAULT_MAX_STALE_AGE_MS / 1000 - 1)
+        advanceClock(PROOF_WINDOW_SECONDS + THIRTY_DAYS_SECONDS)
+        // Then
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
+    }
+
+    @Test
+    fun `M go to error and return defaults W maxStaleAge passes after receipt {required}`() {
+        // Given
+        create(ResponseSigningMode.REQUIRED, maxStaleAgeMs = TEN_MINUTES_MS)
+        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
+        queue.removeFirst().run()
+        advanceClock(PROOF_WINDOW_SECONDS)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+        // When
+        advanceClock(TEN_MINUTES_MS / 1000 - PROOF_WINDOW_SECONDS - 1)
         // Then
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
@@ -419,7 +433,7 @@ internal class ResponseSigningClientTest {
         // Then
         val state = testedClient.state.getCurrentState()
         assertThat(state).isInstanceOf(FlagsClientState.Error::class.java)
-        assertThat((state as FlagsClientState.Error).error).hasMessageContaining("expired")
+        assertThat((state as FlagsClientState.Error).error).isInstanceOf(FlagsMaxStaleAgeException::class.java)
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
         assertThat(userMessages).anyMatch { it.contains("maximum stale age") }
         // When a new verified response arrives
@@ -432,25 +446,22 @@ internal class ResponseSigningClientTest {
     }
 
     @Test
-    fun `M return defaults on read W stale limit passes before the timer {required, max stale age}`() {
+    fun `M return defaults on read W maxStaleAge passes before the timer {required}`() {
         // Given
-        create(ResponseSigningMode.REQUIRED, maxStaleAgeMs = 60_000L)
+        create(ResponseSigningMode.REQUIRED, maxStaleAgeMs = TEN_MINUTES_MS)
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()
-        advanceClock(PROOF_WINDOW_SECONDS)
-        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
-        // When the wall clock passes the stale limit, and no timer has run
-        now += 60
+        // When the clock passes the limit, and no timer has run
+        now += TEN_MINUTES_MS / 1000
         // Then
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
         assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
     }
 
-    @ParameterizedTest(name = "max stale age {0} ms")
-    @ValueSource(longs = [0L, 60_000L])
-    fun `M go to error without Stale W first expiry check is after the stale limit {required}`(maxStaleAgeMs: Long) {
+    @Test
+    fun `M go to error without Stale W maxStaleAge is shorter than the proof window {required}`() {
         // Given
-        create(ResponseSigningMode.REQUIRED, maxStaleAgeMs = maxStaleAgeMs)
+        create(ResponseSigningMode.REQUIRED, maxStaleAgeMs = 60_000L)
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()
         val states = mutableListOf<FlagsClientState>()
@@ -460,27 +471,48 @@ internal class ResponseSigningClientTest {
             }
         })
         states.clear()
-        // When the timer runs after both expires-at and the stale limit
-        advanceClock(PROOF_WINDOW_SECONDS + maxStaleAgeMs / 1000)
+        // When
+        advanceClock(60)
         // Then
         assertThat(states).doesNotContain(FlagsClientState.Stale)
         assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
-        assertThat(userMessages).anyMatch { it.contains("maximum stale age") }
     }
 
     @Test
-    fun `M fail with expired-proof W proof expires before installation {required, max stale age 0}`() {
-        // Given a response with 1 s left, and a clock that passes expires-at after verification
-        signedAt = now - PROOF_WINDOW_SECONDS + 1
-        stepAfterVerification = 2
-        create(ResponseSigningMode.REQUIRED, maxStaleAgeMs = 0L)
-        // When
+    fun `M go to error and return defaults W maxStaleAge passes {signing off}`() {
+        // Given
+        create(null, maxStaleAgeMs = 60_000L)
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
+        // When
+        advanceClock(60)
         // Then
-        assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
+        val state = testedClient.state.getCurrentState()
+        assertThat(state).isInstanceOf(FlagsClientState.Error::class.java)
+        assertThat((state as FlagsClientState.Error).error).isInstanceOf(FlagsMaxStaleAgeException::class.java)
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
+    }
+
+    @Test
+    fun `M ignore cached flags older than maxStaleAge W restart {signing off}`() {
+        // Given flags stored 120 s before a restart
+        create(null, maxStaleAgeMs = 60_000L)
+        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
+        queue.removeFirst().run()
+        stubCore.stopFeatures()
+        now += 120
+        // When
+        create(null, maxStaleAgeMs = 60_000L)
+        // Then
+        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
+        // When the limit is larger than the age
+        stubCore.stopFeatures()
+        create(null, maxStaleAgeMs = 600_000L)
+        // Then
+        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isTrue()
     }
 
     @Test
@@ -1718,7 +1750,7 @@ internal class ResponseSigningClientTest {
         expireVerifiedFlags: Boolean = false,
         name: String? = null,
         buildFloor: Long = 0L,
-        maxStaleAgeMs: Long = DEFAULT_MAX_STALE_AGE_MS
+        maxStaleAgeMs: Long? = null
     ) {
         val core = object : InternalSdkCore by stubCore {
             override val internalLogger: InternalLogger = object : InternalLogger by stubCore.internalLogger {
@@ -1813,6 +1845,7 @@ internal class ResponseSigningClientTest {
         val builder = FlagsConfiguration.Builder().trackExposures(false).trackEvaluations(false)
             .rumIntegrationEnabled(false).useCustomFlagEndpoint(endpoint)
         flagSelectionTags?.let { builder.flagSelection(it, null) }
+        maxStaleAgeMs?.let { builder.maxStaleAge(it) }
         when {
             mode == null -> Unit
             roots == null -> builder.experimentalResponseSigning(mode).expireVerifiedFlags(expireVerifiedFlags)
@@ -1820,8 +1853,7 @@ internal class ResponseSigningClientTest {
                 mode,
                 roots,
                 expireVerifiedFlags,
-                buildFloor,
-                maxStaleAgeMs = maxStaleAgeMs
+                buildFloor
             )
         }
         Flags.enable(builder.build(), core)
@@ -1913,6 +1945,8 @@ internal class ResponseSigningClientTest {
     companion object {
         const val PREFIX = "x-datadog-feature-flags-"
         const val PROOF_WINDOW_SECONDS = 300L
+        const val TEN_MINUTES_MS = 600_000L
+        const val THIRTY_DAYS_SECONDS = 30L * 24 * 60 * 60
         const val HOUR_SECONDS = 3600L
 
         // The SDK release floor (ResponseSigningVerifier.BUILD_FLOOR, internal); the shared fixture leaves expire before it.

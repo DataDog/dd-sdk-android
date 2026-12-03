@@ -12,6 +12,7 @@ import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.signing.VerifiedResponse
 import com.datadog.android.flags.model.EvaluationContext
 
+@Suppress("TooManyFunctions") // Each read, install and retirement step of the served flags is one function.
 internal interface FlagsRepository {
     fun getEvaluationContext(): EvaluationContext?
 
@@ -38,6 +39,12 @@ internal interface FlagsRepository {
      * expiry clock in unix seconds, so a later clock step cannot revive them.
      */
     fun retireVerifiedFlags(now: Long) = Unit
+
+    /** Applies maxStaleAge to the served flags. True when it retired them and no newer flags are installed. */
+    fun isPastMaxStaleAge(): Boolean = false
+
+    /** Milliseconds until maxStaleAge retires the served flags; null without a limit or without flags. */
+    fun maxStaleAgeRemainingMs(): Long? = null
 
     /** Waits for initial persistence loading, up to the repository's timeout. Call without holding locks. */
     fun waitForPersistenceLoad()

@@ -52,6 +52,7 @@ data class com.datadog.android.flags.FlagsConfiguration
 class com.datadog.android.flags.FlagsContextSupersededException : IllegalStateException
 class com.datadog.android.flags.FlagsInitializationTimeoutException : RuntimeException
 class com.datadog.android.flags.FlagsInvalidContextException : IllegalArgumentException
+class com.datadog.android.flags.FlagsMaxStaleAgeException : RuntimeException
 class com.datadog.android.flags.FlagsResponseSigningException : RuntimeException
 interface com.datadog.android.flags.FlagsStateListener
   fun onStateChanged(newState: com.datadog.android.flags.model.FlagsClientState)

@@ -107,6 +107,9 @@ public final class com/datadog/android/flags/FlagsInitializationTimeoutException
 public final class com/datadog/android/flags/FlagsInvalidContextException : java/lang/IllegalArgumentException {
 }
 
+public final class com/datadog/android/flags/FlagsMaxStaleAgeException : java/lang/RuntimeException {
+}
+
 public final class com/datadog/android/flags/FlagsResponseSigningException : java/lang/RuntimeException {
 	public final fun getReason ()Lcom/datadog/android/flags/ResponseSigningFailureReason;
 }
