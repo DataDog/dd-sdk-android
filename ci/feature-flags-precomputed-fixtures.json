@@ -18,7 +18,7 @@
       "format": "tree",
       "path": "response-signing/rc-detached/ffe-v1/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-ffe-v1",
-      "commit": "60f8276e3501fc05b616291ba5a477ca9c5ff50f"
+      "commit": "82c96bbd079e601c8019657ccb2aa2864770d58c"
     }
   ]
 }

@@ -76,7 +76,7 @@ internal class CertificateChainFfeV1ConformanceTest {
     private companion object {
         const val FOLDER = "response-signing-ffe-v1"
         const val GROUP_COUNT = 10
-        const val CASE_COUNT = 1060
+        const val CASE_COUNT = 1135
         const val SIGNATURE_RULE_PREFIX = "signature-"
     }
 }
