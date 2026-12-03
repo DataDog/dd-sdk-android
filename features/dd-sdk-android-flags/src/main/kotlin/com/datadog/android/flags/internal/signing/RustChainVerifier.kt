@@ -80,7 +80,8 @@ internal class RustChainVerifier(private val nativeVerify: Method) {
         val instance: RustChainVerifier? by lazy { load() }
 
         /**
-         * The reason and rule of a result other than [Kind.ACCEPTED] and [Kind.SIGNATURE]. The time, name constraint
+         * The reason and rule of a result other than [Kind.ACCEPTED] and [Kind.SIGNATURE]. Invalid arguments, an
+         * internal error (a panic), a missing callback and a failed JNI call are `unavailable-crypto`. The time, name constraint
          * and host results also have a Kotlin check that runs first, so they appear only for a known Rust gap.
          */
         fun failure(kind: Int): Nothing = when (kind) {
@@ -88,7 +89,9 @@ internal class RustChainVerifier(private val nativeVerify: Method) {
                 signingFailure(ResponseSigningFailureReason.EXPIRED_PROOF)
             Kind.CHAIN_NAME_CONSTRAINT -> signingFailure(rule = ResponseSigningV1.NAME_CONSTRAINTS_PERMITTED)
             Kind.LEAF_NAME_MISMATCH -> signingFailure(rule = ResponseSigningV1.LEAF_SITE_HOST)
-            Kind.CALLBACK_MISSING, CALL_FAILED -> SigningProvider.unavailable()
+            // A fault of the verifier, not of a certificate.
+            Kind.INVALID_ARGUMENT, Kind.INTERNAL_ERROR, Kind.CALLBACK_MISSING, CALL_FAILED ->
+                SigningProvider.unavailable()
             else -> signingFailure()
         }
 
