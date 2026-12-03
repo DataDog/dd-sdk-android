@@ -17,6 +17,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
 
 /**
  * The ffe-v1 chain-only cases (ffe-system-test-data `response-signing/rc-detached/ffe-v1/`), fetched at the pin in
@@ -62,6 +63,7 @@ internal class ResponseSigningFfeV1ConformanceTest {
         }
 
     /** Returns null (accept) or the SDK rule code. */
+    @Suppress("ReturnCount") // Each verifier step reports its own rule code.
     private fun run(case: JsonObject): String? {
         val now = case["now"].asLong
         val created = case["created"].asLong
@@ -135,11 +137,11 @@ internal class ResponseSigningFfeV1ConformanceTest {
         /** Cases where the SDK is deliberately stricter than the ffe-v1 profile. There is none. */
         val SDK_STRICTER = emptySet<String>()
 
-        val DER = ResponseSigningV1::class.java.getDeclaredMethod("der", ByteArray::class.java)
+        val DER: Method = ResponseSigningV1::class.java.getDeclaredMethod("der", ByteArray::class.java)
             .apply { isAccessible = true }
-        val CHAIN_HEADER = ResponseSigningV1::class.java.getDeclaredMethod("chain", String::class.java)
+        val CHAIN_HEADER: Method = ResponseSigningV1::class.java.getDeclaredMethod("chain", String::class.java)
             .apply { isAccessible = true }
-        val LEAF_HEADER = ResponseSigningV1::class.java
+        val LEAF_HEADER: Method = ResponseSigningV1::class.java
             .getDeclaredMethod("certificateBytes", String::class.java, String::class.java)
             .apply { isAccessible = true }
     }

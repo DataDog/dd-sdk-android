@@ -20,6 +20,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.math.BigInteger
+import java.security.PrivateKey
 import java.security.Provider
 import java.security.PublicKey
 import java.security.Security
@@ -149,7 +150,8 @@ internal class ResponseSigningChainHardeningTest {
             } else {
                 val m = edit(chain[target - 1], random)
                 if (!m.contentEquals(chain[target - 1])) {
-                    assertThat(chainRejects(leaf, chain.toMutableList().also { it[target - 1] = m })).isTrue
+                    val edited = chain.toMutableList().also { certificates -> certificates[target - 1] = m }
+                    assertThat(chainRejects(leaf, edited)).isTrue
                 }
             }
         }
@@ -190,6 +192,8 @@ internal class ResponseSigningChainHardeningTest {
 
     // region helpers
 
+    // Android has only the Double version constructor, which the JDK deprecates.
+    @Suppress("DEPRECATION")
     private class AcceptAllProvider : Provider(NAME, 1.0, "Test provider that accepts every signature") {
         init {
             put("Signature.SHA256withECDSA", AcceptAll::class.java.name)
@@ -197,7 +201,7 @@ internal class ResponseSigningChainHardeningTest {
 
         class AcceptAll : SignatureSpi() {
             override fun engineInitVerify(publicKey: PublicKey?) = Unit
-            override fun engineInitSign(privateKey: java.security.PrivateKey?) = Unit
+            override fun engineInitSign(privateKey: PrivateKey?) = Unit
             override fun engineUpdate(b: Byte) = Unit
             override fun engineUpdate(b: ByteArray?, off: Int, len: Int) = Unit
             override fun engineSign(): ByteArray = ByteArray(0)
@@ -263,7 +267,7 @@ internal class ResponseSigningChainHardeningTest {
         repeat(1 + random.nextInt(4)) {
             val i = if (m.isEmpty()) 0 else random.nextInt(m.size)
             m = when (random.nextInt(5)) {
-                0 -> m.copyOf().also { if (it.isNotEmpty()) it[i] = random.nextInt(256).toByte() }
+                0 -> m.copyOf().also { copy -> if (copy.isNotEmpty()) copy[i] = random.nextInt(256).toByte() }
                 1 -> m.copyOfRange(0, i) + byteArrayOf(random.nextInt(256).toByte()) + m.copyOfRange(i, m.size)
                 2 -> if (m.isEmpty()) m else m.copyOfRange(0, i) + m.copyOfRange(i + 1, m.size)
                 3 -> m.copyOf(i)
