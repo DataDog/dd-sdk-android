@@ -40,16 +40,27 @@ internal class DefaultFlagsRepository(
         val flags: Map<String, PrecomputedFlag>,
         val obfuscation: FlagKeyObfuscation?,
         val observeFullEvaluationData: Boolean,
-        val receivedElapsedMs: Long
+        val receivedElapsedMs: Long,
+        val retired: Boolean = false
     ) {
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
 
         operator fun get(key: String): PrecomputedFlag? =
             if (obfuscation == null) flags[key] else obfuscation.encode(key)?.let { flags[it] }
+
+        fun retire(): FlagsState = FlagsState(
+            context,
+            emptyMap(),
+            null,
+            observeFullEvaluationData,
+            Long.MIN_VALUE,
+            true
+        )
     }
 
-    // Holds the served flags, null before the first flags, or RETIRED after maxStaleAge. One reference holds both the
-    // flags and the retirement, so an installation cannot overwrite a concurrent retirement.
+    // Holds the served flags, null before the first flags, or a retired state after maxStaleAge. A retired state keeps
+    // only the context of its flags. One reference holds both the flags and the retirement, so an installation cannot
+    // overwrite a concurrent retirement.
     private val atomicState = AtomicReference<FlagsState?>(null)
     private val obfuscationSupported = (featureSdkCore as? InternalSdkCore)?.source == "android"
 
@@ -58,9 +69,9 @@ internal class DefaultFlagsRepository(
 
     // Flags past maxStaleAge stay retired: only a new installation serves flags again.
     private fun currentState(): FlagsState? {
-        val state = atomicState.get()?.takeIf { it !== RETIRED }
+        val state = atomicState.get()?.takeUnless { it.retired }
         val expired = state != null && maxStaleAge.isPast(state.receivedElapsedMs)
-        if (expired) atomicState.compareAndSet(state, RETIRED)
+        if (expired) atomicState.compareAndSet(state, state.retire())
         return state.takeUnless { expired }
     }
 
@@ -116,7 +127,7 @@ internal class DefaultFlagsRepository(
         val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, receivedElapsedMs)
 
         val previousState = atomicState.getAndSet(newState)
-        val firstInstallation = previousState == null || previousState === RETIRED ||
+        val firstInstallation = previousState == null || previousState.retired ||
             (previousState.obfuscation != null && !obfuscationSupported)
         persistenceLoadedLatch.countDown()
 
@@ -197,10 +208,14 @@ internal class DefaultFlagsRepository(
         return FlagEvaluationSnapshot(flag, state.context, state.observeFullEvaluationData, state.telemetryTargetingKey)
     }
 
-    override fun isPastMaxStaleAge(): Boolean = currentState() == null && atomicState.get() === RETIRED
+    override fun isPastMaxStaleAge(): Boolean = maxStaleAgeRetiredContext() != null
+
+    // currentState() retires expired flags first, so the read after it sees the retirement.
+    override fun maxStaleAgeRetiredContext(): EvaluationContext? =
+        if (currentState() == null) atomicState.get()?.takeIf { it.retired }?.context else null
 
     override fun maxStaleAgeRemainingMs(): Long? =
-        atomicState.get()?.takeIf { it !== RETIRED }?.let { maxStaleAge.remainingMs(it.receivedElapsedMs) }
+        atomicState.get()?.takeUnless { it.retired }?.let { maxStaleAge.remainingMs(it.receivedElapsedMs) }
 
     override fun waitForPersistenceLoad() {
         try {
@@ -222,8 +237,5 @@ internal class DefaultFlagsRepository(
     companion object {
         const val ERROR_SAVING_FLAGS_STATE = "Failed to save flags state to persistent storage"
         private const val PERSISTENCE_LOAD_TIMEOUT_MS = 100L
-
-        // Marks flags retired by maxStaleAge. It is compared by identity and is never served.
-        private val RETIRED = FlagsState(EvaluationContext.EMPTY, emptyMap(), null, false, Long.MIN_VALUE)
     }
 }

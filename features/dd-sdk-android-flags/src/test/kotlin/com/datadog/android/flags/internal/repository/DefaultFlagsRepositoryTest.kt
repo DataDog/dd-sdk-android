@@ -1090,6 +1090,28 @@ internal class DefaultFlagsRepositoryTest {
         assertThat(repository.getAssignmentsSnapshot()).isNull()
     }
 
+    @Test
+    fun `M return the retired context W maxStaleAgeRetiredContext() {flags past the limit}`() {
+        // Given
+        val repository = maxStaleAgeRepository(0L)
+        repository.installFlagsAndContext(testContext, singleFlagMap).complete {}
+
+        // When / Then
+        assertThat(repository.maxStaleAgeRetiredContext()).isEqualTo(testContext)
+    }
+
+    @Test
+    fun `M return null W maxStaleAgeRetiredContext() {flags within the limit}`(
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long
+    ) {
+        // Given
+        val repository = maxStaleAgeRepository(fakeLimitMs)
+        repository.installFlagsAndContext(testContext, singleFlagMap).complete {}
+
+        // When / Then
+        assertThat(repository.maxStaleAgeRetiredContext()).isNull()
+    }
+
     // endregion
 
     private fun maxStaleAge(limitMs: Long) = MaxStaleAge(limitMs) { fakeElapsedMs }

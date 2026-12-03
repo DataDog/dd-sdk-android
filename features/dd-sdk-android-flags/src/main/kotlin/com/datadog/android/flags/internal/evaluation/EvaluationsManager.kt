@@ -401,9 +401,13 @@ internal class EvaluationsManager(
                         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
                     }
                 }
+                // The age stays the cause only for the context of the retired flags. A typed authorization rejection
+                // and a failure for another context report their own error.
+                val retiredForRequest = !authorizationRejected &&
+                    flagsRepository.maxStaleAgeRetiredContext() == request.context
                 when {
-                    // Retired flags keep the age as the cause, and an Error that already reports it is not repeated.
-                    flagsRepository.isPastMaxStaleAge() -> if (!isMaxStaleAgeError(currentState)) {
+                    // An Error that already reports the age is not repeated.
+                    retiredForRequest -> if (!isMaxStaleAgeError(currentState)) {
                         enqueueState(FlagsClientState.Error(FlagsMaxStaleAgeException()))
                     }
                     // The timeout already published Stale for this request. A late failure cannot make that accepted

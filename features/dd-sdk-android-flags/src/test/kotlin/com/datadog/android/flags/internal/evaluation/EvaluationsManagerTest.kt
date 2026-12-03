@@ -3006,7 +3006,7 @@ internal class EvaluationsManagerTest {
         // Given
         val testedManager = maxStaleAgeManager(RecordingScheduler())
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+        retireFlags(EvaluationContext(fakeTargetingKey))
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
 
         // When
@@ -3020,12 +3020,53 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
+    fun `M report the authorization rejection W updateEvaluationsForContext() rejected {flags retired}`() {
+        // Given
+        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        retireFlags(EvaluationContext(fakeTargetingKey))
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn
+            PrecomputedAssignmentsResult.AuthorizationRejected
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(4)).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error)
+                .isInstanceOf(FlagsAssignmentAuthorizationException::class.java)
+        }
+    }
+
+    @Test
+    fun `M report the request error W updateEvaluationsForContext() fails {flags of another context retired}`(
+        @StringForgery fakeOtherTargetingKey: String
+    ) {
+        // Given
+        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        retireFlags(EvaluationContext(fakeTargetingKey))
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey + fakeOtherTargetingKey))
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(4)).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error)
+                .isInstanceOf(NetworkRequestFailedException::class.java)
+        }
+    }
+
+    @Test
     fun `M publish no second Error W updateEvaluationsForContext() fails {limit passed during the fetch}`() {
         // Given
         val testedManager = maxStaleAgeManager(RecordingScheduler())
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doAnswer {
-            whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+            retireFlags(EvaluationContext(fakeTargetingKey))
             testedManager.checkMaxStaleAge()
             null
         }
@@ -3072,6 +3113,11 @@ internal class EvaluationsManagerTest {
     }
 
     // endregion
+
+    private fun retireFlags(context: EvaluationContext) {
+        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+        whenever(mockFlagsRepository.maxStaleAgeRetiredContext()) doReturn context
+    }
 
     private fun maxStaleAgeManager(
         scheduler: RecordingScheduler,

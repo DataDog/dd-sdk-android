@@ -45,6 +45,9 @@ internal interface FlagsRepository {
     /** Applies maxStaleAge to the served flags. True when it retired them and no newer flags are installed. */
     fun isPastMaxStaleAge(): Boolean = false
 
+    /** Applies maxStaleAge like [isPastMaxStaleAge] and returns the context of the retired flags, or null. */
+    fun maxStaleAgeRetiredContext(): EvaluationContext? = null
+
     /** Milliseconds until maxStaleAge retires the served flags; null without a limit or without flags. */
     fun maxStaleAgeRemainingMs(): Long? = null
 }
