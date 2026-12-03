@@ -7,7 +7,7 @@
 package com.datadog.android.flags
 
 internal const val MAX_STALE_AGE_MESSAGE =
-    "The flags reached the maximum stale age. Evaluations return the default values until new flags are installed."
+    "The flags reached the maximum stale age. Evaluations return the default values until the client receives new flags."
 
 /**
  * Indicates that the served flags reached the age that [FlagsConfiguration.Builder.maxStaleAge] sets.

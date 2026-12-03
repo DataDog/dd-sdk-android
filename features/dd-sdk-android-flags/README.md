@@ -131,7 +131,7 @@ val flagsConfig = FlagsConfiguration.Builder()
 
 #### Limit the age of served flags
 
-`maxStaleAge(maxStaleAgeMs)` sets the maximum age of the flags that the client serves.
+To limit how long the client serves flags without a fresh response, set `maxStaleAge` to the maximum flag age in milliseconds. The limit protects against an attacker or a proxy that blocks flag refreshes to keep old flags in use:
 
 ```kotlin
 val flagsConfig = FlagsConfiguration.Builder()
@@ -140,18 +140,16 @@ val flagsConfig = FlagsConfiguration.Builder()
 ```
 
 - By default, there is no limit.
-- The value is in milliseconds. A negative value becomes 0. With 0, the client stops serving each response when it arrives, so evaluations always return the default values.
+- The value is in milliseconds. The SDK treats a negative value as 0. With 0, the client stops serving each response when it arrives, so evaluations always return the default values.
 - The age counts from the time the SDK sent the request for the flags, not from the time the response arrived.
-- For flags in memory, the SDK measures the age on the elapsed-time clock (`SystemClock.elapsedRealtime`). A change of the device clock does not extend it.
-- For flags loaded from the local cache, the SDK uses the device clock and the request time that it stored with the flags. A `Stale` client that serves cached flags keeps them only for the rest of the limit. The SDK does not load cached flags that have no valid request time. A device clock set back can make cached flags count as newer.
+- For flags in memory, the SDK measures the age with the elapsed-time clock (`SystemClock.elapsedRealtime()`). Changing the device clock does not extend the limit.
+- For flags loaded from the local cache, the SDK uses the device clock and the request time that it stored with the flags. A `FlagsClientState.Stale` client serves cached flags only for the rest of the limit. The SDK does not load cached flags that have no valid request time. If the device clock is set back, cached flags appear newer, and the client can serve them longer than the limit.
 - When the age reaches the limit, the client stops serving the flags. Its state changes to `FlagsClientState.Error` with a `FlagsMaxStaleAgeException`. Evaluations return the default value with `ErrorCode.PROVIDER_NOT_READY`.
-- Flags past the limit are not served for any context. After a context change, the client does not use them as a fallback, and evaluations return the default values until new flags are installed.
-- The SDK applies the limit with a timer and with a check on each flag evaluation. The timer can run late while the device sleeps, but the check on each evaluation still returns the default values.
-- Each change to the `Error` state is a separate state notification, and the OpenFeature provider sends one `ProviderError` event for each. Do not expect exactly one error event for one expiry.
+- Flags past the limit are not served for any context. After a context change, the client does not use them as a fallback, and evaluations return the default values until the client receives new flags.
+- The SDK applies the limit with a timer and with a check on each flag evaluation. While the device sleeps, the timer can run late, so state listeners can receive the `Error` state late. Evaluations still return the default values, because each evaluation checks the limit.
+- Each change to the `Error` state is a separate state notification, and the OpenFeature provider sends one `ProviderError` event for each. Reaching the limit can produce more than one `ProviderError` event.
 
-The client requests new flags only when you call `setEvaluationContext`. It does not poll. After the limit, every flag returns its default value until the app calls `setEvaluationContext` again and the request succeeds. A successful response returns the client to `FlagsClientState.Ready`. To keep the flags in use, call `setEvaluationContext` more often than the limit, for example when the app returns to the foreground.
-
-This limits how long an attacker or a proxy that blocks flag refreshes can keep old flags in use.
+The client requests new flags only when you call `setEvaluationContext`. It does not poll. After the flags reach the limit, evaluations return the default values until you call `setEvaluationContext` again and the request succeeds. A successful response returns the client to `FlagsClientState.Ready`. To keep the flags in use, call `setEvaluationContext` at intervals shorter than the limit, for example, when the app returns to the foreground.
 
 ## Use the Feature Flags SDK
 

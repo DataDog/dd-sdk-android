@@ -372,6 +372,46 @@ internal class FlagsFeatureTest {
     }
 
     @Test
+    fun `M not cancel running task W maxStaleAgeScheduler() { timer replaced while it runs }`() {
+        // Given
+        val executionError = AtomicReference<Throwable?>()
+        val executor = object : ScheduledThreadPoolExecutor(1) {
+            override fun afterExecute(runnable: Runnable, throwable: Throwable?) {
+                super.afterExecute(runnable, throwable)
+                executionError.set(
+                    throwable ?: runCatching { (runnable as Future<*>).get() }.exceptionOrNull()
+                )
+            }
+        }
+        whenever(mockSdkCore.createScheduledExecutorService("flags-max-stale-age")) doReturn executor
+        val timerStarted = CountDownLatch(1)
+        val releaseTimer = CountDownLatch(1)
+        val timerCompleted = CountDownLatch(1)
+
+        try {
+            val cancelTimer = testedFeature.maxStaleAgeScheduler.schedule(0) {
+                timerStarted.countDown()
+                releaseTimer.await(1, TimeUnit.SECONDS)
+                timerCompleted.countDown()
+            }
+            check(timerStarted.await(1, TimeUnit.SECONDS))
+
+            // When
+            cancelTimer()
+            releaseTimer.countDown()
+
+            // Then
+            assertThat(timerCompleted.await(1, TimeUnit.SECONDS)).isTrue()
+            executor.shutdown()
+            assertThat(executor.awaitTermination(1, TimeUnit.SECONDS)).isTrue()
+            assertThat(executionError.get()).isNull()
+        } finally {
+            releaseTimer.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun `M shut down the maxStaleAge executor W onStop()`() {
         // Given
         val executor = ScheduledThreadPoolExecutor(1)

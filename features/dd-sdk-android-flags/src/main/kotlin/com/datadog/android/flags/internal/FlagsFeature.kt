@@ -29,6 +29,7 @@ import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.internal.storage.RecordWriter
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
@@ -127,17 +128,19 @@ internal class FlagsFeature(
 
     internal val maxStaleAgeScheduler = InitializationTimeoutScheduler { delayMs, action ->
         // Scheduling under the lock keeps onStop from shutting the executor down between its lookup and the call.
-        val future = synchronized(maxStaleAgeExecutorLock) {
-            getOrCreateMaxStaleAgeExecutorLocked()?.scheduleSafe(
-                operationName = MAX_STALE_AGE_OPERATION_NAME,
-                delay = delayMs.coerceAtLeast(0),
-                unit = TimeUnit.MILLISECONDS,
-                internalLogger = sdkCore.internalLogger,
-                runnable = { action() }
-            )
+        val scheduled = synchronized(maxStaleAgeExecutorLock) {
+            getOrCreateMaxStaleAgeExecutorLocked()?.let { executor ->
+                executor to executor.scheduleSafe(
+                    operationName = MAX_STALE_AGE_OPERATION_NAME,
+                    delay = delayMs.coerceAtLeast(0),
+                    unit = TimeUnit.MILLISECONDS,
+                    internalLogger = sdkCore.internalLogger,
+                    runnable = { action() }
+                )
+            }
         }
         val cancellation: () -> Unit = {
-            future?.cancel(false)
+            scheduled?.let { (executor, future) -> cancelMaxStaleAgeTimer(executor, future) }
         }
         cancellation
     }
@@ -187,6 +190,16 @@ internal class FlagsFeature(
     private fun getOrCreateMaxStaleAgeExecutorLocked(): ScheduledExecutorService? = when {
         maxStaleAgeStopped -> null
         else -> maxStaleAgeExecutor ?: createMaxStaleAgeExecutor().also { maxStaleAgeExecutor = it }
+    }
+
+    // Cancelling a running future makes LoggingScheduledThreadPoolExecutor log a false error, so only a
+    // queued timer is removed. A timer that already runs finishes, and its check changes nothing.
+    private fun cancelMaxStaleAgeTimer(executor: ScheduledExecutorService, future: ScheduledFuture<*>?) {
+        if (executor is ScheduledThreadPoolExecutor && future is Runnable) {
+            executor.remove(future)
+        } else {
+            future?.cancel(false)
+        }
     }
 
     private fun createMaxStaleAgeExecutor(): ScheduledExecutorService {

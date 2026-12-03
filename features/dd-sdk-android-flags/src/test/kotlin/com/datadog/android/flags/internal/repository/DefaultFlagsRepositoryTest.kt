@@ -984,7 +984,7 @@ internal class DefaultFlagsRepositoryTest {
     fun `M count the age from storage W load cached flags {maxStaleAge}`(
         forge: Forge,
         @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
-        @LongForgery(min = 1_000_000L, max = 2_000_000_000_000L) fakeNowMs: Long
+        @LongForgery(min = 86_400_001L, max = 2_000_000_000_000L) fakeNowMs: Long
     ) {
         // Given
         val fakeStoredAgeMs = forge.aLong(min = 0L, max = fakeLimitMs)
@@ -1004,7 +1004,7 @@ internal class DefaultFlagsRepositoryTest {
     fun `M not serve cached flags W load cached flags {older than maxStaleAge}`(
         forge: Forge,
         @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,
-        @LongForgery(min = 1_000_000L, max = 2_000_000_000_000L) fakeNowMs: Long
+        @LongForgery(min = 86_400_001L, max = 2_000_000_000_000L) fakeNowMs: Long
     ) {
         // Given
         whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
