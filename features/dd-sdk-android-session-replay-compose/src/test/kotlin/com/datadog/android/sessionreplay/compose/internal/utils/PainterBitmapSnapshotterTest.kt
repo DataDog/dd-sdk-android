@@ -12,6 +12,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -50,6 +51,8 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.lang.ref.Reference
+import java.lang.ref.WeakReference
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -343,6 +346,52 @@ internal class PainterBitmapSnapshotterTest {
     }
 
     @Test
+    fun `M stop observing state W snapshot() { snapshotter collected }`(forge: Forge) {
+        // Given
+        val fakeState = mutableStateOf(forge.anInt())
+        val stateObserver = SnapshotStateObserver { it() }
+        val fakeSnapshotterRef = WeakReference(startedSnapshotter(stateObserver))
+        var notificationCount = 0
+        val fakeScope = Any()
+        stateObserver.observeReads(fakeScope, { _: Any -> notificationCount++ }) { fakeState.value }
+        fakeSnapshotterRef.awaitCollection()
+
+        // When
+        repeat(2) {
+            fakeState.value = fakeState.value xor 1
+            Snapshot.sendApplyNotifications()
+        }
+
+        // Then
+        assertThat(fakeSnapshotterRef.get()).isNull()
+        assertThat(notificationCount).isEqualTo(1)
+        Reference.reachabilityFence(fakeScope)
+    }
+
+    @Test
+    fun `M keep observing state W snapshot() { snapshotter in use }`(forge: Forge) {
+        // Given
+        val fakeState = mutableStateOf(forge.anInt())
+        val stateObserver = SnapshotStateObserver { it() }
+        val fakeSnapshotter = startedSnapshotter(stateObserver)
+        var notificationCount = 0
+        val fakeScope = Any()
+        stateObserver.observeReads(fakeScope, { _: Any -> notificationCount++ }) { fakeState.value }
+        WeakReference(fakeSnapshotter).awaitCollection()
+
+        // When
+        repeat(2) {
+            fakeState.value = fakeState.value xor 1
+            Snapshot.sendApplyNotifications()
+        }
+
+        // Then
+        assertThat(notificationCount).isEqualTo(2)
+        Reference.reachabilityFence(fakeSnapshotter)
+        Reference.reachabilityFence(fakeScope)
+    }
+
+    @Test
     fun `M keep encoded bitmap alive after eviction W snapshot()`() {
         // Given
         val fakeBudget = (SNAPSHOTS_PER_BUDGET * ARGB_BYTES * fakeWidth * fakeHeight).coerceAtLeast(MIN_ENTRY_BYTES)
@@ -426,6 +475,25 @@ internal class PainterBitmapSnapshotterTest {
         alpha: Float = 1f
     ): Bitmap? = snapshot(stubBitmap, painter, stubLayoutInfo, drawSize, alpha, colorFilter, mockInternalLogger)
 
+    private fun startedSnapshotter(stateObserver: SnapshotStateObserver): PainterBitmapSnapshotter {
+        val snapshotter = PainterBitmapSnapshotter(stateObserver = stateObserver)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> {
+                Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888)
+            }.thenReturn(mockSnapshot)
+            mockConstruction(Canvas::class.java).use {
+                snapshotter.snapshotMask(RecordingPainter())
+            }
+        }
+        return snapshotter
+    }
+
+    private fun WeakReference<*>.awaitCollection() {
+        repeat(GC_ATTEMPTS) {
+            if (get() != null) System.gc()
+        }
+    }
+
     internal enum class Change {
         MASK_CONTENT, INTRINSIC_STATE, INVALIDATION_STATE, TINT, SIZE, ALPHA, DENSITY, DIRECTION
     }
@@ -464,5 +532,6 @@ internal class PainterBitmapSnapshotterTest {
         const val SNAPSHOTS_PER_BUDGET = 4
         const val ARGB_BYTES = 4
         const val MIN_ENTRY_BYTES = 4096
+        const val GC_ATTEMPTS = 10
     }
 }
