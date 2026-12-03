@@ -602,10 +602,12 @@ internal class EvaluationsManager(
     // The timer runs on elapsed time, and expiryNow also counts elapsed time, so a backward wall-clock step does not
     // delay expiry. A forward step can make expiry earlier than the timer; the read-time check then applies it.
     private fun onProofTimer(signing: ResponseSigningState, token: Any) {
+        var deadline = Long.MAX_VALUE
         val early = synchronized(initializationTerminalLock) {
-            proofExpiryToken === token && expiryNowLocked(signing) < proofExpiresAt
+            deadline = proofExpiresAt
+            proofExpiryToken === token && expiryNowLocked(signing) < deadline
         }
-        if (early) scheduleProofTimer(signing, token) else onProofExpired(signing, token)
+        if (early) scheduleProofTimer(signing, token) else onProofExpired(signing, token, deadline)
     }
 
     /**
@@ -619,16 +621,16 @@ internal class EvaluationsManager(
         val check = synchronized(initializationTerminalLock) {
             proofExpiryToken?.let { token ->
                 when {
-                    expiryNowLocked(signing) >= proofExpiresAt -> ProofCheck(token, ProofTime.EXPIRED)
+                    expiryNowLocked(signing) >= proofExpiresAt -> ProofCheck(token, ProofTime.EXPIRED, proofExpiresAt)
                     now + ResponseSigningState.CLOCK_STEP_ALLOWANCE_SECONDS < proofVerifiedAt ->
-                        ProofCheck(token, ProofTime.CLOCK_BEHIND)
-                    clockStep != null -> ProofCheck(token, ProofTime.VALID)
+                        ProofCheck(token, ProofTime.CLOCK_BEHIND, proofExpiresAt)
+                    clockStep != null -> ProofCheck(token, ProofTime.VALID, proofExpiresAt)
                     else -> null
                 }
             }
         } ?: return
         when (check.time) {
-            ProofTime.EXPIRED -> onProofExpired(signing, check.token)
+            ProofTime.EXPIRED -> onProofExpired(signing, check.token, check.deadline)
             ProofTime.CLOCK_BEHIND -> onClockBehind(signing, check.token)
             ProofTime.VALID -> onClockRestored(check.token)
         }
@@ -639,7 +641,7 @@ internal class EvaluationsManager(
 
     private enum class ProofTime { EXPIRED, CLOCK_BEHIND, VALID }
 
-    private class ProofCheck(val token: Any, val time: ProofTime)
+    private class ProofCheck(val token: Any, val time: ProofTime, val deadline: Long)
 
     private class ProofTimer(val token: Any, val cancelPrevious: (() -> Unit)?)
 
@@ -699,14 +701,18 @@ internal class EvaluationsManager(
     }
 
     // Without expireVerifiedFlags, expiry has two phases: at expires-at the client goes Stale and the same timer moves
-    // to the end of the stale limit; there it expires as with expireVerifiedFlags.
-    private fun onProofExpired(signing: ResponseSigningState, token: Any) {
-        if (!enterStalePhase(signing, token)) expireProof(signing, token)
+    // to the end of the stale limit; there it expires as with expireVerifiedFlags. A caller passes the deadline that it
+    // saw pass: when another caller has moved that deadline, this one has nothing left to do.
+    private fun onProofExpired(signing: ResponseSigningState, token: Any, deadline: Long) {
+        enterStalePhase(signing, token, deadline)?.let { expireProof(signing, token, it) }
     }
 
-    private fun enterStalePhase(signing: ResponseSigningState, token: Any): Boolean {
-        val started = synchronized(initializationTerminalLock) {
-            proofExpiryToken === token && startStalePhaseLocked(signing)
+    // Returns the deadline that expireProof must match, or null when no expiry is due now.
+    private fun enterStalePhase(signing: ResponseSigningState, token: Any, deadline: Long): Long? {
+        var started = false
+        val expiry = synchronized(initializationTerminalLock) {
+            if (proofExpiryToken !== token || proofExpiresAt != deadline) return null
+            startStalePhaseLocked(signing).also { started = it == null }
         }
         if (started) {
             effects.drain()
@@ -718,15 +724,17 @@ internal class EvaluationsManager(
             )
             scheduleProofTimer(signing, token)
         }
-        return started
+        return expiry
     }
 
-    private fun expireProof(signing: ResponseSigningState, token: Any) {
-        val staleLimit = stalePhase
-        val expireFlags = signing.configuration.expireVerifiedFlags || staleLimit
+    private fun expireProof(signing: ResponseSigningState, token: Any, deadline: Long) {
+        var staleLimit = false
+        var expireFlags = false
         val cancelTimer = synchronized(initializationTerminalLock) {
             val stepCurrent = clockStep?.revision == stateRevision
-            if (proofExpiryToken !== token) return
+            if (proofExpiryToken !== token || proofExpiresAt != deadline) return
+            staleLimit = stalePhase
+            expireFlags = signing.configuration.expireVerifiedFlags || staleLimit
             // The caller saw this proof expire; the clock is not read again, so a rollback cannot skip it. The
             // snapshot is retired even when no state change applies, for example in Error after a failed switch.
             if (expireFlags) flagsRepository.retireVerifiedFlags(proofExpiresAt)
@@ -760,9 +768,11 @@ internal class EvaluationsManager(
 
     /**
      * The first phase of a stale expiry: Stale where expiry applies, and the timer deadline moves to the end of the
-     * stale limit. Returns false with expireVerifiedFlags, in the second phase, or when no stale state applies.
+     * stale limit. Returns null when the stale phase starts. Otherwise returns the deadline that expireProof must
+     * match: the current deadline with expireVerifiedFlags, in the second phase, or when no stale state applies, and
+     * the end of the stale limit when it has already passed, for example with a zero stale age.
      */
-    private fun startStalePhaseLocked(signing: ResponseSigningState): Boolean {
+    private fun startStalePhaseLocked(signing: ResponseSigningState): Long? {
         val stepCurrent = clockStep?.revision == stateRevision
         val applies = expiryAppliesLocked(expireFlags = false)
         val starts = !signing.configuration.expireVerifiedFlags && !stalePhase &&
@@ -771,10 +781,12 @@ internal class EvaluationsManager(
             stalePhase = true
             proofExpiresAt = signing.staleDeadline(proofExpiresAt)
             clockStep = null
-            // A clock step already published Stale.
-            if (applies && !stepCurrent) enqueueState(FlagsClientState.Stale)
         }
-        return starts
+        // The stale limit has passed too: expire now, without a Stale step.
+        val expiry = if (!starts || expiryNowLocked(signing) >= proofExpiresAt) proofExpiresAt else null
+        // A clock step already published Stale.
+        if (expiry == null && applies && !stepCurrent) enqueueState(FlagsClientState.Stale)
+        return expiry
     }
 
     private fun failureMessage(networkFailed: Boolean, authorizationRejected: Boolean): String = when {

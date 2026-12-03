@@ -446,6 +446,29 @@ internal class ResponseSigningClientTest {
         assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
     }
 
+    @ParameterizedTest(name = "max stale age {0} ms")
+    @ValueSource(longs = [0L, 60_000L])
+    fun `M go to error without Stale W first expiry check is after the stale limit {required}`(maxStaleAgeMs: Long) {
+        // Given
+        create(ResponseSigningMode.REQUIRED, maxStaleAgeMs = maxStaleAgeMs)
+        testedClient.setEvaluationContext(EvaluationContext("subject"), null)
+        queue.removeFirst().run()
+        val states = mutableListOf<FlagsClientState>()
+        testedClient.state.addListener(object : FlagsStateListener {
+            override fun onStateChanged(newState: FlagsClientState) {
+                states += newState
+            }
+        })
+        states.clear()
+        // When the timer runs after both expires-at and the stale limit
+        advanceClock(PROOF_WINDOW_SECONDS + maxStaleAgeMs / 1000)
+        // Then
+        assertThat(states).doesNotContain(FlagsClientState.Stale)
+        assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
+        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
+        assertThat(userMessages).anyMatch { it.contains("maximum stale age") }
+    }
+
     @Test
     fun `M fail with expired-proof W proof expires before installation {required, max stale age 0}`() {
         // Given a response with 1 s left, and a clock that passes expires-at after verification
