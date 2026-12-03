@@ -214,7 +214,7 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
-         * Experimental. Sets the maximum age of the served flags, measured from the receipt of the last response.
+         * Sets the maximum age of the served flags, measured from the receipt of the last response.
          *
          * When the age reaches the limit, the client stops serving the flags, its state changes to
          * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsMaxStaleAgeException], and
@@ -229,7 +229,6 @@ data class FlagsConfiguration internal constructor(
          * @param maxStaleAgeMs the maximum age in milliseconds. A negative value becomes 0.
          * @return this [Builder] instance for method chaining.
          */
-        @ExperimentalFlagsApi
         fun maxStaleAge(maxStaleAgeMs: Long): Builder = apply {
             this.maxStaleAgeMs = maxStaleAgeMs.coerceAtLeast(0L)
         }

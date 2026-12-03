@@ -129,12 +129,11 @@ val flagsConfig = FlagsConfiguration.Builder()
 - If the server ignores a selection, the SDK loads the full flag configuration and logs an error with the reason. A reason that the SDK does not know is reported as `unknown`.
 - With a custom flag endpoint, the proxy must forward the `DD-Flag-Selection-Ignored` response header. Otherwise, the SDK cannot report a selection that the server ignored.
 
-#### Limit the age of served flags (experimental)
+#### Limit the age of served flags
 
-`maxStaleAge(maxStaleAgeMs)` sets the maximum age of the flags that the client serves. It is experimental and requires `@OptIn(ExperimentalFlagsApi::class)`. The API can change or be removed in a minor release.
+`maxStaleAge(maxStaleAgeMs)` sets the maximum age of the flags that the client serves.
 
 ```kotlin
-@OptIn(ExperimentalFlagsApi::class)
 val flagsConfig = FlagsConfiguration.Builder()
     .maxStaleAge(8 * 60 * 60 * 1000L) // 8 hours
     .build()

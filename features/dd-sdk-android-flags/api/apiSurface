@@ -1,7 +1,6 @@
 interface com.datadog.android.flags.EvaluationContextCallback
   fun onSuccess()
   fun onFailure(error: Throwable)
-annotation com.datadog.android.flags.ExperimentalFlagsApi
 enum com.datadog.android.flags.ExperimentationOptOutMode
   - DISABLED
   - IMMEDIATE

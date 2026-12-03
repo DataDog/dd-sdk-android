@@ -4,8 +4,6 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-@file:OptIn(ExperimentalFlagsApi::class)
-
 package com.datadog.android.flags.integration
 
 import com.datadog.android.api.InternalLogger
@@ -14,7 +12,6 @@ import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.stub.StubDataStoreHandler
 import com.datadog.android.core.stub.StubSDKCore
 import com.datadog.android.core.stub.StubScheduledExecutorService
-import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.Flags
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
