@@ -100,6 +100,8 @@ internal class StructuredFields private constructor(private val text: String, pr
 
     private fun parameters(): List<Pair<String, SfBareItem>> {
         val parameters = mutableListOf<Pair<String, SfBareItem>>()
+        // A set, so that a field line with many parameters costs linear time.
+        val keys = HashSet<String>()
         while (peek() == ';') {
             index++
             skipSpaces()
@@ -110,7 +112,7 @@ internal class StructuredFields private constructor(private val text: String, pr
             } else {
                 SfBareItem.Bool(true)
             }
-            check(parameters.none { it.first == key })
+            check(keys.add(key))
             parameters.add(key to value)
         }
         return parameters

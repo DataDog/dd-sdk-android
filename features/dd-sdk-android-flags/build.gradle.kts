@@ -94,6 +94,6 @@ datadogBuild {
 
 // Shared response-signing fixtures are git-ignored. The single-fit task fetches every pinned source, so one task
 // owns the destinations and parallel builds do not write them twice.
-tasks.matching { it.name.startsWith("process") && it.name.endsWith("UnitTestJavaRes") }.configureEach {
+tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
     dependsOn(":reliability:single-fit:flags:pullFeatureFlagsFixtures")
 }

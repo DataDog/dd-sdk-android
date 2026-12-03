@@ -21,6 +21,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.PublicKey
+import java.util.Locale
 
 /**
  * The response signing v1 rules that the shared corpus does not cover, or covers only with a fixed key
@@ -154,13 +155,132 @@ internal class ResponseSigningV1Test {
         assertRejected(result, ResponseSigningReason.UNAVAILABLE_CRYPTO, ResponseSigningV1.CRYPTO_PROVIDER)
     }
 
+    @Test
+    fun `M check the low-s bound W verifySignature() {s is n over 2, s is n over 2 plus 1}`() {
+        // Given
+        val request = V1TestSigner.request()
+        val half = V1TestSigner.P256_N.shiftRight(1)
+        val atHalf = sign(request) { raw -> raw.copyOf(32) + V1TestSigner.unsigned(half) }
+        val aboveHalf = sign(request) { raw -> raw.copyOf(32) + V1TestSigner.unsigned(half + BigInteger.ONE) }
+
+        // When
+        val atHalfResult = verify(request, atHalf)
+        val aboveHalfResult = verify(request, aboveHalf)
+
+        // Then
+        assertRejected(atHalfResult, ResponseSigningReason.INVALID_SIGNATURE, ResponseSigningV1.SIGNATURE_MISMATCH)
+        assertRejected(aboveHalfResult, ResponseSigningReason.INVALID_PROOF, ResponseSigningV1.SIGNATURE_HIGH_S)
+    }
+
+    @Test
+    fun `M reject W checkResponse() {request outside the v1 shape}`() {
+        // Given
+        val valid = V1TestSigner.request()
+        val requests = listOf(
+            valid.newBuilder().method("PUT", valid.body).build(),
+            valid.newBuilder().url("http://preview.ff-cdn.datad0g.com/precompute-assignments").build(),
+            valid.newBuilder().url("https://user:pass@preview.ff-cdn.datad0g.com/precompute-assignments").build(),
+            valid.newBuilder().url("https://preview.ff-cdn.datad0g.com/precompute-assignments#fragment").build(),
+            V1TestSigner.request(body = "a".repeat(ResponseSigningV1.MAX_REQUEST_BYTES + 1))
+        )
+
+        // When
+        val results = requests.map { verify(it, sign(it)) }
+
+        // Then
+        results.forEach {
+            assertRejected(it, ResponseSigningReason.UNSUPPORTED_REQUEST, ResponseSigningV1.REQUEST_SHAPE)
+        }
+    }
+
+    @Test
+    fun `M reject W checkResponse() {Accept-Signature outside the profile}`() {
+        // Given
+        val accept = V1TestSigner.acceptSignature()
+        val requests = listOf(
+            accept.replace(".v1\"", ".v2\""),
+            accept.replace("ecdsa-p256-sha256", "ecdsa-p384-sha384"),
+            V1TestSigner.acceptSignature(nonce = V1TestSigner.NONCE.uppercase(Locale.US)),
+            accept.replace("(\"@status\"", "(\"@status\" \"@status\"")
+        ).map { V1TestSigner.request(acceptSignature = it) } +
+            V1TestSigner.request().newBuilder().addHeader("Accept-Signature", accept).build()
+
+        // When
+        val results = requests.map { verify(it, sign(it)) }
+
+        // Then
+        results.forEach {
+            assertRejected(it, ResponseSigningReason.UNSUPPORTED_REQUEST, ResponseSigningV1.ACCEPT_SIGNATURE)
+        }
+    }
+
+    @Test
+    fun `M reject W checkResponse() {two Content-Digest field lines}`() {
+        // Given
+        val valid = V1TestSigner.request()
+        val request = valid.newBuilder()
+            .addHeader("Content-Digest", checkNotNull(valid.header("Content-Digest")))
+            .build()
+
+        // When
+        val result = verify(request, sign(request))
+
+        // Then
+        assertRejected(result, ResponseSigningReason.UNSUPPORTED_REQUEST, ResponseSigningV1.REQUEST_DIGEST)
+    }
+
+    @Test
+    fun `M reject with the first rule W checkResponse() + verifySignature() {expired proof and changed body}`() {
+        // Given
+        val request = V1TestSigner.request()
+
+        // When
+        val result = verify(request, sign(request), body = BODY + ' '.code.toByte(), now = fakeNow + 300)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.EXPIRED_PROOF, ResponseSigningV1.RESPONSE_TIME)
+    }
+
+    @Test
+    fun `M accept W checkResponse() + verifySignature() {body and leaf at the size limits}`(forge: Forge) {
+        // Given
+        fakeLeaf = ByteArray(ResponseSigningV1.MAX_CERTIFICATE_BYTES) { forge.anInt().toByte() }
+        val request = V1TestSigner.request()
+        val body = ByteArray(ResponseSigningV1.MAX_RESPONSE_BYTES)
+        val headers = V1TestSigner.sign(fakeKeys, fakeLeaf, fakeChain, request, body, fakeNow)
+
+        // When
+        val result = verify(request, headers, body)
+
+        // Then
+        assertThat((result as ResponseResult.Accepted).value.leafCertificate).isEqualTo(fakeLeaf)
+    }
+
+    @Test
+    fun `M reject W checkResponse() {three intermediates, the last over the size limit}`() {
+        // Given
+        fakeChain = listOf(
+            ByteArray(ResponseSigningV1.MAX_CERTIFICATE_BYTES),
+            ByteArray(ResponseSigningV1.MAX_CERTIFICATE_BYTES),
+            ByteArray(ResponseSigningV1.MAX_CERTIFICATE_BYTES + 3)
+        )
+        val request = V1TestSigner.request()
+
+        // When
+        val result = verify(request, sign(request))
+
+        // Then
+        assertRejected(result, ResponseSigningReason.INVALID_PROOF, ResponseSigningV1.CERTIFICATE_SIZE)
+    }
+
     private fun verify(
         request: Request,
         headers: Headers,
         body: ByteArray = BODY,
-        leafPublicKey: PublicKey = fakeKeys.public
+        leafPublicKey: PublicKey = fakeKeys.public,
+        now: Long = fakeNow
     ): ResponseResult<ParsedProof> =
-        when (val parsed = testedVerifier.checkResponse(request, 200, headers, body, fakeNow)) {
+        when (val parsed = testedVerifier.checkResponse(request, 200, headers, body, now)) {
             is ResponseResult.Accepted -> testedVerifier.verifySignature(parsed.value, leafPublicKey)
             is ResponseResult.Rejected -> parsed
         }

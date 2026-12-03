@@ -8,7 +8,9 @@ package com.datadog.android.flags.internal.signing.rfc9421
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
+import java.time.Duration
 
 internal class StructuredFieldsTest {
 
@@ -80,6 +82,30 @@ internal class StructuredFieldsTest {
             assertThatThrownBy { StructuredFields.dictionary(text, RULE) }
                 .describedAs(text)
                 .isInstanceOfSatisfying(SigningCheckException::class.java) { assertThat(it.rule).isEqualTo(RULE) }
+        }
+    }
+
+    @Test
+    fun `M fail with the caller rule W dictionary() {decimal without fraction or tab in string}`() {
+        // Given
+        val invalid = listOf("ffe=1.", "ffe=\"a\tb\"")
+
+        // When / Then
+        invalid.forEach { text ->
+            assertThatThrownBy { StructuredFields.dictionary(text, RULE) }
+                .describedAs(text)
+                .isInstanceOfSatisfying(SigningCheckException::class.java) { assertThat(it.rule).isEqualTo(RULE) }
+        }
+    }
+
+    @Test
+    fun `M parse in linear time W dictionary() {many distinct parameters}`() {
+        // Given
+        val line = "other=1" + (0 until 50_000).joinToString("") { ";k$it" }
+
+        // When / Then
+        assertTimeoutPreemptively(Duration.ofSeconds(2)) {
+            assertThat(StructuredFields.dictionary(line, RULE)).hasSize(1)
         }
     }
 

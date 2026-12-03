@@ -25,7 +25,7 @@ import java.security.PublicKey
  *
  * @param providerName the JCA provider of the signature check (see [DEFAULT_SIGNING_PROVIDER]).
  */
-// Rule numbers and wire sizes are frozen protocol constants; one private function for each profile step.
+// Rule numbers and wire sizes are frozen protocol constants.
 @Suppress("MagicNumber", "TooManyFunctions")
 internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGNING_PROVIDER) {
 
@@ -72,6 +72,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
      * @param leafPublicKey the public key of [ParsedProof.leafCertificate].
      */
     fun verifySignature(proof: ParsedProof, leafPublicKey: PublicKey): ResponseResult<ParsedProof> = result {
+        // Step 10: the response body matches its `Content-Digest`.
         val digest = digest(proof.digestHeader, RESPONSE_DIGEST_SYNTAX)
         v1Check(digest.contentEquals(proof.bodySha256), RESPONSE_DIGEST)
         val signature = der(proof.signature)
@@ -91,6 +92,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
     private fun parse(request: Request, status: Int, headers: Headers, body: ByteArray, now: Long): ParsedProof {
         v1Check(body.size <= MAX_RESPONSE_BYTES, RESPONSE_TOO_LARGE)
         val sent = signedRequest(request)
+        // Step 2: only a 200 response carries a v1 proof.
         v1Check(status == 200, RESPONSE_STATUS)
         val proof = proof(headers)
         val covered = covered(proof.input, sent, request)
@@ -164,10 +166,9 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
 
     // Step 6: the leaf and chain header rules. Only the encoding: the caller reads the certificates.
     private fun chain(value: String): List<ByteArray> {
-        val maxEntry = ((MAX_CERTIFICATE_BYTES + 2) / 3) * 4
-        v1Check(value.length <= MAX_INTERMEDIATES * (maxEntry + 1), CHAIN_COUNT)
+        // Count the entries before the split; each entry then has the certificateBytes size limit.
+        v1Check(value.count { it == ',' } < MAX_INTERMEDIATES, CHAIN_COUNT)
         val entries = value.split(',')
-        v1Check(entries.size in 1..MAX_INTERMEDIATES, CHAIN_COUNT)
         return entries.map { certificateBytes(it, CHAIN_ENCODING) }
     }
 
@@ -372,7 +373,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         const val SIGNATURE_HIGH_S = "signature-high-s"
         const val SIGNATURE_MISMATCH = "signature-mismatch"
 
-        /** Android only: the JCA provider (see [DEFAULT_SIGNING_PROVIDER]) or its ECDSA is missing. */
+        /** Android only: the JCA provider of the verifier, or its ECDSA, is missing. */
         const val CRYPTO_PROVIDER = "crypto-provider"
         // endregion
 
