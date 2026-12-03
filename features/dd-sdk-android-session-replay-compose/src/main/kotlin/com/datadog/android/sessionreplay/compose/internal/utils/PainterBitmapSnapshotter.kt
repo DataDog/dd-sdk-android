@@ -9,6 +9,8 @@ package com.datadog.android.sessionreplay.compose.internal.utils
 import android.graphics.Bitmap
 import androidx.annotation.UiThread
 import androidx.collection.LruCache
+import androidx.compose.runtime.snapshots.ObserverHandle
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
@@ -22,12 +24,15 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.datadog.android.api.InternalLogger
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.ceil
 
-internal class PainterBitmapSnapshotter(maxCacheBytes: Int = MAX_CACHE_BYTES) {
+internal class PainterBitmapSnapshotter(
+    maxCacheBytes: Int = MAX_CACHE_BYTES,
     // Invalidate on state writes rather than comparing values: since Compose 1.10, VectorPainter
     // signals content changes by writing Unit to a neverEqualPolicy state.
-    private val stateObserver = SnapshotStateObserver { notify -> notify() }
+    private val stateObserver: SnapshotStateObserver = SnapshotStateObserver { notify -> notify() }
+) {
     private val onStateChanged: (StateDependencies) -> Unit = { it.isChanged = true }
     private var isObservingState = false
 
@@ -135,6 +140,7 @@ internal class PainterBitmapSnapshotter(maxCacheBytes: Int = MAX_CACHE_BYTES) {
     private fun startObservingState() {
         if (!isObservingState) {
             stateObserver.start()
+            stateObserver.stopWhenCollected(WeakReference(this))
             isObservingState = true
         }
     }
@@ -211,4 +217,20 @@ internal class PainterBitmapSnapshotter(maxCacheBytes: Int = MAX_CACHE_BYTES) {
         const val MIN_CACHED_SNAPSHOTS = 4
         const val ARGB_8888_BYTES = 4
     }
+}
+
+// Compose keeps a started observer, and the states it observed, in a process-wide list until it is stopped.
+// Nothing tells the owner that recording ended, so stop the observer on the first snapshot apply after the
+// owner has been garbage collected. The callback must not reference the owner.
+internal fun SnapshotStateObserver.stopWhenCollected(owner: WeakReference<*>) {
+    val observer = this
+    val registration = AtomicReference<ObserverHandle>()
+    registration.set(
+        Snapshot.registerApplyObserver { _, _ ->
+            if (owner.get() == null) {
+                observer.stop()
+                registration.get()?.dispose()
+            }
+        }
+    )
 }
