@@ -391,6 +391,39 @@ internal class FlagsFeatureTest {
     }
 
     @Test
+    fun `M create no executor W maxStaleAgeScheduler() { feature stopped }`() {
+        // Given
+        testedFeature.onStop()
+
+        // When
+        val cancel = testedFeature.maxStaleAgeScheduler.schedule(60_000) {}
+
+        // Then
+        verify(mockSdkCore, never()).createScheduledExecutorService(any())
+        assertDoesNotThrow { cancel() }
+    }
+
+    @Test
+    fun `M create an executor W maxStaleAgeScheduler() { feature restarted }`() {
+        // Given
+        val executor = ScheduledThreadPoolExecutor(1)
+        whenever(mockSdkCore.createScheduledExecutorService("flags-max-stale-age")) doReturn executor
+        testedFeature.onInitialize(mockContext)
+        testedFeature.onStop()
+        testedFeature.onInitialize(mockContext)
+
+        try {
+            // When
+            testedFeature.maxStaleAgeScheduler.schedule(60_000) {}
+
+            // Then
+            assertThat(executor.queue).hasSize(1)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun `M remove scheduled task W initializationTimeoutScheduler() { timeout is canceled }`() {
         // Given
         val executor = ScheduledThreadPoolExecutor(1)

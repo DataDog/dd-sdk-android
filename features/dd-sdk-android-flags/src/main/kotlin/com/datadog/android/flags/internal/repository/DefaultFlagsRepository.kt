@@ -22,7 +22,6 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 internal class DefaultFlagsRepository(
@@ -48,10 +47,10 @@ internal class DefaultFlagsRepository(
         operator fun get(key: String): PrecomputedFlag? =
             if (obfuscation == null) flags[key] else obfuscation.encode(key)?.let { flags[it] }
     }
-    private val atomicState = AtomicReference<FlagsState?>(null)
 
-    // Set when maxStaleAge retires the served flags; a new installation clears it.
-    private val retiredByAge = AtomicBoolean(false)
+    // Holds the served flags, null before the first flags, or RETIRED after maxStaleAge. One reference holds both the
+    // flags and the retirement, so an installation cannot overwrite a concurrent retirement.
+    private val atomicState = AtomicReference<FlagsState?>(null)
     private val obfuscationSupported = (featureSdkCore as? InternalSdkCore)?.source == "android"
 
     private val readableState: FlagsState?
@@ -59,11 +58,10 @@ internal class DefaultFlagsRepository(
 
     // Flags past maxStaleAge stay retired: only a new installation serves flags again.
     private fun currentState(): FlagsState? {
-        val state = atomicState.get()
-        if (state == null || !maxStaleAge.isPast(state.receivedElapsedMs)) return state
-        @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable state.
-        if (atomicState.compareAndSet(state, null)) retiredByAge.set(true)
-        return null
+        val state = atomicState.get()?.takeIf { it !== RETIRED }
+        val expired = state != null && maxStaleAge.isPast(state.receivedElapsedMs)
+        if (expired) atomicState.compareAndSet(state, RETIRED)
+        return state.takeUnless { expired }
     }
 
     @Suppress("UnsafeThirdPartyFunctionCall") // CountDownLatch rejects negative counts; 1 is valid.
@@ -97,7 +95,7 @@ internal class DefaultFlagsRepository(
                         it.lastUpdateTimestamp,
                         featureSdkCore.timeProvider.getDeviceTimestampMillis()
                     )
-                ).takeIf { state -> !retiredByAge.get() && atomicState.compareAndSet(null, state) }
+                ).takeIf { state -> atomicState.compareAndSet(null, state) }
             }
         } finally {
             persistenceLoadedLatch.countDown()
@@ -118,8 +116,7 @@ internal class DefaultFlagsRepository(
         val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, receivedElapsedMs)
 
         val previousState = atomicState.getAndSet(newState)
-        retiredByAge.set(false)
-        val firstInstallation = previousState == null ||
+        val firstInstallation = previousState == null || previousState === RETIRED ||
             (previousState.obfuscation != null && !obfuscationSupported)
         persistenceLoadedLatch.countDown()
 
@@ -200,11 +197,10 @@ internal class DefaultFlagsRepository(
         return FlagEvaluationSnapshot(flag, state.context, state.observeFullEvaluationData, state.telemetryTargetingKey)
     }
 
-    // A newer installation can race with the retirement flag, so the served state decides first.
-    override fun isPastMaxStaleAge(): Boolean = currentState() == null && retiredByAge.get()
+    override fun isPastMaxStaleAge(): Boolean = currentState() == null && atomicState.get() === RETIRED
 
     override fun maxStaleAgeRemainingMs(): Long? =
-        atomicState.get()?.let { maxStaleAge.remainingMs(it.receivedElapsedMs) }
+        atomicState.get()?.takeIf { it !== RETIRED }?.let { maxStaleAge.remainingMs(it.receivedElapsedMs) }
 
     override fun waitForPersistenceLoad() {
         try {
@@ -226,5 +222,8 @@ internal class DefaultFlagsRepository(
     companion object {
         const val ERROR_SAVING_FLAGS_STATE = "Failed to save flags state to persistent storage"
         private const val PERSISTENCE_LOAD_TIMEOUT_MS = 100L
+
+        // Marks flags retired by maxStaleAge. It is compared by identity and is never served.
+        private val RETIRED = FlagsState(EvaluationContext.EMPTY, emptyMap(), null, false, Long.MIN_VALUE)
     }
 }

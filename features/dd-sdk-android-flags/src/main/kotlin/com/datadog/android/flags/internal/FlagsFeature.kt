@@ -122,14 +122,20 @@ internal class FlagsFeature(
     private val maxStaleAgeExecutorLock = Any()
     private var maxStaleAgeExecutor: ScheduledExecutorService? = null
 
+    // Set when the feature stops, so a late timer cannot create an executor that nothing shuts down.
+    private var maxStaleAgeStopped = false
+
     internal val maxStaleAgeScheduler = InitializationTimeoutScheduler { delayMs, action ->
-        val future = getOrCreateMaxStaleAgeExecutor().scheduleSafe(
-            operationName = MAX_STALE_AGE_OPERATION_NAME,
-            delay = delayMs.coerceAtLeast(0),
-            unit = TimeUnit.MILLISECONDS,
-            internalLogger = sdkCore.internalLogger,
-            runnable = { action() }
-        )
+        // Scheduling under the lock keeps onStop from shutting the executor down between its lookup and the call.
+        val future = synchronized(maxStaleAgeExecutorLock) {
+            getOrCreateMaxStaleAgeExecutorLocked()?.scheduleSafe(
+                operationName = MAX_STALE_AGE_OPERATION_NAME,
+                delay = delayMs.coerceAtLeast(0),
+                unit = TimeUnit.MILLISECONDS,
+                internalLogger = sdkCore.internalLogger,
+                runnable = { action() }
+            )
+        }
         val cancellation: () -> Unit = {
             future?.cancel(false)
         }
@@ -151,6 +157,7 @@ internal class FlagsFeature(
         }
         isDebugBuild = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         isInitialized = true
+        synchronized(maxStaleAgeExecutorLock) { maxStaleAgeStopped = false }
         (flagSelectionResult as? FlagSelectionResult.Dropped)?.let {
             sdkCore.internalLogger.logDroppedFlagSelection(it.error)
         }
@@ -171,19 +178,25 @@ internal class FlagsFeature(
         }
         clients.forEach { (it as? DatadogFlagsClient)?.stop() }
         synchronized(maxStaleAgeExecutorLock) {
+            maxStaleAgeStopped = true
             maxStaleAgeExecutor.also { maxStaleAgeExecutor = null }
         }?.shutdownSafely()
     }
 
-    private fun getOrCreateMaxStaleAgeExecutor(): ScheduledExecutorService = synchronized(maxStaleAgeExecutorLock) {
-        maxStaleAgeExecutor ?: sdkCore.createScheduledExecutorService(MAX_STALE_AGE_EXECUTOR_NAME).also { executor ->
-            // A replaced timer leaves the queue at once, and shutdown drops the timers that are left.
-            if (executor is ScheduledThreadPoolExecutor) {
-                executor.removeOnCancelPolicy = true
-                executor.executeExistingDelayedTasksAfterShutdownPolicy = false
-            }
-            maxStaleAgeExecutor = executor
+    // Callers hold maxStaleAgeExecutorLock.
+    private fun getOrCreateMaxStaleAgeExecutorLocked(): ScheduledExecutorService? = when {
+        maxStaleAgeStopped -> null
+        else -> maxStaleAgeExecutor ?: createMaxStaleAgeExecutor().also { maxStaleAgeExecutor = it }
+    }
+
+    private fun createMaxStaleAgeExecutor(): ScheduledExecutorService {
+        val executor = sdkCore.createScheduledExecutorService(MAX_STALE_AGE_EXECUTOR_NAME)
+        // A replaced timer leaves the queue at once, and shutdown drops the timers that are left.
+        if (executor is ScheduledThreadPoolExecutor) {
+            executor.removeOnCancelPolicy = true
+            executor.executeExistingDelayedTasksAfterShutdownPolicy = false
         }
+        return executor
     }
 
     private fun createDataWriter(): RecordWriter = ExposureEventRecordWriter(sdkCore)

@@ -1079,6 +1079,17 @@ internal class DefaultFlagsRepositoryTest {
         assertThat(testedRepository.getAssignmentsSnapshot()).isNull()
     }
 
+    @Test
+    fun `M report the expiry W isPastMaxStaleAge() {flags past the limit on arrival}`() {
+        // Given
+        val repository = maxStaleAgeRepository(0L)
+        repository.installFlagsAndContext(testContext, singleFlagMap).complete {}
+
+        // When / Then
+        assertThat(repository.isPastMaxStaleAge()).isTrue()
+        assertThat(repository.getAssignmentsSnapshot()).isNull()
+    }
+
     // endregion
 
     private fun maxStaleAge(limitMs: Long) = MaxStaleAge(limitMs) { fakeElapsedMs }
