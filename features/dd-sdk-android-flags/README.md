@@ -112,7 +112,8 @@ A failure has the cross-SDK reason code of the table below and a rule code. The 
 `rule` telemetry property and to the maintainer log. It is never in the user message, and it adds no
 telemetry identity. The rule codes and their check order are in the shared corpus `README.md`. Android reports
 the corpus codes for the RC certificate profile rules: `leaf-san`, `name-constraints`,
-`name-constraints-permitted` and `leaf-site-host`. Android adds three rule codes:
+`name-constraints-permitted`, `leaf-site-host` and `intermediate-san`. `chain-count` and `certificate-size` are
+`invalid-proof`, also for the pinned root. Android adds three rule codes:
 
 - `request-shape` (`unsupported-request`): not a POST over HTTPS, user info, a fragment, or a body over 1 MiB.
 - `minimum-leaf-not-before` (`invalid-proof`): a covered value that is not canonical unix seconds.
@@ -124,6 +125,9 @@ A response carries the leaf in `x-datadog-feature-flags-signing-certificate` and
 
 - The leaf has a SAN with dNSName entries only. One entry equals the leaf host of the endpoint
   (`ff-cdn.datad0g.com` for staging), ASCII case-insensitive. The SDK does not use the request host.
+- Each leaf SAN name and each permitted subtree is an LDH host name: 1 to 253 bytes, and labels of 1 to 63 letters,
+  digits and hyphens, with no hyphen at either end. So a wildcard, an underscore and an empty label reject.
+- An intermediate has no SAN, critical or not (`intermediate-san`). The SDK does not check the root SAN.
 - An intermediate can have a critical nameConstraints extension with permitted dNSName subtrees only. Each leaf SAN
   entry must be inside the subtrees of each constrained intermediate. The leaf and the root cannot have one.
 - The leaf extended key usage is required and contains codeSigning. Other purposes can also be present. An
@@ -134,6 +138,10 @@ A response carries the leaf in `x-datadog-feature-flags-signing-certificate` and
   bytes. Each authorityKeyIdentifier equals the subjectKeyIdentifier of the issuer. The root has a
   subjectKeyIdentifier. No other certificate of the chain has the leaf subjectKeyIdentifier.
 - A pathLenConstraint is at most 255.
+- Every time in a certificate, in the validity or in an extension, is a strict UTCTime or GeneralizedTime with no
+  fraction, and is not before 1970. The DER of each certificate, the root included, is strict.
+- A leaf or intermediate outside the validity of its issuer is a chain failure (`invalid-certificate`), before the
+  time checks of the root.
 - The leaf basicConstraints is optional. When present, it has cA FALSE and no path length.
 
 Response signing is disabled by default. A client that does not opt in sends the same

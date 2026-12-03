@@ -55,21 +55,42 @@ internal class ResponseSigningFfeV1ConformanceTest {
         }
     }
 
-    /** Null when [got] matches the corpus [want]; else what differs. */
-    @Suppress("ReturnCount") // One return for each kind of difference.
-    private fun mismatch(id: String, want: JsonObject, got: String?): String? {
-        if (got != null && got.startsWith("crash:")) return "not a clean reject: $got"
-        if (id in SDK_STRICTER) return if (got == null) "accepted" else null
-        if (want["verdict"].asString == "accept") return got?.let { "rejected with $it" }
-        if (got == null) return "accepted"
-        val code = want["rule_code"].asString
-        val profileRule = (code in PROFILE_RULES || got in PROFILE_RULES) && id !in SERIAL_FIRST
-        return if ((code in SIGNATURE_RULES || profileRule) && got != code) "rule $got, corpus $code" else null
+    /** A reject: the SDK rule code and the `sdk_reason` code. */
+    private class Outcome(val rule: String, val reason: String) {
+        constructor(exception: SigningCheckException, rule: String) : this(rule, exception.reason.code)
     }
 
-    /** Returns null (accept) or the SDK rule code. */
+    /** Null when [got] matches the corpus [want]; else what differs. */
+    @Suppress("ReturnCount") // One return for each kind of difference.
+    private fun mismatch(id: String, want: JsonObject, got: Outcome?): String? {
+        if (got != null && got.rule.startsWith("crash:")) return "not a clean reject: ${got.rule}"
+        if (id in SDK_STRICTER) return if (got == null) "accepted" else null
+        if (want["verdict"].asString == "accept") return got?.let { "rejected with ${it.rule}" }
+        if (got == null) return "accepted"
+        val code = want["rule_code"].asString
+        val reason = expectedReason(code)
+        if (got.reason != reason) return "reason ${got.reason} (rule ${got.rule}), corpus $reason ($code)"
+        val profileRule = (code in PROFILE_RULES || got.rule in PROFILE_RULES) && id !in SERIAL_FIRST
+        return if ((code in SIGNATURE_RULES || profileRule) &&
+            got.rule != code
+        ) {
+            "rule ${got.rule}, corpus $code"
+        } else {
+            null
+        }
+    }
+
+    /** The `sdk_reason` of a corpus rule code (ffe-v1 README and the v1 README table). */
+    private fun expectedReason(code: String): String = when (code) {
+        ResponseSigningV1.CHAIN_COUNT, ResponseSigningV1.CERTIFICATE_SIZE -> "invalid-proof"
+        ResponseSigningV1.CERTIFICATE_TIME -> "expired-proof"
+        in SIGNATURE_RULES -> ResponseSigningV1.reason(code).code
+        else -> "invalid-certificate"
+    }
+
+    /** Returns null (accept) or the SDK rule code and reason. */
     @Suppress("ReturnCount") // Each verifier step reports its own rule code.
-    private fun run(case: JsonObject, implementation: VerifierImplementation): String? {
+    private fun run(case: JsonObject, implementation: VerifierImplementation): Outcome? {
         val now = case["now"].asLong
         val created = case["created"].asLong
         val expires = case["expires"].asLong.let { if (it == now) now + 1 else it }
@@ -107,22 +128,26 @@ internal class ResponseSigningFfeV1ConformanceTest {
                 verifier.chain(leaf, chain, now, created, expires, signed)
             } catch (exception: SigningCheckException) {
                 // As ResponseSigningV1.verify: a chain failure without a rule is certificate-time or chain.
-                return exception.rule ?: if (exception.reason == ResponseSigningFailureReason.EXPIRED_PROOF) {
+                val rule = exception.rule ?: if (exception.reason == ResponseSigningFailureReason.EXPIRED_PROOF) {
                     ResponseSigningV1.CERTIFICATE_TIME
                 } else {
                     ResponseSigningV1.CHAIN
                 }
+                return Outcome(exception, rule)
             }
             signedCase?.let { signedJson ->
                 val der = encoding?.getOrThrow() as ByteArray
                 val valid = verified.signatureValid
                     ?: verifySignature(verified.leaf.publicKey, bytes(signedJson["message_b64"].asString), der)
-                if (!valid) return ResponseSigningV1.SIGNATURE_MISMATCH
+                if (!valid) {
+                    val rule = ResponseSigningV1.SIGNATURE_MISMATCH
+                    return Outcome(rule, ResponseSigningV1.reason(rule).code)
+                }
             }
             null
         } catch (exception: InvocationTargetException) {
-            (exception.cause as? SigningCheckException)?.let { it.rule ?: "invalid-proof" }
-                ?: "crash: ${exception.cause}"
+            (exception.cause as? SigningCheckException)?.let { Outcome(it, it.rule ?: "invalid-proof") }
+                ?: Outcome("crash: ${exception.cause}", "")
         }
     }
 
@@ -161,7 +186,8 @@ internal class ResponseSigningFfeV1ConformanceTest {
             ResponseSigningV1.LEAF_SAN,
             ResponseSigningV1.NAME_CONSTRAINTS,
             ResponseSigningV1.NAME_CONSTRAINTS_PERMITTED,
-            ResponseSigningV1.LEAF_SITE_HOST
+            ResponseSigningV1.LEAF_SITE_HOST,
+            ResponseSigningV1.INTERMEDIATE_SAN
         )
 
         /**

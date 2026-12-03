@@ -354,6 +354,7 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
         const val PARAMETER_UNKNOWN = "parameter-unknown"
         const val CERTIFICATE_BASE64 = "certificate-base64"
         const val CERTIFICATE_SIZE = "certificate-size"
+        const val INTERMEDIATE_SAN = "intermediate-san"
         const val CHAIN_COUNT = "chain-count"
         const val CHAIN_ENCODING = "chain-encoding"
         const val COVERED_COMPONENT_ABSENT = "covered-component-absent"
@@ -394,6 +395,7 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
             NAME_CONSTRAINTS to ResponseSigningFailureReason.INVALID_CERTIFICATE,
             NAME_CONSTRAINTS_PERMITTED to ResponseSigningFailureReason.INVALID_CERTIFICATE,
             LEAF_SITE_HOST to ResponseSigningFailureReason.INVALID_CERTIFICATE,
+            INTERMEDIATE_SAN to ResponseSigningFailureReason.INVALID_CERTIFICATE,
             RESPONSE_DIGEST to ResponseSigningFailureReason.INVALID_SIGNATURE,
             SIGNATURE_MISMATCH to ResponseSigningFailureReason.INVALID_SIGNATURE
         ) + listOf(

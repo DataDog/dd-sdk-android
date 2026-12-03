@@ -199,7 +199,8 @@ internal class ResponseSigningVerifier(
         block()
     } catch (exception: SigningCheckException) {
         signingFailure(
-            if (exception.reason == ResponseSigningFailureReason.INVALID_PROOF) {
+            // The size and count codes are proof codes, also in the chain step.
+            if (exception.reason == ResponseSigningFailureReason.INVALID_PROOF && exception.rule !in PROOF_RULES) {
                 ResponseSigningFailureReason.INVALID_CERTIFICATE
             } else {
                 exception.reason
@@ -228,11 +229,15 @@ internal class ResponseSigningVerifier(
         leaf.restrictLeaf()
         leaf.requireKeyIdentifiers(root = false)
         val constraints = intermediates.mapIndexed { index, intermediate ->
+            signingCheck(SUBJECT_ALT_NAME !in intermediate.extensions, rule = INTERMEDIATE_SAN)
             intermediate.permittedSubtrees().also {
                 intermediate.restrictIntermediate(index)
                 intermediate.requireKeyIdentifiers(root = false)
             }
         }
+        // The links below the root first: a leaf or intermediate outside its issuer validity is a path failure.
+        signingCheck(leaf.issuedBy(intermediates[0], crypto))
+        signingCheck(intermediates.zipWithNext().all { (child, parent) -> child.issuedBy(parent, crypto) })
         val issuers = issuers(intermediates[intermediates.size - 1], crypto)
         val anchor = issuers.firstOrNull { issuer ->
             issuer.root.covers(effectiveNow(issuer.id, now), issued, expires) &&
@@ -246,8 +251,6 @@ internal class ResponseSigningVerifier(
                 ResponseSigningFailureReason.EXPIRED_PROOF
             )
         }
-        signingCheck(anchor != null && leaf.issuedBy(intermediates[0], crypto))
-        signingCheck(intermediates.zipWithNext().all { (child, parent) -> child.issuedBy(parent, crypto) })
         val issuer = anchor ?: signingFailure()
         val anchorId = issuer.id
         // The leaf SKI is unique in the chain, so a lookup by SKI (libdd-rc) finds the leaf.
@@ -281,8 +284,14 @@ internal class ResponseSigningVerifier(
 
     /** The pinned roots that issued [last], the top intermediate. A root needs an SKI; a malformed anchor is skipped. */
     private fun issuers(last: Certificate, crypto: Boolean): List<Issuer> = anchors.mapNotNull { root ->
+        val rootBytes = try {
+            base64(root, 2 * MAX_CERTIFICATE_BYTES)
+        } catch (_: IllegalArgumentException) {
+            return@mapNotNull null
+        }
+        // Outside the catch: SigningCheckException is an IllegalArgumentException, and this is a proof failure.
+        signingCheck(rootBytes.size <= MAX_CERTIFICATE_BYTES, rule = ResponseSigningV1.CERTIFICATE_SIZE)
         try {
-            val rootBytes = base64(root, 4096)
             val parent = certificate(rootBytes)
             parent.requireKeyIdentifiers(root = true)
             val id = rootBytes.signingBytes().sha256().hex()
@@ -459,6 +468,8 @@ internal class ResponseSigningVerifier(
                 spki[1].value[1] == 4.toByte()
         )
         signingCheck(tbs[7].tag == 0xa3 && tbs[7].children.size == 1)
+        // Every time, in the validity or elsewhere, has the strict form and is not before 1970.
+        checkTimes(cert[0])
         val extensions = linkedMapOf<String, Pair<Boolean, ByteArray>>()
         tbs[7].children[0].sequence().forEach { extension ->
             val fields = extension.sequence()
@@ -472,7 +483,7 @@ internal class ResponseSigningVerifier(
             )
             signingCheck(oid !in setOf("551d21", "551d24", "551d36"))
             val value = fields[fields.size - 1].value
-            SigningDer.read(value)
+            checkTimes(SigningDer.read(value))
             if (oid == "551d0e") identifier(value, false)
             if (oid == "551d23") identifier(value, true)
             extensions[oid] = critical to value
@@ -485,6 +496,11 @@ internal class ResponseSigningVerifier(
             notAfter,
             extensions
         )
+    }
+
+    private fun checkTimes(node: SigningDer) {
+        if (node.tag == UTC_TIME_TAG || node.tag == GENERALIZED_TIME_TAG) signingCheck(signingTime(node) >= 0)
+        node.children.forEach { checkTimes(it) }
     }
 
     private fun validateName(name: SigningDer) {
@@ -544,7 +560,13 @@ internal class ResponseSigningVerifier(
         const val REVOKED_CERTIFICATE = "revoked-certificate"
         const val MINIMUM_NOT_BEFORE_IGNORED = "minimum-not-before-ignored"
         private const val MAX_SAFE_INTEGER = 9007199254740991L
+        private const val UTC_TIME_TAG = 23
+        private const val GENERALIZED_TIME_TAG = 24
         private const val MAX_PATH_LENGTH = 255L
+        private const val MAX_DNS_NAME_BYTES = 253
+        private const val MAX_DNS_LABEL_BYTES = 63
+        private const val INTERMEDIATE_SAN = ResponseSigningV1.INTERMEDIATE_SAN
+        private val PROOF_RULES = setOf(ResponseSigningV1.CERTIFICATE_SIZE, ResponseSigningV1.CHAIN_COUNT)
         private val KEY_ID_BYTES = 16..64
 
         // A placeholder signature when the response signature does not encode; the caller reports that rule later.
@@ -671,18 +693,26 @@ internal class ResponseSigningVerifier(
             subtrees.map { subtree ->
                 val base = subtree.sequence()
                 signingCheck(base.size == 1 && base[0].tag == DNS_NAME_TAG, rule = NAME_CONSTRAINTS)
-                dnsName(base[0].value, NAME_CONSTRAINTS).also {
-                    signingCheck(it.isNotEmpty() && !it.startsWith(".") && '*' !in it, rule = NAME_CONSTRAINTS)
-                }
+                dnsName(base[0].value, NAME_CONSTRAINTS)
             }
         } catch (exception: SigningCheckException) {
             signingFailure(rule = exception.rule ?: NAME_CONSTRAINTS)
         }
 
-        // IA5String with visible ASCII only, lowercased for the ASCII case-insensitive match.
+        // An LDH host name: 1 to 253 bytes, labels of 1 to 63 letters, digits and hyphens, no hyphen at either end of a
+        // label. So no wildcard, no underscore, and no empty, leading-dot or trailing-dot label. Lowercased for the
+        // ASCII case-insensitive match.
         private fun dnsName(value: ByteArray, rule: String): String {
-            signingCheck(!value.any { it.toInt() !in VISIBLE_ASCII }, rule = rule)
-            return value.toString(Charsets.US_ASCII).lowercase(Locale.US)
+            val name = value.toString(Charsets.US_ASCII)
+            signingCheck(
+                value.size in 1..MAX_DNS_NAME_BYTES && !value.any { it.toInt() !in VISIBLE_ASCII } &&
+                    name.split('.').all { label ->
+                        label.length in 1..MAX_DNS_LABEL_BYTES && !label.startsWith('-') && !label.endsWith('-') &&
+                            label.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' }
+                    },
+                rule = rule
+            )
+            return name.lowercase(Locale.US)
         }
 
         /** [name] equals [subtree] or ends with "." + [subtree]. A `*` is an ordinary character. */
