@@ -1083,6 +1083,7 @@ datadog:
       - "kotlin.UnsupportedOperationException()"
       - "kotlin.UnsupportedOperationException(kotlin.String?)"
       - "kotlin.comparisons.maxOf(kotlin.Float, kotlin.Float)"
+      - "kotlin.comparisons.maxOf(kotlin.Int, kotlin.Int)"
       - "kotlin.comparisons.maxOf(kotlin.Long, kotlin.Long)"
       - "kotlin.comparisons.minOf(kotlin.Float, kotlin.Float)"
       - "kotlin.comparisons.minOf(kotlin.Int, kotlin.Int)"
