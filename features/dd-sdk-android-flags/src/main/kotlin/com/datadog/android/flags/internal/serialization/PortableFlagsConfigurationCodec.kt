@@ -8,8 +8,10 @@ package com.datadog.android.flags.internal.serialization
 
 import com.datadog.android.flags.internal.model.PrecomputedAssignments
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.rules.RulesConfigurationDecoder
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Failure
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Rules
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -19,16 +21,26 @@ import com.google.gson.stream.JsonToken
 import java.io.IOException
 import java.io.StringReader
 
-/** Precomputed-only wire codec. Rules entries are not decoded or retained. */
+/**
+ * The portable configuration codec, like the browser's `configurationFromString` and `configurationToString`. It reads
+ * and writes the precomputed entry and the rules entry.
+ */
+@Suppress("TooManyFunctions") // Like the browser's wire code: one function for each entry and each check.
 internal class PortableFlagsConfigurationCodec {
+
+    /**
+     * Reads [wire], like the browser's `configurationFromString`. It never throws: a string that cannot be read gives
+     * a configuration with [PortableFlagsConfiguration.configurationError]. Each entry is read on its own, so an entry
+     * that cannot be read keeps its own error, and the other entry stays usable.
+     */
     fun decode(wire: String): PortableFlagsConfiguration {
         val envelope = parseObject(wire)
         val version = envelope?.get("version")
-        if (!isNumber(version) || version?.asDouble !in SUPPORTED_VERSIONS) {
-            return PortableFlagsConfiguration(null, Failure.INVALID_ENVELOPE)
+        if (envelope == null || !isNumber(version) || version?.asDouble !in SUPPORTED_VERSIONS) {
+            return PortableFlagsConfiguration(configurationError = Failure.INVALID_ENVELOPE)
         }
-        val entry = envelope?.get("precomputed")
-        val precomputed = (entry as? JsonObject)?.let {
+        val precomputedEntry = envelope.get(PRECOMPUTED)
+        val precomputed = (precomputedEntry as? JsonObject)?.let {
             if (validEntry(it)) {
                 readPrecomputed(
                     it.get(RESPONSE).asString,
@@ -40,30 +52,64 @@ internal class PortableFlagsConfigurationCodec {
                 null
             }
         }
-        val failure = when {
-            entry != null && precomputed == null -> Failure.INVALID_PRECOMPUTED
-            // Like the browser, fail when the configuration has entries but none of them can be used.
-            entry == null && envelope?.has(RULES) == true -> Failure.UNSUPPORTED_RULES
-            else -> null
+        // As in the browser, a null entry is not an absent one: it is an invalid entry.
+        val rulesEntry = envelope.get(RULES)
+        val validRulesEntry = if (rulesEntry is JsonObject && isWireEntry(rulesEntry)) rulesEntry else null
+        val rules = validRulesEntry?.let { readRules(it) }
+        val rulesError = when {
+            rulesEntry == null || rules != null -> null
+            validRulesEntry == null -> Failure.INVALID_RULES
+            else -> Failure.UNDECODABLE_RULES
         }
-        return PortableFlagsConfiguration(precomputed, failure)
+        return PortableFlagsConfiguration(
+            precomputed = precomputed,
+            rules = rules,
+            precomputedError = Failure.INVALID_PRECOMPUTED.takeIf { precomputedEntry != null && precomputed == null },
+            rulesError = rulesError
+        )
     }
 
+    /**
+     * Builds a configuration with a rules entry from the protobuf [body] of the client rules endpoint, like the
+     * browser's `configurationFromRulesBinary`. The rules fetch calls it, with the time of the request and the `ETag`
+     * of the response. The entry keeps [body] in standard base64, as the browser writes it.
+     *
+     * @return the configuration, or null when [body] does not decode (the browser's function throws) or [fetchedAt] is
+     * not finite.
+     */
+    fun decodeRulesBinary(
+        body: ByteArray,
+        fetchedAt: Double? = null,
+        etag: String? = null
+    ): PortableFlagsConfiguration? =
+        readRules(body, ProtobufBase64.encode(body), fetchedAt, etag)?.let { PortableFlagsConfiguration(rules = it) }
+
+    /**
+     * Writes the entries as a string that [decode] reads, like the browser's `configurationToString`. Errors are not
+     * written, so an entry that could not be read is left out.
+     */
     fun encode(configuration: PortableFlagsConfiguration): String = JsonObject().apply {
         val precomputed = configuration.precomputed
+        // Older readers reject version 2 instead of reading hashed keys as plain keys. Rules do not change the version.
         addProperty("version", if (precomputed?.assignments?.obfuscation == null) 1 else 2)
         if (precomputed != null) {
             add(
-                "precomputed",
+                PRECOMPUTED,
                 JsonObject().apply {
                     addProperty(RESPONSE, precomputed.response)
                     precomputed.context?.let { add(CONTEXT, PortableContext.withJsonNumbers(it)) }
-                    precomputed.fetchedAt?.let {
-                        // Write whole milliseconds as an integer, as the browser does, not as `1.7E12`.
-                        val whole = it % 1.0 == 0.0 && it >= -MAX_SAFE_INTEGER && it <= MAX_SAFE_INTEGER
-                        if (it.isFinite()) addProperty(FETCHED_AT, if (whole) it.toLong() else it)
-                    }
+                    addFetchedAt(precomputed.fetchedAt)
                     precomputed.etag?.let { addProperty(ETAG, it) }
+                }
+            )
+        }
+        configuration.rules?.let { rules ->
+            add(
+                RULES,
+                JsonObject().apply {
+                    addProperty(RESPONSE, rules.response)
+                    addFetchedAt(rules.fetchedAt)
+                    rules.etag?.let { addProperty(ETAG, it) }
                 }
             )
         }
@@ -128,13 +174,44 @@ internal class PortableFlagsConfigurationCodec {
         null
     }
 
+    /** Reads a valid rules wire entry, or returns null when its response does not decode. */
+    private fun readRules(entry: JsonObject): Rules? {
+        val response = entry.get(RESPONSE).asString
+        return ProtobufBase64.decode(response)?.let {
+            readRules(it, response, entry.get(FETCHED_AT)?.asDouble, entry.get(ETAG)?.asString)
+        }
+    }
+
+    /** Reads a rules entry, or returns null when [body] does not decode or [fetchedAt] is not finite. */
+    private fun readRules(body: ByteArray, response: String, fetchedAt: Double?, etag: String?): Rules? {
+        val configuration = RulesConfigurationDecoder.decode(body)
+        return if (configuration != null && fetchedAt?.isFinite() != false) {
+            Rules(response, fetchedAt, etag, configuration)
+        } else {
+            null
+        }
+    }
+
+    // The browser's isPrecomputedWireEntry.
     private fun validEntry(entry: JsonObject): Boolean {
         val context = entry.get(CONTEXT)
+        return isWireEntry(entry) && (context == null || (context is JsonObject && validContext(context)))
+    }
+
+    // The browser's isWireEntry: a string response, and a finite fetchedAt and a string etag when they are present.
+    private fun isWireEntry(entry: JsonObject): Boolean {
         val fetchedAt = entry.get(FETCHED_AT)
         val etag = entry.get(ETAG)
         return isString(entry.get(RESPONSE)) && (fetchedAt == null || isNumber(fetchedAt)) &&
-            (etag == null || isString(etag)) &&
-            (context == null || (context is JsonObject && validContext(context)))
+            (etag == null || isString(etag))
+    }
+
+    private fun JsonObject.addFetchedAt(fetchedAt: Double?) {
+        fetchedAt?.let {
+            // Write whole milliseconds as an integer, as the browser does, not as `1.7E12`.
+            val whole = it % 1.0 == 0.0 && it >= -MAX_SAFE_INTEGER && it <= MAX_SAFE_INTEGER
+            if (it.isFinite()) addProperty(FETCHED_AT, if (whole) it.toLong() else it)
+        }
     }
 
     private fun readFlag(value: JsonElement, dependentFlags: DependentFlagsJson): PrecomputedFlag? {
@@ -218,6 +295,7 @@ internal class PortableFlagsConfigurationCodec {
     }
 
     private companion object {
+        const val PRECOMPUTED = "precomputed"
         const val RESPONSE = "response"
         const val CONTEXT = "context"
         const val FETCHED_AT = "fetchedAt"
