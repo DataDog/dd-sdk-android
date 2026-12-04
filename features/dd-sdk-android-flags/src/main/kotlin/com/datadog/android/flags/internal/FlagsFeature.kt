@@ -119,19 +119,19 @@ internal class FlagsFeature(
         cancellation
     }
 
-    // One executor for every maxStaleAge timer of this feature, created at the first timer.
-    private val maxStaleAgeExecutorLock = Any()
-    private var maxStaleAgeExecutor: ScheduledExecutorService? = null
+    // One executor for every expireAfter timer of this feature, created at the first timer.
+    private val expireAfterExecutorLock = Any()
+    private var expireAfterExecutor: ScheduledExecutorService? = null
 
     // Set when the feature stops, so a late timer cannot create an executor that nothing shuts down.
-    private var maxStaleAgeStopped = false
+    private var expireAfterStopped = false
 
-    internal val maxStaleAgeScheduler = InitializationTimeoutScheduler { delayMs, action ->
+    internal val expireAfterScheduler = InitializationTimeoutScheduler { delayMs, action ->
         // Scheduling under the lock keeps onStop from shutting the executor down between its lookup and the call.
-        val scheduled = synchronized(maxStaleAgeExecutorLock) {
-            getOrCreateMaxStaleAgeExecutorLocked()?.let { executor ->
+        val scheduled = synchronized(expireAfterExecutorLock) {
+            getOrCreateExpireAfterExecutorLocked()?.let { executor ->
                 executor to executor.scheduleSafe(
-                    operationName = MAX_STALE_AGE_OPERATION_NAME,
+                    operationName = EXPIRE_AFTER_OPERATION_NAME,
                     delay = delayMs.coerceAtLeast(0),
                     unit = TimeUnit.MILLISECONDS,
                     internalLogger = sdkCore.internalLogger,
@@ -140,7 +140,7 @@ internal class FlagsFeature(
             }
         }
         val cancellation: () -> Unit = {
-            scheduled?.let { (executor, future) -> cancelMaxStaleAgeTimer(executor, future) }
+            scheduled?.let { (executor, future) -> cancelExpiryTimer(executor, future) }
         }
         cancellation
     }
@@ -160,7 +160,7 @@ internal class FlagsFeature(
         }
         isDebugBuild = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         isInitialized = true
-        synchronized(maxStaleAgeExecutorLock) { maxStaleAgeStopped = false }
+        synchronized(expireAfterExecutorLock) { expireAfterStopped = false }
         (flagSelectionResult as? FlagSelectionResult.Dropped)?.let {
             sdkCore.internalLogger.logDroppedFlagSelection(it.error)
         }
@@ -180,21 +180,21 @@ internal class FlagsFeature(
             registeredClients.values.toList().also { registeredClients.clear() }
         }
         clients.forEach { (it as? DatadogFlagsClient)?.stop() }
-        synchronized(maxStaleAgeExecutorLock) {
-            maxStaleAgeStopped = true
-            maxStaleAgeExecutor.also { maxStaleAgeExecutor = null }
+        synchronized(expireAfterExecutorLock) {
+            expireAfterStopped = true
+            expireAfterExecutor.also { expireAfterExecutor = null }
         }?.shutdownSafely()
     }
 
-    // Callers hold maxStaleAgeExecutorLock.
-    private fun getOrCreateMaxStaleAgeExecutorLocked(): ScheduledExecutorService? = when {
-        maxStaleAgeStopped -> null
-        else -> maxStaleAgeExecutor ?: createMaxStaleAgeExecutor().also { maxStaleAgeExecutor = it }
+    // Callers hold expireAfterExecutorLock.
+    private fun getOrCreateExpireAfterExecutorLocked(): ScheduledExecutorService? = when {
+        expireAfterStopped -> null
+        else -> expireAfterExecutor ?: createExpireAfterExecutor().also { expireAfterExecutor = it }
     }
 
     // Cancelling a running future makes LoggingScheduledThreadPoolExecutor log a false error, so only a
     // queued timer is removed. A timer that already runs finishes, and its check changes nothing.
-    private fun cancelMaxStaleAgeTimer(executor: ScheduledExecutorService, future: ScheduledFuture<*>?) {
+    private fun cancelExpiryTimer(executor: ScheduledExecutorService, future: ScheduledFuture<*>?) {
         if (executor is ScheduledThreadPoolExecutor && future is Runnable) {
             executor.remove(future)
         } else {
@@ -202,8 +202,8 @@ internal class FlagsFeature(
         }
     }
 
-    private fun createMaxStaleAgeExecutor(): ScheduledExecutorService {
-        val executor = sdkCore.createScheduledExecutorService(MAX_STALE_AGE_EXECUTOR_NAME)
+    private fun createExpireAfterExecutor(): ScheduledExecutorService {
+        val executor = sdkCore.createScheduledExecutorService(EXPIRE_AFTER_EXECUTOR_NAME)
         // A replaced timer leaves the queue at once, and shutdown drops the timers that are left.
         if (executor is ScheduledThreadPoolExecutor) {
             executor.removeOnCancelPolicy = true
@@ -310,8 +310,8 @@ internal class FlagsFeature(
         private const val LOG_TAG = "[Datadog Flags]"
         private const val INITIALIZATION_TIMEOUT_EXECUTOR_NAME = "flags-initialization-timeout"
         private const val INITIALIZATION_TIMEOUT_OPERATION_NAME = "Wait for Flags initialization"
-        private const val MAX_STALE_AGE_EXECUTOR_NAME = "flags-max-stale-age"
-        private const val MAX_STALE_AGE_OPERATION_NAME = "Check the Flags maximum stale age"
+        private const val EXPIRE_AFTER_EXECUTOR_NAME = "flags-expire-after"
+        private const val EXPIRE_AFTER_OPERATION_NAME = "Check the Flags expiry"
     }
 }
 

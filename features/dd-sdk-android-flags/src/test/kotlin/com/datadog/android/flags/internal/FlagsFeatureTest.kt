@@ -351,19 +351,19 @@ internal class FlagsFeatureTest {
     }
 
     @Test
-    fun `M use one executor W maxStaleAgeScheduler() { several timers }`() {
+    fun `M use one executor W expireAfterScheduler() { several timers }`() {
         // Given
         val executor = ScheduledThreadPoolExecutor(1)
-        whenever(mockSdkCore.createScheduledExecutorService("flags-max-stale-age")) doReturn executor
+        whenever(mockSdkCore.createScheduledExecutorService("flags-expire-after")) doReturn executor
 
         try {
             // When
-            val cancelFirst = testedFeature.maxStaleAgeScheduler.schedule(60_000) {}
-            testedFeature.maxStaleAgeScheduler.schedule(60_000) {}
+            val cancelFirst = testedFeature.expireAfterScheduler.schedule(60_000) {}
+            testedFeature.expireAfterScheduler.schedule(60_000) {}
             cancelFirst()
 
             // Then
-            verify(mockSdkCore).createScheduledExecutorService("flags-max-stale-age")
+            verify(mockSdkCore).createScheduledExecutorService("flags-expire-after")
             assertThat(executor.queue).hasSize(1)
             assertThat(executor.isShutdown).isFalse()
         } finally {
@@ -372,7 +372,7 @@ internal class FlagsFeatureTest {
     }
 
     @Test
-    fun `M not cancel running task W maxStaleAgeScheduler() { timer replaced while it runs }`() {
+    fun `M not cancel running task W expireAfterScheduler() { timer replaced while it runs }`() {
         // Given
         val executionError = AtomicReference<Throwable?>()
         val executor = object : ScheduledThreadPoolExecutor(1) {
@@ -383,13 +383,13 @@ internal class FlagsFeatureTest {
                 )
             }
         }
-        whenever(mockSdkCore.createScheduledExecutorService("flags-max-stale-age")) doReturn executor
+        whenever(mockSdkCore.createScheduledExecutorService("flags-expire-after")) doReturn executor
         val timerStarted = CountDownLatch(1)
         val releaseTimer = CountDownLatch(1)
         val timerCompleted = CountDownLatch(1)
 
         try {
-            val cancelTimer = testedFeature.maxStaleAgeScheduler.schedule(0) {
+            val cancelTimer = testedFeature.expireAfterScheduler.schedule(0) {
                 timerStarted.countDown()
                 releaseTimer.await(1, TimeUnit.SECONDS)
                 timerCompleted.countDown()
@@ -412,11 +412,11 @@ internal class FlagsFeatureTest {
     }
 
     @Test
-    fun `M shut down the maxStaleAge executor W onStop()`() {
+    fun `M shut down the expireAfter executor W onStop()`() {
         // Given
         val executor = ScheduledThreadPoolExecutor(1)
-        whenever(mockSdkCore.createScheduledExecutorService("flags-max-stale-age")) doReturn executor
-        testedFeature.maxStaleAgeScheduler.schedule(60_000) {}
+        whenever(mockSdkCore.createScheduledExecutorService("flags-expire-after")) doReturn executor
+        testedFeature.expireAfterScheduler.schedule(60_000) {}
 
         try {
             // When
@@ -431,12 +431,12 @@ internal class FlagsFeatureTest {
     }
 
     @Test
-    fun `M create no executor W maxStaleAgeScheduler() { feature stopped }`() {
+    fun `M create no executor W expireAfterScheduler() { feature stopped }`() {
         // Given
         testedFeature.onStop()
 
         // When
-        val cancel = testedFeature.maxStaleAgeScheduler.schedule(60_000) {}
+        val cancel = testedFeature.expireAfterScheduler.schedule(60_000) {}
 
         // Then
         verify(mockSdkCore, never()).createScheduledExecutorService(any())
@@ -444,17 +444,17 @@ internal class FlagsFeatureTest {
     }
 
     @Test
-    fun `M create an executor W maxStaleAgeScheduler() { feature restarted }`() {
+    fun `M create an executor W expireAfterScheduler() { feature restarted }`() {
         // Given
         val executor = ScheduledThreadPoolExecutor(1)
-        whenever(mockSdkCore.createScheduledExecutorService("flags-max-stale-age")) doReturn executor
+        whenever(mockSdkCore.createScheduledExecutorService("flags-expire-after")) doReturn executor
         testedFeature.onInitialize(mockContext)
         testedFeature.onStop()
         testedFeature.onInitialize(mockContext)
 
         try {
             // When
-            testedFeature.maxStaleAgeScheduler.schedule(60_000) {}
+            testedFeature.expireAfterScheduler.schedule(60_000) {}
 
             // Then
             assertThat(executor.queue).hasSize(1)

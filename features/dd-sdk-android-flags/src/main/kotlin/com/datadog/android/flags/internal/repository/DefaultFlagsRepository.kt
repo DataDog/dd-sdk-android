@@ -33,7 +33,7 @@ internal class DefaultFlagsRepository(
     private val persistenceLoadTimeoutMs: Long = PERSISTENCE_LOAD_TIMEOUT_MS,
     private val deliverFirstFlags: (Runnable) -> Unit = Runnable::run,
     experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
-    private val maxStaleAge: MaxStaleAge = MaxStaleAge.NONE
+    private val expireAfter: ExpireAfter = ExpireAfter.NONE
 ) : FlagsRepository {
     private data class FlagsState(
         val context: EvaluationContext,
@@ -58,7 +58,7 @@ internal class DefaultFlagsRepository(
         )
     }
 
-    // Holds the served flags, null before the first flags, or a retired state after maxStaleAge. A retired state keeps
+    // Holds the served flags, null before the first flags, or a retired state after expireAfter. A retired state keeps
     // only the context of its flags. One reference holds both the flags and the retirement, so an installation cannot
     // overwrite a concurrent retirement.
     private val atomicState = AtomicReference<FlagsState?>(null)
@@ -67,10 +67,10 @@ internal class DefaultFlagsRepository(
     private val readableState: FlagsState?
         get() = currentState()?.takeIf { it.obfuscation == null || obfuscationSupported }
 
-    // Flags past maxStaleAge stay retired: only a new installation serves flags again.
+    // Flags past expireAfter stay retired: only a new installation serves flags again.
     private fun currentState(): FlagsState? {
         val state = atomicState.get()?.takeUnless { it.retired }
-        val expired = state != null && maxStaleAge.isPast(state.receivedElapsedMs)
+        val expired = state != null && expireAfter.isPast(state.receivedElapsedMs)
         if (expired) atomicState.compareAndSet(state, state.retire())
         return state.takeUnless { expired }
     }
@@ -89,7 +89,7 @@ internal class DefaultFlagsRepository(
     ) { loadedState ->
         // State fetched with a different selection holds a different set of flags.
         val persistedState = loadedState?.takeIf { it.flagSelection == flagSelection }
-        // Flags retired by maxStaleAge keep the slot closed, so a late load cannot serve the old cache.
+        // Flags retired by expireAfter keep the slot closed, so a late load cannot serve the old cache.
         val cachedState = try {
             persistedState?.let {
                 FlagsState(
@@ -102,13 +102,13 @@ internal class DefaultFlagsRepository(
                     },
                     it.obfuscation,
                     it.observeFullEvaluationData,
-                    maxStaleAge.receivedAt(
+                    expireAfter.receivedAt(
                         it.lastUpdateTimestamp,
                         featureSdkCore.timeProvider.getDeviceTimestampMillis()
                     )
                 ).let { state ->
-                    // Cached flags already past maxStaleAge are not installed: the slot is retired instead.
-                    val expired = maxStaleAge.isPast(state.receivedElapsedMs)
+                    // Cached flags already past expireAfter are not installed: the slot is retired instead.
+                    val expired = expireAfter.isPast(state.receivedElapsedMs)
                     val installed = atomicState.compareAndSet(null, if (expired) state.retire() else state)
                     state.takeIf { installed && !expired }
                 }
@@ -128,15 +128,15 @@ internal class DefaultFlagsRepository(
         observeFullEvaluationData: Boolean,
         requestTime: RequestTime?
     ): FlagsInstallation {
-        val receivedElapsedMs = requestTime?.elapsedRealtimeMs ?: maxStaleAge.receivedNow()
+        val receivedElapsedMs = requestTime?.elapsedRealtimeMs ?: expireAfter.receivedNow()
         val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, receivedElapsedMs)
-        // A response whose request is already past maxStaleAge is neither cached nor announced.
-        val expired = maxStaleAge.isPast(receivedElapsedMs)
+        // A response whose request is already past expireAfter is neither cached nor announced.
+        val expired = expireAfter.isPast(receivedElapsedMs)
 
         val previousState = atomicState.getAndSet(newState)
         // Expired flags, retired or not yet read, cannot hold back the announcement. The latch delivers once.
         val firstInstallation = previousState == null || previousState.retired ||
-            maxStaleAge.isPast(previousState.receivedElapsedMs) ||
+            expireAfter.isPast(previousState.receivedElapsedMs) ||
             (previousState.obfuscation != null && !obfuscationSupported)
         persistenceLoadedLatch.countDown()
 
@@ -161,7 +161,7 @@ internal class DefaultFlagsRepository(
             persistenceManager.saveFlagsState(
                 context = context,
                 flags = flags,
-                // maxStaleAge counts the age of cached flags from the request.
+                // expireAfter counts the age of cached flags from the request.
                 currentTimestamp = requestTime?.deviceTimestampMs
                     ?: featureSdkCore.timeProvider.getDeviceTimestampMillis(),
                 callback = object : DataStoreWriteCallback {
@@ -217,14 +217,14 @@ internal class DefaultFlagsRepository(
         return FlagEvaluationSnapshot(flag, state.context, state.observeFullEvaluationData, state.telemetryTargetingKey)
     }
 
-    override fun isPastMaxStaleAge(): Boolean = maxStaleAgeRetiredContext() != null
+    override fun isExpired(): Boolean = expiredContext() != null
 
     // currentState() retires expired flags first, so the read after it sees the retirement.
-    override fun maxStaleAgeRetiredContext(): EvaluationContext? =
+    override fun expiredContext(): EvaluationContext? =
         if (currentState() == null) atomicState.get()?.takeIf { it.retired }?.context else null
 
-    override fun maxStaleAgeRemainingMs(): Long? =
-        atomicState.get()?.takeUnless { it.retired }?.let { maxStaleAge.remainingMs(it.receivedElapsedMs) }
+    override fun expireAfterRemainingMs(): Long? =
+        atomicState.get()?.takeUnless { it.retired }?.let { expireAfter.remainingMs(it.receivedElapsedMs) }
 
     override fun waitForPersistenceLoad() {
         try {

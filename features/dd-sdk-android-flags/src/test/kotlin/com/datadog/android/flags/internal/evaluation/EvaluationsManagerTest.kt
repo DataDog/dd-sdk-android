@@ -18,9 +18,9 @@ import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsAssignmentAuthorizationException
 import com.datadog.android.flags.FlagsContextSupersededException
+import com.datadog.android.flags.FlagsExpiredException
 import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
-import com.datadog.android.flags.FlagsMaxStaleAgeException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.internal.FlagsStateManager
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
@@ -1990,7 +1990,7 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
-    fun `M stay Ready W checkMaxStaleAge() {new flags installed after the unlocked age check}`() {
+    fun `M stay Ready W checkExpiry() {new flags installed after the unlocked age check}`() {
         // Given
         val realStateManager = FlagsStateManager(
             DDCoreStateHolder.create(
@@ -2009,7 +2009,7 @@ internal class EvaluationsManagerTest {
             initializationTimeoutMs = null,
             initializationTimeoutScheduler = { _, _ -> {} },
             experimentationOptOut = ExperimentationOptOut(),
-            maxStaleAgeMs = 1_000L
+            expireAfterMs = 1_000L
         )
         val publicContext = EvaluationContext(fakeTargetingKey, emptyMap())
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>()))
@@ -2017,7 +2017,7 @@ internal class EvaluationsManagerTest {
         whenever(mockPrecomputeMapper.map(EMPTY_FLAGS_RESPONSE_JSON)).thenReturn(PrecomputedAssignments(emptyMap()))
         testedManager.updateEvaluationsForContext(publicContext)
         var installedDuringCheck = false
-        whenever(mockFlagsRepository.isPastMaxStaleAge()).thenAnswer {
+        whenever(mockFlagsRepository.isExpired()).thenAnswer {
             if (installedDuringCheck) {
                 false
             } else {
@@ -2029,7 +2029,7 @@ internal class EvaluationsManagerTest {
         }
 
         // When
-        testedManager.checkMaxStaleAge()
+        testedManager.checkExpiry()
 
         // Then
         assertThat(realStateManager.getCurrentState()).isEqualTo(FlagsClientState.Ready)
@@ -2864,7 +2864,7 @@ internal class EvaluationsManagerTest {
 
     companion object {
         private const val QUEUED_TIMEOUT_MS = 1_000L
-        private const val MAX_STALE_AGE_MS = 60_000L
+        private const val EXPIRE_AFTER_MS = 60_000L
         private val ENCODED_RESPONSE_JSON = """
             {"data":{"attributes":{
               "obfuscated":true,
@@ -2957,16 +2957,16 @@ internal class EvaluationsManagerTest {
         verify(mockFlagsRepository).hasConfigurationForContext(fakeNewer)
     }
 
-    // region maxStaleAge
+    // region expireAfter
 
     @Test
-    fun `M replace the maxStaleAge timer W updateEvaluationsForContext() twice`(
+    fun `M replace the expireAfter timer W updateEvaluationsForContext() twice`(
         @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
     ) {
         // Given
         val scheduler = RecordingScheduler()
-        val testedManager = maxStaleAgeManager(scheduler)
-        whenever(mockFlagsRepository.maxStaleAgeRemainingMs()) doReturn fakeRemainingMs
+        val testedManager = expireAfterManager(scheduler)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
 
         // When
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
@@ -2978,15 +2978,15 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
-    fun `M cancel the maxStaleAge timer and change no state W stop()`(
+    fun `M cancel the expireAfter timer and change no state W stop()`(
         @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
     ) {
         // Given
         val scheduler = RecordingScheduler()
-        val testedManager = maxStaleAgeManager(scheduler)
-        whenever(mockFlagsRepository.maxStaleAgeRemainingMs()) doReturn fakeRemainingMs
+        val testedManager = expireAfterManager(scheduler)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+        whenever(mockFlagsRepository.isExpired()) doReturn true
 
         // When
         testedManager.stop()
@@ -2998,15 +2998,15 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
-    fun `M schedule no timer and change no state W checkMaxStaleAge() {no limit}`() {
+    fun `M schedule no timer and change no state W checkExpiry() {no limit}`() {
         // Given
         val scheduler = RecordingScheduler()
-        val testedManager = maxStaleAgeManager(scheduler, maxStaleAgeMs = null)
+        val testedManager = expireAfterManager(scheduler, expireAfterMs = null)
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+        whenever(mockFlagsRepository.isExpired()) doReturn true
 
         // When
-        testedManager.checkMaxStaleAge()
+        testedManager.checkExpiry()
 
         // Then
         assertThat(scheduler.delays).isEmpty()
@@ -3014,14 +3014,14 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
-    fun `M publish Error W checkMaxStaleAge() {Reconciling, flags past maxStaleAge}`() {
+    fun `M publish Error W checkExpiry() {Reconciling, flags past expireAfter}`() {
         // Given
-        val testedManager = maxStaleAgeManager(RecordingScheduler(), executorService = mockIdleExecutorService)
+        val testedManager = expireAfterManager(RecordingScheduler(), executorService = mockIdleExecutorService)
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+        whenever(mockFlagsRepository.isExpired()) doReturn true
 
         // When
-        testedManager.checkMaxStaleAge()
+        testedManager.checkExpiry()
 
         // Then
         argumentCaptor<FlagsClientState> {
@@ -3029,33 +3029,33 @@ internal class EvaluationsManagerTest {
             assertThat(firstValue).isEqualTo(FlagsClientState.Reconciling)
             assertThat(
                 (secondValue as FlagsClientState.Error).error
-            ).isInstanceOf(FlagsMaxStaleAgeException::class.java)
+            ).isInstanceOf(FlagsExpiredException::class.java)
         }
     }
 
     @Test
-    fun `M change no state W checkMaxStaleAge() {NotReady}`() {
+    fun `M change no state W checkExpiry() {NotReady}`() {
         // Given
-        val testedManager = maxStaleAgeManager(RecordingScheduler())
-        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+        val testedManager = expireAfterManager(RecordingScheduler())
+        whenever(mockFlagsRepository.isExpired()) doReturn true
 
         // When
-        testedManager.checkMaxStaleAge()
+        testedManager.checkExpiry()
 
         // Then
         verifyNoInteractions(mockFlagsStateManager)
     }
 
     @Test
-    fun `M change no state W checkMaxStaleAge() {Error from a failed fetch}`() {
+    fun `M change no state W checkExpiry() {Error from a failed fetch}`() {
         // Given
-        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        val testedManager = expireAfterManager(RecordingScheduler())
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
+        whenever(mockFlagsRepository.isExpired()) doReturn true
 
         // When
-        testedManager.checkMaxStaleAge()
+        testedManager.checkExpiry()
 
         // Then
         argumentCaptor<FlagsClientState> {
@@ -3066,9 +3066,9 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
-    fun `M keep FlagsMaxStaleAgeException W updateEvaluationsForContext() fails {flags retired}`() {
+    fun `M keep FlagsExpiredException W updateEvaluationsForContext() fails {flags retired}`() {
         // Given
-        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        val testedManager = expireAfterManager(RecordingScheduler())
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
         retireFlags(EvaluationContext(fakeTargetingKey))
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
@@ -3079,14 +3079,14 @@ internal class EvaluationsManagerTest {
         // Then
         argumentCaptor<FlagsClientState> {
             verify(mockFlagsStateManager, times(4)).updateState(capture())
-            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsMaxStaleAgeException::class.java)
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsExpiredException::class.java)
         }
     }
 
     @Test
     fun `M report the authorization rejection W updateEvaluationsForContext() rejected {flags retired}`() {
         // Given
-        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        val testedManager = expireAfterManager(RecordingScheduler())
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
         retireFlags(EvaluationContext(fakeTargetingKey))
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn
@@ -3108,7 +3108,7 @@ internal class EvaluationsManagerTest {
         @StringForgery fakeOtherTargetingKey: String
     ) {
         // Given
-        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        val testedManager = expireAfterManager(RecordingScheduler())
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
         retireFlags(EvaluationContext(fakeTargetingKey))
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
@@ -3127,11 +3127,11 @@ internal class EvaluationsManagerTest {
     @Test
     fun `M publish no second Error W updateEvaluationsForContext() fails {limit passed during the fetch}`() {
         // Given
-        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        val testedManager = expireAfterManager(RecordingScheduler())
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doAnswer {
             retireFlags(EvaluationContext(fakeTargetingKey))
-            testedManager.checkMaxStaleAge()
+            testedManager.checkExpiry()
             null
         }
 
@@ -3142,7 +3142,7 @@ internal class EvaluationsManagerTest {
         argumentCaptor<FlagsClientState> {
             verify(mockFlagsStateManager, times(4)).updateState(capture())
             assertThat(allValues.filterIsInstance<FlagsClientState.Error>()).hasSize(1)
-            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsMaxStaleAgeException::class.java)
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsExpiredException::class.java)
         }
     }
 
@@ -3156,7 +3156,7 @@ internal class EvaluationsManagerTest {
         whenever(mockSdkCore.timeProvider) doReturn mockTimeProvider
         whenever(mockTimeProvider.getDeviceElapsedRealtimeMillis()) doReturn fakeElapsedMs
         whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeTimestampMs
-        val testedManager = maxStaleAgeManager(RecordingScheduler())
+        val testedManager = expireAfterManager(RecordingScheduler())
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doAnswer {
             whenever(mockTimeProvider.getDeviceElapsedRealtimeMillis()) doReturn fakeElapsedMs + fakeRequestDurationMs
             whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeTimestampMs + fakeRequestDurationMs
@@ -3179,13 +3179,13 @@ internal class EvaluationsManagerTest {
     // endregion
 
     private fun retireFlags(context: EvaluationContext) {
-        whenever(mockFlagsRepository.isPastMaxStaleAge()) doReturn true
-        whenever(mockFlagsRepository.maxStaleAgeRetiredContext()) doReturn context
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+        whenever(mockFlagsRepository.expiredContext()) doReturn context
     }
 
-    private fun maxStaleAgeManager(
+    private fun expireAfterManager(
         scheduler: RecordingScheduler,
-        maxStaleAgeMs: Long? = MAX_STALE_AGE_MS,
+        expireAfterMs: Long? = EXPIRE_AFTER_MS,
         executorService: ExecutorService = mockExecutorService
     ): EvaluationsManager {
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn
@@ -3202,8 +3202,8 @@ internal class EvaluationsManagerTest {
             initializationTimeoutMs = null,
             initializationTimeoutScheduler = { _, _ -> {} },
             experimentationOptOut = ExperimentationOptOut(),
-            maxStaleAgeMs = maxStaleAgeMs,
-            maxStaleAgeScheduler = scheduler
+            expireAfterMs = expireAfterMs,
+            expireAfterScheduler = scheduler
         )
     }
 

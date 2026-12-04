@@ -8,12 +8,12 @@ package com.datadog.android.flags.internal
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.flags.EXPIRED_MESSAGE
 import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsClientEventListener
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.FlagsSubscription
-import com.datadog.android.flags.MAX_STALE_AGE_MESSAGE
 import com.datadog.android.flags.StateObservable
 import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.aggregation.EvaluationPrivacy
@@ -415,13 +415,13 @@ internal class DatadogFlagsClient(
         val observeFullEvaluationData: Boolean,
         val telemetryTargetingKey: EvaluationTargetingKey?,
         val errorCode: ErrorCode?,
-        val maxStaleAgeRetired: Boolean
+        val flagsExpired: Boolean
     )
 
     private fun evaluationSnapshot(flagKey: String): EvaluationSnapshot {
         flagsRepository.waitForPersistenceLoad()
-        // A read past maxStaleAge changes the state at once, even before the timer runs.
-        evaluationsManager.checkMaxStaleAge()
+        // A read past expireAfter changes the state at once, even before the timer runs.
+        evaluationsManager.checkExpiry()
         // Keep the subject decision alive until it has been captured with the
         // assignments. Repository reads inside this lock must not wait for persistence.
         return synchronized(telemetryLock) { readEvaluationSnapshot(flagKey) }
@@ -448,7 +448,7 @@ internal class DatadogFlagsClient(
             observeFullEvaluationData,
             telemetryTargetingKey,
             policy.errorCode,
-            maxStaleAgeRetired = snapshot == null && flagsRepository.maxStaleAgeRetiredContext() != null
+            flagsExpired = snapshot == null && flagsRepository.expiredContext() != null
         )
     }
 
@@ -458,16 +458,16 @@ internal class DatadogFlagsClient(
         snapshot: EvaluationSnapshot
     ): InternalResolution.Error<T> {
         val ready = snapshot.context != null
-        // A client whose flags passed maxStaleAge was ready, so the provider is not in its not-ready status.
-        val maxStaleAgeError = snapshot.errorCode == null && snapshot.maxStaleAgeRetired
+        // A client whose flags passed expireAfter was ready, so the provider is not in its not-ready status.
+        val expiredError = snapshot.errorCode == null && snapshot.flagsExpired
         val error = when {
             snapshot.errorCode != null -> snapshot.errorCode
-            maxStaleAgeError -> ErrorCode.GENERAL
+            expiredError -> ErrorCode.GENERAL
             ready -> ErrorCode.FLAG_NOT_FOUND
             else -> ErrorCode.PROVIDER_NOT_READY
         }
-        val message = if (maxStaleAgeError) {
-            MAX_STALE_AGE_MESSAGE
+        val message = if (expiredError) {
+            EXPIRED_MESSAGE
         } else {
             unavailableResolutionMessage(error, experimentationOptOut.enabled)
         }
@@ -790,7 +790,7 @@ internal class DatadogFlagsClient(
      */
     internal fun getFlagAssignmentsSnapshot(context: EvaluationContext): Map<String, UnparsedFlag>? {
         flagsRepository.waitForPersistenceLoad()
-        evaluationsManager.checkMaxStaleAge()
+        evaluationsManager.checkExpiry()
         val targetingContext = assignmentAuthorization.targetingContext(context)
         return synchronized(telemetryLock) {
             flagsRepository.getAssignmentsSnapshot()
@@ -809,7 +809,7 @@ internal class DatadogFlagsClient(
      */
     internal fun getFlagAssignmentsSnapshot(): Map<String, UnparsedFlag> {
         flagsRepository.waitForPersistenceLoad()
-        evaluationsManager.checkMaxStaleAge()
+        evaluationsManager.checkExpiry()
         return synchronized(telemetryLock) {
             val snapshot = flagsRepository.getAssignmentsSnapshot()
             if (snapshot != null && resolutionContext(snapshot.context).errorCode == null) {

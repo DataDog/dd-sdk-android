@@ -27,7 +27,7 @@ data class FlagsConfiguration internal constructor(
     internal val initializationTimeoutMs: Long?,
     internal val flagSelection: FlagSelection?,
     // The maximum age of served flags from their request; null is no limit.
-    internal val maxStaleAgeMs: Long? = null
+    internal val expireAfterMs: Long? = null
 ) {
     /**
      * Copies this configuration and preserves the initialization timeout and the flag selection.
@@ -54,7 +54,7 @@ data class FlagsConfiguration internal constructor(
         gracefulModeEnabled = gracefulModeEnabled,
         initializationTimeoutMs = initializationTimeoutMs,
         flagSelection = flagSelection,
-        maxStaleAgeMs = maxStaleAgeMs
+        expireAfterMs = expireAfterMs
     )
 
     /**
@@ -72,7 +72,7 @@ data class FlagsConfiguration internal constructor(
         private var gracefulModeEnabled: Boolean = true
         private var initializationTimeoutMs: Long? = DEFAULT_INITIALIZATION_TIMEOUT_MS
         private var flagSelection: FlagSelection? = null
-        private var maxStaleAgeMs: Long? = null
+        private var expireAfterMs: Long? = null
 
         /**
          * Sets whether exposures should be logged to the dedicated exposures intake endpoint.
@@ -217,7 +217,7 @@ data class FlagsConfiguration internal constructor(
          * Sets the maximum age of the served flags, measured from the time the SDK sent the request for them.
          *
          * When the age reaches the limit, the client stops serving the flags, and its state changes to
-         * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsMaxStaleAgeException]. Evaluations
+         * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsExpiredException]. Evaluations
          * return the default value with [ErrorCode.GENERAL]. This limits how long a network attacker, or a proxy
          * that blocks refreshes, can keep old flags in use.
          *
@@ -231,12 +231,12 @@ data class FlagsConfiguration internal constructor(
          *
          * By default, there is no limit.
          *
-         * @param maxStaleAgeMs the maximum age in milliseconds. A negative value becomes 0. With 0, the client
+         * @param expireAfterMs the maximum age in milliseconds. A negative value becomes 0. With 0, the client
          * stops serving each response when it arrives.
          * @return this [Builder] instance for method chaining.
          */
-        fun maxStaleAge(maxStaleAgeMs: Long): Builder = apply {
-            this.maxStaleAgeMs = maxStaleAgeMs.coerceAtLeast(0L)
+        fun expireAfter(expireAfterMs: Long): Builder = apply {
+            this.expireAfterMs = expireAfterMs.coerceAtLeast(0L)
         }
 
         /**
@@ -286,7 +286,7 @@ data class FlagsConfiguration internal constructor(
             gracefulModeEnabled = gracefulModeEnabled,
             initializationTimeoutMs = initializationTimeoutMs,
             flagSelection = flagSelection,
-            maxStaleAgeMs = maxStaleAgeMs
+            expireAfterMs = expireAfterMs
         )
 
         internal companion object {

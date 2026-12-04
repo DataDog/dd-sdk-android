@@ -9,11 +9,11 @@ package com.datadog.android.flags.internal
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature.Companion.RUM_FEATURE_NAME
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.flags.EXPIRED_MESSAGE
 import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.FlagsStateListener
-import com.datadog.android.flags.MAX_STALE_AGE_MESSAGE
 import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
@@ -786,7 +786,7 @@ internal class DatadogFlagsClientTest {
         // Then
         assertThat(result.value).isTrue()
         verify(mockProcessor).processEvent(fakeKey, fakeContext, fakeFlag)
-        verify(mockEvaluationsManager).checkMaxStaleAge()
+        verify(mockEvaluationsManager).checkExpiry()
         verifyNoMoreInteractions(mockEvaluationsManager)
         if (enabled) {
             verifyNoInteractions(mockRumEvaluationLogger, mockEvaluationsFeature)
@@ -3115,13 +3115,13 @@ internal class DatadogFlagsClientTest {
     }
 
     @Test
-    fun `M return GENERAL W resolve() {flags retired by maxStaleAge}`(
+    fun `M return GENERAL W resolve() {flags retired by expireAfter}`(
         @StringForgery fakeKey: String,
         @StringForgery fakeTargetingKey: String
     ) {
         // Given
         whenever(mockFlagsRepository.getEvaluationSnapshot(fakeKey)) doReturn null
-        whenever(mockFlagsRepository.maxStaleAgeRetiredContext()) doReturn EvaluationContext(fakeTargetingKey)
+        whenever(mockFlagsRepository.expiredContext()) doReturn EvaluationContext(fakeTargetingKey)
         testedClient = DatadogFlagsClient(
             mockFeatureSdkCore, mockEvaluationsManager, mockFlagsRepository,
             FlagsConfiguration.Builder().build(), mockRumEvaluationLogger, mockProcessor,
@@ -3134,6 +3134,6 @@ internal class DatadogFlagsClientTest {
         // Then
         assertThat(result.value).isFalse()
         assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
-        assertThat(result.errorMessage).isEqualTo("Flag '$fakeKey': $MAX_STALE_AGE_MESSAGE")
+        assertThat(result.errorMessage).isEqualTo("Flag '$fakeKey': $EXPIRED_MESSAGE")
     }
 }

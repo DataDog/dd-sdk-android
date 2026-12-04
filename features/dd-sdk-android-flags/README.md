@@ -131,23 +131,23 @@ val flagsConfig = FlagsConfiguration.Builder()
 
 #### Limit the age of served flags
 
-To limit how long the client serves flags without a fresh response, set `maxStaleAge` to the maximum flag age in milliseconds. The limit protects against an attacker or a proxy that blocks flag refreshes to keep old flags in use:
+To limit how long the client serves flags without a fresh response, set `expireAfter` to the maximum flag age in milliseconds. The limit protects against an attacker or a proxy that blocks flag refreshes to keep old flags in use:
 
 ```kotlin
 val flagsConfig = FlagsConfiguration.Builder()
-    .maxStaleAge(8 * 60 * 60 * 1000L) // 8 hours
+    .expireAfter(8 * 60 * 60 * 1000L) // 8 hours
     .build()
 ```
 
 - By default, there is no limit.
 - The value is in milliseconds. The SDK treats a negative value as 0. With 0, every response is already past the limit, so the SDK does not cache it and evaluations always return the default values.
-- If the request for a response is already past the limit when the response arrives, the client does not serve the response, and the SDK does not write it to the local cache. The state changes to `FlagsClientState.Error` with a `FlagsMaxStaleAgeException`, and the `setEvaluationContext` callback receives `onFailure` with the same exception.
+- If the request for a response is already past the limit when the response arrives, the client does not serve the response, and the SDK does not write it to the local cache. The state changes to `FlagsClientState.Error` with a `FlagsExpiredException`, and the `setEvaluationContext` callback receives `onFailure` with the same exception.
 - Flags past the limit do not trigger `onFirstFlags`. This applies to cached flags and to a response that arrives past the limit.
 - The age counts from the time the SDK sent the request for the flags, not from the time the response arrived.
 - For flags in memory, the SDK measures the age with the elapsed-time clock (`SystemClock.elapsedRealtime()`). Changing the device clock does not extend the limit.
 - For flags loaded from the local cache, the SDK uses the device clock and the request time that it stored with the flags. A `FlagsClientState.Stale` client serves cached flags only for the rest of the limit. The SDK does not load cached flags that have no valid request time. If the device clock is set back, cached flags appear newer, and the client can serve them longer than the limit.
-- When the age reaches the limit, the client stops serving the flags. Its state changes to `FlagsClientState.Error` with a `FlagsMaxStaleAgeException`. Evaluations return the default value with `ErrorCode.GENERAL`, because the client was ready before. `ErrorCode.PROVIDER_NOT_READY` applies only before the client receives flags for the first context.
-- If a later request for the same context fails, the error stays `FlagsMaxStaleAgeException`. An authorization rejection (`FlagsAssignmentAuthorizationException`) and a failure for a different context report their own error.
+- When the age reaches the limit, the client stops serving the flags. Its state changes to `FlagsClientState.Error` with a `FlagsExpiredException`. Evaluations return the default value with `ErrorCode.GENERAL`, because the client was ready before. `ErrorCode.PROVIDER_NOT_READY` applies only before the client receives flags for the first context.
+- If a later request for the same context fails, the error stays `FlagsExpiredException`. An authorization rejection (`FlagsAssignmentAuthorizationException`) and a failure for a different context report their own error.
 - Flags past the limit are not served for any context. After a context change, the client does not use them as a fallback, and evaluations return the default values until the client receives new flags.
 - The SDK applies the limit with a timer and with a check on each flag evaluation. While the device sleeps, the timer can run late, so state listeners can receive the `Error` state late. Evaluations still return the default values, because each evaluation checks the limit.
 - Each change to the `Error` state is a separate state notification, and the OpenFeature provider sends one `ProviderError` event for each. Reaching the limit can produce more than one `ProviderError` event.

@@ -42,14 +42,14 @@ data class com.datadog.android.flags.FlagsConfiguration
     fun useCustomFlagEndpoint(endpoint: String): Builder
     fun initializationTimeout(timeoutMs: Long): Builder
     fun flagSelection(tags: List<String>?, keyPatterns: List<String>?): Builder
-    fun maxStaleAge(maxStaleAgeMs: Long): Builder
+    fun expireAfter(expireAfterMs: Long): Builder
     fun rumIntegrationEnabled(enabled: Boolean): Builder
     fun gracefulModeEnabled(enabled: Boolean): Builder
     fun build(): FlagsConfiguration
 class com.datadog.android.flags.FlagsContextSupersededException : IllegalStateException
+class com.datadog.android.flags.FlagsExpiredException : RuntimeException
 class com.datadog.android.flags.FlagsInitializationTimeoutException : RuntimeException
 class com.datadog.android.flags.FlagsInvalidContextException : IllegalArgumentException
-class com.datadog.android.flags.FlagsMaxStaleAgeException : RuntimeException
 interface com.datadog.android.flags.FlagsStateListener
   fun onStateChanged(newState: com.datadog.android.flags.model.FlagsClientState)
 interface com.datadog.android.flags.FlagsSubscription

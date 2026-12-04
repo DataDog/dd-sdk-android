@@ -36,46 +36,46 @@ internal class FlagsConfigurationTest {
     }
 
     @Test
-    fun `M have no maximum stale age W build() {maxStaleAge not set}`() {
+    fun `M have no expireAfter limit W build() {expireAfter not set}`() {
         // When / Then
-        assertThat(FlagsConfiguration.Builder().build().maxStaleAgeMs).isNull()
+        assertThat(FlagsConfiguration.Builder().build().expireAfterMs).isNull()
     }
 
     @Test
-    fun `M set the maximum stale age W maxStaleAge() {non-negative value}`(
-        @LongForgery(min = 0L, max = 86_400_000L) fakeMaxStaleAgeMs: Long
+    fun `M set the expireAfter limit W expireAfter() {non-negative value}`(
+        @LongForgery(min = 0L, max = 86_400_000L) fakeExpireAfterMs: Long
     ) {
         // When
-        val configuration = FlagsConfiguration.Builder().maxStaleAge(fakeMaxStaleAgeMs).build()
+        val configuration = FlagsConfiguration.Builder().expireAfter(fakeExpireAfterMs).build()
 
         // Then
-        assertThat(configuration.maxStaleAgeMs).isEqualTo(fakeMaxStaleAgeMs)
+        assertThat(configuration.expireAfterMs).isEqualTo(fakeExpireAfterMs)
     }
 
     @Test
-    fun `M use 0 W maxStaleAge() {negative value}`(
+    fun `M use 0 W expireAfter() {negative value}`(
         @LongForgery(max = 0L) fakeNegativeMs: Long
     ) {
         // When
-        val configuration = FlagsConfiguration.Builder().maxStaleAge(fakeNegativeMs).build()
+        val configuration = FlagsConfiguration.Builder().expireAfter(fakeNegativeMs).build()
 
         // Then
-        assertThat(configuration.maxStaleAgeMs).isZero()
+        assertThat(configuration.expireAfterMs).isZero()
     }
 
     @Test
-    fun `M keep the maximum stale age W copy()`(
-        @LongForgery(min = 0L, max = 86_400_000L) fakeMaxStaleAgeMs: Long,
+    fun `M keep the expireAfter limit W copy()`(
+        @LongForgery(min = 0L, max = 86_400_000L) fakeExpireAfterMs: Long,
         @BoolForgery fakeTrackExposures: Boolean
     ) {
         // Given
-        val configuration = FlagsConfiguration.Builder().maxStaleAge(fakeMaxStaleAgeMs).build()
+        val configuration = FlagsConfiguration.Builder().expireAfter(fakeExpireAfterMs).build()
 
         // When
         val copied = configuration.copy(trackExposures = fakeTrackExposures)
 
         // Then
-        assertThat(copied.maxStaleAgeMs).isEqualTo(fakeMaxStaleAgeMs)
+        assertThat(copied.expireAfterMs).isEqualTo(fakeExpireAfterMs)
     }
 
     @Test

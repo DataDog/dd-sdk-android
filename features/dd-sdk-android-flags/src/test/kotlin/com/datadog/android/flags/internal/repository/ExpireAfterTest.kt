@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 
 @ExtendWith(ForgeExtension::class)
-internal class MaxStaleAgeTest {
+internal class ExpireAfterTest {
 
     @LongForgery(min = 1_000L, max = 86_400_000L)
     var fakeLimitMs: Long = 0L
@@ -22,31 +22,31 @@ internal class MaxStaleAgeTest {
     @LongForgery(min = 0L, max = 1_000_000_000L)
     var fakeElapsedMs: Long = 0L
 
-    private lateinit var testedMaxStaleAge: MaxStaleAge
+    private lateinit var testedExpireAfter: ExpireAfter
 
     @BeforeEach
     fun `set up`() {
-        testedMaxStaleAge = MaxStaleAge(fakeLimitMs) { fakeElapsedMs }
+        testedExpireAfter = ExpireAfter(fakeLimitMs) { fakeElapsedMs }
     }
 
     @Test
     fun `M not be past W isPast() {age below the limit}`() {
         // Given
-        val receivedElapsedMs = testedMaxStaleAge.receivedNow()
+        val receivedElapsedMs = testedExpireAfter.receivedNow()
         fakeElapsedMs += fakeLimitMs - 1
 
         // When / Then
-        assertThat(testedMaxStaleAge.isPast(receivedElapsedMs)).isFalse()
+        assertThat(testedExpireAfter.isPast(receivedElapsedMs)).isFalse()
     }
 
     @Test
     fun `M be past W isPast() {age at the limit}`() {
         // Given
-        val receivedElapsedMs = testedMaxStaleAge.receivedNow()
+        val receivedElapsedMs = testedExpireAfter.receivedNow()
         fakeElapsedMs += fakeLimitMs
 
         // When / Then
-        assertThat(testedMaxStaleAge.isPast(receivedElapsedMs)).isTrue()
+        assertThat(testedExpireAfter.isPast(receivedElapsedMs)).isTrue()
     }
 
     @Test
@@ -54,11 +54,11 @@ internal class MaxStaleAgeTest {
         @LongForgery(min = 0L, max = 1_000L) fakeAgeMs: Long
     ) {
         // Given
-        val receivedElapsedMs = testedMaxStaleAge.receivedNow()
+        val receivedElapsedMs = testedExpireAfter.receivedNow()
         fakeElapsedMs += fakeAgeMs
 
         // When / Then
-        assertThat(testedMaxStaleAge.remainingMs(receivedElapsedMs)).isEqualTo(fakeLimitMs - fakeAgeMs)
+        assertThat(testedExpireAfter.remainingMs(receivedElapsedMs)).isEqualTo(fakeLimitMs - fakeAgeMs)
     }
 
     @Test
@@ -66,11 +66,11 @@ internal class MaxStaleAgeTest {
         @LongForgery(min = 0L, max = 1_000L) fakeExtraMs: Long
     ) {
         // Given
-        val receivedElapsedMs = testedMaxStaleAge.receivedNow()
+        val receivedElapsedMs = testedExpireAfter.receivedNow()
         fakeElapsedMs += fakeLimitMs + fakeExtraMs
 
         // When / Then
-        assertThat(testedMaxStaleAge.remainingMs(receivedElapsedMs)).isZero()
+        assertThat(testedExpireAfter.remainingMs(receivedElapsedMs)).isZero()
     }
 
     @Test
@@ -79,10 +79,10 @@ internal class MaxStaleAgeTest {
         @LongForgery(min = 0L, max = 1_000L) fakeStoredAgeMs: Long
     ) {
         // When
-        val receivedElapsedMs = testedMaxStaleAge.receivedAt(fakeNowMs - fakeStoredAgeMs, fakeNowMs)
+        val receivedElapsedMs = testedExpireAfter.receivedAt(fakeNowMs - fakeStoredAgeMs, fakeNowMs)
 
         // Then
-        assertThat(testedMaxStaleAge.remainingMs(receivedElapsedMs)).isEqualTo(fakeLimitMs - fakeStoredAgeMs)
+        assertThat(testedExpireAfter.remainingMs(receivedElapsedMs)).isEqualTo(fakeLimitMs - fakeStoredAgeMs)
     }
 
     @Test
@@ -91,7 +91,7 @@ internal class MaxStaleAgeTest {
         @LongForgery(min = 1L, max = 1_000L) fakeAheadMs: Long
     ) {
         // When
-        val receivedElapsedMs = testedMaxStaleAge.receivedAt(fakeNowMs + fakeAheadMs, fakeNowMs)
+        val receivedElapsedMs = testedExpireAfter.receivedAt(fakeNowMs + fakeAheadMs, fakeNowMs)
 
         // Then
         assertThat(receivedElapsedMs).isEqualTo(fakeElapsedMs)
@@ -103,10 +103,10 @@ internal class MaxStaleAgeTest {
         @LongForgery(max = 1L) fakeStoredAtMs: Long
     ) {
         // When
-        val receivedElapsedMs = testedMaxStaleAge.receivedAt(fakeStoredAtMs, fakeNowMs)
+        val receivedElapsedMs = testedExpireAfter.receivedAt(fakeStoredAtMs, fakeNowMs)
 
         // Then
-        assertThat(testedMaxStaleAge.isPast(receivedElapsedMs)).isTrue()
+        assertThat(testedExpireAfter.isPast(receivedElapsedMs)).isTrue()
     }
 
     @Test
@@ -115,10 +115,10 @@ internal class MaxStaleAgeTest {
     ) {
         // Given
         val fakeLimitMs = Long.MAX_VALUE - fakeOffsetMs
-        val maxStaleAge = MaxStaleAge(fakeLimitMs) { fakeElapsedMs }
+        val expireAfter = ExpireAfter(fakeLimitMs) { fakeElapsedMs }
 
         // When / Then
-        assertThat(maxStaleAge.remainingMs(maxStaleAge.receivedNow())).isEqualTo(fakeLimitMs)
+        assertThat(expireAfter.remainingMs(expireAfter.receivedNow())).isEqualTo(fakeLimitMs)
     }
 
     @Test
@@ -126,7 +126,7 @@ internal class MaxStaleAgeTest {
         @LongForgery(min = 0L) fakeReceivedElapsedMs: Long
     ) {
         // When / Then
-        assertThat(MaxStaleAge.NONE.isPast(fakeReceivedElapsedMs)).isFalse()
-        assertThat(MaxStaleAge.NONE.remainingMs(fakeReceivedElapsedMs)).isNull()
+        assertThat(ExpireAfter.NONE.isPast(fakeReceivedElapsedMs)).isFalse()
+        assertThat(ExpireAfter.NONE.remainingMs(fakeReceivedElapsedMs)).isNull()
     }
 }
