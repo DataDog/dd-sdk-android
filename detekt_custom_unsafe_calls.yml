@@ -188,6 +188,7 @@ datadog:
       - "java.text.SimpleDateFormat.parse(kotlin.String):java.text.ParseException,java.lang.NullPointerException"
       - "java.text.SimpleDateFormat.parse(kotlin.String?, java.text.ParsePosition?):java.lang.NullPointerException"
       - "java.util.TimeZone.getTimeZone(kotlin.String?):java.lang.NullPointerException"
+      - "java.util.regex.Pattern.compile(kotlin.String?, kotlin.Int):java.util.regex.PatternSyntaxException,java.lang.IllegalArgumentException"
       # endregion
       # region Java Collections
       - "java.util.Collections.newSetFromMap(kotlin.collections.MutableMap?):java.lang.IllegalArgumentException"
@@ -226,6 +227,7 @@ datadog:
       - "kotlin.String.toLong():java.lang.NumberFormatException"
       - "kotlin.collections.MutableSet.first():java.util.NoSuchElementException"
       - "kotlin.String.format(kotlin.Array):java.util.IllegalFormatException"
+      - "kotlin.text.Regex.matchAt(kotlin.CharSequence, kotlin.Int):java.lang.IndexOutOfBoundsException"
       # endregion
       # region Kotlin Collections
       - "kotlin.Array.first(kotlin.Function1):java.util.NoSuchElementException"
@@ -300,6 +302,8 @@ datadog:
       - "com.google.gson.JsonElement.getAsString():java.lang.IllegalStateException"
       - "com.google.gson.JsonElement.getAsLong():java.lang.IllegalStateException,java.lang.NumberFormatException"
       - "com.google.gson.JsonElement.getAsJsonObject():java.lang.IllegalStateException"
+      - "com.google.gson.TypeAdapter.read(com.google.gson.stream.JsonReader?):java.io.IOException,com.google.gson.JsonParseException"
+      - "com.google.gson.stream.JsonReader.peek():java.io.IOException"
       # endregion
       # region Kronos
       - "com.lyft.kronos.KronosClock.syncInBackground():java.lang.IllegalStateException"
