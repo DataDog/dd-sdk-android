@@ -607,13 +607,15 @@ internal class EvaluationsManager(
         if (!flagsRepository.isExpired()) scheduleExpiryCheck()
     }
 
+    // The load runs on the persistence thread, so the timer change goes through the effects like the others.
     private fun onCachedFlagsLoaded() {
         checkExpiry()
-        val serving = synchronized(initializationTerminalLock) {
-            currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
+        synchronized(initializationTerminalLock) {
+            val serving = currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
                 currentState == FlagsClientState.Reconciling
+            if (serving) effects.enqueue { scheduleExpiryCheck() }
         }
-        if (serving) scheduleExpiryCheck()
+        effects.drain()
     }
 
     private fun isExpiredError(state: FlagsClientState): Boolean =
