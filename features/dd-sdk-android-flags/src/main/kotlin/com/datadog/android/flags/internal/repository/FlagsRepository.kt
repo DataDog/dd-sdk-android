@@ -50,6 +50,9 @@ internal interface FlagsRepository {
 
     /** Milliseconds until expireAfter retires the served flags; null without a limit or without flags. */
     fun expireAfterRemainingMs(): Long? = null
+
+    /** Sets the action that runs after the persisted flags load, so their expireAfter timer can start. */
+    fun setCachedFlagsListener(listener: () -> Unit) = Unit
 }
 
 internal data class FlagsAssignmentsSnapshot(val flags: Map<String, PrecomputedFlag>, val context: EvaluationContext)

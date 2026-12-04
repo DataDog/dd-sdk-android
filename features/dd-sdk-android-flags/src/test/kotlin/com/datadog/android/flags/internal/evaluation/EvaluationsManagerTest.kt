@@ -2960,6 +2960,47 @@ internal class EvaluationsManagerTest {
     // region expireAfter
 
     @Test
+    fun `M start the expireAfter timer W cached flags load {fetch in flight}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, executorService = mock())
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn null
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        val listener = argumentCaptor<() -> Unit>().apply {
+            verify(mockFlagsRepository).setCachedFlagsListener(capture())
+        }.firstValue
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
+
+        // When
+        listener()
+
+        // Then
+        assertThat(scheduler.delays).containsExactly(fakeRemainingMs)
+    }
+
+    @Test
+    fun `M go to Error W cached flags load {fetch in flight, cached flags expired}`() {
+        // Given
+        val testedManager = expireAfterManager(RecordingScheduler(), executorService = mock())
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        val listener = argumentCaptor<() -> Unit>().apply {
+            verify(mockFlagsRepository).setCachedFlagsListener(capture())
+        }.firstValue
+        retireFlags(EvaluationContext(fakeTargetingKey))
+
+        // When
+        listener()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, atLeast(1)).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsExpiredException::class.java)
+        }
+    }
+
+    @Test
     fun `M replace the expireAfter timer W updateEvaluationsForContext() twice`(
         @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
     ) {

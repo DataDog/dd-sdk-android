@@ -80,6 +80,9 @@ internal class DefaultFlagsRepository(
 
     override val firstFlags = FirstFlagsLatch()
 
+    @Volatile
+    private var cachedFlagsListener: (() -> Unit)? = null
+
     private val persistenceManager = FlagsPersistenceManager(
         dataStore = dataStore,
         instanceName = instanceName,
@@ -119,6 +122,11 @@ internal class DefaultFlagsRepository(
         if (cachedState != null && persistedState != null) {
             publishFirstFlags(cachedState, persistedState.flags.keys)
         }
+        if (persistedState != null) cachedFlagsListener?.invoke()
+    }
+
+    override fun setCachedFlagsListener(listener: () -> Unit) {
+        cachedFlagsListener = listener
     }
 
     override fun installFlagsAndContext(

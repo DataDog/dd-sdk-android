@@ -1130,6 +1130,24 @@ internal class DefaultFlagsRepositoryTest {
     }
 
     @Test
+    fun `M run the cached flags listener W onSuccess() {cached flags}`(
+        forge: Forge,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeNowMs: Long
+    ) {
+        // Given
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
+        val callback = preparePersistenceLoad(forge)
+        var calls = 0
+        testedRepository.setCachedFlagsListener { calls++ }
+
+        // When
+        callback.onSuccess(DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs)))
+
+        // Then
+        assertThat(calls).isEqualTo(1)
+    }
+
+    @Test
     fun `M not publish firstFlags W onSuccess() {cached flags older than expireAfter}`(
         forge: Forge,
         @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,

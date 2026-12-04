@@ -141,6 +141,11 @@ internal class EvaluationsManager(
     // Set when the Flags feature stops; the expireAfter timer and check then change no state.
     private var stopped = false
 
+    init {
+        // The persisted flags can load after the state that serves them, so their timer starts at the load too.
+        if (expireAfterMs != null) flagsRepository.setCachedFlagsListener { onCachedFlagsLoaded() }
+    }
+
     /**
      * Processes a new evaluation context by fetching flags and storing atomically.
      *
@@ -593,6 +598,15 @@ internal class EvaluationsManager(
             if (stopped) cancel else cancelExpiry.also { cancelExpiry = cancel }
         }
         previous?.invoke()
+    }
+
+    private fun onCachedFlagsLoaded() {
+        checkExpiry()
+        val serving = synchronized(initializationTerminalLock) {
+            currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
+                currentState == FlagsClientState.Reconciling
+        }
+        if (serving) scheduleExpiryCheck()
     }
 
     private fun isExpiredError(state: FlagsClientState): Boolean =
