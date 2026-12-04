@@ -47,7 +47,7 @@ internal object ProtobufJavaReference {
 
     /** Calls [onTag] with the offset of each one-byte tag of [bytes], at every depth. [bytes] must be valid. */
     fun forEachTagOffset(bytes: ByteArray, onTag: (offset: Int) -> Unit) {
-        StrictRules.walk(schema, CodedInputStream.newInstance(bytes), bytes.size, onTag)
+        StrictRules.walk(schema, CodedInputStream.newInstance(bytes), bytes.size, StrictRules.TOP_LEVEL, onTag)
     }
 
     private fun loadSchema(): Descriptor {
@@ -63,18 +63,26 @@ internal object ProtobufJavaReference {
     }
 
     /**
-     * The rules where the SDK decoders are stricter than protobuf-java:
-     * - [WIRE_TYPE_MISMATCH]: a known field with another wire type than the one of its schema type. protobuf-java
-     *   skips it like an unknown field. A packable repeated field accepts the packed and the unpacked encoding.
-     * - [GROUP]: the wire types 3 and 4. protobuf-java skips an unknown group, but proto3 has no groups.
+     * The rules where the SDK decoders are stricter than protobuf-java. They are the rules of SwiftProtobuf, which the
+     * iOS decoder follows:
      * - [LONG_TAG]: a tag varint above 32 bits. protobuf-java keeps the low 32 bits.
+     * - [LONG_HEADER]: a tag of more than 5 bytes in a message. SwiftProtobuf reads the tags of a message in at most
+     *   5 bytes, and the tags of a map entry or a group as any varint. protobuf-java reads any tag of up to 10 bytes.
      * - [LONG_LENGTH]: a length varint above 32 bits. protobuf-java keeps the low 32 bits.
+     * - [TOO_DEEP]: messages and groups nested more than [MAX_DEPTH] levels deep. The top-level message is the first
+     *   level, and a map entry is not a level. protobuf-java does not count the top-level message, but it counts a map
+     *   entry.
+     *
+     * Like protobuf-java, these rules skip an unknown group and a known field with another wire type.
      */
     private object StrictRules {
 
+        /** The nesting level of the top-level message. */
+        const val TOP_LEVEL = 1
+
         fun check(schema: Descriptor, bytes: ByteArray): String? {
             return try {
-                walk(schema, CodedInputStream.newInstance(bytes), bytes.size) {}
+                walk(schema, CodedInputStream.newInstance(bytes), bytes.size, TOP_LEVEL) {}
                 null
             } catch (e: BrokenRule) {
                 e.rule
@@ -84,33 +92,70 @@ internal object ProtobufJavaReference {
             }
         }
 
-        fun walk(descriptor: Descriptor, input: CodedInputStream, length: Int, onTag: (offset: Int) -> Unit) {
+        fun walk(
+            descriptor: Descriptor,
+            input: CodedInputStream,
+            length: Int,
+            depth: Int,
+            onTag: (offset: Int) -> Unit
+        ) {
             val outerLimit = input.pushLimit(length)
+            val isMapEntry = descriptor.options.mapEntry
             while (!input.isAtEnd) {
                 val offset = input.totalBytesRead
-                val tag = input.readRawVarint64()
+                val tag = readTag(input, isShort = !isMapEntry)
                 if (input.totalBytesRead == offset + 1) onTag(offset)
-                if (tag ushr Int.SIZE_BITS != 0L) throw BrokenRule(LONG_TAG)
-                val wireType = tag.toInt() and WIRE_TYPE_MASK
-                if (wireType == WireFormat.WIRETYPE_START_GROUP || wireType == WireFormat.WIRETYPE_END_GROUP) {
-                    throw BrokenRule(GROUP)
-                }
-                val field = descriptor.findFieldByNumber((tag ushr FIELD_SHIFT).toInt())
+                val wireType = tag and WIRE_TYPE_MASK
+                val field = descriptor.findFieldByNumber(tag ushr FIELD_SHIFT)
                 when {
-                    field == null -> skipValue(input, wireType)
-                    wireType == field.liteType.wireType -> readValue(field, input, onTag)
-                    field.isPackable && wireType == WireFormat.WIRETYPE_LENGTH_DELIMITED -> readPacked(field, input)
-                    else -> throw BrokenRule(WIRE_TYPE_MISMATCH)
+                    field != null && wireType == field.liteType.wireType -> readValue(field, input, depth, onTag)
+                    field != null && field.isPackable && wireType == WireFormat.WIRETYPE_LENGTH_DELIMITED ->
+                        readPacked(field, input)
+                    // An unknown field, or a known field with another wire type.
+                    else -> skipField(input, tag, depth)
                 }
             }
             input.popLimit(outerLimit)
         }
 
-        private fun readValue(field: FieldDescriptor, input: CodedInputStream, onTag: (offset: Int) -> Unit) {
+        private fun readValue(
+            field: FieldDescriptor,
+            input: CodedInputStream,
+            depth: Int,
+            onTag: (offset: Int) -> Unit
+        ) {
             if (field.javaType == FieldDescriptor.JavaType.MESSAGE) {
-                walk(field.messageType, input, readLength(input), onTag)
+                val messageDepth = if (field.messageType.options.mapEntry) depth else depth + 1
+                if (messageDepth > MAX_DEPTH) throw BrokenRule(TOO_DEEP)
+                walk(field.messageType, input, readLength(input), messageDepth, onTag)
             } else {
                 skipValue(input, field.liteType.wireType)
+            }
+        }
+
+        private fun readTag(input: CodedInputStream, isShort: Boolean): Int {
+            val start = input.totalBytesRead
+            val tag = input.readRawVarint64()
+            if (tag ushr Int.SIZE_BITS != 0L) throw BrokenRule(LONG_TAG)
+            if (isShort && input.totalBytesRead - start > MAX_SHORT_TAG_SIZE) throw BrokenRule(LONG_HEADER)
+            return tag.toInt()
+        }
+
+        private fun skipField(input: CodedInputStream, tag: Int, depth: Int) {
+            if (tag and WIRE_TYPE_MASK == WireFormat.WIRETYPE_START_GROUP) {
+                skipGroup(input, depth + 1)
+            } else {
+                skipValue(input, tag and WIRE_TYPE_MASK)
+            }
+        }
+
+        private fun skipGroup(input: CodedInputStream, depth: Int) {
+            if (depth > MAX_DEPTH) throw BrokenRule(TOO_DEEP)
+            // protobuf-java accepted the bytes, so the group ends with its own end tag.
+            var tag = readTag(input, isShort = false)
+            while (tag and WIRE_TYPE_MASK != WireFormat.WIRETYPE_END_GROUP) {
+                skipField(input, tag, depth)
+                tag = readTag(input, isShort = false)
             }
         }
 
@@ -128,7 +173,7 @@ internal object ProtobufJavaReference {
                 WireFormat.WIRETYPE_FIXED64 -> input.skipRawBytes(Long.SIZE_BYTES)
                 WireFormat.WIRETYPE_LENGTH_DELIMITED -> input.skipRawBytes(readLength(input))
                 WireFormat.WIRETYPE_FIXED32 -> input.skipRawBytes(Int.SIZE_BYTES)
-                // `walk` rejects the groups first, and protobuf-java rejects the wire types 6 and 7.
+                // `skipField` skips the groups, and protobuf-java rejects the wire types 6 and 7.
                 else -> error("Unexpected wire type $wireType")
             }
         }
@@ -142,6 +187,8 @@ internal object ProtobufJavaReference {
         private class BrokenRule(val rule: String) : RuntimeException(rule)
 
         private const val WIRE_TYPE_MASK = 0x07
+        private const val MAX_SHORT_TAG_SIZE = 5
+        private const val MAX_DEPTH = 100
     }
 
     /** Maps a `FlagsConfiguration` of protobuf-java to the decoder's types, field by field, with the schema names. */
@@ -364,10 +411,10 @@ internal object ProtobufJavaReference {
     }
 
     const val PROTOBUF_JAVA = "rejected by protobuf-java"
-    const val WIRE_TYPE_MISMATCH = "known field with another wire type"
-    const val GROUP = "group wire type"
     const val LONG_TAG = "tag above 32 bits"
+    const val LONG_HEADER = "tag of more than 5 bytes in a message"
     const val LONG_LENGTH = "length above 32 bits"
+    const val TOO_DEEP = "nested more than 100 levels deep"
 
     private const val SCHEMA = "rules/ufc-descriptor.binpb"
 }
