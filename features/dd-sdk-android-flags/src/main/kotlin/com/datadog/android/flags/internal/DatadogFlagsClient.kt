@@ -22,7 +22,7 @@ import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.PrecomputedFlag
-import com.datadog.android.flags.internal.model.SplitFeature
+import com.datadog.android.flags.internal.model.SplitFeatureDestinations
 import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.ErrorCode
@@ -33,6 +33,7 @@ import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.model.UnparsedFlag
 import com.datadog.android.flags.model.UnparsedFlagWithConsent
+import com.datadog.android.flags.model.UnparsedFlagWithFeatures
 import org.json.JSONObject
 
 /**
@@ -363,8 +364,8 @@ internal class DatadogFlagsClient(
                 telemetryTargetingKey,
                 observeFullEvaluationData
             ),
-            features = (flag as? PrecomputedFlag)?.features?.forDestination(SplitFeature.DESTINATION_EVALUATION)
-                .orEmpty()
+            features = (flag as? UnparsedFlagWithFeatures)?.features
+                ?.forDestination(SplitFeatureDestinations.DESTINATION_EVALUATION).orEmpty()
         )
     }
 
@@ -634,8 +635,8 @@ internal class DatadogFlagsClient(
         }
         metadata[OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY] = observeFullEvaluationData
         precomputedFlag.features.forEach { feature ->
-            if (SplitFeature.DESTINATION_HOOK in feature.destinations) {
-                metadata[HOOK_FEATURE_METADATA_PREFIX + feature.key] = feature.value
+            if (SplitFeatureDestinations.DESTINATION_HOOK in feature.destinations) {
+                metadata[HOOK_FEATURE_METADATA_PREFIX + feature.key] = feature.value.scalar
             }
         }
         return metadata

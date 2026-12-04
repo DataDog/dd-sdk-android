@@ -35,6 +35,7 @@ dependencies {
     implementation(project(":features:dd-sdk-android-rum"))
     implementation(project(":features:dd-sdk-android-flags"))
     implementation(project(":features:dd-sdk-android-flags-openfeature"))
+    androidTestImplementation(libs.elmyrJUnit4)
     androidTestImplementation(libs.openFeatureKotlinSdk)
     androidTestImplementation(libs.coroutinesCore)
     androidTestImplementation(libs.androidXTestCore)
