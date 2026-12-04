@@ -184,7 +184,7 @@ internal class ProfilingFeature(
             }
         }
 
-        dispatchPendingOomProfileUpload()
+        dispatchPendingOomProfileWrite()
     }
 
     override fun onStop() {
@@ -357,9 +357,10 @@ internal class ProfilingFeature(
         previousSessionTriggerProfiles.forEach {
             dropTriggerProfile(it, LOG_TRIGGER_PROFILING_DROPPED_SESSION_ENDED)
         }
-        // Only spend a quota check on tracked sessions sampled for continuous profiling or owning the
-        // app launch profile. Trigger profiles request their own check when they are matched.
-        if (isTracked && (continuousProfilingScheduler?.currentSessionSampled == true || isLaunchSession)) {
+        val shouldCheckQuota = continuousProfilingScheduler?.currentSessionSampled == true ||
+            isLaunchSession ||
+            profiler.isOomTriggerRegistered
+        if (isTracked && shouldCheckQuota) {
             checkQuotaIfCurrentSession(sessionId)
         }
         // A held launch profile can be decided now: its session is untracked, or has just ended.
@@ -478,7 +479,7 @@ internal class ProfilingFeature(
                             TriggerProfile(result, event.id, event.rumContext)
                         )
 
-                        // OOM matches are persisted by PendingTriggerProfileStorage and uploaded on the next launch.
+                        // OOM matches are persisted by PendingTriggerProfileStorage and written on the next launch.
                         is ProfilerEvent.RumOomErrorEvent,
                         ProfilerEvent.TTIDNotTracked,
                         is ProfilerEvent.RumLongTaskEvent,
@@ -487,8 +488,8 @@ internal class ProfilingFeature(
                 }
 
                 override fun onDeferredOomProfileReady() {
-                    // Matched right away instead of waiting for yet another launch to upload it.
-                    dispatchPendingOomProfileUpload()
+                    // Matched right away instead of waiting for yet another launch to write it.
+                    dispatchPendingOomProfileWrite()
                 }
 
                 override fun isSessionQuotaDenied(sessionId: String): Boolean {
@@ -504,23 +505,24 @@ internal class ProfilingFeature(
         }
     }
 
-    private fun dispatchPendingOomProfileUpload() {
+    private fun dispatchPendingOomProfileWrite() {
         profiler.scheduledExecutorService.executeSafe(
-            OPERATION_UPLOAD_PENDING_OOM_PROFILE,
+            OPERATION_WRITE_PENDING_OOM_PROFILE,
             sdkCore.internalLogger
         ) {
-            uploadPendingOomProfile()
+            writePendingOomProfile()
         }
     }
 
     /**
-     * Uploads the OOM profile left behind by a previous process, if there is one. The trace file
-     * is still where the platform profiler wrote it; only the few values needed to describe it
-     * were persisted, because the process that captured it had no memory to spare.
+     * Writes the OOM profile left behind by a previous process to SDK batch storage, if there is
+     * one. The trace file is still where the platform profiler wrote it; only the few values
+     * needed to describe it were persisted, because the process that captured it had no memory to
+     * spare.
      */
-    private fun uploadPendingOomProfile() {
+    private fun writePendingOomProfile() {
         val pending = ProfilingStorage.getPendingOomProfile(appContext) ?: return
-        // Clear before uploading: if the upload itself fails, this costs one profile rather than
+        // Clear before writing: if the batch write itself fails, this costs one profile rather than
         // retrying the same pending profile on every subsequent launch.
         ProfilingStorage.removePendingOomProfile(appContext)
         val ageMs = sdkCore.timeProvider.getDeviceTimestampMillis() - pending.startMs
@@ -684,7 +686,7 @@ internal class ProfilingFeature(
         internal const val LOG_TRIGGER_PROFILING_DROPPED_SESSION_ENDED =
             "Trigger profile dropped: RUM session ended before quota decision."
         internal const val LOG_PENDING_OOM_PROFILE_EXPIRED =
-            "Out of memory profile from a previous run dropped: too old to upload."
-        private const val OPERATION_UPLOAD_PENDING_OOM_PROFILE = "upload_pending_oom_profile"
+            "Out of memory profile from a previous run dropped: too old to write."
+        private const val OPERATION_WRITE_PENDING_OOM_PROFILE = "write_pending_oom_profile"
     }
 }

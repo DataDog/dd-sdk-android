@@ -8,7 +8,9 @@ package com.datadog.android.profiling.internal.trigger
 
 import com.datadog.android.internal.profiling.ProfilingRumContext
 import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 
 /**
  * A RUM OOM gating event received in-process, reduced to the few values needed to pair it with an
@@ -62,7 +64,7 @@ internal data class PendingOomGatingEvent(
          * the SDK, or left half-written by the process death it exists to survive, so nothing
          * about its shape is assumed.
          */
-        @Suppress("TooGenericExceptionCaught", "SwallowedException", "ReturnCount")
+        @Suppress("SwallowedException", "ReturnCount")
         fun fromJson(serialized: String): PendingOomGatingEvent? {
             return try {
                 val json = JsonParser.parseString(serialized) as? JsonObject ?: return null
@@ -77,18 +79,24 @@ internal data class PendingOomGatingEvent(
                     ),
                     bootNtpOffsetNs = json.long(KEY_BOOT_NTP) ?: return null
                 )
-            } catch (e: Throwable) {
+            } catch (e: JsonParseException) {
+                null
+            } catch (e: IllegalStateException) {
+                null
+            } catch (e: NumberFormatException) {
+                null
+            } catch (@Suppress("TooGenericExceptionCaught") e: NullPointerException) {
                 null
             }
         }
 
         private fun JsonObject.string(key: String): String? {
-            val primitive = getAsJsonPrimitive(key) ?: return null
+            val primitive = get(key) as? JsonPrimitive ?: return null
             return if (primitive.isString) primitive.asString else null
         }
 
         private fun JsonObject.long(key: String): Long? {
-            val primitive = getAsJsonPrimitive(key) ?: return null
+            val primitive = get(key) as? JsonPrimitive ?: return null
             return if (primitive.isNumber) primitive.asLong else null
         }
     }

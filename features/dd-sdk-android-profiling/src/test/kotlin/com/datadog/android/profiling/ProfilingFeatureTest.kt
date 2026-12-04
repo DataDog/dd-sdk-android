@@ -225,6 +225,14 @@ internal class ProfilingFeatureTest {
         oomTriggerEnabled = false
     )
 
+    private val fakeOomTriggerOnlyConfiguration = ProfilingConfiguration(
+        customEndpointUrl = null,
+        applicationLaunchSampleRate = 0f,
+        continuousSampleRate = 0f,
+        anrTriggerEnabled = false,
+        oomTriggerEnabled = true
+    )
+
     @BeforeEach
     fun `set up`() {
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
@@ -1836,10 +1844,11 @@ internal class ProfilingFeatureTest {
         // Given
         testedFeature = ProfilingFeature(
             mockSdkCore,
-            fakeAllSampledConfiguration.copy(anrTriggerEnabled = false),
+            fakeAllSampledConfiguration.copy(anrTriggerEnabled = false, oomTriggerEnabled = false),
             mockProfiler
         )
         whenever(mockProfiler.isRunning()) doReturn false
+        whenever(mockProfiler.isOomTriggerRegistered) doReturn false
         testedFeature.onInitialize(mockContext)
         testedFeature.quotaChecker = mockQuotaChecker
         val pendingContextCallbacks = deferWithContextCallbacks()
@@ -2069,7 +2078,11 @@ internal class ProfilingFeatureTest {
         val fakeNewSessionId = forge.aString()
         testedFeature = ProfilingFeature(
             mockSdkCore,
-            fakeAllSampledConfiguration.copy(continuousSampleRate = 0f, anrTriggerEnabled = false),
+            fakeAllSampledConfiguration.copy(
+                continuousSampleRate = 0f,
+                anrTriggerEnabled = false,
+                oomTriggerEnabled = false
+            ),
             mockProfiler
         )
         whenever(mockProfiler.isRunning()) doReturn true
@@ -2092,6 +2105,7 @@ internal class ProfilingFeatureTest {
         val fakeNewSessionId = forge.aString()
         testedFeature = ProfilingFeature(mockSdkCore, fakeAnrTriggerOnlyConfiguration, mockProfiler)
         whenever(mockProfiler.isRunning()) doReturn false
+        whenever(mockProfiler.isOomTriggerRegistered) doReturn false
         testedFeature.onInitialize(mockContext)
         testedFeature.quotaChecker = mockQuotaChecker
 
@@ -2141,7 +2155,43 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M not fire quota check W onContextUpdate {no launch, continuous sampled out, ANR disabled}`(
+    fun `M fire quota check W onContextUpdate {OOM trigger enabled, no launch, continuous disabled}`(
+        @StringForgery fakeNewSessionId: String
+    ) {
+        // Given
+        testedFeature = ProfilingFeature(mockSdkCore, fakeOomTriggerOnlyConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn false
+        testedFeature.onInitialize(mockContext)
+        testedFeature.quotaChecker = mockQuotaChecker
+
+        // When
+        testedFeature.dispatchRumSession(fakeNewSessionId, 100f)
+
+        // Then
+        assertThat(testedFeature.continuousProfilingScheduler?.currentSessionSampled).isFalse()
+        verify(mockQuotaChecker).checkAsync(eq(fakeNewSessionId), any())
+    }
+
+    @Test
+    fun `M not fire quota check W onContextUpdate {OOM trigger enabled, OOM trigger not registered}`(
+        @StringForgery fakeNewSessionId: String
+    ) {
+        // Given
+        whenever(mockProfiler.isOomTriggerRegistered) doReturn false
+        testedFeature = ProfilingFeature(mockSdkCore, fakeOomTriggerOnlyConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn false
+        testedFeature.onInitialize(mockContext)
+        testedFeature.quotaChecker = mockQuotaChecker
+
+        // When
+        testedFeature.dispatchRumSession(fakeNewSessionId, 100f)
+
+        // Then
+        verify(mockQuotaChecker, never()).checkAsync(any(), any())
+    }
+
+    @Test
+    fun `M not fire quota check W onContextUpdate {no launch, continuous sampled out, triggers disabled}`(
         forge: Forge
     ) {
         // Given
@@ -2149,12 +2199,15 @@ internal class ProfilingFeatureTest {
         testedFeature = ProfilingFeature(
             mockSdkCore,
             fakeAllSampledConfiguration.copy(
+                applicationLaunchSampleRate = 0f,
                 continuousSampleRate = 0f,
-                anrTriggerEnabled = false
+                anrTriggerEnabled = false,
+                oomTriggerEnabled = false
             ),
             mockProfiler
         )
         whenever(mockProfiler.isRunning()) doReturn false
+        whenever(mockProfiler.isOomTriggerRegistered) doReturn false
         testedFeature.onInitialize(mockContext)
         testedFeature.quotaChecker = mockQuotaChecker
 
@@ -2487,6 +2540,7 @@ internal class ProfilingFeatureTest {
     private fun initializeAnrTriggerOnlyFeature(currentSessionId: String) {
         testedFeature = ProfilingFeature(mockSdkCore, fakeAnrTriggerOnlyConfiguration, mockProfiler)
         whenever(mockProfiler.isRunning()) doReturn false
+        whenever(mockProfiler.isOomTriggerRegistered) doReturn false
         testedFeature.onInitialize(mockContext)
         testedFeature.dataWriter = mockDataWriter
         testedFeature.quotaChecker = mockQuotaChecker
@@ -2505,10 +2559,15 @@ internal class ProfilingFeatureTest {
     private fun initializeLaunchProfilingFeature() {
         testedFeature = ProfilingFeature(
             mockSdkCore,
-            fakeAllSampledConfiguration.copy(continuousSampleRate = 0f, anrTriggerEnabled = false),
+            fakeAllSampledConfiguration.copy(
+                continuousSampleRate = 0f,
+                anrTriggerEnabled = false,
+                oomTriggerEnabled = false
+            ),
             mockProfiler
         )
         whenever(mockProfiler.isRunning()) doReturn true
+        whenever(mockProfiler.isOomTriggerRegistered) doReturn false
         testedFeature.onInitialize(mockContext)
         testedFeature.dataWriter = mockDataWriter
         testedFeature.quotaChecker = mockQuotaChecker
@@ -2682,7 +2741,7 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M recover deferred gating event and upload immediately W onOutOfMemoryDetected() {within max age}`(
+    fun `M recover deferred gating event and write immediately W onOutOfMemoryDetected() {within max age}`(
         @Forgery fakePerfettoResult: PerfettoResult,
         @Forgery fakeGatingEvent: PendingOomGatingEvent,
         @LongForgery(min = 1_000L, max = 1_000_000L) fakeGatingTimestampMs: Long,
@@ -2728,7 +2787,7 @@ internal class ProfilingFeatureTest {
             eq(expectedPendingProfile.rumErrorId),
             eq(expectedPendingProfile.rumContext)
         )
-        assertUploadedProfile(resultCaptor.firstValue, expectedPendingProfile)
+        assertWrittenProfile(resultCaptor.firstValue, expectedPendingProfile)
     }
 
     @Test
@@ -2766,7 +2825,7 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M clear then upload the persisted profile W onInitialize() {within max age}`(
+    fun `M clear then write the persisted profile W onInitialize() {within max age}`(
         @Forgery fakePendingOomProfile: PendingOomProfile,
         @LongForgery(min = 1_000L, max = 1_000_000L) fakeStartMs: Long,
         @LongForgery(min = 0L, max = 1_000L) fakeAgeMs: Long
@@ -2792,7 +2851,7 @@ internal class ProfilingFeatureTest {
             eq(fakePendingProfile.rumErrorId),
             eq(fakePendingProfile.rumContext)
         )
-        assertUploadedProfile(resultCaptor.firstValue, fakePendingProfile)
+        assertWrittenProfile(resultCaptor.firstValue, fakePendingProfile)
     }
 
     @Test
@@ -2867,7 +2926,49 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M upload the persisted profile W onInitialize() {current session quota denied}`(
+    fun `M drop OOM profile and gating event W onOutOfMemoryDetected() {OOM trigger only, quota denied}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @Forgery fakeOomEvent: ProfilerEvent.RumOomErrorEvent,
+        @LongForgery(min = 1_000L, max = 1_000_000L) fakeCaptureMs: Long,
+        @StringForgery fakeFileName: String,
+        @StringForgery fakeTraceContent: String,
+        @TempDir fakeTempDir: File
+    ) {
+        // Given
+        val traceFile = File(fakeTempDir, fakeFileName).apply { writeText(fakeTraceContent) }
+        val fakeOomResult = fakePerfettoResult
+            .asHeapHistogram(ProfilingStartReason.OUT_OF_MEMORY, fakeCaptureMs)
+            .copy(resultFilePath = traceFile.absolutePath)
+        testedFeature = ProfilingFeature(mockSdkCore, fakeOomTriggerOnlyConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn false
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        testedFeature.quotaChecker = mockQuotaChecker
+        testedFeature.dispatchRumSession(fakeOomEvent.rumContext.sessionId, 100f)
+        testedFeature.simulateQuotaResult(QuotaResult.QUOTA_EXCEEDED)
+        testedFeature.onReceive(fakeOomEvent)
+
+        // When
+        testedFeature.onOutOfMemoryDetected(fakeOomResult)
+
+        // Then
+        verify(mockQuotaChecker).checkAsync(eq(fakeOomEvent.rumContext.sessionId), any())
+        verify(mockSharedPreferencesStorage, never()).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT),
+            any(),
+            any()
+        )
+        verify(mockSharedPreferencesStorage, never()).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_PROFILE),
+            any(),
+            any()
+        )
+        assertThat(traceFile).doesNotExist()
+        verifyNoInteractions(mockDataWriter)
+    }
+
+    @Test
+    fun `M write the persisted profile W onInitialize() {current session quota denied}`(
         @Forgery fakePendingOomProfile: PendingOomProfile,
         @LongForgery(min = 1_000L, max = 1_000_000L) fakeStartMs: Long,
         @LongForgery(min = 0L, max = 1_000L) fakeAgeMs: Long
@@ -2893,11 +2994,11 @@ internal class ProfilingFeatureTest {
             eq(fakePendingProfile.rumErrorId),
             eq(fakePendingProfile.rumContext)
         )
-        assertUploadedProfile(resultCaptor.firstValue, fakePendingProfile)
+        assertWrittenProfile(resultCaptor.firstValue, fakePendingProfile)
     }
 
     @Test
-    fun `M not upload anything W onInitialize() {no pending profile}`() {
+    fun `M not write anything W onInitialize() {no pending profile}`() {
         // Given
         stubStoredString(ProfilingStorage.KEY_PENDING_OOM_PROFILE, null)
         deferSchedulerExecutor()
@@ -2986,7 +3087,7 @@ internal class ProfilingFeatureTest {
         whenever(mockSharedPreferencesStorage.getString(eq(key), anyOrNull())) doReturn value
     }
 
-    private fun assertUploadedProfile(actual: PerfettoResult, expected: PendingOomProfile) {
+    private fun assertWrittenProfile(actual: PerfettoResult, expected: PendingOomProfile) {
         assertThat(actual.start).isEqualTo(expected.startMs)
         assertThat(actual.end).isEqualTo(expected.endMs)
         assertThat(actual.startReason).isEqualTo(ProfilingStartReason.OUT_OF_MEMORY)
