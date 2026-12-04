@@ -14,8 +14,8 @@ import com.google.gson.JsonParser
 
 /**
  * The experimentation opt-out rules of the browser SDK for a saved precomputed configuration
- * (`experimentation-opt-out.ts`): the policy that the current context asks for, and whether the server acknowledged
- * that policy in the `evaluation_options` of its response.
+ * (`experimentation-opt-out.ts`): the policy that the current context asks for, and the `evaluation_options` of the
+ * response, where the server acknowledges a policy. [ExperimentationOptOut.acknowledges] checks the acknowledgement.
  *
  * The server applies the opt-out when it precomputes the assignments, so an SDK can only check the acknowledgement.
  * It also checks it when the opt-out mode is disabled: a configuration that acknowledges an opt-out was computed for
@@ -60,39 +60,8 @@ internal object PrecomputedOptOut {
         null
     }
 
-    /**
-     * True when [evaluationOptions] acknowledge [policy], with the rules of the browser's
-     * `acknowledgesExperimentationOptOut`:
-     * - not opted out: the response must not acknowledge an opt-out, in any mode;
-     * - immediate: `experimentation_opt_out` must be `true`, and the mode must be absent or `immediate`;
-     * - future experiments only: the mode must be `future_experiments_only`, and `dd_experimentation_opt_out_at`
-     *   must be the same instant as the context's timestamp.
-     */
-    fun acknowledges(evaluationOptions: JsonObject?, policy: Policy): Boolean {
-        val optOut = evaluationOptions?.get(OPT_OUT)
-        val acknowledgesOptOut = optOut?.isJsonPrimitive == true && optOut.asJsonPrimitive.isBoolean && optOut.asBoolean
-        val mode = stringOrNull(evaluationOptions?.get(OPT_OUT_MODE))
-        val immediate = ExperimentationOptOutMode.IMMEDIATE.wireValue
-        val futureOnly = ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY.wireValue
-        return when {
-            policy !is Policy.OptedOut -> !acknowledgesOptOut && mode != immediate && mode != futureOnly
-            // Only an absent mode counts as `immediate`: the browser checks `=== undefined`, so null does not.
-            policy.mode == ExperimentationOptOutMode.IMMEDIATE ->
-                acknowledgesOptOut && (!evaluationOptions.has(OPT_OUT_MODE) || mode == immediate)
-            else ->
-                mode == futureOnly &&
-                    ExperimentationOptOut.timestampsMatch(
-                        stringOrNull(evaluationOptions?.get(OPT_OUT_AT)),
-                        policy.cutoff
-                    )
-        }
-    }
-
     private fun stringOrNull(value: JsonElement?): String? =
         if (value?.isJsonPrimitive == true && value.asJsonPrimitive.isString) value.asString else null
 
     private const val EVALUATION_OPTIONS = "evaluation_options"
-    private const val OPT_OUT = "experimentation_opt_out"
-    private const val OPT_OUT_MODE = "experimentation_opt_out_mode"
-    private const val OPT_OUT_AT = "dd_experimentation_opt_out_at"
 }

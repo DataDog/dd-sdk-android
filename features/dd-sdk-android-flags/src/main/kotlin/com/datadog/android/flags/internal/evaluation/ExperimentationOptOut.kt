@@ -99,24 +99,34 @@ internal class ExperimentationOptOut(val mode: ExperimentationOptOutMode = Exper
          * True when the `evaluation_options` of a precomputed response acknowledge the opt-out policy of [request]. A
          * null [request] is a request that does not opt out.
          */
-        fun acknowledges(evaluationOptions: JsonObject?, request: Request?): Boolean {
-            val mode = evaluationOptions?.get("experimentation_opt_out_mode")
-            val acknowledgedMode = mode?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        fun acknowledges(evaluationOptions: JsonObject?, request: Request?): Boolean =
+            acknowledges(evaluationOptions, request?.mode, request?.context?.attributes?.get(ATTRIBUTE))
+
+        /**
+         * The browser's `acknowledgesExperimentationOptOut`: true when the `evaluation_options` of a precomputed
+         * response acknowledge the policy of a subject that opts out in [mode] at [cutoff]. A null or disabled [mode]
+         * is a subject that does not opt out: the response must then acknowledge no opt-out. The client, the fetch and
+         * the evaluation-only core share this one copy of the rule.
+         */
+        fun acknowledges(evaluationOptions: JsonObject?, mode: ExperimentationOptOutMode?, cutoff: String?): Boolean {
+            val modeOption = evaluationOptions?.get("experimentation_opt_out_mode")
+            val acknowledgedMode = modeOption?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
             val legacy = evaluationOptions?.get("experimentation_opt_out")
             val acknowledged = legacy?.isJsonPrimitive == true && legacy.asJsonPrimitive.isBoolean && legacy.asBoolean
-            return when (request?.mode) {
+            return when (mode) {
                 null, ExperimentationOptOutMode.DISABLED ->
                     !acknowledged &&
                         acknowledgedMode != ExperimentationOptOutMode.IMMEDIATE.wireValue &&
                         acknowledgedMode != ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY.wireValue
+                // Only an absent mode counts as `immediate`: the browser checks `=== undefined`, so null does not.
                 ExperimentationOptOutMode.IMMEDIATE ->
                     acknowledged &&
-                        (mode == null || acknowledgedMode == request.mode.wireValue)
+                        (modeOption == null || acknowledgedMode == mode.wireValue)
                 ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY -> {
-                    val cutoff = evaluationOptions?.get(ATTRIBUTE)
-                    acknowledgedMode == request.mode.wireValue && timestampsMatch(
-                        request.context.attributes[ATTRIBUTE],
-                        cutoff?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                    val acknowledgedCutoff = evaluationOptions?.get(ATTRIBUTE)
+                    acknowledgedMode == mode.wireValue && timestampsMatch(
+                        cutoff,
+                        acknowledgedCutoff?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
                     )
                 }
             }

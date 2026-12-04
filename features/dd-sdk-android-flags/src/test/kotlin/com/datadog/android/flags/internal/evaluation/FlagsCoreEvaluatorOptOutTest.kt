@@ -333,10 +333,12 @@ internal class FlagsCoreEvaluatorOptOutTest {
     fun `M match the browser's equivalent timestamps W acknowledges()`(subject: String, acknowledged: String) {
         // Given
         val context = ELIGIBLE.deepCopy().apply { addProperty(OPT_OUT_AT, subject) }
-        val policy = checkNotNull(PrecomputedOptOut.policy(context, ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY))
+        val policy = PrecomputedOptOut.policy(context, ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY)
+            as PrecomputedOptOut.Policy.OptedOut
 
         // When
-        val acknowledges = PrecomputedOptOut.acknowledges(futureAcknowledgement(acknowledged), policy)
+        val acknowledges =
+            ExperimentationOptOut.acknowledges(futureAcknowledgement(acknowledged), policy.mode, policy.cutoff)
 
         // Then
         assertThat(acknowledges).isTrue()

@@ -8,8 +8,9 @@ package com.datadog.android.flags.internal.rules
 
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
+import java.util.Locale
 
-/** The hashes of sharding and of SHA-256 conditions, over UTF-8 bytes. */
+/** The hashes of sharding, of SHA-256 conditions and of the configuration ID, over UTF-8 bytes. */
 internal object RulesHashes {
 
     private const val MD5 = "MD5"
@@ -32,6 +33,13 @@ internal object RulesHashes {
             (shard and UNSIGNED_INT_MASK) % totalShards
         }
     }
+
+    /**
+     * Returns the MD5 digest of the UTF-8 bytes of [value], in lowercase hex, or null when the platform has no MD5
+     * digest. The core's configuration ID uses it, as the browser's `getMD5Hash` does.
+     */
+    fun md5Hex(value: String): String? = digest(MD5, value.toByteArray(Charsets.UTF_8), ByteArray(0))
+        ?.joinToString("") { "%02x".format(Locale.US, it) }
 
     /** Returns `SHA-256(salt || value)`, or null when the platform has no SHA-256 digest. */
     fun saltedSha256(salt: ByteArray, value: ByteArray): ByteArray? = digest(SHA_256, salt, value)
