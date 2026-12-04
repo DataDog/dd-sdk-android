@@ -542,6 +542,9 @@ internal class ProfilingFeature(
         // The quota of the session that hit the OOM was checked before persisting this profile: the
         // decision of the session running now doesn't apply to it. When that decision was not known
         // yet, the profile is written, as when the quota check fails.
+        // TODO RUM-3832 Pending OOM profiles replayed on a later launch currently use the current
+        // launch's DatadogContext (version / appBuildId) instead of the originating run's build
+        // attribution.
         dataWriter.writeTriggerProfile(
             perfettoResult = perfettoResult,
             rumErrorId = pending.rumErrorId,
