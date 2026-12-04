@@ -51,7 +51,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
-/** Runs the release SDK and provider on ART with real disk storage, scheduling and HTTP uploads. */
+/** Runs the SDK and provider on ART with real disk storage, scheduling and HTTP uploads. */
 @RunWith(Parameterized::class)
 internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean) {
     private val server = MockWebServer()

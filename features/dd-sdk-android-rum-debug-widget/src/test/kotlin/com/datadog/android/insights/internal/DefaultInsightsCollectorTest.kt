@@ -7,6 +7,7 @@
 package com.datadog.android.insights.internal
 
 import android.os.Handler
+import com.datadog.android.api.feature.Feature
 import com.datadog.android.insights.internal.DefaultInsightsCollector.Companion.GC_COUNT
 import com.datadog.android.insights.internal.DefaultInsightsCollector.Companion.MAX_EVENTS_COUNT
 import com.datadog.android.insights.internal.DefaultInsightsCollector.Companion.ONE_SECOND_NS
@@ -14,8 +15,11 @@ import com.datadog.android.insights.internal.DefaultInsightsCollector.Companion.
 import com.datadog.android.insights.internal.domain.TimelineEvent
 import com.datadog.android.insights.internal.extensions.Mb
 import com.datadog.android.insights.internal.platform.Platform
+import com.datadog.android.internal.FeatureContextKeys
+import com.datadog.android.internal.profiling.ProfilingContext
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsUpdatesListener
 import com.datadog.tools.unit.assertj.containsInstanceOf
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.DoubleForgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
@@ -425,6 +429,76 @@ internal class DefaultInsightsCollectorTest {
 
         // Then
         assertThat(testedInsightsCollector.gcCallsPerSecond).isNaN
+    }
+
+    @Test
+    fun `M update isProfilingRunning W onContextUpdate() {profiling feature}`(
+        @BoolForgery fakeIsRunning: Boolean
+    ) {
+        // Given
+        testedInsightsCollector.onContextUpdate(
+            Feature.PROFILING_FEATURE_NAME,
+            mapOf(FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(isProfilerRunning = !fakeIsRunning))
+        )
+
+        // When
+        testedInsightsCollector.onContextUpdate(
+            Feature.PROFILING_FEATURE_NAME,
+            mapOf(FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(isProfilerRunning = fakeIsRunning))
+        )
+
+        // Then
+        assertThat(testedInsightsCollector.isProfilingRunning).isEqualTo(fakeIsRunning)
+        verify(mockInsightsUpdatesListener, times(2)).onDataUpdated()
+    }
+
+    @Test
+    fun `M set isProfilingRunning to false W onContextUpdate() {profiling context has unexpected type}`() {
+        // Given
+        testedInsightsCollector.onContextUpdate(
+            Feature.PROFILING_FEATURE_NAME,
+            mapOf(FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(isProfilerRunning = true))
+        )
+
+        // When
+        testedInsightsCollector.onContextUpdate(
+            Feature.PROFILING_FEATURE_NAME,
+            mapOf(FeatureContextKeys.PROFILING_CONTEXT to true)
+        )
+
+        // Then
+        assertThat(testedInsightsCollector.isProfilingRunning).isFalse()
+    }
+
+    @Test
+    fun `M set isProfilingRunning to false W onContextUpdate() {empty profiling feature context}`() {
+        // Given
+        testedInsightsCollector.onContextUpdate(
+            Feature.PROFILING_FEATURE_NAME,
+            mapOf(FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(isProfilerRunning = true))
+        )
+
+        // When
+        testedInsightsCollector.onContextUpdate(Feature.PROFILING_FEATURE_NAME, emptyMap())
+
+        // Then
+        assertThat(testedInsightsCollector.isProfilingRunning).isFalse()
+        verify(mockInsightsUpdatesListener, times(2)).onDataUpdated()
+    }
+
+    @Test
+    fun `M ignore update W onContextUpdate() {other feature}`(
+        @StringForgery fakeFeatureName: String
+    ) {
+        // When
+        testedInsightsCollector.onContextUpdate(
+            fakeFeatureName,
+            mapOf(FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(isProfilerRunning = true))
+        )
+
+        // Then
+        assertThat(testedInsightsCollector.isProfilingRunning).isFalse()
+        verifyNoMoreInteractions(mockInsightsUpdatesListener)
     }
 
     private companion object {

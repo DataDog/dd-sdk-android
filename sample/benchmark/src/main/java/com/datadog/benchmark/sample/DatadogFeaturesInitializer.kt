@@ -21,9 +21,11 @@ import com.datadog.android.rum.RumMonitor
 import com.datadog.android.rum.timeseries.TimeseriesConfiguration
 import com.datadog.android.rum.tracking.NavigationViewTrackingStrategy
 import com.datadog.android.rum.tracking.ViewTrackingStrategy
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplay
 import com.datadog.android.sessionreplay.SessionReplayConfiguration
-import com.datadog.android.sessionreplay.SessionReplayPrivacy
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
+import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.compose.ComposeExtensionSupport
 import com.datadog.android.sessionreplay.material.MaterialExtensionSupport
 import com.datadog.android.trace.Trace
@@ -46,7 +48,7 @@ import javax.inject.Singleton
 
 /**
  * The general recommendation is to initialize all the components at the Application.onCreate
- * to have all the observability as early as possible. However in the Benchmark app we know what features
+ * to have all the observability as early as possible. However, in the Benchmark app we know what features
  * we need only in [MainActivity.onCreate], it depends on the [SyntheticsScenario] which is derived from intent extras.
  */
 @Singleton
@@ -102,11 +104,12 @@ internal class DatadogFeaturesInitializer @Inject constructor(
         return config.isInstrumentedRun() && config.isSessionReplayScenario()
     }
 
-    @Suppress("DEPRECATION")
     private fun enableSessionReplay() {
         val sessionReplayConfig = SessionReplayConfiguration
             .Builder(SAMPLE_IN_ALL_SESSIONS)
-            .setPrivacy(SessionReplayPrivacy.ALLOW)
+            .setImagePrivacy(ImagePrivacy.MASK_NONE)
+            .setTouchPrivacy(TouchPrivacy.SHOW)
+            .setTextAndInputPrivacy(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS)
             .addExtensionSupport(MaterialExtensionSupport())
             .addExtensionSupport(ComposeExtensionSupport())
             .build()
@@ -178,7 +181,16 @@ internal class DatadogFeaturesInitializer @Inject constructor(
     private fun rumViewTrackingStrategy(config: BenchmarkConfig): ViewTrackingStrategy? {
         return when (config.scenario) {
             SyntheticsScenario.RumManual -> null
-            else -> NavigationViewTrackingStrategy(
+            SyntheticsScenario.Profiling,
+            SyntheticsScenario.SessionReplay,
+            SyntheticsScenario.SessionReplayCompose,
+            SyntheticsScenario.RumAuto,
+            SyntheticsScenario.Trace,
+            SyntheticsScenario.LogsCustom,
+            SyntheticsScenario.LogsHeavyTraffic,
+            SyntheticsScenario.Upload,
+            SyntheticsScenario.Timeseries,
+            null -> NavigationViewTrackingStrategy(
                 R.id.nav_host_fragment,
                 true,
                 BenchmarkNavigationPredicate()
