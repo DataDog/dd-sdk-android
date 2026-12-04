@@ -324,6 +324,7 @@ internal class CertificateChainVerifierTest {
         val result = ResponseSigningTrustRoots.header("https://preview.ff-cdn.datad0g.com/precompute-assignments")
 
         // Then
+        assertThat(ResponseSigningTrustRoots.HEADER).isEqualTo("x-dd-feature-flags-signing")
         assertThat(result).isEqualTo("profiles=(\"ffe-v1\"), anchors=(:3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc=:)")
     }
 

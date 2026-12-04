@@ -26,7 +26,7 @@ internal sealed class ChainResult {
 
     /**
      * [leafPublicKey] verifies the response signature. [anchorId] identifies the pinned root that validated the
-     * chain, in the form of the `dd-ffe-signing` request header (see [signingAnchor]).
+     * chain, in the form of the `x-dd-feature-flags-signing` request header (see [signingAnchor]).
      */
     class Verified(val leafPublicKey: PublicKey, val anchorId: String) : ChainResult()
 

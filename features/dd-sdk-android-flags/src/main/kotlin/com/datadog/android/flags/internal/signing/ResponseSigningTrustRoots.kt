@@ -46,7 +46,7 @@ internal object ResponseSigningTrustRoots {
     )
 
     /** The request header that tells the server the signing profiles and the pinned roots of this build. */
-    const val HEADER: String = "dd-ffe-signing"
+    const val HEADER: String = "x-dd-feature-flags-signing"
 
     private const val PROFILE = "ffe-v1"
 
