@@ -138,7 +138,8 @@ internal class CertificateChainVerifierTest {
         // Then
         check(result is ChainResult.Verified) { "Expected a verified chain" }
         assertThat(result.leafPublicKey.encoded).isEqualTo(chain.leafKey.public.encoded)
-        assertThat(result.anchorId).isEqualTo(sha(chain.root).toByteString().hex())
+        val rootKey = CertificateFactory.getInstance("X.509").generateCertificate(chain.root.inputStream()).publicKey
+        assertThat(result.anchorId).isEqualTo(sha(rootKey.encoded).toByteString().base64())
     }
 
     @TestFactory
@@ -315,6 +316,24 @@ internal class CertificateChainVerifierTest {
 
         // Then
         assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo("chain-root")
+    }
+
+    @Test
+    fun `M give the profile and the pinned root anchors W header() {staging endpoint}`() {
+        // When
+        val result = ResponseSigningTrustRoots.header("https://preview.ff-cdn.datad0g.com/precompute-assignments")
+
+        // Then
+        assertThat(result).isEqualTo("profiles=(\"ffe-v1\"), anchors=(:3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc=:)")
+    }
+
+    @Test
+    fun `M return null W header() {endpoint without an entry}`() {
+        // When
+        val result = ResponseSigningTrustRoots.header("https://preview.ff-cdn.datadoghq.com/precompute-assignments")
+
+        // Then
+        assertThat(result).isNull()
     }
 
     @Test

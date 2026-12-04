@@ -8,6 +8,7 @@ package com.datadog.android.flags.internal.signing
 
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okio.ByteString.Companion.decodeBase64
 
 /**
  * One signing environment: the flags endpoint [origin] (`https://` + authority, see
@@ -44,6 +45,14 @@ internal object ResponseSigningTrustRoots {
         leafHost = "ff-cdn.datad0g.com"
     )
 
+    /** The request header that tells the server the signing profiles and the pinned roots of this build. */
+    const val HEADER: String = "dd-ffe-signing"
+
+    private const val PROFILE = "ffe-v1"
+
+    /** The X.509 position of the SubjectPublicKeyInfo in a v3 TBSCertificate. */
+    private const val TBS_SPKI_INDEX = 6
+
     private val ENVIRONMENTS = listOf(STAGING)
 
     private const val HTTPS_PORT = 443
@@ -59,10 +68,32 @@ internal object ResponseSigningTrustRoots {
         return ENVIRONMENTS.firstOrNull { signable && it.origin == origin(url) }
     }
 
+    /**
+     * The [HEADER] value for the flags [endpoint], or null if the endpoint has no environment. It is an RFC 9651
+     * dictionary: `profiles` lists the profile tags, and `anchors` lists the [signingAnchor] of each pinned root, in
+     * pin order. The value is the same for every install of one build. It is not a covered signature component.
+     */
+    fun header(endpoint: String?): String? = environment(endpoint)?.let { header(it) }
+
+    /** The [HEADER] value of [environment], or null if none of its roots can be read. */
+    fun header(environment: ResponseSigningEnvironment): String? {
+        val anchors = environment.roots.mapNotNull { anchor(it) }
+        if (anchors.isEmpty()) return null
+        return "profiles=(\"$PROFILE\"), anchors=(" + anchors.joinToString(" ") { ":$it:" } + ")"
+    }
+
     /** The scheme, `://`, the lowercase host (IPv6 in brackets) and the port if it is not the default port. */
     fun origin(url: HttpUrl): String {
         val host = if (url.host.contains(':')) "[${url.host}]" else url.host
         val defaultPort = if (url.isHttps) HTTPS_PORT else HTTP_PORT
         return url.scheme + "://" + host + if (url.port == defaultPort) "" else ":${url.port}"
+    }
+
+    private fun anchor(root: String): String? = try {
+        val der = root.decodeBase64()?.toByteArray()
+        val tbs = der?.let { SigningDer.read(it).sequence().firstOrNull()?.sequence() }
+        tbs?.getOrNull(TBS_SPKI_INDEX)?.let { signingAnchor(it.encoded) }
+    } catch (_: SigningCheckException) {
+        null
     }
 }

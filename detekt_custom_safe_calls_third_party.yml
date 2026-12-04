@@ -1204,6 +1204,7 @@ datadog:
       - "okhttp3.ResponseBody.contentLength()"
       - "okhttp3.ResponseBody.contentType()"
       - "okio.Buffer.constructor()"
+      - "okio.ByteString.base64()"
       - "okio.ByteString.hex()"
       - "okio.ByteString.sha256()"
       - "okio.ByteString.toByteArray()"

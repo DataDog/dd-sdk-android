@@ -24,7 +24,10 @@ internal enum class SigningFailureReason(val code: String) {
 /** The result of [CertificateChainVerifier.verifyChain]. */
 internal sealed class ChainResult {
 
-    /** [leafPublicKey] verifies the response signature. [anchorId] is the SHA-256 hex of the pinned root DER. */
+    /**
+     * [leafPublicKey] verifies the response signature. [anchorId] identifies the pinned root that validated the
+     * chain, in the form of the `dd-ffe-signing` request header (see [signingAnchor]).
+     */
     class Verified(val leafPublicKey: PublicKey, val anchorId: String) : ChainResult()
 
     /**
@@ -88,10 +91,7 @@ internal class CertificateChainVerifier(
         val failures = mutableListOf<SigningCheckException>()
         roots.firstNotNullOfOrNull { root ->
             try {
-                ChainResult.Verified(
-                    validate(leaf, intermediates, root, host, window, provider),
-                    root.signingBytes().sha256().hex()
-                )
+                validate(leaf, intermediates, root, host, window, provider)
             } catch (exception: SigningCheckException) {
                 failures += exception
                 null
@@ -125,7 +125,6 @@ internal class CertificateChainVerifier(
         var names: List<String> = emptyList()
     }
 
-    /** Returns the leaf key. */
     @Suppress("LongParameterList") // The chain, its trust and the clock of one verification.
     private fun validate(
         leafBytes: ByteArray,
@@ -134,7 +133,7 @@ internal class CertificateChainVerifier(
         host: String,
         window: Window,
         provider: Provider
-    ): PublicKey {
+    ): ChainResult.Verified {
         val leaf = certificate(leafBytes)
         val intermediates = chainBytes.map { certificate(it) }
         val root = certificate(rootBytes)
@@ -170,7 +169,8 @@ internal class CertificateChainVerifier(
                 CERTIFICATE_SERIAL
             )
         }
-        return signingPublicKey(leaf.spki, provider) ?: signingFailure(CERTIFICATE_ENCODING)
+        val leafKey = signingPublicKey(leaf.spki, provider) ?: signingFailure(CERTIFICATE_ENCODING)
+        return ChainResult.Verified(leafKey, signingAnchor(root.spki))
     }
 
     private fun link(child: Certificate, parent: Certificate, toRoot: Boolean, provider: Provider) {

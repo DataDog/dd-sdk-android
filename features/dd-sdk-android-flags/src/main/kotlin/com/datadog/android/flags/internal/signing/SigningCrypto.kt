@@ -59,6 +59,9 @@ internal fun signingSlice(value: ByteArray, start: Int, end: Int): ByteArray {
     }
 }
 
+/** The anchor id of a root: the padded base64 SHA-256 of its DER SubjectPublicKeyInfo (the HPKP `pin-sha256`). */
+internal fun signingAnchor(spki: ByteArray): String = spki.signingBytes().sha256().base64()
+
 /** The order n of the P-256 group, big-endian. */
 internal val P256_N: ByteArray = signingHex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
 
