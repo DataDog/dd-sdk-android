@@ -273,8 +273,8 @@ internal class ExposureHookTest {
             isNull()
         )
         assertThat(messageCaptor.firstValue()).isEqualTo(
-            "ExposureHook only reports evaluations of a DatadogFlagsProvider set directly as the OpenFeature " +
-                "provider. Other evaluations are ignored."
+            "ExposureHook only reports evaluations of a DatadogFlagsProvider or a DatadogCoreProvider set directly " +
+                "as the OpenFeature provider. Other evaluations are ignored."
         )
     }
 

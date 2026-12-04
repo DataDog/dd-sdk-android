@@ -80,13 +80,25 @@ internal class FlagsCoreEvaluator(
      * [Event.ConfigurationChanged].
      */
     fun setConfiguration(wire: String) {
-        val decoded = codec.decode(wire)
-        val digest = codec.identity(decoded)?.let { RulesHashes.md5Hex(it) }
+        setConfiguration(codec.decode(wire))
+    }
+
+    /**
+     * Installs [configuration], like the browser's `setConfiguration`, which takes a decoded configuration. A fetch
+     * gives one, and so does [PortableFlagsConfigurationCodec.decode]. It works as [setConfiguration] does for a
+     * string, with the same ID and events.
+     */
+    fun setConfiguration(configuration: PortableFlagsConfiguration) {
+        val digest = codec.identity(configuration)?.let { RulesHashes.md5Hex(it) }
         synchronized(lock) {
             val configurationId = digest ?: "core-configuration-${++fallbackIdCount}"
-            install(Installed(decoded, configurationId))
+            install(Installed(configuration, configurationId))
         }
     }
+
+    /** The installed configuration, like the browser's `getConfiguration`, or null before the first one. */
+    val configuration: PortableFlagsConfiguration?
+        get() = synchronized(lock) { installed?.configuration }
 
     /**
      * Sets the evaluation context, for the OpenFeature `initialize` and `onContextChange` calls. It emits no event.
@@ -117,9 +129,28 @@ internal class FlagsCoreEvaluator(
     fun <T : Any> evaluate(flagKey: String, defaultValue: T): Evaluation<T> {
         val (current, currentContext) = synchronized(lock) { installed to context }
         if (currentContext == null) return failure(flagKey, defaultValue, NO_CONTEXT)
-        val evaluation = when (val selection = select(current, currentContext)) {
+        return evaluate(current, flagKey, defaultValue, currentContext)
+    }
+
+    /**
+     * Evaluates [flagKey] for [context], like [evaluate] for the context of [setContext]. The browser's `resolve`
+     * evaluates the context that OpenFeature passes, so an OpenFeature provider calls this function. Like the browser,
+     * it removes `dd_assignment_token` from [context] first.
+     */
+    fun <T : Any> evaluate(flagKey: String, defaultValue: T, context: JsonObject): Evaluation<T> {
+        val current = synchronized(lock) { installed }
+        return evaluate(current, flagKey, defaultValue, PortableContext.withoutAssignmentToken(context))
+    }
+
+    private fun <T : Any> evaluate(
+        current: Installed?,
+        flagKey: String,
+        defaultValue: T,
+        context: JsonObject
+    ): Evaluation<T> {
+        val evaluation = when (val selection = select(current, context)) {
             is Selection.Precomputed -> evaluatePrecomputed(selection.precomputed, flagKey, defaultValue)
-            is Selection.Rules -> evaluateRules(selection.rules, flagKey, defaultValue, currentContext)
+            is Selection.Rules -> evaluateRules(selection.rules, flagKey, defaultValue, context)
             is Selection.Unavailable -> failure(flagKey, defaultValue, selection.error)
         }
         return withConfigurationId(evaluation, current?.configurationId)
@@ -131,7 +162,7 @@ internal class FlagsCoreEvaluator(
         val currentContext = context ?: return
         val couldEvaluate = select(previous, currentContext) !is Selection.Unavailable
         when (val selection = select(next, currentContext)) {
-            is Selection.Unavailable -> onEvent(Event.Error(selection.error.errorCode))
+            is Selection.Unavailable -> onEvent(Event.Error(selection.error.errorCode, selection.error.errorMessage))
             else -> {
                 if (!couldEvaluate) onEvent(Event.Ready)
                 onEvent(Event.ConfigurationChanged)
@@ -358,15 +389,18 @@ internal class FlagsCoreEvaluator(
         /** A configuration that can evaluate the current context was installed. */
         data object ConfigurationChanged : Event()
 
-        /** The installed configuration cannot evaluate the current context, for the reason in [errorCode]. */
-        data class Error(val errorCode: ErrorCode) : Event()
+        /**
+         * The installed configuration cannot evaluate the current context, for the reason in [errorCode]. Like the
+         * browser's error event, it has the message that [setContext] returns for that context.
+         */
+        data class Error(val errorCode: ErrorCode, val errorMessage: String) : Event()
     }
 
     /** Why the evaluator cannot evaluate the current context. */
     data class ConfigurationError(val errorCode: ErrorCode, val errorMessage: String)
 
     /** An installed configuration and its ID. */
-    private class Installed(configuration: PortableFlagsConfiguration, val configurationId: String) {
+    private class Installed(val configuration: PortableFlagsConfiguration, val configurationId: String) {
         val precomputed: Precomputed? = configuration.precomputed
         val rules: Rules? = configuration.rules
 

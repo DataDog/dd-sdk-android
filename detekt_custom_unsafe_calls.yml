@@ -247,6 +247,7 @@ datadog:
       - "kotlinx.coroutines.Deferred.await():java.util.concurrent.CancellationException"
       - "kotlinx.coroutines.flow.Flow.collect(kotlinx.coroutines.flow.FlowCollector):java.lang.Exception"
       - "kotlinx.coroutines.flow.Flow.collect(kotlin.coroutines.SuspendFunction1):java.lang.Exception"
+      - "kotlinx.coroutines.flow.MutableSharedFlow(kotlin.Int, kotlin.Int, kotlinx.coroutines.channels.BufferOverflow):java.lang.IllegalArgumentException"
       - "kotlinx.coroutines.runBlocking(kotlin.coroutines.CoroutineContext, kotlin.coroutines.SuspendFunction1):java.lang.InterruptedException"
       - "kotlinx.coroutines.withContext(kotlin.coroutines.CoroutineContext, kotlin.coroutines.SuspendFunction1):kotlinx.coroutines.CancellationException"
       # endregion

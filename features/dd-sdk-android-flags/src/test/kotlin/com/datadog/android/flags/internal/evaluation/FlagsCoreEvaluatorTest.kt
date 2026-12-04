@@ -161,7 +161,8 @@ internal class FlagsCoreEvaluatorTest {
         )
 
         // Then
-        verifyEvents(Event.Error(ErrorCode.INVALID_CONTEXT))
+        val message = "Precomputed flags configuration does not match the current context"
+        verifyEvents(Event.Error(ErrorCode.INVALID_CONTEXT, message))
     }
 
     @Test
@@ -698,7 +699,7 @@ internal class FlagsCoreEvaluatorTest {
 
         // Then
         // Like the browser, the invalid configuration replaces the one that served the flag.
-        verifyEvents(Event.Error(ErrorCode.PARSE_ERROR))
+        verifyEvents(Event.Error(ErrorCode.PARSE_ERROR, message))
         assertThat(contextError).isEqualTo(ConfigurationError(ErrorCode.PARSE_ERROR, message))
         assertThat(result).isEqualTo(errorResult(fakeDefaultValue, ErrorCode.PARSE_ERROR, message))
     }
@@ -749,7 +750,7 @@ internal class FlagsCoreEvaluatorTest {
         val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
 
         // Then
-        verifyEvents(Event.Error(ErrorCode.PARSE_ERROR))
+        verifyEvents(Event.Error(ErrorCode.PARSE_ERROR, "Flags configuration contains no usable capability"))
         assertThat(contextError).isEqualTo(
             ConfigurationError(ErrorCode.PARSE_ERROR, "Flags configuration contains no usable capability")
         )
