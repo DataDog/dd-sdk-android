@@ -2973,8 +2973,8 @@ internal class EvaluationsManagerTest {
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
 
         // Then
-        assertThat(scheduler.delays).containsExactly(fakeRemainingMs, fakeRemainingMs)
-        assertThat(scheduler.cancelled).containsExactly(0)
+        assertThat(scheduler.delays).containsOnly(fakeRemainingMs).hasSize(4)
+        assertThat(scheduler.cancelled).containsExactly(0, 1, 2)
     }
 
     @Test
@@ -2990,10 +2990,10 @@ internal class EvaluationsManagerTest {
 
         // When
         testedManager.stop()
-        scheduler.actions.single().invoke()
+        scheduler.actions.last().invoke()
 
         // Then
-        assertThat(scheduler.cancelled).containsExactly(0)
+        assertThat(scheduler.cancelled).containsExactly(0, 1)
         verify(mockFlagsStateManager, never()).updateState(isA<FlagsClientState.Error>())
     }
 

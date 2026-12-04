@@ -26,7 +26,7 @@ data class FlagsConfiguration internal constructor(
     internal val gracefulModeEnabled: Boolean,
     internal val initializationTimeoutMs: Long?,
     internal val flagSelection: FlagSelection?,
-    // The maximum age of served flags from their receipt; null is no limit.
+    // The maximum age of served flags from their request; null is no limit.
     internal val maxStaleAgeMs: Long? = null
 ) {
     /**

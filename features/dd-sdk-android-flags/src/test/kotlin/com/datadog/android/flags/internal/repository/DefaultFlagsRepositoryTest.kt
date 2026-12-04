@@ -1112,6 +1112,51 @@ internal class DefaultFlagsRepositoryTest {
         assertThat(repository.maxStaleAgeRetiredContext()).isNull()
     }
 
+    @Test
+    fun `M not publish firstFlags W onSuccess() {cached flags older than maxStaleAge}`(
+        forge: Forge,
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeNowMs: Long
+    ) {
+        // Given
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
+        val callback = preparePersistenceLoad(forge, maxStaleAge = maxStaleAge(fakeLimitMs))
+        val delivered = mutableListOf<List<String>>()
+        testedRepository.firstFlags.whenComplete { delivered += it }
+
+        // When
+        callback.onSuccess(
+            DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs - fakeLimitMs))
+        )
+
+        // Then
+        assertThat(delivered).isEmpty()
+        assertThat(testedRepository.isPastMaxStaleAge()).isTrue()
+    }
+
+    @Test
+    fun `M announce only fresh flags W installFlagsAndContext() {response past maxStaleAge}`(
+        @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
+    ) {
+        // Given
+        val repository = maxStaleAgeRepository(fakeLimitMs)
+        val delivered = mutableListOf<List<String>>()
+        repository.firstFlags.whenComplete { delivered += it }
+        val staleRequest = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        fakeElapsedMs += fakeLimitMs
+
+        // When
+        repository.installFlagsAndContext(testContext, singleFlagMap, requestTime = staleRequest).complete {}
+        val deliveredAfterStale = delivered.toList()
+        val freshRequest = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        repository.installFlagsAndContext(testContext, singleFlagMap, requestTime = freshRequest).complete {}
+
+        // Then
+        assertThat(deliveredAfterStale).isEmpty()
+        assertThat(delivered).containsExactly(singleFlagMap.keys.toList())
+    }
+
     // endregion
 
     private fun maxStaleAge(limitMs: Long) = MaxStaleAge(limitMs) { fakeElapsedMs }

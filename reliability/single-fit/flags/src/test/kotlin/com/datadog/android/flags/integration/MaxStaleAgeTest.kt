@@ -12,6 +12,7 @@ import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.stub.StubDataStoreHandler
 import com.datadog.android.core.stub.StubSDKCore
 import com.datadog.android.core.stub.StubScheduledExecutorService
+import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.Flags
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
@@ -96,6 +97,55 @@ internal class MaxStaleAgeTest {
         assertThat(states).doesNotContain(FlagsClientState.Stale)
         assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isFalse()
         assertThat(userMessages).anyMatch { it.contains("maximum stale age") }
+    }
+
+    @Test
+    fun `M fail the callback W setEvaluationContext() {response arrives past maxStaleAge}`() {
+        // Given
+        create(fakeMaxStaleAgeMs)
+        onRequest = { nowMs += fakeMaxStaleAgeMs }
+        var succeeded = false
+        var failure: Throwable? = null
+        val callback = object : EvaluationContextCallback {
+            override fun onSuccess() {
+                succeeded = true
+            }
+
+            override fun onFailure(error: Throwable) {
+                failure = error
+            }
+        }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), callback)
+
+        // Then
+        assertThat(succeeded).isFalse()
+        assertThat(failure).isInstanceOf(FlagsMaxStaleAgeException::class.java)
+        assertThat(states).doesNotContain(FlagsClientState.Ready)
+        assertThat(testedClient.state.getCurrentState().isMaxStaleAgeError()).isTrue()
+        assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isFalse()
+    }
+
+    @Test
+    fun `M go to Error W the first fetch stalls {init timeout disabled}`() {
+        // Given
+        create(fakeMaxStaleAgeMs, initTimeoutMs = 0L)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        var stateDuringFetch: FlagsClientState? = null
+        failRequests = true
+        onRequest = {
+            advanceClock(fakeMaxStaleAgeMs)
+            stateDuringFetch = testedClient.state.getCurrentState()
+        }
+        create(fakeMaxStaleAgeMs, initTimeoutMs = 0L)
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(stateDuringFetch?.isMaxStaleAgeError()).isTrue()
     }
 
     @Test
@@ -353,7 +403,7 @@ internal class MaxStaleAgeTest {
         scheduledExecutors.toList().forEach { it.runDueTasks() }
     }
 
-    private fun create(maxStaleAgeMs: Long?) {
+    private fun create(maxStaleAgeMs: Long?, initTimeoutMs: Long? = null) {
         val core = object : InternalSdkCore by stubCore {
             override val internalLogger: InternalLogger = object : InternalLogger by stubCore.internalLogger {
                 override fun log(
@@ -387,6 +437,7 @@ internal class MaxStaleAgeTest {
         val builder = FlagsConfiguration.Builder().trackExposures(false).trackEvaluations(false)
             .rumIntegrationEnabled(false).useCustomFlagEndpoint(ENDPOINT)
         maxStaleAgeMs?.let { builder.maxStaleAge(it) }
+        initTimeoutMs?.let { builder.initializationTimeout(it) }
         Flags.enable(builder.build(), core)
         testedClient = FlagsClient.Builder(sdkCore = core).build()
         testedClient.state.addListener(

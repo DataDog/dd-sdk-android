@@ -7,7 +7,7 @@
 package com.datadog.android.flags.internal.repository
 
 /**
- * The maxStaleAge limit of served flags. Ages count from receipt on the elapsed-time clock.
+ * The maxStaleAge limit of served flags. Ages count from the request on the elapsed-time clock.
  *
  * @param limitMs the maximum age in milliseconds; null is no limit
  * @param elapsedRealtimeMs the elapsed-time clock in milliseconds
@@ -16,8 +16,8 @@ internal class MaxStaleAge(private val limitMs: Long?, private val elapsedRealti
     fun receivedNow(): Long = elapsedRealtimeMs()
 
     /**
-     * The elapsed-time receipt of flags requested at [storedAtMs], when the device clock reads [nowMs]. A stored time
-     * that is not valid fails closed: the flags count as past the limit.
+     * The elapsed-time request of flags requested at [storedAtMs], when the device clock reads [nowMs].
+     * A stored time that is not valid fails closed: the flags count as past the limit.
      */
     fun receivedAt(storedAtMs: Long, nowMs: Long): Long = if (storedAtMs <= 0L) {
         elapsedRealtimeMs() - (limitMs ?: 0L)

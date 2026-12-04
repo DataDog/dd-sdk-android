@@ -478,6 +478,14 @@ internal class EvaluationsManager(
         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
         if (acceptedTimeoutFallback?.request === request) acceptedTimeoutFallback = null
         val result = takeCompletion(initializationCompletion, callback)
+        // A response whose request is already past maxStaleAge is cached but not served.
+        if (flagsRepository.isPastMaxStaleAge()) {
+            val error = FlagsMaxStaleAgeException()
+            effects.enqueue { installation.complete {} }
+            if (!isMaxStaleAgeError(currentState)) enqueueState(FlagsClientState.Error(error))
+            enqueueCompletion(result, error)
+            return
+        }
         currentState = FlagsClientState.Ready
         effects.enqueue {
             installation.complete {
@@ -568,12 +576,15 @@ internal class EvaluationsManager(
     private fun enqueueState(state: FlagsClientState) {
         currentState = state
         effects.enqueue { flagStateManager.updateState(state) }
-        if (state == FlagsClientState.Ready || state == FlagsClientState.Stale) {
+        // Reconciling keeps serving the installed flags while a fetch is in flight, so it needs the timer too.
+        val servesFlags = state == FlagsClientState.Ready || state == FlagsClientState.Stale ||
+            state == FlagsClientState.Reconciling
+        if (servesFlags) {
             effects.enqueue { scheduleMaxStaleAgeCheck() }
         }
     }
 
-    // One timer for the served flags: each Ready or Stale state replaces it.
+    // One timer for the served flags: each Ready, Stale or Reconciling state replaces it.
     private fun scheduleMaxStaleAgeCheck() {
         if (maxStaleAgeMs == null || synchronized(initializationTerminalLock) { stopped }) return
         val delayMs = flagsRepository.maxStaleAgeRemainingMs() ?: return

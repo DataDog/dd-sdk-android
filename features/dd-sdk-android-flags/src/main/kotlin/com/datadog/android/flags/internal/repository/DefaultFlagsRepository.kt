@@ -106,7 +106,12 @@ internal class DefaultFlagsRepository(
                         it.lastUpdateTimestamp,
                         featureSdkCore.timeProvider.getDeviceTimestampMillis()
                     )
-                ).takeIf { state -> atomicState.compareAndSet(null, state) }
+                ).let { state ->
+                    // Cached flags already past maxStaleAge are not installed: the slot is retired instead.
+                    val expired = maxStaleAge.isPast(state.receivedElapsedMs)
+                    val installed = atomicState.compareAndSet(null, if (expired) state.retire() else state)
+                    state.takeIf { installed && !expired }
+                }
             }
         } finally {
             persistenceLoadedLatch.countDown()
@@ -127,7 +132,9 @@ internal class DefaultFlagsRepository(
         val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, receivedElapsedMs)
 
         val previousState = atomicState.getAndSet(newState)
+        // Expired flags, retired or not yet read, cannot hold back the announcement. The latch delivers once.
         val firstInstallation = previousState == null || previousState.retired ||
+            maxStaleAge.isPast(previousState.receivedElapsedMs) ||
             (previousState.obfuscation != null && !obfuscationSupported)
         persistenceLoadedLatch.countDown()
 
@@ -136,7 +143,10 @@ internal class DefaultFlagsRepository(
             try {
                 onInstalled()
             } finally {
-                if (firstInstallation) publishFirstFlags(newState, flags.keys)
+                // Flags already past maxStaleAge are cached but never announced.
+                if (firstInstallation && !maxStaleAge.isPast(newState.receivedElapsedMs)) {
+                    publishFirstFlags(newState, flags.keys)
+                }
             }
         }
     }
