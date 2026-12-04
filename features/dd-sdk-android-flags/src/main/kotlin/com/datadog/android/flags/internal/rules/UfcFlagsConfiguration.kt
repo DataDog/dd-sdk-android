@@ -7,10 +7,9 @@
 package com.datadog.android.flags.internal.rules
 
 // Decode-only types for `ufc.proto`. Each type maps the tags of its schema message in its companion object, and
-// `decode` reads the fields in any order. The fields of each message are 1 to `LAST_FIELD`: `UfcReader.skipField`
-// rejects one of them that comes with another wire type. A message field that appears more than once is merged into
-// the previous value (the `base` argument), as protobuf requires: later scalars win, repeated fields append and
-// message fields merge again.
+// `decode` reads the fields in any order. Any other tag goes to `UfcReader.skipField`: an unknown field, or a known
+// field with another wire type. A message field that appears more than once is merged into the previous value (the
+// `base` argument), as protobuf requires: later scalars win, repeated fields append and message fields merge again.
 
 /** `FlagsConfiguration`: the body of the client rules endpoint. */
 internal data class UfcFlagsConfiguration(
@@ -40,12 +39,10 @@ internal data class UfcFlagsConfiguration(
         private const val OBSERVE_FULL_EVALUATION_DATA = (10 shl FIELD_SHIFT) or WIRE_VARINT
         private const val EVALUATOR_PARAMS = (11 shl FIELD_SHIFT) or WIRE_LEN
         private const val ENVIRONMENT_ID = (12 shl FIELD_SHIFT) or WIRE_LEN
-        private const val LAST_FIELD = 12
 
         // The `map<string, Flag>` entry message.
         private const val ENTRY_KEY = (1 shl FIELD_SHIFT) or WIRE_LEN
         private const val ENTRY_VALUE = (2 shl FIELD_SHIFT) or WIRE_LEN
-        private const val ENTRY_LAST_FIELD = 2
 
         fun decode(reader: UfcReader): UfcFlagsConfiguration {
             var createdAt: UfcTimestamp? = null
@@ -64,7 +61,7 @@ internal data class UfcFlagsConfiguration(
                 when (tag) {
                     CREATED_AT -> createdAt = reader.message { UfcTimestamp.decode(it, createdAt) }
                     ENVIRONMENT_NAME -> environmentName = reader.string()
-                    FLAGS -> reader.message { decodeFlagEntry(it, flags) }
+                    FLAGS -> decodeFlagEntry(reader, flags)
                     ATTRIBUTES -> attributes.add(reader.message { UfcAttributeReference.decode(it) })
                     STRINGS -> strings.add(reader.string())
                     REGEXES -> regexes.add(reader.string())
@@ -76,7 +73,7 @@ internal data class UfcFlagsConfiguration(
                         evaluatorParams =
                             reader.message { UfcEvaluatorParams.decode(it, evaluatorParams) }
                     ENVIRONMENT_ID -> environmentId = reader.string()
-                    else -> reader.skipField(tag, LAST_FIELD)
+                    else -> reader.skipField(tag)
                 }
             }
             return UfcFlagsConfiguration(
@@ -99,11 +96,11 @@ internal data class UfcFlagsConfiguration(
         private fun decodeFlagEntry(reader: UfcReader, flags: MutableMap<String, UfcFlag>) {
             var key = ""
             var value: UfcFlag? = null
-            reader.forEachField { tag ->
+            reader.mapEntry { tag ->
                 when (tag) {
                     ENTRY_KEY -> key = reader.string()
                     ENTRY_VALUE -> value = reader.message { UfcFlag.decode(it, value) }
-                    else -> reader.skipField(tag, ENTRY_LAST_FIELD)
+                    else -> reader.skipField(tag)
                 }
             }
             flags[key] = value ?: UfcFlag.EMPTY
@@ -116,7 +113,6 @@ internal data class UfcTimestamp(val seconds: Long, val nanos: Int) {
     internal companion object {
         private const val SECONDS = (1 shl FIELD_SHIFT) or WIRE_VARINT
         private const val NANOS = (2 shl FIELD_SHIFT) or WIRE_VARINT
-        private const val LAST_FIELD = 2
 
         fun decode(reader: UfcReader, base: UfcTimestamp?): UfcTimestamp {
             var seconds = base?.seconds ?: 0L
@@ -125,7 +121,7 @@ internal data class UfcTimestamp(val seconds: Long, val nanos: Int) {
                 when (tag) {
                     SECONDS -> seconds = reader.int64()
                     NANOS -> nanos = reader.int32()
-                    else -> reader.skipField(tag, LAST_FIELD)
+                    else -> reader.skipField(tag)
                 }
             }
             return UfcTimestamp(seconds, nanos)
@@ -144,14 +140,13 @@ internal object UfcEmpty {
 internal data class UfcEvaluatorParams(val maxDependencyDepth: Long?) {
     internal companion object {
         private const val MAX_DEPENDENCY_DEPTH = (1 shl FIELD_SHIFT) or WIRE_VARINT
-        private const val LAST_FIELD = 1
 
         fun decode(reader: UfcReader, base: UfcEvaluatorParams?): UfcEvaluatorParams {
             var maxDependencyDepth = base?.maxDependencyDepth
             reader.forEachField { tag ->
                 when (tag) {
                     MAX_DEPENDENCY_DEPTH -> maxDependencyDepth = reader.int64()
-                    else -> reader.skipField(tag, LAST_FIELD)
+                    else -> reader.skipField(tag)
                 }
             }
             return UfcEvaluatorParams(maxDependencyDepth)
@@ -164,7 +159,6 @@ internal data class UfcVersion(val components: List<String>, val prerelease: Lis
     internal companion object {
         private const val COMPONENTS = (1 shl FIELD_SHIFT) or WIRE_LEN
         private const val PRERELEASE = (2 shl FIELD_SHIFT) or WIRE_LEN
-        private const val LAST_FIELD = 2
 
         fun decode(reader: UfcReader): UfcVersion {
             val components = mutableListOf<String>()
@@ -173,7 +167,7 @@ internal data class UfcVersion(val components: List<String>, val prerelease: Lis
                 when (tag) {
                     COMPONENTS -> components.add(reader.string())
                     PRERELEASE -> prerelease.add(reader.string())
-                    else -> reader.skipField(tag, LAST_FIELD)
+                    else -> reader.skipField(tag)
                 }
             }
             return UfcVersion(components, prerelease)
