@@ -8,6 +8,7 @@ package com.datadog.android.profiling.forge
 
 import com.datadog.android.internal.tests.elmyr.ProfilerEventRumAnrEventForgeryFactory
 import com.datadog.android.internal.tests.elmyr.ProfilerEventRumLongTaskEventForgeryFactory
+import com.datadog.android.internal.tests.elmyr.ProfilerEventRumOomErrorEventForgeryFactory
 import com.datadog.android.internal.tests.elmyr.ProfilerEventRumVitalEventFactory
 import com.datadog.android.internal.tests.elmyr.ProfilingAnrDetectedEventForgeryFactory
 import com.datadog.android.internal.tests.elmyr.ProfilingRumContextFactory
@@ -24,13 +25,16 @@ class Configurator : BaseConfigurator() {
         forge.useCoreFactories()
         forge.addFactory(RumContextForgeryFactory())
         forge.addFactory(ProfilingConfigurationForgeryFactory())
-        forge.addFactory(PerfettoResultFactory())
+        forge.addFactory(PerfettoResultForgeryFactory())
         forge.addFactory(ProfilerEventRumVitalEventFactory())
         forge.addFactory(ProfilerEventRumLongTaskEventForgeryFactory())
         forge.addFactory(ProfilerEventRumAnrEventForgeryFactory())
+        forge.addFactory(ProfilerEventRumOomErrorEventForgeryFactory())
         forge.addFactory(ProfilingRumContextFactory())
         forge.addFactory(ProfilingAnrDetectedEventForgeryFactory())
         forge.addFactory(StackTraceElementForgeryFactory())
         forge.addFactory(ProfilingThreadDumpForgeryFactory())
+        forge.addFactory(PendingOomProfileForgeryFactory())
+        forge.addFactory(PendingOomGatingEventForgeryFactory())
     }
 }

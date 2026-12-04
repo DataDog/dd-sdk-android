@@ -48,7 +48,8 @@ class ProfilingFeatureTestHandle internal constructor(
                 startReason = ProfilingStartReason.CONTINUOUS,
                 end = 1L,
                 resultFilePath = traceFile.absolutePath,
-                profileTypes = emptyList()
+                profileTypes = emptyList(),
+                bootNtpOffsetNs = 0L
             ),
             longTasks = emptyList(),
             anrEvents = emptyList(),

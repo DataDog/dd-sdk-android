@@ -15,4 +15,8 @@ internal interface ProfilerCallback {
     fun onFailure(startReason: ProfilingStartReason)
 
     fun onAnrDetected(event: ProfilingAnrDetectedEvent, result: PerfettoResult)
+
+    fun onOutOfMemoryDetected(result: PerfettoResult)
+
+    fun onOomTriggerRegisteredChanged(isRegistered: Boolean)
 }

@@ -292,7 +292,7 @@ internal class DatadogRumMonitorTest {
         }
         whenever(
             mockRumFeatureScope.withWriteContextSync(
-                eq(setOf(Feature.SESSION_REPLAY_FEATURE_NAME)),
+                any(),
                 any()
             )
         ) doAnswer {
@@ -1431,6 +1431,98 @@ internal class DatadogRumMonitorTest {
     }
 
     @Test
+    fun `M include profiling feature context W addCrash() { fatal OutOfMemoryError }`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeOomMessage: String
+    ) {
+        // Given
+        val fakeThrowable = OutOfMemoryError(fakeOomMessage)
+
+        // When
+        testedMonitor.addCrash(message, source, fakeThrowable, threads = emptyList())
+
+        // Then
+        verify(mockRumFeatureScope).withWriteContextSync(
+            eq(setOf(Feature.SESSION_REPLAY_FEATURE_NAME, Feature.PROFILING_FEATURE_NAME)),
+            any()
+        )
+    }
+
+    @Test
+    fun `M include profiling feature context W addCrash() { fatal wrapped OutOfMemoryError }`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeOuterMessage: String,
+        @StringForgery fakeOomMessage: String
+    ) {
+        // Given
+        val fakeThrowable = RuntimeException(fakeOuterMessage, OutOfMemoryError(fakeOomMessage))
+
+        // When
+        testedMonitor.addCrash(message, source, fakeThrowable, threads = emptyList())
+
+        // Then
+        verify(mockRumFeatureScope).withWriteContextSync(
+            eq(setOf(Feature.SESSION_REPLAY_FEATURE_NAME, Feature.PROFILING_FEATURE_NAME)),
+            any()
+        )
+    }
+
+    @Test
+    fun `M not include profiling feature context W addCrash() { fatal non-OOM error }`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeErrorMessage: String
+    ) {
+        // Given
+        val fakeThrowable = RuntimeException(fakeErrorMessage)
+
+        // When
+        testedMonitor.addCrash(message, source, fakeThrowable, threads = emptyList())
+
+        // Then
+        verify(mockRumFeatureScope).withWriteContextSync(
+            eq(setOf(Feature.SESSION_REPLAY_FEATURE_NAME)),
+            any()
+        )
+    }
+
+    @Test
+    fun `M delegate crash to rootScope W addCrash() { fatal error whose getCause throws }`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeErrorMessage: String,
+        @StringForgery fakeCauseErrorMessage: String
+    ) {
+        // Given
+        val fakeThrowable: Throwable = object : RuntimeException(fakeErrorMessage) {
+            override val cause: Throwable
+                get() = error(fakeCauseErrorMessage)
+        }
+
+        // When
+        testedMonitor.addCrash(message, source, fakeThrowable, threads = emptyList())
+
+        // Then
+        verify(mockRumFeatureScope).withWriteContextSync(
+            eq(setOf(Feature.SESSION_REPLAY_FEATURE_NAME)),
+            any()
+        )
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+            val event = firstValue as RumRawEvent.AddError
+            assertThat(event.throwable).isSameAs(fakeThrowable)
+            assertThat(event.isFatal).isTrue()
+        }
+    }
+
+    @Test
     fun `M log warning W addCrash() { cannot get write context }`(
         @StringForgery message: String,
         @Forgery source: RumErrorSource,
@@ -1439,7 +1531,7 @@ internal class DatadogRumMonitorTest {
         // Given
         whenever(
             mockRumFeatureScope.withWriteContextSync(
-                eq(setOf(Feature.SESSION_REPLAY_FEATURE_NAME)),
+                any(),
                 any()
             )
         ) doReturn false
@@ -1466,7 +1558,7 @@ internal class DatadogRumMonitorTest {
         var rootScopeHeldWhileWaiting = true
         whenever(
             mockRumFeatureScope.withWriteContextSync(
-                eq(setOf(Feature.SESSION_REPLAY_FEATURE_NAME)),
+                any(),
                 any()
             )
         ) doAnswer {

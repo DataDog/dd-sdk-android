@@ -15,6 +15,7 @@ import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.internal.utils.DdTagsUtils
 import com.datadog.android.internal.rum.RumContext
+import com.datadog.android.internal.utils.isOrIsCausedByOutOfMemoryError
 import com.datadog.android.internal.utils.loggableStackTrace
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumErrorSource
@@ -28,6 +29,7 @@ import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollect
 import com.datadog.android.rum.internal.metric.networksettled.InternalResourceContext
 import com.datadog.android.rum.internal.metric.networksettled.NetworkSettledMetricResolver
 import com.datadog.android.rum.internal.monitor.StorageEvent
+import com.datadog.android.rum.internal.profiling.resolveOomErrorProfilingStatus
 import com.datadog.android.rum.internal.toError
 import com.datadog.android.rum.internal.toResource
 import com.datadog.android.rum.internal.utils.hasUserData
@@ -175,17 +177,23 @@ internal class RumResourceScope(
     ) {
         if (key != event.key) return
         resourceAttributes.putAll(event.attributes)
+        val profilingStatus = if (event.throwable.isOrIsCausedByOutOfMemoryError()) {
+            datadogContext.resolveOomErrorProfilingStatus(initialContext.sessionId)
+        } else {
+            null
+        }
         sendError(
-            event.message,
-            event.source,
-            event.statusCode,
-            event.throwable.loggableStackTrace(),
-            event.throwable.javaClass.canonicalName,
-            ErrorEvent.Category.EXCEPTION,
-            datadogContext,
-            writeScope,
-            writer,
-            event.eventTime
+            message = event.message,
+            source = event.source,
+            statusCode = event.statusCode,
+            stackTrace = event.throwable.loggableStackTrace(),
+            errorType = event.throwable.javaClass.canonicalName,
+            errorCategory = ErrorEvent.Category.EXCEPTION,
+            profilingStatus = profilingStatus,
+            datadogContext = datadogContext,
+            writeScope = writeScope,
+            writer = writer,
+            resourceStopTime = event.eventTime
         )
     }
 
@@ -203,16 +211,17 @@ internal class RumResourceScope(
             if (event.stackTrace.isNotEmpty()) ErrorEvent.Category.EXCEPTION else null
 
         sendError(
-            event.message,
-            event.source,
-            event.statusCode,
-            event.stackTrace,
-            event.errorType,
-            errorCategory,
-            datadogContext,
-            writeScope,
-            writer,
-            event.eventTime
+            message = event.message,
+            source = event.source,
+            statusCode = event.statusCode,
+            stackTrace = event.stackTrace,
+            errorType = event.errorType,
+            errorCategory = errorCategory,
+            profilingStatus = null,
+            datadogContext = datadogContext,
+            writeScope = writeScope,
+            writer = writer,
+            resourceStopTime = event.eventTime
         )
     }
 
@@ -437,6 +446,7 @@ internal class RumResourceScope(
         stackTrace: String?,
         errorType: String?,
         errorCategory: ErrorEvent.Category?,
+        profilingStatus: ErrorEvent.Profiling?,
         datadogContext: DatadogContext,
         writeScope: EventWriteScope,
         writer: DataWriter<Any>,
@@ -550,7 +560,8 @@ internal class RumResourceScope(
                     session = ErrorEvent.DdSession(
                         sessionPrecondition = rumContext.sessionStartReason.toErrorSessionPrecondition()
                     ),
-                    configuration = ErrorEvent.Configuration(sessionSampleRate = sampleRate)
+                    configuration = ErrorEvent.Configuration(sessionSampleRate = sampleRate),
+                    profiling = profilingStatus
                 ),
                 service = datadogContext.service,
                 version = datadogContext.version,

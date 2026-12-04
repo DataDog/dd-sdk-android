@@ -11,6 +11,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.profiling.internal.time.MutableTimeProvider
 import java.util.concurrent.ScheduledExecutorService
 
+@Suppress("TooManyFunctions")
 internal interface Profiler {
 
     val timeProvider: MutableTimeProvider
@@ -18,6 +19,12 @@ internal interface Profiler {
     var internalLogger: InternalLogger
 
     val scheduledExecutorService: ScheduledExecutorService
+
+    /**
+     * Whether the OOM system trigger is currently registered. Persisting an OOM RUM error as a
+     * gating event while this is `false` would wait for a result that can never arrive.
+     */
+    val isOomTriggerRegistered: Boolean
 
     fun start(
         appContext: Context,
@@ -38,7 +45,21 @@ internal interface Profiler {
 
     fun unregisterProfilerStatusListener(listener: ProfilingStatusListener)
 
-    fun setAnrTriggerEnabled(enabled: Boolean)
+    /**
+     * Sets which profiling trigger types (ANR, out of memory) are enabled.
+     * Applied the next time triggers are registered for a RUM session (see
+     * [setTriggersEnabled]); trigger types not supported by the device API level are
+     * ignored.
+     */
+    fun setEnabledTriggers(
+        anrTriggerEnabled: Boolean,
+        oomTriggerEnabled: Boolean
+    )
+
+    /**
+     * Enables or disables system profiling triggers for the current RUM session.
+     */
+    fun setTriggersEnabled(appContext: Context, enabled: Boolean)
 
     /**
      * Controls whether an app launch profiling session should extend past the 10-second
