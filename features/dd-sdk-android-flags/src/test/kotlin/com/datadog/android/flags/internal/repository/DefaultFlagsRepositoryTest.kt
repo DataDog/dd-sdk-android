@@ -1021,6 +1021,23 @@ internal class DefaultFlagsRepositoryTest {
     }
 
     @Test
+    fun `M not cache the flags W installFlagsAndContext() {response past maxStaleAge}`(
+        @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
+    ) {
+        // Given
+        val repository = maxStaleAgeRepository(fakeLimitMs)
+        val staleRequest = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        fakeElapsedMs += fakeLimitMs
+
+        // When
+        repository.installFlagsAndContext(testContext, singleFlagMap, requestTime = staleRequest).complete {}
+
+        // Then
+        verify(mockDataStore, never()).setValue<FlagsStateEntry>(any(), any(), any(), anyOrNull(), any())
+    }
+
+    @Test
     fun `M count the age from the request W installFlagsAndContext() {request time}`(
         @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
         @LongForgery(min = 1L, max = 5_000L) fakeRequestDurationMs: Long,

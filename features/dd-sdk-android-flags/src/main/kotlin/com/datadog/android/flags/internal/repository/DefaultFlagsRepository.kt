@@ -130,6 +130,8 @@ internal class DefaultFlagsRepository(
     ): FlagsInstallation {
         val receivedElapsedMs = requestTime?.elapsedRealtimeMs ?: maxStaleAge.receivedNow()
         val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, receivedElapsedMs)
+        // A response whose request is already past maxStaleAge is neither cached nor announced.
+        val expired = maxStaleAge.isPast(receivedElapsedMs)
 
         val previousState = atomicState.getAndSet(newState)
         // Expired flags, retired or not yet read, cannot hold back the announcement. The latch delivers once.
@@ -139,14 +141,11 @@ internal class DefaultFlagsRepository(
         persistenceLoadedLatch.countDown()
 
         return FlagsInstallation { onInstalled ->
-            persistFlags(context, flags, obfuscation, observeFullEvaluationData, requestTime)
+            if (!expired) persistFlags(context, flags, obfuscation, observeFullEvaluationData, requestTime)
             try {
                 onInstalled()
             } finally {
-                // Flags already past maxStaleAge are cached but never announced.
-                if (firstInstallation && !maxStaleAge.isPast(newState.receivedElapsedMs)) {
-                    publishFirstFlags(newState, flags.keys)
-                }
+                if (firstInstallation && !expired) publishFirstFlags(newState, flags.keys)
             }
         }
     }
