@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.mappers.semantics
 
+import androidx.annotation.UiThread
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.SemanticsNode
@@ -24,6 +25,7 @@ internal class ImageSemanticsNodeMapper(
     semanticsUtils: SemanticsUtils
 ) : AbstractSemanticsNodeMapper(colorStringFormatter, semanticsUtils) {
 
+    @UiThread
     override fun map(
         semanticsNode: SemanticsNode,
         parentContext: UiContext,
@@ -31,10 +33,10 @@ internal class ImageSemanticsNodeMapper(
         internalLogger: InternalLogger
     ): SemanticsWireframe {
         val containerBounds = resolveBounds(semanticsNode, parentContext)
-        val bitmapInfo = semanticsUtils.resolveSemanticsPainter(semanticsNode, internalLogger)
-        val containerFrames = resolveModifierWireframes(semanticsNode, parentContext).toMutableList()
         val imagePrivacy =
             semanticsUtils.getImagePrivacyOverride(semanticsNode) ?: parentContext.imagePrivacy
+        val bitmapInfo = semanticsUtils.resolveSemanticsPainter(semanticsNode, imagePrivacy, internalLogger)
+        val containerFrames = resolveModifierWireframes(semanticsNode, parentContext).toMutableList()
         val imageWireframe = if (bitmapInfo != null) {
             val scaledImageInfo = calculateScaledImageBounds(
                 containerBounds = containerBounds,

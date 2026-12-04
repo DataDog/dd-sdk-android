@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.compose.internal.utils
 
 import android.graphics.Bitmap
 import android.view.View
+import androidx.annotation.UiThread
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -44,7 +45,8 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 @Suppress("TooManyFunctions")
 internal class SemanticsUtils(
     private val reflectionUtils: ReflectionUtils = ReflectionUtils(),
-    private val sampler: RateBasedSampler<Unit> = RateBasedSampler(BITMAP_TELEMETRY_SAMPLE_RATE)
+    private val sampler: RateBasedSampler<Unit> = RateBasedSampler(BITMAP_TELEMETRY_SAMPLE_RATE),
+    private val painterSnapshotResolver: PainterSnapshotResolver = PainterSnapshotResolver(reflectionUtils)
 ) {
     private val backgroundResolver = BackgroundResolver(
         reflectionUtils,
@@ -156,8 +158,10 @@ internal class SemanticsUtils(
         }
     }
 
+    @UiThread
     internal fun resolveSemanticsPainter(
         semanticsNode: SemanticsNode,
+        imagePrivacy: ImagePrivacy,
         internalLogger: InternalLogger
     ): BitmapInfo? {
         val painter = resolvePainter(semanticsNode) ?: return null
@@ -174,9 +178,25 @@ internal class SemanticsUtils(
         val contentScale = reflectionUtils.getContentScale(semanticsNode)
         val alignment = reflectionUtils.getAlignment(semanticsNode)
 
+        // Masked content is replaced by a placeholder, which only needs the bitmap size.
+        val isContentMasked = when (imagePrivacy) {
+            ImagePrivacy.MASK_ALL -> true
+            ImagePrivacy.MASK_LARGE_ONLY -> isContextualImage
+            ImagePrivacy.MASK_NONE -> false
+        }
+
+        // An ALPHA_8 painter is snapshotted to keep its tint; without a snapshot, the untinted mask is converted
+        // downstream via Alpha8BitmapConverter.
         // The resource resolver copies the bitmap, or records it when it is a hardware bitmap from API 28, only once
         // the capture is admitted, so unchanged or refused images are never copied.
-        return bitmap?.let {
+        val finalBitmap = if (bitmap?.config == Bitmap.Config.ALPHA_8 && !isContentMasked) {
+            painterSnapshotResolver.resolveSnapshot(bitmap, painter, semanticsNode, contentScale, internalLogger)
+                ?: bitmap
+        } else {
+            bitmap
+        }
+
+        return finalBitmap?.let {
             BitmapInfo(
                 bitmap = it,
                 isContextualImage = isContextualImage,
