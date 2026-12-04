@@ -123,6 +123,60 @@ internal class ExposureEventsProcessorTest {
     }
 
     @Test
+    fun `M report a repeat W processEvent() {only the subject's attributes change}`(
+        @StringForgery fakeAttributeKey: String,
+        @StringForgery fakeFirstValue: String,
+        @StringForgery fakeSecondValue: String
+    ) {
+        // Given
+        val fakeContext = EvaluationContext(fakeTargetingKey, mapOf(fakeAttributeKey to fakeFirstValue))
+        testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
+
+        // When
+        val isRecorded = testedProcessor.processEvent(
+            fakeFlagKey,
+            fakeContext.copy(attributes = mapOf(fakeAttributeKey to fakeFirstValue + fakeSecondValue)),
+            fakeFlag
+        )
+
+        // Then
+        assertThat(isRecorded).isTrue()
+        verify(mockRecordWriter).write(any())
+    }
+
+    @Test
+    fun `M evict the least recently used subject W processEvent() {5,000 other subjects}`() {
+        // Given
+        val fakeContext = EvaluationContext(targetingKey = fakeTargetingKey)
+        testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
+        repeat(CLIENT_CACHE_LIMIT) { index ->
+            testedProcessor.processEvent(fakeFlagKey, EvaluationContext("$fakeTargetingKey-$index"), fakeFlag)
+        }
+
+        // When
+        val isRecorded = testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
+
+        // Then
+        assertThat(isRecorded).isFalse()
+    }
+
+    @Test
+    fun `M report a repeat W processEvent() {4,999 other subjects}`() {
+        // Given
+        val fakeContext = EvaluationContext(targetingKey = fakeTargetingKey)
+        testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
+        repeat(CLIENT_CACHE_LIMIT - 1) { index ->
+            testedProcessor.processEvent(fakeFlagKey, EvaluationContext("$fakeTargetingKey-$index"), fakeFlag)
+        }
+
+        // When
+        val isRecorded = testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
+
+        // Then
+        assertThat(isRecorded).isTrue()
+    }
+
+    @Test
     fun `M record without building events W processEvent() twice {writeEvents false}`() {
         // Given
         val fakeContext = EvaluationContext(targetingKey = fakeTargetingKey)
@@ -950,5 +1004,8 @@ internal class ExposureEventsProcessorTest {
     companion object {
         private const val CONCURRENT_WRITE_DETECTION_TIMEOUT_MS = 100L
         private const val THREAD_JOIN_TIMEOUT_MS = 1_000L
+
+        // The client keeps today's in-memory limit, not the browser SDK's.
+        private const val CLIENT_CACHE_LIMIT = 5_000
     }
 }

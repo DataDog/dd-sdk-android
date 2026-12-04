@@ -53,10 +53,11 @@ internal class EvaluationEventsProcessor(
         observeFullEvaluationData: Boolean = false,
         telemetryTargetingKey: String? = context?.targetingKey,
         preparedTargetingKey: EvaluationTargetingKey? = null,
-        features: Map<String, Any> = emptyMap()
+        features: Map<String, Any> = emptyMap(),
+        evaluationTimestampMs: Long? = null
     ) {
         val drainedEvents = aggregator.record(
-            timestamp = timeProvider.getDeviceTimestampMillis(),
+            timestamp = evaluationTimestampMs ?: timeProvider.getDeviceTimestampMillis(),
             flagKey = flagKey,
             context = context,
             rumApplicationId = rumApplicationId,

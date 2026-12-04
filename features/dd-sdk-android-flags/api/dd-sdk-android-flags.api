@@ -139,6 +139,15 @@ public final class com/datadog/android/flags/_FlagsInternalProxy$DeferredExposur
 	public final fun getRecordExposure ()Lkotlin/jvm/functions/Function0;
 }
 
+public final class com/datadog/android/flags/_FlagsTrackingInternalProxy {
+	public fun <init> (Lcom/datadog/android/api/SdkCore;)V
+	public final fun isExposureRecorded (Ljava/lang/String;Lcom/datadog/android/flags/model/UnparsedFlag;Lcom/datadog/android/flags/model/EvaluationContext;Ljava/lang/String;)Ljava/lang/Boolean;
+	public final fun recordExposure (Ljava/lang/String;Lcom/datadog/android/flags/model/UnparsedFlag;Lcom/datadog/android/flags/model/EvaluationContext;Ljava/lang/String;J)Ljava/lang/Boolean;
+	public final fun trackEvaluationEvent (Ljava/lang/String;Lcom/datadog/android/flags/model/UnparsedFlag;Lcom/datadog/android/flags/model/EvaluationContext;Ljava/lang/String;ZJ)V
+	public final fun trackRumEvaluation (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun waitForExposureCache (J)Z
+}
+
 public final class com/datadog/android/flags/model/ErrorCode : java/lang/Enum {
 	public static final field FLAG_NOT_FOUND Lcom/datadog/android/flags/model/ErrorCode;
 	public static final field GENERAL Lcom/datadog/android/flags/model/ErrorCode;

@@ -23,9 +23,11 @@ import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.rum.RumContext
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.junit.jupiter.MockitoExtension
@@ -91,5 +93,54 @@ internal class EvaluationsFeatureTest {
         assertThatFlagEvaluation(event)
             .hasRumApplicationId(if (fakeHasRum) fakeRumContext.applicationId else null)
             .hasRumViewName(if (fakeHasRum) fakeViewName else null)
+    }
+
+    @Test
+    fun `M write the evaluation at its time W processEvaluationAt()`(
+        @Forgery fakeDatadogContext: DatadogContext,
+        @Forgery fakeConfiguration: FlagsConfiguration,
+        @StringForgery fakeFlagKey: String,
+        @StringForgery fakeTargetingKey: String,
+        @StringForgery fakeVariantKey: String,
+        @StringForgery fakeAllocationKey: String,
+        @LongForgery(min = 0L) fakeEvaluationTimestampMs: Long
+    ) {
+        // Given
+        val mockFeature = mock<FeatureScope>()
+        val mockBatchWriter = mock<EventBatchWriter>()
+        val mockSdkCore = mock<FeatureSdkCore>()
+        whenever(mockSdkCore.internalLogger).thenReturn(mock())
+        whenever(mockSdkCore.timeProvider).thenReturn(mock())
+        whenever(mockSdkCore.createScheduledExecutorService(any())).thenReturn(mock())
+        whenever(mockSdkCore.getFeature(Feature.FLAGS_EVALUATIONS_FEATURE_NAME)).thenReturn(mockFeature)
+        whenever(mockFeature.withWriteContext(any(), any())).thenAnswer {
+            val callback = it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(1)
+            callback(fakeDatadogContext) { writerScope -> writerScope(mockBatchWriter) }
+        }
+        val testedFeature = EvaluationsFeature(mockSdkCore, fakeConfiguration)
+        testedFeature.onInitialize(mock())
+
+        // When
+        testedFeature.processEvaluationAt(
+            evaluationTimestampMs = fakeEvaluationTimestampMs,
+            flagKey = fakeFlagKey,
+            context = EvaluationContext(fakeTargetingKey),
+            variantKey = fakeVariantKey,
+            allocationKey = fakeAllocationKey,
+            errorCode = null,
+            observeFullEvaluationData = true,
+            features = emptyMap()
+        )
+        testedFeature.onStop()
+
+        // Then
+        val eventCaptor = argumentCaptor<RawBatchEvent>()
+        verify(mockBatchWriter).write(eventCaptor.capture(), isNull(), eq(EventType.DEFAULT))
+        val event = FlagEvaluation.fromJson(String(eventCaptor.firstValue.data))
+        assertThat(event.firstEvaluation).isEqualTo(fakeEvaluationTimestampMs)
+        assertThat(event.lastEvaluation).isEqualTo(fakeEvaluationTimestampMs)
+        assertThat(event.targetingKey).isEqualTo(fakeTargetingKey)
+        assertThat(event.variant?.key).isEqualTo(fakeVariantKey)
+        assertThat(event.allocation?.key).isEqualTo(fakeAllocationKey)
     }
 }

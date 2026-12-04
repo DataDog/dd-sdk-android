@@ -8,9 +8,6 @@ package com.datadog.android.flags.internal
 
 import androidx.collection.LruCache
 import com.datadog.android.flags.internal.model.ExposureEvent
-import com.datadog.android.flags.internal.model.PrecomputedFlag
-import com.datadog.android.flags.internal.model.SplitFeature
-import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.storage.RecordWriter
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.UnparsedFlag
@@ -48,7 +45,10 @@ internal class ExposureEventsProcessor(
         synchronized(exposuresSentCache) {
             val isRecorded = exposuresSentCache[cacheKey] == cacheValue
             if (!isRecorded) {
-                if (writeEvents) writeExposureEvent(buildExposureEvent(flagKey, context, data))
+                if (writeEvents) {
+                    val now = timeProvider.getDeviceTimestampMillis()
+                    writeExposureEvent(buildExposureEvent(flagKey, context, data, now))
+                }
                 @Suppress("UnsafeThirdPartyFunctionCall") // safe - non-null key and value
                 exposuresSentCache.put(cacheKey, cacheValue)
             }
@@ -61,27 +61,6 @@ internal class ExposureEventsProcessor(
         variationKey = variationKey,
         serialId = serialId
     )
-
-    private fun buildExposureEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): ExposureEvent {
-        val now = timeProvider.getDeviceTimestampMillis()
-        return ExposureEvent(
-            timestamp = now,
-            allocation = ExposureEvent.Identifier(data.allocationKey),
-            flag = ExposureEvent.Identifier(flagKey),
-            variant = ExposureEvent.Identifier(data.variationKey),
-            subject = ExposureEvent.Subject(
-                id = context.targetingKey,
-                attributes = ExposureEvent.Attributes(
-                    additionalProperties = context.attributes.toMutableMap()
-                )
-            ),
-            serialId = data.serialId,
-            features = (data as? PrecomputedFlag)?.features
-                ?.forDestination(SplitFeature.DESTINATION_EXPOSURE)
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { ExposureEvent.Features(it.toMutableMap<String, Any?>()) }
-        )
-    }
 
     private fun writeExposureEvent(record: ExposureEvent) {
         writer.write(record)

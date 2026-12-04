@@ -73,6 +73,13 @@ class com.datadog.android.flags._FlagsInternalProxy
   fun <T: Any> resolveDeferringExposure(flagKey: String, defaultValue: T): DeferredExposureResolution<T>
   class DeferredExposureResolution<T: Any>
     constructor(details: com.datadog.android.flags.model.ResolutionDetails<T>, context: com.datadog.android.flags.model.EvaluationContext?, recordExposure: () -> Boolean??)
+class com.datadog.android.flags._FlagsTrackingInternalProxy
+  constructor(sdkCore: com.datadog.android.api.SdkCore)
+  fun waitForExposureCache(timeoutMs: Long): Boolean
+  fun isExposureRecorded(flagKey: String, flag: com.datadog.android.flags.model.UnparsedFlag, context: com.datadog.android.flags.model.EvaluationContext, configurationId: String?): Boolean?
+  fun recordExposure(flagKey: String, flag: com.datadog.android.flags.model.UnparsedFlag, context: com.datadog.android.flags.model.EvaluationContext, configurationId: String?, evaluationTimestampMs: Long): Boolean?
+  fun trackEvaluationEvent(flagKey: String, flag: com.datadog.android.flags.model.UnparsedFlag?, context: com.datadog.android.flags.model.EvaluationContext, errorCode: String?, observeFullEvaluationData: Boolean, evaluationTimestampMs: Long)
+  fun trackRumEvaluation(flagKey: String, variantKey: String)
 enum com.datadog.android.flags.model.ErrorCode
   - PROVIDER_NOT_READY
   - FLAG_NOT_FOUND

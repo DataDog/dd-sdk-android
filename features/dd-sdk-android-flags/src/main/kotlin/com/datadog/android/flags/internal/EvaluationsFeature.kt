@@ -152,6 +152,38 @@ internal class EvaluationsFeature(
         )
     }
 
+    /**
+     * Like [processEvaluation], for an evaluation made at [evaluationTimestampMs], in milliseconds since the epoch.
+     * The [errorCode] is also the error message.
+     */
+    internal fun processEvaluationAt(
+        evaluationTimestampMs: Long,
+        flagKey: String,
+        context: EvaluationContext,
+        variantKey: String?,
+        allocationKey: String?,
+        errorCode: String?,
+        observeFullEvaluationData: Boolean,
+        features: Map<String, Any>
+    ) {
+        val processor = evaluationProcessor ?: return
+        val currentDdContext = rumContext
+
+        processor.processEvaluation(
+            flagKey = flagKey,
+            context = context,
+            rumApplicationId = currentDdContext?.applicationId,
+            rumViewName = currentDdContext?.viewName,
+            variantKey = variantKey,
+            allocationKey = allocationKey,
+            errorCode = errorCode,
+            errorMessage = errorCode,
+            observeFullEvaluationData = observeFullEvaluationData,
+            features = features,
+            evaluationTimestampMs = evaluationTimestampMs
+        )
+    }
+
     // endregion
 
     internal companion object {
