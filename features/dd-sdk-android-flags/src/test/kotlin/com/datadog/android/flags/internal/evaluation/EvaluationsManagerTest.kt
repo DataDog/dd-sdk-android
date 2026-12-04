@@ -2960,6 +2960,27 @@ internal class EvaluationsManagerTest {
     // region expireAfter
 
     @Test
+    fun `M start the expireAfter timer again W the timer runs {flags not expired}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long,
+        @LongForgery(min = 1L, max = 86_400_000L) fakeNewRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        val scheduledCount = scheduler.delays.size
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeNewRemainingMs
+
+        // When
+        scheduler.actions.last().invoke()
+
+        // Then
+        assertThat(scheduler.delays).hasSize(scheduledCount + 1)
+        assertThat(scheduler.delays.last()).isEqualTo(fakeNewRemainingMs)
+    }
+
+    @Test
     fun `M start the expireAfter timer W cached flags load {fetch in flight}`(
         @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
     ) {

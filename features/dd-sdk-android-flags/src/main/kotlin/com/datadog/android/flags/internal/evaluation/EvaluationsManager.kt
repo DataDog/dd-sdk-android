@@ -593,11 +593,18 @@ internal class EvaluationsManager(
     private fun scheduleExpiryCheck() {
         if (expireAfterMs == null || synchronized(initializationTerminalLock) { stopped }) return
         val delayMs = flagsRepository.expireAfterRemainingMs() ?: return
-        val cancel = expireAfterScheduler.schedule(delayMs) { checkExpiry() }
+        val cancel = expireAfterScheduler.schedule(delayMs) { onExpiryTimer() }
         val previous = synchronized(initializationTerminalLock) {
             if (stopped) cancel else cancelExpiry.also { cancelExpiry = cancel }
         }
         previous?.invoke()
+    }
+
+    // A timer can run before the served flags expire, for example when an older scheduling call replaced the timer of
+    // newer flags. It then starts the timer again for the flags that are served now.
+    private fun onExpiryTimer() {
+        checkExpiry()
+        if (!flagsRepository.isExpired()) scheduleExpiryCheck()
     }
 
     private fun onCachedFlagsLoaded() {
