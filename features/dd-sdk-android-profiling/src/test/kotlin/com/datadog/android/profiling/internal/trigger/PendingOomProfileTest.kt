@@ -8,6 +8,7 @@ package com.datadog.android.profiling.internal.trigger
 
 import com.datadog.android.internal.profiling.ProfilingRumContext
 import com.datadog.android.profiling.forge.Configurator
+import com.datadog.tools.unit.forge.anError
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
@@ -284,12 +285,7 @@ internal class PendingOomProfileTest {
         forge: Forge
     ) {
         // Given
-        @Suppress("DEPRECATION")
-        val fakeError: Error = forge.anElementFrom(
-            OutOfMemoryError(forge.anAlphabeticalString()),
-            StackOverflowError(forge.anAlphabeticalString()),
-            ThreadDeath()
-        )
+        val fakeError: Error = forge.anError()
         Mockito.mockStatic(JsonParser::class.java).use { mockedParser ->
             mockedParser.`when`<JsonElement> { JsonParser.parseString(fakeRaw) }.thenThrow(fakeError)
 
