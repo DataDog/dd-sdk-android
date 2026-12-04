@@ -1213,7 +1213,6 @@ internal class DefaultFlagsRepositoryTest {
         // Then
         assertThat(checkNotNull(snapshot.flag).reason).isEqualTo(ResolutionReason.STALE.name)
         assertThat(checkNotNull(snapshot.flag).variationValue).isEqualTo(singleFlagMap.getValue(key).variationValue)
-        assertThat(repository.isStale()).isTrue()
         assertThat(repository.staleAfterRemainingMs()).isZero()
     }
 
@@ -1237,7 +1236,6 @@ internal class DefaultFlagsRepositoryTest {
 
         // Then
         assertThat(checkNotNull(snapshot.flag).reason).isEqualTo(singleFlagMap.getValue(key).reason)
-        assertThat(repository.isStale()).isFalse()
         assertThat(repository.staleAfterRemainingMs()).isEqualTo(1L)
     }
 

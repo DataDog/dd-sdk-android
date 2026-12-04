@@ -1,0 +1,15 @@
+{
+  "repository": "https://github.com/DataDog/ffe-system-test-data.git",
+  "commit": "0d4ed55dbbf39a115ed961e995250af02da0febe",
+  "source": {
+    "format": "tree",
+    "path": "response-signing/v1/",
+    "files": {}
+  },
+  "files": {
+    "PROFILE.md": "62581f0286ba3c92bd7e2eab00ffb67c1e8fe6e7509bf55d14b31431d5fec000",
+    "README.md": "53524ba6a3d113009fbba5af4a8fff610a3b474c579e2e3cc348eaf0161b55af",
+    "corpus.json": "92ca5e0460270d6eaea16bbd48a92888eeb5127484b5dcd2c3fa9e87b2f044df",
+    "manifest.json": "822788e2df05036b21da6210223de64b4b2834cfba1af01ef82f62a588890a28"
+  }
+}

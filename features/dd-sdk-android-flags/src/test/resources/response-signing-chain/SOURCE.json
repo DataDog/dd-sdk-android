@@ -1,0 +1,32 @@
+{
+  "repository": "https://github.com/DataDog/ffe-system-test-data.git",
+  "commit": "f9eabd7ff0581c405a79aadcfcd3b476d37bf0c7",
+  "source": {
+    "format": "tree",
+    "path": "response-signing/chain/",
+    "files": {}
+  },
+  "files": {
+    "README.md": "6a198cce6060ea0c86c91f7160deae719a83e3fa4fcafa6f1eb50df852fcb927",
+    "backup-root.json": "74c0a997f8f9e584649b13566a9ea374682a94616b574c477601efb02f716bb2",
+    "codesigning-leaf.json": "48640bd5c307499b3870ea4c6a8f6f73814fb682a14b9fa20002670148c3a731",
+    "generate-root-eku.sh": "e8c8219d6a11c85ad30dbaa3200b7aaa3d1b73ae8079b282cbdf22d1d930f5a5",
+    "manifest.json": "fb5edca25d86bb8c67fa0bec05bda2217571b7ece1e1c1bfac3962f2cae7537d",
+    "missing-upper-intermediate.json": "f3e6f0ecbff95be1e082a4d906273d5cb4752858a0f59a4584a700508fffedef",
+    "one-intermediate.json": "baff904ac6685e3587b7d43f03798f8e290b53b10d221718426e57c19683eaaa",
+    "other-product.json": "82d5ee3a9914b5ab9dc997081cae04847b75cf9982c47c864d22d110957fd7d3",
+    "root-a.pem": "41f43a93868314fbd44b254ba5fb53c2bc06dbb2723660fb53da63df25f7c586",
+    "root-b.pem": "8ce5bc3be05019ec43d1cabf9508354cb0c59ff79f31cf7028808a6b6a456792",
+    "root-eku-any.pem": "31b8ae22fd49a09d9deb0cdbd11f178941fcf0a6aeb280025ef7109c7eea29b7",
+    "root-eku-chain.json": "8dbc7a8e4677eb87adf06c7e12ddfc752fa8d893ea822e0fdbf4a6840d164a43",
+    "root-eku-codesigning-ffe.pem": "4e5b67887d4bb0c64cb8c3ef781abd8420ff6e48ff493837d43357c4d0121bfc",
+    "root-eku-codesigning.pem": "ed0be5d2a512843287a5082cd6827b8588d214fd6b957e034b24e3f488422212",
+    "root-eku-ffe.pem": "e86cc54df2f51f0c9e5d89dcf012efea0fad3052c2d269cb804a3bad91a25772",
+    "root-eku-none.pem": "0044b8a341e91e3eb24d8d4033ff1f8a152182641503aa5a7a0b2a1e90a0d4e1",
+    "root-pathlen-0.pem": "218b11e3bdbbf8763df65d8590de3a7a06221bea1e19fdac044503e3baa5e1f9",
+    "rotated-lower-intermediate.json": "f00fb383c2b3e4865e0d4594e0dff51941c27fe9558f3410f2a7b8d74913017b",
+    "staging-us1-dc-intermediate.pem": "16206d9898635b6e7c8ebd5e8a471ea9d483d9f9d44952b1206ec7eba0ec2b46",
+    "two-intermediates.json": "3a2838aac6b613552c256406907ee2dacd4893fba7b97e9f85e0e1f136a01d63",
+    "unrelated-root.json": "c6c324470ae148c36fff2003e9053720b08a942863df92bfcae4a1122553c0bf"
+  }
+}

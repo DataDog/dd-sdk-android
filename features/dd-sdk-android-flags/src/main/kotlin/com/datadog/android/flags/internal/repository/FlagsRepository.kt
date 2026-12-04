@@ -51,10 +51,7 @@ internal interface FlagsRepository {
     /** Milliseconds until expireAfter retires the served flags; null without a limit or without flags. */
     fun expireAfterRemainingMs(): Long? = null
 
-    /** True when served flags are past staleAfter. They are still served, with reason STALE. */
-    fun isStale(): Boolean = false
-
-    /** Milliseconds until the served flags reach staleAfter; null without a limit or without flags. */
+    /** Milliseconds until the served flags reach staleAfter (0 once they did); null without a limit or flags. */
     fun staleAfterRemainingMs(): Long? = null
 
     /** Sets the action that runs after the persisted flags load, so their expireAfter timer can start. */

@@ -230,22 +230,23 @@ internal class EvaluationsManager(
             if (serving) enqueueState(FlagsClientState.Error(FlagsExpiredException()))
             serving
         }
-        if (!changed) return true
-        effects.drain()
-        internalLogger.log(
-            InternalLogger.Level.WARN,
-            InternalLogger.Target.USER,
-            { EXPIRED_MESSAGE },
-            onlyOnce = true
-        )
+        if (changed) {
+            effects.drain()
+            internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { EXPIRED_MESSAGE },
+                onlyOnce = true
+            )
+        }
         return true
     }
 
     // Only a Ready client becomes Stale by age: a Stale client already reports it, and Reconciling stays.
     private fun checkStale() {
-        if (staleAfterMs == null || !flagsRepository.isStale()) return
+        if (staleAfterMs == null || !isStale()) return
         val changed = synchronized(initializationTerminalLock) {
-            val ready = !stopped && currentState == FlagsClientState.Ready && flagsRepository.isStale()
+            val ready = !stopped && currentState == FlagsClientState.Ready && isStale()
             if (ready) enqueueState(FlagsClientState.Stale)
             ready
         }
@@ -519,7 +520,7 @@ internal class EvaluationsManager(
             return
         }
         // A response whose request is already past staleAfter is served, with reason STALE.
-        val installedState = if (staleAfterMs != null && flagsRepository.isStale()) {
+        val installedState = if (staleAfterMs != null && isStale()) {
             FlagsClientState.Stale
         } else {
             FlagsClientState.Ready
@@ -625,8 +626,8 @@ internal class EvaluationsManager(
 
     // One timer for the served flags: each Ready, Stale or Reconciling state replaces it.
     private fun scheduleAgeCheck() {
-        if (expireAfterMs == null && staleAfterMs == null) return
-        if (synchronized(initializationTerminalLock) { stopped }) return
+        val noLimit = expireAfterMs == null && staleAfterMs == null
+        if (noLimit || synchronized(initializationTerminalLock) { stopped }) return
         // The next limit decides the delay. A staleAfter limit that has passed no longer needs a timer.
         val delayMs = listOfNotNull(
             flagsRepository.expireAfterRemainingMs(),
@@ -656,6 +657,9 @@ internal class EvaluationsManager(
         }
         effects.drain()
     }
+
+    // The remaining time is 0 once the served flags reach staleAfter.
+    private fun isStale(): Boolean = flagsRepository.staleAfterRemainingMs() == 0L
 
     private fun isExpiredError(state: FlagsClientState): Boolean =
         (state as? FlagsClientState.Error)?.error is FlagsExpiredException

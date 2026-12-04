@@ -238,8 +238,6 @@ internal class DefaultFlagsRepository(
         return FlagEvaluationSnapshot(flag, state.context, state.observeFullEvaluationData, state.telemetryTargetingKey)
     }
 
-    override fun isStale(): Boolean = readableState?.let { staleAfter.isPast(it.receivedElapsedMs) } == true
-
     override fun staleAfterRemainingMs(): Long? =
         atomicState.get()?.takeUnless { it.retired }?.let { staleAfter.remainingMs(it.receivedElapsedMs) }
 
