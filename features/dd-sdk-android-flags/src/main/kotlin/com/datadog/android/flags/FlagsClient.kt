@@ -560,7 +560,10 @@ interface FlagsClient {
                     )
                 } else {
                     flagsFeature.precomputedRequestFactory
-                }
+                },
+                // SPIKE: a SignedPayloadGate goes here, built from the pinned RC roots and the RC
+                // endpoint of the site. Null keeps today's behavior. See SIGNED_PAYLOAD.md.
+                signedPayloadGate = null
             )
 
             val precomputeMapper = PrecomputeMapper(featureSdkCore.internalLogger, experimentationOptOutMode)
