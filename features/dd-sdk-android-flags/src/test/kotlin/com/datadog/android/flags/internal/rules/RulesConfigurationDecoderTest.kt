@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
 
 @ExtendWith(ForgeExtension::class)
 @ForgeConfiguration(ForgeConfigurator::class)
@@ -215,46 +217,48 @@ internal class RulesConfigurationDecoderTest {
     }
 
     @Test
-    fun `M return null W decode() {unknown field in the group encoding}`() {
+    fun `M skip an unknown group W decode()`() {
         // Given
-        // Field 1000 as a group, holding a varint and a string. proto3 has no groups: protobuf-java skips it, but the
-        // iOS decoder rejects it, so this decoder rejects it too.
+        // Field 1000 as a group, holding a varint and a string. proto3 has no groups, but protobuf-java and
+        // SwiftProtobuf skip a group like any other unknown field.
         val unknownGroup = bytesOf(0xC3, 0x3E, 0x08, 0x05, 0x12, 0x01, 0x61, 0xC4, 0x3E)
 
         // When
         val configuration = RulesConfigurationDecoder.decode(readFixture(BROWSER_RULES_FIXTURE) + unknownGroup)
 
         // Then
-        assertThat(configuration).isNull()
+        assertThat(configuration).isEqualTo(decodeFixture(BROWSER_RULES_FIXTURE))
     }
 
     @Test
-    fun `M return null W decode() {known field with another wire type}`() {
+    fun `M skip a known field with another wire type W decode()`() {
         // Given
-        // `environment_name` (field 2) as a varint, a map entry key (field 1) as a varint, and
-        // `minimum_feature_level` (field 1 of a flag) as a fixed32. protobuf-java skips each one like an unknown field.
-        val inputs = listOf(
-            bytesOf(0x10, 0x01),
-            bytesOf(0x1A, 0x02, 0x08, 0x01),
-            bytesOf(0x1A, 0x07, 0x12, 0x05, 0x0D, 1, 2, 3, 4)
+        // `environment_name` (field 2) as a fixed32, then as "A". In the flag "f", `minimum_feature_level` (field 1)
+        // as a fixed32, as a packed run (only a repeated number field accepts one), then as 3. protobuf-java and
+        // SwiftProtobuf skip each value with the wrong wire type like an unknown field.
+        val bytes = bytesOf(
+            0x15, 1, 2, 3, 4, 0x12, 0x01, 0x41,
+            0x1A, 0x0F, 0x0A, 0x01, 0x66, 0x12, 0x0A, 0x0D, 1, 2, 3, 4, 0x0A, 0x01, 0x07, 0x08, 0x03
         )
 
         // When
-        val configurations = inputs.map { RulesConfigurationDecoder.decode(it) }
+        val configuration = checkNotNull(RulesConfigurationDecoder.decode(bytes)) { "Expected a configuration" }
 
         // Then
-        assertThat(configurations).containsOnlyNulls()
+        assertThat(configuration.environmentName).isEqualTo("A")
+        assertThat(configuration.flags.getValue("f").minimumFeatureLevel).isEqualTo(3)
     }
 
-    @Test
-    fun `M return null W decode() {packed run of a field that is not repeated}`() {
-        // Given
-        // `minimum_feature_level` (field 1 of a flag) as a length-delimited value. Only a repeated number field
-        // accepts the packed encoding.
-        val bytes = bytesOf(0x1A, 0x06, 0x12, 0x04, 0x0A, 0x02, 0x01, 0x02)
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("decodingCases")
+    fun `M accept and reject the same bytes as the iOS decoder W decode() {decoding-cases tsv}`(
+        case: DecodingCases.Case
+    ) {
+        // When
+        val configuration = RulesConfigurationDecoder.decode(case.bytes)
 
-        // When / Then
-        assertThat(RulesConfigurationDecoder.decode(bytes)).isNull()
+        // Then
+        assertThat(configuration != null).describedAs(case.name).isEqualTo(case.isAccepted)
     }
 
     @Test
@@ -387,5 +391,8 @@ internal class RulesConfigurationDecoderTest {
         private const val CORRUPTED_INPUTS_PER_TEST = 200
 
         private val ALL_FIELDS_STRINGS = listOf("on", "off", "country", "US", "plan", "ünïcödé-旗")
+
+        @JvmStatic
+        fun decodingCases(): List<DecodingCases.Case> = DecodingCases.all
     }
 }
