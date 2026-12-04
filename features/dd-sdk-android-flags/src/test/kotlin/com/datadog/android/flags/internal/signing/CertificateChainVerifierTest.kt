@@ -152,7 +152,7 @@ internal class CertificateChainVerifierTest {
             val chain = ProfileCase("control", null).mint()
 
             // When
-            val result = verify(chain, now = now, createdAt = now, expiresAt = now)
+            val result = verify(chain, now = now, created = now, expires = now)
 
             // Then
             assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(rule)
@@ -160,13 +160,13 @@ internal class CertificateChainVerifierTest {
     } + listOf(
         Triple("created before the leaf notBefore", LEAF_NOT_BEFORE - 1, MINTED_NOW),
         Triple("expires after the leaf notAfter", MINTED_NOW, LEAF_NOT_AFTER + 1)
-    ).map { (name, createdAt, expiresAt) ->
+    ).map { (name, created, expires) ->
         DynamicTest.dynamicTest(name) {
             // Given
             val chain = ProfileCase("control", null).mint()
 
             // When
-            val result = verify(chain, createdAt = createdAt, expiresAt = expiresAt)
+            val result = verify(chain, created = created, expires = expires)
 
             // Then
             check(result is ChainResult.Rejected) { "Expected a rejected chain" }
@@ -400,15 +400,15 @@ internal class CertificateChainVerifierTest {
         chain: MintedChain,
         roots: List<ByteArray> = listOf(chain.root),
         now: Long = MINTED_NOW,
-        createdAt: Long = now,
-        expiresAt: Long = now
+        created: Long = now,
+        expires: Long = now
     ): ChainResult = CertificateChainVerifier().verifyChain(
         leaf = chain.leaf,
         intermediates = chain.intermediates,
         environment = ResponseSigningEnvironment(null, roots.map { it.toByteString().base64() }, LEAF_HOST),
         now = now,
-        createdAt = createdAt,
-        expiresAt = expiresAt
+        created = created,
+        expires = expires
     )
 
     private data class MintedChain(

@@ -302,8 +302,8 @@ internal class CertificateChainHardeningTest {
             intermediates = chain,
             environment = ResponseSigningEnvironment(null, listOf(baseCase["root_b64"].asString), LEAF_HOST),
             now = baseCase["now"].asLong,
-            createdAt = baseCase["created"].asLong,
-            expiresAt = baseCase["expires"].asLong
+            created = baseCase["created"].asLong,
+            expires = baseCase["expires"].asLong
         )
 
     private fun rejects(leaf: ByteArray, chain: List<ByteArray>): Boolean =

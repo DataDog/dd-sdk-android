@@ -64,8 +64,8 @@ internal class CertificateChainFfeV1ConformanceTest {
             leafHost = "ff-cdn." + case["site"].asString
         ),
         now = case["now"].asLong,
-        createdAt = case["created"].asLong,
-        expiresAt = case["expires"].asLong
+        created = case["created"].asLong,
+        expires = case["expires"].asLong
     )
 
     private fun groups(): List<JsonObject> {

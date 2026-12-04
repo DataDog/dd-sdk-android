@@ -49,7 +49,7 @@ internal class CertificateChainVerifier(
 
     /**
      * Verifies [leaf] and [intermediates] (DER; index 0 issued the leaf) under the pinned roots of the flags
-     * [endpoint]. [now] is the device clock, and [createdAt] and [expiresAt] are the proof window of the signature,
+     * [endpoint]. [now] is the device clock, and [created] and [expires] are the proof window of the signature,
      * all in unix seconds. Each certificate validity must contain both.
      */
     fun verifyChain(
@@ -57,12 +57,12 @@ internal class CertificateChainVerifier(
         intermediates: List<ByteArray>,
         endpoint: String,
         now: Long,
-        createdAt: Long,
-        expiresAt: Long
+        created: Long,
+        expires: Long
     ): ChainResult {
         val environment = ResponseSigningTrustRoots.environment(endpoint)
             ?: return ChainResult.Rejected(SigningFailureReason.UNSUPPORTED_SITE, UNSUPPORTED_SITE)
-        return verifyChain(leaf, intermediates, environment, now, createdAt, expiresAt)
+        return verifyChain(leaf, intermediates, environment, now, created, expires)
     }
 
     /** [verifyChain] under the roots and the leaf host of [environment]. */
@@ -72,14 +72,14 @@ internal class CertificateChainVerifier(
         intermediates: List<ByteArray>,
         environment: ResponseSigningEnvironment,
         now: Long,
-        createdAt: Long,
-        expiresAt: Long
+        created: Long,
+        expires: Long
     ): ChainResult = try {
         signingCheck(intermediates.size in 1..MAX_INTERMEDIATES, CHAIN_COUNT)
         val provider = SigningProvider.get(providerName)
         val roots = environment.roots.mapNotNull { it.decodeBase64()?.toByteArray() }
         signingCheck(roots.isNotEmpty(), MISSING_ANCHOR)
-        val window = Window(now, createdAt, expiresAt)
+        val window = Window(now, created, expires)
         val host = environment.leafHost.lowercase(Locale.US)
         // A backup root can follow the current one. The first root that verifies the chain wins. Else report the
         // first failure that is not chain-root, and chain-root only when every root gives it. With one root, this
@@ -101,7 +101,7 @@ internal class CertificateChainVerifier(
         ChainResult.Rejected(reason(exception.rule), exception.rule)
     }
 
-    private class Window(val now: Long, val createdAt: Long, val expiresAt: Long)
+    private class Window(val now: Long, val created: Long, val expires: Long)
 
     private enum class Role { LEAF, INTERMEDIATE, ROOT }
 
@@ -158,7 +158,7 @@ internal class CertificateChainVerifier(
         path.forEach {
             signingCheck(
                 it.notBefore <= window.now && window.now < it.notAfter &&
-                    it.notBefore <= window.createdAt && window.expiresAt <= it.notAfter,
+                    it.notBefore <= window.created && window.expires <= it.notAfter,
                 CERTIFICATE_TIME
             )
         }
