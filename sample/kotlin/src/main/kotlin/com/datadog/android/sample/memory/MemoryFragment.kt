@@ -26,6 +26,7 @@ import androidx.core.graphics.createBitmap
 import androidx.fragment.app.Fragment
 import com.datadog.android.sample.R
 import timber.log.Timber
+import java.lang.reflect.Method
 import java.util.Locale
 
 /**
@@ -45,7 +46,20 @@ internal class MemoryFragment :
     private val mainHandler = Handler(Looper.getMainLooper())
     private val retainedChunks = mutableListOf<Bitmap>()
     private lateinit var statusView: TextView
+    private lateinit var budgetView: TextView
     private lateinit var activityManager: ActivityManager
+
+    // android.app.MemoryBudgetManager (API 37.2) is not in compileSdk 36, so it is resolved by reflection.
+    private var budgetManager: Any? = null
+    private var budgetGetters: List<Method> = emptyList()
+    private var budgetLimitDisabled: Long? = null
+
+    private val budgetRefresh = object : Runnable {
+        override fun run() {
+            budgetView.text = budgetText(separator = "\n")
+            mainHandler.postDelayed(this, BUDGET_REFRESH_MS)
+        }
+    }
 
     private val allocationStep = object : Runnable {
         override fun run() {
@@ -88,6 +102,7 @@ internal class MemoryFragment :
         val appContext = requireContext().applicationContext
         activityManager = appContext.getSystemService(ActivityManager::class.java)
         appContext.registerComponentCallbacks(trimCallbacks)
+        resolveMemoryBudgetManager(appContext)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val packageName = appContext.packageName
             Thread { logPreviousExits(packageName) }.start()
@@ -105,7 +120,19 @@ internal class MemoryFragment :
         rootView.findViewById<View>(R.id.action_simulate_trim).setOnClickListener(this)
         rootView.findViewById<View>(R.id.action_background).setOnClickListener(this)
         statusView = rootView.findViewById(R.id.memory_status)
+        budgetView = rootView.findViewById(R.id.memory_budget)
+        budgetView.text = budgetText(separator = "\n")
         return rootView
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (budgetManager != null) mainHandler.post(budgetRefresh)
+    }
+
+    override fun onStop() {
+        mainHandler.removeCallbacks(budgetRefresh)
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -161,7 +188,40 @@ internal class MemoryFragment :
         Thread { Timber.i("%s | %s", label, buildSnapshot()) }.start()
     }
 
+    private fun resolveMemoryBudgetManager(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return
+        try {
+            val managerClass = Class.forName("android.app.MemoryBudgetManager")
+            budgetGetters = BUDGET_PROPERTIES.map { managerClass.getMethod("get$it") }
+            budgetLimitDisabled = try {
+                managerClass.getField("LIMIT_IS_DISABLED").getLong(null)
+            } catch (e: NoSuchFieldException) {
+                Timber.w(e, "MemoryBudgetManager.LIMIT_IS_DISABLED not found, treating negative budgets as disabled")
+                null
+            }
+            budgetManager = context.getSystemService(managerClass)
+        } catch (e: ReflectiveOperationException) {
+            Timber.i("MemoryBudgetManager unavailable: %s", e)
+        }
+    }
+
+    private fun budgetText(separator: String): String {
+        val manager = budgetManager ?: return "unavailable (requires Android 17 QPR2 / API 37.2)"
+        return try {
+            budgetGetters.indices.joinToString(separator) { i ->
+                val bytes = budgetGetters[i].invoke(manager) as Long
+                // Fallback when the constant could not be read: budgets are only negative when unset.
+                val disabled = budgetLimitDisabled?.let { bytes == it } ?: (bytes < 0)
+                val value = if (disabled) "disabled" else "${bytes.toMb()} MB ($bytes B)"
+                "${BUDGET_PROPERTIES[i]}=$value"
+            }
+        } catch (e: ReflectiveOperationException) {
+            "unavailable ($e)"
+        }
+    }
+
     private fun buildSnapshot(): String {
+        val budget = if (budgetManager == null) "" else " | MemoryBudget " + budgetText(separator = " ")
         val memoryInfo = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
         val processInfo = ActivityManager.RunningAppProcessInfo()
             .also { ActivityManager.getMyMemoryState(it) }
@@ -194,7 +254,7 @@ internal class MemoryFragment :
             debugInfo.getMemoryStat("summary.native-heap"),
             debugInfo.getMemoryStat("summary.graphics"),
             debugInfo.getMemoryStat("summary.total-pss")
-        )
+        ) + budget
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -249,5 +309,12 @@ internal class MemoryFragment :
         const val BYTES_IN_MB = 1024L * 1024L
         const val LOW_MEMORY_MARGIN = 1.5
         const val PREVIOUS_EXITS_COUNT = 5
+        const val BUDGET_REFRESH_MS = 1000L
+        val BUDGET_PROPERTIES = listOf(
+            "ProcessCurrentUsageBytes",
+            "PackageCurrentUsageBytes",
+            "ProcessBudgetBytes",
+            "PackageBudgetBytes"
+        )
     }
 }
