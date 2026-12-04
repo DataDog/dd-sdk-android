@@ -12,6 +12,20 @@
         "LICENSE": "LICENSE",
         "NOTICE": "NOTICE"
       }
+    },
+    {
+      "name": "rc-detached-signing",
+      "format": "tree",
+      "path": "response-signing/rc-detached/",
+      "destination": "features/dd-sdk-android-flags-libdd-rc/fixtures",
+      "commit": "44876adc6b41a57a267443b8c91925ff6c828513",
+      "exclude": [
+        "keys/"
+      ],
+      "files": {
+        "LICENSE": "LICENSE",
+        "NOTICE": "NOTICE"
+      }
     }
   ]
 }
