@@ -18,6 +18,7 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
+import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.utils.executeSafe
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
@@ -30,6 +31,8 @@ import com.datadog.android.internal.rum.RumSessionConstants
 import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.internal.rum.rumContext
 import com.datadog.android.internal.time.DefaultTimeProvider
+import com.datadog.android.privacy.TrackingConsent
+import com.datadog.android.privacy.TrackingConsentProviderCallback
 import com.datadog.android.profiling.ProfilingConfiguration
 import com.datadog.android.profiling.internal.perfetto.PerfettoResult
 import com.datadog.android.profiling.internal.perfetto.ProfileType
@@ -56,6 +59,7 @@ internal class ProfilingFeature(
 ) : StorageBackedFeature,
     FeatureEventReceiver,
     FeatureContextUpdateReceiver,
+    TrackingConsentProviderCallback,
     ProfilerCallback,
     ProfilingStatusListener {
 
@@ -367,6 +371,20 @@ internal class ProfilingFeature(
         tryWritePendingLaunchProfile()
     }
 
+    override fun onConsentUpdated(
+        previousConsent: TrackingConsent,
+        newConsent: TrackingConsent
+    ) {
+        if (newConsent == TrackingConsent.NOT_GRANTED) {
+            profiler.scheduledExecutorService.executeSafe(
+                OPERATION_CLEAR_PENDING_OOM_ARTIFACTS,
+                sdkCore.internalLogger
+            ) {
+                pendingTriggerProfiles.clearPendingOom()
+            }
+        }
+    }
+
     override fun onProfilingStatusChange(isRunning: Boolean) {
         updateContextState { it.copy(isProfilerRunning = isRunning) }
     }
@@ -495,8 +513,16 @@ internal class ProfilingFeature(
                 override fun isSessionQuotaDenied(sessionId: String): Boolean {
                     return this@ProfilingFeature.isSessionQuotaDenied(sessionId)
                 }
+
+                override fun isTrackingConsentNotGranted(): Boolean {
+                    return this@ProfilingFeature.isTrackingConsentNotGranted()
+                }
             }
         )
+    }
+
+    private fun isTrackingConsentNotGranted(): Boolean {
+        return (sdkCore as? InternalSdkCore)?.trackingConsent == TrackingConsent.NOT_GRANTED
     }
 
     private fun isSessionQuotaDenied(sessionId: String): Boolean {
@@ -521,6 +547,10 @@ internal class ProfilingFeature(
      * spare.
      */
     private fun writePendingOomProfile() {
+        if (isTrackingConsentNotGranted()) {
+            pendingTriggerProfiles.clearPendingOom()
+            return
+        }
         val pending = ProfilingStorage.getPendingOomProfile(appContext) ?: return
         // Clear before writing: if the batch write itself fails, this costs one profile rather than
         // retrying the same pending profile on every subsequent launch.
@@ -537,16 +567,16 @@ internal class ProfilingFeature(
         if (ageMs >= PendingTriggerProfileStorage.PENDING_OOM_PROFILE_MAX_AGE_MS) {
             logToUser(LOG_PENDING_OOM_PROFILE_EXPIRED)
             fileDeleteSafe(perfettoResult.resultFilePath, sdkCore.internalLogger)
-            return
+        } else {
+            // The quota of the session that hit the OOM was checked before persisting this profile:
+            // the decision of the session running now doesn't apply to it. When that decision was
+            // not known yet, the profile is written, as when the quota check fails.
+            dataWriter.writeTriggerProfile(
+                perfettoResult = perfettoResult,
+                rumErrorId = pending.rumErrorId,
+                rumContext = pending.rumContext
+            )
         }
-        // The quota of the session that hit the OOM was checked before persisting this profile: the
-        // decision of the session running now doesn't apply to it. When that decision was not known
-        // yet, the profile is written, as when the quota check fails.
-        dataWriter.writeTriggerProfile(
-            perfettoResult = perfettoResult,
-            rumErrorId = pending.rumErrorId,
-            rumContext = pending.rumContext
-        )
     }
 
     internal fun propagateQuotaResult(sessionId: String, result: QuotaResult) {
@@ -688,5 +718,6 @@ internal class ProfilingFeature(
         internal const val LOG_PENDING_OOM_PROFILE_EXPIRED =
             "Out of memory profile from a previous run dropped: too old to write."
         private const val OPERATION_WRITE_PENDING_OOM_PROFILE = "write_pending_oom_profile"
+        private const val OPERATION_CLEAR_PENDING_OOM_ARTIFACTS = "clear_pending_oom_artifacts"
     }
 }

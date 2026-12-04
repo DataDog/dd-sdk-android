@@ -31,6 +31,7 @@ import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.internal.sampling.SessionSamplingIdProvider
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.profiling.fixtures.ProfilingStorageFixture
 import com.datadog.android.profiling.forge.Configurator
 import com.datadog.android.profiling.internal.Profiler
@@ -237,6 +238,7 @@ internal class ProfilingFeatureTest {
     fun `set up`() {
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
         whenever(mockSdkCore.timeProvider) doReturn mockTimeProvider
+        whenever(mockSdkCore.trackingConsent) doReturn TrackingConsent.GRANTED
         whenever(mockContext.packageManager) doReturn mockPackageManager
         val mockPackageInfo = mock<PackageInfo> {
             on { longVersionCode } doReturn fakeProfilingPackageVersionCode
@@ -3073,6 +3075,177 @@ internal class ProfilingFeatureTest {
 
         // Then
         assertThat(traceFile.exists()).isFalse
+    }
+
+    @Test
+    fun `M not persist OOM state and delete trace file W OOM capture {NOT_GRANTED}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @Forgery fakeOomEvent: ProfilerEvent.RumOomErrorEvent,
+        @LongForgery(min = 1_000L, max = 1_000_000L) fakeCaptureMs: Long,
+        @StringForgery fakeFileName: String,
+        @StringForgery fakeTraceContent: String,
+        @TempDir fakeTempDir: File
+    ) {
+        // Given
+        whenever(mockSdkCore.trackingConsent) doReturn TrackingConsent.NOT_GRANTED
+        val traceFile = File(fakeTempDir, fakeFileName).apply { writeText(fakeTraceContent) }
+        val fakeOomResult = fakePerfettoResult
+            .asHeapHistogram(ProfilingStartReason.OUT_OF_MEMORY, fakeCaptureMs)
+            .copy(resultFilePath = traceFile.absolutePath)
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+
+        // When
+        testedFeature.onReceive(fakeOomEvent)
+        testedFeature.onOutOfMemoryDetected(fakeOomResult)
+
+        // Then
+        verify(mockSharedPreferencesStorage, never()).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT),
+            any(),
+            any()
+        )
+        verify(mockSharedPreferencesStorage, never()).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_PROFILE),
+            any(),
+            any()
+        )
+        assertThat(traceFile).doesNotExist()
+        verifyNoInteractions(mockDataWriter)
+    }
+
+    @Test
+    fun `M persist pending profile W RumOomErrorEvent then onOutOfMemoryDetected {PENDING}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @Forgery fakeOomEvent: ProfilerEvent.RumOomErrorEvent,
+        @LongForgery(min = 1_000L, max = 1_000_000L) fakeCaptureMs: Long
+    ) {
+        // Given
+        whenever(mockSdkCore.trackingConsent) doReturn TrackingConsent.PENDING
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        val fakeOomResult = fakePerfettoResult
+            .asHeapHistogram(ProfilingStartReason.OUT_OF_MEMORY, fakeCaptureMs)
+
+        // When
+        testedFeature.onReceive(fakeOomEvent)
+        testedFeature.onOutOfMemoryDetected(fakeOomResult)
+
+        // Then
+        verify(mockSharedPreferencesStorage).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT),
+            any(),
+            eq(true)
+        )
+        verify(mockSharedPreferencesStorage).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_PROFILE),
+            any(),
+            eq(true)
+        )
+    }
+
+    @Test
+    fun `M clear persisted OOM artifacts and delete trace file W onInitialize() {NOT_GRANTED}`(
+        @Forgery fakePendingOomProfile: PendingOomProfile,
+        @LongForgery(min = 1_000L, max = 1_000_000L) fakeStartMs: Long,
+        @StringForgery fakeFileName: String,
+        @StringForgery fakeTraceContent: String,
+        @TempDir fakeTempDir: File
+    ) {
+        // Given
+        whenever(mockSdkCore.trackingConsent) doReturn TrackingConsent.NOT_GRANTED
+        val traceFile = File(fakeTempDir, fakeFileName).apply { writeText(fakeTraceContent) }
+        val fakePendingProfile = fakePendingOomProfile.copy(
+            resultFilePath = traceFile.absolutePath,
+            startMs = fakeStartMs
+        )
+        stubStoredString(ProfilingStorage.KEY_PENDING_OOM_PROFILE, fakePendingProfile.toJson())
+        deferSchedulerExecutor()
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+
+        // When
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        runScheduledReplay()
+
+        // Then
+        verifyNoInteractions(mockDataWriter)
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PENDING_OOM_PROFILE, true)
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT, true)
+        assertThat(traceFile).doesNotExist()
+    }
+
+    @Test
+    fun `M clear pending OOM artifacts and delete trace files W onConsentUpdated() {to NOT_GRANTED}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @Forgery fakePendingOomProfile: PendingOomProfile,
+        @LongForgery(min = 1_000L, max = 1_000_000L) fakeCaptureMs: Long,
+        @StringForgery fakeInMemoryFileName: String,
+        @StringForgery fakePersistedFileName: String,
+        @StringForgery fakeTraceContent: String,
+        @TempDir fakeTempDir: File,
+        forge: Forge
+    ) {
+        // Given
+        val previousConsent = forge.anElementFrom(TrackingConsent.GRANTED, TrackingConsent.PENDING)
+        whenever(mockSdkCore.trackingConsent) doReturn previousConsent
+        val inMemoryFile = File(fakeTempDir, "in_memory_$fakeInMemoryFileName").apply { writeText(fakeTraceContent) }
+        val persistedFile = File(fakeTempDir, "persisted_$fakePersistedFileName").apply { writeText(fakeTraceContent) }
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        testedFeature.onOutOfMemoryDetected(
+            fakePerfettoResult
+                .asHeapHistogram(ProfilingStartReason.OUT_OF_MEMORY, fakeCaptureMs)
+                .copy(resultFilePath = inMemoryFile.absolutePath)
+        )
+        stubStoredString(
+            ProfilingStorage.KEY_PENDING_OOM_PROFILE,
+            fakePendingOomProfile.copy(resultFilePath = persistedFile.absolutePath).toJson()
+        )
+        whenever(mockSdkCore.trackingConsent) doReturn TrackingConsent.NOT_GRANTED
+
+        // When
+        testedFeature.onConsentUpdated(previousConsent, TrackingConsent.NOT_GRANTED)
+
+        // Then
+        assertThat(inMemoryFile).doesNotExist()
+        assertThat(persistedFile).doesNotExist()
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PENDING_OOM_PROFILE, true)
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT, true)
+    }
+
+    @Test
+    fun `M not clear pending OOM artifacts W onConsentUpdated() {not NOT_GRANTED}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @LongForgery(min = 1_000L, max = 1_000_000L) fakeCaptureMs: Long,
+        @StringForgery fakeFileName: String,
+        @StringForgery fakeTraceContent: String,
+        @TempDir fakeTempDir: File,
+        forge: Forge
+    ) {
+        // Given
+        val previousConsent = forge.getForgery<TrackingConsent>()
+        val newConsent = forge.anElementFrom(TrackingConsent.GRANTED, TrackingConsent.PENDING)
+        val inMemoryFile = File(fakeTempDir, fakeFileName).apply { writeText(fakeTraceContent) }
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        testedFeature.onOutOfMemoryDetected(
+            fakePerfettoResult
+                .asHeapHistogram(ProfilingStartReason.OUT_OF_MEMORY, fakeCaptureMs)
+                .copy(resultFilePath = inMemoryFile.absolutePath)
+        )
+
+        // When
+        testedFeature.onConsentUpdated(previousConsent, newConsent)
+
+        // Then
+        assertThat(inMemoryFile).exists()
+        verify(mockSharedPreferencesStorage, never()).remove(eq(ProfilingStorage.KEY_PENDING_OOM_PROFILE), any())
+        verify(mockSharedPreferencesStorage, never()).remove(eq(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT), any())
     }
 
     private fun PerfettoResult.asHeapHistogram(startReason: ProfilingStartReason, captureMs: Long): PerfettoResult =

@@ -30,6 +30,7 @@ import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumViewType
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.internal.utils.loggableStackTrace
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.rum.RumActionType
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumErrorSource
@@ -4356,6 +4357,9 @@ internal class RumViewScopeTest {
         // Given
         val fakeThrowable = OutOfMemoryError()
         testedScope.activeActionScope = mockActionScope
+        fakeDatadogContext = fakeDatadogContext.copy(
+            trackingConsent = forge.anElementFrom(TrackingConsent.GRANTED, TrackingConsent.PENDING)
+        )
         val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
         fakeEvent = RumRawEvent.AddError(
             "OutOfMemoryError",
@@ -4398,6 +4402,9 @@ internal class RumViewScopeTest {
         // Given
         val fakeThrowable = RuntimeException(fakeOuterMessage, OutOfMemoryError())
         testedScope.activeActionScope = mockActionScope
+        fakeDatadogContext = fakeDatadogContext.copy(
+            trackingConsent = forge.anElementFrom(TrackingConsent.GRANTED, TrackingConsent.PENDING)
+        )
         val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
         fakeEvent = RumRawEvent.AddError(
             fakeOuterMessage,
@@ -4428,6 +4435,35 @@ internal class RumViewScopeTest {
                 )
             )
         }
+    }
+
+    @Test
+    fun `M not send RumOomErrorEvent to profiling W handleEvent(AddError) {fatal OutOfMemoryError, NOT_GRANTED}`(
+        @Forgery fakeSource: RumErrorSource,
+        @StringForgery fakeStacktrace: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeThrowable = OutOfMemoryError()
+        testedScope.activeActionScope = mockActionScope
+        fakeDatadogContext = fakeDatadogContext.copy(trackingConsent = TrackingConsent.NOT_GRANTED)
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            "OutOfMemoryError",
+            fakeSource,
+            fakeThrowable,
+            fakeStacktrace,
+            isFatal = true,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            eventTime = fakeEventTime
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        verify(mockProfilingFeatureScope, never()).sendEvent(isA<ProfilerEvent.RumOomErrorEvent>())
     }
 
     @Test

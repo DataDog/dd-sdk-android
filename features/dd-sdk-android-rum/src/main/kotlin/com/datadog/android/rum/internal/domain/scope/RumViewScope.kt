@@ -28,6 +28,7 @@ import com.datadog.android.internal.rum.RumViewType
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.internal.utils.isOrIsCausedByOutOfMemoryError
 import com.datadog.android.internal.utils.loggableStackTrace
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.rum.RumActionType
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumPerformanceMetric
@@ -939,7 +940,7 @@ internal open class RumViewScope(
             // Best-effort signal: for fatal crashes there is no onSuccess callback
             // (the app is crashing), so we send the signal immediately after
             // submitting the write.
-            if (isOomError) {
+            if (isOomError && datadogContext.trackingConsent != TrackingConsent.NOT_GRANTED) {
                 sdkCore.getFeature(Feature.PROFILING_FEATURE_NAME)?.sendEvent(
                     ProfilerEvent.RumOomErrorEvent(
                         id = errorId,

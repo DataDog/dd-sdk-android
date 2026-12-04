@@ -79,6 +79,8 @@ internal class PendingTriggerProfilesTest {
 
     private val fakeQuotaDeniedSessionIds = mutableSetOf<String>()
 
+    private var fakeConsentNotGranted: Boolean = false
+
     @BeforeEach
     fun setUp() {
         ProfilingStorageFixture.stubWith(mockSharedPreferencesStorage)
@@ -481,6 +483,188 @@ internal class PendingTriggerProfilesTest {
         assertThat(matched.first().first.resultFilePath).isEqualTo(newFile.absolutePath)
     }
 
+    @Test
+    fun `M not persist gating event W setRumGatingEvent {OOM, consent not granted}`(
+        @Forgery fakeOomEvent: ProfilerEvent.RumOomErrorEvent
+    ) {
+        // Given
+        fakeConsentNotGranted = true
+        val matched = mutableListOf<Pair<PerfettoResult, ProfilerEvent>>()
+        val buffer = testedHeapHistogramBuffer(onMatch = { c, s -> matched.add(c to s) })
+
+        // When
+        buffer.setRumGatingEvent(fakeOomEvent)
+        fakeConsentNotGranted = false
+        buffer.setProfilingResult(
+            perfettoResult(now, "/tmp/hist.proto", startReason = ProfilingStartReason.OUT_OF_MEMORY)
+        )
+
+        // Then
+        verify(mockSharedPreferencesStorage, never()).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT),
+            any(),
+            any()
+        )
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT, true)
+        assertThat(matched).isEmpty()
+    }
+
+    @Test
+    fun `M drop OOM profile and delete file W setProfilingResult {OOM, consent not granted}`(
+        @Forgery fakeGatingEvent: PendingOomGatingEvent,
+        @LongForgery(min = 1_000L, max = 1_000_000L) fakeNowMs: Long,
+        @StringForgery fakeFileName: String,
+        @StringForgery fakeTraceContent: String
+    ) {
+        // Given
+        fakeConsentNotGranted = true
+        val traceFile = File(tempDir, fakeFileName).apply { writeText(fakeTraceContent) }
+        whenever(
+            mockSharedPreferencesStorage.getString(
+                eq(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT),
+                anyOrNull()
+            )
+        ) doReturn fakeGatingEvent.copy(timestampMs = fakeNowMs).toJson()
+        var deferredReadyCount = 0
+        val buffer = PendingTriggerProfileStorage(
+            appContext = mockContext,
+            executor = mockExecutor,
+            timeProvider = fixedTimeProvider(fakeNowMs),
+            internalLogger = mockInternalLogger,
+            callback = stubCallback(onDeferredOomProfileReady = { deferredReadyCount++ })
+        )
+
+        // When
+        buffer.setProfilingResult(
+            perfettoResult(fakeNowMs, traceFile.absolutePath, startReason = ProfilingStartReason.OUT_OF_MEMORY)
+        )
+
+        // Then
+        assertThat(traceFile).doesNotExist()
+        assertThat(deferredReadyCount).isZero()
+        assertThat(buffer.clear()).isNull()
+        verify(mockSharedPreferencesStorage, never()).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_PROFILE),
+            any(),
+            any()
+        )
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT, true)
+        mockInternalLogger.verifyLog(
+            level = InternalLogger.Level.DEBUG,
+            target = InternalLogger.Target.USER,
+            message = PendingTriggerProfileStorage.LOG_OOM_PROFILE_DROPPED_CONSENT_NOT_GRANTED
+        )
+    }
+
+    @Test
+    fun `M drop buffered OOM result W setRumGatingEvent {OOM, consent revoked before gating event}`(
+        @Forgery fakeOomEvent: ProfilerEvent.RumOomErrorEvent,
+        @StringForgery fakeFileName: String,
+        @StringForgery fakeTraceContent: String
+    ) {
+        // Given
+        val traceFile = File(tempDir, fakeFileName).apply { writeText(fakeTraceContent) }
+        val matched = mutableListOf<Pair<PerfettoResult, ProfilerEvent>>()
+        val buffer = testedHeapHistogramBuffer(onMatch = { c, s -> matched.add(c to s) })
+        buffer.setProfilingResult(
+            perfettoResult(now, traceFile.absolutePath, startReason = ProfilingStartReason.OUT_OF_MEMORY)
+        )
+        fakeConsentNotGranted = true
+
+        // When
+        buffer.setRumGatingEvent(fakeOomEvent)
+
+        // Then
+        assertThat(traceFile).doesNotExist()
+        assertThat(matched).isEmpty()
+        assertThat(buffer.clear()).isNull()
+        verify(mockSharedPreferencesStorage, never()).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT),
+            any(),
+            any()
+        )
+        verify(mockSharedPreferencesStorage, never()).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_PROFILE),
+            any(),
+            any()
+        )
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT, true)
+    }
+
+    @Test
+    fun `M clear in-memory and persisted OOM artifacts W clearPendingOom()`(
+        @Forgery fakePendingProfile: PendingOomProfile,
+        @StringForgery fakeInMemoryFileName: String,
+        @StringForgery fakePersistedFileName: String,
+        @StringForgery fakeTraceContent: String
+    ) {
+        // Given
+        val inMemoryFile = File(tempDir, "in_memory_$fakeInMemoryFileName").apply { writeText(fakeTraceContent) }
+        val persistedFile = File(tempDir, "persisted_$fakePersistedFileName").apply { writeText(fakeTraceContent) }
+        whenever(
+            mockSharedPreferencesStorage.getString(
+                eq(ProfilingStorage.KEY_PENDING_OOM_PROFILE),
+                anyOrNull()
+            )
+        ) doReturn fakePendingProfile.copy(resultFilePath = persistedFile.absolutePath).toJson()
+        val buffer = testedHeapHistogramBuffer()
+        buffer.setProfilingResult(
+            perfettoResult(now, inMemoryFile.absolutePath, startReason = ProfilingStartReason.OUT_OF_MEMORY)
+        )
+
+        // When
+        buffer.clearPendingOom()
+
+        // Then
+        assertThat(inMemoryFile).doesNotExist()
+        assertThat(persistedFile).doesNotExist()
+        assertThat(buffer.clear()).isNull()
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PENDING_OOM_PROFILE, true)
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT, true)
+    }
+
+    @Test
+    fun `M clear in-memory OOM gating event W clearPendingOom()`(
+        @Forgery fakeOomEvent: ProfilerEvent.RumOomErrorEvent
+    ) {
+        // Given
+        val matched = mutableListOf<Pair<PerfettoResult, ProfilerEvent>>()
+        val buffer = testedHeapHistogramBuffer(onMatch = { c, s -> matched.add(c to s) })
+        buffer.setRumGatingEvent(fakeOomEvent)
+
+        // When
+        buffer.clearPendingOom()
+        buffer.setProfilingResult(
+            perfettoResult(now, "/tmp/hist.proto", startReason = ProfilingStartReason.OUT_OF_MEMORY)
+        )
+
+        // Then
+        assertThat(matched).isEmpty()
+    }
+
+    @Test
+    fun `M preserve in-memory ANR state W clearPendingOom()`(
+        @StringForgery fakeFileName: String,
+        @StringForgery fakeTraceContent: String
+    ) {
+        // Given
+        val anrFile = File(tempDir, fakeFileName).apply { writeText(fakeTraceContent) }
+        val matched = mutableListOf<Pair<PerfettoResult, ProfilerEvent>>()
+        val buffer = testedBuffer(onMatch = { c, s -> matched.add(c to s) })
+        buffer.setProfilingResult(
+            perfettoResult(now, anrFile.absolutePath, startReason = ProfilingStartReason.ANR)
+        )
+
+        // When
+        buffer.clearPendingOom()
+        buffer.setRumGatingEvent(anrErrorEvent(now + 100L))
+
+        // Then
+        assertThat(anrFile).exists()
+        assertThat(matched).hasSize(1)
+        assertThat(matched.first().first.resultFilePath).isEqualTo(anrFile.absolutePath)
+    }
+
     // endregion
 
     // region Tests fixtures
@@ -563,6 +747,8 @@ internal class PendingTriggerProfilesTest {
         override fun onDeferredOomProfileReady() = onDeferredOomProfileReady()
 
         override fun isSessionQuotaDenied(sessionId: String) = fakeQuotaDeniedSessionIds.contains(sessionId)
+
+        override fun isTrackingConsentNotGranted() = fakeConsentNotGranted
     }
 
     // endregion

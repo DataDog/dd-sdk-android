@@ -32,6 +32,12 @@ internal interface PendingTriggerProfiles {
     fun setRumGatingEvent(event: ProfilerEvent)
 
     /**
+     * Clears any pending OOM state (both in-memory and persisted) and deletes any associated
+     * trace files on disk.
+     */
+    fun clearPendingOom()
+
+    /**
      * Cancels any pending cleanup tasks and deletes any still-pending profiling result's
      * artifact file in place. Safe to call once.
      */

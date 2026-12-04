@@ -46,6 +46,11 @@ internal class PendingTriggerProfileStorage(
     private var gatingEventCleanupTask: ScheduledFuture<*>? = null
 
     override fun setProfilingResult(result: PerfettoResult) {
+        if (result.startReason == ProfilingStartReason.OUT_OF_MEMORY && callback.isTrackingConsentNotGranted()) {
+            dropOomProfile(result, LOG_OOM_PROFILE_DROPPED_CONSENT_NOT_GRANTED)
+            clearInMemoryPendingOom()?.let { fileDeleteSafe(it.resultFilePath, internalLogger) }
+            return
+        }
         var overriddenResult: PerfettoResult? = null
         val pair = synchronized(lock) {
             overriddenResult = profilingResult
@@ -82,6 +87,11 @@ internal class PendingTriggerProfileStorage(
 
     override fun setRumGatingEvent(event: ProfilerEvent) {
         if (event.triggerType() == null) return
+        if (event is RumOomErrorEvent && callback.isTrackingConsentNotGranted()) {
+            clearInMemoryPendingOom()?.let { fileDeleteSafe(it.resultFilePath, internalLogger) }
+            ProfilingStorage.removePendingOomGatingEvent(appContext)
+            return
+        }
         // Persisted immediately: the OS trigger result may only be delivered on a later launch.
         // Skipped when the session's quota is denied, as the profile would be dropped anyway.
         if (event is RumOomErrorEvent && !callback.isSessionQuotaDenied(event.rumContext.sessionId)) {
@@ -106,18 +116,35 @@ internal class PendingTriggerProfileStorage(
         }
     }
 
+    override fun clearPendingOom() {
+        clearInMemoryPendingOom()?.let { fileDeleteSafe(it.resultFilePath, internalLogger) }
+        ProfilingStorage.getPendingOomProfile(appContext)?.let { pendingProfile ->
+            fileDeleteSafe(pendingProfile.resultFilePath, internalLogger)
+        }
+        ProfilingStorage.removePendingOomProfile(appContext)
+        ProfilingStorage.removePendingOomGatingEvent(appContext)
+    }
+
     private fun handleMatch(result: PerfettoResult, event: ProfilerEvent) {
         if (event is RumOomErrorEvent) {
-            if (callback.isSessionQuotaDenied(event.rumContext.sessionId)) {
-                dropOomProfile(result)
-            } else {
-                // The process is about to die of the OOM: the batch write would not complete and
-                // reading the trace would allocate on an exhausted heap, so upload on next launch.
-                persistPendingOomProfile(
-                    result = result,
-                    rumErrorId = event.id,
-                    rumContext = event.rumContext
-                )
+            when {
+                callback.isTrackingConsentNotGranted() -> {
+                    dropOomProfile(result, LOG_OOM_PROFILE_DROPPED_CONSENT_NOT_GRANTED)
+                }
+
+                callback.isSessionQuotaDenied(event.rumContext.sessionId) -> {
+                    dropOomProfile(result, LOG_OOM_PROFILE_DROPPED_QUOTA_DENIED)
+                }
+
+                else -> {
+                    // The process is about to die of the OOM: the batch write would not complete and
+                    // reading the trace would allocate on an exhausted heap, so upload on next launch.
+                    persistPendingOomProfile(
+                        result = result,
+                        rumErrorId = event.id,
+                        rumContext = event.rumContext
+                    )
+                }
             }
         }
         callback.onMatch(result, event)
@@ -153,15 +180,31 @@ internal class PendingTriggerProfileStorage(
         ProfilingStorage.removePendingOomGatingEvent(appContext)
     }
 
-    private fun dropOomProfile(result: PerfettoResult) {
+    private fun dropOomProfile(result: PerfettoResult, message: String) {
         internalLogger?.log(
             level = InternalLogger.Level.DEBUG,
             target = InternalLogger.Target.USER,
-            messageBuilder = { LOG_OOM_PROFILE_DROPPED_QUOTA_DENIED }
+            messageBuilder = { message }
         )
         fileDeleteSafe(result.resultFilePath, internalLogger)
-        // The gating event may have been persisted before the quota was denied.
+        // The gating event may have been persisted before consent was denied or quota was denied.
         ProfilingStorage.removePendingOomGatingEvent(appContext)
+    }
+
+    private fun clearInMemoryPendingOom(): PerfettoResult? = synchronized(lock) {
+        var resultToDelete: PerfettoResult? = null
+        if (profilingResult?.startReason == ProfilingStartReason.OUT_OF_MEMORY) {
+            resultToDelete = profilingResult
+            profilingResult = null
+            resultCleanupTask?.cancel(false)
+            resultCleanupTask = null
+        }
+        if (rumGatingEvent is RumOomErrorEvent) {
+            rumGatingEvent = null
+            gatingEventCleanupTask?.cancel(false)
+            gatingEventCleanupTask = null
+        }
+        resultToDelete
     }
 
     private fun matchResult(): Pair<PerfettoResult, ProfilerEvent>? {
@@ -266,12 +309,16 @@ internal class PendingTriggerProfileStorage(
         fun onDeferredOomProfileReady()
 
         fun isSessionQuotaDenied(sessionId: String): Boolean
+
+        fun isTrackingConsentNotGranted(): Boolean
     }
 
     companion object {
         private const val OPERATION_NAME_RESULT_CLEANUP = "pending_trigger_result_cleanup"
         private const val OPERATION_NAME_GATING_EVENT_CLEANUP = "pending_trigger_gating_event_cleanup"
         internal const val LOG_OOM_PROFILE_DROPPED_QUOTA_DENIED = "Out of memory profile dropped: quota denied."
+        internal const val LOG_OOM_PROFILE_DROPPED_CONSENT_NOT_GRANTED =
+            "Out of memory profile dropped: tracking consent not granted."
 
         /**
          * How long an OOM profile persisted by a previous process stays worth uploading. Matches
