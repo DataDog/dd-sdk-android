@@ -47,7 +47,12 @@ internal class RulesRegexTest {
             "[]a]|[]a]",
             "a+?|a+?",
             "a{2,3}|a{2,3}",
-            "[a+]+|[a+]+"
+            "[a+]+|[a+]+",
+            // Android's ICU engine rejects a bare `}`, which Rust and Java read as a literal.
+            "a}|a\\}",
+            "a{2}}|a{2}\\}",
+            "\\}|\\}",
+            "[}]|[}]"
         ]
     )
     fun `M rewrite the Rust syntax W translate()`(pattern: String, expected: String) {
@@ -109,7 +114,9 @@ internal class RulesRegexTest {
             // Unicode case folding, which `java.util.regex` does not do without UNICODE_CASE.
             "(?i)école|ÉCOLE",
             "(?i)k|\u212A",
-            "(?u)\\bmañana\\b|llega mañana temprano"
+            "(?u)\\bmañana\\b|llega mañana temprano",
+            // A literal `}`, which the translation escapes.
+            "\\{\"id\":[0-9]+}|{\"id\":42}"
         ]
     )
     fun `M match like the Rust crate W compile()`(pattern: String, input: String) {
