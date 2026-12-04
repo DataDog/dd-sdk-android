@@ -77,10 +77,10 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
         assertThat(verdicts.keys).containsExactlyInAnyOrder(
             ACCEPTED,
             ProtobufJavaReference.PROTOBUF_JAVA,
-            ProtobufJavaReference.WIRE_TYPE_MISMATCH,
-            ProtobufJavaReference.GROUP,
             ProtobufJavaReference.LONG_TAG,
-            ProtobufJavaReference.LONG_LENGTH
+            ProtobufJavaReference.LONG_HEADER,
+            ProtobufJavaReference.LONG_LENGTH,
+            ProtobufJavaReference.TOO_DEEP
         )
         assertThat(verdicts.values).allMatch { it >= MIN_INPUTS_PER_VERDICT }
     }
@@ -115,7 +115,7 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
                 readFixture("rules/merge-update.binpb"),
                 readFixture("rules/all-fields.binpb") + readFixture("rules/merge-update.binpb")
             ) + mergeSeeds()
-            val corpus = mutableListOf<ByteArray>()
+            val corpus = DecodingCases.all.map { it.bytes }.toMutableList()
             seeds.forEach { seed ->
                 corpus += seed
                 corpus += wireTypeSubstitutions(seed)
@@ -149,16 +149,18 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
         /**
          * Each top-level tag and length, written as a longer varint: with the same value (protobuf accepts redundant
          * varint bytes), and with a bit above 32 (protobuf-java keeps the low 32 bits, the strict rules reject it).
+         * A tag has 5 bytes (the most that SwiftProtobuf reads in a message) or 6 bytes.
          */
         private fun topLevelVarintVariants(seed: ByteArray): List<ByteArray> {
             val variants = mutableListOf<ByteArray>()
             for (field in topLevelFields(seed)) {
                 val tag = readVarint(seed, field.start)
-                variants += seed.replace(field.start, field.tagEnd, paddedVarint(tag))
+                variants += seed.replace(field.start, field.tagEnd, paddedVarint(tag, MAX_SHORT_TAG_SIZE))
+                variants += seed.replace(field.start, field.tagEnd, paddedVarint(tag, MAX_SHORT_TAG_SIZE + 1))
                 variants += seed.replace(field.start, field.tagEnd, varint(tag or BIT_32))
                 if (field.lengthEnd > field.tagEnd) {
                     val length = readVarint(seed, field.tagEnd)
-                    variants += seed.replace(field.tagEnd, field.lengthEnd, paddedVarint(length))
+                    variants += seed.replace(field.tagEnd, field.lengthEnd, paddedVarint(length, PADDED_LENGTH_SIZE))
                     variants += seed.replace(field.tagEnd, field.lengthEnd, varint(length or BIT_32))
                     variants += seed.replace(field.tagEnd, field.lengthEnd, varint(length + 1))
                     if (length > 0) variants += seed.replace(field.tagEnd, field.lengthEnd, varint(length - 1))
@@ -167,7 +169,10 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
             return variants
         }
 
-        /** Before each top-level field and at the end: unknown fields, groups, invalid tags, and wrong wire types. */
+        /**
+         * Before each top-level field and at the end: unknown fields, groups, invalid tags, and wrong wire types. With
+         * the top-level message, 99 nested groups make 100 levels, the most that SwiftProtobuf accepts.
+         */
         private fun topLevelInsertions(seed: ByteArray): List<ByteArray> {
             val insertions = listOf(
                 field(UNKNOWN_FIELD, WireFormat.WIRETYPE_VARINT, varint(1)),
@@ -180,6 +185,8 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
                 field(UNKNOWN_FIELD, WireFormat.WIRETYPE_START_GROUP, field(1, WireFormat.WIRETYPE_VARINT, varint(1))) +
                     field(UNKNOWN_FIELD, WireFormat.WIRETYPE_END_GROUP, ByteArray(0)),
                 field(UNKNOWN_FIELD, WireFormat.WIRETYPE_END_GROUP, ByteArray(0)),
+                nestedGroups(MAX_DEPTH - 1).toByteArray(),
+                nestedGroups(MAX_DEPTH).toByteArray(),
                 field(UNKNOWN_FIELD, 6, ByteArray(4)),
                 field(UNKNOWN_FIELD, 7, ByteArray(4)),
                 // Field number 0.
@@ -191,8 +198,9 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
 
         /**
          * In each embedded message of the seed, at every depth: an extra field with each wrong wire type for each field
-         * of the schema message, an unknown field of each wire type, and an unknown group. protobuf-java encodes the
-         * result, so the lengths of the enclosing messages stay valid.
+         * of the schema message, an unknown field of each wire type, an unknown group, and [DEEP_GROUPS] nested
+         * groups, which pass the nesting limit only in the deeper messages. protobuf-java encodes the result, so the
+         * lengths of the enclosing messages stay valid.
          */
         private fun nestedInsertions(seed: ByteArray): List<ByteArray> {
             val message = DynamicMessage.parseFrom(ProtobufJavaReference.schema, seed)
@@ -204,7 +212,7 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
                     UnknownFieldSet.Field.newBuilder().addFixed32(1).build(),
                     UnknownFieldSet.Field.newBuilder().addGroup(UnknownFieldSet.getDefaultInstance()).build()
                 ).map { UnknownFieldSet.newBuilder().addField(UNKNOWN_FIELD, it).build() }
-                unknownFields + descriptor.fields.flatMap { field ->
+                unknownFields + nestedGroups(DEEP_GROUPS) + descriptor.fields.flatMap { field ->
                     wrongWireTypes(field).map { wireType ->
                         UnknownFieldSet.newBuilder().addField(field.number, unknownField(wireType)).build()
                     }
@@ -341,7 +349,14 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
         private const val WIRE_TYPE_MAX = 7
         private const val MAX_FIELD_NUMBER = (1 shl 29) - 1
         private const val BIT_32 = 1L shl 32
-        private const val PADDED_VARINT_SIZE = 6
+        private const val PADDED_LENGTH_SIZE = 6
+
+        // The longest tag in a message, and the deepest nesting of messages and groups, in SwiftProtobuf.
+        private const val MAX_SHORT_TAG_SIZE = 5
+        private const val MAX_DEPTH = 100
+
+        // Accepted in the first 3 levels of messages, and too deep from the fourth.
+        private const val DEEP_GROUPS = MAX_DEPTH - 3
 
         private const val CONFIGURATION_FLAGS = 3
         private const val CONFIGURATION_ATTRIBUTES = 4
@@ -440,12 +455,22 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
 
         private fun varint(value: Int): ByteArray = varint(value.toLong())
 
-        /** [value] as a varint of [PADDED_VARINT_SIZE] bytes: protobuf accepts redundant continuation bytes. */
-        private fun paddedVarint(value: Long): ByteArray {
-            return ByteArray(PADDED_VARINT_SIZE) { index ->
+        /** [value] as a varint of [size] bytes: protobuf accepts redundant continuation bytes. */
+        private fun paddedVarint(value: Long, size: Int): ByteArray {
+            return ByteArray(size) { index ->
                 val payload = (value ushr (index * 7)) and 0x7F
-                if (index < PADDED_VARINT_SIZE - 1) (payload or 0x80).toByte() else payload.toByte()
+                if (index < size - 1) (payload or 0x80).toByte() else payload.toByte()
             }
+        }
+
+        /** Groups of [UNKNOWN_FIELD] nested [count] levels deep. */
+        private fun nestedGroups(count: Int): UnknownFieldSet {
+            var groups = UnknownFieldSet.getDefaultInstance()
+            repeat(count) {
+                val group = UnknownFieldSet.Field.newBuilder().addGroup(groups).build()
+                groups = UnknownFieldSet.newBuilder().addField(UNKNOWN_FIELD, group).build()
+            }
+            return groups
         }
 
         private fun readVarint(bytes: ByteArray, offset: Int): Long {
