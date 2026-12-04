@@ -216,6 +216,24 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     }
 
     @Test
+    fun mustEmitFirstExposureAfterDeniedConsentIsRestored() {
+        // Given
+        startSdk(initialConsent = TrackingConsent.NOT_GRANTED)
+        assignmentBody.set(assignments(consent = false, doLog = true))
+        refresh()
+        assertTrue(booleanValue("enabled"))
+        assertEquals(0, exposureCount.get())
+
+        // When
+        Datadog.setTrackingConsent(TrackingConsent.GRANTED)
+        assertTrue(booleanValue("enabled"))
+        flushOnStop()
+
+        // Then
+        assertEquals(1, exposureCount.get())
+    }
+
+    @Test
     fun mustRestoreProtectedConsent_whenRestartAndRefreshFails() {
         assertRestoredConsent(false)
     }
@@ -277,7 +295,11 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         assertFalse(wire.contains(PRIVATE_CONTEXT))
     }
 
-    private fun startSdk(trackEvaluations: Boolean = true, flushIntervalMs: Long = 60_000) {
+    private fun startSdk(
+        trackEvaluations: Boolean = true,
+        flushIntervalMs: Long = 60_000,
+        initialConsent: TrackingConsent = TrackingConsent.GRANTED
+    ) {
         val config = Configuration.Builder("pub00000000000000000000000000000000", "instrumented", "privacy")
             .setBatchSize(BatchSize.SMALL)
             .setUploadFrequency(UploadFrequency.FREQUENT)
@@ -286,7 +308,7 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         sdkCore = Datadog.initialize(
             ApplicationProvider.getApplicationContext(),
             config,
-            TrackingConsent.GRANTED
+            initialConsent
         ) as FeatureSdkCore
         Flags.enable(
             FlagsConfiguration.Builder()
@@ -385,11 +407,11 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         @Parameterized.Parameters(name = "openFeature={0}")
         fun parameters(): List<Array<Boolean>> = listOf(arrayOf(false), arrayOf(true))
 
-        private fun assignments(consent: Any?): String {
+        private fun assignments(consent: Any?, doLog: Boolean = false): String {
             fun flag(type: String, value: Any) = JSONObject()
                 .put("variationType", type).put("variationValue", value)
                 .put("variationKey", "variant").put("allocationKey", "allocation")
-                .put("doLog", false).put("reason", "TARGETING_MATCH").put("extraLogging", JSONObject())
+                .put("doLog", doLog).put("reason", "TARGETING_MATCH").put("extraLogging", JSONObject())
             val flags = JSONObject()
                 .put("enabled", flag("boolean", true))
                 .put("wrong-type", flag("string", PRIVATE_ERROR))
