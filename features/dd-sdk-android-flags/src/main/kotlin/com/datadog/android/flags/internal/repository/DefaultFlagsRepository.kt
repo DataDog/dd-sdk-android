@@ -33,7 +33,8 @@ internal class DefaultFlagsRepository(
     private val persistenceLoadTimeoutMs: Long = PERSISTENCE_LOAD_TIMEOUT_MS,
     private val deliverFirstFlags: (Runnable) -> Unit = Runnable::run,
     experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
-    private val expireAfter: ExpireAfter = ExpireAfter.NONE
+    private val expireAfter: AgeLimit = AgeLimit.NONE,
+    private val staleAfter: AgeLimit = AgeLimit.NONE
 ) : FlagsRepository {
     private data class FlagsState(
         val context: EvaluationContext,
@@ -203,7 +204,18 @@ internal class DefaultFlagsRepository(
 
     override fun getAssignmentsSnapshot(): FlagsAssignmentsSnapshot? {
         val state = readableState ?: return null
-        return FlagsAssignmentsSnapshot(if (state.obfuscation == null) state.flags else emptyMap(), state.context)
+        val flags = if (state.obfuscation == null) state.flags else emptyMap()
+        val stale = staleAfter.isPast(state.receivedElapsedMs)
+        return FlagsAssignmentsSnapshot(
+            if (stale) {
+                flags.mapValues { (_, flag) ->
+                    flag.asStale()
+                }
+            } else {
+                flags
+            },
+            state.context
+        )
     }
 
     override fun getEvaluationContext(): EvaluationContext? {
@@ -221,9 +233,15 @@ internal class DefaultFlagsRepository(
 
     override fun getEvaluationSnapshot(key: String): FlagEvaluationSnapshot? {
         val state = readableState ?: return null
-        val flag = state[key]
+        // Flags past staleAfter are still served; their reason reports the age in place of the server reason.
+        val flag = state[key]?.let { if (staleAfter.isPast(state.receivedElapsedMs)) it.asStale() else it }
         return FlagEvaluationSnapshot(flag, state.context, state.observeFullEvaluationData, state.telemetryTargetingKey)
     }
+
+    override fun isStale(): Boolean = readableState?.let { staleAfter.isPast(it.receivedElapsedMs) } == true
+
+    override fun staleAfterRemainingMs(): Long? =
+        atomicState.get()?.takeUnless { it.retired }?.let { staleAfter.remainingMs(it.receivedElapsedMs) }
 
     override fun isExpired(): Boolean = expiredContext() != null
 
@@ -250,6 +268,8 @@ internal class DefaultFlagsRepository(
             firstFlags.complete(keys, deliverFirstFlags)
         }
     }
+
+    private fun PrecomputedFlag.asStale(): PrecomputedFlag = copy(reason = ResolutionReason.STALE.name)
 
     companion object {
         const val ERROR_SAVING_FLAGS_STATE = "Failed to save flags state to persistent storage"

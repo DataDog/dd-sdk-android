@@ -786,7 +786,7 @@ internal class DatadogFlagsClientTest {
         // Then
         assertThat(result.value).isTrue()
         verify(mockProcessor).processEvent(fakeKey, fakeContext, fakeFlag)
-        verify(mockEvaluationsManager).checkExpiry()
+        verify(mockEvaluationsManager).checkAge()
         verifyNoMoreInteractions(mockEvaluationsManager)
         if (enabled) {
             verifyNoInteractions(mockRumEvaluationLogger, mockEvaluationsFeature)

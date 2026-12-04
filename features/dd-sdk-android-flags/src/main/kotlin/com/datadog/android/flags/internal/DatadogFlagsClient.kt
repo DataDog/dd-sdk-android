@@ -421,7 +421,7 @@ internal class DatadogFlagsClient(
     private fun evaluationSnapshot(flagKey: String): EvaluationSnapshot {
         flagsRepository.waitForPersistenceLoad()
         // A read past expireAfter changes the state at once, even before the timer runs.
-        evaluationsManager.checkExpiry()
+        evaluationsManager.checkAge()
         // Keep the subject decision alive until it has been captured with the
         // assignments. Repository reads inside this lock must not wait for persistence.
         return synchronized(telemetryLock) { readEvaluationSnapshot(flagKey) }
@@ -793,7 +793,7 @@ internal class DatadogFlagsClient(
      */
     internal fun getFlagAssignmentsSnapshot(context: EvaluationContext): Map<String, UnparsedFlag>? {
         flagsRepository.waitForPersistenceLoad()
-        evaluationsManager.checkExpiry()
+        evaluationsManager.checkAge()
         val targetingContext = assignmentAuthorization.targetingContext(context)
         return synchronized(telemetryLock) {
             flagsRepository.getAssignmentsSnapshot()
@@ -812,7 +812,7 @@ internal class DatadogFlagsClient(
      */
     internal fun getFlagAssignmentsSnapshot(): Map<String, UnparsedFlag> {
         flagsRepository.waitForPersistenceLoad()
-        evaluationsManager.checkExpiry()
+        evaluationsManager.checkAge()
         return synchronized(telemetryLock) {
             val snapshot = flagsRepository.getAssignmentsSnapshot()
             if (snapshot != null && resolutionContext(snapshot.context).errorCode == null) {

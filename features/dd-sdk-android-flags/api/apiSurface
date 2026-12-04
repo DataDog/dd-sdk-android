@@ -43,6 +43,7 @@ data class com.datadog.android.flags.FlagsConfiguration
     fun initializationTimeout(timeoutMs: Long): Builder
     fun flagSelection(tags: List<String>?, keyPatterns: List<String>?): Builder
     fun expireAfter(expireAfterMs: Long): Builder
+    fun staleAfter(staleAfterMs: Long): Builder
     fun rumIntegrationEnabled(enabled: Boolean): Builder
     fun gracefulModeEnabled(enabled: Boolean): Builder
     fun build(): FlagsConfiguration
@@ -109,6 +110,7 @@ enum com.datadog.android.flags.model.ResolutionReason
   - PREREQUISITE_FAILED
   - ERROR
   - CACHED
+  - STALE
 interface com.datadog.android.flags.model.UnparsedFlag
   val variationType: String
   val variationValue: String

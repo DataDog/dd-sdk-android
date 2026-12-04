@@ -109,7 +109,8 @@ private class InitializationCompletion(private var callback: EvaluationContextCa
  * @param callbackExecutor delivers customer callbacks outside state delivery and network operations
  * @param assignmentAuthorization extracts assignment credentials and enforces subject isolation
  * @param expireAfterMs the maximum age of served flags from their request; null is no limit
- * @param expireAfterScheduler schedules the expireAfter check of the served flags
+ * @param ageCheckScheduler schedules the expireAfter and staleAfter checks of the served flags
+ * @param staleAfterMs the age of served flags from their request after which they are stale; null is no limit
  */
 @Suppress("TooManyFunctions") // Each step of the fetch, install and completion lifecycle is a separate function.
 internal class EvaluationsManager(
@@ -127,7 +128,8 @@ internal class EvaluationsManager(
     private val assignmentAuthorization: AssignmentAuthorization =
         AssignmentAuthorization(internalLogger, experimentationOptOut.stateLock),
     private val expireAfterMs: Long? = null,
-    private val expireAfterScheduler: InitializationTimeoutScheduler = initializationTimeoutScheduler
+    private val ageCheckScheduler: InitializationTimeoutScheduler = initializationTimeoutScheduler,
+    private val staleAfterMs: Long? = null
 ) {
     private val instanceId = UUIDv7Generator.generate(sdkCore.timeProvider.getDeviceTimestampMillis()).toString()
     private val fetchSequence = AtomicLong(0)
@@ -136,14 +138,16 @@ internal class EvaluationsManager(
     private val effects = EvaluationEffects(initializationTerminalLock, internalLogger)
     private var currentState: FlagsClientState = FlagsClientState.NotReady
     private var acceptedTimeoutFallback: AcceptedTimeoutFallback? = null
-    private var cancelExpiry: (() -> Unit)? = null
+    private var cancelAgeCheck: (() -> Unit)? = null
 
     // Set when the Flags feature stops; the expireAfter timer and check then change no state.
     private var stopped = false
 
     init {
         // The persisted flags can load after the state that serves them, so their timer starts at the load too.
-        if (expireAfterMs != null) flagsRepository.setCachedFlagsListener { onCachedFlagsLoaded() }
+        if (expireAfterMs != null || staleAfterMs != null) {
+            flagsRepository.setCachedFlagsListener { onCachedFlagsLoaded() }
+        }
     }
 
     /**
@@ -200,9 +204,23 @@ internal class EvaluationsManager(
         fetchEvaluations(request, callback, onFetchFinished)
     }
 
-    /** Read-time expireAfter check; the timer does it when no read happens. */
-    fun checkExpiry() {
-        if (expireAfterMs == null || !flagsRepository.isExpired()) return
+    /** Read-time expireAfter and staleAfter check; the timer does it when no read happens. */
+    fun checkAge() {
+        if (!checkExpiry()) checkStale()
+    }
+
+    /** Cancels the age timer when the Flags feature stops; the client then changes no state. */
+    fun stop() {
+        val cancel = synchronized(initializationTerminalLock) {
+            stopped = true
+            cancelAgeCheck.also { cancelAgeCheck = null }
+        }
+        cancel?.invoke()
+    }
+
+    // True when the served flags are past expireAfter.
+    private fun checkExpiry(): Boolean {
+        if (expireAfterMs == null || !flagsRepository.isExpired()) return false
         val changed = synchronized(initializationTerminalLock) {
             // An installation can run between the first check and the lock, so check again under the lock.
             val serving = !stopped && flagsRepository.isExpired() && (
@@ -212,7 +230,7 @@ internal class EvaluationsManager(
             if (serving) enqueueState(FlagsClientState.Error(FlagsExpiredException()))
             serving
         }
-        if (!changed) return
+        if (!changed) return true
         effects.drain()
         internalLogger.log(
             InternalLogger.Level.WARN,
@@ -220,15 +238,24 @@ internal class EvaluationsManager(
             { EXPIRED_MESSAGE },
             onlyOnce = true
         )
+        return true
     }
 
-    /** Cancels the expireAfter timer when the Flags feature stops; the client then changes no state. */
-    fun stop() {
-        val cancel = synchronized(initializationTerminalLock) {
-            stopped = true
-            cancelExpiry.also { cancelExpiry = null }
+    // Only a Ready client becomes Stale by age: a Stale client already reports it, and Reconciling stays.
+    private fun checkStale() {
+        if (staleAfterMs == null || !flagsRepository.isStale()) return
+        val changed = synchronized(initializationTerminalLock) {
+            val ready = !stopped && currentState == FlagsClientState.Ready && flagsRepository.isStale()
+            if (ready) enqueueState(FlagsClientState.Stale)
+            ready
         }
-        cancel?.invoke()
+        if (!changed) return
+        effects.drain()
+        logStale()
+    }
+
+    private fun logStale() {
+        internalLogger.log(InternalLogger.Level.INFO, InternalLogger.Target.USER, { STALE_MESSAGE })
     }
 
     @Suppress("LongMethod") // Keep diagnostics and opt-out checks with the fetch lifecycle.
@@ -491,14 +518,21 @@ internal class EvaluationsManager(
             enqueueCompletion(result, error)
             return
         }
-        currentState = FlagsClientState.Ready
+        // A response whose request is already past staleAfter is served, with reason STALE.
+        val installedState = if (staleAfterMs != null && flagsRepository.isStale()) {
+            FlagsClientState.Stale
+        } else {
+            FlagsClientState.Ready
+        }
+        currentState = installedState
         effects.enqueue {
             installation.complete {
-                effects.notifySafely { flagStateManager.updateState(FlagsClientState.Ready) }
-                complete(result, FlagsClientState.Ready)
+                effects.notifySafely { flagStateManager.updateState(installedState) }
+                complete(result, installedState)
             }
         }
-        effects.enqueue { scheduleExpiryCheck() }
+        if (installedState == FlagsClientState.Stale) effects.enqueue { logStale() }
+        effects.enqueue { scheduleAgeCheck() }
     }
 
     // Timeout completion atomically reconciles request, state, and fallback policy.
@@ -585,35 +619,40 @@ internal class EvaluationsManager(
         val servesFlags = state == FlagsClientState.Ready || state == FlagsClientState.Stale ||
             state == FlagsClientState.Reconciling
         if (servesFlags) {
-            effects.enqueue { scheduleExpiryCheck() }
+            effects.enqueue { scheduleAgeCheck() }
         }
     }
 
     // One timer for the served flags: each Ready, Stale or Reconciling state replaces it.
-    private fun scheduleExpiryCheck() {
-        if (expireAfterMs == null || synchronized(initializationTerminalLock) { stopped }) return
-        val delayMs = flagsRepository.expireAfterRemainingMs() ?: return
-        val cancel = expireAfterScheduler.schedule(delayMs) { onExpiryTimer() }
+    private fun scheduleAgeCheck() {
+        if (expireAfterMs == null && staleAfterMs == null) return
+        if (synchronized(initializationTerminalLock) { stopped }) return
+        // The next limit decides the delay. A staleAfter limit that has passed no longer needs a timer.
+        val delayMs = listOfNotNull(
+            flagsRepository.expireAfterRemainingMs(),
+            flagsRepository.staleAfterRemainingMs()?.takeIf { it > 0L }
+        ).minOrNull() ?: return
+        val cancel = ageCheckScheduler.schedule(delayMs) { onAgeTimer() }
         val previous = synchronized(initializationTerminalLock) {
-            if (stopped) cancel else cancelExpiry.also { cancelExpiry = cancel }
+            if (stopped) cancel else cancelAgeCheck.also { cancelAgeCheck = cancel }
         }
         previous?.invoke()
     }
 
-    // A timer can run before the served flags expire, for example when an older scheduling call replaced the timer of
-    // newer flags. It then starts the timer again for the flags that are served now.
-    private fun onExpiryTimer() {
-        checkExpiry()
-        if (!flagsRepository.isExpired()) scheduleExpiryCheck()
+    // After a check, the timer starts again for the next limit of the served flags. This also covers a timer that runs
+    // early, for example when an older scheduling call replaced the timer of newer flags.
+    private fun onAgeTimer() {
+        checkAge()
+        if (!flagsRepository.isExpired()) scheduleAgeCheck()
     }
 
     // The load runs on the persistence thread, so the timer change goes through the effects like the others.
     private fun onCachedFlagsLoaded() {
-        checkExpiry()
+        checkAge()
         synchronized(initializationTerminalLock) {
             val serving = currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
                 currentState == FlagsClientState.Reconciling
-            if (serving) effects.enqueue { scheduleExpiryCheck() }
+            if (serving) effects.enqueue { scheduleAgeCheck() }
         }
         effects.drain()
     }
@@ -668,6 +707,8 @@ internal class EvaluationsManager(
 
     companion object {
         private const val SUPERSEDED_MESSAGE = "A newer evaluation context replaced this request."
+        internal const val STALE_MESSAGE =
+            "Flags reached `staleAfter`. The client serves them with reason STALE until a new response arrives."
         private const val FETCH_AND_STORE_OPERATION_NAME = "Fetch and store flags for evaluation context"
         private const val INVALID_RESPONSE_MESSAGE = "Unable to read the feature flags response."
         private const val NETWORK_REQUEST_FAILED_MESSAGE =

@@ -23,6 +23,7 @@ import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeCo
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
+import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.LongForgery
@@ -397,6 +398,142 @@ internal class ExpireAfterTest {
         assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isTrue()
     }
 
+    // region staleAfter
+
+    @Test
+    fun `M serve with reason STALE then expire W the timers run {staleAfter less than expireAfter}`() {
+        // Given
+        create(expireAfterMs = fakeExpireAfterMs, staleAfterMs = fakeExpireAfterMs / 2)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        assertThat(testedClient.resolve(FLAG_KEY, false).reason).isEqualTo(ResolutionReason.TARGETING_MATCH)
+
+        // When
+        advanceClock(fakeExpireAfterMs / 2)
+        val staleDetails = testedClient.resolve(FLAG_KEY, false)
+        val staleState = testedClient.state.getCurrentState()
+        advanceClock(fakeExpireAfterMs - fakeExpireAfterMs / 2)
+
+        // Then
+        assertThat(staleDetails.value).isTrue()
+        assertThat(staleDetails.reason).isEqualTo(ResolutionReason.STALE)
+        assertThat(staleDetails.errorCode).isNull()
+        assertThat(staleState).isEqualTo(FlagsClientState.Stale)
+        assertThat(states.count { it == FlagsClientState.Stale }).isEqualTo(1)
+        assertThat(testedClient.state.getCurrentState().isExpiredError()).isTrue()
+        assertThat(testedClient.resolve(FLAG_KEY, false).errorCode).isEqualTo(ErrorCode.GENERAL)
+    }
+
+    @Test
+    fun `M go to Stale once W resolve() many times {age reaches staleAfter before the timer runs}`() {
+        // Given
+        create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        nowMs += fakeExpireAfterMs
+
+        // When
+        val reasons = List(3) { testedClient.resolve(FLAG_KEY, false).reason }
+
+        // Then
+        assertThat(reasons).containsOnly(ResolutionReason.STALE)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+        assertThat(states.count { it == FlagsClientState.Stale }).isEqualTo(1)
+        assertThat(userMessages.count { it.contains("Flags reached `staleAfter`") }).isEqualTo(1)
+    }
+
+    @Test
+    fun `M expire without a stale period W the timer runs {staleAfter equal to expireAfter}`() {
+        // Given
+        create(expireAfterMs = fakeExpireAfterMs, staleAfterMs = fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // When
+        advanceClock(fakeExpireAfterMs)
+
+        // Then
+        assertThat(states).doesNotContain(FlagsClientState.Stale)
+        assertThat(testedClient.state.getCurrentState().isExpiredError()).isTrue()
+        assertThat(userMessages.count { it.contains("`staleAfter` is not less than `expireAfter`") }).isEqualTo(1)
+    }
+
+    @Test
+    fun `M succeed as Stale W setEvaluationContext() {response arrives past staleAfter}`() {
+        // Given
+        create(expireAfterMs = fakeExpireAfterMs * 2, staleAfterMs = fakeExpireAfterMs)
+        onRequest = { nowMs += fakeExpireAfterMs }
+        var succeeded = false
+        val callback = object : EvaluationContextCallback {
+            override fun onSuccess() {
+                succeeded = true
+            }
+
+            override fun onFailure(error: Throwable) = Unit
+        }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), callback)
+
+        // Then
+        assertThat(succeeded).isTrue()
+        assertThat(states).doesNotContain(FlagsClientState.Ready)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+        assertThat(testedClient.resolve(FLAG_KEY, false).reason).isEqualTo(ResolutionReason.STALE)
+    }
+
+    @Test
+    fun `M serve every value with reason STALE W resolve() {staleAfter is 0}`() {
+        // Given
+        create(expireAfterMs = null, staleAfterMs = 0L)
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        val details = testedClient.resolve(FLAG_KEY, false)
+        assertThat(details.value).isTrue()
+        assertThat(details.reason).isEqualTo(ResolutionReason.STALE)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+    }
+
+    @Test
+    fun `M go back to Ready W setEvaluationContext() {new response while Stale}`() {
+        // Given
+        create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        advanceClock(fakeExpireAfterMs)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+        assertThat(testedClient.resolve(FLAG_KEY, false).reason).isEqualTo(ResolutionReason.TARGETING_MATCH)
+    }
+
+    @Test
+    fun `M stay Reconciling W the fetch stalls {served flags reach staleAfter}`() {
+        // Given
+        create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        var stateDuringFetch: FlagsClientState? = null
+        var reasonDuringFetch: ResolutionReason? = null
+        onRequest = {
+            advanceClock(fakeExpireAfterMs)
+            reasonDuringFetch = testedClient.resolve(FLAG_KEY, false).reason
+            stateDuringFetch = testedClient.state.getCurrentState()
+        }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(stateDuringFetch).isEqualTo(FlagsClientState.Reconciling)
+        assertThat(reasonDuringFetch).isEqualTo(ResolutionReason.STALE)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+    }
+
+    // endregion
+
     private fun FlagsClientState.isExpiredError(): Boolean =
         (this as? FlagsClientState.Error)?.error is FlagsExpiredException
 
@@ -405,7 +542,7 @@ internal class ExpireAfterTest {
         scheduledExecutors.toList().forEach { it.runDueTasks() }
     }
 
-    private fun create(expireAfterMs: Long?, initTimeoutMs: Long? = null) {
+    private fun create(expireAfterMs: Long?, initTimeoutMs: Long? = null, staleAfterMs: Long? = null) {
         val core = object : InternalSdkCore by stubCore {
             override val internalLogger: InternalLogger = object : InternalLogger by stubCore.internalLogger {
                 override fun log(
@@ -440,6 +577,7 @@ internal class ExpireAfterTest {
             .rumIntegrationEnabled(false).useCustomFlagEndpoint(ENDPOINT)
         expireAfterMs?.let { builder.expireAfter(it) }
         initTimeoutMs?.let { builder.initializationTimeout(it) }
+        staleAfterMs?.let { builder.staleAfter(it) }
         Flags.enable(builder.build(), core)
         testedClient = FlagsClient.Builder(sdkCore = core).build()
         testedClient.state.addListener(

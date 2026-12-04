@@ -64,6 +64,34 @@ internal class FlagsConfigurationTest {
     }
 
     @Test
+    fun `M have no staleAfter limit W build() {staleAfter not set}`() {
+        // When / Then
+        assertThat(FlagsConfiguration.Builder().build().staleAfterMs).isNull()
+    }
+
+    @Test
+    fun `M set the staleAfter limit W staleAfter() {non-negative value}`(
+        @LongForgery(min = 0L, max = 86_400_000L) fakeStaleAfterMs: Long
+    ) {
+        // When
+        val configuration = FlagsConfiguration.Builder().staleAfter(fakeStaleAfterMs).build()
+
+        // Then
+        assertThat(configuration.staleAfterMs).isEqualTo(fakeStaleAfterMs)
+    }
+
+    @Test
+    fun `M use 0 W staleAfter() {negative value}`(
+        @LongForgery(max = 0L) fakeNegativeMs: Long
+    ) {
+        // When
+        val configuration = FlagsConfiguration.Builder().staleAfter(fakeNegativeMs).build()
+
+        // Then
+        assertThat(configuration.staleAfterMs).isZero()
+    }
+
+    @Test
     fun `M keep the expireAfter limit W copy()`(
         @LongForgery(min = 0L, max = 86_400_000L) fakeExpireAfterMs: Long,
         @BoolForgery fakeTrackExposures: Boolean

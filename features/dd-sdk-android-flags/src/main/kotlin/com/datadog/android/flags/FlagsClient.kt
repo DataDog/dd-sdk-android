@@ -29,8 +29,8 @@ import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsDownloader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
+import com.datadog.android.flags.internal.repository.AgeLimit
 import com.datadog.android.flags.internal.repository.DefaultFlagsRepository
-import com.datadog.android.flags.internal.repository.ExpireAfter
 import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.model.EvaluationContext
@@ -535,7 +535,10 @@ interface FlagsClient {
                     instanceName = name,
                     flagSelection = flagsFeature.flagSelection,
                     experimentationOptOutMode = experimentationOptOutMode,
-                    expireAfter = ExpireAfter(configuration.expireAfterMs) {
+                    expireAfter = AgeLimit(configuration.expireAfterMs) {
+                        featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
+                    },
+                    staleAfter = AgeLimit(configuration.staleAfterMs) {
                         featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
                     },
                     deliverFirstFlags = { delivery ->
@@ -586,13 +589,14 @@ interface FlagsClient {
                 flagStateManager = flagStateManager,
                 initializationTimeoutMs = configuration.initializationTimeoutMs,
                 initializationTimeoutScheduler = flagsFeature.initializationTimeoutScheduler,
-                expireAfterScheduler = flagsFeature.expireAfterScheduler,
+                ageCheckScheduler = flagsFeature.ageCheckScheduler,
                 experimentationOptOut = experimentationOptOut,
                 callbackExecutor = EvaluationCallbackDispatcher(featureSdkCore.internalLogger) {
                     featureSdkCore.createSingleThreadExecutorService(FLAGS_CALLBACK_EXECUTOR_NAME)
                 },
                 assignmentAuthorization = assignmentAuthorization,
-                expireAfterMs = configuration.expireAfterMs
+                expireAfterMs = configuration.expireAfterMs,
+                staleAfterMs = configuration.staleAfterMs
             )
 
             val rumEvaluationLogger = createRumEvaluationLogger(featureSdkCore)

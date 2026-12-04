@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 
 @ExtendWith(ForgeExtension::class)
-internal class ExpireAfterTest {
+internal class AgeLimitTest {
 
     @LongForgery(min = 1_000L, max = 86_400_000L)
     var fakeLimitMs: Long = 0L
@@ -22,11 +22,11 @@ internal class ExpireAfterTest {
     @LongForgery(min = 0L, max = 1_000_000_000L)
     var fakeElapsedMs: Long = 0L
 
-    private lateinit var testedExpireAfter: ExpireAfter
+    private lateinit var testedExpireAfter: AgeLimit
 
     @BeforeEach
     fun `set up`() {
-        testedExpireAfter = ExpireAfter(fakeLimitMs) { fakeElapsedMs }
+        testedExpireAfter = AgeLimit(fakeLimitMs) { fakeElapsedMs }
     }
 
     @Test
@@ -115,7 +115,7 @@ internal class ExpireAfterTest {
     ) {
         // Given
         val fakeLimitMs = Long.MAX_VALUE - fakeOffsetMs
-        val expireAfter = ExpireAfter(fakeLimitMs) { fakeElapsedMs }
+        val expireAfter = AgeLimit(fakeLimitMs) { fakeElapsedMs }
 
         // When / Then
         assertThat(expireAfter.remainingMs(expireAfter.receivedNow())).isEqualTo(fakeLimitMs)
@@ -126,7 +126,7 @@ internal class ExpireAfterTest {
         @LongForgery(min = 0L) fakeReceivedElapsedMs: Long
     ) {
         // When / Then
-        assertThat(ExpireAfter.NONE.isPast(fakeReceivedElapsedMs)).isFalse()
-        assertThat(ExpireAfter.NONE.remainingMs(fakeReceivedElapsedMs)).isNull()
+        assertThat(AgeLimit.NONE.isPast(fakeReceivedElapsedMs)).isFalse()
+        assertThat(AgeLimit.NONE.remainingMs(fakeReceivedElapsedMs)).isNull()
     }
 }

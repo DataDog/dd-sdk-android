@@ -120,18 +120,18 @@ internal class FlagsFeature(
     }
 
     // One executor for every expireAfter timer of this feature, created at the first timer.
-    private val expireAfterExecutorLock = Any()
-    private var expireAfterExecutor: ScheduledExecutorService? = null
+    private val ageCheckExecutorLock = Any()
+    private var ageCheckExecutor: ScheduledExecutorService? = null
 
     // Set when the feature stops, so a late timer cannot create an executor that nothing shuts down.
-    private var expireAfterStopped = false
+    private var ageCheckStopped = false
 
-    internal val expireAfterScheduler = InitializationTimeoutScheduler { delayMs, action ->
+    internal val ageCheckScheduler = InitializationTimeoutScheduler { delayMs, action ->
         // Scheduling under the lock keeps onStop from shutting the executor down between its lookup and the call.
-        val scheduled = synchronized(expireAfterExecutorLock) {
-            getOrCreateExpireAfterExecutorLocked()?.let { executor ->
+        val scheduled = synchronized(ageCheckExecutorLock) {
+            getOrCreateAgeCheckExecutorLocked()?.let { executor ->
                 executor to executor.scheduleSafe(
-                    operationName = EXPIRE_AFTER_OPERATION_NAME,
+                    operationName = AGE_CHECK_OPERATION_NAME,
                     delay = delayMs.coerceAtLeast(0),
                     unit = TimeUnit.MILLISECONDS,
                     internalLogger = sdkCore.internalLogger,
@@ -140,7 +140,7 @@ internal class FlagsFeature(
             }
         }
         val cancellation: () -> Unit = {
-            scheduled?.let { (executor, future) -> cancelExpiryTimer(executor, future) }
+            scheduled?.let { (executor, future) -> cancelAgeCheckTimer(executor, future) }
         }
         cancellation
     }
@@ -160,9 +160,18 @@ internal class FlagsFeature(
         }
         isDebugBuild = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         isInitialized = true
-        synchronized(expireAfterExecutorLock) { expireAfterStopped = false }
+        synchronized(ageCheckExecutorLock) { ageCheckStopped = false }
         (flagSelectionResult as? FlagSelectionResult.Dropped)?.let {
             sdkCore.internalLogger.logDroppedFlagSelection(it.error)
+        }
+        val staleAfterMs = flagsConfiguration.staleAfterMs
+        val expireAfterMs = flagsConfiguration.expireAfterMs
+        if (staleAfterMs != null && expireAfterMs != null && staleAfterMs >= expireAfterMs) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE }
+            )
         }
         dataWriter = createDataWriter()
         // With exposure tracking off the cache still records, so evaluations keep correct exposure verdicts.
@@ -180,21 +189,21 @@ internal class FlagsFeature(
             registeredClients.values.toList().also { registeredClients.clear() }
         }
         clients.forEach { (it as? DatadogFlagsClient)?.stop() }
-        synchronized(expireAfterExecutorLock) {
-            expireAfterStopped = true
-            expireAfterExecutor.also { expireAfterExecutor = null }
+        synchronized(ageCheckExecutorLock) {
+            ageCheckStopped = true
+            ageCheckExecutor.also { ageCheckExecutor = null }
         }?.shutdownSafely()
     }
 
-    // Callers hold expireAfterExecutorLock.
-    private fun getOrCreateExpireAfterExecutorLocked(): ScheduledExecutorService? = when {
-        expireAfterStopped -> null
-        else -> expireAfterExecutor ?: createExpireAfterExecutor().also { expireAfterExecutor = it }
+    // Callers hold ageCheckExecutorLock.
+    private fun getOrCreateAgeCheckExecutorLocked(): ScheduledExecutorService? = when {
+        ageCheckStopped -> null
+        else -> ageCheckExecutor ?: createAgeCheckExecutor().also { ageCheckExecutor = it }
     }
 
     // Cancelling a running future makes LoggingScheduledThreadPoolExecutor log a false error, so only a
     // queued timer is removed. A timer that already runs finishes, and its check changes nothing.
-    private fun cancelExpiryTimer(executor: ScheduledExecutorService, future: ScheduledFuture<*>?) {
+    private fun cancelAgeCheckTimer(executor: ScheduledExecutorService, future: ScheduledFuture<*>?) {
         if (executor is ScheduledThreadPoolExecutor && future is Runnable) {
             executor.remove(future)
         } else {
@@ -202,8 +211,8 @@ internal class FlagsFeature(
         }
     }
 
-    private fun createExpireAfterExecutor(): ScheduledExecutorService {
-        val executor = sdkCore.createScheduledExecutorService(EXPIRE_AFTER_EXECUTOR_NAME)
+    private fun createAgeCheckExecutor(): ScheduledExecutorService {
+        val executor = sdkCore.createScheduledExecutorService(AGE_CHECK_EXECUTOR_NAME)
         // A replaced timer leaves the queue at once, and shutdown drops the timers that are left.
         if (executor is ScheduledThreadPoolExecutor) {
             executor.removeOnCancelPolicy = true
@@ -310,8 +319,10 @@ internal class FlagsFeature(
         private const val LOG_TAG = "[Datadog Flags]"
         private const val INITIALIZATION_TIMEOUT_EXECUTOR_NAME = "flags-initialization-timeout"
         private const val INITIALIZATION_TIMEOUT_OPERATION_NAME = "Wait for Flags initialization"
-        private const val EXPIRE_AFTER_EXECUTOR_NAME = "flags-expire-after"
-        private const val EXPIRE_AFTER_OPERATION_NAME = "Check the Flags expiry"
+        internal const val STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE =
+            "`staleAfter` is not less than `expireAfter`, so flags expire before they become stale."
+        private const val AGE_CHECK_EXECUTOR_NAME = "flags-age-check"
+        private const val AGE_CHECK_OPERATION_NAME = "Check the Flags age limits"
     }
 }
 

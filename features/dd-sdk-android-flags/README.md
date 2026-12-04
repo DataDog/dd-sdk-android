@@ -131,13 +131,29 @@ val flagsConfig = FlagsConfiguration.Builder()
 
 #### Limit the age of served flags
 
-To limit how long the client serves flags without a fresh response, set `expireAfter` to the maximum flag age in milliseconds. The limit protects against an attacker or a proxy that blocks flag refreshes to keep old flags in use:
+Two optional limits control how long the client serves flags without a fresh response. Both are in milliseconds, and both count from the time the SDK sent the request for the flags:
+
+- `staleAfter`: past this age, the client still serves the flags. Evaluations return the flag value with `ResolutionReason.STALE`, and the state changes from `FlagsClientState.Ready` to `FlagsClientState.Stale`.
+- `expireAfter`: past this age, the client stops serving the flags. Evaluations return the default values. This limit protects against an attacker or a proxy that blocks flag refreshes to keep old flags in use.
 
 ```kotlin
 val flagsConfig = FlagsConfiguration.Builder()
-    .expireAfter(8 * 60 * 60 * 1000L) // 8 hours
+    .staleAfter(60 * 60 * 1000L)        // 1 hour: serve with reason STALE
+    .expireAfter(24 * 60 * 60 * 1000L)  // 24 hours: serve defaults
     .build()
 ```
+
+`staleAfter` rules:
+
+- By default, there is no limit. The SDK treats a negative value as 0. With 0, every served value has the reason `STALE`.
+- Only a `FlagsClientState.Ready` client changes to `FlagsClientState.Stale` because of the age. The OpenFeature provider then sends one `ProviderStale` event. A client that is already `Stale` after a failed request stays `Stale`, and its served values get the reason `STALE`.
+- While a request for a new context is in progress, the state stays `FlagsClientState.Reconciling`. Evaluations of the served flags can still return the reason `STALE`.
+- `STALE` replaces the server reason and `CACHED`. The SDK still records exposures and evaluations for these values.
+- If a response arrives when its request is already past `staleAfter` but not past `expireAfter`, the client serves and caches it. The state is `Stale`, and the `setEvaluationContext` callback receives `onSuccess`.
+- A new response that is younger than `staleAfter` returns the client to `Ready`.
+- If `staleAfter` is not less than `expireAfter`, the SDK logs a warning, and the flags expire without a stale period.
+
+`expireAfter` rules:
 
 - By default, there is no limit.
 - The value is in milliseconds. The SDK treats a negative value as 0. With 0, every response is already past the limit, so the SDK does not cache it and evaluations always return the default values.

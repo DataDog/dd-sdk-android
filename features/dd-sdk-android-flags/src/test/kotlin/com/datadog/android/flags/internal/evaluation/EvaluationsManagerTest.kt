@@ -1990,7 +1990,7 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
-    fun `M stay Ready W checkExpiry() {new flags installed after the unlocked age check}`() {
+    fun `M stay Ready W checkAge() {new flags installed after the unlocked age check}`() {
         // Given
         val realStateManager = FlagsStateManager(
             DDCoreStateHolder.create(
@@ -2029,7 +2029,7 @@ internal class EvaluationsManagerTest {
         }
 
         // When
-        testedManager.checkExpiry()
+        testedManager.checkAge()
 
         // Then
         assertThat(realStateManager.getCurrentState()).isEqualTo(FlagsClientState.Ready)
@@ -2960,6 +2960,24 @@ internal class EvaluationsManagerTest {
     // region expireAfter
 
     @Test
+    fun `M wait for the nearer limit W updateEvaluationsForContext() {staleAfter and expireAfter}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeStaleRemainingMs: Long,
+        @LongForgery(min = 1L, max = 86_400_000L) fakeExpireRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, staleAfterMs = EXPIRE_AFTER_MS)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeExpireRemainingMs
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn fakeStaleRemainingMs
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // Then
+        assertThat(scheduler.delays.last()).isEqualTo(minOf(fakeStaleRemainingMs, fakeExpireRemainingMs))
+    }
+
+    @Test
     fun `M start the expireAfter timer again W the timer runs {flags not expired}`(
         @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long,
         @LongForgery(min = 1L, max = 86_400_000L) fakeNewRemainingMs: Long
@@ -3060,7 +3078,7 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
-    fun `M schedule no timer and change no state W checkExpiry() {no limit}`() {
+    fun `M schedule no timer and change no state W checkAge() {no limit}`() {
         // Given
         val scheduler = RecordingScheduler()
         val testedManager = expireAfterManager(scheduler, expireAfterMs = null)
@@ -3068,7 +3086,7 @@ internal class EvaluationsManagerTest {
         whenever(mockFlagsRepository.isExpired()) doReturn true
 
         // When
-        testedManager.checkExpiry()
+        testedManager.checkAge()
 
         // Then
         assertThat(scheduler.delays).isEmpty()
@@ -3076,14 +3094,14 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
-    fun `M publish Error W checkExpiry() {Reconciling, flags past expireAfter}`() {
+    fun `M publish Error W checkAge() {Reconciling, flags past expireAfter}`() {
         // Given
         val testedManager = expireAfterManager(RecordingScheduler(), executorService = mockIdleExecutorService)
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
         whenever(mockFlagsRepository.isExpired()) doReturn true
 
         // When
-        testedManager.checkExpiry()
+        testedManager.checkAge()
 
         // Then
         argumentCaptor<FlagsClientState> {
@@ -3096,20 +3114,20 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
-    fun `M change no state W checkExpiry() {NotReady}`() {
+    fun `M change no state W checkAge() {NotReady}`() {
         // Given
         val testedManager = expireAfterManager(RecordingScheduler())
         whenever(mockFlagsRepository.isExpired()) doReturn true
 
         // When
-        testedManager.checkExpiry()
+        testedManager.checkAge()
 
         // Then
         verifyNoInteractions(mockFlagsStateManager)
     }
 
     @Test
-    fun `M change no state W checkExpiry() {Error from a failed fetch}`() {
+    fun `M change no state W checkAge() {Error from a failed fetch}`() {
         // Given
         val testedManager = expireAfterManager(RecordingScheduler())
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
@@ -3117,7 +3135,7 @@ internal class EvaluationsManagerTest {
         whenever(mockFlagsRepository.isExpired()) doReturn true
 
         // When
-        testedManager.checkExpiry()
+        testedManager.checkAge()
 
         // Then
         argumentCaptor<FlagsClientState> {
@@ -3193,7 +3211,7 @@ internal class EvaluationsManagerTest {
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doAnswer {
             retireFlags(EvaluationContext(fakeTargetingKey))
-            testedManager.checkExpiry()
+            testedManager.checkAge()
             null
         }
 
@@ -3248,7 +3266,8 @@ internal class EvaluationsManagerTest {
     private fun expireAfterManager(
         scheduler: RecordingScheduler,
         expireAfterMs: Long? = EXPIRE_AFTER_MS,
-        executorService: ExecutorService = mockExecutorService
+        executorService: ExecutorService = mockExecutorService,
+        staleAfterMs: Long? = null
     ): EvaluationsManager {
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn
             EMPTY_FLAGS_RESPONSE
@@ -3265,7 +3284,8 @@ internal class EvaluationsManagerTest {
             initializationTimeoutScheduler = { _, _ -> {} },
             experimentationOptOut = ExperimentationOptOut(),
             expireAfterMs = expireAfterMs,
-            expireAfterScheduler = scheduler
+            ageCheckScheduler = scheduler,
+            staleAfterMs = staleAfterMs
         )
     }
 

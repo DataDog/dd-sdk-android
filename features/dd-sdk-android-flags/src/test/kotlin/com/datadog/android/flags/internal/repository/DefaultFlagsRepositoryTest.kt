@@ -787,7 +787,7 @@ internal class DefaultFlagsRepositoryTest {
     private fun preparePersistenceLoad(
         forge: Forge,
         flagSelection: CanonicalFlagSelection? = null,
-        expireAfter: ExpireAfter = ExpireAfter.NONE
+        expireAfter: AgeLimit = AgeLimit.NONE
     ): DataStoreReadCallback<FlagsStateEntry> {
         lateinit var callback: DataStoreReadCallback<FlagsStateEntry>
         doAnswer {
@@ -1192,9 +1192,66 @@ internal class DefaultFlagsRepositoryTest {
         assertThat(delivered).containsExactly(singleFlagMap.keys.toList())
     }
 
+    @Test
+    fun `M serve the flag with reason STALE W getEvaluationSnapshot() {flags past staleAfter}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
+    ) {
+        // Given
+        val repository = staleAfterRepository(fakeLimitMs)
+        repository.installFlagsAndContext(
+            testContext,
+            singleFlagMap,
+            requestTime = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        ).complete {}
+        val key = singleFlagMap.keys.first()
+        fakeElapsedMs += fakeLimitMs
+
+        // When
+        val snapshot = checkNotNull(repository.getEvaluationSnapshot(key))
+
+        // Then
+        assertThat(checkNotNull(snapshot.flag).reason).isEqualTo(ResolutionReason.STALE.name)
+        assertThat(checkNotNull(snapshot.flag).variationValue).isEqualTo(singleFlagMap.getValue(key).variationValue)
+        assertThat(repository.isStale()).isTrue()
+        assertThat(repository.staleAfterRemainingMs()).isZero()
+    }
+
+    @Test
+    fun `M keep the server reason W getEvaluationSnapshot() {flags within staleAfter}`(
+        @LongForgery(min = 2L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
+    ) {
+        // Given
+        val repository = staleAfterRepository(fakeLimitMs)
+        repository.installFlagsAndContext(
+            testContext,
+            singleFlagMap,
+            requestTime = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        ).complete {}
+        val key = singleFlagMap.keys.first()
+        fakeElapsedMs += fakeLimitMs - 1
+
+        // When
+        val snapshot = checkNotNull(repository.getEvaluationSnapshot(key))
+
+        // Then
+        assertThat(checkNotNull(snapshot.flag).reason).isEqualTo(singleFlagMap.getValue(key).reason)
+        assertThat(repository.isStale()).isFalse()
+        assertThat(repository.staleAfterRemainingMs()).isEqualTo(1L)
+    }
+
     // endregion
 
-    private fun expireAfter(limitMs: Long) = ExpireAfter(limitMs) { fakeElapsedMs }
+    private fun expireAfter(limitMs: Long) = AgeLimit(limitMs) { fakeElapsedMs }
+
+    private fun staleAfterRepository(limitMs: Long) = DefaultFlagsRepository(
+        featureSdkCore = mockFeatureSdkCore,
+        dataStore = mockDataStore,
+        flagSelection = null,
+        instanceName = "default",
+        staleAfter = expireAfter(limitMs)
+    )
 
     private fun expireAfterRepository(limitMs: Long) = DefaultFlagsRepository(
         featureSdkCore = mockFeatureSdkCore,
