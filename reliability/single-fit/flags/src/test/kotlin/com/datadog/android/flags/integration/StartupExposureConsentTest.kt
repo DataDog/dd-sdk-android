@@ -28,7 +28,7 @@ import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -38,6 +38,7 @@ import org.junit.jupiter.params.provider.EnumSource
 @ExtendWith(ForgeExtension::class, TestConfigurationExtension::class)
 @ForgeConfiguration(FlagsIntegrationForgeConfigurator::class)
 internal class StartupExposureConsentTest {
+    @AutoClose
     private lateinit var fixture: FlagsTelemetryTestFixture
     private lateinit var context: EvaluationContext
     private lateinit var assignment: UnparsedFlag
@@ -60,9 +61,6 @@ internal class StartupExposureConsentTest {
         assignment = _FlagsInternalProxy(client).getFlagAssignmentsSnapshot().getValue(flagKey)
         fixture.wrapFlagsScope = ::pausedScope
     }
-
-    @AfterEach
-    fun `tear down`() = fixture.close()
 
     @ParameterizedTest
     @EnumSource(value = TrackingConsent::class, names = ["GRANTED", "PENDING"])

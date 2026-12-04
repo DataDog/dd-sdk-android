@@ -49,17 +49,16 @@ internal class ExposureEventsProcessor(
     private var trackingConsent: TrackingConsent? = null
 
     // A denied startup handoff stays invalid even if consent changes back before the context worker runs it.
-    @Volatile
     private var startupWritesValid = true
 
-    override fun updateTrackingConsent(consent: TrackingConsent, previousConsent: TrackingConsent?) {
+    override fun updateTrackingConsent(previousConsent: TrackingConsent?, newConsent: TrackingConsent) {
         synchronized(exposuresSentCache) {
             // A change notification can arrive before the initial context read.
             val leftDenial = (trackingConsent ?: previousConsent) == TrackingConsent.NOT_GRANTED &&
-                consent != TrackingConsent.NOT_GRANTED
-            if (consent == TrackingConsent.NOT_GRANTED || leftDenial) startupWritesValid = false
+                newConsent != TrackingConsent.NOT_GRANTED
+            if (newConsent == TrackingConsent.NOT_GRANTED || leftDenial) startupWritesValid = false
             if (leftDenial) exposuresSentCache.evictAll()
-            trackingConsent = consent
+            trackingConsent = newConsent
         }
     }
 
@@ -68,7 +67,7 @@ internal class ExposureEventsProcessor(
         val cacheValue = data.toCacheValue()
 
         synchronized(exposuresSentCache) {
-            // Synchronous evaluations use the cache as of the last applied consent change.
+            // While a grant is queued, a miss can duplicate an exposure; a denied-cache hit can lose a one-time exposure.
             val isRecorded = exposuresSentCache[cacheKey] == cacheValue
             if (!isRecorded) {
                 if (writeEvents) writeExposureEvent(buildExposureEvent(flagKey, context, data))

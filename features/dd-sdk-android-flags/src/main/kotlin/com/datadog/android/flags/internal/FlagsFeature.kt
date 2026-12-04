@@ -149,7 +149,7 @@ internal class FlagsFeature(
     }
 
     override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
-        processor.updateTrackingConsent(newConsent, previousConsent)
+        processor.updateTrackingConsent(previousConsent, newConsent)
     }
 
     override fun onStop() {

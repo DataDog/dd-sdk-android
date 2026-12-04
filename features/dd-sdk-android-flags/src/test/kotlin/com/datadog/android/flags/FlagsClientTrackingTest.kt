@@ -427,7 +427,7 @@ internal class FlagsClientTrackingTest {
                     timeProvider = mockTimeProvider,
                     sdkCore = mockCore,
                     writeEvents = featureConfiguration.trackExposures
-                ).apply { updateTrackingConsent(TrackingConsent.GRANTED) }
+                ).apply { updateTrackingConsent(null, TrackingConsent.GRANTED) }
             }
         }
     }

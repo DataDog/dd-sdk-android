@@ -197,7 +197,7 @@ internal class FlagsFeatureTest {
         val context = EvaluationContext(forge.anAlphabeticalString())
         val flagKey = forge.anAlphabeticalString()
         testedFeature.onInitialize(mockContext)
-        testedFeature.processor.updateTrackingConsent(TrackingConsent.NOT_GRANTED)
+        testedFeature.processor.updateTrackingConsent(null, TrackingConsent.NOT_GRANTED)
 
         // When
         val first = testedFeature.processor.processEvent(flagKey, context, flag)
@@ -232,7 +232,7 @@ internal class FlagsFeatureTest {
         // When
         val first = testedFeature.processor.processEvent(flagKey, context, flag)
         val second = testedFeature.processor.processEvent(flagKey, context, flag)
-        testedFeature.processor.updateTrackingConsent(TrackingConsent.GRANTED)
+        testedFeature.processor.updateTrackingConsent(null, TrackingConsent.GRANTED)
         val afterGrant = testedFeature.processor.processEvent(flagKey, context, flag)
 
         // Then

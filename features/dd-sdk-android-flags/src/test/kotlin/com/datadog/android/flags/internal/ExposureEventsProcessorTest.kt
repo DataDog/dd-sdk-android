@@ -44,7 +44,6 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeast
 import org.mockito.kotlin.atMost
 import org.mockito.kotlin.eq
-import org.mockito.kotlin.mock
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -62,6 +61,12 @@ internal class ExposureEventsProcessorTest {
 
     @Mock
     lateinit var mockSdkCore: FeatureSdkCore
+
+    @Mock
+    lateinit var mockFlagsScope: FeatureScope
+
+    @Mock
+    lateinit var mockDatadogContext: DatadogContext
 
     @Mock
     lateinit var mockBatchWriter: EventBatchWriter
@@ -89,11 +94,10 @@ internal class ExposureEventsProcessorTest {
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        val scope = mock<FeatureScope>()
-        val context = mock<DatadogContext>()
-        whenever(mockSdkCore.getFeature(FLAGS_FEATURE_NAME)).thenReturn(scope)
-        whenever(scope.withWriteContext(any(), any())).thenAnswer {
-            it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(1)(context) { block -> block(mockBatchWriter) }
+        whenever(mockSdkCore.getFeature(FLAGS_FEATURE_NAME)).thenReturn(mockFlagsScope)
+        whenever(mockFlagsScope.withWriteContext(any(), any())).thenAnswer {
+            val callback = it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(1)
+            callback(mockDatadogContext) { block -> block(mockBatchWriter) }
         }
         testedProcessor = grantedProcessor()
         fakeFlag = forge.getForgery<PrecomputedFlag>().copy(
@@ -104,7 +108,7 @@ internal class ExposureEventsProcessorTest {
 
     private fun grantedProcessor(writer: RecordWriter = mockRecordWriter, writeEvents: Boolean = true) =
         ExposureEventsProcessor(writer, mockTimeProvider, mockSdkCore, writeEvents).apply {
-            updateTrackingConsent(TrackingConsent.GRANTED)
+            updateTrackingConsent(null, TrackingConsent.GRANTED)
         }
 
     @Test
@@ -148,15 +152,33 @@ internal class ExposureEventsProcessorTest {
         testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
 
         // When
-        testedProcessor.updateTrackingConsent(TrackingConsent.NOT_GRANTED)
+        testedProcessor.updateTrackingConsent(TrackingConsent.GRANTED, TrackingConsent.NOT_GRANTED)
         val duringDenial = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
-        testedProcessor.updateTrackingConsent(nextConsent)
+        testedProcessor.updateTrackingConsent(TrackingConsent.NOT_GRANTED, nextConsent)
         val afterDenial = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
 
         // Then
         assertThat(duringDenial).isTrue()
         assertThat(afterDenial).isFalse()
         verify(mockRecordWriter, times(2)).write(any(), eq(mockBatchWriter))
+    }
+
+    @Test
+    fun `M report repeats W updateTrackingConsent() and processEvent() {consent changes without denial}`() {
+        // Given
+        val context = EvaluationContext(targetingKey = fakeTargetingKey)
+        testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // When
+        testedProcessor.updateTrackingConsent(TrackingConsent.GRANTED, TrackingConsent.PENDING)
+        val afterPending = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+        testedProcessor.updateTrackingConsent(TrackingConsent.PENDING, TrackingConsent.GRANTED)
+        val afterGrant = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // Then
+        assertThat(afterPending).isTrue()
+        assertThat(afterGrant).isTrue()
+        verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -167,9 +189,9 @@ internal class ExposureEventsProcessorTest {
         processor.processEvent(fakeFlagKey, context, fakeFlag)
 
         // When
-        processor.updateTrackingConsent(TrackingConsent.NOT_GRANTED)
+        processor.updateTrackingConsent(null, TrackingConsent.NOT_GRANTED)
         val afterFirstObservation = processor.processEvent(fakeFlagKey, context, fakeFlag)
-        processor.updateTrackingConsent(TrackingConsent.GRANTED)
+        processor.updateTrackingConsent(TrackingConsent.NOT_GRANTED, TrackingConsent.GRANTED)
         val afterGrant = processor.processEvent(fakeFlagKey, context, fakeFlag)
 
         // Then

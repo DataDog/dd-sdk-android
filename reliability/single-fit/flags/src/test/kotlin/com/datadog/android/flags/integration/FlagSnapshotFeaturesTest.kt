@@ -25,7 +25,7 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.json.JSONArray
-import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -35,6 +35,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 internal class FlagSnapshotFeaturesTest {
     private lateinit var context: EvaluationContext
     private lateinit var flagKey: String
+
+    @AutoClose
     private lateinit var fixture: FlagsTelemetryTestFixture
     private lateinit var proxy: _FlagsInternalProxy
 
@@ -56,9 +58,6 @@ internal class FlagSnapshotFeaturesTest {
         client.setEvaluationContext(context)
         proxy = _FlagsInternalProxy(client)
     }
-
-    @AfterEach
-    fun `tear down`() = fixture.close()
 
     @Test
     fun `M export typed values and original destinations W getFlagAssignmentsSnapshot()`() {

@@ -45,7 +45,7 @@ object Flags {
         )
         sdkCore.registerFeature(flagsFeature)
         sdkCore.getFeature(flagsFeature.name)?.withContext { context ->
-            flagsFeature.processor.updateTrackingConsent(context.trackingConsent)
+            flagsFeature.processor.updateTrackingConsent(null, context.trackingConsent)
         }
     }
 }

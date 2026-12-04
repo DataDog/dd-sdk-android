@@ -289,7 +289,8 @@ Keep in mind:
 - The callback runs on the evaluating thread. Do not do I/O in it: hand the data to a background queue.
 - An exception from the callback does not affect the evaluation. The SDK logs the first one as a warning, and later ones at debug level. An `Error` from the callback reaches the caller of the evaluation, with the exposure already recorded.
 - Exposures need the `DatadogFlagsProvider` as the OpenFeature provider, or a provider that wraps it and returns its `hooks` and its `metadata`. The provider records exposures in its `hooks`, and `ExposureHook` finds each decision through its `metadata`. A wrapper that returns the `metadata` and drops the `hooks` records an exposure when an `ExposureHook` callback runs. Earlier SDK versions recorded exposures inside the `get...Evaluation` calls, so this applies to existing wrappers too. A composed provider such as `MultiProvider` skips provider hooks, so the SDK records no exposures under it.
-- Repeats are detected for recent subjects and flags in the current process only. After a restart, the first evaluation of each flag is a new exposure.
+- Repeats are detected for recent subjects and flags in the current process only. The cache resets after a restart or when Flags observes tracking consent change from `NOT_GRANTED` to `PENDING` or `GRANTED`. The next eligible evaluation for each subject and flag reports `isCacheHit = false` and `shouldSend() = true`, even for assignments delivered before denial. This also applies when `FlagsConfiguration.Builder().trackExposures(false)` turns off Datadog delivery.
+- An evaluation immediately after a grant request can race the cache reset. It can produce one duplicate exposure, or miss one if the assignment was cached during denial and is never evaluated again.
 
 ## Integration with RUM
 
