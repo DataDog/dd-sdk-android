@@ -130,12 +130,47 @@ internal class EvaluationsManager(
     private var currentState: FlagsClientState = FlagsClientState.NotReady
     private var acceptedTimeoutFallback: AcceptedTimeoutFallback? = null
 
+    internal var cacheRecovery: Pair<Long, ExperimentationOptOut.Request>? = null
+        private set
+    private var cacheReadCompleted = false
+
+    init {
+        flagsRepository.cachedFlagsLoaded.whenComplete {
+            synchronized(initializationTerminalLock) {
+                cacheReadCompleted = true
+                val recovery = cacheRecovery
+                cacheRecovery = null
+                if (recovery == null) return@synchronized
+                val error = currentState as? FlagsClientState.Error ?: return@synchronized
+                val matches = flagsRepository.hasConfigurationForContext(recovery.second.context)
+                val authoritative = experimentationOptOut.enabled || recovery.first == fetchSequence.get()
+                if (matches && authoritative && currentState === error) {
+                    ifCurrent(recovery.second) {
+                        val authorization = recovery.second.assignmentAuthorization
+                        val fallback = assignmentAuthorization.fallback(
+                            authorization,
+                            recovery.second.context,
+                            experimentationOptOut.enabled
+                        )
+                        if (fallback.authorizationProtected) {
+                            assignmentAuthorization.onAssignmentsAccepted(authorization)
+                        }
+                        cacheRecovery = null
+                        currentState = FlagsClientState.Stale
+                        effects.enqueue { flagStateManager.recoverFromError(error) }
+                    }
+                }
+            }
+            effects.drain()
+        }
+    }
+
     /**
      * Processes a new evaluation context by fetching flags and storing atomically.
      *
      * This method asynchronously fetches precomputed flag evaluations for the given context
      * and atomically updates the context, flag data, and encoding descriptor in the repository. A failed or unreadable
-     * response keeps the last known good flags and their context.
+     * response retains assignments only when their context matches the failed request. Disk caches remain unchanged.
      *
      * The operation is performed on the configured executor service and will not block the
      * calling thread. Errors are logged but do not propagate to the caller.
@@ -157,8 +192,14 @@ internal class EvaluationsManager(
         return synchronized(initializationTerminalLock) {
             acceptedTimeoutFallback = null
             val authorization = assignmentAuthorization.prepare(context)
-            experimentationOptOut.prepare(authorization.context, authorization)
+            experimentationOptOut.prepare(authorization.context, authorization, ::prepareRequest)
         }
+    }
+
+    // Called by prepare under the policy lock, before the request becomes current.
+    fun prepareRequest(request: ExperimentationOptOut.Request) {
+        cacheRecovery = null
+        if (!request.invalid) flagsRepository.retargetInvalidatedContext(request.context)
     }
 
     fun updatePreparedEvaluations(
@@ -169,7 +210,10 @@ internal class EvaluationsManager(
         if (request.invalid) {
             val error = FlagsInvalidContextException(ExperimentationOptOut.INVALID_CONTEXT_MESSAGE)
             synchronized(initializationTerminalLock) {
-                ifCurrent(request) { enqueueState(FlagsClientState.Error(error)) }
+                ifCurrent(request) {
+                    cacheRecovery = null
+                    enqueueState(FlagsClientState.Error(error))
+                }
                 enqueueCompletion(InitializationResult(callback), error)
             }
             effects.drain()
@@ -191,13 +235,20 @@ internal class EvaluationsManager(
         onFetchFinished: () -> Unit
     ) {
         val context = request.context
-        val sequence = fetchSequence.incrementAndGet()
+        val sequence = synchronized(initializationTerminalLock) {
+            fetchSequence.incrementAndGet().also {
+                experimentationOptOut.ifCurrent(request) {
+                    cacheRecovery = null
+                    flagsRepository.retargetInvalidatedContext(context)
+                }
+            }
+        }
         val diagnostics = Diagnostics(
             Sdk(instanceId),
             Fetch(sequence, if (sequence == 1L) Trigger.INITIALIZATION else Trigger.CONTEXT_CHANGE)
         )
         val cachedContext = AtomicReference<EvaluationContext?>()
-        val initializationCompletion = startInitializationTimeout(request, callback, cachedContext) {
+        val initializationCompletion = startInitializationTimeout(request, sequence, callback, cachedContext) {
             ifCurrent(request) { enqueueState(FlagsClientState.Reconciling) }
             effects.drain()
         }
@@ -206,7 +257,10 @@ internal class EvaluationsManager(
             effects.drain()
         }
 
-        completionAwareExecutor(onFetchFinished).executeSafe(FETCH_AND_STORE_OPERATION_NAME, internalLogger) {
+        completionAwareExecutor(
+            executorService,
+            onFetchFinished
+        ).executeSafe(FETCH_AND_STORE_OPERATION_NAME, internalLogger) {
             try {
                 // Read on the fetch executor so unavailable core context still releases pending telemetry state.
                 // withContext can silently skip its callback after shutdown or rejected dispatch.
@@ -254,6 +308,7 @@ internal class EvaluationsManager(
                         } else {
                             handleRequestFailure(
                                 request,
+                                sequence,
                                 initializationCompletion,
                                 callback,
                                 cachedContext.get(),
@@ -265,6 +320,7 @@ internal class EvaluationsManager(
 
                     PrecomputedAssignmentsResult.AuthorizationRejected -> handleRequestFailure(
                         request,
+                        sequence,
                         initializationCompletion,
                         callback,
                         cachedContext.get(),
@@ -274,6 +330,7 @@ internal class EvaluationsManager(
 
                     null -> handleRequestFailure(
                         request,
+                        sequence,
                         initializationCompletion,
                         callback,
                         cachedContext.get(),
@@ -302,21 +359,9 @@ internal class EvaluationsManager(
         return assignments?.takeIf { it.obfuscation == null || supportsObfuscation }
     }
 
-    // Executor construction does not run the task. Rejection is rethrown only
-    // to executeSafe, which logs it without exposing it to the caller.
-    @Suppress("UnsafeThirdPartyFunctionCall", "ThrowingInternalException")
-    private fun completionAwareExecutor(onFetchFinished: () -> Unit): Executor = Executor { task ->
-        try {
-            @Suppress("UnsafeThirdPartyFunctionCall") // Rejection releases request state before executeSafe logs it.
-            executorService.execute(task)
-        } catch (exception: RejectedExecutionException) {
-            onFetchFinished()
-            throw exception
-        }
-    }
-
     private fun handleRequestFailure(
         request: ExperimentationOptOut.Request,
+        sequence: Long,
         initializationCompletion: InitializationCompletion?,
         callback: EvaluationContextCallback?,
         cachedContext: EvaluationContext?,
@@ -342,25 +387,9 @@ internal class EvaluationsManager(
                 if (authorizationRejected) {
                     assignmentAuthorization.onAuthorizationRejected(request.assignmentAuthorization)
                 }
-                val installedContext = fallbackContext(request, cachedContext)
-                val fallback = assignmentAuthorization.fallback(
-                    request.assignmentAuthorization,
-                    installedContext,
-                    experimentationOptOut.enabled
-                )
-                if (fallback.usable) {
-                    if (fallback.authorizationProtected) {
-                        assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
-                    }
-                }
-                // The timeout already published Stale for this request. A late failure cannot make that accepted
-                // cache ineligible, but a request that had no timeout fallback still uses the terminal result.
-                if (timeoutFallback == null) {
-                    if (fallback.usable) {
-                        enqueueState(FlagsClientState.Stale)
-                    } else {
-                        enqueueState(FlagsClientState.Error(throwable))
-                    }
+                // In default mode, a superseded failure must not change the newer request's isolation target.
+                if (experimentationOptOut.enabled || sequence == fetchSequence.get()) {
+                    applyRequestFailure(request, sequence, cachedContext, timeoutFallback, throwable)
                 }
                 enqueueCompletion(result, throwable)
             }
@@ -369,6 +398,41 @@ internal class EvaluationsManager(
             }
         }
         effects.drain()
+    }
+
+    // Called under the policy lock for the request that owns the lifecycle state.
+    private fun applyRequestFailure(
+        request: ExperimentationOptOut.Request,
+        sequence: Long,
+        cachedContext: EvaluationContext?,
+        timeoutFallback: AcceptedTimeoutFallback?,
+        throwable: Throwable
+    ) {
+        val installedContext = fallbackContext(request, cachedContext)
+        val fallback = assignmentAuthorization.fallback(
+            request.assignmentAuthorization,
+            installedContext,
+            experimentationOptOut.enabled
+        )
+        if (fallback.usable && fallback.authorizationProtected) {
+            assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
+        }
+        // Retained assignments for another context must not stay readable after the failure.
+        // Cache loading can finish during the invalidation and still match the failed request.
+        val usable = fallback.usable || run {
+            flagsRepository.clearFlagsIfContextChanged(request.context)
+            flagsRepository.hasConfigurationForContext(request.context)
+        }
+        // The timeout already published Stale for this request. A late failure cannot make that accepted
+        // cache ineligible, but a request that had no timeout fallback still uses the terminal result.
+        if (timeoutFallback != null) return
+        if (usable) {
+            enqueueState(FlagsClientState.Stale)
+        } else {
+            // Cache loading can finish after this failure and still recover the request.
+            if (!cacheReadCompleted) cacheRecovery = sequence to request
+            enqueueState(FlagsClientState.Error(throwable))
+        }
     }
 
     private fun installFlags(
@@ -420,6 +484,7 @@ internal class EvaluationsManager(
         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
         if (acceptedTimeoutFallback?.request === request) acceptedTimeoutFallback = null
         val result = takeCompletion(initializationCompletion, callback)
+        cacheRecovery = null
         currentState = FlagsClientState.Ready
         effects.enqueue {
             installation.complete {
@@ -433,6 +498,7 @@ internal class EvaluationsManager(
     @Suppress("CyclomaticComplexMethod")
     private fun startInitializationTimeout(
         request: ExperimentationOptOut.Request,
+        sequence: Long,
         callback: EvaluationContextCallback?,
         cachedContext: AtomicReference<EvaluationContext?>,
         beforeScheduling: () -> Unit
@@ -455,32 +521,11 @@ internal class EvaluationsManager(
                         request
                     }
                     val newerFailed = target !== request && currentState is FlagsClientState.Error
-                    if (target != null && !newerFailed) {
+                    // In default mode, a newer fetch owns the lifecycle state and isolation target.
+                    val superseded = target === request && sequence != fetchSequence.get()
+                    if (target != null && !newerFailed && !superseded) {
                         if (currentState != FlagsClientState.Ready && currentState != FlagsClientState.Stale) {
-                            val installedContext = fallbackContext(
-                                target,
-                                cachedContext.get().takeIf { target === request }
-                            )
-                            val fallback = assignmentAuthorization.fallback(
-                                target.assignmentAuthorization,
-                                installedContext,
-                                experimentationOptOut.enabled
-                            )
-                            if (fallback.usable) {
-                                acceptedTimeoutFallback = AcceptedTimeoutFallback(
-                                    target,
-                                    fallback.authorizationProtected
-                                )
-                            }
-                            if (fallback.authorizationProtected) {
-                                assignmentAuthorization.onAssignmentsAccepted(target.assignmentAuthorization)
-                            }
-                            val timeoutState = if (fallback.usable) {
-                                FlagsClientState.Stale
-                            } else {
-                                FlagsClientState.Error(error)
-                            }
-                            enqueueState(timeoutState)
+                            enqueueState(timeoutState(target, request, sequence, cachedContext.get(), error))
                         }
                     }
                     enqueueCompletion(claimedResult, error)
@@ -489,6 +534,38 @@ internal class EvaluationsManager(
             }
             completion.armTimeoutCancellation(cancelTimeout)
         }
+    }
+
+    private fun timeoutState(
+        target: ExperimentationOptOut.Request,
+        request: ExperimentationOptOut.Request,
+        sequence: Long,
+        capturedContext: EvaluationContext?,
+        error: FlagsInitializationTimeoutException
+    ): FlagsClientState {
+        val installedContext = fallbackContext(target, capturedContext.takeIf { target === request })
+        val fallback = assignmentAuthorization.fallback(
+            target.assignmentAuthorization,
+            installedContext,
+            experimentationOptOut.enabled
+        )
+        // Cache loading can finish during the invalidation and still match the target.
+        val usable = fallback.usable || run {
+            flagsRepository.clearFlagsIfContextChanged(target.context)
+            flagsRepository.hasConfigurationForContext(target.context)
+        }
+        if (usable) {
+            acceptedTimeoutFallback = AcceptedTimeoutFallback(target, fallback.authorizationProtected)
+            if (fallback.authorizationProtected) {
+                assignmentAuthorization.onAssignmentsAccepted(target.assignmentAuthorization)
+            }
+            return FlagsClientState.Stale
+        }
+        val targetSequence = if (target === request) sequence else fetchSequence.get()
+        if (!cacheReadCompleted && (experimentationOptOut.enabled || targetSequence == fetchSequence.get())) {
+            cacheRecovery = targetSequence to target
+        }
+        return FlagsClientState.Error(error)
     }
 
     private fun fallbackContext(
@@ -505,6 +582,7 @@ internal class EvaluationsManager(
 
     // Called under the policy lock. State delivery must not acquire the state-holder lock here.
     private fun enqueueState(state: FlagsClientState) {
+        if (state !is FlagsClientState.Error) cacheRecovery = null
         currentState = state
         effects.enqueue { flagStateManager.updateState(state) }
     }
@@ -560,5 +638,21 @@ internal class EvaluationsManager(
         private const val INVALID_RESPONSE_MESSAGE = "Unable to read the feature flags response."
         private const val NETWORK_REQUEST_FAILED_MESSAGE =
             "Unable to fetch feature flags. Please check your network connection."
+    }
+}
+
+// Executor construction does not run the task. Rejection is rethrown only
+// to executeSafe, which logs it without exposing it to the caller.
+@Suppress("UnsafeThirdPartyFunctionCall", "ThrowingInternalException")
+private fun completionAwareExecutor(
+    executorService: ExecutorService,
+    onFetchFinished: () -> Unit
+): Executor = Executor { task ->
+    try {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Rejection releases request state before executeSafe logs it.
+        executorService.execute(task)
+    } catch (exception: RejectedExecutionException) {
+        onFetchFinished()
+        throw exception
     }
 }

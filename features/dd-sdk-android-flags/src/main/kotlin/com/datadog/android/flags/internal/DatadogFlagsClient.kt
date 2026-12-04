@@ -93,7 +93,7 @@ internal class DatadogFlagsClient(
             try {
                 listener.onEvent(event)
             } catch (
-                // Callbacks must not break other registrations or the delivering thread.
+                // Callback exceptions must not break other registrations or the delivering thread.
                 @Suppress("TooGenericExceptionCaught")
                 exception: Exception
             ) {
@@ -146,7 +146,7 @@ internal class DatadogFlagsClient(
             requestedSubject = context.targetingKey
             pendingSubjects[context.targetingKey] = (pendingSubjects[context.targetingKey] ?: 0) + 1
             val authorization = assignmentAuthorization.prepare(snapshotContext)
-            experimentationOptOut.prepare(authorization.context, authorization)
+            experimentationOptOut.prepare(authorization.context, authorization, evaluationsManager::prepareRequest)
         }
         evaluationsManager.updatePreparedEvaluations(request, callback) {
             synchronized(telemetryLock) {
