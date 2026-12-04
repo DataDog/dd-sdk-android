@@ -119,7 +119,8 @@ internal abstract class AndroidWindowTraversalTestFixture {
         compositionHostDecomposer: CompositionHostDecomposer? = null,
         internalLogger: InternalLogger = mock(),
         rootImagePrivacy: ImagePrivacy = ImagePrivacy.MASK_ALL,
-        textAndInputPrivacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL
+        textAndInputPrivacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
+        pixelCapture: ViewPixelCapture = ViewPixelCapture(mock())
     ) = AndroidWindowTraversal(
         mapperRegistry = CapturedViewMapperRegistry(typedMappers, fallback, mock()),
         internalLogger = internalLogger,
@@ -129,6 +130,7 @@ internal abstract class AndroidWindowTraversalTestFixture {
         drawableToColorMapper = mockDrawableToColorMapper,
         viewUtilsInternal = ViewUtilsInternal(),
         compositionHostDecomposer = compositionHostDecomposer,
+        pixelCapture = pixelCapture,
         rootImagePrivacy = rootImagePrivacy
     )
 

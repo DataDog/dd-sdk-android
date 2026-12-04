@@ -7,12 +7,15 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.CompoundButton
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
@@ -35,6 +38,7 @@ import java.util.IdentityHashMap
  *
  * A view's raster may contain readable text, so it only survives when [canMaskText]. Otherwise it
  * always ends as a placeholder, and is not drawn at all rather than drawn on the UI thread to be discarded.
+ * Text-free rasters, such as decorations, are always drawn.
  */
 @Suppress("ReturnCount") // Privacy and size guards must exit before allocating or reading pixels.
 internal class ViewPixelCapture(
@@ -48,7 +52,85 @@ internal class ViewPixelCapture(
     fun capture(view: View, context: CapturedMappingContext): CapturedViewMapperResult? {
         val bounds =
             context.bounds ?: viewBoundsResolver.resolveViewGlobalBounds(view, context.screenDensity).toCaptured()
-        return captureSubtree(view, context, bounds, view.pixelSize()) { rasterizer.rasterize(view) }
+        return captureSubtree(
+            view,
+            context,
+            bounds,
+            bounds,
+            view.pixelSize(),
+            null,
+            isCompositionHost = { false },
+            isMaskedContainerTerminal = false
+        ) {
+            rasterizer.rasterize(view)
+        }
+    }
+
+    /**
+     * Unrepresentable transforms are terminal: dropping the raster must not expose untransformed children.
+     * A composition host, or a view holding one, ends as a placeholder: a raster of the host would bypass
+     * the privacy modifiers inside it.
+     */
+    @UiThread
+    fun captureTransformed(
+        view: View,
+        context: CapturedMappingContext,
+        transform: ViewTransform?,
+        clipToBounds: Boolean,
+        isCompositionHost: (View) -> Boolean
+    ): CapturedViewMapperResult {
+        val bounds = transform?.pixelBounds?.toTransformedReplayBounds(context.screenDensity)
+            ?: context.bounds ?: CapturedBounds(0, 0, 0, 0)
+        // A view its parent does not clip may draw outside its own bounds. Image privacy judges a view by its own
+        // bounds, so that overflow is rasterized, over the window, only when every image is let through.
+        val rastersOverflow = !clipToBounds && context.imagePrivacy == ImagePrivacy.MASK_NONE
+        val raster = transform?.let { if (rastersOverflow) windowBounds(view) ?: it.pixelBounds else it.pixelBounds }
+        val result = if (transform != null && raster != null && !context.isCompositionHost) {
+            val rasterBounds = raster.toTransformedReplayBounds(context.screenDensity)
+            captureSubtree(
+                view,
+                context,
+                bounds,
+                rasterBounds,
+                raster,
+                transform,
+                isCompositionHost,
+                isMaskedContainerTerminal = true
+            ) {
+                rasterizer.rasterize(view, ViewTransform(transform.matrix, raster), clipToBounds = !rastersOverflow)
+            }
+        } else {
+            null
+        }
+        return result ?: placeholder(context, bounds)
+    }
+
+    /**
+     * Foreground chrome has no native children of its own and follows background image privacy, so a
+     * [decoration] that is a large image is dropped under `MASK_LARGE_ONLY`.
+     * Rendered on its own, like a background, it cannot contain the view's text. A drawable can paint text of its
+     * own, so with [canMaskText] it goes through text detection, and without one it is uploaded as an image.
+     */
+    @UiThread
+    fun captureDecoration(
+        view: View,
+        decoration: Drawable,
+        context: CapturedMappingContext,
+        rasterize: () -> Bitmap?
+    ): CapturedWireframe? {
+        if (PixelCaptureEligibility.isBackgroundMasked(context.imagePrivacy, decoration, context.screenDensity)) {
+            return null
+        }
+        val bounds = context.bounds ?: return null
+        return captureBitmap(
+            view,
+            context,
+            bounds,
+            bounds,
+            view.pixelSize(),
+            rasterize,
+            skipsTextDetection = !canMaskText
+        )
     }
 
     @UiThread
@@ -56,15 +138,32 @@ internal class ViewPixelCapture(
         view: View,
         context: CapturedMappingContext,
         bounds: CapturedBounds,
+        rasterBounds: CapturedBounds,
         pixels: GlobalBounds,
+        transform: ViewTransform?,
+        isCompositionHost: (View) -> Boolean,
+        isMaskedContainerTerminal: Boolean,
         rasterize: () -> Bitmap?
     ): CapturedViewMapperResult? {
         val imageBounds = GlobalBounds(bounds.x, bounds.y, bounds.width, bounds.height)
         val label = placeholderLabelFor(view, context.imagePrivacy, imageBounds, context.screenDensity)
-        // A placeholder is terminal: over a container it would hide children that are captured on their own.
-        if (label != null) return if (view is ViewGroup) null else placeholder(context, bounds, label)
-        if (containsRestrictedContent(view, context, bounds)) return null
-        val wireframe = captureBitmap(view, context, bounds, pixels, rasterize) ?: return null
+        // A placeholder is terminal: over a container it would hide children that are captured on their own,
+        // unless the caller already stops traversal there (a transformed view's children can't be exposed).
+        if (label != null) {
+            return if (view is ViewGroup && !isMaskedContainerTerminal) null else placeholder(context, bounds, label)
+        }
+        if (containsRestrictedContent(view, context, bounds, transform, isCompositionHost)) return null
+        // Never skips detection: the raster of an arbitrary view may contain readable text, so the
+        // snapshot processor has to treat it as sensitive rather than resolve it as is.
+        val wireframe = captureBitmap(
+            view,
+            context,
+            bounds,
+            rasterBounds,
+            pixels,
+            rasterize,
+            skipsTextDetection = false
+        ) ?: return null
         return CapturedViewMapperResult.Wireframes(wireframe, isTerminal = true)
     }
 
@@ -73,19 +172,19 @@ internal class ViewPixelCapture(
         view: View,
         context: CapturedMappingContext,
         bounds: CapturedBounds,
+        rasterBounds: CapturedBounds,
         pixels: GlobalBounds,
-        rasterize: () -> Bitmap?
+        rasterize: () -> Bitmap?,
+        skipsTextDetection: Boolean
     ): CapturedWireframe? {
         if (!isCapturable(pixels, view)) return null
-        if (!canMaskText) return placeholderWireframe(context, bounds)
+        if (!skipsTextDetection && !canMaskText) return placeholderWireframe(context, bounds)
         val bitmap = rasterize() ?: return null
         val identity = context.identityFactory.imageWireframe(context.ownerIdentity)
-        // Never skips detection: the raster of an arbitrary view may contain readable text, so the
-        // snapshot processor has to treat it as sensitive rather than resolve it as is.
         context.pendingPixelCaptureSink.register(
-            PendingPixelCapture(identity, context.ownerIdentity, bitmap, skipsTextDetection = false)
+            PendingPixelCapture(identity, context.ownerIdentity, bitmap, skipsTextDetection = skipsTextDetection)
         )
-        return CapturedWireframe.Pixel(identity, bounds, resource = PixelResource.Unresolved)
+        return CapturedWireframe.Pixel(identity, rasterBounds, resource = PixelResource.Unresolved)
     }
 
     private fun placeholder(
@@ -107,24 +206,49 @@ internal class ViewPixelCapture(
         label = label
     )
 
-    // Whole-view captures must respect stronger descendant overrides and hidden/hardware content.
+    // Both whole-view paths must respect stronger descendant overrides and hidden/hardware content.
     @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned work stack and valid child indices.
     @UiThread
     private fun containsRestrictedContent(
         view: View,
         context: CapturedMappingContext,
-        bounds: CapturedBounds
+        bounds: CapturedBounds,
+        transform: ViewTransform?,
+        isCompositionHost: (View) -> Boolean
     ): Boolean {
-        val stack = ArrayDeque<Pair<View, EffectivePrivacy>>()
-        stack.addLast(view to EffectivePrivacy(context.imagePrivacy, context.textAndInputPrivacy))
+        val stack = ArrayDeque<RestrictionCheck>()
+        val rootPrivacy = EffectivePrivacy(context.imagePrivacy, context.textAndInputPrivacy)
+        stack.addLast(RestrictionCheck(view, rootPrivacy, parent = null, parentTransform = null))
+        val isInsideTransformedSubtree = transform != null
         val visited = IdentityHashMap<View, Boolean>()
         while (stack.isNotEmpty()) {
-            val (current, parentPrivacy) = stack.removeLast()
+            val check = stack.removeLast()
+            val current = check.view
             if (visited.put(current, true) != null || current.visibility != View.VISIBLE) continue
-            val privacy = resolveEffectivePrivacy(current, parentPrivacy, internalLogger)
-            if (isRestricted(current, privacy, context.screenDensity, bounds.takeIf { current === view })) return true
+            val privacy = resolveEffectivePrivacy(current, check.parentPrivacy, internalLogger)
+            // Only a view judged by its size needs its transform, so no other privacy level pays for it.
+            val currentTransform = when {
+                current === view -> transform
+                isInsideTransformedSubtree && privacy.imagePrivacy == ImagePrivacy.MASK_LARGE_ONLY ->
+                    descendantTransform(current, check.parent, check.parentTransform)
+                else -> null
+            }
+            val copiedBounds = bounds.takeIf { current === view }
+            val isHost = isCompositionHost(current)
+            val restricted = isRestricted(
+                current,
+                privacy,
+                context.screenDensity,
+                copiedBounds,
+                currentTransform,
+                isInsideTransformedSubtree,
+                isHost
+            )
+            if (restricted) return true
             if (current is ViewGroup) {
-                for (index in 0 until current.childCount) stack.addLast(current.getChildAt(index) to privacy)
+                for (index in 0 until current.childCount) {
+                    stack.addLast(RestrictionCheck(current.getChildAt(index), privacy, current, currentTransform))
+                }
             }
         }
         return false
@@ -135,39 +259,29 @@ internal class ViewPixelCapture(
         view: View,
         privacy: EffectivePrivacy,
         density: Float,
-        copiedBounds: CapturedBounds?
+        copiedBounds: CapturedBounds?,
+        transform: ViewTransform?,
+        isInsideTransformedSubtree: Boolean,
+        isCompositionHost: Boolean
     ): Boolean {
-        val unsupported = view is SurfaceView || view is TextureView || view is WebView
+        val unsupported = view is SurfaceView || view is TextureView || view is WebView || isCompositionHost
         if (unsupported || view.getTag(R.id.datadog_hidden) == true) return true
         return when (privacy.imagePrivacy) {
             ImagePrivacy.MASK_ALL -> true
             ImagePrivacy.MASK_NONE -> false
             ImagePrivacy.MASK_LARGE_ONLY -> {
-                val bounds = copiedBounds ?: viewBoundsResolver.resolveViewGlobalBounds(view, density).toCaptured()
-                val boundsDp = GlobalBounds(bounds.x, bounds.y, bounds.width, bounds.height)
-                placeholderLabelFor(view, privacy.imagePrivacy, boundsDp, density) != null ||
-                    isBackgroundMasked(view, privacy.imagePrivacy, density)
+                val bounds = copiedBounds ?: transform?.pixelBounds?.toTransformedReplayBounds(density)
+                    ?: if (isInsideTransformedSubtree) {
+                        null
+                    } else {
+                        viewBoundsResolver.resolveViewGlobalBounds(view, density).toCaptured()
+                    }
+                val boundsDp = bounds?.let { GlobalBounds(it.x, it.y, it.width, it.height) }
+                // Inside a transformed subtree a view whose transform cannot be resolved cannot be sized.
+                boundsDp == null || placeholderLabelFor(view, privacy.imagePrivacy, boundsDp, density) != null ||
+                    hasMaskedDrawable(view, privacy.imagePrivacy, density)
             }
         }
-    }
-
-    @UiThread
-    private fun isBackgroundMasked(view: View, imagePrivacy: ImagePrivacy, density: Float): Boolean {
-        val background = view.background ?: return false
-        return PixelCaptureEligibility.isBackgroundMasked(imagePrivacy, background, density)
-    }
-
-    // An image is judged by its own size too, however small the view showing it, as legacy does.
-    @UiThread
-    private fun placeholderLabelFor(
-        view: View,
-        imagePrivacy: ImagePrivacy,
-        boundsDp: GlobalBounds,
-        density: Float
-    ): String? {
-        val drawable = (view as? ImageView)?.drawable
-            ?: return PixelCaptureEligibility.placeholderLabelFor(imagePrivacy, boundsDp)
-        return PixelCaptureEligibility.placeholderLabelFor(imagePrivacy, boundsDp, drawable, density)
     }
 
     @UiThread
@@ -179,7 +293,77 @@ internal class ViewPixelCapture(
             metrics.widthPixels.toLong() * metrics.heightPixels
         )
     }
+
+    @UiThread
+    private fun windowBounds(view: View): GlobalBounds? {
+        val root = view.rootView ?: return null
+        val location = IntArray(2)
+        @Suppress("UnsafeThirdPartyFunctionCall") // Owned two-element coordinate array.
+        root.getLocationOnScreen(location)
+        return GlobalBounds(location[0].toLong(), location[1].toLong(), root.width.toLong(), root.height.toLong())
+    }
+}
+
+// A raster draws the drawables a view holds as well, so each is judged like an ordinary image by its own size.
+@UiThread
+private fun hasMaskedDrawable(view: View, imagePrivacy: ImagePrivacy, density: Float): Boolean =
+    isBackgroundMasked(view, imagePrivacy, density) ||
+        isForegroundMasked(view, imagePrivacy, density) ||
+        isCompoundDrawableMasked(view, imagePrivacy, density)
+
+@UiThread
+private fun isBackgroundMasked(view: View, imagePrivacy: ImagePrivacy, density: Float): Boolean {
+    val background = view.background ?: return false
+    return PixelCaptureEligibility.isBackgroundMasked(imagePrivacy, background, density)
+}
+
+// A raster of the view draws its foreground too, which is judged like its background.
+@UiThread
+private fun isForegroundMasked(view: View, imagePrivacy: ImagePrivacy, density: Float): Boolean {
+    val foreground = view.foreground ?: return false
+    return PixelCaptureEligibility.isBackgroundMasked(imagePrivacy, foreground, density)
+}
+
+// A raster of a TextView draws its compound drawables too, and a CompoundButton its button, each judged by its own size.
+@UiThread
+private fun isCompoundDrawableMasked(view: View, imagePrivacy: ImagePrivacy, density: Float): Boolean {
+    if (view !is TextView) return false
+    val buttonDrawable = (view as? CompoundButton)?.buttonDrawable
+    return isImageMasked(buttonDrawable, imagePrivacy, density) ||
+        view.compoundDrawables.any { isImageMasked(it, imagePrivacy, density) }
+}
+
+private fun isImageMasked(drawable: Drawable?, imagePrivacy: ImagePrivacy, density: Float): Boolean =
+    drawable != null && PixelCaptureEligibility.isBackgroundMasked(imagePrivacy, drawable, density)
+
+// An image is judged by its own size too, however small the view showing it, as legacy does.
+@UiThread
+private fun placeholderLabelFor(
+    view: View,
+    imagePrivacy: ImagePrivacy,
+    boundsDp: GlobalBounds,
+    density: Float
+): String? {
+    val drawable = (view as? ImageView)?.drawable
+        ?: return PixelCaptureEligibility.placeholderLabelFor(imagePrivacy, boundsDp)
+    return PixelCaptureEligibility.placeholderLabelFor(imagePrivacy, boundsDp, drawable, density)
 }
 
 @UiThread
 private fun View.pixelSize() = GlobalBounds(0, 0, width.toLong(), height.toLong())
+
+// A descendant follows from its parent's transform when that was needed, and is resolved from the root otherwise.
+@UiThread
+private fun descendantTransform(child: View, parent: View?, parentTransform: ViewTransform?): ViewTransform? =
+    if (parent != null && parentTransform != null) {
+        ViewTransformResolver.resolveChild(child, parent, parentTransform)
+    } else {
+        ViewTransformResolver.resolve(child)
+    }
+
+private data class RestrictionCheck(
+    val view: View,
+    val parentPrivacy: EffectivePrivacy,
+    val parent: View?,
+    val parentTransform: ViewTransform?
+)
