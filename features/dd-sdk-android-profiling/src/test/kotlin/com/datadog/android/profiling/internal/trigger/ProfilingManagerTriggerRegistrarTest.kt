@@ -4,7 +4,7 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-package com.datadog.android.profiling.internal.anr
+package com.datadog.android.profiling.internal.trigger
 
 import android.content.Context
 import android.os.ProfilingManager
@@ -12,13 +12,12 @@ import android.os.ProfilingResult
 import android.os.ProfilingTrigger
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.profiling.ProfilingAnrDetectedEvent
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.profiling.internal.ProfilingStartReason
 import com.datadog.android.profiling.internal.perfetto.PerfettoResult
 import com.datadog.android.profiling.internal.telemetry.ProfilingTelemetry
 import com.datadog.android.profiling.internal.telemetry.ProfilingTelemetryEvent
-import com.datadog.android.profiling.internal.trigger.ProfilingManagerTriggerRegistrar
-import com.datadog.android.profiling.internal.trigger.ProfilingTriggerListener
 import com.datadog.android.profiling.internal.utils.LOG_PROFILING_MANAGER_UNAVAILABLE
 import com.datadog.android.profiling.internal.utils.ThreadDumper
 import com.datadog.android.utils.verifyLog
@@ -83,20 +82,30 @@ internal class ProfilingManagerTriggerRegistrarTest {
     @Mock
     private lateinit var mockProfilingTelemetry: ProfilingTelemetry
 
+    @Mock
+    private lateinit var mockBuildSdkVersionProvider: BuildSdkVersionProvider
+
     private lateinit var testedRegistrar: ProfilingManagerTriggerRegistrar
 
     @BeforeEach
     fun `set up`() {
         whenever(mockContext.getSystemService(ProfilingManager::class.java)).doReturn(mockService)
+        whenever(mockBuildSdkVersionProvider.isAtLeastCinnamonBun) doReturn true
         testedRegistrar = ProfilingManagerTriggerRegistrar(
             timeProvider = mockTimeProvider,
             executorService = mockExecutorService,
-            profilingTelemetry = mockProfilingTelemetry
+            profilingTelemetry = mockProfilingTelemetry,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
         )
-        val mockTrigger = mock<ProfilingTrigger> {
+        val mockAnrTrigger = mock<ProfilingTrigger> {
             on { triggerType } doReturn ProfilingTrigger.TRIGGER_TYPE_ANR
         }
-        testedRegistrar.triggerFactory = { mockTrigger }
+        val mockOomTrigger = mock<ProfilingTrigger> {
+            on { triggerType } doReturn ProfilingTrigger.TRIGGER_TYPE_OOM
+        }
+        testedRegistrar.triggersFactory = {
+            listOf(mockAnrTrigger, mockOomTrigger)
+        }
         testedRegistrar.threadDumper = ThreadDumper(
             mainThreadProvider = { Thread.currentThread() }
         )
@@ -104,17 +113,17 @@ internal class ProfilingManagerTriggerRegistrarTest {
     }
 
     @Test
-    fun `M register system ANR trigger W register()`() {
+    fun `M register all triggers W register() {API 37+}`() {
         // When
         testedRegistrar.register(mockContext, mockListener)
 
         // Then
         val triggersCaptor = argumentCaptor<List<ProfilingTrigger>>()
         verify(mockService).addProfilingTriggers(triggersCaptor.capture())
-        assertThat(triggersCaptor.firstValue)
-            .singleElement()
-            .extracting { it.triggerType }
-            .isEqualTo(ProfilingTrigger.TRIGGER_TYPE_ANR)
+        assertThat(triggersCaptor.firstValue.map { it.triggerType }).containsExactly(
+            ProfilingTrigger.TRIGGER_TYPE_ANR,
+            ProfilingTrigger.TRIGGER_TYPE_OOM
+        )
         verify(mockService).registerForAllProfilingResults(
             eq(mockExecutorService),
             any<Consumer<ProfilingResult>>()
@@ -133,6 +142,35 @@ internal class ProfilingManagerTriggerRegistrarTest {
             any<Executor>(),
             any<Consumer<ProfilingResult>>()
         )
+    }
+
+    @Test
+    fun `M not register anything W register() {all trigger types disabled}`() {
+        // Given
+        testedRegistrar.triggersFactory = { emptyList() }
+
+        // When
+        testedRegistrar.register(mockContext, mockListener)
+
+        // Then
+        verify(mockService, never()).addProfilingTriggers(any())
+        verify(mockService, never()).registerForAllProfilingResults(any(), any())
+    }
+
+    @Test
+    fun `M register again after re-enabling W register() {disabled then enabled}`() {
+        // Given
+        testedRegistrar.triggersFactory = { emptyList() }
+        testedRegistrar.register(mockContext, mockListener)
+        testedRegistrar.triggersFactory = {
+            listOf(mock<ProfilingTrigger> { on { triggerType } doReturn ProfilingTrigger.TRIGGER_TYPE_ANR })
+        }
+
+        // When
+        testedRegistrar.register(mockContext, mockListener)
+
+        // Then
+        verify(mockService).addProfilingTriggers(any())
     }
 
     @Test
@@ -173,7 +211,8 @@ internal class ProfilingManagerTriggerRegistrarTest {
 
         // Then
         verify(mockProfilingTelemetry).report(
-            ProfilingTelemetryEvent.AnrTriggerResult(
+            ProfilingTelemetryEvent.TriggerResult(
+                triggerType = ProfilingTrigger.TRIGGER_TYPE_ANR,
                 errorCode = ProfilingResult.ERROR_NONE,
                 errorMessage = null,
                 fileSize = 0L,
@@ -205,7 +244,8 @@ internal class ProfilingManagerTriggerRegistrarTest {
 
         // Then
         verify(mockProfilingTelemetry).report(
-            ProfilingTelemetryEvent.AnrTriggerResult(
+            ProfilingTelemetryEvent.TriggerResult(
+                triggerType = ProfilingTrigger.TRIGGER_TYPE_ANR,
                 errorCode = fakeErrorCode,
                 errorMessage = fakeErrorMessage,
                 fileSize = 0L,
@@ -248,7 +288,7 @@ internal class ProfilingManagerTriggerRegistrarTest {
     }
 
     @Test
-    fun `M remove system trigger W unregister()`() {
+    fun `M remove all trigger types W unregister() {API 37+}`() {
         // Given
         testedRegistrar.register(mockContext, mockListener)
 
@@ -258,8 +298,58 @@ internal class ProfilingManagerTriggerRegistrarTest {
         // Then
         val triggerTypesCaptor = argumentCaptor<IntArray>()
         verify(mockService).removeProfilingTriggersByType(triggerTypesCaptor.capture())
-        assertThat(triggerTypesCaptor.firstValue).containsExactly(ProfilingTrigger.TRIGGER_TYPE_ANR)
+        assertThat(triggerTypesCaptor.firstValue).containsExactly(
+            ProfilingTrigger.TRIGGER_TYPE_ANR,
+            ProfilingTrigger.TRIGGER_TYPE_OOM
+        )
         verify(mockService).unregisterForAllProfilingResults(any())
+    }
+
+    @Test
+    fun `M report OOM trigger registered W register() {OOM trigger included}`() {
+        // When
+        testedRegistrar.register(mockContext, mockListener)
+
+        // Then
+        assertThat(testedRegistrar.isOomTriggerRegistered).isTrue()
+    }
+
+    @Test
+    fun `M report OOM trigger not registered W register() {OOM trigger not included}`() {
+        // Given
+        testedRegistrar.triggersFactory = {
+            listOf(mock<ProfilingTrigger> { on { triggerType } doReturn ProfilingTrigger.TRIGGER_TYPE_ANR })
+        }
+
+        // When
+        testedRegistrar.register(mockContext, mockListener)
+
+        // Then
+        assertThat(testedRegistrar.isOomTriggerRegistered).isFalse()
+    }
+
+    @Test
+    fun `M report OOM trigger not registered W register() {ProfilingManager service unavailable}`() {
+        // Given
+        whenever(mockContext.getSystemService(ProfilingManager::class.java)).doReturn(null)
+
+        // When
+        testedRegistrar.register(mockContext, mockListener)
+
+        // Then
+        assertThat(testedRegistrar.isOomTriggerRegistered).isFalse()
+    }
+
+    @Test
+    fun `M report OOM trigger not registered W unregister() {after OOM trigger registered}`() {
+        // Given
+        testedRegistrar.register(mockContext, mockListener)
+
+        // When
+        testedRegistrar.unregister(mockContext)
+
+        // Then
+        assertThat(testedRegistrar.isOomTriggerRegistered).isFalse()
     }
 
     @Test
@@ -492,7 +582,8 @@ internal class ProfilingManagerTriggerRegistrarTest {
         assertThat(forwardedResult.resultFilePath).isEqualTo(tmpFile.absolutePath)
         assertThat(tmpFile.exists()).isTrue // registrar keeps the file; the listener owns its lifetime
         verify(mockProfilingTelemetry).report(
-            ProfilingTelemetryEvent.AnrTriggerResult(
+            ProfilingTelemetryEvent.TriggerResult(
+                triggerType = ProfilingTrigger.TRIGGER_TYPE_ANR,
                 errorCode = ProfilingResult.ERROR_NONE,
                 errorMessage = null,
                 fileSize = expectedFileSize,
@@ -532,12 +623,163 @@ internal class ProfilingManagerTriggerRegistrarTest {
         // Then
         verify(mockListener, never()).onAnrDetected(any(), any())
         verify(mockProfilingTelemetry).report(
-            ProfilingTelemetryEvent.AnrTriggerResult(
+            ProfilingTelemetryEvent.TriggerResult(
+                triggerType = ProfilingTrigger.TRIGGER_TYPE_ANR,
                 errorCode = ProfilingResult.ERROR_NONE,
                 errorMessage = null,
                 fileSize = expectedFileSize,
                 callbackDelayMs = fakeDelayMs,
                 droppedAsStale = true
+            )
+        )
+    }
+
+    @Test
+    fun `M register only ANR trigger W register() {API below 37}`() {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastCinnamonBun) doReturn false
+        val mockAnrTrigger = mock<ProfilingTrigger> {
+            on { triggerType } doReturn ProfilingTrigger.TRIGGER_TYPE_ANR
+        }
+        testedRegistrar.triggersFactory = { listOf(mockAnrTrigger) }
+
+        // When
+        testedRegistrar.register(mockContext, mockListener)
+
+        // Then
+        val triggersCaptor = argumentCaptor<List<ProfilingTrigger>>()
+        verify(mockService).addProfilingTriggers(triggersCaptor.capture())
+        assertThat(triggersCaptor.firstValue)
+            .singleElement()
+            .extracting { it.triggerType }
+            .isEqualTo(ProfilingTrigger.TRIGGER_TYPE_ANR)
+    }
+
+    @Test
+    fun `M forward OOM histogram W trigger fires {OOM success, delay below threshold}`(
+        @TempDir tempDir: File,
+        @LongForgery(min = 0L, max = 1_000L) fakeDelayMs: Long
+    ) {
+        // Given
+        val tmpFile = File(tempDir, "heap.hprof").apply { writeText("histogram") }
+        val creationTimeMs = Files.readAttributes(
+            Paths.get(tmpFile.absolutePath),
+            BasicFileAttributes::class.java
+        ).creationTime().toMillis()
+        val fakeNow = creationTimeMs + fakeDelayMs
+        whenever(mockTimeProvider.getDeviceTimestampMillis()).doReturn(fakeNow)
+        testedRegistrar.register(mockContext, mockListener)
+        val triggerCallbackCaptor = argumentCaptor<Consumer<ProfilingResult>>()
+        verify(mockService).registerForAllProfilingResults(any(), triggerCallbackCaptor.capture())
+        val oomResult = mock<ProfilingResult> {
+            on { triggerType } doReturn ProfilingTrigger.TRIGGER_TYPE_OOM
+            on { errorCode } doReturn ProfilingResult.ERROR_NONE
+            on { errorMessage } doReturn null
+            on { resultFilePath } doReturn tmpFile.absolutePath
+        }
+        val expectedFileSize = tmpFile.length()
+
+        // When
+        triggerCallbackCaptor.firstValue.accept(oomResult)
+
+        // Then
+        val resultCaptor = argumentCaptor<PerfettoResult>()
+        verify(mockListener).onOutOfMemoryDetected(resultCaptor.capture())
+        assertThat(resultCaptor.firstValue.start).isEqualTo(fakeNow)
+        assertThat(resultCaptor.firstValue.end).isEqualTo(fakeNow)
+        assertThat(resultCaptor.firstValue.startReason).isEqualTo(ProfilingStartReason.OUT_OF_MEMORY)
+        assertThat(resultCaptor.firstValue.resultFilePath).isEqualTo(tmpFile.absolutePath)
+        assertThat(tmpFile.exists()).isTrue // registrar keeps the histogram file; the listener owns its lifetime
+        verify(mockProfilingTelemetry).report(
+            ProfilingTelemetryEvent.TriggerResult(
+                triggerType = ProfilingTrigger.TRIGGER_TYPE_OOM,
+                errorCode = ProfilingResult.ERROR_NONE,
+                errorMessage = null,
+                fileSize = expectedFileSize,
+                callbackDelayMs = fakeDelayMs,
+                droppedAsStale = false
+            )
+        )
+    }
+
+    @Test
+    fun `M forward OOM histogram W trigger fires {OOM success, delay above threshold}`(
+        @TempDir tempDir: File,
+        @LongForgery(min = 1_001L, max = 60_000L) fakeDelayMs: Long
+    ) {
+        // Given — the staleness cutoff only applies to ANR (live thread dump); OOM's trace file
+        // is captured at the actual trigger time, so a delayed callback must still be forwarded.
+        val tmpFile = File(tempDir, "heap.hprof").apply { writeText("histogram") }
+        val creationTimeMs = Files.readAttributes(
+            Paths.get(tmpFile.absolutePath),
+            BasicFileAttributes::class.java
+        ).creationTime().toMillis()
+        val fakeNow = creationTimeMs + fakeDelayMs
+        whenever(mockTimeProvider.getDeviceTimestampMillis()).doReturn(fakeNow)
+        testedRegistrar.register(mockContext, mockListener)
+        val triggerCallbackCaptor = argumentCaptor<Consumer<ProfilingResult>>()
+        verify(mockService).registerForAllProfilingResults(any(), triggerCallbackCaptor.capture())
+        val oomResult = mock<ProfilingResult> {
+            on { triggerType } doReturn ProfilingTrigger.TRIGGER_TYPE_OOM
+            on { errorCode } doReturn ProfilingResult.ERROR_NONE
+            on { errorMessage } doReturn null
+            on { resultFilePath } doReturn tmpFile.absolutePath
+        }
+        val expectedFileSize = tmpFile.length()
+
+        // When
+        triggerCallbackCaptor.firstValue.accept(oomResult)
+
+        // Then
+        val resultCaptor = argumentCaptor<PerfettoResult>()
+        verify(mockListener).onOutOfMemoryDetected(resultCaptor.capture())
+        assertThat(resultCaptor.firstValue.start).isEqualTo(fakeNow)
+        assertThat(resultCaptor.firstValue.end).isEqualTo(fakeNow)
+        assertThat(resultCaptor.firstValue.startReason).isEqualTo(ProfilingStartReason.OUT_OF_MEMORY)
+        assertThat(resultCaptor.firstValue.resultFilePath).isEqualTo(tmpFile.absolutePath)
+        assertThat(tmpFile.exists()).isTrue // registrar keeps the histogram file; the listener owns its lifetime
+        verify(mockProfilingTelemetry).report(
+            ProfilingTelemetryEvent.TriggerResult(
+                triggerType = ProfilingTrigger.TRIGGER_TYPE_OOM,
+                errorCode = ProfilingResult.ERROR_NONE,
+                errorMessage = null,
+                fileSize = expectedFileSize,
+                callbackDelayMs = fakeDelayMs,
+                droppedAsStale = false
+            )
+        )
+    }
+
+    @Test
+    fun `M not invoke listener W trigger callback fires {histogram error}`(
+        @IntForgery(min = 1, max = 8) fakeErrorCode: Int,
+        @StringForgery fakeErrorMessage: String,
+        @StringForgery fakePath: String
+    ) {
+        // Given
+        testedRegistrar.register(mockContext, mockListener)
+        val triggerCallbackCaptor = argumentCaptor<Consumer<ProfilingResult>>()
+        verify(mockService).registerForAllProfilingResults(any(), triggerCallbackCaptor.capture())
+        val oomResult = mock<ProfilingResult> {
+            on { triggerType } doReturn ProfilingTrigger.TRIGGER_TYPE_OOM
+            on { errorCode } doReturn fakeErrorCode
+            on { errorMessage } doReturn fakeErrorMessage
+            on { resultFilePath } doReturn fakePath
+        }
+
+        // When
+        triggerCallbackCaptor.firstValue.accept(oomResult)
+
+        // Then
+        verify(mockListener, never()).onOutOfMemoryDetected(any())
+        verify(mockProfilingTelemetry).report(
+            ProfilingTelemetryEvent.TriggerResult(
+                triggerType = ProfilingTrigger.TRIGGER_TYPE_OOM,
+                errorCode = fakeErrorCode,
+                errorMessage = fakeErrorMessage,
+                fileSize = 0L,
+                callbackDelayMs = null,
+                droppedAsStale = false
             )
         )
     }

@@ -121,9 +121,9 @@ public abstract interface class com/datadog/android/internal/data/PreferencesSto
 	public abstract fun putBoolean (Ljava/lang/String;Z)V
 	public abstract fun putFloat (Ljava/lang/String;F)V
 	public abstract fun putInt (Ljava/lang/String;I)V
-	public abstract fun putString (Ljava/lang/String;Ljava/lang/String;)V
+	public abstract fun putString (Ljava/lang/String;Ljava/lang/String;Z)V
 	public abstract fun putStringSet (Ljava/lang/String;Ljava/util/Set;)V
-	public abstract fun remove (Ljava/lang/String;)V
+	public abstract fun remove (Ljava/lang/String;Z)V
 }
 
 public final class com/datadog/android/internal/data/PreferencesStorage$DefaultImpls {
@@ -132,6 +132,8 @@ public final class com/datadog/android/internal/data/PreferencesStorage$DefaultI
 	public static synthetic fun getInt$default (Lcom/datadog/android/internal/data/PreferencesStorage;Ljava/lang/String;IILjava/lang/Object;)I
 	public static synthetic fun getString$default (Lcom/datadog/android/internal/data/PreferencesStorage;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ljava/lang/String;
 	public static synthetic fun getStringSet$default (Lcom/datadog/android/internal/data/PreferencesStorage;Ljava/lang/String;Ljava/util/Set;ILjava/lang/Object;)Ljava/util/Set;
+	public static synthetic fun putString$default (Lcom/datadog/android/internal/data/PreferencesStorage;Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)V
+	public static synthetic fun remove$default (Lcom/datadog/android/internal/data/PreferencesStorage;Ljava/lang/String;ZILjava/lang/Object;)V
 }
 
 public final class com/datadog/android/internal/data/SharedPreferencesStorage : com/datadog/android/internal/data/PreferencesStorage {
@@ -145,9 +147,9 @@ public final class com/datadog/android/internal/data/SharedPreferencesStorage : 
 	public fun putBoolean (Ljava/lang/String;Z)V
 	public fun putFloat (Ljava/lang/String;F)V
 	public fun putInt (Ljava/lang/String;I)V
-	public fun putString (Ljava/lang/String;Ljava/lang/String;)V
+	public fun putString (Ljava/lang/String;Ljava/lang/String;Z)V
 	public fun putStringSet (Ljava/lang/String;Ljava/util/Set;)V
-	public fun remove (Ljava/lang/String;)V
+	public fun remove (Ljava/lang/String;Z)V
 }
 
 public final class com/datadog/android/internal/flags/RumFlagEvaluationMessage {
@@ -386,6 +388,21 @@ public final class com/datadog/android/internal/profiling/ProfilerEvent$RumLongT
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/datadog/android/internal/profiling/ProfilerEvent$RumOomErrorEvent : com/datadog/android/internal/profiling/ProfilerEvent {
+	public fun <init> (Ljava/lang/String;JLcom/datadog/android/internal/profiling/ProfilingRumContext;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()J
+	public final fun component3 ()Lcom/datadog/android/internal/profiling/ProfilingRumContext;
+	public final fun copy (Ljava/lang/String;JLcom/datadog/android/internal/profiling/ProfilingRumContext;)Lcom/datadog/android/internal/profiling/ProfilerEvent$RumOomErrorEvent;
+	public static synthetic fun copy$default (Lcom/datadog/android/internal/profiling/ProfilerEvent$RumOomErrorEvent;Ljava/lang/String;JLcom/datadog/android/internal/profiling/ProfilingRumContext;ILjava/lang/Object;)Lcom/datadog/android/internal/profiling/ProfilerEvent$RumOomErrorEvent;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()Ljava/lang/String;
+	public final fun getRumContext ()Lcom/datadog/android/internal/profiling/ProfilingRumContext;
+	public final fun getTimestamp ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/datadog/android/internal/profiling/ProfilerEvent$RumVitalEvent : com/datadog/android/internal/profiling/ProfilerEvent {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/datadog/android/internal/profiling/ProfilerEvent$RumVitalEvent$Type;JJLcom/datadog/android/internal/profiling/ProfilingRumContext;)V
 	public final fun component1 ()Ljava/lang/String;
@@ -441,16 +458,17 @@ public final class com/datadog/android/internal/profiling/ProfilingAnrDetectedEv
 
 public final class com/datadog/android/internal/profiling/ProfilingContext {
 	public fun <init> ()V
-	public fun <init> (FFZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;)V
-	public synthetic fun <init> (FFZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (FFZZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;)V
+	public synthetic fun <init> (FFZZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()F
 	public final fun component2 ()F
 	public final fun component3 ()Z
 	public final fun component4 ()Z
-	public final fun component5 ()Lcom/datadog/android/internal/profiling/quota/QuotaReason;
-	public final fun component6 ()Ljava/lang/String;
-	public final fun copy (FFZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;)Lcom/datadog/android/internal/profiling/ProfilingContext;
-	public static synthetic fun copy$default (Lcom/datadog/android/internal/profiling/ProfilingContext;FFZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;ILjava/lang/Object;)Lcom/datadog/android/internal/profiling/ProfilingContext;
+	public final fun component5 ()Z
+	public final fun component6 ()Lcom/datadog/android/internal/profiling/quota/QuotaReason;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun copy (FFZZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;)Lcom/datadog/android/internal/profiling/ProfilingContext;
+	public static synthetic fun copy$default (Lcom/datadog/android/internal/profiling/ProfilingContext;FFZZZLcom/datadog/android/internal/profiling/quota/QuotaReason;Ljava/lang/String;ILjava/lang/Object;)Lcom/datadog/android/internal/profiling/ProfilingContext;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getApplicationLaunchSampleRate ()F
 	public final fun getContinuousSampleRate ()F
@@ -458,6 +476,7 @@ public final class com/datadog/android/internal/profiling/ProfilingContext {
 	public final fun getQuotaDeniedSessionId ()Ljava/lang/String;
 	public fun hashCode ()I
 	public final fun isAnrEnabled ()Z
+	public final fun isOomTriggerRegistered ()Z
 	public final fun isProfilerRunning ()Z
 	public fun toString ()Ljava/lang/String;
 }
@@ -570,7 +589,9 @@ public final class com/datadog/android/internal/rum/RumContextKt {
 public final class com/datadog/android/internal/rum/RumSessionConstants {
 	public static final field EMPTY_RUM_SESSION_ID Ljava/lang/String;
 	public static final field INSTANCE Lcom/datadog/android/internal/rum/RumSessionConstants;
-	public static final field TRACKED_SESSION_STATE Ljava/lang/String;
+	public static final field SESSION_STATE_EXPIRED Ljava/lang/String;
+	public static final field SESSION_STATE_NOT_TRACKED Ljava/lang/String;
+	public static final field SESSION_STATE_TRACKED Ljava/lang/String;
 }
 
 public final class com/datadog/android/internal/rum/RumSessionStartReason : java/lang/Enum {
@@ -622,6 +643,7 @@ public abstract interface class com/datadog/android/internal/system/BuildSdkVers
 	public static final field Companion Lcom/datadog/android/internal/system/BuildSdkVersionProvider$Companion;
 	public abstract fun getVersion ()I
 	public abstract fun isAtLeastBaklava ()Z
+	public abstract fun isAtLeastCinnamonBun ()Z
 	public abstract fun isAtLeastN ()Z
 	public abstract fun isAtLeastO ()Z
 	public abstract fun isAtLeastP ()Z
@@ -1016,6 +1038,7 @@ public final class com/datadog/android/internal/utils/ThreadStackTracesKt {
 }
 
 public final class com/datadog/android/internal/utils/ThrowableExtKt {
+	public static final fun isOrIsCausedByOutOfMemoryError (Ljava/lang/Throwable;)Z
 	public static final fun loggableMessage (Ljava/lang/Throwable;)Ljava/lang/String;
 	public static final fun loggableStackTrace (Ljava/lang/Throwable;)Ljava/lang/String;
 }

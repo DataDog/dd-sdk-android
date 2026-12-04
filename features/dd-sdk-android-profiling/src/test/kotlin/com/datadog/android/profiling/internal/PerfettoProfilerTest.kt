@@ -46,6 +46,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -493,6 +495,18 @@ internal class PerfettoProfilerTest {
 
         // Then
         assertThat(testedProfiler.isRunning()).isFalse
+    }
+
+    @Test
+    fun `M reflect the OOM trigger registration W isOomTriggerRegistered`(@BoolForgery fakeRegistered: Boolean) {
+        // Given
+        whenever(mockRegistrar.isOomTriggerRegistered) doReturn fakeRegistered
+
+        // When
+        val isOomTriggerRegistered = testedProfiler.isOomTriggerRegistered
+
+        // Then
+        assertThat(isOomTriggerRegistered).isEqualTo(fakeRegistered)
     }
 
     @Test
@@ -1177,19 +1191,87 @@ internal class PerfettoProfilerTest {
     // region ANR trigger registration
 
     @Test
-    fun `M delegate to registrar W registerProfilingCallback`() {
-        // Set-up performs 1 registerProfilingCallback call, which delegates to the registrar,
-        // passing the profiler's listener.
-        verify(mockRegistrar).register(mockContext, testedProfiler.triggerListener)
+    fun `M not delegate to registrar W registerProfilingCallback`() {
+        // Set-up performs 1 registerProfilingCallback call, which no longer registers triggers;
+        // trigger registration is now driven by setTriggersEnabled.
+        verify(mockRegistrar, never()).register(any(), any())
     }
 
     @Test
-    fun `M call registrar unregister W callback removed`() {
+    fun `M not call registrar unregister W unregisterProfilingCallback`() {
         // When
         testedProfiler.unregisterProfilingCallback(mockContext)
 
         // Then
+        verify(mockRegistrar, never()).unregister(any())
+    }
+
+    @Test
+    fun `M delegate to registrar register W setTriggersEnabled {enabled=true}`() {
+        // When
+        testedProfiler.setTriggersEnabled(mockContext, true)
+
+        // Then
+        verify(mockRegistrar).register(mockContext, testedProfiler.triggerListener)
+    }
+
+    @Test
+    fun `M delegate to registrar unregister W setTriggersEnabled {enabled=false}`() {
+        // When
+        testedProfiler.setTriggersEnabled(mockContext, false)
+
+        // Then
         verify(mockRegistrar).unregister(mockContext)
+    }
+
+    @Test
+    fun `M notify OOM trigger registered W setTriggersEnabled {enabled=true, registration succeeds}`() {
+        // Given
+        whenever(mockRegistrar.isOomTriggerRegistered).doReturn(false, true)
+
+        // When
+        testedProfiler.setTriggersEnabled(mockContext, true)
+
+        // Then
+        verify(mockProfilerCallback).onOomTriggerRegisteredChanged(true)
+    }
+
+    @Test
+    fun `M notify OOM trigger not registered W setTriggersEnabled {enabled=false, was registered}`() {
+        // Given
+        whenever(mockRegistrar.isOomTriggerRegistered).doReturn(true, false)
+
+        // When
+        testedProfiler.setTriggersEnabled(mockContext, false)
+
+        // Then
+        verify(mockProfilerCallback).onOomTriggerRegisteredChanged(false)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `M not notify W setTriggersEnabled {OOM trigger registration unchanged}`(isRegistered: Boolean) {
+        // Given
+        whenever(mockRegistrar.isOomTriggerRegistered) doReturn isRegistered
+
+        // When
+        testedProfiler.setTriggersEnabled(mockContext, true)
+        testedProfiler.setTriggersEnabled(mockContext, false)
+
+        // Then
+        verify(mockProfilerCallback, never()).onOomTriggerRegisteredChanged(any())
+    }
+
+    @Test
+    fun `M not delegate to registrar W setTriggersEnabled {SDK below BAKLAVA}`() {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastBaklava) doReturn false
+
+        // When
+        testedProfiler.setTriggersEnabled(mockContext, true)
+
+        // Then
+        verify(mockRegistrar, never()).register(any(), any())
     }
 
     @Test
@@ -1202,6 +1284,17 @@ internal class PerfettoProfilerTest {
 
         // Then
         verify(mockProfilerCallback).onAnrDetected(fakeEvent, fakeResult)
+    }
+
+    @Test
+    fun `M dispatch OOM histogram to registered callback W triggerListener fires`(
+        @Forgery fakeResult: PerfettoResult
+    ) {
+        // When
+        testedProfiler.triggerListener.onOutOfMemoryDetected(fakeResult)
+
+        // Then
+        verify(mockProfilerCallback).onOutOfMemoryDetected(fakeResult)
     }
 
     @Test
@@ -1231,11 +1324,29 @@ internal class PerfettoProfilerTest {
     }
 
     @Test
+    fun `M delegate trigger flags to registrar W setEnabledTriggers`() {
+        // When
+        testedProfiler.setEnabledTriggers(
+            anrTriggerEnabled = false,
+            oomTriggerEnabled = true
+        )
+
+        // Then
+        verify(mockRegistrar).setEnabledTriggers(
+            anrTriggerEnabled = false,
+            oomTriggerEnabled = true
+        )
+    }
+
+    @Test
     fun `M not delegate to registrar W registerProfilingCallback {ANR trigger disabled}`() {
         // Given
         // Drop interactions recorded by the set-up call (which used the default enabled state).
         reset(mockRegistrar)
-        testedProfiler.setAnrTriggerEnabled(false)
+        testedProfiler.setEnabledTriggers(
+            anrTriggerEnabled = false,
+            oomTriggerEnabled = true
+        )
 
         // When
         testedProfiler.registerProfilingCallback(mockContext, mockProfilerCallback)
@@ -1247,7 +1358,10 @@ internal class PerfettoProfilerTest {
     @Test
     fun `M not delegate to registrar W unregisterProfilingCallback {ANR trigger disabled}`() {
         // Given
-        testedProfiler.setAnrTriggerEnabled(false)
+        testedProfiler.setEnabledTriggers(
+            anrTriggerEnabled = false,
+            oomTriggerEnabled = true
+        )
 
         // When
         testedProfiler.unregisterProfilingCallback(mockContext)
@@ -1500,7 +1614,7 @@ internal class PerfettoProfilerTest {
 
     companion object {
         // First version of the profiling system package which no longer records empty stack sampling traces.
-        private const val FIXED_PROFILING_MODULE_VERSION_CODE = 373040100L
+        private const val FIXED_PROFILING_MODULE_VERSION_CODE = 371020780L
 
         private const val LATCH_TIMEOUT_SECONDS = 5L
         private const val JOIN_TIMEOUT_MS = 5000L
@@ -1537,6 +1651,8 @@ internal class PerfettoProfilerTest {
 
         override fun getDeviceElapsedTimeNanos(): Long = 0L
 
+        override fun getDeviceElapsedRealtimeNanos(): Long = 0L
+
         override fun getServerOffsetNanos(): Long = 0L
 
         override fun getServerOffsetMillis(): Long = 0L
@@ -1550,8 +1666,6 @@ internal class PerfettoProfilerTest {
                 else -> resultCallbackTime
             }
         }
-
-        override fun getDeviceElapsedRealtimeNanos(): Long = 0L
         override fun getDeviceUptimeMillis(): Long = 0L
     }
 }

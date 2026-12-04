@@ -16,6 +16,7 @@ import androidx.core.os.ProfilingRequest
 import androidx.core.os.StackSamplingRequestBuilder
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.internal.utils.scheduleSafe
+import com.datadog.android.internal.profiling.ProfilingAnrDetectedEvent
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.profiling.internal.Profiler
 import com.datadog.android.profiling.internal.ProfilerCallback
@@ -27,6 +28,7 @@ import com.datadog.android.profiling.internal.time.MutableTimeProvider
 import com.datadog.android.profiling.internal.trigger.ProfilingManagerTriggerRegistrar
 import com.datadog.android.profiling.internal.trigger.ProfilingTriggerListener
 import com.datadog.android.profiling.internal.trigger.ProfilingTriggerRegistrar
+import com.datadog.android.profiling.internal.utils.bootNtpOffsetNs
 import com.datadog.android.profiling.internal.utils.canProfilingModuleRecordNoStackSamples
 import com.datadog.android.profiling.internal.utils.fileDeleteSafe
 import com.datadog.android.profiling.internal.utils.fileSizeSafe
@@ -48,10 +50,12 @@ import kotlin.random.Random
  * @param scheduledExecutorService the executor service to run the profiling task on.
  * @param profilingTelemetry shared telemetry helper that buffers metric events until a logger is
  * available and dispatches them through the unified `[Mobile Metric] Profiling Session` envelope.
- * @param triggerRegistrar registrar that owns the system ANR profiling-trigger lifecycle.
- * The profiler passes its internal listener to it at register time; the listener
- * captures the profiler's `callback` so the registered SDK instance receives the detection.
- * @param buildSdkVersionProvider Build.VERSION.SDK_INT provider used for the test.
+ * @param buildSdkVersionProvider Build.VERSION.SDK_INT provider used to gate trigger
+ * registration by API level (ANR on Baklava+, OOM on CinnamonBun+).
+ * @param triggerRegistrar registrar that owns the system profiling-trigger lifecycle
+ * (ANR / OOM). The profiler passes its internal listener to it at register time;
+ * the listener captures the profiler's `callback` so the registered SDK instance receives
+ * the detection.
  * @param stackSampleDetector detector of application launch and continuous traces without stack samples, which
  * are discarded when recorded by an affected version of the profiling system package.
  */
@@ -60,9 +64,14 @@ internal class PerfettoProfiler(
     override val timeProvider: MutableTimeProvider,
     override val scheduledExecutorService: ScheduledExecutorService,
     internal val profilingTelemetry: ProfilingTelemetry = ProfilingTelemetry(),
-    internal val triggerRegistrar: ProfilingTriggerRegistrar =
-        ProfilingManagerTriggerRegistrar(timeProvider, scheduledExecutorService, profilingTelemetry),
     private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
+    internal val triggerRegistrar: ProfilingTriggerRegistrar =
+        ProfilingManagerTriggerRegistrar(
+            timeProvider,
+            scheduledExecutorService,
+            profilingTelemetry,
+            buildSdkVersionProvider
+        ),
     private val stackSampleDetector: StackSampleDetector = PerfettoStackSampleDetector()
 ) : Profiler {
 
@@ -97,6 +106,9 @@ internal class PerfettoProfiler(
     @Volatile
     private var profilingSamplingRateHz: Int = PROFILING_SAMPLING_RATE_APP_LAUNCH
 
+    override val isOomTriggerRegistered: Boolean
+        get() = triggerRegistrar.isOomTriggerRegistered
+
     @Volatile
     override var internalLogger: InternalLogger = InternalLogger.UNBOUND
         set(value) {
@@ -106,14 +118,17 @@ internal class PerfettoProfiler(
         }
 
     @Volatile
-    private var anrTriggerEnabled: Boolean = true
-
-    internal val triggerListener = ProfilingTriggerListener { event, result ->
-        callback?.onAnrDetected(event, result)
-    }
-
-    @Volatile
     private var extendLaunchSession = false
+
+    internal val triggerListener = object : ProfilingTriggerListener {
+        override fun onAnrDetected(event: ProfilingAnrDetectedEvent, result: PerfettoResult) {
+            callback?.onAnrDetected(event, result)
+        }
+
+        override fun onOutOfMemoryDetected(result: PerfettoResult) {
+            callback?.onOutOfMemoryDetected(result)
+        }
+    }
 
     @Volatile
     private var callback: ProfilerCallback? = null
@@ -261,17 +276,29 @@ internal class PerfettoProfiler(
     ) {
         synchronized(this) {
             this.callback = callback
-            if (buildSdkVersionProvider.isAtLeastBaklava && anrTriggerEnabled) {
-                triggerRegistrar.register(appContext, triggerListener)
-            }
         }
     }
 
     override fun unregisterProfilingCallback(appContext: Context) {
         synchronized(this) {
             callback = null
-            if (buildSdkVersionProvider.isAtLeastBaklava && anrTriggerEnabled) {
-                triggerRegistrar.unregister(appContext)
+        }
+    }
+
+    override fun setTriggersEnabled(appContext: Context, enabled: Boolean) {
+        synchronized(this) {
+            val wasOomTriggerRegistered = triggerRegistrar.isOomTriggerRegistered
+            if (buildSdkVersionProvider.isAtLeastBaklava) {
+                if (enabled) {
+                    triggerRegistrar.register(appContext, triggerListener)
+                } else {
+                    triggerRegistrar.unregister(appContext)
+                }
+            }
+            val isOomTriggerRegistered = triggerRegistrar.isOomTriggerRegistered
+            // Notified under the lock so that consecutive changes are delivered in order.
+            if (isOomTriggerRegistered != wasOomTriggerRegistered) {
+                callback?.onOomTriggerRegisteredChanged(isOomTriggerRegistered)
             }
         }
     }
@@ -309,8 +336,14 @@ internal class PerfettoProfiler(
         this.extendLaunchSession = extend
     }
 
-    override fun setAnrTriggerEnabled(enabled: Boolean) {
-        this.anrTriggerEnabled = enabled
+    override fun setEnabledTriggers(
+        anrTriggerEnabled: Boolean,
+        oomTriggerEnabled: Boolean
+    ) {
+        triggerRegistrar.setEnabledTriggers(
+            anrTriggerEnabled,
+            oomTriggerEnabled
+        )
     }
 
     override fun resolveProfilingPackageVersionCode(appContext: Context) {
@@ -354,7 +387,8 @@ internal class PerfettoProfiler(
                         startReason = startReason,
                         end = resultCallbackTime,
                         resultFilePath = resultFilePath,
-                        profileTypes = listOf(ProfileType.STACK_SAMPLING)
+                        profileTypes = listOf(ProfileType.STACK_SAMPLING),
+                        bootNtpOffsetNs = timeProvider.bootNtpOffsetNs()
                     )
                 )
             }
