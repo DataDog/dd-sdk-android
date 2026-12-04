@@ -218,8 +218,8 @@ data class FlagsConfiguration internal constructor(
          *
          * When the age reaches the limit, the client stops serving the flags, and its state changes to
          * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsMaxStaleAgeException]. Evaluations
-         * return the default value with [ErrorCode.PROVIDER_NOT_READY]. This limits how long a network attacker, or
-         * a proxy that blocks refreshes, can keep old flags in use.
+         * return the default value with [ErrorCode.GENERAL]. This limits how long a network attacker, or a proxy
+         * that blocks refreshes, can keep old flags in use.
          *
          * The client requests new flags only when the app calls [FlagsClient.setEvaluationContext]. After the limit,
          * evaluations return the default values until the app calls it again and the request succeeds. Call it more

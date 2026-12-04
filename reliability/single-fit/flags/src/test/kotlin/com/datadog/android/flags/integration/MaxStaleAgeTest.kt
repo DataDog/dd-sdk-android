@@ -20,6 +20,7 @@ import com.datadog.android.flags.FlagsMaxStaleAgeException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.integration.FlagsClientTest.Companion.createStubSdkCore
 import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeConfigurator
+import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.internal.time.TimeProvider
@@ -96,6 +97,7 @@ internal class MaxStaleAgeTest {
         assertThat((state as FlagsClientState.Error).error).isInstanceOf(FlagsMaxStaleAgeException::class.java)
         assertThat(states).doesNotContain(FlagsClientState.Stale)
         assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isFalse()
+        assertThat(testedClient.resolve(FLAG_KEY, false).errorCode).isEqualTo(ErrorCode.GENERAL)
         assertThat(userMessages).anyMatch { it.contains("maximum stale age") }
     }
 

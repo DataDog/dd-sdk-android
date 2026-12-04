@@ -13,6 +13,7 @@ import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.FlagsStateListener
+import com.datadog.android.flags.MAX_STALE_AGE_MESSAGE
 import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
@@ -3111,5 +3112,28 @@ internal class DatadogFlagsClientTest {
         }
         assertThat(result.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
         assertThat(result.errorMessage).isEqualTo("Flag '$fakeJsonKey': $expectedMessage")
+    }
+
+    @Test
+    fun `M return GENERAL W resolve() {flags retired by maxStaleAge}`(
+        @StringForgery fakeKey: String,
+        @StringForgery fakeTargetingKey: String
+    ) {
+        // Given
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeKey)) doReturn null
+        whenever(mockFlagsRepository.maxStaleAgeRetiredContext()) doReturn EvaluationContext(fakeTargetingKey)
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore, mockEvaluationsManager, mockFlagsRepository,
+            FlagsConfiguration.Builder().build(), mockRumEvaluationLogger, mockProcessor,
+            null, mockFlagsStateManager, false, ExperimentationOptOut()
+        )
+
+        // When
+        val result = testedClient.resolve(fakeKey, false)
+
+        // Then
+        assertThat(result.value).isFalse()
+        assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(result.errorMessage).isEqualTo("Flag '$fakeKey': $MAX_STALE_AGE_MESSAGE")
     }
 }

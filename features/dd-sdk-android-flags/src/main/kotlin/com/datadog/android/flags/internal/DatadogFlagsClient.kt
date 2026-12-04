@@ -13,6 +13,7 @@ import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsClientEventListener
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.FlagsSubscription
+import com.datadog.android.flags.MAX_STALE_AGE_MESSAGE
 import com.datadog.android.flags.StateObservable
 import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.aggregation.EvaluationPrivacy
@@ -413,7 +414,8 @@ internal class DatadogFlagsClient(
         val telemetryOptedOut: Boolean,
         val observeFullEvaluationData: Boolean,
         val telemetryTargetingKey: EvaluationTargetingKey?,
-        val errorCode: ErrorCode?
+        val errorCode: ErrorCode?,
+        val maxStaleAgeRetired: Boolean
     )
 
     private fun evaluationSnapshot(flagKey: String): EvaluationSnapshot {
@@ -445,7 +447,8 @@ internal class DatadogFlagsClient(
             evaluationTelemetryOptOutParameterEnabled && isSubjectOptedOut(context?.targetingKey),
             observeFullEvaluationData,
             telemetryTargetingKey,
-            policy.errorCode
+            policy.errorCode,
+            maxStaleAgeRetired = snapshot == null && flagsRepository.maxStaleAgeRetiredContext() != null
         )
     }
 
@@ -455,8 +458,19 @@ internal class DatadogFlagsClient(
         snapshot: EvaluationSnapshot
     ): InternalResolution.Error<T> {
         val ready = snapshot.context != null
-        val error = snapshot.errorCode ?: if (ready) ErrorCode.FLAG_NOT_FOUND else ErrorCode.PROVIDER_NOT_READY
-        val message = unavailableResolutionMessage(error, experimentationOptOut.enabled)
+        // A client whose flags passed maxStaleAge was ready, so the provider is not in its not-ready status.
+        val maxStaleAgeError = snapshot.errorCode == null && snapshot.maxStaleAgeRetired
+        val error = when {
+            snapshot.errorCode != null -> snapshot.errorCode
+            maxStaleAgeError -> ErrorCode.GENERAL
+            ready -> ErrorCode.FLAG_NOT_FOUND
+            else -> ErrorCode.PROVIDER_NOT_READY
+        }
+        val message = if (maxStaleAgeError) {
+            MAX_STALE_AGE_MESSAGE
+        } else {
+            unavailableResolutionMessage(error, experimentationOptOut.enabled)
+        }
         return InternalResolution.Error(
             flagKey,
             defaultValue,
