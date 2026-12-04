@@ -140,7 +140,9 @@ val flagsConfig = FlagsConfiguration.Builder()
 ```
 
 - By default, there is no limit.
-- The value is in milliseconds. The SDK treats a negative value as 0. With 0, the client stops serving each response when it arrives, so evaluations always return the default values.
+- The value is in milliseconds. The SDK treats a negative value as 0. With 0, every response is already past the limit, so evaluations always return the default values.
+- If the request for a response is already past the limit when the response arrives, the client does not serve the response. The state changes to `FlagsClientState.Error` with a `FlagsMaxStaleAgeException`, and the `setEvaluationContext` callback receives `onFailure` with the same exception.
+- Flags past the limit do not trigger `onFirstFlags`. This applies to cached flags and to a response that arrives past the limit.
 - The age counts from the time the SDK sent the request for the flags, not from the time the response arrived.
 - For flags in memory, the SDK measures the age with the elapsed-time clock (`SystemClock.elapsedRealtime()`). Changing the device clock does not extend the limit.
 - For flags loaded from the local cache, the SDK uses the device clock and the request time that it stored with the flags. A `FlagsClientState.Stale` client serves cached flags only for the rest of the limit. The SDK does not load cached flags that have no valid request time. If the device clock is set back, cached flags appear newer, and the client can serve them longer than the limit.
