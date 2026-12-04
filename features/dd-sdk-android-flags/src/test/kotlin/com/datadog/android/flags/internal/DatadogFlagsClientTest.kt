@@ -3136,4 +3136,59 @@ internal class DatadogFlagsClientTest {
         assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
         assertThat(result.errorMessage).isEqualTo("Flag '$fakeKey': $EXPIRED_MESSAGE")
     }
+
+    @Test
+    fun `M return GENERAL W resolve() {flags of the requested context expired, opt-out enabled}`(
+        @StringForgery fakeKey: String,
+        @StringForgery fakeTargetingKey: String,
+        forge: Forge
+    ) {
+        // Given
+        val policy = ExperimentationOptOut(
+            forge.anElementFrom(ExperimentationOptOutMode.IMMEDIATE, ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY)
+        )
+        val request = policy.prepare(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeKey)) doReturn null
+        whenever(mockFlagsRepository.expiredContext()) doReturn request.context
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore, mockEvaluationsManager, mockFlagsRepository,
+            FlagsConfiguration.Builder().build(), mockRumEvaluationLogger, mockProcessor,
+            null, mockFlagsStateManager, false, policy
+        )
+
+        // When
+        val result = testedClient.resolve(fakeKey, false)
+
+        // Then
+        assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(result.errorMessage).isEqualTo("Flag '$fakeKey': $EXPIRED_MESSAGE")
+    }
+
+    @Test
+    fun `M return PROVIDER_NOT_READY W resolve() {flags of another context expired, opt-out enabled}`(
+        @StringForgery fakeKey: String,
+        @StringForgery fakeTargetingKey: String,
+        @StringForgery fakeOtherTargetingKey: String,
+        forge: Forge
+    ) {
+        // Given
+        val policy = ExperimentationOptOut(
+            forge.anElementFrom(ExperimentationOptOutMode.IMMEDIATE, ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY)
+        )
+        policy.prepare(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeKey)) doReturn null
+        whenever(mockFlagsRepository.expiredContext()) doReturn
+            EvaluationContext(fakeTargetingKey + fakeOtherTargetingKey)
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore, mockEvaluationsManager, mockFlagsRepository,
+            FlagsConfiguration.Builder().build(), mockRumEvaluationLogger, mockProcessor,
+            null, mockFlagsStateManager, false, policy
+        )
+
+        // When
+        val result = testedClient.resolve(fakeKey, false)
+
+        // Then
+        assertThat(result.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
+    }
 }

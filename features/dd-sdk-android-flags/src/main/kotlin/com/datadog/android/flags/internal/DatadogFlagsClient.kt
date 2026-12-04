@@ -429,7 +429,9 @@ internal class DatadogFlagsClient(
 
     private fun readEvaluationSnapshot(flagKey: String): EvaluationSnapshot {
         val snapshot = flagsRepository.getEvaluationSnapshot(flagKey)
-        val policy = resolutionContext(snapshot?.context)
+        val expiredContext = if (snapshot == null) flagsRepository.expiredContext() else null
+        // Expired flags keep their context, so the policy can tell an expiry from a context change.
+        val policy = resolutionContext(snapshot?.context ?: expiredContext)
         val context = if (experimentationOptOut.enabled || policy.errorCode == ErrorCode.GENERAL) {
             policy.context
         } else {
@@ -448,7 +450,7 @@ internal class DatadogFlagsClient(
             observeFullEvaluationData,
             telemetryTargetingKey,
             policy.errorCode,
-            flagsExpired = snapshot == null && flagsRepository.expiredContext() != null
+            flagsExpired = expiredContext != null
         )
     }
 
