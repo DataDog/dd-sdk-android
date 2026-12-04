@@ -140,6 +140,9 @@ internal class EvaluationsManager(
     private var acceptedTimeoutFallback: AcceptedTimeoutFallback? = null
     private var cancelAgeCheck: (() -> Unit)? = null
 
+    // Counts age timer scheduling calls, so that an older call cannot replace the timer of a newer one.
+    private var ageCheckGeneration = 0L
+
     // Set when the Flags feature stops; the expireAfter timer and check then change no state.
     private var stopped = false
 
@@ -628,23 +631,31 @@ internal class EvaluationsManager(
     private fun scheduleAgeCheck() {
         val noLimit = expireAfterMs == null && staleAfterMs == null
         if (noLimit || synchronized(initializationTerminalLock) { stopped }) return
-        // The next limit decides the delay. A staleAfter limit that has passed no longer needs a timer.
-        val delayMs = listOfNotNull(
-            flagsRepository.expireAfterRemainingMs(),
-            flagsRepository.staleAfterRemainingMs()?.takeIf { it > 0L }
-        ).minOrNull() ?: return
-        val cancel = ageCheckScheduler.schedule(delayMs) { onAgeTimer() }
-        val previous = synchronized(initializationTerminalLock) {
-            if (stopped) cancel else cancelAgeCheck.also { cancelAgeCheck = cancel }
+        // The next limit decides the delay. A passed staleAfter limit needs an immediate check only while Ready.
+        val staleAfterRemainingMs = staleAfterMs?.let { flagsRepository.staleAfterRemainingMs() }?.takeIf {
+            it > 0L || synchronized(initializationTerminalLock) { currentState == FlagsClientState.Ready }
         }
-        previous?.invoke()
+        val delayMs = listOfNotNull(flagsRepository.expireAfterRemainingMs(), staleAfterRemainingMs).minOrNull()
+            ?: return
+        val generation = synchronized(initializationTerminalLock) { ++ageCheckGeneration }
+        val cancel = ageCheckScheduler.schedule(delayMs) { onAgeTimer() }
+        // The timer can run and schedule the next one before this call publishes its own.
+        val obsolete = synchronized(initializationTerminalLock) {
+            if (stopped || generation != ageCheckGeneration) {
+                cancel
+            } else {
+                cancelAgeCheck.also { cancelAgeCheck = cancel }
+            }
+        }
+        obsolete?.invoke()
     }
 
     // After a check, the timer starts again for the next limit of the served flags. This also covers a timer that runs
     // early, for example when an older scheduling call replaced the timer of newer flags.
     private fun onAgeTimer() {
         checkAge()
-        if (!flagsRepository.isExpired()) scheduleAgeCheck()
+        // expireAfter can pass after the check; the second check then publishes the expiry.
+        if (flagsRepository.isExpired()) checkExpiry() else scheduleAgeCheck()
     }
 
     // The load runs on the persistence thread, so the timer change goes through the effects like the others.

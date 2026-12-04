@@ -73,6 +73,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeast
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -3256,6 +3257,78 @@ internal class EvaluationsManagerTest {
         )
     }
 
+    @Test
+    fun `M change to Error W the timer runs {expireAfter passes after the first check}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.isExpired()).doReturn(false, true)
+
+        // When
+        scheduler.actions.last().invoke()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, atLeastOnce()).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsExpiredException::class.java)
+        }
+    }
+
+    @Test
+    fun `M schedule an immediate check W the timer runs {staleAfter passes after the check, Ready}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeStaleRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, expireAfterMs = null, staleAfterMs = EXPIRE_AFTER_MS)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn null
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn fakeStaleRemainingMs
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        val scheduledCount = scheduler.delays.size
+        whenever(mockFlagsRepository.staleAfterRemainingMs()).doReturn(fakeStaleRemainingMs, 0L)
+
+        // When
+        scheduler.actions.last().invoke()
+
+        // Then
+        assertThat(scheduler.delays).hasSize(scheduledCount + 1)
+        assertThat(scheduler.delays.last()).isEqualTo(0L)
+    }
+
+    @Test
+    fun `M keep the newer timer W the timer runs {timer runs before its scheduling call ends}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        var runNextTimerInline = false
+        val inlineScheduler = InitializationTimeoutScheduler { delayMs, action ->
+            val cancel = scheduler.schedule(delayMs, action)
+            if (runNextTimerInline) {
+                runNextTimerInline = false
+                action()
+            }
+            cancel
+        }
+        val testedManager = expireAfterManager(inlineScheduler)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        val inlineTimerIndex = scheduler.delays.size
+        runNextTimerInline = true
+
+        // When
+        scheduler.actions.last().invoke()
+
+        // Then
+        assertThat(scheduler.delays).hasSize(inlineTimerIndex + 2)
+        assertThat(scheduler.cancelled).contains(inlineTimerIndex)
+        assertThat(scheduler.cancelled).doesNotContain(inlineTimerIndex + 1)
+    }
+
     // endregion
 
     private fun retireFlags(context: EvaluationContext) {
@@ -3264,7 +3337,7 @@ internal class EvaluationsManagerTest {
     }
 
     private fun expireAfterManager(
-        scheduler: RecordingScheduler,
+        scheduler: InitializationTimeoutScheduler,
         expireAfterMs: Long? = EXPIRE_AFTER_MS,
         executorService: ExecutorService = mockExecutorService,
         staleAfterMs: Long? = null
