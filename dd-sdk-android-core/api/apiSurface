@@ -252,7 +252,6 @@ interface com.datadog.android.core.InternalSdkCore : com.datadog.android.api.fea
   val remoteConfiguration: com.datadog.android.core.internal.remote.model.RemoteConfiguration?
   val remoteConfigurationSyncMetadata: com.datadog.android.core.internal.remote.model.RemoteConfigSyncMetadata?
   fun writeLastViewEvent(data: ByteArray)
-  fun deleteLastViewEvent()
   fun writeLastFatalAnrSent(anrTimestamp: Long)
   fun getPersistenceExecutorService(): java.util.concurrent.ExecutorService
   fun getAllFeatures(): List<com.datadog.android.api.feature.FeatureScope>

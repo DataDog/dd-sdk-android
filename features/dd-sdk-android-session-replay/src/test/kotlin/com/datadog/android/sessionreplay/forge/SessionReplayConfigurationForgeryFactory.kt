@@ -9,7 +9,6 @@ package com.datadog.android.sessionreplay.forge
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.NoOpSessionReplayInternalCallback
 import com.datadog.android.sessionreplay.SessionReplayConfiguration
-import com.datadog.android.sessionreplay.SessionReplayPrivacy
 import com.datadog.android.sessionreplay.SystemRequirementsConfiguration
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
@@ -21,7 +20,6 @@ class SessionReplayConfigurationForgeryFactory : ForgeryFactory<SessionReplayCon
     override fun getForgery(forge: Forge): SessionReplayConfiguration {
         return SessionReplayConfiguration(
             customEndpointUrl = forge.aNullable { aStringMatching("https://[a-z]+\\.com") },
-            privacy = forge.aValueFrom(SessionReplayPrivacy::class.java),
             textAndInputPrivacy = forge.aValueFrom(TextAndInputPrivacy::class.java),
             imagePrivacy = forge.aValueFrom(ImagePrivacy::class.java),
             touchPrivacy = forge.aValueFrom(TouchPrivacy::class.java),

@@ -68,7 +68,6 @@ internal class SessionReplayConfigurationBuilderTest {
 
         // Then
         assertThat(sessionReplayConfiguration.customEndpointUrl).isNull()
-        assertThat(sessionReplayConfiguration.privacy).isEqualTo(SessionReplayPrivacy.MASK)
         assertThat(sessionReplayConfiguration.imagePrivacy).isEqualTo(ImagePrivacy.MASK_ALL)
         assertThat(sessionReplayConfiguration.touchPrivacy).isEqualTo(TouchPrivacy.HIDE)
         assertThat(sessionReplayConfiguration.sampleRate).isEqualTo(SAMPLE_IN_ALL_SESSIONS)
@@ -117,7 +116,6 @@ internal class SessionReplayConfigurationBuilderTest {
         // Then
         assertThat(sessionReplayConfiguration.customEndpointUrl)
             .isEqualTo(sessionReplayUrl)
-        assertThat(sessionReplayConfiguration.privacy).isEqualTo(SessionReplayPrivacy.MASK)
         assertThat(sessionReplayConfiguration.imagePrivacy).isEqualTo(ImagePrivacy.MASK_ALL)
         assertThat(sessionReplayConfiguration.touchPrivacy).isEqualTo(TouchPrivacy.HIDE)
         assertThat(sessionReplayConfiguration.customMappers).isEmpty()
@@ -211,61 +209,6 @@ internal class SessionReplayConfigurationBuilderTest {
 
         // Then
         assertThat(sessionReplayConfiguration.customMappers).isEmpty()
-    }
-
-    @Suppress("DEPRECATION")
-    @Test
-    fun `M not overwrite fgm W setPrivacy { fgm already set }`() {
-        // When
-        val sessionReplayConfiguration = testedBuilder
-            .setImagePrivacy(ImagePrivacy.MASK_ALL)
-            .setPrivacy(SessionReplayPrivacy.ALLOW)
-            .build()
-
-        // Then
-        assertThat(sessionReplayConfiguration.imagePrivacy).isEqualTo(ImagePrivacy.MASK_ALL)
-    }
-
-    @Suppress("DEPRECATION")
-    @Test
-    fun `M set appropriate fgm privacy W setPrivacy { allow }`() {
-        // When
-        val sessionReplayConfiguration = testedBuilder
-            .setPrivacy(SessionReplayPrivacy.ALLOW)
-            .build()
-
-        // Then
-        assertThat(sessionReplayConfiguration.imagePrivacy).isEqualTo(ImagePrivacy.MASK_NONE)
-        assertThat(sessionReplayConfiguration.touchPrivacy).isEqualTo(TouchPrivacy.SHOW)
-        assertThat(sessionReplayConfiguration.textAndInputPrivacy).isEqualTo(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS)
-    }
-
-    @Suppress("DEPRECATION")
-    @Test
-    fun `M set appropriate fgm privacy W setPrivacy { mask_user_input }`() {
-        // When
-        val sessionReplayConfiguration = testedBuilder
-            .setPrivacy(SessionReplayPrivacy.MASK_USER_INPUT)
-            .build()
-
-        // Then
-        assertThat(sessionReplayConfiguration.imagePrivacy).isEqualTo(ImagePrivacy.MASK_LARGE_ONLY)
-        assertThat(sessionReplayConfiguration.touchPrivacy).isEqualTo(TouchPrivacy.HIDE)
-        assertThat(sessionReplayConfiguration.textAndInputPrivacy).isEqualTo(TextAndInputPrivacy.MASK_ALL_INPUTS)
-    }
-
-    @Suppress("DEPRECATION")
-    @Test
-    fun `M set appropriate fgm privacy W setPrivacy { mask }`() {
-        // When
-        val sessionReplayConfiguration = testedBuilder
-            .setPrivacy(SessionReplayPrivacy.MASK)
-            .build()
-
-        // Then
-        assertThat(sessionReplayConfiguration.imagePrivacy).isEqualTo(ImagePrivacy.MASK_ALL)
-        assertThat(sessionReplayConfiguration.touchPrivacy).isEqualTo(TouchPrivacy.HIDE)
-        assertThat(sessionReplayConfiguration.textAndInputPrivacy).isEqualTo(TextAndInputPrivacy.MASK_ALL)
     }
 
     @Test

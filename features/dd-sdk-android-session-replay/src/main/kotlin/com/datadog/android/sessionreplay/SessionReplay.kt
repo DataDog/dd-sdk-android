@@ -64,7 +64,6 @@ object SessionReplay {
                 val sessionReplayFeature = SessionReplayFeature(
                     sdkCore = sdkCore,
                     customEndpointUrl = effectiveConfiguration.customEndpointUrl,
-                    privacy = effectiveConfiguration.privacy,
                     imagePrivacy = effectiveConfiguration.imagePrivacy,
                     touchPrivacy = effectiveConfiguration.touchPrivacy,
                     touchPrivacyManager = touchPrivacyManager,

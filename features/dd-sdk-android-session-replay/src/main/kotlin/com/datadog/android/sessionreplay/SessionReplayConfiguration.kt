@@ -19,7 +19,6 @@ import java.util.Locale
 @ExposedCopyVisibility
 data class SessionReplayConfiguration internal constructor(
     internal val customEndpointUrl: String?,
-    internal val privacy: SessionReplayPrivacy,
     internal val customMappers: List<MapperTypeWrapper<*>>,
     internal val customOptionSelectorDetectors: List<OptionSelectorDetector>,
     internal val customDrawableMappers: List<DrawableToColorMapper>,
@@ -69,10 +68,6 @@ data class SessionReplayConfiguration internal constructor(
         }
 
         private var customEndpointUrl: String? = null
-        private val privacy = SessionReplayPrivacy.MASK
-
-        // indicates whether fine-grained masking levels have been explicitly set
-        private var fineGrainedMaskingSet = false
 
         private var imagePrivacy = ImagePrivacy.MASK_ALL
         private var startRecordingImmediately = true
@@ -88,9 +83,9 @@ data class SessionReplayConfiguration internal constructor(
 
         /**
          * Adds an extension support implementation. This is mostly used when you want to provide
-         * different behaviour of the Session Replay when using other Android UI frameworks
+         * different behavior of the Session Replay when using other Android UI frameworks
          * than the default ones.
-         * @see [ExtensionSupport.getLegacyCustomViewMappers]
+         * @see [ExtensionSupport.getCustomViewMappers]
          */
         fun addExtensionSupport(extensionSupport: ExtensionSupport): Builder {
             if (this.extensionSupportSet.any { it.name() == extensionSupport.name() }) {
@@ -116,45 +111,6 @@ data class SessionReplayConfiguration internal constructor(
         }
 
         /**
-         * Sets the privacy rule for the Session Replay feature.
-         * If not specified all the elements will be masked by default (MASK).
-         * @see SessionReplayPrivacy.ALLOW
-         * @see SessionReplayPrivacy.MASK
-         * @see SessionReplayPrivacy.MASK_USER_INPUT
-         */
-        @Deprecated(
-            message = "This method is deprecated and will be removed in future versions. " +
-                "Use the new fine grained masking apis instead: " +
-                "[setImagePrivacy], [setTouchPrivacy], [setTextAndInputPrivacy]."
-        )
-        fun setPrivacy(privacy: SessionReplayPrivacy): Builder {
-            // if fgm levels have already been explicitly set then ignore legacy privacy.
-            if (fineGrainedMaskingSet) return this
-
-            when (privacy) {
-                SessionReplayPrivacy.ALLOW -> {
-                    this.touchPrivacy = TouchPrivacy.SHOW
-                    this.imagePrivacy = ImagePrivacy.MASK_NONE
-                    this.textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS
-                }
-
-                SessionReplayPrivacy.MASK_USER_INPUT -> {
-                    this.touchPrivacy = TouchPrivacy.HIDE
-                    this.imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY
-                    this.textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL_INPUTS
-                }
-
-                SessionReplayPrivacy.MASK -> {
-                    this.touchPrivacy = TouchPrivacy.HIDE
-                    this.imagePrivacy = ImagePrivacy.MASK_ALL
-                    this.textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL
-                }
-            }
-
-            return this
-        }
-
-        /**
          * Sets the image recording level for the Session Replay feature.
          * If not specified then all images that are considered to be content images will be masked by default.
          * @see ImagePrivacy.MASK_NONE
@@ -162,7 +118,6 @@ data class SessionReplayConfiguration internal constructor(
          * @see ImagePrivacy.MASK_ALL
          */
         fun setImagePrivacy(level: ImagePrivacy): Builder {
-            fineGrainedMaskingSet = true
             this.imagePrivacy = level
             return this
         }
@@ -174,7 +129,6 @@ data class SessionReplayConfiguration internal constructor(
          * @see TouchPrivacy.SHOW
          */
         fun setTouchPrivacy(level: TouchPrivacy): Builder {
-            fineGrainedMaskingSet = true
             this.touchPrivacy = level
             return this
         }
@@ -197,7 +151,6 @@ data class SessionReplayConfiguration internal constructor(
          * @see TextAndInputPrivacy.MASK_ALL
          */
         fun setTextAndInputPrivacy(level: TextAndInputPrivacy): Builder {
-            fineGrainedMaskingSet = true
             this.textAndInputPrivacy = level
             return this
         }
@@ -260,7 +213,6 @@ data class SessionReplayConfiguration internal constructor(
         fun build(): SessionReplayConfiguration {
             return SessionReplayConfiguration(
                 customEndpointUrl = customEndpointUrl,
-                privacy = privacy,
                 imagePrivacy = imagePrivacy,
                 touchPrivacy = touchPrivacy,
                 textAndInputPrivacy = textAndInputPrivacy,

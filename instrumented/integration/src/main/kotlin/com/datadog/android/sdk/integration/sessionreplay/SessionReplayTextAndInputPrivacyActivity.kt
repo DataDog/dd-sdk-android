@@ -10,8 +10,9 @@ import android.os.Bundle
 import com.datadog.android.sdk.integration.R
 import com.datadog.android.sdk.integration.RuntimeConfig
 import com.datadog.android.sdk.utils.getTextAndInputPrivacy
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplayConfiguration
-import com.datadog.android.sessionreplay.SessionReplayPrivacy
+import com.datadog.android.sessionreplay.TouchPrivacy
 
 internal class SessionReplayTextAndInputPrivacyActivity : BaseSessionReplayActivity() {
 
@@ -20,19 +21,18 @@ internal class SessionReplayTextAndInputPrivacyActivity : BaseSessionReplayActiv
         setContentView(R.layout.sr_text_and_input_privacy_layout)
     }
 
-    @Suppress("DEPRECATION")
     override fun sessionReplayConfiguration(
-        privacy: SessionReplayPrivacy,
         sampleRate: Float
     ): SessionReplayConfiguration {
         val textAndInputPrivacy = intent.getTextAndInputPrivacy()
         return if (textAndInputPrivacy != null) {
             RuntimeConfig.sessionReplayConfigBuilder(sampleRate)
-                .setPrivacy(privacy)
+                .setImagePrivacy(ImagePrivacy.MASK_NONE)
+                .setTouchPrivacy(TouchPrivacy.SHOW)
                 .setTextAndInputPrivacy(textAndInputPrivacy)
                 .build()
         } else {
-            super.sessionReplayConfiguration(privacy, sampleRate)
+            super.sessionReplayConfiguration(sampleRate)
         }
     }
 }
