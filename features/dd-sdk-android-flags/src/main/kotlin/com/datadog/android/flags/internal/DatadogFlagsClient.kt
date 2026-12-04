@@ -430,8 +430,9 @@ internal class DatadogFlagsClient(
     private fun readEvaluationSnapshot(flagKey: String): EvaluationSnapshot {
         val snapshot = flagsRepository.getEvaluationSnapshot(flagKey)
         val expiredContext = if (snapshot == null) flagsRepository.expiredContext() else null
-        // Expired flags keep their context, so the policy can tell an expiry from a context change.
-        val policy = resolutionContext(snapshot?.context ?: expiredContext)
+        // Expired flags keep their context, so the opt-out policy can tell an expiry from a context change. The
+        // authorization check does not get it: a rejection after the expiry is reported as itself.
+        val policy = resolutionContext(snapshot?.context, optOutContext = snapshot?.context ?: expiredContext)
         val context = if (experimentationOptOut.enabled || policy.errorCode == ErrorCode.GENERAL) {
             policy.context
         } else {
@@ -904,8 +905,11 @@ internal class DatadogFlagsClient(
     private fun isCurrentResolutionContext(targetingContext: EvaluationContext): Boolean =
         synchronized(telemetryLock) { resolutionContext(targetingContext).errorCode == null }
 
-    private fun resolutionContext(installedContext: EvaluationContext?): ExperimentationOptOut.ResolutionContext {
-        val optOut = experimentationOptOut.resolutionContext(installedContext)
+    private fun resolutionContext(
+        installedContext: EvaluationContext?,
+        optOutContext: EvaluationContext? = installedContext
+    ): ExperimentationOptOut.ResolutionContext {
+        val optOut = experimentationOptOut.resolutionContext(optOutContext)
         val authorization = assignmentAuthorization.resolutionContext(installedContext)
         return when {
             optOut.errorCode == ErrorCode.INVALID_CONTEXT -> optOut

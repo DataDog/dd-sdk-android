@@ -3191,4 +3191,32 @@ internal class DatadogFlagsClientTest {
         // Then
         assertThat(result.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
     }
+
+    @Test
+    fun `M report the authorization rejection W resolve() {flags expired, authorization rejected for the same subject}`(
+        @StringForgery fakeKey: String,
+        @StringForgery fakeTargetingKey: String
+    ) {
+        // Given
+        val experimentationOptOut = ExperimentationOptOut()
+        val assignmentAuthorization = AssignmentAuthorization(mockInternalLogger, experimentationOptOut.stateLock)
+        val request = assignmentAuthorization.prepare(
+            EvaluationContext(fakeTargetingKey, mapOf(AssignmentAuthorization.ATTRIBUTE to "header.payload.signature"))
+        )
+        assignmentAuthorization.onAuthorizationRejected(request)
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeKey)) doReturn null
+        whenever(mockFlagsRepository.expiredContext()) doReturn EvaluationContext(fakeTargetingKey)
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore, mockEvaluationsManager, mockFlagsRepository,
+            FlagsConfiguration.Builder().build(), mockRumEvaluationLogger, mockProcessor,
+            null, mockFlagsStateManager, false, experimentationOptOut, assignmentAuthorization
+        )
+
+        // When
+        val result = testedClient.resolve(fakeKey, false)
+
+        // Then
+        assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(result.errorMessage).isEqualTo("Flag '$fakeKey': ${AssignmentAuthorization.AUTHORIZATION_FAILED}")
+    }
 }
