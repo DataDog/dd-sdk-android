@@ -65,6 +65,9 @@ internal class ResponseSigningState(
     private var generation = 0L
     private var requestedContext: EvaluationContext? = null
     private var expectedScope: String? = null
+
+    /** The `x-dd-feature-flags-signing` value of the pinned roots; also the `anchors` telemetry property. */
+    val signingHint: String = ResponseSigningTrustRoots.signingHeaderValue(environment.roots)
     val verifier =
         ResponseSigningVerifier(
             environment.roots,
@@ -169,7 +172,7 @@ internal class ResponseSigningState(
     fun prepare(original: Request, requestGeneration: Long): Preparation = try {
         val nonce = ByteArray(NONCE_BYTES)
         SecureRandom().nextBytes(nonce)
-        val request = ResponseSigningV1.prepare(original, nonce.signingBytes().hex())
+        val request = ResponseSigningV1.prepare(original, nonce.signingBytes().hex(), signingHint)
         val scope = ResponseSigningVerifier.scope(request)
         admit(requestGeneration) { expectedScope = scope }
         Preparation(request, null)
@@ -220,11 +223,17 @@ internal class ResponseSigningState(
      * The shared telemetry event for every outcome; a failure also logs the user message (an error when required).
      * [rule] is the rule code of the failure; it goes to telemetry and the maintainer log, never to the user message.
      * [skipped] is the unauthenticated `x-datadog-feature-flags-signing-skipped` value of an unverified response; it is a
-     * diagnostic only, for the maintainer log and OBSERVE telemetry, and never changes a decision.
+     * diagnostic only, for the maintainer log and OBSERVE telemetry, and never changes a decision. [anchor] is the
+     * `pin-sha256` form of the anchor that validated the chain of a verified response.
      */
-    fun report(failure: ResponseSigningFailureReason?, rule: String? = null, skipped: String? = null) {
+    fun report(
+        failure: ResponseSigningFailureReason?,
+        rule: String? = null,
+        skipped: String? = null,
+        anchor: String? = null
+    ) {
         val skippedReason = skipped?.takeIf { failure != null }?.let { sanitizeSkipped(it) }
-        telemetry.report(configuration.mode, failure, rule, skippedReason)
+        telemetry.report(configuration.mode, failure, rule, skippedReason, signingHint, anchor)
         if (failure == null) return
         if (skippedReason != null) {
             logger.log(

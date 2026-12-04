@@ -100,6 +100,10 @@ ffe-system-test-data `response-signing/v1/PROFILE.md`. Android adds these detail
 - A signed request sends `Accept-Signature` with the profile required set and a new 32-character lowercase hex
   nonce from `SecureRandom`. It also sends `Content-Digest: sha-256=:<base64>:` over the exact request body. It
   sends no capability, and the request body is never compressed.
+- A signed request also sends `x-dd-feature-flags-signing: profiles=("ffe-v1"), anchors=(:<pin>:)`. Each pin
+  is the base64 SHA-256 of the DER SubjectPublicKeyInfo of one pinned root, in pin order (the HPKP `pin-sha256`
+  form). The value is the same for every install of one build. It is not a covered component: the SDK verifies
+  against its own pins.
 - The SDK builds the signature base from its own request copy and from the response. It never logs the base,
   because the base contains the client token. The response body limit is 2 MiB.
 - The SDK converts the raw `r || s` signature to DER for `SHA256withECDSA`, because the P1363 format is not on
@@ -200,8 +204,9 @@ as an error in `REQUIRED` mode and as a warning in `OBSERVE` mode.
 Telemetry uses one bounded event on the core telemetry channel. Its message is
 `flags.response_signing <mode> <result> [<reason>]`, so each outcome has its own telemetry identity. It
 has the fields `mode` (`observe` or `required`), `result` (`verified` or `unverified`), `reason` (a code
-below, only when unverified), `sdk_version` and `site`. `OBSERVE` reports every result, `REQUIRED`
-reports failures only, and `OFF` reports nothing. The events need RUM: the RUM telemetry handler
+below, only when unverified), `sdk_version`, `site` and `anchors` (the `x-dd-feature-flags-signing`
+value). A verified result also has `anchor`, the pin of the anchor that validated the chain. `OBSERVE` reports
+every result, `REQUIRED` reports failures only, and `OFF` reports nothing. The events need RUM: the RUM telemetry handler
 samples them and deduplicates them by identity for each RUM session. Without RUM, no signing
 telemetry is sent. The event never carries flag keys or values, headers, tokens, nonces, certificate
 bytes, serials, URLs or the targeting context.

@@ -32,13 +32,18 @@ internal class ResponseSigningTelemetry(
 ) {
     /**
      * [rule] is a rule code, and [skipped] the sanitized `signing-skipped` reason of an unsigned response. Both are
-     * properties only, so they add no telemetry identity. [skipped] is reported in OBSERVE only.
+     * properties only, so they add no telemetry identity. [skipped] is reported in OBSERVE only. [anchors] is the
+     * `x-dd-feature-flags-signing` value that the client sends. [anchor] is the `pin-sha256` form of the anchor that
+     * validated the chain of a verified response. Both are the same for every install of one build.
      */
+    @Suppress("LongParameterList") // Each value is a separate optional telemetry property.
     fun report(
         mode: ResponseSigningMode,
         failure: ResponseSigningFailureReason?,
         rule: String? = null,
-        skipped: String? = null
+        skipped: String? = null,
+        anchors: String? = null,
+        anchor: String? = null
     ) {
         val modeName = when (mode) {
             ResponseSigningMode.OFF -> null
@@ -54,6 +59,8 @@ internal class ResponseSigningTelemetry(
             "site" to site
         )
         failure?.let { properties["reason"] = it.code }
+        anchors?.let { properties["anchors"] = it }
+        if (failure == null && anchor != null) properties["anchor"] = anchor
         if (failure != null && rule != null) properties["rule"] = rule
         if (failure != null && skipped != null &&
             mode == ResponseSigningMode.OBSERVE

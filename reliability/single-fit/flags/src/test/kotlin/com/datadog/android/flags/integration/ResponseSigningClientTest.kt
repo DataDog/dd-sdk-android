@@ -1114,11 +1114,31 @@ internal class ResponseSigningClientTest {
                 "flags.response_signing observe unverified missing-proof"
             )
         assertThat(signingEvents()).allSatisfy {
-            assertThat(it.keys).isSubsetOf("mode", "result", "reason", "rule", "signing_skipped", "sdk_version", "site")
+            assertThat(it.keys).isSubsetOf(
+                "mode",
+                "result",
+                "reason",
+                "rule",
+                "signing_skipped",
+                "sdk_version",
+                "site",
+                "anchors",
+                "anchor"
+            )
             assertThat(it["mode"]).isEqualTo("observe")
+            assertThat(it["anchors"] as? String).startsWith("profiles=(\"ffe-v1\"), anchors=(:")
         }
         assertThat(signingEvents().map { it["result"] to it["reason"] }.distinct())
             .containsExactlyInAnyOrder("verified" to null, "unverified" to "missing-proof")
+        // Only a verified response names the anchor that validated its chain, and it is one of the sent anchors.
+        signingEvents().forEach { event ->
+            val anchor = event["anchor"] as? String
+            if (event["result"] == "verified") {
+                assertThat(event["anchors"] as? String).contains(":$anchor:")
+            } else {
+                assertThat(anchor).isNull()
+            }
+        }
     }
 
     @ParameterizedTest(name = "expireVerifiedFlags={0}")

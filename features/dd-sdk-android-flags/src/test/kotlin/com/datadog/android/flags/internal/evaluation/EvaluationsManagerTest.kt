@@ -122,6 +122,7 @@ internal class EvaluationsManagerTest {
             expiresAt = verifiedAt + 300,
             responseHeaders = emptyMap(),
             anchorId = "anchor",
+            anchorPin = "pin",
             verifiedEffectiveAt = verifiedAt,
             verifiedElapsedMs = 0L
         )

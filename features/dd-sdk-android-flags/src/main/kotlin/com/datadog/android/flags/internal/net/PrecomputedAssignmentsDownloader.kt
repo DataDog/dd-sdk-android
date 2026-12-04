@@ -134,7 +134,8 @@ internal class PrecomputedAssignmentsDownloader(
                     state.report(
                         verification.failure,
                         verification.rule,
-                        response.header(ResponseSigningState.SIGNING_SKIPPED_HEADER)
+                        response.header(ResponseSigningState.SIGNING_SKIPPED_HEADER),
+                        proof?.anchorPin
                     )
                 }
                 if (prepared != null && !required &&

@@ -103,6 +103,7 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
             expiresAt = parameters.expires,
             responseHeaders = ACT_ON_HEADERS.filter { it in responseValues }.associateWith { responseValues[it] },
             anchorId = verifiedChain.anchorId,
+            anchorPin = verifiedChain.anchorPin,
             verifiedEffectiveAt = maxOf(verifiedChain.verifiedAt, created),
             verifiedElapsedMs = elapsedMs
         )
@@ -428,15 +429,24 @@ internal class ResponseSigningV1(private val verifier: ResponseSigningVerifier) 
             )
         )
 
-        /** [original] with `Accept-Signature` and a `Content-Digest` over the exact body bytes that it sends. */
-        fun prepare(original: Request, nonce: String): Request {
+        /**
+         * [original] with `Accept-Signature` and a `Content-Digest` over the exact body bytes that it sends. A non-null
+         * [signingHint] is the `x-dd-feature-flags-signing` value ([ResponseSigningTrustRoots.signingHeaderValue]). It
+         * is not a covered component.
+         */
+        fun prepare(original: Request, nonce: String, signingHint: String? = null): Request {
             val digest = requestBody(original).signingBytes().sha256().base64()
+
             // The caller handles IllegalStateException as an unsupported request.
             @Suppress("UnsafeThirdPartyFunctionCall")
-            return original.newBuilder()
+            val builder = original.newBuilder()
                 .header("Accept-Signature", acceptSignature(nonce))
                 .header("Content-Digest", "sha-256=:$digest:")
-                .build()
+            // The caller handles IllegalArgumentException as an unsupported request.
+            @Suppress("UnsafeThirdPartyFunctionCall")
+            signingHint?.let { builder.header(ResponseSigningTrustRoots.SIGNING_HEADER, it) }
+            @Suppress("UnsafeThirdPartyFunctionCall")
+            return builder.build()
         }
 
         /** Rule codes 1: the SDK's own request. A failure means the SDK cannot verify any response to it. */

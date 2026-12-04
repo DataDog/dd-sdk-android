@@ -229,6 +229,44 @@ internal class ResponseSigningV1Test {
     }
 
     @Test
+    fun `M build the exact x-dd-feature-flags-signing value W signingHeaderValue() {staging root}`() {
+        // When
+        val value = ResponseSigningTrustRoots.signingHeaderValue(ResponseSigningTrustRoots.STAGING.roots)
+
+        // Then
+        assertThat(value).isEqualTo("profiles=(\"ffe-v1\"), anchors=(:$STAGING_PIN:)")
+    }
+
+    @Test
+    fun `M list one pin per root in pin order W signingHeaderValue() {two roots}`() {
+        // When
+        val value = ResponseSigningTrustRoots.signingHeaderValue(
+            listOf(root(), ResponseSigningTrustRoots.STAGING_ROOT)
+        )
+
+        // Then
+        val testPin = checkNotNull(ResponseSigningTrustRoots.anchorPin(root()))
+        assertThat(value).isEqualTo("profiles=(\"ffe-v1\"), anchors=(:$testPin: :$STAGING_PIN:)")
+    }
+
+    @Test
+    fun `M send x-dd-feature-flags-signing as an unbound header W prepare() {signing hint}`() {
+        // Given
+        val original = baseRequest().build()
+        val hint = ResponseSigningTrustRoots.signingHeaderValue(listOf(root()))
+
+        // When
+        val prepared = ResponseSigningV1.prepare(original, NONCE, hint)
+        val proof = verify(prepared, sign(prepared)).proof
+
+        // Then
+        assertThat(prepared.header(ResponseSigningTrustRoots.SIGNING_HEADER)).isEqualTo(hint)
+        assertThat(ResponseSigningV1.prepare(original, NONCE).header(ResponseSigningTrustRoots.SIGNING_HEADER)).isNull()
+        assertThat(ResponseSigningV1.signedRequest(prepared).nonce).isEqualTo(NONCE)
+        assertThat(checkNotNull(proof).anchorPin).isEqualTo(ResponseSigningTrustRoots.anchorPin(root()))
+    }
+
+    @Test
     fun `M match only the same request W matchesRequest()`() {
         // Given
         val prepared = request()
@@ -390,6 +428,9 @@ internal class ResponseSigningV1Test {
 
     companion object {
         private const val NONCE = "00112233445566778899aabbccddeeff"
+
+        // Base64 SHA-256 of the DER SubjectPublicKeyInfo of the staging root, from openssl.
+        private const val STAGING_PIN = "3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc="
 
         private const val ALG = "ecdsa-p256-sha256"
         private const val SELECTION_IGNORED = "dd-flag-selection-ignored"

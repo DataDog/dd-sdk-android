@@ -70,6 +70,23 @@ internal class ResponseSigningTelemetryTest {
     }
 
     @Test
+    fun `M report the anchors and the validating anchor W report() {anchors}`() {
+        // When
+        testedTelemetry.report(ResponseSigningMode.OBSERVE, null, anchors = ANCHORS, anchor = ANCHOR)
+        testedTelemetry.report(
+            ResponseSigningMode.OBSERVE,
+            ResponseSigningFailureReason.INVALID_CERTIFICATE,
+            anchors = ANCHORS,
+            anchor = ANCHOR
+        )
+
+        // Then: only a verified response has an anchor that validated its chain.
+        assertThat(events().map { it.second["anchors"] }).containsExactly(ANCHORS, ANCHORS)
+        assertThat(events()[0].second["anchor"]).isEqualTo(ANCHOR)
+        assertThat(events()[1].second).doesNotContainKey("anchor")
+    }
+
+    @Test
     fun `M report the skipped reason in observe only W report() {unsigned response}`() {
         // When
         testedTelemetry.report(
@@ -145,6 +162,8 @@ internal class ResponseSigningTelemetryTest {
 
     private companion object {
         const val SITE = "datad0g.com"
+        const val ANCHOR = "3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc="
+        const val ANCHORS = "profiles=(\"ffe-v1\"), anchors=(:$ANCHOR:)"
         const val SDK_VERSION = "3.9.0"
     }
 }

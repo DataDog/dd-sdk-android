@@ -28,7 +28,8 @@ import java.util.Locale
  * [responseHeaders] holds each name of the signed response list, in list order, with its value or null when absent.
  * [verifiedAt] is the device wall clock at verification, [issuedAt] and [expiresAt] the signed proof window, and
  * [verifiedEffectiveAt] the later of issued-at and the verifier clock at verification, all in unix seconds.
- * [verifiedElapsedMs] is the boot-based elapsed time at verification, in milliseconds.
+ * [verifiedElapsedMs] is the boot-based elapsed time at verification, in milliseconds. [anchorPin] is the `pin-sha256`
+ * form of the anchor that validated the chain, for telemetry only.
  */
 internal data class VerifiedResponse(
     val scope: String,
@@ -37,6 +38,7 @@ internal data class VerifiedResponse(
     val expiresAt: Long,
     val responseHeaders: Map<String, String?>,
     val anchorId: String,
+    val anchorPin: String,
     val verifiedEffectiveAt: Long,
     val verifiedElapsedMs: Long
 )
@@ -183,13 +185,15 @@ internal class ResponseSigningVerifier(
     internal class SignedMessage(val message: ByteArray, val signature: ByteArray)
 
     /**
-     * [verifiedAt] is the anchor clock ([effectiveNow]) that the chain was checked at. [signatureValid] is the result
-     * of the Rust core for [SignedMessage], or null for the Kotlin verifier.
+     * [anchorPin] is the `pin-sha256` form of the anchor, for telemetry. [verifiedAt] is the anchor clock
+     * ([effectiveNow]) that the chain was checked at. [signatureValid] is the result of the Rust core for
+     * [SignedMessage], or null for the Kotlin verifier.
      */
     internal class VerifiedChain(
         val leaf: Certificate,
         val intermediates: List<Certificate>,
         val anchorId: String,
+        val anchorPin: String,
         val verifiedAt: Long,
         val signatureValid: Boolean? = null
     )
@@ -277,10 +281,11 @@ internal class ResponseSigningVerifier(
             val core = source() ?: SigningProvider.unavailable()
             rustSignature(core, issuer.bytes, leaf, leafBytes, chainBytes, at, signed)
         }
-        return VerifiedChain(leaf, intermediates, anchorId, at, signatureValid)
+        return VerifiedChain(leaf, intermediates, anchorId, issuer.pin, at, signatureValid)
     }
 
-    private class Issuer(val id: String, val root: Certificate, val bytes: ByteArray)
+    /** [pin] is the `pin-sha256` form of the root, as in [ResponseSigningTrustRoots.anchorPin]. */
+    private class Issuer(val id: String, val root: Certificate, val bytes: ByteArray, val pin: String)
 
     /** The pinned roots that issued [last], the top intermediate. A root needs an SKI; a malformed anchor is skipped. */
     private fun issuers(last: Certificate, crypto: Boolean): List<Issuer> = anchors.mapNotNull { root ->
@@ -295,7 +300,8 @@ internal class ResponseSigningVerifier(
             val parent = certificate(rootBytes)
             parent.requireKeyIdentifiers(root = true)
             val id = rootBytes.signingBytes().sha256().hex()
-            if (last.issuedBy(parent, crypto)) Issuer(id, parent, rootBytes) else null
+            val pin = ResponseSigningTrustRoots.spkiPin(parent.tbs.children[6].encoded)
+            if (last.issuedBy(parent, crypto)) Issuer(id, parent, rootBytes, pin) else null
         } catch (_: GeneralSecurityException) {
             null
         } catch (_: IllegalArgumentException) {
