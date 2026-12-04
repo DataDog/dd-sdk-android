@@ -11,6 +11,7 @@ import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.model.EvaluationContext
 
+@Suppress("TooManyFunctions") // Reads, installation and each age limit are separate operations.
 internal interface FlagsRepository {
     fun getEvaluationContext(): EvaluationContext?
 
