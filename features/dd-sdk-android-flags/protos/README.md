@@ -11,8 +11,7 @@ The Flags feature decodes it with the hand-written decoder in `com.datadog.andro
 
 1. Copy the new `ufc.proto` here.
 2. Update the matching `Ufc*` type: each message has a Kotlin type, and each field a tag constant
-   (`field number shl FIELD_SHIFT or wire type`) and a branch in its `decode` function. `LAST_FIELD` is the largest
-   field number of the message.
+   (`field number shl FIELD_SHIFT or wire type`) and a branch in its `decode` function.
 3. Add the new fields to `src/test/resources/rules/all-fields.txtpb`, encode it again with `protoc` (see the command
    in the file), and check the new fields in `RulesConfigurationDecoderTest`.
 4. Build the schema for `RulesConfigurationDecoderProtobufJavaTest` again. This test compares the decoder with
@@ -25,18 +24,26 @@ The Flags feature decodes it with the hand-written decoder in `com.datadog.andro
 
 ## Decoding rules
 
-The decoder follows proto3, and it is strict, with the same rules as the iOS decoder, so that both SDKs accept and
-reject the same bytes:
+The decoder follows proto3. It accepts and rejects the same bytes as the iOS decoder, which follows SwiftProtobuf:
 
-- Unknown fields are skipped, so that a newer schema does not break an older SDK.
+- Unknown fields are skipped, so that a newer schema does not break an older SDK. A group (the wire types 3 and 4)
+  is skipped like an unknown field, although proto3 has no groups.
+- A known field with another wire type than its schema type is skipped like an unknown field, as in SwiftProtobuf and
+  protobuf-java. The field keeps its default value.
 - A singular message field that appears more than once is merged: later scalars win, repeated fields append, and
   message fields merge again. A oneof case merges with the same case and replaces another case. A map entry replaces
   the entry with the same key.
 - Repeated number fields accept the packed and the unpacked encoding. Enums keep unknown values.
 - The decoder rejects the whole configuration for truncated data, a varint longer than 10 bytes, a length past the
-  end of its message, a field number outside 1 to 2^29 - 1, the wire types 3, 4, 6 and 7 (proto3 has no groups), a
-  known field with another wire type than its schema type, and a string that is not valid UTF-8.
+  end of its message, a field number outside 1 to 2^29 - 1, the wire types 6 and 7, an end-group tag without its
+  start-group tag, a tag of more than 5 bytes in a message (in a map entry or a group, a tag can have up to 10 bytes),
+  messages and groups nested more than 100 levels deep (the top-level message is the first level, and a map entry is
+  not a level), and a string that is not valid UTF-8.
 
-protobuf-java is less strict in four cases: it skips a known field with another wire type and an unknown group, and
-it keeps the low 32 bits of a tag or a length. `RulesConfigurationDecoderProtobufJavaTest` checks these four rules on
-top of protobuf-java.
+`src/test/resources/rules/decoding-cases.tsv` lists cases of these rules, with the results of the iOS decoder.
+`RulesConfigurationDecoderTest` checks that this decoder gives the same results. A change to these rules needs the
+same change in both SDKs and in this file.
+
+protobuf-java is less strict in four cases: it keeps the low 32 bits of a tag or a length, it reads a tag of up to 10
+bytes in a message, and it does not count the top-level message as a nesting level.
+`RulesConfigurationDecoderProtobufJavaTest` checks these four rules on top of protobuf-java.

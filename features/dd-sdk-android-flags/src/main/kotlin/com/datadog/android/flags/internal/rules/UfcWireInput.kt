@@ -22,7 +22,9 @@ internal class UfcWireInput(private val buffer: ByteArray) {
     /** Set by the first malformed read. It is never reset: the whole configuration is invalid. */
     var isMalformed: Boolean = false
 
-    private var position = 0
+    /** The offset of the next byte to read. */
+    var position: Int = 0
+        private set
     private var limit = buffer.size
 
     // One strict UTF-8 decoder and one char buffer, reused for every string of the configuration. The decoder
