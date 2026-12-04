@@ -585,12 +585,7 @@ internal class EvaluationsManager(
                             if (fallback.authorizationProtected) {
                                 assignmentAuthorization.onAssignmentsAccepted(target.assignmentAuthorization)
                             }
-                            val timeoutState = if (fallback.usable) {
-                                FlagsClientState.Stale
-                            } else {
-                                FlagsClientState.Error(error)
-                            }
-                            enqueueState(timeoutState)
+                            enqueueTimeoutState(target, fallback.usable, error)
                         }
                     }
                     enqueueCompletion(claimedResult, error)
@@ -598,6 +593,22 @@ internal class EvaluationsManager(
                 effects.drain()
             }
             completion.armTimeoutCancellation(cancelTimeout)
+        }
+    }
+
+    // Called under the policy lock. Like a failed request, the timeout keeps the age as the cause for the context
+    // of the retired flags.
+    private fun enqueueTimeoutState(
+        target: ExperimentationOptOut.Request,
+        fallbackUsable: Boolean,
+        timeoutError: FlagsInitializationTimeoutException
+    ) {
+        when {
+            flagsRepository.expiredContext() == target.context -> if (!isExpiredError(currentState)) {
+                enqueueState(FlagsClientState.Error(FlagsExpiredException()))
+            }
+            fallbackUsable -> enqueueState(FlagsClientState.Stale)
+            else -> enqueueState(FlagsClientState.Error(timeoutError))
         }
     }
 

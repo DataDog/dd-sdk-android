@@ -2866,6 +2866,7 @@ internal class EvaluationsManagerTest {
     companion object {
         private const val QUEUED_TIMEOUT_MS = 1_000L
         private const val EXPIRE_AFTER_MS = 60_000L
+        private const val INITIALIZATION_TIMEOUT_MS = 2_500L
         private val ENCODED_RESPONSE_JSON = """
             {"data":{"attributes":{
               "obfuscated":true,
@@ -3329,11 +3330,94 @@ internal class EvaluationsManagerTest {
         assertThat(scheduler.cancelled).doesNotContain(inlineTimerIndex + 1)
     }
 
+    @Test
+    fun `M change to Error with the expiry W the initialization timeout runs {flags of the context expired}`() {
+        // Given
+        val fakeContext = EvaluationContext(fakeTargetingKey)
+        var timeout: () -> Unit = {}
+        val testedManager = timeoutExpireAfterManager { timeout = it }
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+        whenever(mockFlagsRepository.expiredContext()) doReturn fakeContext
+        val mockCallback = mock<EvaluationContextCallback>()
+        testedManager.updateEvaluationsForContext(fakeContext, mockCallback)
+
+        // When
+        timeout()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, atLeastOnce()).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsExpiredException::class.java)
+        }
+        verify(mockCallback).onFailure(isA<FlagsInitializationTimeoutException>())
+    }
+
+    @Test
+    fun `M not publish a second Error W the initialization timeout runs {expiry already published}`() {
+        // Given
+        val fakeContext = EvaluationContext(fakeTargetingKey)
+        var timeout: () -> Unit = {}
+        val testedManager = timeoutExpireAfterManager { timeout = it }
+        testedManager.updateEvaluationsForContext(fakeContext)
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+        whenever(mockFlagsRepository.expiredContext()) doReturn fakeContext
+        testedManager.checkAge()
+
+        // When
+        timeout()
+
+        // Then
+        verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
+    }
+
+    @Test
+    fun `M change to Error with the timeout W the initialization timeout runs {flags of another context expired}`() {
+        // Given
+        var timeout: () -> Unit = {}
+        val testedManager = timeoutExpireAfterManager { timeout = it }
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+        whenever(mockFlagsRepository.expiredContext()) doReturn EvaluationContext("other-$fakeTargetingKey")
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // When
+        timeout()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, atLeastOnce()).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error)
+                .isInstanceOf(FlagsInitializationTimeoutException::class.java)
+        }
+    }
+
     // endregion
 
     private fun retireFlags(context: EvaluationContext) {
         whenever(mockFlagsRepository.isExpired()) doReturn true
         whenever(mockFlagsRepository.expiredContext()) doReturn context
+    }
+
+    // The request stays in flight, so only the initialization timeout ends it.
+    private fun timeoutExpireAfterManager(onTimeoutScheduled: (() -> Unit) -> Unit): EvaluationsManager {
+        doAnswer { null }.whenever(mockExecutorService).execute(any())
+        return EvaluationsManager(
+            sdkCore = mockSdkCore,
+            executorService = mockExecutorService,
+            internalLogger = mockInternalLogger,
+            flagsRepository = mockFlagsRepository,
+            assignmentsReader = mockAssignmentsDownloader,
+            precomputeMapper = mockPrecomputeMapper,
+            flagStateManager = mockFlagsStateManager,
+            initializationTimeoutMs = INITIALIZATION_TIMEOUT_MS,
+            initializationTimeoutScheduler = { _, action ->
+                onTimeoutScheduled(action)
+                val noCancel: () -> Unit = {}
+                noCancel
+            },
+            experimentationOptOut = ExperimentationOptOut(),
+            expireAfterMs = EXPIRE_AFTER_MS,
+            ageCheckScheduler = RecordingScheduler()
+        )
     }
 
     private fun expireAfterManager(
