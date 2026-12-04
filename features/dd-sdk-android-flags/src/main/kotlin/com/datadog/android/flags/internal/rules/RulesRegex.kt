@@ -26,6 +26,8 @@ import java.util.regex.PatternSyntaxException
  *   invalid, as on iOS.
  * - A named group `(?P<name>...)` becomes `(?<name>...)`.
  * - `\v` becomes the vertical tab, as in Rust: in Java it is a class of vertical whitespace.
+ * - A `}` that does not end a repetition becomes `\}`. Rust and Java read it as a literal, and Android's ICU engine
+ *   rejects it.
  *
  * Syntax that the Rust crate rejects makes the pattern invalid, as on the server: look-around, atomic groups and
  * backreferences.
@@ -107,6 +109,8 @@ private class RustPatternScanner(private val pattern: String) {
             // Rust's `$` is the end of the text unless multi-line mode is on. Java's also matches before a final `\n`.
             char == '$' -> replace(if (scopes.isMultiline) "$" else "\\z", 1)
             repetition != null -> copy(repetition.value.length)
+            // A literal `}`. Android's ICU engine rejects it unescaped.
+            char == '}' -> replace("\\}", 1)
             else -> copy(1)
         }
         afterQuantifier = isQuantifier
@@ -252,7 +256,9 @@ private class RustPatternScanner(private val pattern: String) {
 
         val INLINE_FLAGS = Regex("\\(\\?([a-zA-Z-]*)([:)])")
         val ASCII_CLASS = Regex("\\[:(\\^?)([a-z]+):]")
-        val REPETITION = Regex("\\{[0-9]+(?:,[0-9]*)?}")
+
+        // The closing `}` is escaped: Android's ICU engine rejects a bare one, so this class would fail to load.
+        val REPETITION = Regex("\\{[0-9]+(?:,[0-9]*)?\\}")
 
         /** `\s` or `\S`, outside a class or as part of one. */
         fun whiteSpace(isNegated: Boolean, isInClass: Boolean): String = when {
