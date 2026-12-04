@@ -21,12 +21,13 @@ import com.datadog.android.flags.internal.selection.FlagSelectionError
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
-import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
@@ -61,6 +62,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 @ExtendWith(MockitoExtension::class, ForgeExtension::class)
+@ForgeConfiguration(ForgeConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 internal class FlagsFeatureTest {
 
@@ -185,16 +187,8 @@ internal class FlagsFeatureTest {
     ) {
         // Given
         testedFeature = FlagsFeature(mockSdkCore, FlagsConfiguration.Builder().trackExposures(trackExposures).build())
-        val flag = PrecomputedFlag(
-            "boolean",
-            "true",
-            true,
-            forge.anAlphabeticalString(),
-            forge.anAlphabeticalString(),
-            JSONObject(),
-            "TARGETING_MATCH"
-        )
-        val context = EvaluationContext(forge.anAlphabeticalString())
+        val flag = forge.getForgery<PrecomputedFlag>()
+        val context = forge.getForgery<EvaluationContext>()
         val flagKey = forge.anAlphabeticalString()
         testedFeature.onInitialize(mockContext)
 
@@ -221,16 +215,8 @@ internal class FlagsFeatureTest {
         forge: Forge
     ) {
         // Given
-        val flag = PrecomputedFlag(
-            "boolean",
-            "true",
-            true,
-            forge.anAlphabeticalString(),
-            forge.anAlphabeticalString(),
-            JSONObject(),
-            "TARGETING_MATCH"
-        )
-        val context = EvaluationContext(forge.anAlphabeticalString())
+        val flag = forge.getForgery<PrecomputedFlag>()
+        val context = forge.getForgery<EvaluationContext>()
         val flagKey = forge.anAlphabeticalString()
         testedFeature.onInitialize(mockContext)
         assertThat(testedFeature.processor.processEvent(flagKey, context, flag)).isFalse()
@@ -633,13 +619,19 @@ internal class FlagsFeatureTest {
 
     companion object {
         @JvmStatic
-        fun trackingConsentTransitions(): List<Arguments> = TrackingConsent.entries.flatMap { previousConsent ->
-            TrackingConsent.entries.map { newConsent ->
-                Arguments.of(
-                    previousConsent,
-                    newConsent,
-                    previousConsent == TrackingConsent.NOT_GRANTED && newConsent != TrackingConsent.NOT_GRANTED
-                )
+        fun trackingConsentTransitions(): List<Arguments> {
+            val clearingTransitions = setOf(
+                TrackingConsent.NOT_GRANTED to TrackingConsent.PENDING,
+                TrackingConsent.NOT_GRANTED to TrackingConsent.GRANTED
+            )
+            return TrackingConsent.entries.flatMap { previousConsent ->
+                TrackingConsent.entries.map { newConsent ->
+                    Arguments.of(
+                        previousConsent,
+                        newConsent,
+                        previousConsent to newConsent in clearingTransitions
+                    )
+                }
             }
         }
 

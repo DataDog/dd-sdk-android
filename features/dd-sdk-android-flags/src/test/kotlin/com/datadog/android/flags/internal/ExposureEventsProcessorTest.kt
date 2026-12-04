@@ -92,9 +92,9 @@ internal class ExposureEventsProcessorTest {
     }
 
     @Test
-    fun `M report a new exposure again W clearExposureCache()`() {
+    fun `M report a new exposure again W clearExposureCache()`(forge: Forge) {
         // Given
-        val fakeContext = EvaluationContext(targetingKey = fakeTargetingKey)
+        val fakeContext = forge.getForgery<EvaluationContext>().copy(targetingKey = fakeTargetingKey)
         assertThat(testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)).isFalse()
         assertThat(testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)).isTrue()
 
@@ -104,6 +104,42 @@ internal class ExposureEventsProcessorTest {
         // Then
         assertThat(testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)).isFalse()
         verify(mockRecordWriter, times(2)).write(any())
+    }
+
+    @Test
+    fun `M clear after an in-flight exposure W clearExposureCache()`(forge: Forge) {
+        // Given
+        val blockingRecordWriter = BlockingRecordWriter()
+        testedProcessor = ExposureEventsProcessor(blockingRecordWriter, mockTimeProvider)
+        val fakeContext = forge.getForgery<EvaluationContext>().copy(targetingKey = fakeTargetingKey)
+        val clearCompleted = CountDownLatch(1)
+
+        val processingThread = Thread {
+            testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
+        }
+        processingThread.start()
+        assertThat(blockingRecordWriter.awaitFirstWriteStarted()).isTrue()
+
+        // When
+        val clearThread = Thread {
+            testedProcessor.clearExposureCache()
+            clearCompleted.countDown()
+        }
+        clearThread.start()
+
+        // Then
+        assertThat(clearCompleted.await(CONCURRENT_WRITE_DETECTION_TIMEOUT_MS, TimeUnit.MILLISECONDS)).isFalse()
+        blockingRecordWriter.releaseFirstWrite()
+        processingThread.join(THREAD_JOIN_TIMEOUT_MS)
+        clearThread.join(THREAD_JOIN_TIMEOUT_MS)
+        assertThat(processingThread.isAlive).isFalse()
+        assertThat(clearThread.isAlive).isFalse()
+        assertThat(clearCompleted.count).isZero()
+        assertThat(testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)).isFalse()
+        assertThat(blockingRecordWriter.completedAllocationKeys).containsExactly(
+            fakeAllocationKey,
+            fakeAllocationKey
+        )
     }
 
     @Test
@@ -793,7 +829,7 @@ internal class ExposureEventsProcessorTest {
             Thread {
                 repeat(10) {
                     Thread.sleep(5)
-                    testedProcessor = ExposureEventsProcessor(mockRecordWriter, mockTimeProvider)
+                    testedProcessor.clearExposureCache()
                 }
             }
         }
