@@ -14,12 +14,16 @@ private const val TELEMETRY_REASON_KEY = "reason"
 private const val FLAG_SELECTION_DROPPED_TELEMETRY_MESSAGE = "Flag selection dropped"
 private const val FLAG_SELECTION_IGNORED_TELEMETRY_MESSAGE = "Flag selection ignored"
 
-internal fun InternalLogger.logDroppedFlagSelection(error: FlagSelectionError) {
+/**
+ * Logs a selection that is not sent, as the browser's `reportDroppedFlagSelection` does. [limit] describes the limit
+ * that the selection exceeds: the limit of [error], or another one, such as the length of the rules request URL.
+ */
+internal fun InternalLogger.logDroppedFlagSelection(error: FlagSelectionError, limit: String = error.limit) {
     log(
         InternalLogger.Level.ERROR,
         InternalLogger.Target.USER,
         {
-            "flagSelection was not sent (${error.reason}: ${error.limit}). " +
+            "flagSelection was not sent (${error.reason}: $limit). " +
                 "Loading the full flag configuration."
         }
     )

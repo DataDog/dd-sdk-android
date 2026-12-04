@@ -8,6 +8,7 @@ package com.datadog.android.flags.internal.net
 
 import androidx.annotation.WorkerThread
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.InternalSdkCore
@@ -70,11 +71,8 @@ internal class PrecomputedConfigurationFetcher(
         val authorization = AssignmentAuthorization(sdkCore.internalLogger, Any()).prepare(requestContext(context))
         val request = ExperimentationOptOut(experimentationOptOutMode).prepare(authorization.context, authorization)
 
-        val datadogContext = if (sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME) != null) {
-            (sdkCore as? InternalSdkCore)?.getDatadogContext(setOf(Feature.RUM_FEATURE_NAME))
-        } else {
-            null
-        } ?: return failure(PrecomputedConfigurationFetchResult.Reason.UNAVAILABLE)
+        val datadogContext = sdkCore.flagsRequestContext()
+            ?: return failure(PrecomputedConfigurationFetchResult.Reason.UNAVAILABLE)
 
         val sequence = fetchSequence.incrementAndGet()
         val diagnostics = Diagnostics(
@@ -192,6 +190,17 @@ internal class PrecomputedConfigurationFetcher(
         const val OPT_OUT_NOT_ACKNOWLEDGED = "The response does not match the requested experimentation opt-out policy."
     }
 }
+
+/**
+ * Returns the SDK context of a standalone configuration request, with the RUM context for the application ID, or null
+ * when Flags is not enabled or the context is not available.
+ */
+internal fun FeatureSdkCore.flagsRequestContext(): DatadogContext? =
+    if (getFeature(Feature.FLAGS_FEATURE_NAME) != null) {
+        (this as? InternalSdkCore)?.getDatadogContext(setOf(Feature.RUM_FEATURE_NAME))
+    } else {
+        null
+    }
 
 /**
  * The outcome of [PrecomputedConfigurationFetcher.fetch].
