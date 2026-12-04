@@ -403,8 +403,8 @@ internal class EvaluationsManager(
                 }
                 // The age stays the cause only for the context of the retired flags. A typed authorization rejection
                 // and a failure for another context report their own error.
-                val retiredForRequest = !authorizationRejected &&
-                    flagsRepository.maxStaleAgeRetiredContext() == request.context
+                val retiredContext = flagsRepository.maxStaleAgeRetiredContext()
+                val retiredForRequest = !authorizationRejected && retiredContext == request.context
                 when {
                     // An Error that already reports the age is not repeated.
                     retiredForRequest -> if (!isMaxStaleAgeError(currentState)) {
@@ -412,7 +412,8 @@ internal class EvaluationsManager(
                     }
                     // The timeout already published Stale for this request. A late failure cannot make that accepted
                     // cache ineligible, but a request that had no timeout fallback still uses the terminal result.
-                    timeoutFallback != null -> Unit
+                    // After maxStaleAge retires the accepted cache, the failure reports its own error.
+                    timeoutFallback != null && retiredContext == null -> Unit
                     fallback.usable -> enqueueState(FlagsClientState.Stale)
                     else -> enqueueState(FlagsClientState.Error(throwable))
                 }

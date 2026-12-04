@@ -1399,6 +1399,70 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
+    fun `M report the authorization rejection W updateEvaluationsForContext() {timeout fallback retired}`() {
+        // Given
+        val token = "header.payload.signature"
+        val requestedContext = EvaluationContext(
+            "subject",
+            mapOf(AssignmentAuthorization.ATTRIBUTE to token, "plan" to "requested")
+        )
+        val sanitizedContext = EvaluationContext("subject", mapOf("plan" to "requested"))
+        val installedContext = EvaluationContext("subject", mapOf("plan" to "cached"))
+        val stateManager = FlagsStateManager(
+            DDCoreStateHolder.create(
+                initialState = FlagsClientState.NotReady,
+                onStateChanged = FlagsStateListener::onStateChanged
+            )
+        )
+        val experimentationOptOut = ExperimentationOptOut()
+        val assignmentAuthorization = AssignmentAuthorization(mockInternalLogger, experimentationOptOut.stateLock)
+        var cacheLoaded = false
+        lateinit var timeoutAction: () -> Unit
+        whenever(mockFlagsRepository.hasConfiguration()).thenAnswer { cacheLoaded }
+        whenever(mockFlagsRepository.getEvaluationContext()) doReturn installedContext
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()).thenAnswer {
+            if (cacheLoaded) FlagsAssignmentsSnapshot(emptyMap(), installedContext) else null
+        }
+        whenever(
+            mockAssignmentsDownloader.readPrecomputedFlags(
+                eq(sanitizedContext),
+                eq(fakeDatadogContext),
+                any(),
+                eq(token)
+            )
+        ).thenAnswer {
+            cacheLoaded = true
+            timeoutAction()
+            retireFlags(installedContext)
+            PrecomputedAssignmentsResult.AuthorizationRejected
+        }
+        val testedManager = EvaluationsManager(
+            sdkCore = mockSdkCore,
+            executorService = mockExecutorService,
+            internalLogger = mockInternalLogger,
+            flagsRepository = mockFlagsRepository,
+            assignmentsReader = mockAssignmentsDownloader,
+            precomputeMapper = mockPrecomputeMapper,
+            flagStateManager = stateManager,
+            initializationTimeoutMs = 2_500L,
+            initializationTimeoutScheduler = { _, action ->
+                timeoutAction = action
+                {}
+            },
+            experimentationOptOut = experimentationOptOut,
+            assignmentAuthorization = assignmentAuthorization
+        )
+
+        // When
+        testedManager.updateEvaluationsForContext(requestedContext)
+
+        // Then
+        val state = stateManager.getCurrentState()
+        check(state is FlagsClientState.Error) { "Expected an Error state, got $state" }
+        assertThat(state.error).isInstanceOf(FlagsAssignmentAuthorizationException::class.java)
+    }
+
+    @Test
     fun `M keep ready state W updateEvaluationsForContext() { newer request completed before timeout }`() {
         // Given
         val mockFirstCallback = mock<EvaluationContextCallback>()
