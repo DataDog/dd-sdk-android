@@ -381,8 +381,8 @@ internal class CertificateChainVerifier(
         const val MAX_INTERMEDIATES: Int = 3
         const val MAX_CERTIFICATE_BYTES: Int = 4096
 
-        // region Rule codes, in check order (ffe-system-test-data
-        // `response-signing/rc-detached/feature-flags-v1/README.md`).
+        // region Rule codes (ffe-system-test-data `response-signing/rc-detached/feature-flags-v1/README.md`).
+        // The checks run in the PROFILE.md "Check order"; this list is not in that order.
         const val CHAIN_COUNT: String = "chain-count"
         const val CERTIFICATE_SIZE: String = "certificate-size"
         const val CERTIFICATE_ENCODING: String = "certificate-encoding"
