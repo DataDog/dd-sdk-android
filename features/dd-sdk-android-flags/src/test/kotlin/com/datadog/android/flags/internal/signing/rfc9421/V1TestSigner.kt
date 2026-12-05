@@ -56,7 +56,7 @@ internal object V1TestSigner {
 
     /** The `Accept-Signature` value of the profile "Request" section. */
     fun acceptSignature(nonce: String = NONCE): String =
-        "ffe=(${REQUIRED.joinToString(" ")});nonce=\"$nonce\";tag=\"$TAG\";alg=\"ecdsa-p256-sha256\""
+        "feature-flags=(${REQUIRED.joinToString(" ")});nonce=\"$nonce\";tag=\"$TAG\";alg=\"ecdsa-p256-sha256\""
 
     fun contentDigest(body: ByteArray): String = "sha-256=:${sha(body).toByteString().base64()}:"
 
@@ -115,8 +115,8 @@ internal object V1TestSigner {
         }.sign()
         return Headers.Builder().apply {
             response.forEach { (name, value) -> add(name, value) }
-            add("Signature-Input", "ffe=$params")
-            add("Signature", "ffe=:${signature(raw(der)).toByteString().base64()}:")
+            add("Signature-Input", "feature-flags=$params")
+            add("Signature", "feature-flags=:${signature(raw(der)).toByteString().base64()}:")
         }.build()
     }
 

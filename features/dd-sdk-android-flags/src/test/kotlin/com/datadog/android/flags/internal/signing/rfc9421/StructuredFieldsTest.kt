@@ -17,7 +17,7 @@ internal class StructuredFieldsTest {
     @Test
     fun `M serialize the parsed form again W dictionary() + serialize()`() {
         // Given
-        val text = "ffe=( \"@status\"  \"x\";req );created=1;n=\"a\\\"b\";t=tok:/x;b=:AQI=:;d=-1.50;f=?0;e"
+        val text = "feature-flags=( \"@status\"  \"x\";req );created=1;n=\"a\\\"b\";t=tok:/x;b=:AQI=:;d=-1.50;f=?0;e"
 
         // When
         val inner = StructuredFields.dictionary(text, RULE).single().second as SfMember.InnerList
@@ -30,10 +30,10 @@ internal class StructuredFieldsTest {
     @Test
     fun `M keep every member of a duplicate key W dictionary()`() {
         // When
-        val members = StructuredFields.dictionary("ffe=1, other=:AA==:,\tffe=2", RULE)
+        val members = StructuredFields.dictionary("feature-flags=1, other=:AA==:,\tfeature-flags=2", RULE)
 
         // Then
-        assertThat(members.map { it.first }).isEqualTo(listOf("ffe", "other", "ffe"))
+        assertThat(members.map { it.first }).isEqualTo(listOf("feature-flags", "other", "feature-flags"))
     }
 
     @Test
@@ -55,26 +55,26 @@ internal class StructuredFieldsTest {
     fun `M fail with the caller rule W dictionary() {input outside RFC 8941}`() {
         // Given
         val invalid = listOf(
-            "ffe=(\"a\");p=1;p=2",
+            "feature-flags=(\"a\");p=1;p=2",
             "Ffe=1",
-            "ffe=1,",
-            "ffe=1 ,ffe=2 x",
-            "ffe=\"é\"",
-            "ffe=\"a\\n\"",
-            "ffe=(\"a\"\"b\")",
-            "ffe=1234567890123456",
-            "ffe=1.2345",
-            "ffe=1234567890123.1",
-            "ffe=:A===:",
-            "ffe=:A:",
-            "ffe=:AQI:",
-            "ffe=:AQJ=:",
-            "ffe=:AQ-_:",
-            "ffe=:AQ I=:",
-            "ffe=:a-b:",
-            "ffe=?2",
-            "ffe=(\"a\"",
-            "ffe=@"
+            "feature-flags=1,",
+            "feature-flags=1 ,feature-flags=2 x",
+            "feature-flags=\"é\"",
+            "feature-flags=\"a\\n\"",
+            "feature-flags=(\"a\"\"b\")",
+            "feature-flags=1234567890123456",
+            "feature-flags=1.2345",
+            "feature-flags=1234567890123.1",
+            "feature-flags=:A===:",
+            "feature-flags=:A:",
+            "feature-flags=:AQI:",
+            "feature-flags=:AQJ=:",
+            "feature-flags=:AQ-_:",
+            "feature-flags=:AQ I=:",
+            "feature-flags=:a-b:",
+            "feature-flags=?2",
+            "feature-flags=(\"a\"",
+            "feature-flags=@"
         )
 
         // When / Then
@@ -88,7 +88,7 @@ internal class StructuredFieldsTest {
     @Test
     fun `M fail with the caller rule W dictionary() {decimal without fraction or tab in string}`() {
         // Given
-        val invalid = listOf("ffe=1.", "ffe=\"a\tb\"")
+        val invalid = listOf("feature-flags=1.", "feature-flags=\"a\tb\"")
 
         // When / Then
         invalid.forEach { text ->

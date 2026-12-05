@@ -118,13 +118,13 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
 
     // Step 3: proof field syntax, presence and uniqueness (rule 7).
     private fun proof(headers: Headers): Proof {
-        val inputs = ffeMembers(headers.values(SIGNATURE_INPUT_HEADER), SIGNATURE_INPUT_SYNTAX).map { member ->
+        val inputs = labelMembers(headers.values(SIGNATURE_INPUT_HEADER), SIGNATURE_INPUT_SYNTAX).map { member ->
             val inner = member as? SfMember.InnerList
             v1Check(inner?.items?.all { it.value is SfBareItem.Text } == true, SIGNATURE_INPUT_SYNTAX)
             inner ?: v1Failure(SIGNATURE_INPUT_SYNTAX)
         }
         // Rule 6: the signature member has no parameters.
-        val signatures = ffeMembers(headers.values(SIGNATURE_HEADER), SIGNATURE_SYNTAX).map { member ->
+        val signatures = labelMembers(headers.values(SIGNATURE_HEADER), SIGNATURE_SYNTAX).map { member ->
             v1Check(member.parameters.isEmpty(), SIGNATURE_SYNTAX)
             ((member as? SfMember.Item)?.value as? SfBareItem.Bytes)?.value ?: v1Failure(SIGNATURE_SYNTAX)
         }
@@ -242,7 +242,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
 
     @Suppress("TooManyFunctions") // Request checks and Structured Fields helpers stay together.
     companion object {
-        const val LABEL = "ffe"
+        const val LABEL = "feature-flags"
         const val TAG = "datadog.feature-flags.precomputed-assignments.v1"
         const val ALG = "ecdsa-p256-sha256"
         const val ACCEPT_SIGNATURE_HEADER = "accept-signature"
@@ -424,7 +424,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         private fun acceptSignature(headers: Headers): SignedRequest {
             val lines = headers.values(ACCEPT_SIGNATURE_HEADER)
             v1Check(lines.size == 1, ACCEPT_SIGNATURE)
-            // Exactly one member, label `ffe`; another label is a reject.
+            // Exactly one member, label `feature-flags`; another label is a reject.
             val members = StructuredFields.dictionary(lines[0], ACCEPT_SIGNATURE)
             v1Check(members.size == 1 && members[0].first == LABEL, ACCEPT_SIGNATURE)
             val inner = members[0].second as? SfMember.InnerList ?: v1Failure(ACCEPT_SIGNATURE)
@@ -452,8 +452,8 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
             Component(name, request)
         }
 
-        /** Every member `ffe` of every field line, in order; a syntax error in any line fails. */
-        private fun ffeMembers(lines: List<String>, rule: String): List<SfMember> =
+        /** Every member `feature-flags` of every field line, in order; a syntax error in any line fails. */
+        private fun labelMembers(lines: List<String>, rule: String): List<SfMember> =
             lines.flatMap { line -> StructuredFields.dictionary(line, rule).filter { it.first == LABEL } }
                 .map { it.second }
 

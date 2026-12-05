@@ -179,6 +179,8 @@ internal class ResponseSigningV1ConformanceTest {
             "name-constraints-permitted",
             "leaf-san",
             "leaf-site-host",
+            "intermediate-san",
+            "certificate-serial",
             "certificate-time"
         )
 
