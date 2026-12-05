@@ -29,7 +29,8 @@ import dev.openfeature.kotlin.sdk.exceptions.ErrorCode as OpenFeatureErrorCode
 internal class DatadogEvaluationDetailsAdapterTest {
 
     @Test
-    fun `M rehydrate scalar policy and routed feature metadata W adapter()`() {
+    fun `M rehydrate scalar policy and routed feature metadata W toDatadogFlagEvaluationDetails()`() {
+        // Given
         val metadata = EvaluationMetadata.builder()
             .putDouble(DatadogEvaluationMetadata.EVALUATION_TIMESTAMP, 123.0)
             .putString(DatadogEvaluationMetadata.EVALUATIONS_POLICY, "PSEUDONYMOUS")
@@ -46,8 +47,10 @@ internal class DatadogEvaluationDetailsAdapterTest {
             metadata = metadata
         )
 
+        // When
         val result = details.toDatadogFlagEvaluationDetails(fallbackTimestampMs = 999)
 
+        // Then
         assertThat(result.evaluatedAtMs).isEqualTo(123)
         assertThat(result.valueType).isEqualTo(FlagValueType.BOOLEAN)
         assertThat(result.telemetryPolicy).isEqualTo(
@@ -59,7 +62,8 @@ internal class DatadogEvaluationDetailsAdapterTest {
     }
 
     @Test
-    fun `M fail malformed policy closed and retain root W adapter()`() {
+    fun `M fail malformed policy closed and retain root W toDatadogFlagEvaluationDetails()`() {
+        // Given
         val warnings = mutableListOf<String>()
         val metadata = EvaluationMetadata.builder()
             .putBoolean(DatadogEvaluationMetadata.EVALUATIONS_POLICY, true)
@@ -67,12 +71,47 @@ internal class DatadogEvaluationDetailsAdapterTest {
             .build()
         val details = FlagEvaluationDetails(flagKey = "flag", value = false, metadata = metadata)
 
+        // When
         val result = details.toDatadogFlagEvaluationDetails(100, warnings::add)
 
+        // Then
         assertThat(result.telemetryPolicy).isEqualTo(
             TelemetryPolicy(TelemetryDetailLevel.NONE, TelemetryDetailLevel.NONE)
         )
         assertThat(warnings).hasSize(2)
+    }
+
+    @Test
+    fun `M normalize nested OpenFeature values W adapter`(forge: Forge) {
+        // Given
+        val fakeFlagKey = forge.anAlphabeticalString()
+        val fakeString = forge.anAlphabeticalString()
+        val fakeInteger = forge.anInt()
+        val fakeDouble = forge.aDouble()
+        val details = FlagEvaluationDetails(
+            flagKey = fakeFlagKey,
+            value = Value.Structure(
+                mapOf(
+                    "nested" to Value.List(
+                        listOf(
+                            Value.String(fakeString),
+                            Value.Integer(fakeInteger),
+                            Value.Double(fakeDouble),
+                            Value.Boolean(true),
+                            Value.Null
+                        )
+                    )
+                )
+            )
+        )
+
+        // When
+        val result = details.toDatadogFlagEvaluationDetails(fallbackTimestampMs = 1)
+
+        // Then
+        assertThat(result.value).isEqualTo(
+            mapOf("nested" to listOf(fakeString, fakeInteger, fakeDouble, true, null))
+        )
     }
 
     @Test

@@ -62,45 +62,86 @@ internal class ExposureEventsProcessor(
         }
     }
 
-    override fun processEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): Boolean {
-        val cacheKey = CacheKey(targetingKey = context.targetingKey, flagKey = flagKey)
-        val cacheValue = data.toCacheValue()
+    override fun isExposureRecorded(
+        flagKey: String,
+        context: EvaluationContext,
+        allocationKey: String,
+        variantKey: String,
+        serialId: Long?
+    ): Boolean = synchronized(exposuresSentCache) {
+        exposuresSentCache[CacheKey(context.targetingKey, flagKey)] ==
+            CacheValue(allocationKey, variantKey, serialId)
+    }
 
-        synchronized(exposuresSentCache) {
-            // While a grant is queued, a miss can duplicate an exposure; a denied-cache hit can lose a one-time exposure.
-            val isRecorded = exposuresSentCache[cacheKey] == cacheValue
-            if (!isRecorded) {
-                if (writeEvents) writeExposureEvent(buildExposureEvent(flagKey, context, data))
-                @Suppress("UnsafeThirdPartyFunctionCall") // safe - non-null key and value
-                exposuresSentCache.put(cacheKey, cacheValue)
+    override fun admitExposure(
+        flagKey: String,
+        context: EvaluationContext,
+        allocationKey: String,
+        variantKey: String,
+        serialId: Long?,
+        features: Map<String, Any>
+    ): Boolean {
+        val cacheKey = CacheKey(context.targetingKey, flagKey)
+        val cacheValue = CacheValue(allocationKey, variantKey, serialId)
+        return synchronized(exposuresSentCache) {
+            if (exposuresSentCache[cacheKey] == cacheValue) return@synchronized true
+            if (writeEvents) {
+                writeExposureEvent(
+                    buildExposureEvent(flagKey, context, allocationKey, variantKey, serialId, features)
+                )
             }
-            return isRecorded
+            @Suppress("UnsafeThirdPartyFunctionCall")
+            exposuresSentCache.put(cacheKey, cacheValue)
+            false
         }
     }
 
-    private fun UnparsedFlag.toCacheValue() = CacheValue(
-        allocationKey = allocationKey,
-        variationKey = variationKey,
-        serialId = serialId
-    )
+    override fun processEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): Boolean {
+        val isRecorded = isExposureRecorded(
+            flagKey,
+            context,
+            data.allocationKey,
+            data.variationKey,
+            data.serialId
+        )
+        return if (!isRecorded) {
+            admitExposure(
+                flagKey,
+                context,
+                data.allocationKey,
+                data.variationKey,
+                data.serialId,
+                (data as? UnparsedFlagWithFeatures)?.features
+                    ?.forDestination(SplitFeatureDestinations.DESTINATION_EXPOSURE)
+                    .orEmpty()
+            )
+        } else {
+            true
+        }
+    }
 
-    private fun buildExposureEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): ExposureEvent {
+    private fun buildExposureEvent(
+        flagKey: String,
+        context: EvaluationContext,
+        allocationKey: String,
+        variantKey: String,
+        serialId: Long?,
+        features: Map<String, Any>
+    ): ExposureEvent {
         val now = timeProvider.getDeviceTimestampMillis()
         return ExposureEvent(
             timestamp = now,
-            allocation = ExposureEvent.Identifier(data.allocationKey),
+            allocation = ExposureEvent.Identifier(allocationKey),
             flag = ExposureEvent.Identifier(flagKey),
-            variant = ExposureEvent.Identifier(data.variationKey),
+            variant = ExposureEvent.Identifier(variantKey),
             subject = ExposureEvent.Subject(
                 id = context.targetingKey,
                 attributes = ExposureEvent.Attributes(
                     additionalProperties = context.attributes.toMutableMap()
                 )
             ),
-            serialId = data.serialId,
-            features = (data as? UnparsedFlagWithFeatures)?.features
-                ?.forDestination(SplitFeatureDestinations.DESTINATION_EXPOSURE)
-                ?.takeIf { it.isNotEmpty() }
+            serialId = serialId,
+            features = features.takeIf { it.isNotEmpty() }
                 ?.let { ExposureEvent.Features(it.toMutableMap<String, Any?>()) }
         )
     }

@@ -51,8 +51,10 @@ import dev.openfeature.kotlin.sdk.FeatureProvider
  * val isEnabled = client.getBooleanValue("my-feature", false)
  * ```
  *
- * When enabled, only Boolean `true` in `dd_evaluation_telemetry_opt_out` suppresses new evaluation
- * telemetry and automatic RUM flag annotations. Suppression does not change exposure logging or flag values.
+ * When enabled, Boolean `true` in `dd_evaluation_telemetry_opt_out` removes identifiable data from new Flags evaluation
+ * EVP events. Evaluation counts and automatic RUM flag annotations may still be emitted. Ordinary RUM user and session
+ * identity is unaffected.
+ * This does not change exposure logging or flag values.
  * The attribute remains available for targeting and exposures. Context changes use the normal assignment refresh path.
  * The telemetry decision applies immediately, including while an assignment refresh is pending or fails.
  *

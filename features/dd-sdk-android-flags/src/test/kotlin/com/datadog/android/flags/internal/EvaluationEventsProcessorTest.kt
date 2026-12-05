@@ -120,6 +120,35 @@ internal class EvaluationEventsProcessorTest {
     }
 
     @Test
+    fun `M preserve captured evaluation time W processEvaluationAt() then flush()`() {
+        // Given
+        val evaluatedAtMs = fakeTimestamp - 1_000
+
+        // When
+        testedProcessor.processEvaluationAt(
+            flagKey = fakeFlagKey,
+            context = fakeContext,
+            rumApplicationId = fakeApplicationId,
+            rumViewName = fakeViewName,
+            variantKey = fakeVariantKey,
+            allocationKey = fakeAllocationKey,
+            errorCode = null,
+            errorMessage = null,
+            observeFullEvaluationData = false,
+            telemetryTargetingKey = fakeContext.targetingKey,
+            preparedTargetingKey = null,
+            features = emptyMap(),
+            evaluatedAtMs = evaluatedAtMs
+        )
+        testedProcessor.flush()
+
+        // Then
+        val event = captureWrittenEvents().single()
+        assertThat(event.firstEvaluation).isEqualTo(evaluatedAtMs)
+        assertThat(event.lastEvaluation).isEqualTo(evaluatedAtMs)
+    }
+
+    @Test
     fun `M trigger auto-flush W processEvaluation() { max aggregations reached }`() {
         val maxAggregations = 5
         val aggregator = EvaluationAggregator(maxAggregations)

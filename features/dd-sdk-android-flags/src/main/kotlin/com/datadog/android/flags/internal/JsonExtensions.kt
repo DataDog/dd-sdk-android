@@ -49,7 +49,7 @@ internal fun JSONObject.toMap(): Map<String, Any?> {
         val key = keys.next()
         // Safe: Key exists because it came from keys() iterator
         @Suppress("UnsafeThirdPartyFunctionCall")
-        result[key] = convertJsonValue(this.get(key))
+        result[key] = this.get(key).toPlainJsonValue()
     }
 
     return result
@@ -74,7 +74,7 @@ internal fun JSONArray.toList(): List<Any?> {
     for (i in 0 until this.length()) {
         // Safe: Index is within bounds (0 until length)
         @Suppress("UnsafeThirdPartyFunctionCall")
-        result.add(convertJsonValue(this.get(i)))
+        result.add(this.get(i).toPlainJsonValue())
     }
 
     return result
@@ -154,12 +154,16 @@ private fun convertToJsonValue(value: Any?): Any = when (value) {
  * - Primitives → String, Int, Long, Double, Boolean
  * - JSONObject.NULL → null
  *
- * @param value The value from JSONObject or JSONArray
  * @return The converted value with no JSON types
  */
-private fun convertJsonValue(value: Any?): Any? = when (value) {
+internal fun Any?.toPlainJsonValue(): Any? = when (this) {
     JSONObject.NULL -> null
-    is JSONObject -> value.toMap()
-    is JSONArray -> value.toList()
-    else -> value // Primitives: String, Int, Long, Double, Boolean, or null
+    is JSONObject -> toMap()
+    is JSONArray -> toList()
+    is Map<*, *> -> entries.associate { (key, value) -> key.toString() to value.toPlainJsonValue() }
+    is List<*> -> {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Safe: plain in-memory collection transformation
+        map { it.toPlainJsonValue() }
+    }
+    else -> this // Primitives: String, Int, Long, Double, Boolean, or null
 }

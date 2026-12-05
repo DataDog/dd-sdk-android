@@ -26,6 +26,7 @@ import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
+import com.google.gson.JsonObject
 import dev.openfeature.kotlin.sdk.ImmutableContext
 import dev.openfeature.kotlin.sdk.Value
 import fr.xgouchet.elmyr.Forge
@@ -93,7 +94,9 @@ internal class EvaluationTelemetryTest {
         assertThat(assigned.flagMetadata).containsEntry("__dd_observe_full_evaluation_data", consent)
         assertThat(missing.flagMetadata).containsEntry("__dd_observe_full_evaluation_data", consent)
         val evaluationEvents = fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME)
-        if (!optedOut) {
+        if (optedOut) {
+            assertAnonymous(evaluationEvents)
+        } else {
             assertThat(evaluationEvents.map { it["targeting_key"].asString }).allMatch {
                 if (consent) it == fakeTargetingKey else it.startsWith("sha256_") && it != fakeTargetingKey
             }
@@ -101,8 +104,9 @@ internal class EvaluationTelemetryTest {
                 .isEqualTo("FLAG_NOT_FOUND")
         }
         assertThat(missing.errorCode).isEqualTo(ErrorCode.FLAG_NOT_FOUND)
-        assertThat(fixture.evaluationCount()).isEqualTo(if (optedOut) 0 else 2)
-        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(if (optedOut) 0 else 1)
+        assertThat(fixture.evaluationCount()).isEqualTo(2)
+        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME))
+            .hasSize(1)
         val exposure = fixture.events(Feature.FLAGS_FEATURE_NAME).single()
         assertThat(exposure["flag"].asJsonObject["key"].asString).isEqualTo(fakeFlagKey)
         assertThat(exposure["subject"].asJsonObject["id"].asString).isEqualTo(fakeTargetingKey)
@@ -150,8 +154,8 @@ internal class EvaluationTelemetryTest {
                 .getJSONObject("data").getJSONObject("attributes")
                 .getJSONObject("subject").getJSONObject("targeting_attributes")
             assertThat(attributes.getString(CONTROL)).isEqualTo((!optedOut).toString())
-            assertThat(fixture.evaluationCount()).isEqualTo(if (optedOut) 1 else 0)
-            assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(if (optedOut) 1 else 0)
+            assertThat(fixture.evaluationCount()).isEqualTo(1)
+            assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(1)
             assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(1)
         } finally {
             executor.shutdownNow()
@@ -181,8 +185,8 @@ internal class EvaluationTelemetryTest {
         // Then
         assertThat(previous.value).isTrue()
         assertThat(updated.value).isTrue()
-        assertThat(rumWhilePending).isZero()
-        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertThat(rumWhilePending).isEqualTo(1)
+        assertThat(fixture.evaluationCount()).isEqualTo(2)
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(2)
     }
 
@@ -204,8 +208,9 @@ internal class EvaluationTelemetryTest {
         // Then
         assertThat(refresh.isFailure).isTrue()
         assertThat(result.value).isTrue()
-        assertThat(fixture.evaluationCount()).isZero()
-        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).isEmpty()
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
+        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(1)
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(1)
     }
 
@@ -256,8 +261,9 @@ internal class EvaluationTelemetryTest {
         assertThat(exposures).hasSize(1)
         assertThat(exposures.single().getAsJsonObject("subject").getAsJsonObject("attributes")[CONTROL].asString)
             .isEqualTo("true")
-        assertThat(fixture.evaluationCount()).isEqualTo(if (activated) 0 else 1)
-        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(if (activated) 0 else 1)
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        if (activated) assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
+        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(1)
     }
 
     @ParameterizedTest
@@ -276,8 +282,9 @@ internal class EvaluationTelemetryTest {
         // Then
         val suppressed = fakeControl == Value.Boolean(true)
         assertThat(result.value).isTrue()
-        assertThat(fixture.evaluationCount()).isEqualTo(if (suppressed) 0 else 1)
-        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(if (suppressed) 0 else 1)
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        if (suppressed) assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
+        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(1)
         val exposures = fixture.events(Feature.FLAGS_FEATURE_NAME)
         assertThat(exposures).hasSize(1)
         val attributes = requestAttributes()
@@ -308,8 +315,9 @@ internal class EvaluationTelemetryTest {
         assertThat(structure).containsEntry("assigned", true)
         assertThat(json.getBoolean("assigned")).isTrue()
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(5)
-        assertThat(fixture.evaluationCount()).isZero()
-        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).isEmpty()
+        assertThat(fixture.evaluationCount()).isEqualTo(6)
+        assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
+        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(6)
     }
 
     @ParameterizedTest
@@ -330,7 +338,8 @@ internal class EvaluationTelemetryTest {
         // Then
         assertThat(result.value).isEqualTo(defaultValue)
         assertThat(result.errorCode).isEqualTo(expectedError)
-        assertThat(fixture.evaluationCount()).isEqualTo(if (optedOut) 0 else 1)
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        if (optedOut) assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).isEmpty()
     }
 
@@ -347,7 +356,8 @@ internal class EvaluationTelemetryTest {
         // Then
         assertThat(result.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
         assertThat(result.value).isFalse()
-        assertThat(fixture.evaluationCount()).isZero()
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
     }
 
     @Test
@@ -362,8 +372,10 @@ internal class EvaluationTelemetryTest {
 
         // Then
         assertThat(result.value).isTrue()
-        assertThat(fixture.stubCore.telemetryEventsWritten()).hasSize(diagnosticsBefore + 1)
-        assertThat(fixture.evaluationCount()).isZero()
+        assertThat(fixture.stubCore.telemetryEventsWritten().drop(diagnosticsBefore).map { it.message })
+            .anyMatch { it.startsWith("Unknown resolution reason: FUTURE_REASON") }
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
     }
 
     @Test
@@ -378,7 +390,8 @@ internal class EvaluationTelemetryTest {
         // Then
         assertThat(result.value).isTrue()
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).isEmpty()
-        assertThat(fixture.evaluationCount()).isZero()
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
     }
 
     @Test
@@ -437,7 +450,7 @@ internal class EvaluationTelemetryTest {
         assertThat(first.flagMetadata["__dd_telemetry_policy.evaluations"]).isEqualTo("ANONYMOUS")
         assertThat(result.flagMetadata["__dd_telemetry_policy.evaluations"]).isNotEqualTo("ANONYMOUS")
         assertThat(updatedSnapshot).isEqualTo(snapshot)
-        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertThat(fixture.evaluationCount()).isEqualTo(2)
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(1)
         assertThat(fixture.stubCore.requestsSent()).hasSize(1)
     }
@@ -461,8 +474,9 @@ internal class EvaluationTelemetryTest {
         // Then
         assertThat(refresh.isFailure).isTrue()
         assertThat(result.value).isTrue()
-        assertThat(fixture.evaluationCount()).isEqualTo(if (optedOut) 0 else 1)
-        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(if (optedOut) 0 else 1)
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        if (optedOut) assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
+        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(1)
     }
 
     @ParameterizedTest
@@ -489,8 +503,9 @@ internal class EvaluationTelemetryTest {
         // Then
         assertThat(wasPending).isTrue()
         assertThat(result.value).isTrue()
-        assertThat(fixture.evaluationCount()).isEqualTo(if (optedOut) 0 else 1)
-        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(if (optedOut) 0 else 1)
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        if (optedOut) assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
+        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(1)
     }
 
     @Test
@@ -516,8 +531,9 @@ internal class EvaluationTelemetryTest {
         // Then
         assertThat(latestWasPending).isTrue()
         assertThat(result.value).isTrue()
-        assertThat(fixture.evaluationCount()).isZero()
-        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).isEmpty()
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
+        assertThat(fixture.stubCore.eventsReceived(Feature.RUM_FEATURE_NAME)).hasSize(1)
     }
 
     @Test
@@ -533,7 +549,7 @@ internal class EvaluationTelemetryTest {
 
         // Then
         assertThat(result).isTrue()
-        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertThat(fixture.evaluationCount()).isEqualTo(2)
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(1)
     }
 
@@ -553,7 +569,7 @@ internal class EvaluationTelemetryTest {
         // Then
         assertThat(suppressed.value).isTrue()
         assertThat(allowed.value).isTrue()
-        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertThat(fixture.evaluationCount()).isEqualTo(2)
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(2)
     }
 
@@ -573,7 +589,8 @@ internal class EvaluationTelemetryTest {
         // Then
         assertThat(result.value).isTrue()
         assertThat(result.reason).isEqualTo(ResolutionReason.CACHED)
-        assertThat(fixture.evaluationCount()).isZero()
+        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertAnonymous(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
         val exposures = fixture.events(Feature.FLAGS_FEATURE_NAME)
         assertThat(exposures).hasSize(1)
         assertThat(exposures.single().getAsJsonObject("subject").getAsJsonObject("attributes")[CONTROL].asString)
@@ -616,7 +633,7 @@ internal class EvaluationTelemetryTest {
         assertThat(result.value).isTrue()
         assertThat(fixture.stubCore.requestsSent()).hasSize(2)
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(1)
-        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertThat(fixture.evaluationCount()).isEqualTo(2)
     }
 
     @Test
@@ -648,7 +665,7 @@ internal class EvaluationTelemetryTest {
                     .getJSONObject("subject").getJSONObject("targeting_attributes").getString(CONTROL)
             }
         ).containsExactly("false", "true")
-        assertThat(fixture.evaluationCount()).isEqualTo(1)
+        assertThat(fixture.evaluationCount()).isEqualTo(2)
     }
 
     private fun encodedResponse(key: String, value: Boolean, salt: String): String {
@@ -682,6 +699,14 @@ internal class EvaluationTelemetryTest {
         .getJSONObject(
             "data"
         ).getJSONObject("attributes").getJSONObject("subject").getJSONObject("targeting_attributes")
+
+    private fun assertAnonymous(events: List<JsonObject>) {
+        assertThat(events).isNotEmpty()
+        events.forEach { event ->
+            assertThat(event.has("targeting_key")).isFalse()
+            assertThat(event.getAsJsonObject("context").has("evaluation")).isFalse()
+        }
+    }
 
     companion object {
         @JvmStatic

@@ -98,8 +98,7 @@ internal class ExposureHookTest {
     @StringForgery
     lateinit var fakeWrapperName: String
 
-    @StringForgery
-    lateinit var fakeOtherSubject: String
+    private val fakeOtherSubject = "other-subject"
 
     @StringForgery
     lateinit var fakeAttributeKey: String
@@ -315,8 +314,8 @@ internal class ExposureHookTest {
         fixture.flush()
 
         // Then
-        assertThat(evaluations.map { it.shouldSend() }).containsExactly(true, false)
-        assertThat(evaluations.map { it.isCacheHit }).containsExactly(false, true)
+        assertThat(evaluations.map { it.shouldSend() }).containsExactly(true, true)
+        assertThat(evaluations.map { it.isCacheHit }).containsExactly(false, false)
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(1)
     }
 
@@ -449,8 +448,15 @@ internal class ExposureHookTest {
         val callbackContext = checkNotNull(evaluation.evaluationContext)
         assertThat(callbackContext.asMap()).doesNotContainKey(ASSIGNMENT_TOKEN_ATTRIBUTE)
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).isEmpty()
-        assertThat(fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME).single().toString())
-            .doesNotContain(ASSIGNMENT_TOKEN_ATTRIBUTE, ASSIGNMENT_TOKEN, REPLACEMENT_ASSIGNMENT_TOKEN)
+        val evaluationEvent = fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME).single()
+        assertThat(evaluationEvent["targeting_key"].asString).isEqualTo(HASHED_SUBJECT)
+        assertThat(evaluationEvent.toString())
+            .doesNotContain(
+                fakeOtherSubject,
+                ASSIGNMENT_TOKEN_ATTRIBUTE,
+                ASSIGNMENT_TOKEN,
+                REPLACEMENT_ASSIGNMENT_TOKEN
+            )
     }
 
     @Test
@@ -628,6 +634,8 @@ internal class ExposureHookTest {
     companion object {
         private const val FLAG = "holdout-flag"
         private const val SUBJECT = "subject"
+        private const val HASHED_SUBJECT =
+            "sha256_a9491f4c1bf7b0cffbadcba2db8f028e4b3f2867cb59e1f3a0bc1968f3c51242"
         private const val ALLOCATION = "holdout-allocation"
         private const val INNER_FLAG = "inner-flag"
         private const val ASSIGNMENT_TOKEN_ATTRIBUTE = "dd_assignment_token"
@@ -642,7 +650,7 @@ internal class ExposureHookTest {
         fun wrappers(): List<Arguments> = listOf(
             Arguments.of(DELEGATES_ALL, true, 1, 1),
             Arguments.of(OWN_METADATA, true, 1, 0),
-            Arguments.of(DROPS_HOOKS, true, 1, 1),
+            Arguments.of(DROPS_HOOKS, true, 0, 1),
             Arguments.of(DROPS_HOOKS, false, 0, 0),
             Arguments.of(OWN_METADATA_DROPS_HOOKS, true, 0, 0)
         )

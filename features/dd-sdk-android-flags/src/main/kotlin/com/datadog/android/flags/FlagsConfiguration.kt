@@ -81,10 +81,11 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
-         * Sets whether evaluations should be logged to the dedicated evaluations intake endpoint.
+         * Sets whether evaluations should be logged to the dedicated evaluations intake endpoint and RUM.
          *
          * Evaluation logging captures aggregated metrics about all flag evaluations, including
-         * frequency, default values, and errors. This is enabled by default.
+         * frequency, default values, and errors. Disabling it also disables automatic RUM flag annotations.
+         * This is enabled by default.
          *
          * @param enabled Whether to enable evaluation logging (default: true).
          * @return this [Builder] instance for method chaining.

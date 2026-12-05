@@ -20,7 +20,7 @@ import dev.openfeature.kotlin.sdk.exceptions.ErrorCode as OpenFeatureErrorCode
 internal fun <T : Any> FlagEvaluationDetails<T>.toDatadogFlagEvaluationDetails(
     fallbackTimestampMs: Long,
     warn: (String) -> Unit = {}
-): DatadogFlagEvaluationDetails<T> {
+): DatadogFlagEvaluationDetails<Any> {
     val policyMetadata = buildMap<String, Any> {
         copyMetadataValue(metadata, DatadogEvaluationMetadata.EVALUATIONS_POLICY)
         copyMetadataValue(metadata, DatadogEvaluationMetadata.EXPOSURES_POLICY)
@@ -32,7 +32,7 @@ internal fun <T : Any> FlagEvaluationDetails<T>.toDatadogFlagEvaluationDetails(
     )
     return DatadogFlagEvaluationDetails(
         flagKey = flagKey,
-        value = value,
+        value = value.toTelemetryValue(),
         valueType = readValueType(metadata.getString(DatadogEvaluationMetadata.VALUE_TYPE), value),
         variant = variant,
         reason = reason ?: "UNKNOWN",
@@ -49,6 +49,19 @@ internal fun <T : Any> FlagEvaluationDetails<T>.toDatadogFlagEvaluationDetails(
         isPresentInAssignment = errorCode == null && variant != null,
         exposureCacheHit = metadata.getBoolean(DatadogEvaluationMetadata.EXPOSURE_CACHE_HIT)
     )
+}
+
+@Suppress("UnsafeThirdPartyFunctionCall") // Value.Instant.asString is a nonthrowing typed conversion.
+private fun Any.toTelemetryValue(): Any? = when (this) {
+    is Value.Boolean -> boolean
+    is Value.Integer -> integer
+    is Value.Double -> double
+    is Value.String -> string
+    is Value.Instant -> asString() ?: toString()
+    is Value.Null -> null
+    is Value.List -> list.map { it.toTelemetryValue() }
+    is Value.Structure -> structure.mapValues { (_, value) -> value.toTelemetryValue() }
+    else -> this
 }
 
 private fun MutableMap<String, Any>.copyMetadataValue(metadata: EvaluationMetadata, key: String) {
