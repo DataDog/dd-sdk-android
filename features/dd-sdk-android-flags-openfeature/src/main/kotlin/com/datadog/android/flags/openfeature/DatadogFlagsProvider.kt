@@ -14,7 +14,7 @@ import com.datadog.android.flags.FlagsInvalidContextException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
-import com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetails
 import com.datadog.android.flags.internal.model.RoutedFeatureMaps
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionReason
@@ -126,7 +126,7 @@ class DatadogFlagsProvider private constructor(
         }
 
         override fun processOpenFeatureTelemetry(
-            details: DatadogFlagEvaluationDetails<*>,
+            details: ExtendedEvaluationDetails<*>,
             context: DatadogEvaluationContext
         ): Boolean? = null
     }

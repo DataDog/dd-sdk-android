@@ -27,6 +27,7 @@ import com.datadog.android.flags.internal.model.DO_LOG_METADATA_KEY
 import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
 import com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails
 import com.datadog.android.flags.internal.model.EVALUATION_TIMESTAMP_METADATA_KEY
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetails
 import com.datadog.android.flags.internal.model.OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY
 import com.datadog.android.flags.internal.model.PUBLIC_HOOK_FEATURE_METADATA_PREFIX
 import com.datadog.android.flags.internal.model.PrecomputedFlag
@@ -380,7 +381,7 @@ internal class DatadogFlagsClient(
     }
 
     override fun processOpenFeatureTelemetry(
-        details: DatadogFlagEvaluationDetails<*>,
+        details: ExtendedEvaluationDetails<*>,
         context: EvaluationContext
     ): Boolean? {
         val currentDetails = if (isCurrentResolutionContext(context)) {
@@ -388,13 +389,20 @@ internal class DatadogFlagsClient(
         } else {
             // The result still describes the assignment that was evaluated, but a context update during
             // the hook chain makes that assignment ineligible for a new exposure.
-            details.copy(exposureCacheHit = null)
+            clearExposureVerdicts(details)
         }
         return telemetryProcessor.process(
             currentDetails,
             context
         )
     }
+
+    private fun <T : Any> clearExposureVerdicts(
+        details: ExtendedEvaluationDetails<T>
+    ): ExtendedEvaluationDetails<T> = details.copy(
+        root = details.root.copy(exposureCacheHit = null),
+        parentEvaluations = details.parentEvaluations.map { it.copy(exposureCacheHit = null) }
+    )
 
     private fun <T : Any> errorResolution(resolution: InternalResolution.Error<T>): ResolutionDetails<T> {
         val evaluatedAtMs = featureSdkCore.timeProvider.getDeviceTimestampMillis()

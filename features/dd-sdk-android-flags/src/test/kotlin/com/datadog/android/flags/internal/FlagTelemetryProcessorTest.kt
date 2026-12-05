@@ -10,11 +10,13 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKeyCache
 import com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetails
 import com.datadog.android.flags.internal.model.TelemetryDetailLevel
 import com.datadog.android.flags.internal.model.TelemetryPolicy
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.utils.verifyLog
+import org.assertj.core.api.Assertions.assertThat
 import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -135,7 +137,7 @@ internal class FlagTelemetryProcessorTest {
         val value = mutableMapOf<String, Any?>("nested" to nested)
 
         // When
-        testedProcessor.process(details(cacheHit = null).copy(value = value), context)
+        testedProcessor.process(details(cacheHit = null, value = value), context)
         nested["enabled"] = false
         value["added"] = true
 
@@ -471,9 +473,178 @@ internal class FlagTelemetryProcessorTest {
         verify(mockExposures, never()).admitExposure(any(), any(), any(), any(), anyOrNull(), any())
     }
 
+    @Test
+    fun `M process parents then root within every channel W process() {extended details}`() {
+        // Given
+        val first = details(false).copy(flagKey = "first", variant = "first-v", allocationKey = "first-a")
+        val second = details(false).copy(
+            flagKey = "second",
+            variant = "second-v",
+            allocationKey = "second-a"
+        )
+        val root = details(false).copy(flagKey = "root", variant = "root-v", allocationKey = "root-a")
+
+        // When
+        testedProcessor.process(ExtendedEvaluationDetails(root, listOf(first, second)), context)
+
+        // Then
+        inOrder(mockEvaluations, mockRum, mockExposures) {
+            verify(mockEvaluations).processEvaluationAt(
+                eq("first"), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+                any(), anyOrNull(), anyOrNull(), any(), eq(123)
+            )
+            verify(mockEvaluations).processEvaluationAt(
+                eq("second"), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+                any(), anyOrNull(), anyOrNull(), any(), eq(123)
+            )
+            verify(mockEvaluations).processEvaluationAt(
+                eq("root"), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+                any(), anyOrNull(), anyOrNull(), any(), eq(123)
+            )
+            verify(mockRum).logEvaluation("first", true)
+            verify(mockRum).logEvaluation("second", true)
+            verify(mockRum).logEvaluation("root", true)
+            verify(mockExposures).admitExposure("first", context, "first-a", "first-v", 7, emptyMap())
+            verify(mockExposures).admitExposure("second", context, "second-a", "second-v", 7, emptyMap())
+            verify(mockExposures).admitExposure("root", context, "root-a", "root-v", 7, emptyMap())
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(TelemetryDetailLevel::class)
+    fun `M apply inherited RUM policy to parent and root W process() {extended details}`(
+        level: TelemetryDetailLevel
+    ) {
+        // Given
+        val policy = TelemetryPolicy(level, TelemetryDetailLevel.NONE)
+        val parent = details(null).copy(flagKey = "parent", telemetryPolicy = policy)
+        val root = details(null).copy(flagKey = "root", telemetryPolicy = policy)
+
+        // When
+        testedProcessor.process(ExtendedEvaluationDetails(root, listOf(parent)), context)
+
+        // Then
+        if (level == TelemetryDetailLevel.NONE) {
+            verify(mockRum, never()).logEvaluation(any(), any())
+        } else {
+            verify(mockRum).logEvaluation("parent", true)
+            verify(mockRum).logEvaluation("root", true)
+        }
+        verify(mockExposures, never()).admitExposure(any(), any(), any(), any(), anyOrNull(), any())
+    }
+
+    @Test
+    fun `M isolate one parent failure from later records and channels W process()`() {
+        // Given
+        doThrow(IllegalStateException("first failed")).whenever(mockEvaluations).processEvaluationAt(
+            eq("first"), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+            any(), anyOrNull(), anyOrNull(), any(), any()
+        )
+        val first = details(false).copy(flagKey = "first", variant = "first-v", allocationKey = "first-a")
+        val second = details(false).copy(flagKey = "second", variant = "second-v", allocationKey = "second-a")
+        val root = details(false).copy(flagKey = "root", variant = "root-v", allocationKey = "root-a")
+
+        // When
+        testedProcessor.process(ExtendedEvaluationDetails(root, listOf(first, second)), context)
+
+        // Then
+        verify(mockEvaluations).processEvaluationAt(
+            eq("second"), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+            any(), anyOrNull(), anyOrNull(), any(), eq(123)
+        )
+        verify(mockEvaluations).processEvaluationAt(
+            eq("root"), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+            any(), anyOrNull(), anyOrNull(), any(), eq(123)
+        )
+        verify(mockRum, times(3)).logEvaluation(any(), any())
+        verify(mockExposures, times(3)).admitExposure(any(), any(), any(), any(), anyOrNull(), any())
+    }
+
+    @Test
+    fun `M suppress all parent mockExposures W process() {root failed}`() {
+        // Given
+        val parent = details(false).copy(flagKey = "parent")
+        val root = details(false).copy(
+            flagKey = "root",
+            reason = "ERROR",
+            errorCode = ErrorCode.GENERAL
+        )
+
+        // When
+        testedProcessor.process(ExtendedEvaluationDetails(root, listOf(parent)), context)
+
+        // Then
+        verify(mockExposures, never()).admitExposure(any(), any(), any(), any(), anyOrNull(), any())
+        verify(mockEvaluations, times(2)).processEvaluationAt(
+            any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+            any(), anyOrNull(), anyOrNull(), any(), eq(123)
+        )
+    }
+
+    @Test
+    fun `M retain parent evaluation but suppress parent RUM and exposure W process() {error reason without code}`() {
+        // Given
+        val parent = details(false).copy(flagKey = "parent", reason = "ERROR", errorCode = null)
+        val root = details(null).copy(flagKey = "root", doLog = false)
+
+        // When
+        testedProcessor.process(ExtendedEvaluationDetails(root, listOf(parent)), context)
+
+        // Then
+        verify(mockEvaluations).processEvaluationAt(
+            eq("parent"), anyOrNull(), isNull(), isNull(), isNull(), anyOrNull(),
+            any(), anyOrNull(), anyOrNull(), any(), eq(123)
+        )
+        verify(mockRum, never()).logEvaluation(eq("parent"), any())
+        verify(mockExposures, never()).admitExposure(eq("parent"), any(), any(), any(), anyOrNull(), any())
+    }
+
+    @Test
+    fun `M admit only explicit parent cache miss W process()`() {
+        // Given
+        val miss = details(false).copy(flagKey = "miss", variant = "miss-v", allocationKey = "miss-a")
+        val hit = details(true).copy(flagKey = "hit", variant = "hit-v", allocationKey = "hit-a")
+        val absent = details(null).copy(flagKey = "absent", variant = "absent-v", allocationKey = "absent-a")
+        val root = details(null).copy(flagKey = "root", doLog = false)
+
+        assertThatExposure(miss, isExposure = true, shouldSend = true)
+        assertThatExposure(hit, isExposure = true, shouldSend = false)
+        assertThatExposure(absent, isExposure = true, shouldSend = false)
+
+        // When
+        testedProcessor.process(ExtendedEvaluationDetails(root, listOf(miss, hit, absent)), context)
+
+        // Then
+        verify(mockExposures).admitExposure("miss", context, "miss-a", "miss-v", 7, emptyMap())
+        verify(mockExposures, times(1)).admitExposure(any(), any(), any(), any(), anyOrNull(), any())
+    }
+
+    private fun assertThatExposure(
+        details: DatadogFlagEvaluationDetails<*>,
+        isExposure: Boolean,
+        shouldSend: Boolean
+    ) {
+        assertThat(details.isExposure()).isEqualTo(isExposure)
+        assertThat(details.shouldSendExposure()).isEqualTo(shouldSend)
+    }
+
     private fun details(cacheHit: Boolean?): DatadogFlagEvaluationDetails<Any> = DatadogFlagEvaluationDetails(
         flagKey = "flag",
         value = true,
+        variant = "variant",
+        reason = "TARGETING_MATCH",
+        evaluatedAtMs = 123,
+        telemetryPolicy = TelemetryPolicy(),
+        allocationKey = "allocation",
+        serialId = 7.0,
+        doLog = true,
+        isPresentInAssignment = true,
+        exposureCacheHit = cacheHit
+    )
+
+    private fun <T : Any> details(cacheHit: Boolean?, value: T) = DatadogFlagEvaluationDetails(
+        flagKey = "flag",
+        value = value,
         variant = "variant",
         reason = "TARGETING_MATCH",
         evaluatedAtMs = 123,

@@ -19,7 +19,10 @@ import com.datadog.android.flags.FlagsInvalidContextException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.StateObservable
 import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
-import com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetails
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetailsWire
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetailsWireEncoder
+import com.datadog.android.flags.internal.model.ParentFlagEvaluationDetailsWire
 import com.datadog.android.flags.internal.model.RoutedFeatureMaps
 import com.datadog.android.flags.internal.model.TelemetryDetailLevel
 import com.datadog.android.flags.model.ErrorCode
@@ -79,6 +82,7 @@ import org.mockito.kotlin.isA
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.lang.management.ManagementFactory
@@ -488,6 +492,30 @@ internal class DatadogFlagsProviderTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun `M skip parent metadata W lifecycle {non-Datadog client}`() = runTest {
+        // Given
+        whenever(mockFlagsClient.resolve("flag", false)).thenReturn(
+            ResolutionDetails(
+                value = true,
+                flagMetadata = mapOf(DatadogEvaluationMetadata.EXTENDED_EVALUATION_DETAILS to "not-json")
+            )
+        )
+        OpenFeatureAPI.setProviderAndWait(
+            provider,
+            ImmutableContext(targetingKey = "subject"),
+            UnconfinedTestDispatcher(testScheduler)
+        )
+
+        // When
+        val result = OpenFeatureAPI.getClient().getBooleanDetails("flag", false)
+
+        // Then
+        assertThat(result.value).isTrue()
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun `M preserve value and report error to final hook W lifecycle {application after hook fails}`() = runTest {
         // Given
         val telemetryClient = mock<DatadogFlagTelemetryClient>()
@@ -535,14 +563,86 @@ internal class DatadogFlagsProviderTest {
         val result = OpenFeatureAPI.getClient().getBooleanDetails("flag", false)
 
         // Then
-        val detailsCaptor = argumentCaptor<DatadogFlagEvaluationDetails<*>>()
+        val detailsCaptor = argumentCaptor<ExtendedEvaluationDetails<*>>()
         verify(telemetryClient).processOpenFeatureTelemetry(detailsCaptor.capture(), isA())
         assertThat(lifecycle).containsExactly("after", "finally")
         assertThat(result.value).isTrue()
         assertThat(result.errorCode).isEqualTo(OpenFeatureErrorCode.GENERAL)
-        assertThat(detailsCaptor.firstValue.value).isEqualTo(true)
-        assertThat(detailsCaptor.firstValue.errorCode).isEqualTo(ErrorCode.GENERAL)
-        assertThat(detailsCaptor.firstValue.exposureCacheHit).isFalse()
+        assertThat(detailsCaptor.firstValue.root.value).isEqualTo(true)
+        assertThat(detailsCaptor.firstValue.root.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(detailsCaptor.firstValue.root.exposureCacheHit).isFalse()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `M retain ordered parent evaluations W lifecycle {application after hook fails}`() = runTest {
+        // Given
+        val telemetryClient = mock<DatadogFlagTelemetryClient>()
+        whenever(telemetryClient.processOpenFeatureTelemetry(any(), any())).thenReturn(null)
+        val evaluatedAtMs = 123L
+        val envelope = checkNotNull(
+            ExtendedEvaluationDetailsWireEncoder.encode(
+                ExtendedEvaluationDetailsWire(
+                    parentEvaluations = listOf(
+                        parentWire("first", cacheHit = false),
+                        parentWire("second", cacheHit = true)
+                    )
+                )
+            )
+        )
+        whenever(telemetryClient.resolveForOpenFeature("flag", false)).thenReturn(
+            DatadogOpenFeatureResolution(
+                ResolutionDetails(
+                    value = true,
+                    variant = "root-variant",
+                    reason = ResolutionReason.TARGETING_MATCH,
+                    flagMetadata = mapOf(
+                        DatadogEvaluationMetadata.EXTENDED_EVALUATION_DETAILS to envelope,
+                        DatadogEvaluationMetadata.EVALUATION_TIMESTAMP to evaluatedAtMs,
+                        DatadogEvaluationMetadata.EVALUATIONS_POLICY to TelemetryDetailLevel.FULL.name,
+                        DatadogEvaluationMetadata.EXPOSURES_POLICY to TelemetryDetailLevel.FULL.name,
+                        DatadogEvaluationMetadata.EXPOSURE_CACHE_HIT to false
+                    )
+                ),
+                EvaluationContext("assignment-subject")
+            )
+        )
+        provider = DatadogFlagsProvider.wrap(mockFlagsClient, mockInternalLogger, telemetryClient)
+        OpenFeatureAPI.addHooks(
+            listOf(
+                object : Hook<Boolean> {
+                    override fun after(
+                        ctx: HookContext<Boolean>,
+                        details: FlagEvaluationDetails<Boolean>,
+                        hints: Map<String, Any>
+                    ) = error("application hook failed")
+                }
+            )
+        )
+        OpenFeatureAPI.setProviderAndWait(
+            provider,
+            ImmutableContext(targetingKey = "hook-subject"),
+            UnconfinedTestDispatcher(testScheduler)
+        )
+
+        // When
+        val result = OpenFeatureAPI.getClient().getBooleanDetails("flag", false)
+
+        // Then
+        val detailsCaptor = argumentCaptor<ExtendedEvaluationDetails<*>>()
+        val contextCaptor = argumentCaptor<EvaluationContext>()
+        verify(telemetryClient).processOpenFeatureTelemetry(detailsCaptor.capture(), contextCaptor.capture())
+        assertThat(result.errorCode).isEqualTo(OpenFeatureErrorCode.GENERAL)
+        assertThat(contextCaptor.firstValue.targetingKey).isEqualTo("assignment-subject")
+        assertThat(detailsCaptor.firstValue.parentEvaluations.map { it.flagKey })
+            .containsExactly("first", "second")
+        assertThat(detailsCaptor.firstValue.parentEvaluations.map { it.evaluatedAtMs })
+            .containsOnly(evaluatedAtMs)
+        assertThat(detailsCaptor.firstValue.parentEvaluations.map { it.telemetryPolicy.evaluations })
+            .containsOnly(TelemetryDetailLevel.FULL)
+        assertThat(detailsCaptor.firstValue.parentEvaluations.map { it.exposureCacheHit })
+            .containsExactly(false, true)
+        assertThat(detailsCaptor.firstValue.root.errorCode).isEqualTo(ErrorCode.GENERAL)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -581,9 +681,9 @@ internal class DatadogFlagsProviderTest {
         OpenFeatureAPI.getClient().getBooleanDetails("flag", false)
 
         // Then
-        val detailsCaptor = argumentCaptor<DatadogFlagEvaluationDetails<*>>()
+        val detailsCaptor = argumentCaptor<ExtendedEvaluationDetails<*>>()
         verify(telemetryClient).processOpenFeatureTelemetry(detailsCaptor.capture(), isA())
-        assertThat(detailsCaptor.firstValue.telemetryPolicy.evaluations).isEqualTo(level)
+        assertThat(detailsCaptor.firstValue.root.telemetryPolicy.evaluations).isEqualTo(level)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -615,9 +715,9 @@ internal class DatadogFlagsProviderTest {
         OpenFeatureAPI.getClient().getBooleanDetails(fakeFlagKey, false)
 
         // Then
-        val detailsCaptor = argumentCaptor<DatadogFlagEvaluationDetails<*>>()
+        val detailsCaptor = argumentCaptor<ExtendedEvaluationDetails<*>>()
         verify(telemetryClient).processOpenFeatureTelemetry(detailsCaptor.capture(), isA())
-        assertThat(detailsCaptor.firstValue.features).isEqualTo(routedFeatures)
+        assertThat(detailsCaptor.firstValue.root.features).isEqualTo(routedFeatures)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -653,14 +753,26 @@ internal class DatadogFlagsProviderTest {
         OpenFeatureAPI.getClient().getObjectDetails(fakeFlagKey, Value.Structure(emptyMap()))
 
         // Then
-        val detailsCaptor = argumentCaptor<DatadogFlagEvaluationDetails<*>>()
+        val detailsCaptor = argumentCaptor<ExtendedEvaluationDetails<*>>()
         verify(telemetryClient).processOpenFeatureTelemetry(detailsCaptor.capture(), isA())
-        assertThat(detailsCaptor.firstValue.value).isEqualTo(
+        assertThat(detailsCaptor.firstValue.root.value).isEqualTo(
             mapOf("nested" to listOf(fakeValue, true))
         )
     }
 
     // region Primitive Type Evaluations
+
+    private fun parentWire(flagKey: String, cacheHit: Boolean) = ParentFlagEvaluationDetailsWire(
+        flagKey = flagKey,
+        value = true,
+        variant = "$flagKey-variant",
+        reason = ResolutionReason.TARGETING_MATCH.name,
+        allocationKey = "$flagKey-allocation",
+        serialId = 7L,
+        doLog = true,
+        isPresentInAssignment = true,
+        exposureCacheHit = cacheHit
+    )
 
     @Test
     fun `M delegate to FlagsClient and convert result W getBooleanEvaluation()`(

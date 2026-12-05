@@ -1,6 +1,6 @@
 interface com.datadog.android.flags.DatadogFlagTelemetryClient
   fun <T: Any> resolveForOpenFeature(flagKey: String, defaultValue: T): DatadogOpenFeatureResolution<T>
-  fun processOpenFeatureTelemetry(details: com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails<*>, context: com.datadog.android.flags.model.EvaluationContext): Boolean?
+  fun processOpenFeatureTelemetry(details: com.datadog.android.flags.internal.model.ExtendedEvaluationDetails<*>, context: com.datadog.android.flags.model.EvaluationContext): Boolean?
 data class com.datadog.android.flags.DatadogOpenFeatureResolution<T: Any>
   constructor(details: com.datadog.android.flags.model.ResolutionDetails<T>, context: com.datadog.android.flags.model.EvaluationContext? = null, features: com.datadog.android.flags.internal.model.RoutedFeatureMaps? = null)
 interface com.datadog.android.flags.EvaluationContextCallback
@@ -80,6 +80,7 @@ class com.datadog.android.flags._FlagsInternalProxy
   class DeferredExposureResolution<T: Any>
     constructor(details: com.datadog.android.flags.model.ResolutionDetails<T>, context: com.datadog.android.flags.model.EvaluationContext?, recordExposure: () -> Boolean??)
 object com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
+  const val EXTENDED_EVALUATION_DETAILS: String
   const val EVALUATION_TIMESTAMP: String
   const val EVALUATIONS_POLICY: String
   const val EXPOSURES_POLICY: String
@@ -107,9 +108,22 @@ data class com.datadog.android.flags.internal.model.RoutedFeatureMaps
   constructor(publicHook: Map<String, Any>? = null, exposureEvent: Map<String, Any>? = null, evaluationEvent: Map<String, Any>? = null)
 data class com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails<T: Any>
   constructor(flagKey: String, value: T? = null, valueType: FlagValueType? = null, variant: String? = null, reason: String, errorCode: com.datadog.android.flags.model.ErrorCode? = null, errorMessage: String? = null, evaluatedAtMs: Long, telemetryPolicy: TelemetryPolicy, allocationKey: String? = null, targetingRuleKey: String? = null, serialId: Number? = null, doLog: Boolean, isPresentInAssignment: Boolean, exposureCacheHit: Boolean? = null, features: RoutedFeatureMaps? = null)
+data class com.datadog.android.flags.internal.model.ExtendedEvaluationDetails<T: Any>
+  constructor(root: DatadogFlagEvaluationDetails<T>, parentEvaluations: List<DatadogFlagEvaluationDetails<*>> = emptyList())
 object com.datadog.android.flags.internal.model.TelemetryPolicyMetadata
   fun writeTo(metadata: MutableMap<String, Any>, policy: TelemetryPolicy)
   fun readFrom(metadata: Map<String, Any>, warn: (String) -> Unit = {}): TelemetryPolicy
+data class com.datadog.android.flags.internal.model.RoutedFeatureWireEntry
+  constructor(key: String, value: Any)
+data class com.datadog.android.flags.internal.model.RoutedFeaturesWire
+  constructor(values: List<RoutedFeatureWireEntry>, publicHook: List<Int>? = null, exposureEvent: List<Int>? = null, evaluationEvent: List<Int>? = null)
+data class com.datadog.android.flags.internal.model.ParentFlagEvaluationDetailsWire
+  constructor(flagKey: String, value: Any? = null, valueType: FlagValueType? = null, variant: String? = null, reason: String, errorCode: com.datadog.android.flags.model.ErrorCode? = null, sanitizedErrorMessage: String? = null, allocationKey: String? = null, targetingRuleKey: String? = null, serialId: Number? = null, doLog: Boolean, isPresentInAssignment: Boolean, exposureCacheHit: Boolean? = null, features: RoutedFeaturesWire? = null)
+data class com.datadog.android.flags.internal.model.ExtendedEvaluationDetailsWire
+  constructor(version: Int = ExtendedEvaluationDetailsWireEncoder.VERSION, parentEvaluations: List<ParentFlagEvaluationDetailsWire>)
+object com.datadog.android.flags.internal.model.ExtendedEvaluationDetailsWireEncoder
+  const val VERSION: Int
+  fun encode(wire: ExtendedEvaluationDetailsWire): String?
 enum com.datadog.android.flags.model.ErrorCode
   - PROVIDER_NOT_READY
   - FLAG_NOT_FOUND

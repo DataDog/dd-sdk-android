@@ -1,5 +1,5 @@
 public abstract interface class com/datadog/android/flags/DatadogFlagTelemetryClient {
-	public abstract fun processOpenFeatureTelemetry (Lcom/datadog/android/flags/internal/model/DatadogFlagEvaluationDetails;Lcom/datadog/android/flags/model/EvaluationContext;)Ljava/lang/Boolean;
+	public abstract fun processOpenFeatureTelemetry (Lcom/datadog/android/flags/internal/model/ExtendedEvaluationDetails;Lcom/datadog/android/flags/model/EvaluationContext;)Ljava/lang/Boolean;
 	public abstract fun resolveForOpenFeature (Ljava/lang/String;Ljava/lang/Object;)Lcom/datadog/android/flags/DatadogOpenFeatureResolution;
 }
 
@@ -167,6 +167,7 @@ public final class com/datadog/android/flags/internal/model/DatadogEvaluationMet
 	public static final field EVALUATION_TIMESTAMP Ljava/lang/String;
 	public static final field EXPOSURES_POLICY Ljava/lang/String;
 	public static final field EXPOSURE_CACHE_HIT Ljava/lang/String;
+	public static final field EXTENDED_EVALUATION_DETAILS Ljava/lang/String;
 	public static final field INSTANCE Lcom/datadog/android/flags/internal/model/DatadogEvaluationMetadata;
 	public static final field OBSERVE_FULL_EVALUATION_DATA Ljava/lang/String;
 	public static final field SERIAL_ID Ljava/lang/String;
@@ -217,6 +218,40 @@ public final class com/datadog/android/flags/internal/model/DatadogFlagEvaluatio
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/datadog/android/flags/internal/model/ExtendedEvaluationDetails {
+	public fun <init> (Lcom/datadog/android/flags/internal/model/DatadogFlagEvaluationDetails;Ljava/util/List;)V
+	public synthetic fun <init> (Lcom/datadog/android/flags/internal/model/DatadogFlagEvaluationDetails;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/datadog/android/flags/internal/model/DatadogFlagEvaluationDetails;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Lcom/datadog/android/flags/internal/model/DatadogFlagEvaluationDetails;Ljava/util/List;)Lcom/datadog/android/flags/internal/model/ExtendedEvaluationDetails;
+	public static synthetic fun copy$default (Lcom/datadog/android/flags/internal/model/ExtendedEvaluationDetails;Lcom/datadog/android/flags/internal/model/DatadogFlagEvaluationDetails;Ljava/util/List;ILjava/lang/Object;)Lcom/datadog/android/flags/internal/model/ExtendedEvaluationDetails;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getParentEvaluations ()Ljava/util/List;
+	public final fun getRoot ()Lcom/datadog/android/flags/internal/model/DatadogFlagEvaluationDetails;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/flags/internal/model/ExtendedEvaluationDetailsWire {
+	public fun <init> (ILjava/util/List;)V
+	public synthetic fun <init> (ILjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (ILjava/util/List;)Lcom/datadog/android/flags/internal/model/ExtendedEvaluationDetailsWire;
+	public static synthetic fun copy$default (Lcom/datadog/android/flags/internal/model/ExtendedEvaluationDetailsWire;ILjava/util/List;ILjava/lang/Object;)Lcom/datadog/android/flags/internal/model/ExtendedEvaluationDetailsWire;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getParentEvaluations ()Ljava/util/List;
+	public final fun getVersion ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/flags/internal/model/ExtendedEvaluationDetailsWireEncoder {
+	public static final field INSTANCE Lcom/datadog/android/flags/internal/model/ExtendedEvaluationDetailsWireEncoder;
+	public static final field VERSION I
+	public final fun encode (Lcom/datadog/android/flags/internal/model/ExtendedEvaluationDetailsWire;)Ljava/lang/String;
+}
+
 public final class com/datadog/android/flags/internal/model/FlagValueType : java/lang/Enum {
 	public static final field BOOLEAN Lcom/datadog/android/flags/internal/model/FlagValueType;
 	public static final field DOUBLE Lcom/datadog/android/flags/internal/model/FlagValueType;
@@ -226,6 +261,44 @@ public final class com/datadog/android/flags/internal/model/FlagValueType : java
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/datadog/android/flags/internal/model/FlagValueType;
 	public static fun values ()[Lcom/datadog/android/flags/internal/model/FlagValueType;
+}
+
+public final class com/datadog/android/flags/internal/model/ParentFlagEvaluationDetailsWire {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Object;Lcom/datadog/android/flags/internal/model/FlagValueType;Ljava/lang/String;Ljava/lang/String;Lcom/datadog/android/flags/model/ErrorCode;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Number;ZZLjava/lang/Boolean;Lcom/datadog/android/flags/internal/model/RoutedFeaturesWire;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Object;Lcom/datadog/android/flags/internal/model/FlagValueType;Ljava/lang/String;Ljava/lang/String;Lcom/datadog/android/flags/model/ErrorCode;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Number;ZZLjava/lang/Boolean;Lcom/datadog/android/flags/internal/model/RoutedFeaturesWire;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ljava/lang/Number;
+	public final fun component11 ()Z
+	public final fun component12 ()Z
+	public final fun component13 ()Ljava/lang/Boolean;
+	public final fun component14 ()Lcom/datadog/android/flags/internal/model/RoutedFeaturesWire;
+	public final fun component2 ()Ljava/lang/Object;
+	public final fun component3 ()Lcom/datadog/android/flags/internal/model/FlagValueType;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Lcom/datadog/android/flags/model/ErrorCode;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun component8 ()Ljava/lang/String;
+	public final fun component9 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/Object;Lcom/datadog/android/flags/internal/model/FlagValueType;Ljava/lang/String;Ljava/lang/String;Lcom/datadog/android/flags/model/ErrorCode;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Number;ZZLjava/lang/Boolean;Lcom/datadog/android/flags/internal/model/RoutedFeaturesWire;)Lcom/datadog/android/flags/internal/model/ParentFlagEvaluationDetailsWire;
+	public static synthetic fun copy$default (Lcom/datadog/android/flags/internal/model/ParentFlagEvaluationDetailsWire;Ljava/lang/String;Ljava/lang/Object;Lcom/datadog/android/flags/internal/model/FlagValueType;Ljava/lang/String;Ljava/lang/String;Lcom/datadog/android/flags/model/ErrorCode;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Number;ZZLjava/lang/Boolean;Lcom/datadog/android/flags/internal/model/RoutedFeaturesWire;ILjava/lang/Object;)Lcom/datadog/android/flags/internal/model/ParentFlagEvaluationDetailsWire;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllocationKey ()Ljava/lang/String;
+	public final fun getDoLog ()Z
+	public final fun getErrorCode ()Lcom/datadog/android/flags/model/ErrorCode;
+	public final fun getExposureCacheHit ()Ljava/lang/Boolean;
+	public final fun getFeatures ()Lcom/datadog/android/flags/internal/model/RoutedFeaturesWire;
+	public final fun getFlagKey ()Ljava/lang/String;
+	public final fun getReason ()Ljava/lang/String;
+	public final fun getSanitizedErrorMessage ()Ljava/lang/String;
+	public final fun getSerialId ()Ljava/lang/Number;
+	public final fun getTargetingRuleKey ()Ljava/lang/String;
+	public final fun getValue ()Ljava/lang/Object;
+	public final fun getValueType ()Lcom/datadog/android/flags/internal/model/FlagValueType;
+	public final fun getVariant ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun isPresentInAssignment ()Z
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/datadog/android/flags/internal/model/RoutedFeatureMaps {
@@ -241,6 +314,37 @@ public final class com/datadog/android/flags/internal/model/RoutedFeatureMaps {
 	public final fun getEvaluationEvent ()Ljava/util/Map;
 	public final fun getExposureEvent ()Ljava/util/Map;
 	public final fun getPublicHook ()Ljava/util/Map;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/flags/internal/model/RoutedFeatureWireEntry {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Object;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/Object;
+	public final fun copy (Ljava/lang/String;Ljava/lang/Object;)Lcom/datadog/android/flags/internal/model/RoutedFeatureWireEntry;
+	public static synthetic fun copy$default (Lcom/datadog/android/flags/internal/model/RoutedFeatureWireEntry;Ljava/lang/String;Ljava/lang/Object;ILjava/lang/Object;)Lcom/datadog/android/flags/internal/model/RoutedFeatureWireEntry;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getKey ()Ljava/lang/String;
+	public final fun getValue ()Ljava/lang/Object;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/flags/internal/model/RoutedFeaturesWire {
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;)Lcom/datadog/android/flags/internal/model/RoutedFeaturesWire;
+	public static synthetic fun copy$default (Lcom/datadog/android/flags/internal/model/RoutedFeaturesWire;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lcom/datadog/android/flags/internal/model/RoutedFeaturesWire;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEvaluationEvent ()Ljava/util/List;
+	public final fun getExposureEvent ()Ljava/util/List;
+	public final fun getPublicHook ()Ljava/util/List;
+	public final fun getValues ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
