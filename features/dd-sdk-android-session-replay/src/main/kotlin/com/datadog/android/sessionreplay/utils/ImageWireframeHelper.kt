@@ -99,8 +99,8 @@ interface ImageWireframeHelper {
      * @param height the width of the image
      * @param usePIIPlaceholder whether to replace the image content with a placeholder when we suspect it contains PII
      * @param drawable the drawable to capture. A drawable attached to a view is held weakly until it is captured, so
-     * its capture is skipped if it is garbage collected first; a detached one is held until it is captured, and when
-     * too many are held the capture is skipped.
+     * its capture is skipped if it is garbage collected first; a detached one is held until it is captured, and its
+     * capture can be skipped when too many are held or when pending captures already hold too much memory.
      * @param drawableCopier the callback to copy the original drawable to a new one, which is kept until the capture
      * completes.
      * @param asyncJobStatusCallback the callback for the async capture process

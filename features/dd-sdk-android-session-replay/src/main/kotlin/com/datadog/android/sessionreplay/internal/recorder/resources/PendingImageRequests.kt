@@ -6,27 +6,31 @@
 
 package com.datadog.android.sessionreplay.internal.recorder.resources
 
+import android.graphics.Bitmap
 import androidx.annotation.MainThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.system.BuildSdkVersionProvider
+import java.util.WeakHashMap
 
 /**
  * Tracks the image captures waiting to be resolved and bounds the pixels they hold.
  *
  * Each capture reserves, from admission until it completes, the bitmap pixels its queued work keeps alive: its copy or
- * scaled copy or full readback of a bitmap, or the buffer of a hardware bitmap it records, which is released before the
- * capture completes. Captures are processed one at a time, so the working memory of the one being processed, such as a
- * raster, a conversion, a scaled copy or compression buffers, is not counted. Each Session Replay instance has a budget
- * of its own.
+ * scaled copy or full readback of a bitmap, the buffer of a hardware bitmap it records, which is released before the
+ * capture completes, or the bitmaps a drawable that is not attached to a view visibly holds, since such a drawable is
+ * held until it is processed. Drawables often share their bitmaps, so an application bitmap that detached drawables
+ * hold is reserved once, however many pending captures hold it, and its reservation does not keep it alive, so that a
+ * bitmap a drawable has since replaced can still be freed. Captures are processed one at a time, so the working memory
+ * of the one being processed, such as a raster, a conversion, a scaled copy or compression buffers, is not counted.
+ * Each Session Replay instance has a budget of its own.
  *
  * New work is refused while the reservations of pending captures would exceed the budget, but a capture is always
  * admitted while no other pending capture holds pixels, so that a large image can still be captured. Each of its
  * operations is bounded instead: a full-size readback, conversion, which also holds the copy it converts, or copy is
  * skipped when it alone would exceed the budget, and any other copy or raster is at most the 10 MB drawing limit.
  *
- * A capture of a drawable that is not attached to a view is held until it is processed, so no more than
- * [MAX_HELD_DRAWABLES] are held at once; their pixels belong to the application and are not counted, so they are
- * limited by number. A drawable attached to a view is held weakly and reserves nothing.
+ * What else a detached drawable holds is limited by number instead, so no more than [MAX_HELD_DRAWABLES] are held at
+ * once. A drawable attached to a view is held weakly and reserves nothing.
  *
  * A capture that makes the same image the same way as queued work waits for that work instead of repeating it: one of a
  * bitmap, which is copied when the capture is admitted, until the work completes, and one of a drawable, which the
@@ -50,8 +54,13 @@ internal class PendingImageRequests(
     private var pendingBytes = 0L
     private var heldDrawables = 0
 
+    // The reservations of the application bitmaps pending work holds, so that the pixels of each are reserved once. The
+    // bitmaps are held weakly, and compared by identity, since Bitmap does not override equals.
+    private val bitmapReservations = WeakHashMap<Bitmap, BitmapReservation>()
+
     /**
-     * Starts resolving a capture, or attaches it to the request already resolving the same [key].
+     * Starts resolving a capture, or attaches it to the request already resolving the same [key]. The capture reserves
+     * [reservedBytes] for what it makes from a bitmap, and the application [bitmaps] a drawable it holds keeps alive.
      *
      * Work for the same image can complete between the caller's cache lookup and this call, and it publishes its
      * resource before it completes, so [findPublishedResource] is checked again before a capture is refused or new work
@@ -63,6 +72,7 @@ internal class PendingImageRequests(
     fun start(
         key: CaptureKey,
         reservedBytes: Long,
+        bitmaps: Set<Bitmap>,
         callback: ResourceResolverCallback,
         findPublishedResource: () -> String?
     ): Request? {
@@ -75,15 +85,16 @@ internal class PendingImageRequests(
                     null
                 }
 
-                isOverBudget(key, reservedBytes) -> {
+                isOverBudget(key, reservedBytes + unreservedByteCount(bitmaps)) -> {
                     isRefused = true
                     null
                 }
 
-                else -> Request(key, reservedBytes, callback).also { request ->
-                    joinable[key] = request
+                else -> {
                     pendingBytes += reservedBytes
+                    val reservations = bitmaps.map { bitmap -> reserve(bitmap) }
                     if (key.holdsDrawableStrongly) heldDrawables++
+                    Request(key, reservedBytes, reservations, callback).also { request -> joinable[key] = request }
                 }
             }
         }
@@ -108,10 +119,38 @@ internal class PendingImageRequests(
 
     // A capture is always admitted while no other pending work holds pixels, so an image larger than the budget can
     // still be captured. Called with the lock held.
-    private fun isOverBudget(key: CaptureKey, reservedBytes: Long): Boolean {
-        val isOverBytes = reservedBytes > 0 && pendingBytes > 0 && pendingBytes + reservedBytes > maxPendingBytes
+    private fun isOverBudget(key: CaptureKey, addedBytes: Long): Boolean {
+        val isOverBytes = addedBytes > 0 && pendingBytes > 0 && pendingBytes + addedBytes > maxPendingBytes
         val isOverHeld = key.holdsDrawableStrongly && heldDrawables >= MAX_HELD_DRAWABLES
         return isOverBytes || isOverHeld
+    }
+
+    // Called with the lock held.
+    private fun unreservedByteCount(bitmaps: Set<Bitmap>): Long = bitmaps.sumOf { bitmap ->
+        if (bitmapReservations.containsKey(bitmap)) 0L else bitmap.allocationByteCount.toLong()
+    }
+
+    // Called with the lock held.
+    private fun reserve(bitmap: Bitmap): BitmapReservation {
+        val existing = bitmapReservations[bitmap]
+        if (existing != null) {
+            existing.holderCount++
+            return existing
+        }
+        return BitmapReservation(bitmap.allocationByteCount.toLong()).also { reservation ->
+            bitmapReservations[bitmap] = reservation
+            pendingBytes += reservation.byteCount
+        }
+    }
+
+    // The requests holding a reservation release it, since its bitmap can have been freed and left the map already.
+    // Called with the lock held.
+    private fun release(reservation: BitmapReservation) {
+        reservation.holderCount--
+        if (reservation.holderCount == 0) {
+            bitmapReservations.values.remove(reservation)
+            pendingBytes -= reservation.byteCount
+        }
     }
 
     // A capture's callback can run application code, such as a custom mapper's job status callback.
@@ -134,6 +173,7 @@ internal class PendingImageRequests(
     internal inner class Request internal constructor(
         private val key: CaptureKey,
         private val reservedBytes: Long,
+        private val reservations: List<BitmapReservation>,
         callback: ResourceResolverCallback
     ) : ResourceResolverCallback {
         // Guarded by the enclosing lock.
@@ -163,6 +203,7 @@ internal class PendingImageRequests(
             isCompleted = true
             pendingBytes -= reservedBytes
             if (key.holdsDrawableStrongly) heldDrawables--
+            reservations.forEach { reservation -> release(reservation) }
             leaveJoinable()
             callbacks.toList()
         }
@@ -171,6 +212,11 @@ internal class PendingImageRequests(
         private fun leaveJoinable() {
             if (joinable[key] === this) joinable.remove(key)
         }
+    }
+
+    /** The pixels of an application bitmap as they were when it was first reserved, and the requests holding it. */
+    internal class BitmapReservation(val byteCount: Long) {
+        var holderCount = 1
     }
 
     internal companion object {

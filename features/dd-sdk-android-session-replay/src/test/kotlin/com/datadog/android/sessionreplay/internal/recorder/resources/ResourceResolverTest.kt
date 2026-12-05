@@ -15,6 +15,8 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.ScaleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.util.DisplayMetrics
 import android.view.View
 import com.datadog.android.api.InternalLogger
@@ -499,27 +501,50 @@ internal class ResourceResolverTest {
         @Mock mockView: View
     ) {
         // Given
-        whenever(mockDrawable.callback).thenReturn(mockView)
+        whenever(mockBitmapDrawable.callback).thenReturn(mockView)
         testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
 
         // When
-        resolveDrawable(mockSerializerCallback)
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
 
         // Then
         verify(mockPendingImageRequests).start(
-            eq(drawableRequestKey(isAttached = true)),
+            eq(drawableRequestKey(drawable = mockBitmapDrawable, isAttached = true)),
             eq(0L),
+            eq(emptySet()),
             eq(mockSerializerCallback),
             any()
         )
     }
 
     @Test
-    fun `M hold the drawable strongly and reserve nothing W resolveResourceIdFromDrawable() { detached }`(
-        @IntForgery(min = 1) fakeAllocationByteCount: Int
+    fun `M reserve nothing W resolveResourceIdFromDrawable() { wrapper attached to a view }`(
+        @Mock mockWrapper: ScaleDrawable,
+        @Mock mockView: View,
+        @Mock mockWrappedBitmap: Bitmap
     ) {
         // Given
-        whenever(mockBitmap.allocationByteCount).thenReturn(fakeAllocationByteCount)
+        whenever(mockWrapper.callback).thenReturn(mockView)
+        val stubWrappedDrawable = stubBitmapDrawable(mockWrappedBitmap)
+        whenever(mockWrapper.drawable).thenReturn(stubWrappedDrawable)
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockWrapper)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey(drawable = mockWrapper, isAttached = true)),
+            eq(0L),
+            eq(emptySet()),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
+    fun `M hold the drawable and reserve its bitmap W resolveResourceIdFromDrawable() { detached bitmap drawable }`() {
+        // Given
         testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
 
         // When
@@ -529,9 +554,180 @@ internal class ResourceResolverTest {
         verify(mockPendingImageRequests).start(
             eq(drawableRequestKey(drawable = mockBitmapDrawable)),
             eq(0L),
+            eq(setOf(mockBitmap)),
             eq(mockSerializerCallback),
             any()
         )
+    }
+
+    @Test
+    fun `M reserve nothing W resolveResourceIdFromDrawable() { detached bitmap drawable, recycled bitmap }`() {
+        // Given
+        whenever(mockBitmap.isRecycled).thenReturn(true)
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockBitmapDrawable)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey(drawable = mockBitmapDrawable)),
+            eq(0L),
+            eq(emptySet()),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
+    fun `M reserve nothing W resolveResourceIdFromDrawable() { detached drawable without bitmaps }`() {
+        // Given
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey()),
+            eq(0L),
+            eq(emptySet()),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
+    fun `M reserve the wrapped bitmap W resolveResourceIdFromDrawable() { detached wrapper }`(
+        @Mock mockWrapper: ScaleDrawable,
+        @Mock mockWrappedBitmap: Bitmap
+    ) {
+        // Given
+        val stubWrappedDrawable = stubBitmapDrawable(mockWrappedBitmap)
+        whenever(mockWrapper.drawable).thenReturn(stubWrappedDrawable)
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockWrapper)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey(drawable = mockWrapper)),
+            eq(0L),
+            eq(setOf(mockWrappedBitmap)),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
+    fun `M reserve every layer's bitmap W resolveResourceIdFromDrawable() { detached layers }`(
+        @Mock mockLayers: LayerDrawable,
+        @Mock mockWrapper: ScaleDrawable,
+        @Mock mockLayerBitmap: Bitmap,
+        @Mock mockOtherLayerBitmap: Bitmap
+    ) {
+        // Given
+        whenever(mockLayers.numberOfLayers).thenReturn(2)
+        val stubLayerDrawable = stubBitmapDrawable(mockLayerBitmap)
+        whenever(mockLayers.getDrawable(0)).thenReturn(stubLayerDrawable)
+        whenever(mockLayers.getDrawable(1)).thenReturn(mockWrapper)
+        val stubOtherLayerDrawable = stubBitmapDrawable(mockOtherLayerBitmap)
+        whenever(mockWrapper.drawable).thenReturn(stubOtherLayerDrawable)
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockLayers)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey(drawable = mockLayers)),
+            eq(0L),
+            eq(setOf(mockLayerBitmap, mockOtherLayerBitmap)),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
+    fun `M reserve the selected bitmap W resolveResourceIdFromDrawable() { detached container }`(
+        @Mock mockContainer: StateListDrawable,
+        @Mock mockSelectedBitmap: Bitmap
+    ) {
+        // Given
+        val stubSelectedDrawable = stubBitmapDrawable(mockSelectedBitmap)
+        whenever(mockContainer.current).thenReturn(stubSelectedDrawable)
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockContainer)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey(drawable = mockContainer)),
+            eq(0L),
+            eq(setOf(mockSelectedBitmap)),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
+    fun `M reserve nothing W resolveResourceIdFromDrawable() { detached wrapper wrapping itself }`(
+        @Mock mockWrapper: ScaleDrawable
+    ) {
+        // Given
+        whenever(mockWrapper.drawable).thenReturn(mockWrapper)
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockWrapper)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey(drawable = mockWrapper)),
+            eq(0L),
+            eq(emptySet()),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
+    fun `M fail the capture W resolveResourceIdFromDrawable() { detached bitmaps over the budget }`(
+        @Mock mockOtherCallback: ResourceResolverCallback,
+        @Mock mockOtherBitmap: Bitmap,
+        @IntForgery(min = 1) fakeAllocationByteCount: Int
+    ) {
+        // Given
+        val tasks = captureTasks()
+        whenever(mockBitmap.allocationByteCount).thenReturn(PendingImageRequests.MAX_PENDING_BYTES.toInt())
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(fakeAllocationByteCount)
+        resolveDrawable(mockOtherCallback, drawable = mockBitmapDrawable)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = stubBitmapDrawable(mockOtherBitmap))
+
+        // Then
+        assertThat(tasks).hasSize(1)
+        verify(mockSerializerCallback).onFailure()
+    }
+
+    @Test
+    fun `M capture both W resolveResourceIdFromDrawable() { detached drawables sharing a bitmap over the budget }`(
+        @Mock mockOtherCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val tasks = captureTasks()
+        whenever(mockBitmap.allocationByteCount).thenReturn(PendingImageRequests.MAX_PENDING_BYTES.toInt())
+        resolveDrawable(mockOtherCallback, drawable = mockBitmapDrawable)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = stubBitmapDrawable(mockBitmap))
+
+        // Then
+        assertThat(tasks).hasSize(2)
+        verifyNoInteractions(mockSerializerCallback)
     }
 
     @Test
@@ -602,7 +798,9 @@ internal class ResourceResolverTest {
         resolveDrawable(mockSerializerCallback)
 
         // Then
-        verify(mockPendingImageRequests).start(eq(drawableRequestKey()), any(), eq(mockSerializerCallback), any())
+        verify(
+            mockPendingImageRequests
+        ).start(eq(drawableRequestKey()), any(), any(), eq(mockSerializerCallback), any())
         verifyNoInteractions(mockExecutorService)
     }
 
@@ -1292,7 +1490,8 @@ internal class ResourceResolverTest {
         resolveBitmap(mockSerializerCallback)
 
         // Then
-        verify(mockPendingImageRequests).start(any(), eq(fakeReservedBytes), eq(mockSerializerCallback), any())
+        verify(mockPendingImageRequests)
+            .start(any(), eq(fakeReservedBytes), eq(emptySet()), eq(mockSerializerCallback), any())
     }
 
     @Test
@@ -1456,7 +1655,7 @@ internal class ResourceResolverTest {
         resolveBitmap(mockSerializerCallback)
 
         // Then
-        verify(mockPendingImageRequests).start(any(), any(), eq(mockSerializerCallback), any())
+        verify(mockPendingImageRequests).start(any(), any(), any(), eq(mockSerializerCallback), any())
         verifyNoInteractions(mockBitmapCopier, mockExecutorService)
     }
 
@@ -1797,6 +1996,8 @@ internal class ResourceResolverTest {
 
     // Like the copier a mapper creates for each snapshot, each call makes another instance of the same class.
     private fun copierOf(copy: Drawable) = DrawableCopier { _, _ -> copy }
+
+    private fun stubBitmapDrawable(bitmap: Bitmap): BitmapDrawable = mock { on { this.bitmap } doReturn bitmap }
 
     private fun drawableRequestKey(
         drawable: Drawable = mockDrawable,
