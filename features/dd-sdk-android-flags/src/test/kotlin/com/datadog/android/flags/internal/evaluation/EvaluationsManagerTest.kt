@@ -2867,6 +2867,8 @@ internal class EvaluationsManagerTest {
         private const val QUEUED_TIMEOUT_MS = 1_000L
         private const val EXPIRE_AFTER_MS = 60_000L
         private const val INITIALIZATION_TIMEOUT_MS = 2_500L
+        private const val FRESH_STALE_AFTER_REMAINING_MS = 20_000L
+        private const val FRESH_EXPIRE_AFTER_REMAINING_MS = 60_000L
         private val ENCODED_RESPONSE_JSON = """
             {"data":{"attributes":{
               "obfuscated":true,
@@ -3328,6 +3330,39 @@ internal class EvaluationsManagerTest {
         assertThat(scheduler.delays).hasSize(inlineTimerIndex + 2)
         assertThat(scheduler.cancelled).contains(inlineTimerIndex)
         assertThat(scheduler.cancelled).doesNotContain(inlineTimerIndex + 1)
+    }
+
+    @Test
+    fun `M keep the staleAfter timer of new flags W the timer runs {flags installed during its reads}`() {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, staleAfterMs = EXPIRE_AFTER_MS)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
+        var staleAfterRemainingMs = FRESH_STALE_AFTER_REMAINING_MS
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doAnswer { staleAfterRemainingMs }
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        staleAfterRemainingMs = 0L
+        testedManager.checkAge()
+        var reads = 0
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doAnswer {
+            reads++
+            when {
+                reads < 2 -> 0L
+                reads == 2 -> {
+                    staleAfterRemainingMs = FRESH_STALE_AFTER_REMAINING_MS
+                    testedManager.updateEvaluationsForContext(EvaluationContext("new-$fakeTargetingKey"))
+                    0L
+                }
+                else -> staleAfterRemainingMs
+            }
+        }
+
+        // When
+        scheduler.actions.last().invoke()
+
+        // Then
+        val freshStaleTimerIndex = scheduler.delays.lastIndexOf(FRESH_STALE_AFTER_REMAINING_MS)
+        assertThat(scheduler.cancelled).doesNotContain(freshStaleTimerIndex)
     }
 
     @Test

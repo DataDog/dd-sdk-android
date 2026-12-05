@@ -641,14 +641,17 @@ internal class EvaluationsManager(
     // One timer for the served flags: each Ready, Stale or Reconciling state replaces it.
     private fun scheduleAgeCheck() {
         val noLimit = expireAfterMs == null && staleAfterMs == null
-        if (noLimit || synchronized(initializationTerminalLock) { stopped }) return
+        // The number comes before the reads. An installation during the reads starts a later call with a newer
+        // number, so a call that mixes the limits of old and new flags cannot replace the timer.
+        val generation = synchronized(initializationTerminalLock) {
+            if (noLimit || stopped) null else ++ageCheckGeneration
+        } ?: return
         // The next limit decides the delay. A passed staleAfter limit needs an immediate check only while Ready.
         val staleAfterRemainingMs = staleAfterMs?.let { flagsRepository.staleAfterRemainingMs() }?.takeIf {
             it > 0L || synchronized(initializationTerminalLock) { currentState == FlagsClientState.Ready }
         }
         val delayMs = listOfNotNull(flagsRepository.expireAfterRemainingMs(), staleAfterRemainingMs).minOrNull()
             ?: return
-        val generation = synchronized(initializationTerminalLock) { ++ageCheckGeneration }
         val cancel = ageCheckScheduler.schedule(delayMs) { onAgeTimer() }
         // The timer can run and schedule the next one before this call publishes its own.
         val obsolete = synchronized(initializationTerminalLock) {
