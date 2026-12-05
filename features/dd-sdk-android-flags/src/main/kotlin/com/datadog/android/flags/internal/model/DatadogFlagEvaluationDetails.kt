@@ -28,6 +28,7 @@ import kotlin.math.abs
  */
 @InternalApi
 object DatadogEvaluationMetadata {
+    const val EXTENDED_EVALUATION_DETAILS: String = "__dd_extended_evaluation_details"
     const val EVALUATION_TIMESTAMP: String = "__dd_eval_timestamp_ms"
     const val EVALUATIONS_POLICY: String = "__dd_telemetry_policy.evaluations"
     const val EXPOSURES_POLICY: String = "__dd_telemetry_policy.exposures"
@@ -135,6 +136,13 @@ data class DatadogFlagEvaluationDetails<T : Any>(
     val isPresentInAssignment: Boolean,
     val exposureCacheHit: Boolean? = null,
     val features: RoutedFeatureMaps? = null
+)
+
+/** Root evaluation plus the flattened parent evaluations reached while resolving it. */
+@InternalApi
+data class ExtendedEvaluationDetails<T : Any>(
+    val root: DatadogFlagEvaluationDetails<T>,
+    val parentEvaluations: List<DatadogFlagEvaluationDetails<*>> = emptyList()
 )
 
 /** Resolves the immutable telemetry permission captured for one evaluation. */
