@@ -731,7 +731,7 @@ internal class ResponseSigningClientTest {
         assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
         assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
         // The client logs the site error once, not once per fetch.
-        assertThat(userMessages.count { it.contains("SigningMode.REQUIRED fails every flag fetch") })
+        assertThat(userMessages.count { it.contains("ResponseSigningMode.REQUIRED fails every flag fetch") })
             .isEqualTo(1)
     }
 
