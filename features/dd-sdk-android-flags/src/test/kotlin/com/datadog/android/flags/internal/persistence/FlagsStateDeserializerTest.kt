@@ -7,7 +7,11 @@
 package com.datadog.android.flags.internal.persistence
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.flags.internal.model.DependencyFlagKeyEncryption
+import com.datadog.android.flags.internal.model.FlagKeyObfuscation
+import com.datadog.android.flags.internal.model.PrecomputedDependencyEvaluation
 import com.datadog.android.flags.internal.model.VariationType
+import com.datadog.android.utils.verifyLog
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
@@ -27,6 +31,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.isA
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.quality.Strictness
 
@@ -262,6 +267,50 @@ internal class FlagsStateDeserializerTest {
         )
         assertThat(telemetryMessageCaptor.firstValue.invoke())
             .isEqualTo("Failed to parse persisted flag state")
+    }
+
+    @Test
+    fun `M return null without throwing W deserialize() { null required dependent fields }`(forge: Forge) {
+        // Given
+        val targetingKey = forge.anAlphabeticalString()
+        val flagKey = forge.anAlphabeticalString()
+        val corruptCaches = listOf(
+            JSONObject(buildStateJson(targetingKey, JSONObject()))
+                .put(
+                    "flagEvaluationErrors",
+                    JSONObject().put(
+                        flagKey,
+                        JSONObject()
+                            .put("reason", "ERROR")
+                            .put("errorCode", "GENERAL")
+                            .put("errorMessage", JSONObject.NULL)
+                    )
+                ),
+            JSONObject(buildStateJson(targetingKey, JSONObject().put(flagKey, buildFlagJson())))
+                .also { state ->
+                    state.getJSONObject("flags").getJSONObject(flagKey).put(
+                        "dependencyEvaluations",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("flagKey", JSONObject.NULL)
+                                .put("isPresentInAssignment", true)
+                        )
+                    )
+                }
+        )
+
+        // When
+        val results = corruptCaches.map { cache -> testedDeserializer.deserialize(cache.toString()) }
+
+        // Then
+        assertThat(results).containsOnlyNulls()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            "Failed to deserialize FlagsStateEntry from JSON",
+            UnsupportedOperationException::class.java,
+            mode = times(corruptCaches.size)
+        )
     }
 
     @Test
@@ -564,6 +613,133 @@ internal class FlagsStateDeserializerTest {
         // Then
         assertThat(result).isNull()
     }
+
+    @Test
+    fun `M return null W deserialize() {dependency references skipped assignment}`(forge: Forge) {
+        // Given
+        val parentKey = forge.anAlphabeticalString()
+        val root = buildFlagJson().put(
+            "dependencyEvaluations",
+            JSONArray().put(
+                JSONObject()
+                    .put("flagKey", parentKey)
+                    .put("isPresentInAssignment", true)
+            )
+        )
+        val unreadableParent = buildFlagJson().apply { remove("variationValue") }
+        val flags = JSONObject()
+            .put(forge.anAlphabeticalString(), root)
+            .put(parentKey, unreadableParent)
+
+        // When
+        val result = testedDeserializer.deserialize(buildStateJson(forge.anAlphabeticalString(), flags))
+
+        // Then
+        assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M reject partial encoded cache W deserialize() {retained encrypted dependency trace}`(forge: Forge) {
+        // Given
+        val salt = "000102030405060708090a0b0c0d0e0f"
+        val encoding = FlagKeyObfuscation.fromSalt(
+            salt,
+            dependencyKeyEncryption = true
+        )
+        val encodedRootKey = checkNotNull(encoding.encode("checkout-redesign"))
+        val encodedParentKey = checkNotNull(encoding.encode("new-payment-flow"))
+        val encryptedParentKey = "tATBHdKpF-zxZ2Fr70UGwTMfPcXSdulh78uKYPpNzVBoSlNnB6qMCTtI1o8"
+        val root = buildFlagJson().put(
+            "dependencyEvaluations",
+            JSONArray().put(
+                JSONObject()
+                    .put("flagKey", encryptedParentKey)
+                    .put("isPresentInAssignment", true)
+            )
+        )
+        val encodedFlags = JSONObject()
+            .put(encodedRootKey, root)
+            .put(encodedParentKey, buildFlagJson().apply { remove("variationValue") })
+        val state = encodedState(forge.anAlphabeticalString(), salt, encodedFlags)
+
+        // When
+        val result = testedDeserializer.deserialize(state.toString())
+
+        // Then
+        assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M retain partial encoded cache W deserialize() {no dependency trace}`(forge: Forge) {
+        // Given
+        val salt = "000102030405060708090a0b0c0d0e0f"
+        val encoding = FlagKeyObfuscation.fromSalt(
+            salt,
+            dependencyKeyEncryption = true
+        )
+        val readableKey = checkNotNull(encoding.encode("readable"))
+        val unreadableKey = checkNotNull(encoding.encode("unreadable"))
+        val encodedFlags = JSONObject()
+            .put(readableKey, buildFlagJson())
+            .put(unreadableKey, buildFlagJson().apply { remove("variationValue") })
+        val state = encodedState(forge.anAlphabeticalString(), salt, encodedFlags)
+
+        // When
+        val result = testedDeserializer.deserialize(state.toString())
+
+        // Then
+        checkNotNull(result)
+        assertThat(result.flags.keys).containsExactly(readableKey)
+    }
+
+    @Test
+    fun `M retain partial encoded cache W deserialize() {only dependency error telemetry}`(forge: Forge) {
+        // Given
+        val salt = "000102030405060708090a0b0c0d0e0f"
+        val encoding = FlagKeyObfuscation.fromSalt(salt, dependencyKeyEncryption = true)
+        val readableKey = checkNotNull(encoding.encode("readable"))
+        val unreadableKey = checkNotNull(encoding.encode("unreadable"))
+        val readable = buildFlagJson().put(
+            "dependencyEvaluations",
+            JSONArray().put(
+                JSONObject()
+                    .put("flagKey", forge.anAlphabeticalString())
+                    .put("reason", "ERROR")
+                    .put("errorCode", "GENERAL")
+            )
+        )
+        val encodedFlags = JSONObject()
+            .put(readableKey, readable)
+            .put(unreadableKey, buildFlagJson().apply { remove("variationValue") })
+        val state = encodedState(forge.anAlphabeticalString(), salt, encodedFlags)
+
+        // When
+        val result = testedDeserializer.deserialize(state.toString())
+
+        // Then
+        checkNotNull(result)
+        assertThat(result.flags.keys).containsExactly(readableKey)
+        assertThat(result.flags.getValue(readableKey).dependencyEvaluations.single())
+            .isInstanceOf(PrecomputedDependencyEvaluation.Error::class.java)
+    }
+
+    private fun encodedState(targetingKey: String, salt: String, flags: JSONObject): JSONObject =
+        JSONObject(buildStateJson(targetingKey, JSONObject()))
+            .apply {
+                remove("flags")
+                put("encodedFlags", flags)
+                put("obfuscated", true)
+                put(
+                    "obfuscation",
+                    JSONObject()
+                        .put("scheme", FlagKeyObfuscation.SCHEME)
+                        .put("salt", salt)
+                        .put(
+                            "dependencyKeyEncryption",
+                            JSONObject().put("scheme", DependencyFlagKeyEncryption.SCHEME)
+                        )
+                )
+            }
 
     private fun buildFlagJson(): JSONObject = JSONObject().apply {
         put("variationType", "boolean")
