@@ -7,6 +7,7 @@
 package com.datadog.android.flags.internal.signing
 
 import com.datadog.android.flags.ResponseSigningFailureReason
+import com.datadog.android.flags.internal.signing.rfc9421.ParsedProof
 import com.datadog.android.flags.internal.signing.rfc9421.ResponseResult
 import com.datadog.android.flags.internal.signing.rfc9421.ResponseSigningV1
 import com.google.gson.JsonParseException
@@ -40,29 +41,36 @@ internal data class VerifiedResponse(
 /**
  * The client side of response signing v1 around the shared verifiers: [ResponseSigningV1] runs the RFC 9421 rules and
  * [CertificateChainVerifier] the chain rules. This class adds the client state: the verifier clock (the build floor
- * and the issued-at high-water mark of each anchor), the draft leaf revocation floor and the cache scope.
+ * and the issued-at high-water mark of each anchor), the draft leaf revocation floor, the cache scope, and the optional
+ * Rust core.
  *
  * @param environment the endpoint origin, pinned roots and leaf host. A null origin (tests only) admits any origin
  * @param minimumNotBefore draft revocation floor and issued-at high-water mark per anchor, raised only by fully
  * verified responses
  * @param buildFloor unix seconds below which the verifier never moves its clock; production passes [BUILD_FLOOR], and
  * 0 turns it off for fixtures that run at older times
+ * @param rust null for [com.datadog.android.flags.VerifierImplementation.NATIVE]; else the source of the Rust core,
+ * which then also verifies the path, the chain signatures and the message signature. A null core fails every
+ * verification closed
  * @param providerName the JCA provider of the Kotlin checks (see [SigningProvider])
  * @param report receives [REVOKED_CERTIFICATE] and [MINIMUM_NOT_BEFORE_IGNORED]
  */
+@Suppress("LongParameterList") // The trust, the client state and the verifier choice of one client.
 internal class ResponseSigningVerifier(
     private val environment: ResponseSigningEnvironment,
     private val minimumNotBefore: MinimumNotBeforeStore = InMemoryMinimumNotBeforeStore(),
     private val buildFloor: Long = 0L,
+    private val rust: (() -> RustChainVerifier?)? = null,
     providerName: String = SigningProvider.defaultName,
     private val report: (String) -> Unit = {}
 ) {
     private val v1 = ResponseSigningV1(providerName)
     private val chainVerifier = CertificateChainVerifier(providerName)
 
-    // The anchor id of each pinned root that decodes, in pin order.
-    private val anchorIds = environment.roots.mapNotNull { root ->
-        root.decodeBase64()?.toByteArray()?.let { anchorId(it) }
+    // The anchor id and DER of each pinned root that decodes, in pin order.
+    private val anchors = environment.roots.mapNotNull { root ->
+        val der = root.decodeBase64()?.toByteArray() ?: return@mapNotNull null
+        anchorId(der)?.let { it to der }
     }
 
     /**
@@ -86,13 +94,13 @@ internal class ResponseSigningVerifier(
         elapsedMs: Long = 0L
     ): Verification {
         // The second check after the client gate: the anchors are for one endpoint origin only.
-        if (anchorIds.isEmpty() ||
+        if (anchors.isEmpty() ||
             (environment.origin != null && ResponseSigningTrustRoots.origin(request.url) != environment.origin)
         ) {
             return rejected(ResponseSigningFailureReason.MISSING_ANCHOR, CertificateChainVerifier.MISSING_ANCHOR)
         }
         // One clock for every check: the device clock, raised to the build floor and the high-water marks.
-        val at = anchorIds.map { effectiveNow(it, now) }.maxOrNull() ?: now
+        val at = anchors.map { (anchorId, _) -> effectiveNow(anchorId, now) }.maxOrNull() ?: now
         val proof = when (val result = v1.checkResponse(request, status, headers, body, at)) {
             is ResponseResult.Accepted -> result.value
             is ResponseResult.Rejected -> return rejected(reason(result.reason.code), result.rule)
@@ -116,6 +124,7 @@ internal class ResponseSigningVerifier(
             is ResponseResult.Accepted -> Unit
             is ResponseResult.Rejected -> return rejected(reason(signature.reason.code), signature.rule)
         }
+        rustFailure(proof, verified.anchorId, at)?.let { return it }
         // Draft leaf-only revocation: runs only after the signature, so only an authentic chain can raise or meet the
         // floor. Intermediates are never compared with the floor; a long-lived intermediate must not cap or revoke.
         val leafNotBefore = leafNotBefore(proof.leafCertificate)
@@ -145,6 +154,42 @@ internal class ResponseSigningVerifier(
      */
     fun effectiveNow(anchorId: String, now: Long): Long =
         maxOf(maxOf(now, buildFloor), minimumNotBefore.highWaterMark(anchorId) ?: 0L)
+
+    /**
+     * With the Rust core: the core also verifies the path to the anchor that [CertificateChainVerifier] chose, the
+     * chain signatures and the message signature, at the clock [at]. Null when it accepts, or for the Kotlin verifier.
+     */
+    @Suppress("ReturnCount") // The Kotlin verifier, a missing core, a core fault and each result return apart.
+    private fun rustFailure(proof: ParsedProof, anchorId: String, at: Long): Verification? {
+        val source = rust ?: return null
+        val core = source() ?: return rejected(
+            ResponseSigningFailureReason.UNAVAILABLE_CRYPTO,
+            CertificateChainVerifier.CRYPTO_PROVIDER
+        )
+        // The chain verifier reported one of these anchors.
+        val root = anchors.firstOrNull { it.first == anchorId }?.second ?: return rejected(
+            ResponseSigningFailureReason.MISSING_ANCHOR,
+            CertificateChainVerifier.MISSING_ANCHOR
+        )
+        val kind = try {
+            core.verify(
+                root,
+                listOf(proof.leafCertificate) + proof.chain,
+                environment.leafHost,
+                at,
+                proof.signatureBase.toByteArray(Charsets.US_ASCII),
+                RustChainVerifier.envelope(
+                    RustChainVerifier.subjectKeyId(proof.leafCertificate),
+                    RustChainVerifier.derSignature(proof.signature)
+                )
+            )
+        } catch (exception: SigningCheckException) {
+            return rejected(ResponseSigningFailureReason.UNAVAILABLE_CRYPTO, exception.rule)
+        }
+        if (kind == RustChainVerifier.Kind.ACCEPTED) return null
+        val (reason, rule) = RustChainVerifier.failure(kind)
+        return rejected(reason, rule)
+    }
 
     /** Applies the stored and the announced minimum leaf not-before; false when the floor revokes the leaf. */
     @Suppress("ReturnCount") // A revoked leaf and a response without an announced minimum return early.

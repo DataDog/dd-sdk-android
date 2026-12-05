@@ -81,6 +81,9 @@ import,com.squareup.retrofit2,Apache-2.0,"Copyright 2013 Square, Inc."
 import,com.squareup.sqldelight,Apache-2.0,"Copyright 2016 Square, Inc"
 import,com.fasterxml.jackson,Apache-2.0,"Copyright 2020 Datadog, Inc."
 import,com.datadoghq,Apache-2.0,"Copyright 2017 Datadog, Inc"
+import,crates.io:rustls-pki-types,MIT OR Apache-2.0,Copyright (c) 2023 Dirkjan Ochtman
+import,crates.io:rustls-webpki,ISC,Copyright 2015 Brian Smith
+import,crates.io:untrusted,ISC,Copyright 2015-2016 Brian Smith
 import,dev.chrisbanes.snapper,Apache-2.0,"Copyright 2021 Chris Banes"
 import,dev.openfeature,Apache-2.0,Copyright 2022 The OpenFeature Authors
 import,io.coil-kt,Apache-2.0,Copyright 2021 Coil Contributors

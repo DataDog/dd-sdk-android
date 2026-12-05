@@ -12,6 +12,9 @@ import java.util.Locale
 /** The response signing modes. They have the names of the internal `ResponseSigningMode` values. */
 internal enum class SigningMode { OFF, OBSERVE, REQUIRED }
 
+/** The verifier implementations. They have the names of the internal `VerifierImplementation` values. */
+internal enum class SigningVerifier { NATIVE, RUST }
+
 /** The signing failure reasons. They have the names of the internal `ResponseSigningFailureReason` values. */
 internal enum class SigningFailure {
     UNSUPPORTED_REQUEST,
@@ -49,10 +52,13 @@ internal fun FlagsConfiguration.Builder.responseSigningForTest(
     mode: SigningMode,
     roots: List<String> = emptyList(),
     expireVerifiedFlags: Boolean = false,
-    buildFloor: Long? = null
+    buildFloor: Long? = null,
+    verifier: SigningVerifier = SigningVerifier.NATIVE
 ): FlagsConfiguration.Builder {
     val modeClass = Class.forName("com.datadog.android.flags.ResponseSigningMode")
     val internalMode = checkNotNull(modeClass.enumConstants).single { (it as Enum<*>).name == mode.name }
+    val verifierClass = Class.forName("com.datadog.android.flags.VerifierImplementation")
+    val internalVerifier = checkNotNull(verifierClass.enumConstants).single { (it as Enum<*>).name == verifier.name }
     val configurationClass = Class.forName("com.datadog.android.flags.internal.signing.ResponseSigningConfiguration")
     val floor = buildFloor ?: Class.forName("com.datadog.android.flags.internal.signing.ResponseSigningVerifier")
         .getDeclaredField("BUILD_FLOOR").apply { isAccessible = true }.getLong(null)
@@ -61,9 +67,10 @@ internal fun FlagsConfiguration.Builder.responseSigningForTest(
             modeClass,
             List::class.java,
             Boolean::class.javaPrimitiveType,
-            Long::class.javaPrimitiveType
+            Long::class.javaPrimitiveType,
+            verifierClass
         )
-        .newInstance(internalMode, roots.toList(), expireVerifiedFlags, floor)
+        .newInstance(internalMode, roots.toList(), expireVerifiedFlags, floor, internalVerifier)
     val factory = Class.forName("com.datadog.android.flags.internal.signing.ResponseSigningComponents")
         .getDeclaredField("INSTANCE").get(null)
     setField("responseSigning", configuration)
@@ -80,8 +87,9 @@ internal fun FlagsConfiguration.Builder.responseSigningWithTestRoots(
     mode: SigningMode,
     roots: List<String>,
     expireVerifiedFlags: Boolean = false,
-    buildFloor: Long = 0L
-): FlagsConfiguration.Builder = responseSigningForTest(mode, roots, expireVerifiedFlags, buildFloor)
+    buildFloor: Long = 0L,
+    verifier: SigningVerifier = SigningVerifier.NATIVE
+): FlagsConfiguration.Builder = responseSigningForTest(mode, roots, expireVerifiedFlags, buildFloor, verifier)
 
 private fun FlagsConfiguration.Builder.setField(name: String, value: Any?) {
     FlagsConfiguration.Builder::class.java.getDeclaredField(name).apply {

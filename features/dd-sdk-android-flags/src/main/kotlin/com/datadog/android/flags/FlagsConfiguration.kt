@@ -138,6 +138,22 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
+         * Experimental proof of concept. Sets the code that verifies the certificate chain and the signature of a
+         * signed response. This option has an effect only when response signing is on. The default is
+         * [VerifierImplementation.NATIVE].
+         *
+         * [VerifierImplementation.RUST] also needs the optional `dd-sdk-android-flags-rust` module. Without it, every
+         * signed response fails closed. The client never falls back to [VerifierImplementation.NATIVE].
+         *
+         * @param implementation the verifier to use.
+         * @return this builder.
+         */
+        internal fun verifierImplementation(implementation: VerifierImplementation): Builder {
+            responseSigning = responseSigning.copy(verifierImplementation = implementation)
+            return this
+        }
+
+        /**
          * Sets whether exposures should be logged to the dedicated exposures intake endpoint.
          * This is enabled by default.
          * @param enabled Whether to enable exposure logging.

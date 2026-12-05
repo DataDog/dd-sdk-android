@@ -6,6 +6,7 @@
 
 package com.datadog.android.flags.internal.signing
 
+import com.datadog.android.flags.VerifierImplementation
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -13,27 +14,28 @@ import okhttp3.Headers
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.ByteString.Companion.decodeBase64
-import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 
 /**
  * Every response case of the shared v1 corpus (ffe-system-test-data `response-signing/v1/`) through
- * [ResponseSigningVerifier]: the RFC 9421 rules, the chain rules and the client state together. Each case must give
- * the corpus verdict, rule code and SDK reason.
+ * [ResponseSigningVerifier]: the RFC 9421 rules, the chain rules and the client state together, with each
+ * [VerifierImplementation] of [RustTestCore]. Each case must give the corpus verdict, rule code and SDK reason.
  */
 internal class ResponseSigningV1EndToEndTest {
 
     @TestFactory
     fun `M match the corpus W verification() {v1 response cases}`(): List<DynamicTest> =
-        corpus.getAsJsonArray("cases").map { it.asJsonObject }.map { case ->
-            val id = case["id"].asString
-            DynamicTest.dynamicTest(id) {
-                // When
-                val result = verification(case)
+        RustTestCore.implementations.flatMap { implementation ->
+            corpus.getAsJsonArray("cases").map { it.asJsonObject }.map { case ->
+                val id = case["id"].asString
+                DynamicTest.dynamicTest("${implementation.name} $id") {
+                    // When
+                    val result = verification(case, implementation)
 
-                // Then
-                assertThat(mismatch(case, result)).describedAs(id).isNull()
+                    // Then
+                    RustTestCore.check(id, implementation, RustTestCore.gaps(PROFILE), mismatch(case, result))
+                }
             }
         }
 
@@ -55,7 +57,10 @@ internal class ResponseSigningV1EndToEndTest {
         return if (result.rule != rule) "rule ${result.rule}, corpus rule $rule" else null
     }
 
-    private fun verification(case: JsonObject): ResponseSigningVerifier.Verification {
+    private fun verification(
+        case: JsonObject,
+        implementation: VerifierImplementation
+    ): ResponseSigningVerifier.Verification {
         // A case anchor replaces the file anchor (root-profile cases).
         val anchor = (case["anchor_der_base64"] ?: corpus["anchor_der_base64"]).asString
         val verifier = ResponseSigningVerifier(
@@ -64,7 +69,8 @@ internal class ResponseSigningV1EndToEndTest {
                 roots = listOf(anchor),
                 leafHost =
                     "ff-cdn." + case["site"].asString
-            )
+            ),
+            rust = RustTestCore.source(implementation)
         )
         val input = case.getAsJsonObject("request")
         val output = case.getAsJsonObject("response")
@@ -88,6 +94,8 @@ internal class ResponseSigningV1EndToEndTest {
     }.build()
 
     private companion object {
+        const val PROFILE = "v1"
+
         val corpus: JsonObject by lazy {
             val stream = checkNotNull(ResponseSigningV1EndToEndTest::class.java.classLoader)
                 .getResourceAsStream("response-signing-v1/corpus.json")
