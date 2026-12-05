@@ -397,7 +397,7 @@ internal class ResponseSigningClientTest {
     }
 
     @Test
-    fun `M keep serving stale flags W proof expired long ago {required, no maximum stale age}`() {
+    fun `M keep serving stale flags W proof expired long ago {required, no expireAfter}`() {
         // Given
         create(SigningMode.REQUIRED)
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
