@@ -3343,18 +3343,14 @@ internal class EvaluationsManagerTest {
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
         staleAfterRemainingMs = 0L
         testedManager.checkAge()
-        var reads = 0
-        whenever(mockFlagsRepository.staleAfterRemainingMs()) doAnswer {
-            reads++
-            when {
-                reads < 2 -> 0L
-                reads == 2 -> {
-                    staleAfterRemainingMs = FRESH_STALE_AFTER_REMAINING_MS
-                    testedManager.updateEvaluationsForContext(EvaluationContext("new-$fakeTargetingKey"))
-                    0L
-                }
-                else -> staleAfterRemainingMs
+        var installed = false
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doAnswer {
+            if (!installed) {
+                installed = true
+                staleAfterRemainingMs = FRESH_STALE_AFTER_REMAINING_MS
+                testedManager.updateEvaluationsForContext(EvaluationContext("new-$fakeTargetingKey"))
             }
+            FRESH_EXPIRE_AFTER_REMAINING_MS
         }
 
         // When
@@ -3362,6 +3358,7 @@ internal class EvaluationsManagerTest {
 
         // Then
         val freshStaleTimerIndex = scheduler.delays.lastIndexOf(FRESH_STALE_AFTER_REMAINING_MS)
+        assertThat(scheduler.delays.last()).isEqualTo(FRESH_EXPIRE_AFTER_REMAINING_MS)
         assertThat(scheduler.cancelled).doesNotContain(freshStaleTimerIndex)
     }
 
