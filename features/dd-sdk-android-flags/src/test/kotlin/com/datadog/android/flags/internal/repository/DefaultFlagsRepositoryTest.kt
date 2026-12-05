@@ -10,12 +10,16 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.storage.datastore.DataStoreHandler
 import com.datadog.android.api.storage.datastore.DataStoreReadCallback
+import com.datadog.android.core.internal.persistence.Deserializer
 import com.datadog.android.core.persistence.datastore.DataStoreContent
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.internal.aggregation.EvaluationPrivacy
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
+import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.FlagsStateEntry
+import com.datadog.android.flags.internal.model.PrecomputedDependencyEvaluation
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.persistence.FlagsStateSerializer
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.internal.selection.FlagSelection
 import com.datadog.android.flags.internal.selection.FlagSelectionCanonicalizer
@@ -24,6 +28,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -45,6 +50,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -612,6 +618,84 @@ internal class DefaultFlagsRepositoryTest {
             callback = anyOrNull(),
             serializer = any()
         )
+        verify(mockDataStore).removeValue(eq("flags-dependent-v1-state-$fakeInstanceName"), anyOrNull())
+        verify(mockDataStore, never()).setValue<FlagsStateEntry>(
+            key = eq("flags-dependent-v1-state-$fakeInstanceName"),
+            data = any(),
+            version = any(),
+            callback = anyOrNull(),
+            serializer = any()
+        )
+    }
+
+    @Test
+    fun `M isolate dependent state from legacy readers W installFlagsAndContext() + complete()`(
+        @StringForgery(regex = "fake-[a-z]{4,8}") fakeInstanceName: String,
+        @Forgery fakeContext: EvaluationContext,
+        @Forgery fakeParent: PrecomputedFlag,
+        @Forgery fakeRoot: PrecomputedFlag,
+        forge: Forge
+    ) {
+        // Given
+        val parentKey = forge.anAlphabeticalString()
+        val rootKey = forge.anAlphabeticalString() + parentKey
+        val parent = fakeParent.copy(dependencyEvaluations = emptyList())
+        val root = fakeRoot.copy(
+            dependencyEvaluations = listOf(PrecomputedDependencyEvaluation.Success(parentKey, true))
+        )
+        testedRepository = DefaultFlagsRepository(mockFeatureSdkCore, fakeInstanceName, mockDataStore, null)
+
+        // When
+        testedRepository.installFlagsAndContext(
+            fakeContext,
+            mapOf(parentKey to parent, rootKey to root)
+        ).complete {}
+
+        // Then
+        inOrder(mockDataStore) {
+            verify(mockDataStore).removeValue(eq("flags-state-$fakeInstanceName"), anyOrNull())
+            verify(mockDataStore).setValue<FlagsStateEntry>(
+                key = eq("flags-dependent-v1-state-$fakeInstanceName"),
+                data = any(),
+                version = any(),
+                callback = anyOrNull(),
+                serializer = any()
+            )
+        }
+        verify(mockDataStore, never()).setValue<FlagsStateEntry>(
+            key = eq("flags-state-$fakeInstanceName"),
+            data = any(),
+            version = any(),
+            callback = anyOrNull(),
+            serializer = any()
+        )
+    }
+
+    @Test
+    fun `M return dependency resolution error W getEvaluationSnapshot() {successful parent assignment is absent}`(
+        @Forgery fakeContext: EvaluationContext,
+        @Forgery fakeRoot: PrecomputedFlag,
+        forge: Forge
+    ) {
+        // Given
+        val parentKey = forge.anAlphabeticalString()
+        val rootKey = forge.anAlphabeticalString() + parentKey
+        testedRepository.installFlagsAndContext(
+            fakeContext,
+            mapOf(
+                rootKey to fakeRoot.copy(
+                    dependencyEvaluations = listOf(PrecomputedDependencyEvaluation.Success(parentKey, true))
+                )
+            )
+        ).complete {}
+
+        // When
+        val snapshot = checkNotNull(testedRepository.getEvaluationSnapshot(rootKey))
+
+        // Then
+        assertThat(snapshot.dependencyEvaluations).isEmpty()
+        assertThat(snapshot.dependencyResolutionError)
+            .isEqualTo("Successful dependency evaluation is missing its top-level assignment")
     }
 
     @Test
@@ -645,12 +729,308 @@ internal class DefaultFlagsRepositoryTest {
 
         // Then
         verify(mockDataStore).value<FlagsStateEntry>(
+            key = eq("flags-dependent-v1-state-$fakeInstanceName"),
+            version = anyOrNull(),
+            callback = any(),
+            deserializer = any()
+        )
+        verify(mockDataStore).value<FlagsStateEntry>(
             key = eq("flags-state-$fakeInstanceName"),
             version = anyOrNull(),
             callback = any(),
             deserializer = any()
         )
         verify(mockDataStore).removeValue(eq("flags-selection-state-$fakeInstanceName"), anyOrNull())
+        verify(mockDataStore).removeValue(
+            eq("flags-selection-dependent-v1-state-$fakeInstanceName"),
+            anyOrNull()
+        )
+    }
+
+    @Test
+    fun `M prefer newer dependent cache and remove legacy W init {both keys}`(
+        @StringForgery(regex = "fake-[a-z]{4,8}") fakeInstanceName: String,
+        @Forgery fakeDependentContext: EvaluationContext,
+        @Forgery fakeLegacyContext: EvaluationContext,
+        @Forgery fakeParent: PrecomputedFlag,
+        @Forgery fakeRoot: PrecomputedFlag,
+        @Forgery fakeLegacyFlag: PrecomputedFlag,
+        forge: Forge
+    ) {
+        // Given
+        val parentKey = forge.anAlphabeticalString()
+        val rootKey = forge.anAlphabeticalString() + parentKey
+        val parent = fakeParent.copy(dependencyEvaluations = emptyList())
+        val root = fakeRoot.copy(
+            dependencyEvaluations = listOf(PrecomputedDependencyEvaluation.Success(parentKey, true))
+        )
+        val dependentEntry = FlagsStateEntry(
+            evaluationContext = fakeDependentContext,
+            flags = mapOf(parentKey to parent, rootKey to root),
+            lastUpdateTimestamp = 20L
+        )
+        val legacyKey = forge.anAlphabeticalString() + rootKey
+        val legacyEntry = FlagsStateEntry(
+            evaluationContext = fakeLegacyContext,
+            flags = mapOf(legacyKey to fakeLegacyFlag),
+            lastUpdateTimestamp = 10L
+        )
+        doAnswer {
+            val key = it.getArgument<String>(0)
+            val entry = if (key.contains("dependent-v1")) dependentEntry else legacyEntry
+            it.getArgument<DataStoreReadCallback<FlagsStateEntry>>(2)
+                .onSuccess(DataStoreContent(forge.anInt(), entry))
+        }.whenever(mockDataStore).value<FlagsStateEntry>(
+            key = any(),
+            version = anyOrNull(),
+            callback = any(),
+            deserializer = any()
+        )
+
+        // When
+        testedRepository = DefaultFlagsRepository(mockFeatureSdkCore, fakeInstanceName, mockDataStore, null)
+
+        // Then
+        assertThat(testedRepository.getEvaluationSnapshot(rootKey)?.flag?.reason)
+            .isEqualTo(ResolutionReason.CACHED.name)
+        assertThat(testedRepository.getEvaluationSnapshot(rootKey)?.dependencyEvaluations).hasSize(1)
+        assertThat(testedRepository.getEvaluationSnapshot(legacyKey)?.flag).isNull()
+        verify(mockDataStore).value<FlagsStateEntry>(
+            key = eq("flags-state-$fakeInstanceName"),
+            version = anyOrNull(),
+            callback = any(),
+            deserializer = any()
+        )
+        verify(mockDataStore).removeValue(eq("flags-state-$fakeInstanceName"), anyOrNull())
+    }
+
+    @Test
+    fun `M prefer newer legacy cache and remove dependent W init {old SDK updated legacy}`(
+        @StringForgery(regex = "fake-[a-z]{4,8}") fakeInstanceName: String,
+        @Forgery fakeDependentContext: EvaluationContext,
+        @Forgery fakeLegacyContext: EvaluationContext,
+        @Forgery fakeParent: PrecomputedFlag,
+        @Forgery fakeRoot: PrecomputedFlag,
+        @Forgery fakeLegacyFlag: PrecomputedFlag,
+        forge: Forge
+    ) {
+        // Given
+        val parentKey = forge.anAlphabeticalString()
+        val rootKey = forge.anAlphabeticalString() + parentKey
+        val legacyKey = forge.anAlphabeticalString() + rootKey
+        val dependentEntry = FlagsStateEntry(
+            evaluationContext = fakeDependentContext,
+            flags = mapOf(
+                parentKey to fakeParent,
+                rootKey to fakeRoot.copy(
+                    dependencyEvaluations = listOf(PrecomputedDependencyEvaluation.Success(parentKey, true))
+                )
+            ),
+            lastUpdateTimestamp = 10L
+        )
+        val legacyEntry = FlagsStateEntry(
+            evaluationContext = fakeLegacyContext,
+            flags = mapOf(legacyKey to fakeLegacyFlag),
+            lastUpdateTimestamp = 20L
+        )
+        doAnswer {
+            val key = it.getArgument<String>(0)
+            val entry = if (key.contains("dependent-v1")) dependentEntry else legacyEntry
+            it.getArgument<DataStoreReadCallback<FlagsStateEntry>>(2)
+                .onSuccess(DataStoreContent(forge.anInt(), entry))
+        }.whenever(mockDataStore).value<FlagsStateEntry>(
+            key = any(),
+            version = anyOrNull(),
+            callback = any(),
+            deserializer = any()
+        )
+
+        // When
+        testedRepository = DefaultFlagsRepository(mockFeatureSdkCore, fakeInstanceName, mockDataStore, null)
+
+        // Then
+        assertThat(testedRepository.getEvaluationSnapshot(legacyKey)?.flag?.reason)
+            .isEqualTo(ResolutionReason.CACHED.name)
+        assertThat(testedRepository.getEvaluationSnapshot(rootKey)?.flag).isNull()
+        verify(mockDataStore).removeValue(eq("flags-dependent-v1-state-$fakeInstanceName"), anyOrNull())
+    }
+
+    @Test
+    fun `M fall back to valid legacy cache W init {newer dependent selection is invalid}`(
+        @StringForgery(regex = "fake-[a-z]{4,8}") fakeInstanceName: String,
+        @Forgery fakeDependentContext: EvaluationContext,
+        @Forgery fakeLegacyContext: EvaluationContext,
+        @Forgery fakeDependentFlag: PrecomputedFlag,
+        @Forgery fakeLegacyFlag: PrecomputedFlag,
+        forge: Forge
+    ) {
+        // Given
+        val legacyKey = forge.anAlphabeticalString()
+        val dependentEntry = FlagsStateEntry(
+            evaluationContext = fakeDependentContext,
+            flags = mapOf(forge.anAlphabeticalString() to fakeDependentFlag),
+            lastUpdateTimestamp = 20L,
+            flagSelection = CanonicalFlagSelection(listOf("other"), emptyList())
+        )
+        val legacyEntry = FlagsStateEntry(
+            evaluationContext = fakeLegacyContext,
+            flags = mapOf(legacyKey to fakeLegacyFlag),
+            lastUpdateTimestamp = 10L
+        )
+        doAnswer {
+            val key = it.getArgument<String>(0)
+            val entry = if (key.contains("dependent-v1")) dependentEntry else legacyEntry
+            it.getArgument<DataStoreReadCallback<FlagsStateEntry>>(2)
+                .onSuccess(DataStoreContent(forge.anInt(), entry))
+        }.whenever(mockDataStore).value<FlagsStateEntry>(
+            key = any(),
+            version = anyOrNull(),
+            callback = any(),
+            deserializer = any()
+        )
+
+        // When
+        testedRepository = DefaultFlagsRepository(mockFeatureSdkCore, fakeInstanceName, mockDataStore, null)
+
+        // Then
+        assertThat(testedRepository.getEvaluationSnapshot(legacyKey)?.flag?.reason)
+            .isEqualTo(ResolutionReason.CACHED.name)
+        verify(mockDataStore).removeValue(eq("flags-dependent-v1-state-$fakeInstanceName"), anyOrNull())
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M fall back to valid legacy cache W init {dependency assignment is unreadable}`(
+        encoded: Boolean,
+        @StringForgery(regex = "fake-[a-z]{4,8}") fakeInstanceName: String,
+        @Forgery fakeDependentContext: EvaluationContext,
+        @Forgery fakeLegacyContext: EvaluationContext,
+        @Forgery fakeDependentFlag: PrecomputedFlag,
+        @Forgery fakeLegacyFlag: PrecomputedFlag,
+        forge: Forge
+    ) {
+        // Given
+        val dependencyKey = if (encoded) "new-payment-flow" else forge.anAlphabeticalString()
+        val rootKey = if (encoded) "checkout-redesign" else forge.anAlphabeticalString() + dependencyKey
+        val obfuscation = FlagKeyObfuscation.fromSalt(
+            "000102030405060708090a0b0c0d0e0f",
+            dependencyKeyEncryption = true
+        ).takeIf { encoded }
+        val storedDependencyKey = obfuscation?.encode(dependencyKey) ?: dependencyKey
+        val storedRootKey = obfuscation?.encode(rootKey) ?: rootKey
+        val traceDependencyKey = if (encoded) {
+            "tATBHdKpF-zxZ2Fr70UGwTMfPcXSdulh78uKYPpNzVBoSlNnB6qMCTtI1o8"
+        } else {
+            dependencyKey
+        }
+        val dependentEntry = FlagsStateEntry(
+            evaluationContext = fakeDependentContext,
+            flags = mapOf(
+                storedDependencyKey to fakeDependentFlag.copy(dependencyEvaluations = emptyList()),
+                storedRootKey to fakeDependentFlag.copy(
+                    dependencyEvaluations = listOf(
+                        PrecomputedDependencyEvaluation.Success(traceDependencyKey, true)
+                    )
+                )
+            ),
+            lastUpdateTimestamp = 20L,
+            obfuscation = obfuscation
+        )
+        val corruptDependentCache = JSONObject(
+            FlagsStateSerializer(mock()).serialize(dependentEntry)
+        ).also { state ->
+            state.getJSONObject(if (encoded) "encodedFlags" else "flags")
+                .getJSONObject(storedDependencyKey)
+                .remove("variationValue")
+        }.toString()
+        val legacyKey = forge.anAlphabeticalString() + rootKey
+        val legacyEntry = FlagsStateEntry(
+            evaluationContext = fakeLegacyContext,
+            flags = mapOf(legacyKey to fakeLegacyFlag),
+            lastUpdateTimestamp = 10L
+        )
+        doAnswer {
+            val key = it.getArgument<String>(0)
+            val callback = it.getArgument<DataStoreReadCallback<FlagsStateEntry>>(2)
+            if (key.contains("dependent-v1")) {
+                val deserializer = it.getArgument<Deserializer<String, FlagsStateEntry>>(3)
+                val decoded = deserializer.deserialize(corruptDependentCache)
+                if (decoded == null) callback.onFailure() else callback.onSuccess(DataStoreContent(0, decoded))
+            } else {
+                callback.onSuccess(DataStoreContent(0, legacyEntry))
+            }
+        }.whenever(mockDataStore).value<FlagsStateEntry>(
+            key = any(),
+            version = anyOrNull(),
+            callback = any(),
+            deserializer = any()
+        )
+
+        // When
+        testedRepository = DefaultFlagsRepository(mockFeatureSdkCore, fakeInstanceName, mockDataStore, null)
+
+        // Then
+        assertThat(testedRepository.getEvaluationSnapshot(legacyKey)?.flag?.reason)
+            .isEqualTo(ResolutionReason.CACHED.name)
+        assertThat(testedRepository.getEvaluationSnapshot(rootKey)?.flag).isNull()
+    }
+
+    @Test
+    fun `M not remove freshly persisted dependent state W stale legacy load completes after network install`(
+        @StringForgery(regex = "fake-[a-z]{4,8}") fakeInstanceName: String,
+        @Forgery fakeDependentContext: EvaluationContext,
+        @Forgery fakeNetworkContext: EvaluationContext,
+        @Forgery fakeLegacyContext: EvaluationContext,
+        @Forgery fakeParent: PrecomputedFlag,
+        @Forgery fakeRoot: PrecomputedFlag,
+        forge: Forge
+    ) {
+        // Given
+        lateinit var dependentCallback: DataStoreReadCallback<FlagsStateEntry>
+        lateinit var legacyCallback: DataStoreReadCallback<FlagsStateEntry>
+        doAnswer {
+            if (it.getArgument<String>(0).contains("dependent-v1")) {
+                dependentCallback = it.getArgument(2)
+            } else {
+                legacyCallback = it.getArgument(2)
+            }
+        }.whenever(mockDataStore).value<FlagsStateEntry>(
+            key = any(),
+            version = anyOrNull(),
+            callback = any(),
+            deserializer = any()
+        )
+        testedRepository = DefaultFlagsRepository(mockFeatureSdkCore, fakeInstanceName, mockDataStore, null)
+        dependentCallback.onSuccess(
+            DataStoreContent(
+                forge.anInt(),
+                FlagsStateEntry(fakeDependentContext, emptyMap(), lastUpdateTimestamp = 10L)
+            )
+        )
+        val parentKey = forge.anAlphabeticalString()
+        val rootKey = forge.anAlphabeticalString() + parentKey
+        val networkFlags = mapOf(
+            parentKey to fakeParent,
+            rootKey to fakeRoot.copy(
+                dependencyEvaluations = listOf(PrecomputedDependencyEvaluation.Success(parentKey, true))
+            )
+        )
+
+        // When
+        testedRepository.installFlagsAndContext(fakeNetworkContext, networkFlags).complete {}
+        legacyCallback.onSuccess(
+            DataStoreContent(
+                forge.anInt(),
+                FlagsStateEntry(fakeLegacyContext, emptyMap(), lastUpdateTimestamp = 20L)
+            )
+        )
+
+        // Then
+        assertThat(checkNotNull(testedRepository.getAssignmentsSnapshot()).flags).isSameAs(networkFlags)
+        verify(mockDataStore, never()).removeValue(
+            eq("flags-dependent-v1-state-$fakeInstanceName"),
+            anyOrNull()
+        )
     }
 
     @ParameterizedTest
@@ -782,8 +1162,14 @@ internal class DefaultFlagsRepositoryTest {
         flagSelection: CanonicalFlagSelection? = null
     ): DataStoreReadCallback<FlagsStateEntry> {
         lateinit var callback: DataStoreReadCallback<FlagsStateEntry>
+        var requestCount = 0
         doAnswer {
-            callback = it.getArgument(2)
+            val requestedCallback = it.getArgument<DataStoreReadCallback<FlagsStateEntry>>(2)
+            if (requestCount++ == 0) {
+                requestedCallback.onFailure()
+            } else {
+                callback = requestedCallback
+            }
             null
         }.whenever(mockDataStore).value<FlagsStateEntry>(any(), anyOrNull(), any(), any())
         testedRepository = DefaultFlagsRepository(

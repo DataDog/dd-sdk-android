@@ -19,10 +19,15 @@ import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.EvaluationContextOutcomeCallback
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
+import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
 import com.datadog.android.flags.internal.model.EVALUATION_TIMESTAMP_METADATA_KEY
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.PrecomputedFlagEvaluationError
+import com.datadog.android.flags.internal.model.ResolvedDependencyEvaluation
+import com.datadog.android.flags.internal.model.SplitFeatureDestinations
 import com.datadog.android.flags.internal.model.VariationType
+import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.repository.DefaultFlagsRepository
 import com.datadog.android.flags.internal.repository.FirstFlagsLatch
 import com.datadog.android.flags.internal.repository.FlagsAssignmentsSnapshot
@@ -201,6 +206,7 @@ internal class DatadogFlagsClientTest {
             evaluationsManager = mockEvaluationsManager,
             flagsRepository = mockFlagsRepository,
             flagsConfiguration = forge.getForgery<FlagsConfiguration>().copy(
+                trackEvaluations = true,
                 trackExposures = true,
                 rumIntegrationEnabled = true
             ),
@@ -252,13 +258,606 @@ internal class DatadogFlagsClientTest {
     }
 
     @Test
-    fun `M return general error and default W resolve() {protected cross subject assignments}`(forge: Forge) {
+    fun `M track dependency-only exposure W resolve() {root is not exposure}`(
+        forge: Forge,
+        @Forgery root: PrecomputedFlag,
+        @Forgery dependency: PrecomputedFlag,
+        @Forgery fakeContext: EvaluationContext
+    ) {
         // Given
-        val flag = forge.getForgery<PrecomputedFlag>().copy(
+        val fakeRootKey = forge.anAlphabeticalString()
+        val fakeDependencyKey = forge.anAlphabeticalString()
+        val fakeRoot = root.copy(
+            variationType = VariationType.BOOLEAN.value,
+            variationValue = "true",
+            doLog = false,
+            allocationKey = "root-allocation",
+            variationKey = "root-variant",
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        val fakeDependency = dependency.copy(
+            variationType = VariationType.BOOLEAN.value,
+            variationValue = "true",
+            doLog = true,
+            allocationKey = "dependency-allocation",
+            variationKey = "dependency-variant",
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeRootKey)) doReturn
+            forge.getForgery<FlagEvaluationSnapshot>().copy(
+                flag = fakeRoot,
+                context = fakeContext,
+                observeFullEvaluationData = false,
+                telemetryTargetingKey = EvaluationTargetingKey.create(fakeContext.targetingKey, false),
+                evaluationError = null,
+                dependencyEvaluations = listOf(
+                    ResolvedDependencyEvaluation(
+                        flagKey = fakeDependencyKey,
+                        flag = fakeDependency,
+                        isPresentInAssignment = true
+                    )
+                )
+            )
+        val mockEvaluationsFeature = mock<EvaluationsFeature>()
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().trackEvaluations(true)
+                .trackExposures(true).rumIntegrationEnabled(false).build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            mockEvaluationsFeature,
+            mockFlagsStateManager,
+            evaluationTelemetryOptOutParameterEnabled = false,
+            experimentationOptOut = ExperimentationOptOut()
+        )
+        whenever(
+            mockProcessor.isExposureRecorded(
+                fakeDependencyKey,
+                fakeContext,
+                fakeDependency.allocationKey,
+                fakeDependency.variationKey,
+                fakeDependency.serialId
+            )
+        ) doReturn false
+
+        // When
+        val resolution = testedClient.resolve(fakeRootKey, false)
+        val openFeatureResolution = testedClient.resolveForOpenFeature(fakeRootKey, false)
+
+        // Then
+        assertThat(resolution.value).isTrue()
+        verify(mockProcessor, times(2)).isExposureRecorded(
+            fakeDependencyKey,
+            fakeContext,
+            fakeDependency.allocationKey,
+            fakeDependency.variationKey,
+            fakeDependency.serialId
+        )
+        verify(mockProcessor).admitExposure(
+            fakeDependencyKey,
+            fakeContext,
+            fakeDependency.allocationKey,
+            fakeDependency.variationKey,
+            fakeDependency.serialId,
+            fakeDependency.features.forDestination(SplitFeatureDestinations.DESTINATION_EXPOSURE)
+        )
+        verify(mockProcessor, never()).admitExposure(
+            eq(fakeRootKey),
+            any(),
+            any(),
+            any(),
+            anyOrNull(),
+            any()
+        )
+        val evaluationKeys = argumentCaptor<String>()
+        verify(mockEvaluationsFeature, times(2)).processEvaluationAt(
+            evaluationKeys.capture(),
+            eq(fakeContext),
+            anyOrNull(),
+            anyOrNull(),
+            anyOrNull(),
+            anyOrNull(),
+            eq(false),
+            eq(fakeContext.targetingKey),
+            any(),
+            any(),
+            any()
+        )
+        assertThat(evaluationKeys.allValues).containsExactly(fakeDependencyKey, fakeRootKey)
+
+        val encoded = openFeatureResolution.details.flagMetadata[
+            DatadogEvaluationMetadata.EXTENDED_EVALUATION_DETAILS
+        ] as String
+        val envelope = JSONObject(encoded)
+        assertThat(envelope.keys().asSequence().toList()).containsExactlyInAnyOrder("v", "p")
+        assertThat(envelope.getJSONArray("p").getJSONObject(0).getString("k")).isEqualTo(fakeDependencyKey)
+        assertThat(encoded).doesNotContain("parentEvaluations", "flagKey")
+    }
+
+    @Test
+    fun `M omit parent envelope W resolveForOpenFeature() {more than 64 parents}`(
+        forge: Forge,
+        @Forgery root: PrecomputedFlag,
+        @Forgery dependency: PrecomputedFlag,
+        @Forgery context: EvaluationContext
+    ) {
+        // Given
+        val rootKey = forge.anAlphabeticalString()
+        val resolvedRoot = root.copy(
+            variationType = VariationType.BOOLEAN.value,
+            variationValue = "true",
+            variationKey = forge.anAlphabeticalString(),
+            doLog = false,
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        val resolvedDependency = dependency.copy(
+            variationType = VariationType.BOOLEAN.value,
+            variationValue = "true",
+            variationKey = forge.anAlphabeticalString(),
+            allocationKey = forge.anAlphabeticalString(),
+            doLog = true,
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        whenever(mockFlagsRepository.getEvaluationSnapshot(rootKey)) doReturn
+            forge.getForgery<FlagEvaluationSnapshot>().copy(
+                flag = resolvedRoot,
+                context = context,
+                evaluationError = null,
+                dependencyEvaluations = (0..64).map { index ->
+                    ResolvedDependencyEvaluation(
+                        flagKey = "${forge.anAlphabeticalString()}-$index",
+                        flag = resolvedDependency,
+                        isPresentInAssignment = false
+                    )
+                }
+            )
+
+        // When
+        val resolution = testedClient.resolveForOpenFeature(rootKey, false)
+
+        // Then
+        assertThat(resolution.details.value).isTrue()
+        assertThat(resolution.details.flagMetadata)
+            .doesNotContainKey(DatadogEvaluationMetadata.EXTENDED_EVALUATION_DETAILS)
+        verifyNoInteractions(mockProcessor)
+    }
+
+    @Test
+    fun `M omit parent envelope W resolveForOpenFeature() {error root has more than 64 parents}`(
+        forge: Forge,
+        @Forgery dependency: PrecomputedFlag,
+        @Forgery context: EvaluationContext
+    ) {
+        // Given
+        val rootKey = forge.anAlphabeticalString()
+        whenever(mockFlagsRepository.getEvaluationSnapshot(rootKey)) doReturn
+            forge.getForgery<FlagEvaluationSnapshot>().copy(
+                flag = null,
+                context = context,
+                evaluationError = PrecomputedFlagEvaluationError(ErrorCode.GENERAL.name),
+                dependencyEvaluations = (0..64).map { index ->
+                    ResolvedDependencyEvaluation(
+                        flagKey = "${forge.anAlphabeticalString()}-$index",
+                        flag = dependency.copy(
+                            variationType = VariationType.OBJECT.value,
+                            variationValue = "not-json"
+                        ),
+                        isPresentInAssignment = true
+                    )
+                }
+            )
+
+        // When
+        val resolution = testedClient.resolveForOpenFeature(rootKey, false)
+
+        // Then
+        assertThat(resolution.details.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(resolution.details.flagMetadata)
+            .doesNotContainKey(DatadogEvaluationMetadata.EXTENDED_EVALUATION_DETAILS)
+        verifyNoInteractions(mockProcessor)
+    }
+
+    @Test
+    fun `M retain parent evaluation without projecting value W resolve() {RUM disabled}`(
+        forge: Forge,
+        @Forgery root: PrecomputedFlag,
+        @Forgery dependency: PrecomputedFlag,
+        @Forgery fakeContext: EvaluationContext
+    ) {
+        // Given
+        val fakeRootKey = forge.anAlphabeticalString()
+        val fakeDependencyKey = forge.anAlphabeticalString()
+        val fakeRoot = root.copy(
+            variationType = VariationType.BOOLEAN.value,
+            variationValue = "true",
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        val unprojectableDependency = dependency.copy(
+            variationType = VariationType.OBJECT.value,
+            variationValue = "{invalid",
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        val mockEvaluationsFeature = mock<EvaluationsFeature>()
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().trackEvaluations(true)
+                .trackExposures(false).rumIntegrationEnabled(false).build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            mockEvaluationsFeature,
+            mockFlagsStateManager,
+            evaluationTelemetryOptOutParameterEnabled = false,
+            experimentationOptOut = ExperimentationOptOut()
+        )
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeRootKey)) doReturn
+            forge.getForgery<FlagEvaluationSnapshot>().copy(
+                flag = fakeRoot,
+                context = fakeContext,
+                observeFullEvaluationData = false,
+                telemetryTargetingKey = EvaluationTargetingKey.create(fakeContext.targetingKey, false),
+                evaluationError = null,
+                dependencyEvaluations = listOf(
+                    ResolvedDependencyEvaluation(
+                        flagKey = fakeDependencyKey,
+                        flag = unprojectableDependency,
+                        isPresentInAssignment = true
+                    )
+                )
+            )
+
+        // When
+        val resolution = testedClient.resolve(fakeRootKey, false)
+
+        // Then
+        assertThat(resolution.value).isTrue()
+        val evaluationKeys = argumentCaptor<String>()
+        verify(mockEvaluationsFeature, times(2)).processEvaluationAt(
+            evaluationKeys.capture(),
+            eq(fakeContext),
+            anyOrNull(),
+            anyOrNull(),
+            anyOrNull(),
+            anyOrNull(),
+            eq(false),
+            eq(fakeContext.targetingKey),
+            any(),
+            any(),
+            any()
+        )
+        assertThat(evaluationKeys.allValues).containsExactly(fakeDependencyKey, fakeRootKey)
+        verifyNoInteractions(mockRumEvaluationLogger)
+    }
+
+    @Test
+    fun `M retain speculative parent without projecting value W resolve() {RUM enabled}`(
+        forge: Forge,
+        @Forgery root: PrecomputedFlag,
+        @Forgery dependency: PrecomputedFlag,
+        @Forgery fakeContext: EvaluationContext
+    ) {
+        // Given
+        val fakeRootKey = forge.anAlphabeticalString()
+        val fakeDependencyKey = forge.anAlphabeticalString()
+        val fakeRoot = root.copy(
+            variationType = VariationType.BOOLEAN.value,
+            variationValue = "true",
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        val unprojectableDependency = dependency.copy(
+            variationType = VariationType.OBJECT.value,
+            variationValue = "{invalid",
+            variationKey = forge.anAlphabeticalString(),
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        val mockEvaluationsFeature = mock<EvaluationsFeature>()
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().trackEvaluations(true)
+                .trackExposures(false).rumIntegrationEnabled(true).build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            mockEvaluationsFeature,
+            mockFlagsStateManager,
+            evaluationTelemetryOptOutParameterEnabled = false,
+            experimentationOptOut = ExperimentationOptOut()
+        )
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeRootKey)) doReturn
+            forge.getForgery<FlagEvaluationSnapshot>().copy(
+                flag = fakeRoot,
+                context = fakeContext,
+                observeFullEvaluationData = false,
+                telemetryTargetingKey = EvaluationTargetingKey.create(fakeContext.targetingKey, false),
+                evaluationError = null,
+                dependencyEvaluations = listOf(
+                    ResolvedDependencyEvaluation(
+                        flagKey = fakeDependencyKey,
+                        flag = unprojectableDependency,
+                        isPresentInAssignment = false
+                    )
+                )
+            )
+
+        // When
+        val resolution = testedClient.resolve(fakeRootKey, false)
+
+        // Then
+        assertThat(resolution.value).isTrue()
+        val evaluationKeys = argumentCaptor<String>()
+        verify(mockEvaluationsFeature, times(2)).processEvaluationAt(
+            evaluationKeys.capture(),
+            eq(fakeContext),
+            anyOrNull(),
+            anyOrNull(),
+            anyOrNull(),
+            anyOrNull(),
+            eq(false),
+            eq(fakeContext.targetingKey),
+            any(),
+            any(),
+            any()
+        )
+        assertThat(evaluationKeys.allValues).containsExactly(fakeDependencyKey, fakeRootKey)
+        verify(mockRumEvaluationLogger, never()).logEvaluation(eq(fakeDependencyKey), any())
+    }
+
+    @Test
+    fun `M project parent object value W resolve() {RUM enabled}`(
+        forge: Forge,
+        @Forgery root: PrecomputedFlag,
+        @Forgery dependency: PrecomputedFlag,
+        @Forgery fakeContext: EvaluationContext
+    ) {
+        // Given
+        val fakeRootKey = forge.anAlphabeticalString()
+        val fakeDependencyKey = forge.anAlphabeticalString()
+        val fakeObjectKey = forge.anAlphabeticalString()
+        val fakeObjectValue = forge.anAlphabeticalString()
+        val fakeDependencyVariant = forge.anAlphabeticalString()
+        val fakeRoot = root.copy(
+            variationType = VariationType.BOOLEAN.value,
+            variationValue = "true",
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        val fakeDependency = dependency.copy(
+            variationType = VariationType.OBJECT.value,
+            variationValue = JSONObject(mapOf(fakeObjectKey to fakeObjectValue)).toString(),
+            variationKey = fakeDependencyVariant,
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().trackEvaluations(true)
+                .trackExposures(false).rumIntegrationEnabled(true).build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            mock(),
+            mockFlagsStateManager,
+            evaluationTelemetryOptOutParameterEnabled = false,
+            experimentationOptOut = ExperimentationOptOut()
+        )
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeRootKey)) doReturn
+            forge.getForgery<FlagEvaluationSnapshot>().copy(
+                flag = fakeRoot,
+                context = fakeContext,
+                observeFullEvaluationData = false,
+                telemetryTargetingKey = EvaluationTargetingKey.create(fakeContext.targetingKey, false),
+                evaluationError = null,
+                dependencyEvaluations = listOf(
+                    ResolvedDependencyEvaluation(
+                        flagKey = fakeDependencyKey,
+                        flag = fakeDependency,
+                        isPresentInAssignment = true
+                    )
+                )
+            )
+
+        // When
+        val resolution = testedClient.resolve(fakeRootKey, false)
+
+        // Then
+        assertThat(resolution.value).isTrue()
+        verify(mockRumEvaluationLogger).logEvaluation(
+            fakeDependencyKey,
+            mapOf(fakeObjectKey to fakeObjectValue)
+        )
+    }
+
+    @Test
+    fun `M suppress dependency exposure and RUM W resolve() {root error}`(
+        forge: Forge,
+        @Forgery dependency: PrecomputedFlag,
+        @Forgery fakeContext: EvaluationContext
+    ) {
+        // Given
+        val fakeRootKey = forge.anAlphabeticalString()
+        val fakeDependencyKey = forge.anAlphabeticalString()
+        val fakeDependency = dependency.copy(
+            doLog = true,
+            allocationKey = "dependency-allocation",
+            variationKey = "dependency-variant",
+            reason = ResolutionReason.TARGETING_MATCH.name
+        )
+        val mockEvaluationsFeature = mock<EvaluationsFeature>()
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().trackEvaluations(true)
+                .trackExposures(true).rumIntegrationEnabled(true).build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            mockEvaluationsFeature,
+            mockFlagsStateManager,
+            evaluationTelemetryOptOutParameterEnabled = false,
+            experimentationOptOut = ExperimentationOptOut()
+        )
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeRootKey)) doReturn
+            forge.getForgery<FlagEvaluationSnapshot>().copy(
+                flag = null,
+                context = fakeContext,
+                observeFullEvaluationData = false,
+                telemetryTargetingKey = EvaluationTargetingKey.create(fakeContext.targetingKey, false),
+                evaluationError = PrecomputedFlagEvaluationError(ErrorCode.GENERAL.name),
+                dependencyEvaluations = listOf(
+                    ResolvedDependencyEvaluation(
+                        flagKey = fakeDependencyKey,
+                        flag = fakeDependency,
+                        isPresentInAssignment = true
+                    )
+                )
+            )
+
+        // When
+        val resolution = testedClient.resolve(fakeRootKey, false)
+
+        // Then
+        assertThat(resolution.value).isFalse()
+        assertThat(resolution.errorCode).isEqualTo(ErrorCode.GENERAL)
+        verifyNoInteractions(mockProcessor, mockRumEvaluationLogger)
+        val keyCaptor = argumentCaptor<String>()
+        verify(mockEvaluationsFeature, times(2)).processEvaluationAt(
+            keyCaptor.capture(),
+            eq(fakeContext),
+            anyOrNull(),
+            anyOrNull(),
+            anyOrNull(),
+            anyOrNull(),
+            eq(false),
+            eq(fakeContext.targetingKey),
+            any(),
+            any(),
+            any()
+        )
+        assertThat(keyCaptor.allValues).containsExactly(fakeDependencyKey, fakeRootKey)
+    }
+
+    @Test
+    fun `M skip dependency projection W resolveForOpenFeature() {root error and exposure-only telemetry}`(
+        forge: Forge,
+        @Forgery dependency: PrecomputedFlag,
+        @Forgery fakeContext: EvaluationContext
+    ) {
+        // Given
+        val fakeRootKey = forge.anAlphabeticalString()
+        val fakeDependencyKey = forge.anAlphabeticalString()
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().trackEvaluations(false).trackExposures(true).build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            null,
+            mockFlagsStateManager,
+            evaluationTelemetryOptOutParameterEnabled = false,
+            experimentationOptOut = ExperimentationOptOut(),
+            trackExposures = true,
+            trackEvaluations = false
+        )
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeRootKey)) doReturn
+            forge.getForgery<FlagEvaluationSnapshot>().copy(
+                flag = null,
+                context = fakeContext,
+                observeFullEvaluationData = false,
+                telemetryTargetingKey = EvaluationTargetingKey.create(fakeContext.targetingKey, false),
+                evaluationError = PrecomputedFlagEvaluationError(ErrorCode.GENERAL.name),
+                dependencyEvaluations = listOf(
+                    ResolvedDependencyEvaluation(
+                        flagKey = fakeDependencyKey,
+                        flag = dependency.copy(
+                            variationType = VariationType.OBJECT.value,
+                            variationValue = "{invalid"
+                        ),
+                        isPresentInAssignment = true
+                    )
+                )
+            )
+
+        // When
+        val resolution = testedClient.resolveForOpenFeature(fakeRootKey, false)
+
+        // Then
+        assertThat(resolution.details.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(resolution.details.flagMetadata)
+            .doesNotContainKey(DatadogEvaluationMetadata.EXTENDED_EVALUATION_DETAILS)
+        verifyNoInteractions(mockProcessor, mockRumEvaluationLogger)
+    }
+
+    @Test
+    fun `M suppress dependency exposure and RUM W resolve() {successful parent assignment is absent}`(
+        forge: Forge,
+        @Forgery root: PrecomputedFlag,
+        @Forgery fakeContext: EvaluationContext
+    ) {
+        // Given
+        val fakeRootKey = forge.anAlphabeticalString()
+        val mockEvaluationsFeature = mock<EvaluationsFeature>()
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().trackEvaluations(true)
+                .trackExposures(true).rumIntegrationEnabled(true).build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            mockEvaluationsFeature,
+            mockFlagsStateManager,
+            evaluationTelemetryOptOutParameterEnabled = false,
+            experimentationOptOut = ExperimentationOptOut()
+        )
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeRootKey)) doReturn
+            forge.getForgery<FlagEvaluationSnapshot>().copy(
+                flag = root.copy(reason = ResolutionReason.TARGETING_MATCH.name),
+                context = fakeContext,
+                telemetryTargetingKey = EvaluationTargetingKey.create(fakeContext.targetingKey, false),
+                dependencyEvaluations = emptyList(),
+                dependencyResolutionError = "Successful dependency evaluation is missing its top-level assignment"
+            )
+
+        // When
+        val resolution = testedClient.resolve(fakeRootKey, false)
+
+        // Then
+        assertThat(resolution.value).isFalse()
+        assertThat(resolution.errorCode).isEqualTo(ErrorCode.PARSE_ERROR)
+        verifyNoInteractions(mockProcessor, mockRumEvaluationLogger)
+        verify(mockEvaluationsFeature).processEvaluationAt(
+            eq(fakeRootKey),
+            eq(fakeContext),
+            anyOrNull(),
+            anyOrNull(),
+            eq(ErrorCode.PARSE_ERROR.name),
+            eq("Successful dependency evaluation is missing its top-level assignment"),
+            any(),
+            eq(fakeContext.targetingKey),
+            any(),
+            any(),
+            any()
+        )
+    }
+
+    @Test
+    fun `M return general error and default W resolve() {protected cross subject assignments}`(
+        forge: Forge,
+        @Forgery root: PrecomputedFlag,
+        @Forgery parent: PrecomputedFlag
+    ) {
+        // Given
+        val flag = root.copy(
             variationType = VariationType.BOOLEAN.value,
             variationValue = "true",
             doLog = true
         )
+        val dependencyKey = forge.anAlphabeticalString()
+        val dependency = parent
         val installedContext = EvaluationContext("installed")
         val experimentationOptOut = ExperimentationOptOut()
         val assignmentAuthorization = AssignmentAuthorization(
@@ -272,7 +871,20 @@ internal class DatadogFlagsClientTest {
             )
         )
         whenever(mockFlagsRepository.getEvaluationSnapshot(fakeJsonKey)) doReturn
-            FlagEvaluationSnapshot(flag, installedContext, false)
+            FlagEvaluationSnapshot(
+                flag = flag,
+                context = installedContext,
+                observeFullEvaluationData = false,
+                evaluationError = PrecomputedFlagEvaluationError(ErrorCode.PARSE_ERROR.name),
+                dependencyEvaluations = listOf(
+                    ResolvedDependencyEvaluation(
+                        flagKey = dependencyKey,
+                        flag = dependency,
+                        isPresentInAssignment = true
+                    )
+                ),
+                dependencyResolutionError = forge.anAlphabeticalString()
+            )
         testedClient = DatadogFlagsClient(
             mockFeatureSdkCore,
             mockEvaluationsManager,
@@ -289,12 +901,16 @@ internal class DatadogFlagsClientTest {
 
         // When
         val result = testedClient.resolve(fakeJsonKey, false)
+        val openFeatureResult = testedClient.resolveForOpenFeature(fakeJsonKey, false)
 
         // Then
         assertThat(result.value).isFalse()
         assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
         assertThat(result.errorMessage)
             .isEqualTo("Flag '$fakeJsonKey': ${AssignmentAuthorization.AUTHORIZATION_FAILED}")
+        assertThat(openFeatureResult.details.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(openFeatureResult.details.flagMetadata)
+            .doesNotContainKey(DatadogEvaluationMetadata.EXTENDED_EVALUATION_DETAILS)
         verifyNoInteractions(mockProcessor)
     }
 

@@ -26,14 +26,21 @@ import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.DO_LOG_METADATA_KEY
 import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
 import com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails
+import com.datadog.android.flags.internal.model.DependentEvaluationDetailsProducer
 import com.datadog.android.flags.internal.model.EVALUATION_TIMESTAMP_METADATA_KEY
 import com.datadog.android.flags.internal.model.ExtendedEvaluationDetails
 import com.datadog.android.flags.internal.model.OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY
 import com.datadog.android.flags.internal.model.PUBLIC_HOOK_FEATURE_METADATA_PREFIX
+import com.datadog.android.flags.internal.model.ParentValueProjection
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.PrecomputedFlagEvaluationError
+import com.datadog.android.flags.internal.model.ProducedParentEvaluations
+import com.datadog.android.flags.internal.model.ResolvedDependencyEvaluation
 import com.datadog.android.flags.internal.model.RoutedFeatureMaps
 import com.datadog.android.flags.internal.model.SERIAL_ID_METADATA_KEY
 import com.datadog.android.flags.internal.model.SplitFeatureDestinations
+import com.datadog.android.flags.internal.model.TelemetryDetailLevel
+import com.datadog.android.flags.internal.model.TelemetryPolicy
 import com.datadog.android.flags.internal.model.TelemetryPolicyMetadata
 import com.datadog.android.flags.internal.model.TelemetryPolicyResolver
 import com.datadog.android.flags.internal.model.VALUE_TYPE_METADATA_KEY
@@ -353,12 +360,17 @@ internal class DatadogFlagsClient(
         defaultValue: T
     ): DatadogOpenFeatureResolution<T> = when (val resolution = readAndParseAssignment(flagKey, defaultValue)) {
         is InternalResolution.Success -> {
+            val evaluatedAtMs = featureSdkCore.timeProvider.getDeviceTimestampMillis()
+            val policy = telemetryPolicy(resolution.observeFullEvaluationData, resolution.telemetryOptedOut)
+            val parents = produceParentEvaluationsForOpenFeature(resolution, evaluatedAtMs, policy)
             val cacheHit = exposureCacheHit(resolution.flagKey, resolution.flag, resolution.context)
             val details = createSuccessResolution(
                 resolution.flag,
                 resolution.value,
                 resolution.observeFullEvaluationData,
-                resolution.telemetryOptedOut
+                resolution.telemetryOptedOut,
+                evaluatedAtMs,
+                parents.encode()
             ).withExposureCacheHit(cacheHit)
             DatadogOpenFeatureResolution(
                 details,
@@ -367,17 +379,24 @@ internal class DatadogFlagsClient(
             )
         }
 
-        is InternalResolution.Error -> DatadogOpenFeatureResolution(
-            details = createErrorResolution(
-                resolution.flagKey,
-                resolution.defaultValue,
-                resolution.errorCode,
-                resolution.errorMessage,
-                resolution.observeFullEvaluationData,
-                resolution.telemetryOptedOut
-            ),
-            context = resolution.context
-        )
+        is InternalResolution.Error -> {
+            val evaluatedAtMs = featureSdkCore.timeProvider.getDeviceTimestampMillis()
+            val policy = telemetryPolicy(resolution.observeFullEvaluationData, resolution.telemetryOptedOut)
+            val parents = produceParentEvaluationsForOpenFeature(resolution, evaluatedAtMs, policy)
+            DatadogOpenFeatureResolution(
+                details = createErrorResolution(
+                    resolution.flagKey,
+                    resolution.defaultValue,
+                    resolution.errorCode,
+                    resolution.errorMessage,
+                    resolution.observeFullEvaluationData,
+                    resolution.telemetryOptedOut,
+                    evaluatedAtMs,
+                    parents.encode()
+                ),
+                context = resolution.context
+            )
+        }
     }
 
     override fun processOpenFeatureTelemetry(
@@ -486,6 +505,7 @@ internal class DatadogFlagsClient(
             val context: EvaluationContext,
             val observeFullEvaluationData: Boolean = false,
             val telemetryTargetingKey: EvaluationTargetingKey? = null,
+            val dependencyEvaluations: List<ResolvedDependencyEvaluation> = emptyList(),
             override val telemetryOptedOut: Boolean = false
         ) : InternalResolution<T>()
 
@@ -497,6 +517,7 @@ internal class DatadogFlagsClient(
             val context: EvaluationContext? = null,
             val observeFullEvaluationData: Boolean = false,
             val telemetryTargetingKey: EvaluationTargetingKey? = null,
+            val dependencyEvaluations: List<ResolvedDependencyEvaluation> = emptyList(),
             override val telemetryOptedOut: Boolean = false
         ) : InternalResolution<T>()
     }
@@ -507,6 +528,9 @@ internal class DatadogFlagsClient(
         val telemetryOptedOut: Boolean,
         val observeFullEvaluationData: Boolean,
         val telemetryTargetingKey: EvaluationTargetingKey?,
+        val evaluationError: PrecomputedFlagEvaluationError?,
+        val dependencyEvaluations: List<ResolvedDependencyEvaluation>,
+        val dependencyResolutionError: String?,
         val errorCode: ErrorCode?
     )
 
@@ -531,12 +555,22 @@ internal class DatadogFlagsClient(
         } else {
             snapshot?.telemetryTargetingKey ?: EvaluationTargetingKey.MISSING
         }
+        val evaluationError = if (policy.errorCode == null) snapshot?.evaluationError else null
+        val dependencyEvaluations = if (policy.errorCode == null) {
+            snapshot?.dependencyEvaluations.orEmpty()
+        } else {
+            emptyList()
+        }
+        val dependencyResolutionError = if (policy.errorCode == null) snapshot?.dependencyResolutionError else null
         return EvaluationSnapshot(
             context,
             snapshot?.flag,
             evaluationTelemetryOptOutParameterEnabled && isSubjectOptedOut(context?.targetingKey),
             observeFullEvaluationData,
             telemetryTargetingKey,
+            evaluationError,
+            dependencyEvaluations,
+            dependencyResolutionError,
             policy.errorCode
         )
     }
@@ -547,8 +581,22 @@ internal class DatadogFlagsClient(
         snapshot: EvaluationSnapshot
     ): InternalResolution.Error<T> {
         val ready = snapshot.context != null
-        val error = snapshot.errorCode ?: if (ready) ErrorCode.FLAG_NOT_FOUND else ErrorCode.PROVIDER_NOT_READY
-        val message = unavailableResolutionMessage(error, experimentationOptOut.enabled)
+        val error = when {
+            snapshot.errorCode != null -> snapshot.errorCode
+            snapshot.dependencyResolutionError != null -> ErrorCode.PARSE_ERROR
+            snapshot.evaluationError != null -> ErrorCode.valueOf(
+                EvaluationPrivacy.errorCode(
+                    snapshot.evaluationError.errorCode,
+                    snapshot.evaluationError.errorMessage
+                ) ?: ErrorCode.GENERAL.name
+            )
+            ready -> ErrorCode.FLAG_NOT_FOUND
+            else -> ErrorCode.PROVIDER_NOT_READY
+        }
+        val message = snapshot.dependencyResolutionError ?: snapshot.evaluationError?.errorMessage ?: when {
+            snapshot.evaluationError != null -> "Flag evaluation failed"
+            else -> unavailableResolutionMessage(error, experimentationOptOut.enabled)
+        }
         return InternalResolution.Error(
             flagKey,
             defaultValue,
@@ -557,6 +605,7 @@ internal class DatadogFlagsClient(
             context = snapshot.context,
             observeFullEvaluationData = snapshot.observeFullEvaluationData,
             telemetryTargetingKey = snapshot.telemetryTargetingKey,
+            dependencyEvaluations = snapshot.dependencyEvaluations,
             telemetryOptedOut = snapshot.telemetryOptedOut
         )
     }
@@ -584,7 +633,10 @@ internal class DatadogFlagsClient(
         val snapshot = evaluationSnapshot(flagKey)
         val context = snapshot.context
         val flag = snapshot.flag
-        if (snapshot.errorCode != null || context == null || flag == null) {
+        @Suppress("ComplexCondition") // All captured assignment prerequisites must be usable together.
+        if (snapshot.errorCode != null || snapshot.dependencyResolutionError != null || context == null ||
+            flag == null
+        ) {
             return unavailableResolution(flagKey, defaultValue, snapshot)
         }
 
@@ -603,6 +655,7 @@ internal class DatadogFlagsClient(
                     context = context,
                     observeFullEvaluationData = snapshot.observeFullEvaluationData,
                     telemetryTargetingKey = snapshot.telemetryTargetingKey,
+                    dependencyEvaluations = snapshot.dependencyEvaluations,
                     telemetryOptedOut = snapshot.telemetryOptedOut
                 )
             },
@@ -654,6 +707,7 @@ internal class DatadogFlagsClient(
             context = snapshot.context,
             observeFullEvaluationData = snapshot.observeFullEvaluationData,
             telemetryTargetingKey = snapshot.telemetryTargetingKey,
+            dependencyEvaluations = snapshot.dependencyEvaluations,
             telemetryOptedOut = snapshot.telemetryOptedOut
         )
     }
@@ -708,7 +762,8 @@ internal class DatadogFlagsClient(
         value: T,
         observeFullEvaluationData: Boolean,
         telemetryOptedOut: Boolean,
-        evaluatedAtMs: Long = featureSdkCore.timeProvider.getDeviceTimestampMillis()
+        evaluatedAtMs: Long = featureSdkCore.timeProvider.getDeviceTimestampMillis(),
+        extendedEvaluationDetails: String? = null
     ): ResolutionDetails<T> =
         ResolutionDetails(
             value = value,
@@ -716,14 +771,21 @@ internal class DatadogFlagsClient(
             reason = parseReason(precomputedFlag.reason),
             errorCode = null,
             errorMessage = null,
-            flagMetadata = buildMetadata(precomputedFlag, observeFullEvaluationData, telemetryOptedOut, evaluatedAtMs)
+            flagMetadata = buildMetadata(
+                precomputedFlag,
+                observeFullEvaluationData,
+                telemetryOptedOut,
+                evaluatedAtMs,
+                extendedEvaluationDetails
+            )
         )
 
     private fun buildMetadata(
         precomputedFlag: PrecomputedFlag,
         observeFullEvaluationData: Boolean,
         telemetryOptedOut: Boolean,
-        evaluatedAtMs: Long
+        evaluatedAtMs: Long,
+        extendedEvaluationDetails: String?
     ): Map<String, Any> {
         val metadata = mutableMapOf<String, Any>()
         precomputedFlag.extraLogging.keys().forEach { key ->
@@ -754,6 +816,9 @@ internal class DatadogFlagsClient(
                 metadata[PUBLIC_HOOK_FEATURE_METADATA_PREFIX + feature.key] = feature.value.scalar
             }
         }
+        extendedEvaluationDetails?.let {
+            metadata[DatadogEvaluationMetadata.EXTENDED_EVALUATION_DETAILS] = it
+        }
         return metadata
     }
 
@@ -764,7 +829,8 @@ internal class DatadogFlagsClient(
         errorMessage: String,
         observeFullEvaluationData: Boolean,
         telemetryOptedOut: Boolean,
-        evaluatedAtMs: Long = featureSdkCore.timeProvider.getDeviceTimestampMillis()
+        evaluatedAtMs: Long = featureSdkCore.timeProvider.getDeviceTimestampMillis(),
+        extendedEvaluationDetails: String? = null
     ): ResolutionDetails<T> = ResolutionDetails(
         value = defaultValue,
         variant = null,
@@ -784,6 +850,9 @@ internal class DatadogFlagsClient(
                     trackExposures = trackExposures
                 )
             )
+            extendedEvaluationDetails?.let {
+                metadata[DatadogEvaluationMetadata.EXTENDED_EVALUATION_DETAILS] = it
+            }
         }
     )
 
@@ -809,50 +878,33 @@ internal class DatadogFlagsClient(
         resolution: InternalResolution.Success<T>,
         evaluatedAtMs: Long = featureSdkCore.timeProvider.getDeviceTimestampMillis()
     ) {
-        trackResolution(
-            resolution.flagKey,
-            resolution.flag,
-            resolution.context,
-            resolution.telemetryOptedOut,
-            resolution.observeFullEvaluationData,
-            value = resolution.value,
-            preparedTargetingKey = resolution.telemetryTargetingKey,
-            evaluatedAtMs = evaluatedAtMs
+        val policy = telemetryPolicy(resolution.observeFullEvaluationData, resolution.telemetryOptedOut)
+        val parents = produceParentEvaluations(
+            resolution,
+            evaluatedAtMs,
+            policy,
+            valueProjection = parentValueProjectionForNativeRum(policy)
         )
-    }
-
-    private fun trackResolution(
-        flagKey: String,
-        flag: UnparsedFlag,
-        context: EvaluationContext,
-        telemetryOptedOut: Boolean,
-        observeFullEvaluationData: Boolean = (flag as? UnparsedFlagWithConsent)?.observeFullEvaluationData == true,
-        telemetryTargetingKey: String? = context.targetingKey,
-        value: Any? = null,
-        preparedTargetingKey: EvaluationTargetingKey? = null,
-        evaluatedAtMs: Long = featureSdkCore.timeProvider.getDeviceTimestampMillis()
-    ) {
-        val cacheHit = exposureCacheHit(flagKey, flag, context)
-        val details = DatadogFlagEvaluationDetails(
-            flagKey = flagKey,
-            value = value,
-            variant = flag.variationKey.takeIf { it.isNotBlank() },
-            reason = ResolutionReason.entries.firstOrNull { it.name == flag.reason }?.name ?: "UNKNOWN",
+        val cacheHit = exposureCacheHit(resolution.flagKey, resolution.flag, resolution.context)
+        val root = DatadogFlagEvaluationDetails(
+            flagKey = resolution.flagKey,
+            value = resolution.value,
+            variant = resolution.flag.variationKey.takeIf { it.isNotBlank() },
+            reason = ResolutionReason.entries.firstOrNull { it.name == resolution.flag.reason }?.name ?: "UNKNOWN",
             evaluatedAtMs = evaluatedAtMs,
-            telemetryPolicy = TelemetryPolicyResolver.resolve(
-                observeFullEvaluationData,
-                telemetryOptedOut,
-                flagsConfiguration.trackEvaluations && trackEvaluations,
-                trackExposures
-            ),
-            allocationKey = flag.allocationKey.takeIf { it.isNotBlank() },
-            serialId = flag.serialId,
-            doLog = flag.doLog,
+            telemetryPolicy = policy,
+            allocationKey = resolution.flag.allocationKey.takeIf { it.isNotBlank() },
+            serialId = resolution.flag.serialId,
+            doLog = resolution.flag.doLog,
             isPresentInAssignment = true,
             exposureCacheHit = cacheHit,
-            features = (flag as? PrecomputedFlag)?.routedFeatureMaps()
+            features = resolution.flag.routedFeatureMaps()
         )
-        telemetryProcessor.process(details, context, telemetryTargetingKey, preparedTargetingKey)
+        telemetryProcessor.process(
+            ExtendedEvaluationDetails(root, parents.details),
+            resolution.context,
+            preparedTargetingKey = resolution.telemetryTargetingKey
+        )
     }
 
     private fun trackEvaluationTelemetry(
@@ -893,6 +945,13 @@ internal class DatadogFlagsClient(
         resolution: InternalResolution.Error<T>,
         evaluatedAtMs: Long = featureSdkCore.timeProvider.getDeviceTimestampMillis()
     ) {
+        val policy = telemetryPolicy(resolution.observeFullEvaluationData, resolution.telemetryOptedOut)
+        val parents = produceParentEvaluations(
+            resolution,
+            evaluatedAtMs,
+            policy,
+            valueProjection = ParentValueProjection.NONE
+        )
         val native = createErrorResolution(
             resolution.flagKey,
             resolution.defaultValue,
@@ -903,15 +962,64 @@ internal class DatadogFlagsClient(
             evaluatedAtMs
         )
         telemetryProcessor.process(
-            native.toDatadogFlagEvaluationDetails(
-                resolution.flagKey,
-                evaluatedAtMs
+            ExtendedEvaluationDetails(
+                native.toDatadogFlagEvaluationDetails(resolution.flagKey, evaluatedAtMs),
+                parents.details
             ),
             resolution.context,
             preparedTargetingKey = resolution.telemetryTargetingKey,
-            trustedErrorMessage = resolution.errorMessage
+            trustedRootErrorMessage = resolution.errorMessage
         )
     }
+
+    private fun telemetryPolicy(
+        observeFullEvaluationData: Boolean,
+        telemetryOptedOut: Boolean
+    ) = TelemetryPolicyResolver.resolve(
+        observeFullEvaluationData,
+        telemetryOptedOut,
+        flagsConfiguration.trackEvaluations && trackEvaluations,
+        trackExposures
+    )
+
+    private fun <T : Any> produceParentEvaluations(
+        resolution: InternalResolution.Success<T>,
+        evaluatedAtMs: Long,
+        policy: TelemetryPolicy,
+        valueProjection: ParentValueProjection = ParentValueProjection.FULL
+    ): ProducedParentEvaluations = DependentEvaluationDetailsProducer.produce(
+        resolution.dependencyEvaluations,
+        evaluatedAtMs,
+        policy,
+        valueProjection
+    ) { flagKey, flag -> exposureCacheHit(flagKey, flag, resolution.context) }
+
+    private fun <T : Any> produceParentEvaluations(
+        resolution: InternalResolution.Error<T>,
+        evaluatedAtMs: Long,
+        policy: TelemetryPolicy,
+        valueProjection: ParentValueProjection = ParentValueProjection.FULL
+    ): ProducedParentEvaluations = if (policy.evaluations == TelemetryDetailLevel.NONE) {
+        ProducedParentEvaluations(null, emptyList())
+    } else {
+        DependentEvaluationDetailsProducer.produce(
+            resolution.dependencyEvaluations,
+            evaluatedAtMs,
+            policy,
+            valueProjection
+        ) { _, _ -> null }
+    }
+
+    private fun parentValueProjectionForNativeRum(policy: TelemetryPolicy): ParentValueProjection =
+        if (
+            flagsConfiguration.rumIntegrationEnabled &&
+            policy.evaluations != TelemetryDetailLevel.NONE &&
+            rumEvaluationLogger !is NoOpRumEvaluationLogger
+        ) {
+            ParentValueProjection.RUM_ELIGIBLE
+        } else {
+            ParentValueProjection.NONE
+        }
 
     // endregion
 
@@ -935,6 +1043,30 @@ internal class DatadogFlagsClient(
                 ?.flags
                 ?.let { FlagValueConverter.exportable(it) }
         }
+    }
+
+    private fun <T : Any> produceParentEvaluationsForOpenFeature(
+        resolution: InternalResolution.Success<T>,
+        evaluatedAtMs: Long,
+        policy: TelemetryPolicy
+    ): ProducedParentEvaluations = DependentEvaluationDetailsProducer.produceForOpenFeature(
+        resolution.dependencyEvaluations,
+        evaluatedAtMs,
+        policy
+    ) { flagKey, flag -> exposureCacheHit(flagKey, flag, resolution.context) }
+
+    private fun <T : Any> produceParentEvaluationsForOpenFeature(
+        resolution: InternalResolution.Error<T>,
+        evaluatedAtMs: Long,
+        policy: TelemetryPolicy
+    ): ProducedParentEvaluations = if (policy.evaluations == TelemetryDetailLevel.NONE) {
+        ProducedParentEvaluations(null, emptyList())
+    } else {
+        DependentEvaluationDetailsProducer.produceForOpenFeature(
+            resolution.dependencyEvaluations,
+            evaluatedAtMs,
+            policy
+        ) { _, _ -> null }
     }
 
     /**

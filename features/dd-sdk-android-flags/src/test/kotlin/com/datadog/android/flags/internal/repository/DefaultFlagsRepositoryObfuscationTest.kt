@@ -14,7 +14,10 @@ import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.persistence.datastore.DataStoreContent
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.FlagsStateEntry
+import com.datadog.android.flags.internal.model.PrecomputedDependencyEvaluation
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.PrecomputedFlagEvaluationError
+import com.datadog.android.flags.internal.model.ResolvedDependencyEvaluation
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
@@ -42,6 +45,10 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 @ExtendWith(MockitoExtension::class, ForgeExtension::class)
 @ForgeConfiguration(ForgeConfigurator::class)
@@ -119,8 +126,15 @@ internal class DefaultFlagsRepositoryObfuscationTest {
         encoded: Boolean
     ) {
         // Given
-        var diskCallback: DataStoreReadCallback<FlagsStateEntry>? = null
-        doAnswer { diskCallback = it.getArgument(2) }
+        var dependentCallback: DataStoreReadCallback<FlagsStateEntry>? = null
+        var legacyCallback: DataStoreReadCallback<FlagsStateEntry>? = null
+        doAnswer {
+            if (it.getArgument<String>(0).contains("dependent-v1")) {
+                dependentCallback = it.getArgument(2)
+            } else {
+                legacyCallback = it.getArgument(2)
+            }
+        }
             .whenever(mockDataStore).value<FlagsStateEntry>(any(), anyOrNull(), any(), any())
         whenever(mockSdkCore.source) doReturn source
         val entry = cachedEntry(encoded)
@@ -129,7 +143,8 @@ internal class DefaultFlagsRepositoryObfuscationTest {
         testedRepository.firstFlags.whenComplete { firstFlags.add(it) }
 
         // When
-        checkNotNull(diskCallback).onSuccess(DataStoreContent(0, entry))
+        checkNotNull(dependentCallback).onSuccess(DataStoreContent(0, entry))
+        checkNotNull(legacyCallback).onFailure()
         val result = testedRepository.getEvaluationSnapshot(fakeFlagKey)?.flag
 
         // Then
@@ -166,6 +181,162 @@ internal class DefaultFlagsRepositoryObfuscationTest {
         // Then
         assertThat(firstFlags).containsExactly(emptyList())
         assertThat(testedRepository.getEvaluationSnapshot(fakeFlagKey)?.flag != null).isTrue()
+    }
+
+    @Test
+    fun `M decrypt hash and resolve dependency W getEvaluationSnapshot() {canonical encrypted key}`() {
+        // Given
+        val rootKey = "checkout-redesign"
+        val dependencyKey = "new-payment-flow"
+        val canonicalEncoding = FlagKeyObfuscation.fromSalt(
+            "000102030405060708090a0b0c0d0e0f",
+            dependencyKeyEncryption = true
+        )
+        val root = fakeFlag.copy(
+            dependencyEvaluations = listOf(
+                PrecomputedDependencyEvaluation.Success(
+                    "tATBHdKpF-zxZ2Fr70UGwTMfPcXSdulh78uKYPpNzVBoSlNnB6qMCTtI1o8",
+                    true
+                )
+            )
+        )
+        val encodedRoot = checkNotNull(canonicalEncoding.encode(rootKey))
+        val encodedDependency = checkNotNull(canonicalEncoding.encode(dependencyKey))
+        testedRepository.installFlagsAndContext(
+            fakeContext,
+            mapOf(encodedRoot to root, encodedDependency to fakeFlag),
+            canonicalEncoding
+        ).complete {}
+
+        // When
+        val snapshot = checkNotNull(testedRepository.getEvaluationSnapshot(rootKey))
+
+        // Then
+        assertThat(snapshot.dependencyResolutionError).isNull()
+        val dependency = snapshot.dependencyEvaluations.single()
+        assertThat(dependency.flagKey).isEqualTo(dependencyKey)
+        assertThat(dependency.flag).isEqualTo(fakeFlag)
+        assertThat(dependency.isPresentInAssignment).isTrue()
+    }
+
+    @Test
+    fun `M memoize resolved dependencies until immutable state replacement W getEvaluationSnapshot()`() {
+        // Given
+        val rootKey = "checkout-redesign"
+        val dependencyKey = "new-payment-flow"
+        val canonicalEncoding = FlagKeyObfuscation.fromSalt(
+            "000102030405060708090a0b0c0d0e0f",
+            dependencyKeyEncryption = true
+        )
+        val root = fakeFlag.copy(
+            dependencyEvaluations = listOf(
+                PrecomputedDependencyEvaluation.Success(
+                    "tATBHdKpF-zxZ2Fr70UGwTMfPcXSdulh78uKYPpNzVBoSlNnB6qMCTtI1o8",
+                    true
+                )
+            )
+        )
+        val encodedRoot = checkNotNull(canonicalEncoding.encode(rootKey))
+        val encodedDependency = checkNotNull(canonicalEncoding.encode(dependencyKey))
+        val flags = mapOf(encodedRoot to root, encodedDependency to fakeFlag)
+        testedRepository.installFlagsAndContext(fakeContext, flags, canonicalEncoding).complete {}
+
+        // When
+        val first = checkNotNull(testedRepository.getEvaluationSnapshot(rootKey)).dependencyEvaluations
+        val repeated = checkNotNull(testedRepository.getEvaluationSnapshot(rootKey)).dependencyEvaluations
+        testedRepository.installFlagsAndContext(fakeContext, flags, canonicalEncoding).complete {}
+        val refreshed = checkNotNull(testedRepository.getEvaluationSnapshot(rootKey)).dependencyEvaluations
+
+        // Then
+        assertThat(repeated).isSameAs(first)
+        assertThat(refreshed).isEqualTo(first)
+        assertThat(refreshed).isNotSameAs(first)
+    }
+
+    @Test
+    fun `M resolve dependencies once W concurrent snapshot reads`() {
+        // Given
+        val rootKey = "checkout-redesign"
+        val dependencyKey = "new-payment-flow"
+        val canonicalEncoding = FlagKeyObfuscation.fromSalt(
+            "000102030405060708090a0b0c0d0e0f",
+            dependencyKeyEncryption = true
+        )
+        val root = fakeFlag.copy(
+            dependencyEvaluations = listOf(
+                PrecomputedDependencyEvaluation.Success(
+                    "tATBHdKpF-zxZ2Fr70UGwTMfPcXSdulh78uKYPpNzVBoSlNnB6qMCTtI1o8",
+                    true
+                )
+            )
+        )
+        val flags = mapOf(
+            checkNotNull(canonicalEncoding.encode(rootKey)) to root,
+            checkNotNull(canonicalEncoding.encode(dependencyKey)) to fakeFlag
+        )
+        testedRepository.installFlagsAndContext(fakeContext, flags, canonicalEncoding).complete {}
+        val ready = CountDownLatch(8)
+        val start = CountDownLatch(1)
+        val results = Collections.synchronizedList(
+            mutableListOf<List<ResolvedDependencyEvaluation>>()
+        )
+
+        // When
+        val readers = List(8) {
+            thread(isDaemon = true) {
+                ready.countDown()
+                check(start.await(5, TimeUnit.SECONDS))
+                results += checkNotNull(testedRepository.getEvaluationSnapshot(rootKey)).dependencyEvaluations
+            }
+        }
+        try {
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue()
+            start.countDown()
+            readers.forEach {
+                it.join(TimeUnit.SECONDS.toMillis(5))
+                assertThat(it.isAlive).isFalse()
+            }
+        } finally {
+            start.countDown()
+            readers.filter { it.isAlive }.forEach {
+                it.interrupt()
+                it.join(TimeUnit.SECONDS.toMillis(5))
+            }
+        }
+
+        // Then
+        assertThat(results).hasSize(8)
+        assertThat(results).allMatch { it === results.first() }
+    }
+
+    @Test
+    fun `M retain plaintext dependent roots W installFlagsAndContext() {native source}`() {
+        // Given
+        val parentKey = "parent"
+        val rootKey = "root"
+        val errorKey = "failed-root"
+        val parent = fakeFlag.copy(dependencyEvaluations = emptyList())
+        val root = fakeFlag.copy(
+            dependencyEvaluations = listOf(PrecomputedDependencyEvaluation.Success(parentKey, true))
+        )
+        val error = PrecomputedFlagEvaluationError(
+            errorCode = "GENERAL",
+            dependencyEvaluations = listOf(PrecomputedDependencyEvaluation.Success(parentKey, false))
+        )
+
+        // When
+        testedRepository.installFlagsAndContext(
+            fakeContext,
+            mapOf(parentKey to parent, rootKey to root),
+            flagEvaluationErrors = mapOf(errorKey to error)
+        ).complete {}
+
+        // Then
+        assertThat(checkNotNull(testedRepository.getAssignmentsSnapshot()).flags)
+            .containsOnlyKeys(parentKey, rootKey)
+        assertThat(testedRepository.getEvaluationSnapshot(rootKey)?.flag).isEqualTo(root)
+        assertThat(testedRepository.getEvaluationSnapshot(rootKey)?.dependencyEvaluations).hasSize(1)
+        assertThat(testedRepository.getEvaluationSnapshot(errorKey)?.evaluationError).isEqualTo(error)
     }
 
     @Test

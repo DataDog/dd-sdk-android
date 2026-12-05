@@ -579,6 +579,7 @@ internal class FlagTelemetryProcessorTest {
             any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
             any(), anyOrNull(), anyOrNull(), any(), eq(123)
         )
+        verify(mockRum, never()).logEvaluation(any(), any())
     }
 
     @Test
