@@ -6,7 +6,8 @@
 
 ci/feature-flags-precomputed-fixtures.json lists sources. Each source has a repository path prefix, a destination,
 its own upstream commit SHA, a format, and an optional file map. The repository commits only those pins.
-The default mode materializes every pin; --update moves each pin.
+The default mode materializes every pin; --update moves each pin, except a source with "update": false. That
+source keeps its pin until someone repins it by hand (for example a pin to an unmerged upstream branch).
 """
 import argparse
 import hashlib
@@ -235,6 +236,8 @@ def sources(config):
         files = entry.get('files', {})
         if not isinstance(files, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
             raise ValueError('Source file map must map upstream paths to destination paths: ' + name)
+        if not isinstance(entry.get('update', True), bool):
+            raise ValueError('Source update flag must be a boolean: ' + name)
         if entry['destination'] in destinations:
             raise ValueError('Each source needs its own destination: ' + name)
         names.add(name)
@@ -276,6 +279,7 @@ def checked_destination(root, spec):
 def sync_source(root, spec, args):
     """Materializes one pin, or with --update moves it; returns the resulting commit and file count."""
     pin = spec['commit']
+    update = args.update and spec.get('update', True)
     destination = checked_destination(root, spec)
     before = read_snapshot(destination)
     current = None
@@ -293,10 +297,10 @@ def sync_source(root, spec, args):
                              'run without --verify')
         verify(destination, spec)
         return pin, None
-    ref = (args.ref or 'main') if args.update else pin
+    ref = (args.ref or 'main') if update else pin
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]*', ref) or '..' in ref:
         raise ValueError('Invalid fixture revision')
-    if not args.update and current == pin:
+    if not update and current == pin:
         verify(destination, spec)
         after = before
     else:
@@ -310,7 +314,7 @@ def sync_source(root, spec, args):
                 ref = 'FETCH_HEAD'
             after = snapshot(source, ref, spec)
             pinned = None
-            if args.update and json.loads(after['SOURCE.json'])['commit'] != pin:
+            if update and json.loads(after['SOURCE.json'])['commit'] != pin:
                 # Compare with the cached snapshot only when it verifies; otherwise read the pin from Git.
                 if current == pin:
                     try:
