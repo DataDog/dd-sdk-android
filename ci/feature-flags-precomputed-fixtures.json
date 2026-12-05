@@ -5,7 +5,7 @@
       "format": "precomputed-assignments",
       "path": "precomputed-assignments/",
       "destination": "reliability/single-fit/flags/src/test/resources/precomputed",
-      "commit": "f8765f73e41eff57429dbb60289147e7d9c52b2b",
+      "commit": "fe24ed2c4872bf109b0c71ffb2229152d76b8963",
       "files": {
         "schemas/precomputed-assignment.schema.json": "schema.json",
         "precomputed-assignments/README.md": "README.md",
