@@ -85,12 +85,13 @@ public final class com/datadog/android/flags/FlagsConfiguration$Builder {
 	public final fun build ()Lcom/datadog/android/flags/FlagsConfiguration;
 	public final fun evaluationFlushInterval (J)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun experimentalResponseSigning (Lcom/datadog/android/flags/ResponseSigningMode;)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
+	public final fun expireAfter (J)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun expireVerifiedFlags (Z)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun flagSelection (Ljava/util/List;Ljava/util/List;)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun gracefulModeEnabled (Z)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun initializationTimeout (J)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
-	public final fun maxStaleAge (J)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun rumIntegrationEnabled (Z)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
+	public final fun staleAfter (J)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun trackEvaluations (Z)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun trackExposures (Z)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun useCustomEvaluationEndpoint (Ljava/lang/String;)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
@@ -101,13 +102,13 @@ public final class com/datadog/android/flags/FlagsConfiguration$Builder {
 public final class com/datadog/android/flags/FlagsContextSupersededException : java/lang/IllegalStateException {
 }
 
+public final class com/datadog/android/flags/FlagsExpiredException : java/lang/RuntimeException {
+}
+
 public final class com/datadog/android/flags/FlagsInitializationTimeoutException : java/lang/RuntimeException {
 }
 
 public final class com/datadog/android/flags/FlagsInvalidContextException : java/lang/IllegalArgumentException {
-}
-
-public final class com/datadog/android/flags/FlagsMaxStaleAgeException : java/lang/RuntimeException {
 }
 
 public final class com/datadog/android/flags/FlagsResponseSigningException : java/lang/RuntimeException {
@@ -339,6 +340,7 @@ public final class com/datadog/android/flags/model/ResolutionReason : java/lang/
 	public static final field PREREQUISITE_FAILED Lcom/datadog/android/flags/model/ResolutionReason;
 	public static final field RULE_MATCH Lcom/datadog/android/flags/model/ResolutionReason;
 	public static final field SPLIT Lcom/datadog/android/flags/model/ResolutionReason;
+	public static final field STALE Lcom/datadog/android/flags/model/ResolutionReason;
 	public static final field STATIC Lcom/datadog/android/flags/model/ResolutionReason;
 	public static final field TARGETING_MATCH Lcom/datadog/android/flags/model/ResolutionReason;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

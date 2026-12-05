@@ -17,29 +17,38 @@ import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.signing.ResponseSigningState
 import com.datadog.android.flags.internal.signing.VerifiedResponse
 import com.datadog.android.flags.model.EvaluationContext
-import java.util.concurrent.atomic.AtomicBoolean
+import com.datadog.android.flags.model.ResolutionReason
 import java.util.concurrent.atomic.AtomicReference
 
-/** Verified state is never persisted or replaced by an unsigned observation. */
+/**
+ * Verified state is never persisted or replaced by an unsigned observation. In required mode, [expireAfter] and
+ * [staleAfter] apply to the verified flags in memory. In the other modes, the ordinary repository applies them.
+ */
+@Suppress("TooManyFunctions") // Each read, install and age limit of the served flags is one function.
 internal class SigningFlagsRepository(
     private val ordinaryFactory: (String) -> FlagsRepository,
     private val signing: ResponseSigningState,
     private val deliverFirstFlags: (Runnable) -> Unit,
-    private val maxStaleAge: MaxStaleAge = MaxStaleAge.NONE
+    private val expireAfter: AgeLimit = AgeLimit.NONE,
+    private val staleAfter: AgeLimit = AgeLimit.NONE
 ) : FlagsRepository {
     private data class VerifiedFlags(
         val context: EvaluationContext,
         val flags: Map<String, PrecomputedFlag>,
         val obfuscation: FlagKeyObfuscation?,
         val proof: VerifiedResponse,
-        val observeFullEvaluationData: Boolean
+        val observeFullEvaluationData: Boolean,
+        val requestTime: RequestTime?,
+        val receivedElapsedMs: Long
     ) {
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
     }
     private val verified = AtomicReference<VerifiedFlags?>(null)
 
-    // Set when maxStaleAge retires the verified flags; a new verified response clears it.
-    private val retiredByAge = AtomicBoolean(false)
+    // The context of the verified flags that expireAfter retired; a new verified response clears it.
+    @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable context.
+    private val retiredContext = AtomicReference<EvaluationContext?>(null)
+    private var cachedFlagsListener: (() -> Unit)? = null
     private val required = signing.configuration.mode == ResponseSigningMode.REQUIRED
     private val keepExpired = required && !signing.configuration.expireVerifiedFlags
     override val firstFlags = FirstFlagsLatch()
@@ -53,6 +62,7 @@ internal class SigningFlagsRepository(
         if (ordinaryScope != scope) {
             scopedOrdinary = ordinaryFactory(scope)
             ordinaryScope = scope
+            cachedFlagsListener?.let { scopedOrdinary.setCachedFlagsListener(it) }
             scopedOrdinary.firstFlags.whenComplete { keys ->
                 synchronized(signing.lock) {
                     if (signing.currentScope() == scope) firstFlags.complete(keys, deliverFirstFlags)
@@ -65,13 +75,13 @@ internal class SigningFlagsRepository(
     override fun waitForPersistenceLoad() = ordinary().waitForPersistenceLoad()
 
     // By default, required mode keeps serving the last verified flags after proof expiry; the client reports Stale.
-    // maxStaleAge, when set, limits their age from receipt in every mode.
+    // expireAfter, when set, limits their age from the request.
     private fun current(): VerifiedFlags? {
         verified.get()?.let { state ->
             retireVerifiedFlags(signing.expiryNow(state.proof))
             @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable snapshot.
-            if (maxStaleAge.isPast(state.proof.verifiedElapsedMs) && verified.compareAndSet(state, null)) {
-                retiredByAge.set(true)
+            if (expireAfter.isPast(state.receivedElapsedMs) && verified.compareAndSet(state, null)) {
+                retiredContext.set(state.context)
             }
         }
         return verified.get()?.takeIf { signing.permits(it.context, it.proof, allowStale = keepExpired) }
@@ -88,28 +98,41 @@ internal class SigningFlagsRepository(
         }
     }
 
-    override fun isPastMaxStaleAge(): Boolean = if (required) {
-        current()
-        retiredByAge.get()
+    override fun isExpired(): Boolean = expiredContext() != null
+
+    override fun expiredContext(): EvaluationContext? = if (required) {
+        if (current() == null && verified.get() == null) retiredContext.get() else null
     } else {
-        ordinary().isPastMaxStaleAge()
+        ordinary().expiredContext()
     }
 
-    override fun maxStaleAgeRemainingMs(): Long? = if (required) {
-        verified.get()?.let { maxStaleAge.remainingMs(it.proof.verifiedElapsedMs) }
+    override fun expireAfterRemainingMs(): Long? = if (required) {
+        verified.get()?.let { expireAfter.remainingMs(it.receivedElapsedMs) }
     } else {
-        ordinary().maxStaleAgeRemainingMs()
+        ordinary().expireAfterRemainingMs()
+    }
+
+    override fun staleAfterRemainingMs(): Long? = if (required) {
+        verified.get()?.let { staleAfter.remainingMs(it.receivedElapsedMs) }
+    } else {
+        ordinary().staleAfterRemainingMs()
+    }
+
+    // Required mode has no cache, so only the ordinary repositories call the listener.
+    override fun setCachedFlagsListener(listener: () -> Unit) {
+        synchronized(signing.lock) { cachedFlagsListener = listener }
     }
 
     override fun installFlagsAndContext(
         context: EvaluationContext,
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
-        observeFullEvaluationData: Boolean
+        observeFullEvaluationData: Boolean,
+        requestTime: RequestTime?
     ): FlagsInstallation = if (required) {
         FlagsInstallation { }
     } else {
-        ordinary().installFlagsAndContext(context, flags, obfuscation, observeFullEvaluationData)
+        ordinary().installFlagsAndContext(context, flags, obfuscation, observeFullEvaluationData, requestTime)
     }
 
     override fun installSignedFlagsAndContext(
@@ -117,12 +140,25 @@ internal class SigningFlagsRepository(
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
         proof: VerifiedResponse?,
-        observeFullEvaluationData: Boolean
+        observeFullEvaluationData: Boolean,
+        requestTime: RequestTime?
     ): FlagsInstallation? {
         // By default, a proof that expired between verification and installation still installs; the client is Stale.
         if (proof != null && signing.permits(context, proof, allowExpired = keepExpired)) {
-            verified.set(VerifiedFlags(context, flags, obfuscation, proof, observeFullEvaluationData))
-            retiredByAge.set(false)
+            val receivedElapsedMs = requestTime?.elapsedRealtimeMs ?: expireAfter.receivedNow()
+            verified.set(
+                VerifiedFlags(
+                    context,
+                    flags,
+                    obfuscation,
+                    proof,
+                    observeFullEvaluationData,
+                    requestTime,
+                    receivedElapsedMs
+                )
+            )
+            @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable context.
+            retiredContext.set(null)
         } else if (required) {
             return null
         }
@@ -132,7 +168,7 @@ internal class SigningFlagsRepository(
                 firstFlags.complete(if (obfuscation == null) flags.keys else emptySet(), deliverFirstFlags)
             }
         } else {
-            ordinary().installFlagsAndContext(context, flags, obfuscation, observeFullEvaluationData)
+            ordinary().installFlagsAndContext(context, flags, obfuscation, observeFullEvaluationData, requestTime)
         }
     }
 
@@ -140,7 +176,13 @@ internal class SigningFlagsRepository(
         null
     } else {
         current()?.let {
-            ordinary().installFlagsAndContext(it.context, it.flags, it.obfuscation, it.observeFullEvaluationData)
+            ordinary().installFlagsAndContext(
+                it.context,
+                it.flags,
+                it.obfuscation,
+                it.observeFullEvaluationData,
+                it.requestTime
+            )
         }
     }
 
@@ -149,8 +191,9 @@ internal class SigningFlagsRepository(
         if (!required) return ordinary().getEvaluationSnapshot(key)
         val state = current() ?: return null
         val encodedKey = state.obfuscation?.encode(key) ?: if (state.obfuscation == null) key else return null
+        // Flags past staleAfter are still served; their reason reports the age in place of the server reason.
         return FlagEvaluationSnapshot(
-            state.flags[encodedKey],
+            state.flags[encodedKey]?.let { if (staleAfter.isPast(state.receivedElapsedMs)) it.asStale() else it },
             state.context,
             state.observeFullEvaluationData,
             state.telemetryTargetingKey
@@ -161,7 +204,19 @@ internal class SigningFlagsRepository(
         if (required) current()?.context else ordinary().getEvaluationContext()
 
     override fun getAssignmentsSnapshot(): FlagsAssignmentsSnapshot? = if (required) {
-        current()?.takeIf { it.obfuscation == null }?.let { FlagsAssignmentsSnapshot(it.flags, it.context) }
+        current()?.takeIf { it.obfuscation == null }?.let { state ->
+            val stale = staleAfter.isPast(state.receivedElapsedMs)
+            FlagsAssignmentsSnapshot(
+                if (stale) {
+                    state.flags.mapValues {
+                        it.value.asStale()
+                    }
+                } else {
+                    state.flags
+                },
+                state.context
+            )
+        }
     } else {
         ordinary().getAssignmentsSnapshot()
     }
@@ -174,4 +229,6 @@ internal class SigningFlagsRepository(
         } else {
             ordinary().hasConfigurationForContext(context)
         }
+
+    private fun PrecomputedFlag.asStale(): PrecomputedFlag = copy(reason = ResolutionReason.STALE.name)
 }

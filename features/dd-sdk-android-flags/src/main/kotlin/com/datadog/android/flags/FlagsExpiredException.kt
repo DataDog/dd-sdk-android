@@ -6,10 +6,12 @@
 
 package com.datadog.android.flags
 
+internal const val EXPIRED_MESSAGE =
+    "The flags expired. Evaluations return the default values until the client receives new flags."
+
 /**
- * Indicates that the served flags reached the age that [FlagsConfiguration.Builder.maxStaleAge] sets.
+ * Indicates that the served flags reached the age that [FlagsConfiguration.Builder.expireAfter] sets.
  *
  * Evaluations return defaults until a new response arrives.
  */
-class FlagsMaxStaleAgeException internal constructor() :
-    RuntimeException("The flags reached the maximum stale age. Evaluations return defaults until new flags arrive.")
+class FlagsExpiredException internal constructor() : RuntimeException(EXPIRED_MESSAGE)
