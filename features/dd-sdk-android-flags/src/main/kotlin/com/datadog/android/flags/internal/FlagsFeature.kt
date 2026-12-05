@@ -28,6 +28,8 @@ import com.datadog.android.flags.internal.selection.logDroppedFlagSelection
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.internal.storage.RecordWriter
+import com.datadog.android.privacy.TrackingConsent
+import com.datadog.android.privacy.TrackingConsentProviderCallback
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -43,7 +45,7 @@ internal typealias LogWithPolicy = (String, InternalLogger.Level) -> Unit
 internal class FlagsFeature(
     private val sdkCore: FeatureSdkCore,
     internal val flagsConfiguration: FlagsConfiguration
-) : StorageBackedFeature {
+) : StorageBackedFeature, TrackingConsentProviderCallback {
 
     @Volatile
     internal var processor: EventsProcessor = NoOpEventsProcessor()
@@ -173,13 +175,18 @@ internal class FlagsFeature(
                 { STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE }
             )
         }
-        dataWriter = createDataWriter()
+        dataWriter = ExposureEventRecordWriter()
         // With exposure tracking off the cache still records, so evaluations keep correct exposure verdicts.
         processor = ExposureEventsProcessor(
             writer = dataWriter,
+            sdkCore = sdkCore,
             timeProvider = sdkCore.timeProvider,
             writeEvents = flagsConfiguration.trackExposures
         )
+    }
+
+    override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
+        processor.updateTrackingConsent(previousConsent, newConsent)
     }
 
     override fun onStop() {
@@ -220,8 +227,6 @@ internal class FlagsFeature(
         }
         return executor
     }
-
-    private fun createDataWriter(): RecordWriter = ExposureEventRecordWriter(sdkCore)
 
     // region FlagsClient Management
 
