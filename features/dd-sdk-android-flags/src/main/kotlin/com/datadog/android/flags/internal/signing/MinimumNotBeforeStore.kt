@@ -9,8 +9,8 @@ package com.datadog.android.flags.internal.signing
 import android.content.SharedPreferences
 
 /**
- * Per trust anchor, keyed by the hex SHA-256 of the root DER: the highest accepted minimum leaf not-before and the
- * issued-at high-water mark, both in unix seconds. It is the only signing data that required mode persists, and it
+ * Per trust anchor, keyed by the anchor id (`pin-sha256` of the root SPKI): the highest accepted minimum leaf
+ * not-before and the issued-at high-water mark, both in unix seconds. It is the only signing data that required mode persists, and it
  * holds no flag data. Neither value ever goes down.
  */
 internal interface MinimumNotBeforeStore {

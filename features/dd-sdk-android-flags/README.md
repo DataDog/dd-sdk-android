@@ -275,7 +275,7 @@ Minimum leaf not-before (draft wire; the edge does not send it in this prototype
   It ignores a value above the leaf `notBefore` of the same response (`minimum-not-before-ignored`).
 - A leaf whose `notBefore` is lower than the stored value gives `revoked-certificate`. `REQUIRED` fails closed,
   and `OBSERVE` accepts the response as unverified. The floor applies to leaves only, never to intermediates.
-- The SDK stores the floor and the high-water mark per trust anchor (SHA-256 of the root DER) in
+- The SDK stores the floor and the high-water mark per trust anchor (the `pin-sha256` of the root SPKI) in
   SharedPreferences. These are the only data that `REQUIRED` mode persists. Each update locks the
   SharedPreferences, so a lower value never overwrites a higher one. When a write is lost, the SDK keeps the
   value in memory for the process.
