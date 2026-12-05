@@ -6,9 +6,7 @@
 
 package com.datadog.android.flags
 
-import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.internal.selection.FlagSelection
-import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -16,64 +14,9 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.mockito.kotlin.mock
-import org.mockito.kotlin.verifyNoInteractions
-import org.mockito.kotlin.verifyNoMoreInteractions
 
 @ExtendWith(ForgeExtension::class)
 internal class FlagsConfigurationTest {
-
-    @Test
-    fun `M set no maximum stale age W build() {default}`() {
-        // When
-        val configuration = FlagsConfiguration.Builder().build()
-
-        // Then
-        assertThat(configuration.maxStaleAgeMs).isNull()
-    }
-
-    @Test
-    fun `M set the maximum stale age W maxStaleAge() {positive value}`(
-        @LongForgery(min = 1L, max = 86_400_000L) fakeMaxStaleAgeMs: Long
-    ) {
-        // Given
-        val mockLogger = mock<InternalLogger>()
-
-        // When
-        val configured = FlagsConfiguration.Builder()
-            .apply { internalLogger = mockLogger }
-            .maxStaleAge(fakeMaxStaleAgeMs)
-            .build()
-
-        // Then
-        assertThat(configured.maxStaleAgeMs).isEqualTo(fakeMaxStaleAgeMs)
-        verifyNoInteractions(mockLogger)
-    }
-
-    @Test
-    fun `M ignore the value and warn W maxStaleAge() {zero or negative value}`(
-        @LongForgery(min = 1L, max = 86_400_000L) fakeMaxStaleAgeMs: Long,
-        @LongForgery(max = 1L) fakeInvalidMs: Long
-    ) {
-        // Given
-        val mockLogger = mock<InternalLogger>()
-
-        // When
-        val configured = FlagsConfiguration.Builder().apply { internalLogger = mockLogger }
-            .maxStaleAge(fakeMaxStaleAgeMs)
-            .maxStaleAge(fakeInvalidMs)
-            .build()
-
-        // Then
-        assertThat(configured.maxStaleAgeMs).isNull()
-        mockLogger.verifyLog(
-            InternalLogger.Level.WARN,
-            InternalLogger.Target.USER,
-            "maxStaleAge($fakeInvalidMs) is ignored: the value must be greater than 0. " +
-                "The flags have no maximum stale age."
-        )
-        verifyNoMoreInteractions(mockLogger)
-    }
 
     // region Builder Tests
 
@@ -90,6 +33,77 @@ internal class FlagsConfigurationTest {
         assertThat(configuration.gracefulModeEnabled).isTrue()
         assertThat(configuration.initializationTimeoutMs).isEqualTo(5_000L)
         assertThat(configuration.flagSelection).isNull()
+    }
+
+    @Test
+    fun `M have no expireAfter limit W build() {expireAfter not set}`() {
+        // When / Then
+        assertThat(FlagsConfiguration.Builder().build().expireAfterMs).isNull()
+    }
+
+    @Test
+    fun `M set the expireAfter limit W expireAfter() {non-negative value}`(
+        @LongForgery(min = 0L, max = 86_400_000L) fakeExpireAfterMs: Long
+    ) {
+        // When
+        val configuration = FlagsConfiguration.Builder().expireAfter(fakeExpireAfterMs).build()
+
+        // Then
+        assertThat(configuration.expireAfterMs).isEqualTo(fakeExpireAfterMs)
+    }
+
+    @Test
+    fun `M use 0 W expireAfter() {negative value}`(
+        @LongForgery(max = 0L) fakeNegativeMs: Long
+    ) {
+        // When
+        val configuration = FlagsConfiguration.Builder().expireAfter(fakeNegativeMs).build()
+
+        // Then
+        assertThat(configuration.expireAfterMs).isZero()
+    }
+
+    @Test
+    fun `M have no staleAfter limit W build() {staleAfter not set}`() {
+        // When / Then
+        assertThat(FlagsConfiguration.Builder().build().staleAfterMs).isNull()
+    }
+
+    @Test
+    fun `M set the staleAfter limit W staleAfter() {non-negative value}`(
+        @LongForgery(min = 0L, max = 86_400_000L) fakeStaleAfterMs: Long
+    ) {
+        // When
+        val configuration = FlagsConfiguration.Builder().staleAfter(fakeStaleAfterMs).build()
+
+        // Then
+        assertThat(configuration.staleAfterMs).isEqualTo(fakeStaleAfterMs)
+    }
+
+    @Test
+    fun `M use 0 W staleAfter() {negative value}`(
+        @LongForgery(max = 0L) fakeNegativeMs: Long
+    ) {
+        // When
+        val configuration = FlagsConfiguration.Builder().staleAfter(fakeNegativeMs).build()
+
+        // Then
+        assertThat(configuration.staleAfterMs).isZero()
+    }
+
+    @Test
+    fun `M keep the expireAfter limit W copy()`(
+        @LongForgery(min = 0L, max = 86_400_000L) fakeExpireAfterMs: Long,
+        @BoolForgery fakeTrackExposures: Boolean
+    ) {
+        // Given
+        val configuration = FlagsConfiguration.Builder().expireAfter(fakeExpireAfterMs).build()
+
+        // When
+        val copied = configuration.copy(trackExposures = fakeTrackExposures)
+
+        // Then
+        assertThat(copied.expireAfterMs).isEqualTo(fakeExpireAfterMs)
     }
 
     @Test

@@ -23,7 +23,9 @@ import com.datadog.android.flags.internal.selection.FlagSelectionResult
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -45,7 +47,6 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
-import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -72,6 +73,12 @@ internal class DefaultFlagsRepositoryTest {
     @Mock
     lateinit var mockDataStore: DataStoreHandler
 
+    @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
+    @LongForgery(min = 0L, max = 1_000_000_000L)
+    var fakeElapsedMs: Long = 0L
+
     private lateinit var testedRepository: DefaultFlagsRepository
 
     private lateinit var testContext: EvaluationContext
@@ -81,7 +88,7 @@ internal class DefaultFlagsRepositoryTest {
     @BeforeEach
     fun `set up`(forge: Forge) {
         whenever(mockFeatureSdkCore.internalLogger) doReturn mockInternalLogger
-        whenever(mockFeatureSdkCore.timeProvider) doReturn mock()
+        whenever(mockFeatureSdkCore.timeProvider) doReturn mockTimeProvider
         whenever(
             mockDataStore.value<FlagsStateEntry>(
                 key = any(),
@@ -779,7 +786,8 @@ internal class DefaultFlagsRepositoryTest {
 
     private fun preparePersistenceLoad(
         forge: Forge,
-        flagSelection: CanonicalFlagSelection? = null
+        flagSelection: CanonicalFlagSelection? = null,
+        expireAfter: AgeLimit = AgeLimit.NONE
     ): DataStoreReadCallback<FlagsStateEntry> {
         lateinit var callback: DataStoreReadCallback<FlagsStateEntry>
         doAnswer {
@@ -790,7 +798,8 @@ internal class DefaultFlagsRepositoryTest {
             mockFeatureSdkCore,
             forge.anAlphabeticalString(),
             mockDataStore,
-            flagSelection
+            flagSelection,
+            expireAfter = expireAfter
         )
         return callback
     }
@@ -915,4 +924,344 @@ internal class DefaultFlagsRepositoryTest {
     }
 
     // endregion
+
+    // region expireAfter
+
+    @Test
+    fun `M serve the flags W getEvaluationSnapshot() {age below expireAfter}`(
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long
+    ) {
+        // Given
+        val repository = expireAfterRepository(fakeLimitMs)
+        repository.installFlagsAndContext(testContext, singleFlagMap).complete {}
+        fakeElapsedMs += fakeLimitMs - 1
+
+        // When
+        val snapshot = repository.getEvaluationSnapshot(singleFlagMap.keys.first())
+
+        // Then
+        assertThat(snapshot?.flag).isEqualTo(singleFlagMap.values.first())
+        assertThat(repository.isExpired()).isFalse()
+        assertThat(repository.expireAfterRemainingMs()).isEqualTo(1L)
+    }
+
+    @Test
+    fun `M retire the flags W getEvaluationSnapshot() {age at expireAfter}`(
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long
+    ) {
+        // Given
+        val repository = expireAfterRepository(fakeLimitMs)
+        repository.installFlagsAndContext(testContext, singleFlagMap).complete {}
+        fakeElapsedMs += fakeLimitMs
+
+        // When
+        val snapshot = repository.getEvaluationSnapshot(singleFlagMap.keys.first())
+
+        // Then
+        assertThat(snapshot).isNull()
+        assertThat(repository.hasConfiguration()).isFalse()
+        assertThat(repository.isExpired()).isTrue()
+        assertThat(repository.expireAfterRemainingMs()).isNull()
+    }
+
+    @Test
+    fun `M serve new flags W installFlagsAndContext() {flags retired by expireAfter}`(
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long
+    ) {
+        // Given
+        val repository = retiredExpireAfterRepository(fakeLimitMs)
+
+        // When
+        repository.installFlagsAndContext(testContext, multipleFlagsMap).complete {}
+
+        // Then
+        assertThat(repository.isExpired()).isFalse()
+        assertThat(repository.getAssignmentsSnapshot()?.flags).isEqualTo(multipleFlagsMap)
+        assertThat(repository.expireAfterRemainingMs()).isEqualTo(fakeLimitMs)
+    }
+
+    @Test
+    fun `M count the age from storage W load cached flags {expireAfter}`(
+        forge: Forge,
+        @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 86_400_001L, max = 2_000_000_000_000L) fakeNowMs: Long
+    ) {
+        // Given
+        val fakeStoredAgeMs = forge.aLong(min = 0L, max = fakeLimitMs)
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
+        val callback = preparePersistenceLoad(forge, expireAfter = expireAfter(fakeLimitMs))
+
+        // When
+        callback.onSuccess(
+            DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs - fakeStoredAgeMs))
+        )
+
+        // Then
+        assertThat(testedRepository.expireAfterRemainingMs()).isEqualTo(fakeLimitMs - fakeStoredAgeMs)
+    }
+
+    @Test
+    fun `M not serve cached flags W load cached flags {older than expireAfter}`(
+        forge: Forge,
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 86_400_001L, max = 2_000_000_000_000L) fakeNowMs: Long
+    ) {
+        // Given
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
+        val callback = preparePersistenceLoad(forge, expireAfter = expireAfter(fakeLimitMs))
+
+        // When
+        callback.onSuccess(
+            DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs - fakeLimitMs))
+        )
+
+        // Then
+        assertThat(testedRepository.getAssignmentsSnapshot()).isNull()
+        assertThat(testedRepository.isExpired()).isTrue()
+    }
+
+    @Test
+    fun `M not cache the flags W installFlagsAndContext() {response past expireAfter}`(
+        @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
+    ) {
+        // Given
+        val repository = expireAfterRepository(fakeLimitMs)
+        val staleRequest = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        fakeElapsedMs += fakeLimitMs
+
+        // When
+        repository.installFlagsAndContext(testContext, singleFlagMap, requestTime = staleRequest).complete {}
+
+        // Then
+        verify(mockDataStore, never()).setValue<FlagsStateEntry>(any(), any(), any(), anyOrNull(), any())
+    }
+
+    @Test
+    fun `M count the age from the request W installFlagsAndContext() {request time}`(
+        @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1L, max = 5_000L) fakeRequestDurationMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
+    ) {
+        // Given
+        val repository = expireAfterRepository(fakeLimitMs)
+        val requestTime = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        fakeElapsedMs += fakeRequestDurationMs
+
+        // When
+        repository.installFlagsAndContext(testContext, singleFlagMap, requestTime = requestTime).complete {}
+
+        // Then
+        assertThat(repository.expireAfterRemainingMs()).isEqualTo(fakeLimitMs - fakeRequestDurationMs)
+        argumentCaptor<FlagsStateEntry> {
+            verify(mockDataStore).setValue(any(), capture(), any(), anyOrNull(), any())
+            assertThat(firstValue.lastUpdateTimestamp).isEqualTo(fakeTimestampMs)
+        }
+    }
+
+    @Test
+    fun `M not serve cached flags W load cached flags {stored time not valid, expireAfter}`(
+        forge: Forge,
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(max = 1L) fakeStoredAtMs: Long
+    ) {
+        // Given
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn forge.aLong(min = 1_700_000_000_000L)
+        val callback = preparePersistenceLoad(forge, expireAfter = expireAfter(fakeLimitMs))
+
+        // When
+        callback.onSuccess(DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeStoredAtMs)))
+
+        // Then
+        assertThat(testedRepository.getAssignmentsSnapshot()).isNull()
+    }
+
+    @Test
+    fun `M not serve a late cache load W load cached flags {flags retired by expireAfter}`(
+        forge: Forge,
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeNowMs: Long
+    ) {
+        // Given
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
+        val callback = preparePersistenceLoad(forge, expireAfter = expireAfter(fakeLimitMs))
+        testedRepository.installFlagsAndContext(testContext, multipleFlagsMap).complete {}
+        fakeElapsedMs += fakeLimitMs
+        check(testedRepository.isExpired())
+
+        // When
+        callback.onSuccess(DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs)))
+
+        // Then
+        assertThat(testedRepository.getAssignmentsSnapshot()).isNull()
+    }
+
+    @Test
+    fun `M report the expiry W isExpired() {flags past the limit on arrival}`() {
+        // Given
+        val repository = expireAfterRepository(0L)
+        repository.installFlagsAndContext(testContext, singleFlagMap).complete {}
+
+        // When / Then
+        assertThat(repository.isExpired()).isTrue()
+        assertThat(repository.getAssignmentsSnapshot()).isNull()
+    }
+
+    @Test
+    fun `M return the retired context W expiredContext() {flags past the limit}`() {
+        // Given
+        val repository = expireAfterRepository(0L)
+        repository.installFlagsAndContext(testContext, singleFlagMap).complete {}
+
+        // When / Then
+        assertThat(repository.expiredContext()).isEqualTo(testContext)
+    }
+
+    @Test
+    fun `M return null W expiredContext() {flags within the limit}`(
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long
+    ) {
+        // Given
+        val repository = expireAfterRepository(fakeLimitMs)
+        repository.installFlagsAndContext(testContext, singleFlagMap).complete {}
+
+        // When / Then
+        assertThat(repository.expiredContext()).isNull()
+    }
+
+    @Test
+    fun `M run the cached flags listener W onSuccess() {cached flags}`(
+        forge: Forge,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeNowMs: Long
+    ) {
+        // Given
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
+        val callback = preparePersistenceLoad(forge)
+        var calls = 0
+        testedRepository.setCachedFlagsListener { calls++ }
+
+        // When
+        callback.onSuccess(DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs)))
+
+        // Then
+        assertThat(calls).isEqualTo(1)
+    }
+
+    @Test
+    fun `M not publish firstFlags W onSuccess() {cached flags older than expireAfter}`(
+        forge: Forge,
+        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeNowMs: Long
+    ) {
+        // Given
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
+        val callback = preparePersistenceLoad(forge, expireAfter = expireAfter(fakeLimitMs))
+        val delivered = mutableListOf<List<String>>()
+        testedRepository.firstFlags.whenComplete { delivered += it }
+
+        // When
+        callback.onSuccess(
+            DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs - fakeLimitMs))
+        )
+
+        // Then
+        assertThat(delivered).isEmpty()
+        assertThat(testedRepository.isExpired()).isTrue()
+    }
+
+    @Test
+    fun `M announce only fresh flags W installFlagsAndContext() {response past expireAfter}`(
+        @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
+    ) {
+        // Given
+        val repository = expireAfterRepository(fakeLimitMs)
+        val delivered = mutableListOf<List<String>>()
+        repository.firstFlags.whenComplete { delivered += it }
+        val staleRequest = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        fakeElapsedMs += fakeLimitMs
+
+        // When
+        repository.installFlagsAndContext(testContext, singleFlagMap, requestTime = staleRequest).complete {}
+        val deliveredAfterStale = delivered.toList()
+        val freshRequest = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        repository.installFlagsAndContext(testContext, singleFlagMap, requestTime = freshRequest).complete {}
+
+        // Then
+        assertThat(deliveredAfterStale).isEmpty()
+        assertThat(delivered).containsExactly(singleFlagMap.keys.toList())
+    }
+
+    @Test
+    fun `M serve the flag with reason STALE W getEvaluationSnapshot() {flags past staleAfter}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
+    ) {
+        // Given
+        val repository = staleAfterRepository(fakeLimitMs)
+        repository.installFlagsAndContext(
+            testContext,
+            singleFlagMap,
+            requestTime = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        ).complete {}
+        val key = singleFlagMap.keys.first()
+        fakeElapsedMs += fakeLimitMs
+
+        // When
+        val snapshot = checkNotNull(repository.getEvaluationSnapshot(key))
+
+        // Then
+        assertThat(checkNotNull(snapshot.flag).reason).isEqualTo(ResolutionReason.STALE.name)
+        assertThat(checkNotNull(snapshot.flag).variationValue).isEqualTo(singleFlagMap.getValue(key).variationValue)
+        assertThat(repository.staleAfterRemainingMs()).isZero()
+    }
+
+    @Test
+    fun `M keep the server reason W getEvaluationSnapshot() {flags within staleAfter}`(
+        @LongForgery(min = 2L, max = 86_400_000L) fakeLimitMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
+    ) {
+        // Given
+        val repository = staleAfterRepository(fakeLimitMs)
+        repository.installFlagsAndContext(
+            testContext,
+            singleFlagMap,
+            requestTime = RequestTime(fakeElapsedMs, fakeTimestampMs)
+        ).complete {}
+        val key = singleFlagMap.keys.first()
+        fakeElapsedMs += fakeLimitMs - 1
+
+        // When
+        val snapshot = checkNotNull(repository.getEvaluationSnapshot(key))
+
+        // Then
+        assertThat(checkNotNull(snapshot.flag).reason).isEqualTo(singleFlagMap.getValue(key).reason)
+        assertThat(repository.staleAfterRemainingMs()).isEqualTo(1L)
+    }
+
+    // endregion
+
+    private fun expireAfter(limitMs: Long) = AgeLimit(limitMs) { fakeElapsedMs }
+
+    private fun staleAfterRepository(limitMs: Long) = DefaultFlagsRepository(
+        featureSdkCore = mockFeatureSdkCore,
+        dataStore = mockDataStore,
+        flagSelection = null,
+        instanceName = "default",
+        staleAfter = expireAfter(limitMs)
+    )
+
+    private fun expireAfterRepository(limitMs: Long) = DefaultFlagsRepository(
+        featureSdkCore = mockFeatureSdkCore,
+        dataStore = mockDataStore,
+        flagSelection = null,
+        instanceName = "default",
+        expireAfter = expireAfter(limitMs)
+    )
+
+    private fun retiredExpireAfterRepository(limitMs: Long) = expireAfterRepository(limitMs).also {
+        it.installFlagsAndContext(testContext, singleFlagMap).complete {}
+        fakeElapsedMs += limitMs
+        check(it.isExpired())
+    }
 }

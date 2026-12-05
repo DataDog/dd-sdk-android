@@ -33,9 +33,9 @@ import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsDownloader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
 import com.datadog.android.flags.internal.persistence.FlagsPersistenceManager
+import com.datadog.android.flags.internal.repository.AgeLimit
 import com.datadog.android.flags.internal.repository.DefaultFlagsRepository
 import com.datadog.android.flags.internal.repository.FlagsRepository
-import com.datadog.android.flags.internal.repository.MaxStaleAge
 import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
 import com.datadog.android.flags.internal.repository.SigningFlagsRepository
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
@@ -583,7 +583,10 @@ interface FlagsClient {
             val datastore = featureSdkCore.getFeature(FLAGS_FEATURE_NAME)
                 ?.dataStore
             datastore?.let { removeOtherModeEntries(it, name, signingMode) }
-            val maxStaleAge = MaxStaleAge(configuration.maxStaleAgeMs) {
+            val expireAfter = AgeLimit(configuration.expireAfterMs) {
+                featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
+            }
+            val staleAfter = AgeLimit(configuration.staleAfterMs) {
                 featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
             }
             val ordinaryRepository: (String?, Boolean) -> FlagsRepository = { scope, observeSigning ->
@@ -597,7 +600,8 @@ interface FlagsClient {
                         deliverFirstFlags = deliverFirstFlags,
                         responseSigningCacheScope = scope,
                         observeSigning = observeSigning,
-                        maxStaleAge = maxStaleAge
+                        expireAfter = expireAfter,
+                        staleAfter = staleAfter
                     )
                 } else {
                     NoOpFlagsRepository()
@@ -611,7 +615,8 @@ interface FlagsClient {
                         { scope -> ordinaryRepository(scope, true) },
                         it,
                         deliverFirstFlags,
-                        maxStaleAge
+                        expireAfter,
+                        staleAfter
                     )
                 } ?: ordinaryRepository(null, false)
             }
@@ -660,13 +665,15 @@ interface FlagsClient {
                 initializationTimeoutMs = configuration.initializationTimeoutMs,
                 initializationTimeoutScheduler = flagsFeature.initializationTimeoutScheduler,
                 signing = signing,
+                ageCheckScheduler = flagsFeature.ageCheckScheduler,
                 experimentationOptOut = experimentationOptOut,
                 callbackExecutor = EvaluationCallbackDispatcher(featureSdkCore.internalLogger) {
                     featureSdkCore.createSingleThreadExecutorService(FLAGS_CALLBACK_EXECUTOR_NAME)
                 },
                 assignmentAuthorization = assignmentAuthorization,
                 unsupportedSigningError = unsupportedSigningError,
-                maxStaleAgeMs = configuration.maxStaleAgeMs
+                expireAfterMs = configuration.expireAfterMs,
+                staleAfterMs = configuration.staleAfterMs
             )
 
             val rumEvaluationLogger = createRumEvaluationLogger(featureSdkCore)

@@ -425,6 +425,119 @@ internal class FlagsFeatureTest {
     }
 
     @Test
+    fun `M use one executor W ageCheckScheduler() { several timers }`() {
+        // Given
+        val executor = ScheduledThreadPoolExecutor(1)
+        whenever(mockSdkCore.createScheduledExecutorService("flags-age-check")) doReturn executor
+
+        try {
+            // When
+            val cancelFirst = testedFeature.ageCheckScheduler.schedule(60_000) {}
+            testedFeature.ageCheckScheduler.schedule(60_000) {}
+            cancelFirst()
+
+            // Then
+            verify(mockSdkCore).createScheduledExecutorService("flags-age-check")
+            assertThat(executor.queue).hasSize(1)
+            assertThat(executor.isShutdown).isFalse()
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `M not cancel running task W ageCheckScheduler() { timer replaced while it runs }`() {
+        // Given
+        val executionError = AtomicReference<Throwable?>()
+        val executor = object : ScheduledThreadPoolExecutor(1) {
+            override fun afterExecute(runnable: Runnable, throwable: Throwable?) {
+                super.afterExecute(runnable, throwable)
+                executionError.set(
+                    throwable ?: runCatching { (runnable as Future<*>).get() }.exceptionOrNull()
+                )
+            }
+        }
+        whenever(mockSdkCore.createScheduledExecutorService("flags-age-check")) doReturn executor
+        val timerStarted = CountDownLatch(1)
+        val releaseTimer = CountDownLatch(1)
+        val timerCompleted = CountDownLatch(1)
+
+        try {
+            val cancelTimer = testedFeature.ageCheckScheduler.schedule(0) {
+                timerStarted.countDown()
+                releaseTimer.await(1, TimeUnit.SECONDS)
+                timerCompleted.countDown()
+            }
+            check(timerStarted.await(1, TimeUnit.SECONDS))
+
+            // When
+            cancelTimer()
+            releaseTimer.countDown()
+
+            // Then
+            assertThat(timerCompleted.await(1, TimeUnit.SECONDS)).isTrue()
+            executor.shutdown()
+            assertThat(executor.awaitTermination(1, TimeUnit.SECONDS)).isTrue()
+            assertThat(executionError.get()).isNull()
+        } finally {
+            releaseTimer.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `M shut down the expireAfter executor W onStop()`() {
+        // Given
+        val executor = ScheduledThreadPoolExecutor(1)
+        whenever(mockSdkCore.createScheduledExecutorService("flags-age-check")) doReturn executor
+        testedFeature.ageCheckScheduler.schedule(60_000) {}
+
+        try {
+            // When
+            testedFeature.onStop()
+
+            // Then
+            assertThat(executor.isShutdown).isTrue()
+            assertThat(executor.queue).isEmpty()
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `M create no executor W ageCheckScheduler() { feature stopped }`() {
+        // Given
+        testedFeature.onStop()
+
+        // When
+        val cancel = testedFeature.ageCheckScheduler.schedule(60_000) {}
+
+        // Then
+        verify(mockSdkCore, never()).createScheduledExecutorService(any())
+        assertDoesNotThrow { cancel() }
+    }
+
+    @Test
+    fun `M create an executor W ageCheckScheduler() { feature restarted }`() {
+        // Given
+        val executor = ScheduledThreadPoolExecutor(1)
+        whenever(mockSdkCore.createScheduledExecutorService("flags-age-check")) doReturn executor
+        testedFeature.onInitialize(mockContext)
+        testedFeature.onStop()
+        testedFeature.onInitialize(mockContext)
+
+        try {
+            // When
+            testedFeature.ageCheckScheduler.schedule(60_000) {}
+
+            // Then
+            assertThat(executor.queue).hasSize(1)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun `M remove scheduled task W initializationTimeoutScheduler() { timeout is canceled }`() {
         // Given
         val executor = ScheduledThreadPoolExecutor(1)

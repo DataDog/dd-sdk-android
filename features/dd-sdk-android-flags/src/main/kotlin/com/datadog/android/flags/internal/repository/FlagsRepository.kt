@@ -12,16 +12,21 @@ import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.signing.VerifiedResponse
 import com.datadog.android.flags.model.EvaluationContext
 
-@Suppress("TooManyFunctions") // Each read, install and retirement step of the served flags is one function.
+@Suppress("TooManyFunctions") // Reads, installation, retirement and each age limit are separate operations.
 internal interface FlagsRepository {
     fun getEvaluationContext(): EvaluationContext?
 
-    /** Installs memory only. The caller must complete storage and notifications outside its locks. */
+    /**
+     * Installs memory only. The caller must complete storage and notifications outside its locks.
+     *
+     * [requestTime] is when the SDK sent the request for [flags]; null uses the time of the installation.
+     */
     fun installFlagsAndContext(
         context: EvaluationContext,
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation? = null,
-        observeFullEvaluationData: Boolean = false
+        observeFullEvaluationData: Boolean = false,
+        requestTime: RequestTime? = null
     ): FlagsInstallation
 
     fun installSignedFlagsAndContext(
@@ -29,8 +34,9 @@ internal interface FlagsRepository {
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
         proof: VerifiedResponse?,
-        observeFullEvaluationData: Boolean
-    ): FlagsInstallation? = installFlagsAndContext(context, flags, obfuscation, observeFullEvaluationData)
+        observeFullEvaluationData: Boolean,
+        requestTime: RequestTime? = null
+    ): FlagsInstallation? = installFlagsAndContext(context, flags, obfuscation, observeFullEvaluationData, requestTime)
 
     fun restoreVerifiedFlags(): FlagsInstallation? = null
 
@@ -39,12 +45,6 @@ internal interface FlagsRepository {
      * expiry clock in unix seconds, so a later clock step cannot revive them.
      */
     fun retireVerifiedFlags(now: Long) = Unit
-
-    /** Applies maxStaleAge to the served flags. True when it retired them and no newer flags are installed. */
-    fun isPastMaxStaleAge(): Boolean = false
-
-    /** Milliseconds until maxStaleAge retires the served flags; null without a limit or without flags. */
-    fun maxStaleAgeRemainingMs(): Long? = null
 
     /** Waits for initial persistence loading, up to the repository's timeout. Call without holding locks. */
     fun waitForPersistenceLoad()
@@ -60,6 +60,21 @@ internal interface FlagsRepository {
     fun hasConfigurationForContext(context: EvaluationContext): Boolean
 
     fun getAssignmentsSnapshot(): FlagsAssignmentsSnapshot?
+
+    /** Applies expireAfter to the served flags. True when it retired them and no newer flags are installed. */
+    fun isExpired(): Boolean = false
+
+    /** Applies expireAfter like [isExpired] and returns the context of the retired flags, or null. */
+    fun expiredContext(): EvaluationContext? = null
+
+    /** Milliseconds until expireAfter retires the served flags; null without a limit or without flags. */
+    fun expireAfterRemainingMs(): Long? = null
+
+    /** Milliseconds until the served flags reach staleAfter (0 once they did); null without a limit or flags. */
+    fun staleAfterRemainingMs(): Long? = null
+
+    /** Sets the action that runs after the persisted flags load, so their expireAfter timer can start. */
+    fun setCachedFlagsListener(listener: () -> Unit) = Unit
 }
 
 internal data class FlagsAssignmentsSnapshot(val flags: Map<String, PrecomputedFlag>, val context: EvaluationContext)
