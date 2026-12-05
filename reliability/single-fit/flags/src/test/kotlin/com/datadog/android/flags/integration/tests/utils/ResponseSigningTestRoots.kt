@@ -33,9 +33,6 @@ internal enum class SigningFailure {
 /** The internal error of a signing failure. */
 internal val SIGNING_EXCEPTION: Class<*> = Class.forName("com.datadog.android.flags.FlagsResponseSigningException")
 
-/** The internal error of the maximum stale age. */
-internal val MAX_STALE_AGE_EXCEPTION: Class<*> = Class.forName("com.datadog.android.flags.FlagsMaxStaleAgeException")
-
 /** The reason of a signing failure, or null if this is not a signing failure. */
 internal fun Throwable?.signingFailure(): SigningFailure? {
     if (this == null || !SIGNING_EXCEPTION.isInstance(this)) return null
@@ -85,12 +82,6 @@ internal fun FlagsConfiguration.Builder.responseSigningWithTestRoots(
     expireVerifiedFlags: Boolean = false,
     buildFloor: Long = 0L
 ): FlagsConfiguration.Builder = responseSigningForTest(mode, roots, expireVerifiedFlags, buildFloor)
-
-/** Sets the internal maximum stale age of served flags. */
-internal fun FlagsConfiguration.Builder.maxStaleAgeForTest(maxStaleAgeMs: Long): FlagsConfiguration.Builder {
-    setField("maxStaleAgeMs", maxStaleAgeMs)
-    return this
-}
 
 private fun FlagsConfiguration.Builder.setField(name: String, value: Any?) {
     FlagsConfiguration.Builder::class.java.getDeclaredField(name).apply {

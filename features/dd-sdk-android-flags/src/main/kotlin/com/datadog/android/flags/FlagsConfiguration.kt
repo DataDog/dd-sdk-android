@@ -6,13 +6,11 @@
 
 package com.datadog.android.flags
 
-import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.internal.selection.FlagSelection
 import com.datadog.android.flags.internal.signing.ResponseSigningComponents
 import com.datadog.android.flags.internal.signing.ResponseSigningConfiguration
 import com.datadog.android.flags.internal.signing.ResponseSigningFactory
 import com.datadog.android.flags.model.ErrorCode
-import java.util.Locale
 
 private const val DEFAULT_INITIALIZATION_TIMEOUT_MS = 5_000L
 
@@ -34,8 +32,10 @@ data class FlagsConfiguration internal constructor(
     internal val flagSelection: FlagSelection?,
     // Set only by Builder.experimentalResponseSigning, so R8 can remove the signing stack from apps that never opt in.
     internal val responseSigningFactory: ResponseSigningFactory? = null,
-    // The maximum age of served flags from their receipt, in every signing mode; null is no limit.
-    internal val maxStaleAgeMs: Long? = null
+    // The maximum age of served flags from their request; null is no limit.
+    internal val expireAfterMs: Long? = null,
+    // The age from the request after which served flags have reason STALE; null is no limit.
+    internal val staleAfterMs: Long? = null
 ) {
     /**
      * Copies this configuration and preserves the initialization timeout and the flag selection.
@@ -64,7 +64,8 @@ data class FlagsConfiguration internal constructor(
         responseSigning = responseSigning,
         flagSelection = flagSelection,
         responseSigningFactory = responseSigningFactory,
-        maxStaleAgeMs = maxStaleAgeMs
+        expireAfterMs = expireAfterMs,
+        staleAfterMs = staleAfterMs
     )
 
     /**
@@ -81,13 +82,11 @@ data class FlagsConfiguration internal constructor(
         private var rumIntegrationEnabled: Boolean = true
         private var gracefulModeEnabled: Boolean = true
         private var initializationTimeoutMs: Long? = DEFAULT_INITIALIZATION_TIMEOUT_MS
-        private var maxStaleAgeMs: Long? = null
         private var responseSigning = ResponseSigningConfiguration()
         private var responseSigningFactory: ResponseSigningFactory? = null
         private var flagSelection: FlagSelection? = null
-
-        // The logger of the maxStaleAge() warning; tests replace it.
-        internal var internalLogger: InternalLogger = InternalLogger.UNBOUND
+        private var expireAfterMs: Long? = null
+        private var staleAfterMs: Long? = null
 
         /**
          * Experimental. Response signing is in preview and works only on the Datadog staging site. The API can change
@@ -135,37 +134,6 @@ data class FlagsConfiguration internal constructor(
          */
         internal fun expireVerifiedFlags(enabled: Boolean): Builder {
             responseSigning = responseSigning.copy(expireVerifiedFlags = enabled)
-            return this
-        }
-
-        /**
-         * Sets the maximum age of the flags that the client serves. The age counts from the time the client received
-         * the flags from the server. This applies to flags in memory and to flags loaded from the local cache, in
-         * every response signing mode.
-         *
-         * When the age reaches the limit, the client stops serving the flags, its state changes to
-         * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsMaxStaleAgeException], and
-         * evaluations return defaults until a new response arrives. This limits how long a network attacker or a
-         * proxy that blocks refreshes can keep old flags in use.
-         *
-         * For flags in memory, the age is measured on the elapsed-time clock, so a change of the device clock does
-         * not extend it. For flags loaded from the local cache, the age uses the device clock at the time of storage.
-         *
-         * By default, there is no limit.
-         *
-         * @param maxStaleAgeMs the maximum age in milliseconds. It must be greater than 0. The builder ignores a value
-         * of 0 or less and logs a warning. The configuration then has no limit, as when this option is not set.
-         * @return this builder.
-         */
-        internal fun maxStaleAge(maxStaleAgeMs: Long): Builder {
-            this.maxStaleAgeMs = maxStaleAgeMs.takeIf { it > 0 }
-            if (maxStaleAgeMs <= 0) {
-                internalLogger.log(
-                    InternalLogger.Level.WARN,
-                    InternalLogger.Target.USER,
-                    { INVALID_MAX_STALE_AGE_MESSAGE.format(Locale.US, maxStaleAgeMs) }
-                )
-            }
             return this
         }
 
@@ -309,6 +277,55 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
+         * Sets the maximum age of the served flags, measured from the time the SDK sent the request for them.
+         *
+         * When the age reaches the limit, the client stops serving the flags, and its state changes to
+         * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsExpiredException]. Evaluations
+         * return the default value with [ErrorCode.GENERAL]. This limits how long a network attacker, or a proxy
+         * that blocks refreshes, can keep old flags in use.
+         *
+         * The client requests new flags only when the app calls [FlagsClient.setEvaluationContext]. After the limit,
+         * evaluations return the default values until the app calls it again and the request succeeds. Call it more
+         * often than the limit to keep the flags in use.
+         *
+         * For flags in memory, the age is measured on the elapsed-time clock, so a change of the device clock does
+         * not extend it. For flags loaded from the local cache, the age uses the device clock and the request time
+         * stored with the flags.
+         *
+         * By default, there is no limit.
+         *
+         * @param expireAfterMs the maximum age in milliseconds. A negative value becomes 0. With 0, the client
+         * stops serving each response when it arrives.
+         * @return this [Builder] instance for method chaining.
+         */
+        fun expireAfter(expireAfterMs: Long): Builder = apply {
+            this.expireAfterMs = expireAfterMs.coerceAtLeast(0L)
+        }
+
+        /**
+         * Sets the age of the served flags after which they are stale, measured from the time the SDK sent the
+         * request for them.
+         *
+         * When the age reaches the limit, the client still serves the flags. Evaluations return the flag value with
+         * [com.datadog.android.flags.model.ResolutionReason.STALE], and the client state changes from
+         * [com.datadog.android.flags.model.FlagsClientState.Ready] to
+         * [com.datadog.android.flags.model.FlagsClientState.Stale]. A new response that is younger than the limit
+         * returns the client to [com.datadog.android.flags.model.FlagsClientState.Ready].
+         *
+         * Use [expireAfter] for the age after which the client stops serving the flags. If this limit is not less
+         * than the [expireAfter] limit, the flags expire without a stale period, and the SDK logs a warning.
+         *
+         * By default, there is no limit.
+         *
+         * @param staleAfterMs the age in milliseconds. A negative value becomes 0. With 0, every served value has
+         * the reason [com.datadog.android.flags.model.ResolutionReason.STALE].
+         * @return this [Builder] instance for method chaining.
+         */
+        fun staleAfter(staleAfterMs: Long): Builder = apply {
+            this.staleAfterMs = staleAfterMs.coerceAtLeast(0L)
+        }
+
+        /**
          * Sets whether RUM evaluation logging is enabled.
          * This adds the result of evaluating a feature flag to the view.
          * Enabled by default.
@@ -357,12 +374,11 @@ data class FlagsConfiguration internal constructor(
             responseSigning = responseSigning,
             flagSelection = flagSelection,
             responseSigningFactory = responseSigningFactory,
-            maxStaleAgeMs = maxStaleAgeMs
+            expireAfterMs = expireAfterMs,
+            staleAfterMs = staleAfterMs
         )
 
         internal companion object {
-            internal const val INVALID_MAX_STALE_AGE_MESSAGE =
-                "maxStaleAge(%d) is ignored: the value must be greater than 0. The flags have no maximum stale age."
             private const val DEFAULT_EVALUATION_FLUSH_INTERVAL_MS = 10_000L // 10 seconds
             private const val MIN_EVALUATION_FLUSH_INTERVAL_MS = 1_000L // 1 second
             private const val MAX_EVALUATION_FLUSH_INTERVAL_MS = 60_000L // 60 seconds

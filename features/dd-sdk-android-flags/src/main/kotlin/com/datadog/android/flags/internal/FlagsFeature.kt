@@ -39,6 +39,7 @@ import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.privacy.TrackingConsentProviderCallback
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
@@ -142,6 +143,32 @@ internal class FlagsFeature(
         cancellation
     }
 
+    // One executor for every expireAfter timer of this feature, created at the first timer.
+    private val ageCheckExecutorLock = Any()
+    private var ageCheckExecutor: ScheduledExecutorService? = null
+
+    // Set when the feature stops, so a late timer cannot create an executor that nothing shuts down.
+    private var ageCheckStopped = false
+
+    internal val ageCheckScheduler = InitializationTimeoutScheduler { delayMs, action ->
+        // Scheduling under the lock keeps onStop from shutting the executor down between its lookup and the call.
+        val scheduled = synchronized(ageCheckExecutorLock) {
+            getOrCreateAgeCheckExecutorLocked()?.let { executor ->
+                executor to executor.scheduleSafe(
+                    operationName = AGE_CHECK_OPERATION_NAME,
+                    delay = delayMs.coerceAtLeast(0),
+                    unit = TimeUnit.MILLISECONDS,
+                    internalLogger = sdkCore.internalLogger,
+                    runnable = { action() }
+                )
+            }
+        }
+        val cancellation: () -> Unit = {
+            scheduled?.let { (executor, future) -> cancelAgeCheckTimer(executor, future) }
+        }
+        cancellation
+    }
+
     // endregion
 
     override val name: String = FLAGS_FEATURE_NAME
@@ -172,8 +199,18 @@ internal class FlagsFeature(
             val factory = flagsConfiguration.responseSigningFactory
             if (preferences != null && factory != null) minimumNotBefore = factory.minimumNotBeforeStore(preferences)
         }
+        synchronized(ageCheckExecutorLock) { ageCheckStopped = false }
         (flagSelectionResult as? FlagSelectionResult.Dropped)?.let {
             sdkCore.internalLogger.logDroppedFlagSelection(it.error)
+        }
+        val staleAfterMs = flagsConfiguration.staleAfterMs
+        val expireAfterMs = flagsConfiguration.expireAfterMs
+        if (staleAfterMs != null && expireAfterMs != null && staleAfterMs >= expireAfterMs) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE }
+            )
         }
         dataWriter = ExposureEventRecordWriter()
         // With exposure tracking off the cache still records, so evaluations keep correct exposure verdicts.
@@ -199,11 +236,41 @@ internal class FlagsFeature(
             registeredClients.values.toList().also { registeredClients.clear() }
         }
         clients.forEach { (it as? DatadogFlagsClient)?.stop() }
+        synchronized(ageCheckExecutorLock) {
+            ageCheckStopped = true
+            ageCheckExecutor.also { ageCheckExecutor = null }
+        }?.shutdownSafely()
     }
 
     private fun checkServedFlags() {
         val clients = synchronized(registeredClients) { registeredClients.values.toList() }
         clients.forEach { (it as? DatadogFlagsClient)?.checkServedFlags() }
+    }
+
+    // Callers hold ageCheckExecutorLock.
+    private fun getOrCreateAgeCheckExecutorLocked(): ScheduledExecutorService? = when {
+        ageCheckStopped -> null
+        else -> ageCheckExecutor ?: createAgeCheckExecutor().also { ageCheckExecutor = it }
+    }
+
+    // Cancelling a running future makes LoggingScheduledThreadPoolExecutor log a false error, so only a
+    // queued timer is removed. A timer that already runs finishes, and its check changes nothing.
+    private fun cancelAgeCheckTimer(executor: ScheduledExecutorService, future: ScheduledFuture<*>?) {
+        if (executor is ScheduledThreadPoolExecutor && future is Runnable) {
+            executor.remove(future)
+        } else {
+            future?.cancel(false)
+        }
+    }
+
+    private fun createAgeCheckExecutor(): ScheduledExecutorService {
+        val executor = sdkCore.createScheduledExecutorService(AGE_CHECK_EXECUTOR_NAME)
+        // A replaced timer leaves the queue at once, and shutdown drops the timers that are left.
+        if (executor is ScheduledThreadPoolExecutor) {
+            executor.removeOnCancelPolicy = true
+            executor.executeExistingDelayedTasksAfterShutdownPolicy = false
+        }
+        return executor
     }
 
     // region FlagsClient Management
@@ -312,6 +379,10 @@ internal class FlagsFeature(
         private const val LOG_TAG = "[Datadog Flags]"
         private const val INITIALIZATION_TIMEOUT_EXECUTOR_NAME = "flags-initialization-timeout"
         private const val INITIALIZATION_TIMEOUT_OPERATION_NAME = "Wait for Flags initialization"
+        internal const val STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE =
+            "`staleAfter` is not less than `expireAfter`, so flags expire before they become stale."
+        private const val AGE_CHECK_EXECUTOR_NAME = "flags-age-check"
+        private const val AGE_CHECK_OPERATION_NAME = "Check the Flags age limits"
     }
 }
 
