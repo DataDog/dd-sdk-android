@@ -11,7 +11,7 @@ package com.datadog.android.flags
  *
  * @property reason why verification failed; [ResponseSigningFailureReason.code] is the cross-SDK code.
  */
-@ExperimentalFlagsApi
-class FlagsResponseSigningException internal constructor(
+@Suppress("PackageNameVisibility") // Internal until the public signing API (PR D) ships.
+internal class FlagsResponseSigningException(
     val reason: ResponseSigningFailureReason
 ) : RuntimeException(reason.message)

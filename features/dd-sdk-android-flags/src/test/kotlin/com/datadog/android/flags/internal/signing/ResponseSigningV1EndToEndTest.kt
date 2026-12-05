@@ -4,11 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-@file:OptIn(ExperimentalFlagsApi::class)
-
 package com.datadog.android.flags.internal.signing
 
-import com.datadog.android.flags.ExperimentalFlagsApi
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser

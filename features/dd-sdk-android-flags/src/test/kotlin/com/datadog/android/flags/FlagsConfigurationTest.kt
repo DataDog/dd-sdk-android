@@ -40,7 +40,10 @@ internal class FlagsConfigurationTest {
         val mockLogger = mock<InternalLogger>()
 
         // When
-        val configured = FlagsConfiguration.Builder(mockLogger).maxStaleAge(fakeMaxStaleAgeMs).build()
+        val configured = FlagsConfiguration.Builder()
+            .apply { internalLogger = mockLogger }
+            .maxStaleAge(fakeMaxStaleAgeMs)
+            .build()
 
         // Then
         assertThat(configured.maxStaleAgeMs).isEqualTo(fakeMaxStaleAgeMs)
@@ -56,7 +59,7 @@ internal class FlagsConfigurationTest {
         val mockLogger = mock<InternalLogger>()
 
         // When
-        val configured = FlagsConfiguration.Builder(mockLogger)
+        val configured = FlagsConfiguration.Builder().apply { internalLogger = mockLogger }
             .maxStaleAge(fakeMaxStaleAgeMs)
             .maxStaleAge(fakeInvalidMs)
             .build()

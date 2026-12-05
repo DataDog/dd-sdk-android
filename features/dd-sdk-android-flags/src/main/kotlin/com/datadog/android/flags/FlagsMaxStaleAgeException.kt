@@ -11,5 +11,6 @@ package com.datadog.android.flags
  *
  * Evaluations return defaults until a new response arrives.
  */
-class FlagsMaxStaleAgeException internal constructor() :
+@Suppress("PackageNameVisibility") // Internal until the public signing API (PR D) ships.
+internal class FlagsMaxStaleAgeException :
     RuntimeException("The flags reached the maximum stale age. Evaluations return defaults until new flags arrive.")
