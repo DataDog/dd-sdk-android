@@ -96,7 +96,6 @@ public final class com/datadog/android/flags/FlagsConfiguration$Builder {
 	public final fun useCustomEvaluationEndpoint (Ljava/lang/String;)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun useCustomExposureEndpoint (Ljava/lang/String;)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 	public final fun useCustomFlagEndpoint (Ljava/lang/String;)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
-	public final fun verifierImplementation (Lcom/datadog/android/flags/VerifierImplementation;)Lcom/datadog/android/flags/FlagsConfiguration$Builder;
 }
 
 public final class com/datadog/android/flags/FlagsContextSupersededException : java/lang/IllegalStateException {
@@ -154,14 +153,6 @@ public abstract interface class com/datadog/android/flags/StateObservable {
 	public abstract fun addListener (Lcom/datadog/android/flags/FlagsStateListener;)V
 	public abstract fun getCurrentState ()Lcom/datadog/android/flags/model/FlagsClientState;
 	public abstract fun removeListener (Lcom/datadog/android/flags/FlagsStateListener;)V
-}
-
-public final class com/datadog/android/flags/VerifierImplementation : java/lang/Enum {
-	public static final field NATIVE Lcom/datadog/android/flags/VerifierImplementation;
-	public static final field RUST Lcom/datadog/android/flags/VerifierImplementation;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/datadog/android/flags/VerifierImplementation;
-	public static fun values ()[Lcom/datadog/android/flags/VerifierImplementation;
 }
 
 public final class com/datadog/android/flags/_FlagsInternalProxy {

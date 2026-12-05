@@ -143,23 +143,6 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
-         * Experimental proof of concept. Sets the code that verifies the certificate chain and the signature of a
-         * signed response. This option has an effect only when response signing is on. The default is
-         * [VerifierImplementation.NATIVE].
-         *
-         * [VerifierImplementation.RUST] also needs the optional `dd-sdk-android-flags-rust` module. Without it, every
-         * signed response fails closed. The client never falls back to [VerifierImplementation.NATIVE].
-         *
-         * @param implementation the verifier to use.
-         * @return this builder.
-         */
-        @ExperimentalFlagsApi
-        fun verifierImplementation(implementation: VerifierImplementation): Builder {
-            responseSigning = responseSigning.copy(verifierImplementation = implementation)
-            return this
-        }
-
-        /**
          * Sets the maximum age of the flags that the client serves. The age counts from the time the client received
          * the flags from the server. This applies to flags in memory and to flags loaded from the local cache, in
          * every response signing mode.

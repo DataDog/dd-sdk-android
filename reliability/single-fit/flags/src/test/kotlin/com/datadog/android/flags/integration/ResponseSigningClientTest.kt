@@ -35,7 +35,6 @@ import com.datadog.android.flags.FlagsResponseSigningException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.ResponseSigningMode
-import com.datadog.android.flags.VerifierImplementation
 import com.datadog.android.flags.integration.FlagsClientTest.Companion.createStubSdkCore
 import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeConfigurator
 import com.datadog.android.flags.integration.tests.utils.responseSigningWithTestRoots
@@ -301,24 +300,6 @@ internal class ResponseSigningClientTest {
             }
             stubCore.stopFeatures()
         }
-    }
-
-    @Test
-    fun `M fail closed without a fallback W setEvaluationContext() {REQUIRED, RUST without the Rust module}`() {
-        // Given
-        create(ResponseSigningMode.REQUIRED, verifierImplementation = VerifierImplementation.RUST)
-        val failures = mutableListOf<Throwable>()
-
-        // When
-        testedClient.setEvaluationContext(EvaluationContext("subject"), failureCallback(failures))
-        queue.removeFirst().run()
-
-        // Then
-        assertThat(requests).hasSize(1)
-        assertThat(testedClient.resolveBooleanValue("critical-demo", false)).isFalse()
-        val failure = failures.single() as FlagsResponseSigningException
-        assertThat(failure.reason.code).isEqualTo("unavailable-crypto")
-        assertThat(userMessages).anyMatch { it.startsWith("Flag response signing uses VerifierImplementation.RUST") }
     }
 
     @ParameterizedTest(name = "{0}, {1}")
@@ -1906,8 +1887,7 @@ internal class ResponseSigningClientTest {
         expireVerifiedFlags: Boolean = false,
         name: String? = null,
         buildFloor: Long = 0L,
-        maxStaleAgeMs: Long? = null,
-        verifierImplementation: VerifierImplementation = VerifierImplementation.NATIVE
+        maxStaleAgeMs: Long? = null
     ) {
         val core = object : InternalSdkCore by stubCore {
             override val internalLogger: InternalLogger = object : InternalLogger by stubCore.internalLogger {
@@ -2008,13 +1988,7 @@ internal class ResponseSigningClientTest {
         when {
             mode == null -> Unit
             roots == null -> builder.experimentalResponseSigning(mode).expireVerifiedFlags(expireVerifiedFlags)
-            else -> builder.responseSigningWithTestRoots(
-                mode,
-                roots,
-                expireVerifiedFlags,
-                buildFloor,
-                verifierImplementation
-            )
+            else -> builder.responseSigningWithTestRoots(mode, roots, expireVerifiedFlags, buildFloor)
         }
         Flags.enable(builder.build(), core)
         val readsBeforeBuild = coreContextReads

@@ -13,7 +13,6 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.ResponseSigningMode
-import com.datadog.android.flags.VerifierImplementation
 import com.datadog.android.flags.internal.getFlagsEndpoint
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
 import com.datadog.android.flags.model.EvaluationContext
@@ -28,14 +27,12 @@ import java.security.SecureRandom
  * @param testTrustedRoots test-only anchors; empty in production, which uses [ResponseSigningTrustRoots]
  * @param expireVerifiedFlags REQUIRED only: true stops serving verified flags at proof expiry instead of going stale
  * @param buildFloor the verifier clock floor in unix seconds; tests that replay older fixtures set 0
- * @param verifierImplementation the chain and signature verifier; RUST needs the `dd-sdk-android-flags-rust` module
  */
 internal data class ResponseSigningConfiguration(
     val mode: ResponseSigningMode = ResponseSigningMode.OFF,
     val testTrustedRoots: List<String> = emptyList(),
     val expireVerifiedFlags: Boolean = false,
-    val buildFloor: Long = ResponseSigningVerifier.BUILD_FLOOR,
-    val verifierImplementation: VerifierImplementation = VerifierImplementation.NATIVE
+    val buildFloor: Long = ResponseSigningVerifier.BUILD_FLOOR
 ) {
     /**
      * The environment of the flags request endpoint ([customFlagEndpoint], else the [site] endpoint), or null: then
@@ -72,8 +69,7 @@ internal class ResponseSigningState(
         ResponseSigningVerifier(
             environment,
             minimumNotBefore,
-            configuration.buildFloor,
-            rust = rustCore()
+            configuration.buildFloor
         ) { reason ->
             // Draft revocation details stay in debug output; telemetry carries only the shared event.
             logger.log(
@@ -186,23 +182,6 @@ internal class ResponseSigningState(
         prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNAVAILABLE_CRYPTO)
     }
 
-    /** The Rust core source for RUST, or null for NATIVE. Without the core, one error log; every verification fails. */
-    private fun rustCore(): (() -> RustChainVerifier?)? {
-        if (configuration.verifierImplementation != VerifierImplementation.RUST) return null
-        return {
-            RustChainVerifier.instance.also { core ->
-                if (core == null) {
-                    logger.log(
-                        InternalLogger.Level.ERROR,
-                        InternalLogger.Target.USER,
-                        { RUST_UNAVAILABLE_MESSAGE },
-                        onlyOnce = true
-                    )
-                }
-            }
-        }
-    }
-
     private fun prepareUnverified(
         original: Request,
         requestGeneration: Long,
@@ -262,9 +241,6 @@ internal class ResponseSigningState(
     }
     companion object {
         const val SIGNING_SKIPPED_HEADER = ResponseSigningVerifier.PREFIX + "signing-skipped"
-        const val RUST_UNAVAILABLE_MESSAGE = "Flag response signing uses VerifierImplementation.RUST, but the " +
-            "dd-sdk-android-flags-rust module or its native library for this ABI is not in the app. Every signed " +
-            "response fails."
         private const val NONCE_BYTES = 16
         private const val MAX_SKIPPED_LENGTH = 64
         private val SKIPPED_REASON = Regex("[a-z0-9_-]{1,$MAX_SKIPPED_LENGTH}")

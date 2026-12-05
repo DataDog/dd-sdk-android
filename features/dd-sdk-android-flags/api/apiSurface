@@ -38,7 +38,6 @@ data class com.datadog.android.flags.FlagsConfiguration
     constructor()
     fun experimentalResponseSigning(mode: ResponseSigningMode): Builder
     fun expireVerifiedFlags(enabled: Boolean): Builder
-    fun verifierImplementation(implementation: VerifierImplementation): Builder
     fun maxStaleAge(maxStaleAgeMs: Long): Builder
     fun trackExposures(enabled: Boolean): Builder
     fun trackEvaluations(enabled: Boolean): Builder
@@ -80,9 +79,6 @@ interface com.datadog.android.flags.StateObservable
   fun getCurrentState(): com.datadog.android.flags.model.FlagsClientState
   fun addListener(listener: FlagsStateListener)
   fun removeListener(listener: FlagsStateListener)
-enum com.datadog.android.flags.VerifierImplementation
-  - NATIVE
-  - RUST
 class com.datadog.android.flags._FlagsInternalProxy
   constructor(client: FlagsClient)
   fun getInternalLogger(): com.datadog.android.api.InternalLogger

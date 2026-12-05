@@ -66,7 +66,6 @@ dependencies {
     androidTestImplementation(libs.androidXTestCore)
     androidTestImplementation(libs.androidXTestRunner)
     androidTestImplementation(libs.androidXTestJUnitExt)
-    androidTestImplementation(project(":features:dd-sdk-android-flags-rust"))
 
     // Generate NoOp implementations
     ksp(project(":tools:noopfactory"))
@@ -83,8 +82,6 @@ dependencies {
     testImplementation(testFixtures(project(":dd-sdk-android-internal")))
     testImplementation(testFixtures(project(":features:dd-sdk-android-rum")))
     testImplementation(libs.okHttpMock)
-    // The JNI class of the Rust core; its host library comes from -Pdd.flags.rustHostLibraryDir (see RustTestCore).
-    testImplementation(project(":features:dd-sdk-android-flags-rust"))
     unmock(libs.robolectric)
 }
 
@@ -110,12 +107,4 @@ tasks.matching {
         (it.name.startsWith("merge") && it.name.endsWith("AndroidTestAssets"))
 }.configureEach {
     dependsOn(":reliability:single-fit:flags:pullFeatureFlagsFixtures")
-}
-
-// Runs the conformance tests also with VerifierImplementation.RUST, on a host build of the Rust core.
-providers.gradleProperty("dd.flags.rustHostLibraryDir").orNull?.let { folder ->
-    tasks.withType<Test>().configureEach {
-        systemProperty("java.library.path", folder)
-        systemProperty("dd.flags.rustHostLibraryDir", folder)
-    }
 }

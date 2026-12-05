@@ -122,7 +122,7 @@ the corpus code of each RFC 9421 rule and each chain rule. `chain-count` and `ce
 - `minimum-leaf-not-before` (`invalid-proof`): a covered value that is not canonical unix seconds.
 - `revoked-certificate` (`revoked-certificate`): the leaf is older than the stored minimum leaf not-before.
 - `missing-anchor`, `unsupported-site` and `crypto-provider`: the endpoint has no pinned root, the site has no
-  entry, or the crypto provider (or, with `VerifierImplementation.RUST`, the Rust core) is not available.
+  entry, or the crypto provider is not available.
 
 A response carries the leaf in `x-datadog-feature-flags-signing-certificate` and 1 to 3 intermediates in
 `x-datadog-feature-flags-signing-chain`. The chain rules are in `PROFILE.md` and the feature-flags-v1 corpus `README.md`
@@ -292,11 +292,6 @@ val strictConfig = FlagsConfiguration.Builder()
 hash of the request scope. The RUM application ID is not part of the scope. A client built in another signing
 mode removes these entries. Persisted entries are never treated as verified, and unsigned observations cannot
 overwrite or extend the verified memory fallback.
-
-Proof of concept: `verifierImplementation(VerifierImplementation.RUST)` adds the libdd-rc Rust verify core as a
-second check of the chain and the signature, after the Kotlin checks accept. It needs the optional
-[`dd-sdk-android-flags-rust`](../dd-sdk-android-flags-rust/README.md) module. Without that module, every signed
-response fails closed. The default, `NATIVE`, needs no native code.
 
 The signing tests are in [Shared precomputed response tests](#shared-precomputed-response-tests).
 
@@ -874,14 +869,7 @@ writes them to git-ignored folders in `features/dd-sdk-android-flags/src/test/re
   the two corpora through the RFC 9421 verifier and the chain verifier alone.
 - `ResponseSigningV1EndToEndTest` runs every v1 response case through `ResponseSigningVerifier`: both verifiers and
   the client state together. It asserts the decision, the `sdk_reason`, the rule code and the covered headers.
-- `ResponseSigningRustConformanceTest` runs every feature-flags-v1 chain case through the chain verifier and, with
-  `VerifierImplementation.RUST`, also through the Rust core. Both must give the corpus chain verdict.
 - `ResponseSigningVerificationTest` signs responses with the `response-signing-chain` credential. It checks the
   client state: the high-water mark, the leaf floor, the origin check, the request and the scope.
 - The instrumented test checks the corpus checksum and counts, and asserts each decision and `sdk_reason` with
   the device crypto providers: `./gradlew :features:dd-sdk-android-flags:connectedDebugAndroidTest`.
-- With `-Pdd.flags.rustHostLibraryDir=<folder>`, `ResponseSigningV1EndToEndTest` and
-  `ResponseSigningRustConformanceTest` also run with `VerifierImplementation.RUST` on a host build of the Rust core.
-  `src/test/resources/response-signing-rust-gaps.json` lists the known Rust gaps by case name (none at corpus
-  `97dbcf6`), and a listed case must still diverge. See the
-  [`dd-sdk-android-flags-rust` README](../dd-sdk-android-flags-rust/README.md).

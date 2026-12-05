@@ -19,7 +19,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Exercise the shared contract with Android's actual EC key and signature providers. */
@@ -38,96 +37,6 @@ internal class ResponseSigningInstrumentedTest {
         assertEquals(metadata["accepted"].asInt, cases.count { it.asJsonObject["expected_accept"].asBoolean })
         // When / Then
         assertCorpus(corpus)
-    }
-
-    @Test
-    fun mustMatchCentralCorpusWithKnownRustGaps_whenVerifyingWithRustOnAndroid() {
-        // Given
-        val core = checkNotNull(RustChainVerifier.instance) { "The Rust core does not load on this device ABI" }
-        val corpus = json(asset("response-signing-v1/corpus.json"))
-        val gaps = json(asset("response-signing-rust-gaps.json")).getAsJsonObject("v1").keySet()
-
-        // When / Then
-        corpus.getAsJsonArray("cases").forEach { entry ->
-            val vector = entry.asJsonObject
-            val id = vector["id"].asString
-            val anchor = (vector["anchor_der_base64"] ?: corpus["anchor_der_base64"]).asString
-            val result = verification(ResponseSigningVerifier(environment(anchor, vector), rust = { core }), vector)
-            val expectedAccept = vector["expected_accept"].asBoolean
-            val matches = if (expectedAccept) {
-                result.proof != null
-            } else {
-                result.proof == null && (
-                    vector["platform_dependent"]?.asBoolean == true ||
-                        vector["sdk_reason"].asString == result.failure?.code
-                    )
-            }
-            // A known gap must still diverge; every other case must match.
-            assertEquals("$id (rule ${result.rule})", id !in gaps, matches)
-        }
-    }
-
-    @Test
-    fun mustAcceptFeatureFlagsV1ChainsWithKnownRustGaps_whenVerifyingWithRustOnAndroid() {
-        // Given
-        val core = checkNotNull(RustChainVerifier.instance) { "The Rust core does not load on this device ABI" }
-        val gaps = json(asset("response-signing-rust-gaps.json")).getAsJsonObject(PROFILE).keySet()
-        val index = json(asset("$FOLDER/SOURCE.json")).getAsJsonObject("files").keySet()
-        var accepted = 0
-
-        // When / Then
-        index.filter { it.endsWith(".json") }.forEach { file ->
-            val group = json(asset("$FOLDER/$file"))
-            group.getAsJsonArray("cases").map { it.asJsonObject }
-                .filter { it.getAsJsonObject("expected").getAsJsonObject(PROFILE)["verdict"].asString == "accept" }
-                .forEach { case ->
-                    val id = group["group"].asString + "/" + case["name"].asString
-                    val leaf = bytes(case["leaf_b64"].asString)
-                    val intermediates = case.getAsJsonArray("intermediates_b64").map { bytes(it.asString) }
-                    val leafHost = "ff-cdn." + case["site"].asString
-                    val now = case["now"].asLong
-                    val chain = CertificateChainVerifier().verifyChain(
-                        leaf,
-                        intermediates,
-                        ResponseSigningEnvironment(null, listOf(case["root_b64"].asString), leafHost),
-                        now,
-                        case["created"].asLong,
-                        case["expires"].asLong
-                    )
-                    // The chain only: the core gives SIGNATURE for the placeholder message signature.
-                    val kind = core.verify(
-                        bytes(case["root_b64"].asString),
-                        listOf(leaf) + intermediates,
-                        leafHost,
-                        now,
-                        ByteArray(0),
-                        RustChainVerifier.envelope(RustChainVerifier.subjectKeyId(leaf), byteArrayOf(0))
-                    )
-                    val chainAccepted = chain is ChainResult.Verified &&
-                        (kind == RustChainVerifier.Kind.ACCEPTED || kind == RustChainVerifier.Kind.SIGNATURE)
-                    if (chainAccepted) accepted++
-                    assertEquals(id, id !in gaps, chainAccepted)
-                }
-        }
-        assertTrue("the JNI callback verified no chain", accepted > 0)
-    }
-
-    private fun verification(
-        verifier: ResponseSigningVerifier,
-        vector: JsonObject
-    ): ResponseSigningVerifier.Verification {
-        val input = vector.getAsJsonObject("request")
-        val output = vector.getAsJsonObject("response")
-        val request = Request.Builder().url(input["url"].asString)
-            .headers(headers(input.getAsJsonArray("headers")))
-            .method(input["method"].asString, bytes(input["body_base64"].asString).toRequestBody(null)).build()
-        return verifier.verification(
-            request,
-            output["status"].asInt,
-            headers(output.getAsJsonArray("headers")),
-            bytes(output["body_base64"].asString),
-            vector["now"].asLong
-        )
     }
 
     private fun assertCorpus(corpus: JsonObject) {
@@ -179,9 +88,6 @@ internal class ResponseSigningInstrumentedTest {
     }.build()
 
     private companion object {
-        const val FOLDER = "response-signing-feature-flags-v1"
-        const val PROFILE = "feature-flags-v1"
-
         // The red-team low-s rule rejects this case; remove it when the pinned corpus has the rule.
         val REJECTED_AFTER_PIN = emptySet<String>()
     }
