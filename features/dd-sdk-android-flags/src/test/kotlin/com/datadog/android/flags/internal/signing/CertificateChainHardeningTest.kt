@@ -28,7 +28,7 @@ import java.util.Random
 
 /**
  * Hardening of the chain parser: the pinned crypto provider, the signature value range, and malformed or mutated
- * certificates. The inputs come from the first accepted ffe-v1 `v1-rules` case.
+ * certificates. The inputs come from the first accepted feature-flags-v1 `v1-rules` case.
  */
 internal class CertificateChainHardeningTest {
 
@@ -359,10 +359,10 @@ internal class CertificateChainHardeningTest {
 
         val baseCase: JsonObject by lazy {
             val stream = checkNotNull(CertificateChainHardeningTest::class.java.classLoader)
-                .getResourceAsStream("response-signing-ffe-v1/v1-rules.json")
+                .getResourceAsStream("response-signing-feature-flags-v1/v1-rules.json")
             val group = JsonParser.parseString(checkNotNull(stream).use { it.readBytes() }.toString(Charsets.UTF_8))
             group.asJsonObject.getAsJsonArray("cases").map { it.asJsonObject }.first {
-                it.getAsJsonObject("expected").getAsJsonObject("ffe-v1")["verdict"].asString == "accept"
+                it.getAsJsonObject("expected").getAsJsonObject("feature-flags-v1")["verdict"].asString == "accept"
             }
         }
 

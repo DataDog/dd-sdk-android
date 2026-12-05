@@ -14,27 +14,29 @@ import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 
 /**
- * The ffe-v1 chain-only cases (ffe-system-test-data `response-signing/rc-detached/ffe-v1/`), fetched at the pin in
- * `ci/feature-flags-precomputed-fixtures.json`. Each case must give the corpus verdict, the corpus rule code and
- * the SDK reason of that rule code, as the ffe-v1 README defines it.
+ * The feature-flags-v1 chain-only cases (ffe-system-test-data `response-signing/rc-detached/feature-flags-v1/`),
+ * fetched at the pin in `ci/feature-flags-precomputed-fixtures.json`. Each case must give the corpus verdict, the
+ * corpus rule code and the SDK reason of that rule code, as the feature-flags-v1 README defines it.
  *
  * The leaf signature rules (`signature-*`) run after the chain, on the response signature, so they are not part of
  * [CertificateChainVerifier]. For a case that fails only one of them, the chain must verify.
  */
-internal class CertificateChainFfeV1ConformanceTest {
+internal class CertificateChainFeatureFlagsV1ConformanceTest {
 
     @TestFactory
-    fun `M match the ffe-v1 rule code and reason W verifyChain() {ffe-v1 chain-only cases}`(): List<DynamicTest> {
+    fun `M match the corpus rule code and reason W verifyChain() {feature-flags-v1 cases}`(): List<DynamicTest> {
         val groups = groups()
         val cases = groups.flatMap { group ->
             group.getAsJsonArray("cases").map { group["group"].asString + "/" + it.asJsonObject["name"].asString to it }
         }
         assertThat(cases).hasSize(CASE_COUNT)
+        assertThat(cases.count { (_, it) -> expected(it.asJsonObject)["verdict"].asString == "accept" })
+            .isEqualTo(ACCEPT_COUNT)
         return cases.map { (id, element) ->
             DynamicTest.dynamicTest(id) {
                 // Given
                 val case = element.asJsonObject
-                val want = case.getAsJsonObject("expected").getAsJsonObject("ffe-v1")
+                val want = expected(case)
                 val wantRule = want["rule_code"].takeUnless { it.isJsonNull }?.asString
                     ?.takeUnless { it.startsWith(SIGNATURE_RULE_PREFIX) }
 
@@ -48,6 +50,8 @@ internal class CertificateChainFfeV1ConformanceTest {
             }
         }
     }
+
+    private fun expected(case: JsonObject): JsonObject = case.getAsJsonObject("expected").getAsJsonObject(PROFILE)
 
     private fun sdkReason(rule: String): String = when (rule) {
         "chain-count", "certificate-size" -> "invalid-proof"
@@ -72,7 +76,9 @@ internal class CertificateChainFfeV1ConformanceTest {
         val index = json("SOURCE.json")
         val names = index.getAsJsonObject("files").keySet().filter { it.endsWith(".json") }.sorted()
         assertThat(names).hasSize(GROUP_COUNT)
-        return names.map { json(it) }
+        val groups = names.map { json(it) }
+        groups.forEach { assertThat(it["profile"].asString).describedAs(it["group"].asString).isEqualTo(PROFILE) }
+        return groups
     }
 
     private fun json(name: String): JsonObject {
@@ -83,9 +89,11 @@ internal class CertificateChainFfeV1ConformanceTest {
     private fun bytes(value: String): ByteArray = checkNotNull(value.decodeBase64()).toByteArray()
 
     private companion object {
-        const val FOLDER = "response-signing-ffe-v1"
+        const val FOLDER = "response-signing-feature-flags-v1"
         const val GROUP_COUNT = 10
         const val CASE_COUNT = 1135
+        const val ACCEPT_COUNT = 190
+        const val PROFILE = "feature-flags-v1"
         const val SIGNATURE_RULE_PREFIX = "signature-"
     }
 }

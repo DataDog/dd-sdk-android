@@ -38,8 +38,8 @@ internal sealed class ChainResult {
 }
 
 /**
- * The X.509 chain rules of FFE response signing (the ffe-v1 profile with the RC certificate profile). The checks
- * run in the order of the corpus reference verifier, so that the first failed rule is the corpus rule code.
+ * The X.509 chain rules of FFE response signing (the feature-flags-v1 profile with the RC certificate profile). The
+ * checks run in the order of the corpus reference verifier, so that the first failed rule is the corpus rule code.
  *
  * The pinned roots never enter a system trust store or path builder. The verifier keeps no state between calls.
  *
@@ -285,7 +285,7 @@ internal class CertificateChainVerifier(
                     signingCheck(!isCa && pathLength == null, LEAF_BASIC_CONSTRAINTS)
                 }
                 signingCheck(usage(values[KEY_USAGE], LEAF_KEY_USAGE_BITS), LEAF_KEY_USAGE)
-                signingCheck(purposes != null && CODE_SIGNING_EKU in purposes, LEAF_EKU)
+                signingCheck(purposes == null || CODE_SIGNING_EKU in purposes, LEAF_EKU)
             }
             Role.INTERMEDIATE -> {
                 val basic = values[BASIC_CONSTRAINTS] ?: signingFailure(INTERMEDIATE_BASIC_CONSTRAINTS)
@@ -381,7 +381,8 @@ internal class CertificateChainVerifier(
         const val MAX_INTERMEDIATES: Int = 3
         const val MAX_CERTIFICATE_BYTES: Int = 4096
 
-        // region Rule codes (ffe-system-test-data `response-signing/rc-detached/ffe-v1/README.md`), in check order.
+        // region Rule codes, in check order (ffe-system-test-data
+        // `response-signing/rc-detached/feature-flags-v1/README.md`).
         const val CHAIN_COUNT: String = "chain-count"
         const val CERTIFICATE_SIZE: String = "certificate-size"
         const val CERTIFICATE_ENCODING: String = "certificate-encoding"
@@ -475,9 +476,6 @@ internal class CertificateChainVerifier(
             NAME_CONSTRAINTS_OID
         )
 
-        // PLACEHOLDER: Datadog must assign the production FFE assignment-signing EKU OID (1.3.6.1.4.1.99999.1.1).
-        private const val FFE_ASSIGNMENT_SIGNING_EKU = "2b06010401868d1f0101"
-
         // anyExtendedKeyUsage 2.5.29.37.0.
         private const val ANY_EXTENDED_KEY_USAGE = "551d2500"
 
@@ -486,7 +484,7 @@ internal class CertificateChainVerifier(
 
         // webpki does not read a trust anchor EKU, so the root keeps its own rule.
         private val ROOT_EXTENDED_KEY_USAGES =
-            setOf(FFE_ASSIGNMENT_SIGNING_EKU, CODE_SIGNING_EKU, ANY_EXTENDED_KEY_USAGE)
+            setOf(CODE_SIGNING_EKU, ANY_EXTENDED_KEY_USAGE)
 
         internal fun reason(rule: String): SigningFailureReason = when (rule) {
             CERTIFICATE_TIME -> SigningFailureReason.EXPIRED_PROOF

@@ -48,7 +48,7 @@ internal object ResponseSigningTrustRoots {
     /** The request header that tells the server the signing profiles and the pinned roots of this build. */
     const val HEADER: String = "x-dd-feature-flags-signing"
 
-    private const val PROFILE = "ffe-v1"
+    private const val PROFILE = "feature-flags-v1"
 
     /** The X.509 position of the SubjectPublicKeyInfo in a v3 TBSCertificate. */
     private const val TBS_SPKI_INDEX = 6

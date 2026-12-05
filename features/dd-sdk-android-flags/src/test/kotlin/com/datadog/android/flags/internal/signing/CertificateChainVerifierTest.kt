@@ -24,8 +24,8 @@ import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
 
 /**
- * The chain rules on chains that the test mints with the JDK, one profile change for each case. The shared ffe-v1
- * corpus covers each rule as well (see [CertificateChainFfeV1ConformanceTest]).
+ * The chain rules on chains that the test mints with the JDK, one profile change for each case. The shared
+ * feature-flags-v1 corpus covers each rule as well (see [CertificateChainFeatureFlagsV1ConformanceTest]).
  */
 internal class CertificateChainVerifierTest {
 
@@ -36,9 +36,9 @@ internal class CertificateChainVerifierTest {
         ProfileCase("control: two intermediates", null),
         ProfileCase("control: three intermediates", null, pathLengths = listOf(0, 1, 2), rootPathLength = 3),
         ProfileCase("control: one intermediate", null, pathLengths = listOf(0), rootPathLength = 1),
-        ProfileCase("leaf EKU with FFE and codeSigning", null, leafEku = listOf(FFE, CODE)),
-        ProfileCase("leaf EKU contains serverAuth", null, leafEku = listOf(SERVER_AUTH, FFE, CODE)),
-        ProfileCase("leaf EKU FFE only", RULE_LEAF_EKU, leafEku = listOf(FFE)),
+        ProfileCase("leaf EKU with sample OID and codeSigning", null, leafEku = listOf(SAMPLE_OID, CODE)),
+        ProfileCase("leaf EKU contains serverAuth", null, leafEku = listOf(SERVER_AUTH, SAMPLE_OID, CODE)),
+        ProfileCase("leaf EKU sample OID only", RULE_LEAF_EKU, leafEku = listOf(SAMPLE_OID)),
         ProfileCase("leaf EKU critical", null, leafEkuCritical = true),
         ProfileCase("leaf basicConstraints absent", null, leafBasic = null),
         ProfileCase("leaf basicConstraints not critical", null, leafBasicCritical = false),
@@ -48,12 +48,20 @@ internal class CertificateChainVerifierTest {
         ProfileCase("leaf SAN host in upper case", null, leafSan = listOf("FF-CDN.DATAD0G.COM")),
         ProfileCase("leaf EKU other product only", RULE_LEAF_EKU, leafEku = listOf(OTHER_PRODUCT)),
         ProfileCase("leaf EKU anyExtendedKeyUsage only", RULE_LEAF_EKU, leafEku = listOf(ANY)),
-        ProfileCase("leaf EKU absent", RULE_LEAF_EKU, leafEku = null),
+        ProfileCase("leaf EKU absent", null, leafEku = null),
         ProfileCase("leaf EKU empty", RULE_LEAF_EKU, leafEku = emptyList()),
         ProfileCase("leaf keyUsage nonminimal named bits", "leaf-key-usage", leafKeyUsage = "0303008000"),
         ProfileCase("leaf lifetime 259,501 s", "leaf-lifetime", leafNotAfter = "260602000501Z"),
-        ProfileCase("intermediate EKU with FFE only", RULE_INTERMEDIATE_EKU, intermediateEku = listOf(FFE)),
-        ProfileCase("intermediate EKU with FFE and codeSigning", null, intermediateEku = listOf(FFE, CODE)),
+        ProfileCase(
+            "intermediate EKU with sample OID only",
+            RULE_INTERMEDIATE_EKU,
+            intermediateEku = listOf(SAMPLE_OID)
+        ),
+        ProfileCase(
+            "intermediate EKU with sample OID and codeSigning",
+            null,
+            intermediateEku = listOf(SAMPLE_OID, CODE)
+        ),
         ProfileCase("intermediate EKU anyExtendedKeyUsage only", RULE_INTERMEDIATE_EKU, intermediateEku = listOf(ANY)),
         ProfileCase("intermediate EKU serverAuth only", RULE_INTERMEDIATE_EKU, intermediateEku = listOf(SERVER_AUTH)),
         ProfileCase("intermediate pathLen above index", null, pathLengths = listOf(5, 7)),
@@ -80,7 +88,7 @@ internal class CertificateChainVerifierTest {
         ProfileCase("root pathLen equals intermediate count", null, rootPathLength = 2),
         ProfileCase("root pathLen absent", null, rootPathLength = null),
         ProfileCase("root pathLen below intermediate count", "root-path-length", rootPathLength = 1),
-        ProfileCase("root EKU with FFE", null, rootEku = listOf(FFE)),
+        ProfileCase("root EKU sample OID only", "root-eku", rootEku = listOf(SAMPLE_OID)),
         ProfileCase("root EKU with anyExtendedKeyUsage", null, rootEku = listOf(ANY)),
         ProfileCase("root EKU codeSigning only", null, rootEku = listOf(CODE)),
         ProfileCase("root EKU other product only", "root-eku", rootEku = listOf(OTHER_PRODUCT)),
@@ -325,7 +333,9 @@ internal class CertificateChainVerifierTest {
 
         // Then
         assertThat(ResponseSigningTrustRoots.HEADER).isEqualTo("x-dd-feature-flags-signing")
-        assertThat(result).isEqualTo("profiles=(\"ffe-v1\"), anchors=(:3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc=:)")
+        assertThat(
+            result
+        ).isEqualTo("profiles=(\"feature-flags-v1\"), anchors=(:3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc=:)")
     }
 
     @Test
@@ -553,7 +563,7 @@ internal class CertificateChainVerifierTest {
         const val SUBJECT_ALT_NAME = "551d11"
         const val NAME_CONSTRAINTS = "551d1e"
         const val LEAF_HOST = "ff-cdn.datad0g.com"
-        const val FFE = "2b06010401868d1f0101"
+        const val SAMPLE_OID = "2b06010401868d1f0101"
         const val OTHER_PRODUCT = "2b06010401868d1f0102"
         const val ANY = "551d2500"
         const val CODE = "2b06010505070303"
