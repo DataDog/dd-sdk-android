@@ -15,6 +15,7 @@ import com.datadog.android.api.storage.datastore.DataStoreReadCallback
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.persistence.datastore.DataStoreContent
 import com.datadog.android.flags.EvaluationContextCallback
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsAssignmentAuthorizationException
 import com.datadog.android.flags.FlagsContextSupersededException
@@ -111,6 +112,7 @@ import java.util.concurrent.atomic.AtomicReference
 @ForgeConfiguration(ForgeConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 internal class EvaluationsManagerTest {
+    @OptIn(ExperimentalFlagsApi::class)
     @ParameterizedTest(name = "expireVerifiedFlags={0}")
     @ValueSource(booleans = [false, true])
     fun `M fail with expired-proof W installation refuses the proof {required, clock behind verifiedAt}`(
@@ -173,6 +175,7 @@ internal class EvaluationsManagerTest {
             .isEqualTo(ResponseSigningFailureReason.EXPIRED_PROOF)
     }
 
+    @OptIn(ExperimentalFlagsApi::class)
     @ParameterizedTest
     @EnumSource(ResponseSigningMode::class, names = ["OBSERVE", "REQUIRED"])
     fun `M recheck persistence only in required mode W signed fetch fails under the policy lock`(
@@ -203,6 +206,7 @@ internal class EvaluationsManagerTest {
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
     }
 
+    @OptIn(ExperimentalFlagsApi::class)
     @ParameterizedTest
     @ValueSource(longs = [0L, 5000L])
     fun `M not publish Reconciling W signed request superseded before its fetch {initialization timeout}`(

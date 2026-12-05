@@ -4,6 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:OptIn(ExperimentalFlagsApi::class)
+
 package com.datadog.android.flags
 
 import com.datadog.android.flags.internal.selection.FlagSelection
@@ -107,7 +109,8 @@ data class FlagsConfiguration internal constructor(
          * @param mode OFF by default; OBSERVE accepts unverified data, REQUIRED uses verified memory only.
          * @return this builder.
          */
-        internal fun experimentalResponseSigning(mode: ResponseSigningMode): Builder {
+        @ExperimentalFlagsApi
+        fun experimentalResponseSigning(mode: ResponseSigningMode): Builder {
             responseSigning = responseSigning.copy(mode = mode)
             responseSigningFactory = ResponseSigningComponents
             return this
@@ -132,7 +135,8 @@ data class FlagsConfiguration internal constructor(
          * @param enabled `true` to stop serving verified flags at proof expiry.
          * @return this builder.
          */
-        internal fun expireVerifiedFlags(enabled: Boolean): Builder {
+        @ExperimentalFlagsApi
+        fun expireVerifiedFlags(enabled: Boolean): Builder {
             responseSigning = responseSigning.copy(expireVerifiedFlags = enabled)
             return this
         }
