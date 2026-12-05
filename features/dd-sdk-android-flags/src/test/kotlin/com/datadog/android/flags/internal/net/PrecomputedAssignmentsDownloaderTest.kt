@@ -8,7 +8,6 @@ package com.datadog.android.flags.internal.net
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
-import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
@@ -667,8 +666,6 @@ internal class PrecomputedAssignmentsDownloaderTest {
     // endregion
 
     // region readSignedPrecomputedFlags()
-
-    @OptIn(ExperimentalFlagsApi::class)
     @Test
     fun `M not send the request W readSignedPrecomputedFlags() { newer context while preparing }`() {
         // Given

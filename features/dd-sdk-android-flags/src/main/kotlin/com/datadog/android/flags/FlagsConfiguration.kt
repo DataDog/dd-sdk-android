@@ -4,8 +4,6 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-@file:OptIn(ExperimentalFlagsApi::class)
-
 package com.datadog.android.flags
 
 import com.datadog.android.api.InternalLogger
@@ -72,8 +70,8 @@ data class FlagsConfiguration internal constructor(
     /**
      * A Builder class for a [FlagsConfiguration].
      */
-    @Suppress("TooManyFunctions") // Each public option has one builder method.
-    class Builder internal constructor(private val internalLogger: InternalLogger) {
+    @Suppress("TooManyFunctions") // Each option has one builder method.
+    class Builder {
         private var trackExposures: Boolean = true
         private var trackEvaluations: Boolean = true
         private var customExposureEndpoint: String? = null
@@ -88,8 +86,8 @@ data class FlagsConfiguration internal constructor(
         private var responseSigningFactory: ResponseSigningFactory? = null
         private var flagSelection: FlagSelection? = null
 
-        /** Creates a builder with the default options. */
-        constructor() : this(InternalLogger.UNBOUND)
+        // The logger of the maxStaleAge() warning; tests replace it.
+        internal var internalLogger: InternalLogger = InternalLogger.UNBOUND
 
         /**
          * Experimental. Response signing is in preview and works only on the Datadog staging site. The API can change
@@ -110,8 +108,7 @@ data class FlagsConfiguration internal constructor(
          * @param mode OFF by default; OBSERVE accepts unverified data, REQUIRED uses verified memory only.
          * @return this builder.
          */
-        @ExperimentalFlagsApi
-        fun experimentalResponseSigning(mode: ResponseSigningMode): Builder {
+        internal fun experimentalResponseSigning(mode: ResponseSigningMode): Builder {
             responseSigning = responseSigning.copy(mode = mode)
             responseSigningFactory = ResponseSigningComponents
             return this
@@ -136,8 +133,7 @@ data class FlagsConfiguration internal constructor(
          * @param enabled `true` to stop serving verified flags at proof expiry.
          * @return this builder.
          */
-        @ExperimentalFlagsApi
-        fun expireVerifiedFlags(enabled: Boolean): Builder {
+        internal fun expireVerifiedFlags(enabled: Boolean): Builder {
             responseSigning = responseSigning.copy(expireVerifiedFlags = enabled)
             return this
         }
@@ -153,8 +149,7 @@ data class FlagsConfiguration internal constructor(
          * @param implementation the verifier to use.
          * @return this builder.
          */
-        @ExperimentalFlagsApi
-        fun verifierImplementation(implementation: VerifierImplementation): Builder {
+        internal fun verifierImplementation(implementation: VerifierImplementation): Builder {
             responseSigning = responseSigning.copy(verifierImplementation = implementation)
             return this
         }
@@ -178,7 +173,7 @@ data class FlagsConfiguration internal constructor(
          * of 0 or less and logs a warning. The configuration then has no limit, as when this option is not set.
          * @return this builder.
          */
-        fun maxStaleAge(maxStaleAgeMs: Long): Builder {
+        internal fun maxStaleAge(maxStaleAgeMs: Long): Builder {
             this.maxStaleAgeMs = maxStaleAgeMs.takeIf { it > 0 }
             if (maxStaleAgeMs <= 0) {
                 internalLogger.log(

@@ -14,8 +14,8 @@ package com.datadog.android.flags
  * @param failure what failed, for the user log message.
  * @param hint how to fix it, for the user log message.
  */
-@ExperimentalFlagsApi
-enum class ResponseSigningFailureReason(
+@Suppress("PackageNameVisibility") // Internal until the public signing API (PR D) ships.
+internal enum class ResponseSigningFailureReason(
     val code: String,
     internal val failure: String,
     internal val hint: String

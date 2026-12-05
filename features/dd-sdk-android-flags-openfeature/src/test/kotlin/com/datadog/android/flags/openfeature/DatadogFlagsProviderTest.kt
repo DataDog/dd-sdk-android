@@ -11,11 +11,9 @@ package com.datadog.android.flags.openfeature
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.EvaluationContextCallback
-import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
-import com.datadog.android.flags.FlagsResponseSigningException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.StateObservable
 import com.datadog.android.flags.model.ErrorCode
@@ -1303,14 +1301,12 @@ internal class DatadogFlagsProviderTest {
         assertThat(events[1]).isInstanceOf(OpenFeatureProviderEvents.ProviderReady::class.java)
     }
 
-    @OptIn(ExperimentalFlagsApi::class)
     @Test
     fun `M emit ProviderError W observe() {signing failure outside a context operation}`() = runTest {
         // Given
         val events = mutableListOf<OpenFeatureProviderEvents>()
         val expiredMessage = "Flag response signing failed (expired-proof): the proof expired"
-        val stubSigningError = mock<FlagsResponseSigningException>()
-        whenever(stubSigningError.message).thenReturn(expiredMessage)
+        val stubSigningError = RuntimeException(expiredMessage)
 
         // When
         val job = launch {

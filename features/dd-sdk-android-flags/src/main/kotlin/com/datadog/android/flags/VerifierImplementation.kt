@@ -12,8 +12,8 @@ package com.datadog.android.flags
  * Experimental. This is a proof of concept for response signing, which is in preview on the Datadog staging site. The
  * API can change or be removed in a minor release.
  */
-@ExperimentalFlagsApi
-enum class VerifierImplementation {
+@Suppress("PackageNameVisibility") // Internal until the public signing API (PR D) ships.
+internal enum class VerifierImplementation {
     /** The Kotlin verifier with the platform JCA provider. This is the default. */
     NATIVE,
 
