@@ -115,6 +115,37 @@ internal class StubScheduledExecutorServiceTest {
     }
 
     @Test
+    fun `M drop pending tasks W shutdown()`() {
+        // Given
+        var fakeTaskExecutions = 0
+        scheduleTask(200L) { fakeTaskExecutions++ }
+
+        // When
+        testedExecutor.shutdown()
+        fakeTimestampMillis += 200L
+        testedExecutor.runDueTasks()
+
+        // Then
+        assertThat(fakeTaskExecutions).isZero()
+    }
+
+    @Test
+    fun `M return and drop pending tasks W shutdownNow()`() {
+        // Given
+        var fakeTaskExecutions = 0
+        scheduleTask(200L) { fakeTaskExecutions++ }
+
+        // When
+        val pending = testedExecutor.shutdownNow()
+        fakeTimestampMillis += 200L
+        testedExecutor.runDueTasks()
+
+        // Then
+        assertThat(pending).hasSize(1)
+        assertThat(fakeTaskExecutions).isZero()
+    }
+
+    @Test
     fun `M return callable result with converted delay W runDueTasks()`(@StringForgery fakeResult: String) {
         // Given
         val future = testedExecutor.schedule(Callable { fakeResult }, 1L, TimeUnit.SECONDS)

@@ -39,15 +39,17 @@ class StubScheduledExecutorService(
         command.run()
     }
 
+    // Like a ScheduledThreadPoolExecutor that does not run delayed tasks after shutdown: pending tasks are dropped.
     override fun shutdown() {
         isShutdown = true
         isTerminated = true
+        pendingTasks.clear()
     }
 
     override fun shutdownNow(): MutableList<Runnable> {
         isShutdown = true
         isTerminated = true
-        return mutableListOf()
+        return pendingTasks.toMutableList<Runnable>().also { pendingTasks.clear() }
     }
 
     override fun isShutdown(): Boolean {

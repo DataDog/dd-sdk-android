@@ -54,5 +54,12 @@ enum class ResolutionReason {
      * The value was restored from persistent storage during client initialization.
      * A successful fetch has not replaced it yet. The original evaluation reason is not reported.
      */
-    CACHED
+    CACHED,
+
+    /**
+     * The served flags are older than the limit that
+     * [com.datadog.android.flags.FlagsConfiguration.Builder.staleAfter] sets. The value is still served.
+     * The original evaluation reason is not reported.
+     */
+    STALE
 }
