@@ -21,8 +21,16 @@ import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKeyCach
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
+import com.datadog.android.flags.internal.model.DO_LOG_METADATA_KEY
+import com.datadog.android.flags.internal.model.EVALUATION_TIMESTAMP_METADATA_KEY
+import com.datadog.android.flags.internal.model.OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY
+import com.datadog.android.flags.internal.model.PUBLIC_HOOK_FEATURE_METADATA_PREFIX
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.SERIAL_ID_METADATA_KEY
 import com.datadog.android.flags.internal.model.SplitFeatureDestinations
+import com.datadog.android.flags.internal.model.TelemetryPolicyMetadata
+import com.datadog.android.flags.internal.model.TelemetryPolicyResolver
+import com.datadog.android.flags.internal.model.VALUE_TYPE_METADATA_KEY
 import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.ErrorCode
@@ -58,6 +66,7 @@ import org.json.JSONObject
  * @param experimentationOptOut validates the requested context before assignment resolution
  * @param assignmentAuthorization prevents resolving retained assignments for another authorized subject
  * @param trackExposures false to treat evaluations of this client as non-exposures, without recording them
+ * @param trackEvaluations false to suppress evaluation and RUM telemetry for this client
  */
 @Suppress("TooManyFunctions", "LargeClass") // All functions are necessary for flag evaluation lifecycle
 internal class DatadogFlagsClient(
@@ -73,7 +82,8 @@ internal class DatadogFlagsClient(
     internal val experimentationOptOut: ExperimentationOptOut,
     private val assignmentAuthorization: AssignmentAuthorization =
         AssignmentAuthorization(null, experimentationOptOut.stateLock),
-    private val trackExposures: Boolean = true
+    private val trackExposures: Boolean = true,
+    private val trackEvaluations: Boolean = true
 ) : FlagsClient {
 
     private val replayTargetingKeyCache = EvaluationTargetingKeyCache()
@@ -263,7 +273,12 @@ internal class DatadogFlagsClient(
         return when (resolution) {
             is InternalResolution.Success -> {
                 trackResolution(resolution)
-                createSuccessResolution(resolution.flag, resolution.value, resolution.observeFullEvaluationData)
+                createSuccessResolution(
+                    resolution.flag,
+                    resolution.value,
+                    resolution.observeFullEvaluationData,
+                    resolution.telemetryOptedOut
+                )
             }
 
             is InternalResolution.Error -> errorResolution(resolution)
@@ -299,7 +314,12 @@ internal class DatadogFlagsClient(
             context.targetingKey,
             resolution.telemetryTargetingKey
         )
-        val details = createSuccessResolution(flag, resolution.value, resolution.observeFullEvaluationData)
+        val details = createSuccessResolution(
+            flag,
+            resolution.value,
+            resolution.observeFullEvaluationData,
+            resolution.telemetryOptedOut
+        )
         val isExposure = trackExposures && flag.doLog &&
             flag.variationKey.isNotBlank() && flag.allocationKey.isNotBlank()
         return if (isExposure && isCurrentResolutionContext(context)) {
@@ -319,7 +339,8 @@ internal class DatadogFlagsClient(
             defaultValue = resolution.defaultValue,
             errorCode = resolution.errorCode,
             errorMessage = resolution.errorMessage,
-            observeFullEvaluationData = resolution.observeFullEvaluationData
+            observeFullEvaluationData = resolution.observeFullEvaluationData,
+            telemetryOptedOut = resolution.telemetryOptedOut
         )
     }
 
@@ -611,7 +632,8 @@ internal class DatadogFlagsClient(
     private fun <T : Any> createSuccessResolution(
         precomputedFlag: PrecomputedFlag,
         value: T,
-        observeFullEvaluationData: Boolean
+        observeFullEvaluationData: Boolean,
+        telemetryOptedOut: Boolean
     ): ResolutionDetails<T> =
         ResolutionDetails(
             value = value,
@@ -619,10 +641,14 @@ internal class DatadogFlagsClient(
             reason = parseReason(precomputedFlag.reason),
             errorCode = null,
             errorMessage = null,
-            flagMetadata = buildMetadata(precomputedFlag, observeFullEvaluationData)
+            flagMetadata = buildMetadata(precomputedFlag, observeFullEvaluationData, telemetryOptedOut)
         )
 
-    private fun buildMetadata(precomputedFlag: PrecomputedFlag, observeFullEvaluationData: Boolean): Map<String, Any> {
+    private fun buildMetadata(
+        precomputedFlag: PrecomputedFlag,
+        observeFullEvaluationData: Boolean,
+        telemetryOptedOut: Boolean
+    ): Map<String, Any> {
         val metadata = mutableMapOf<String, Any>()
         precomputedFlag.extraLogging.keys().forEach { key ->
             val value = precomputedFlag.extraLogging.opt(key)
@@ -633,10 +659,23 @@ internal class DatadogFlagsClient(
         if (precomputedFlag.allocationKey.isNotBlank()) {
             metadata["allocationKey"] = precomputedFlag.allocationKey
         }
+        metadata[DO_LOG_METADATA_KEY] = precomputedFlag.doLog
+        metadata[VALUE_TYPE_METADATA_KEY] = precomputedFlag.variationType
+        precomputedFlag.serialId?.let { metadata[SERIAL_ID_METADATA_KEY] = it }
         metadata[OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY] = observeFullEvaluationData
+        metadata[EVALUATION_TIMESTAMP_METADATA_KEY] = featureSdkCore.timeProvider.getDeviceTimestampMillis().toDouble()
+        TelemetryPolicyMetadata.writeTo(
+            metadata,
+            TelemetryPolicyResolver.resolve(
+                observeFullEvaluationData = observeFullEvaluationData,
+                evaluationTelemetryOptedOut = telemetryOptedOut,
+                trackEvaluations = trackEvaluations,
+                trackExposures = trackExposures
+            )
+        )
         precomputedFlag.features.forEach { feature ->
             if (SplitFeatureDestinations.DESTINATION_HOOK in feature.destinations) {
-                metadata[HOOK_FEATURE_METADATA_PREFIX + feature.key] = feature.value.scalar
+                metadata[PUBLIC_HOOK_FEATURE_METADATA_PREFIX + feature.key] = feature.value.scalar
             }
         }
         return metadata
@@ -647,14 +686,28 @@ internal class DatadogFlagsClient(
         defaultValue: T,
         errorCode: ErrorCode,
         errorMessage: String,
-        observeFullEvaluationData: Boolean
+        observeFullEvaluationData: Boolean,
+        telemetryOptedOut: Boolean
     ): ResolutionDetails<T> = ResolutionDetails(
         value = defaultValue,
         variant = null,
         reason = ResolutionReason.ERROR,
         errorCode = errorCode,
         errorMessage = "Flag '$flagKey': $errorMessage",
-        flagMetadata = mapOf(OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY to observeFullEvaluationData)
+        flagMetadata = mutableMapOf<String, Any>(
+            OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY to observeFullEvaluationData,
+            EVALUATION_TIMESTAMP_METADATA_KEY to featureSdkCore.timeProvider.getDeviceTimestampMillis().toDouble()
+        ).also { metadata ->
+            TelemetryPolicyMetadata.writeTo(
+                metadata,
+                TelemetryPolicyResolver.resolve(
+                    observeFullEvaluationData = observeFullEvaluationData,
+                    evaluationTelemetryOptedOut = telemetryOptedOut,
+                    trackEvaluations = trackEvaluations,
+                    trackExposures = trackExposures
+                )
+            )
+        }
     )
 
     private fun parseReason(reasonString: String): ResolutionReason? {
@@ -898,9 +951,7 @@ internal class DatadogFlagsClient(
     }
 
     private companion object {
-        const val OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY = "__dd_observe_full_evaluation_data"
         const val RESERVED_METADATA_PREFIX = "__dd_"
-        const val HOOK_FEATURE_METADATA_PREFIX = "__dd_feature."
     }
 }
 

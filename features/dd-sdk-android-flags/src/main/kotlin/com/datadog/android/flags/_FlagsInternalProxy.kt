@@ -10,6 +10,10 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.internal.NoOpFlagsClient
 import com.datadog.android.flags.internal.evaluation.EvaluationContextOutcomeCallback
+import com.datadog.android.flags.internal.model.EVALUATION_TIMESTAMP_METADATA_KEY
+import com.datadog.android.flags.internal.model.TelemetryDetailLevel
+import com.datadog.android.flags.internal.model.TelemetryPolicy
+import com.datadog.android.flags.internal.model.TelemetryPolicyMetadata
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionDetails
@@ -65,6 +69,15 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
 
     fun isEvaluationTelemetryOptOutParameterEnabled(): Boolean =
         (client as? DatadogFlagsClient)?.evaluationTelemetryOptOutParameterEnabled == true
+
+    /** Returns immutable metadata for a provider-owned result without an assignment. */
+    fun getProviderOwnedEvaluationMetadata(evaluatedAtMs: Long): Map<String, Any> =
+        mutableMapOf<String, Any>(EVALUATION_TIMESTAMP_METADATA_KEY to evaluatedAtMs.toDouble()).also { metadata ->
+            TelemetryPolicyMetadata.writeTo(
+                metadata,
+                TelemetryPolicy(TelemetryDetailLevel.NONE, TelemetryDetailLevel.NONE)
+            )
+        }
 
     /**
      * Returns the installed assignments only if they were fetched for [context] and, with an enabled

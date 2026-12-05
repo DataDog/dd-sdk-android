@@ -62,6 +62,7 @@ class com.datadog.android.flags._FlagsInternalProxy
   fun isExperimentationOptOutEnabled(): Boolean
   fun setEvaluationContextWithOutcome(context: com.datadog.android.flags.model.EvaluationContext, telemetryOptedOut: Boolean?, completion: (com.datadog.android.flags.model.FlagsClientState, Throwable?) -> Unit)
   fun isEvaluationTelemetryOptOutParameterEnabled(): Boolean
+  fun getProviderOwnedEvaluationMetadata(evaluatedAtMs: Long): Map<String, Any>
   fun getFlagAssignmentsSnapshot(context: com.datadog.android.flags.model.EvaluationContext): Map<String, com.datadog.android.flags.model.UnparsedFlag>?
   fun getFlagAssignmentsSnapshot(): Map<String, com.datadog.android.flags.model.UnparsedFlag>
   fun trackFlagSnapshotEvaluation(flagKey: String, flag: com.datadog.android.flags.model.UnparsedFlag, context: com.datadog.android.flags.model.EvaluationContext)
@@ -73,6 +74,37 @@ class com.datadog.android.flags._FlagsInternalProxy
   fun <T: Any> resolveDeferringExposure(flagKey: String, defaultValue: T): DeferredExposureResolution<T>
   class DeferredExposureResolution<T: Any>
     constructor(details: com.datadog.android.flags.model.ResolutionDetails<T>, context: com.datadog.android.flags.model.EvaluationContext?, recordExposure: () -> Boolean??)
+object com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
+  const val EVALUATION_TIMESTAMP: String
+  const val EVALUATIONS_POLICY: String
+  const val EXPOSURES_POLICY: String
+  const val OBSERVE_FULL_EVALUATION_DATA: String
+  const val DO_LOG: String
+  const val SERIAL_ID: String
+  const val VALUE_TYPE: String
+  const val EXPOSURE_CACHE_HIT: String
+  fun readSerialId(value: Any?): Number?
+  fun readEvaluationTimestamp(value: Any?, fallbackTimestampMs: Long): Long
+enum com.datadog.android.flags.internal.model.FlagValueType
+  - BOOLEAN
+  - STRING
+  - INTEGER
+  - DOUBLE
+  - OBJECT
+enum com.datadog.android.flags.internal.model.TelemetryDetailLevel
+  - NONE
+  - ANONYMOUS
+  - PSEUDONYMOUS
+  - FULL
+data class com.datadog.android.flags.internal.model.TelemetryPolicy
+  constructor(evaluations: TelemetryDetailLevel = TelemetryDetailLevel.FULL, exposures: TelemetryDetailLevel = TelemetryDetailLevel.FULL)
+data class com.datadog.android.flags.internal.model.RoutedFeatureMaps
+  constructor(publicHook: Map<String, Any>? = null, exposureEvent: Map<String, Any>? = null, evaluationEvent: Map<String, Any>? = null)
+data class com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails<T: Any>
+  constructor(flagKey: String, value: T? = null, valueType: FlagValueType? = null, variant: String? = null, reason: String, errorCode: com.datadog.android.flags.model.ErrorCode? = null, errorMessage: String? = null, evaluatedAtMs: Long, telemetryPolicy: TelemetryPolicy, allocationKey: String? = null, targetingRuleKey: String? = null, serialId: Number? = null, doLog: Boolean, isPresentInAssignment: Boolean, exposureCacheHit: Boolean? = null, features: RoutedFeatureMaps? = null)
+object com.datadog.android.flags.internal.model.TelemetryPolicyMetadata
+  fun writeTo(metadata: MutableMap<String, Any>, policy: TelemetryPolicy)
+  fun readFrom(metadata: Map<String, Any>, warn: (String) -> Unit = {}): TelemetryPolicy
 enum com.datadog.android.flags.model.ErrorCode
   - PROVIDER_NOT_READY
   - FLAG_NOT_FOUND
