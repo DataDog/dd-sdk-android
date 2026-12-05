@@ -52,7 +52,7 @@ internal class ResponseSigningInstrumentedTest {
             val vector = entry.asJsonObject
             val id = vector["id"].asString
             val anchor = (vector["anchor_der_base64"] ?: corpus["anchor_der_base64"]).asString
-            val result = verification(ResponseSigningVerifier(listOf(anchor), rust = { core }), vector)
+            val result = verification(ResponseSigningVerifier(environment(anchor, vector), rust = { core }), vector)
             val expectedAccept = vector["expected_accept"].asBoolean
             val matches = if (expectedAccept) {
                 result.proof != null
@@ -68,39 +68,43 @@ internal class ResponseSigningInstrumentedTest {
     }
 
     @Test
-    fun mustAcceptFfeV1ChainsWithKnownRustGaps_whenVerifyingWithRustOnAndroid() {
+    fun mustAcceptFeatureFlagsV1ChainsWithKnownRustGaps_whenVerifyingWithRustOnAndroid() {
         // Given
         val core = checkNotNull(RustChainVerifier.instance) { "The Rust core does not load on this device ABI" }
-        val gaps = json(asset("response-signing-rust-gaps.json")).getAsJsonObject("ffe-v1").keySet()
-        val index = json(asset("response-signing-ffe-v1/SOURCE.json")).getAsJsonObject("files").keySet()
+        val gaps = json(asset("response-signing-rust-gaps.json")).getAsJsonObject(PROFILE).keySet()
+        val index = json(asset("$FOLDER/SOURCE.json")).getAsJsonObject("files").keySet()
         var accepted = 0
 
         // When / Then
         index.filter { it.endsWith(".json") }.forEach { file ->
-            val group = json(asset("response-signing-ffe-v1/$file"))
+            val group = json(asset("$FOLDER/$file"))
             group.getAsJsonArray("cases").map { it.asJsonObject }
-                .filter { it.getAsJsonObject("expected").getAsJsonObject("ffe-v1")["verdict"].asString == "accept" }
+                .filter { it.getAsJsonObject("expected").getAsJsonObject(PROFILE)["verdict"].asString == "accept" }
                 .forEach { case ->
                     val id = group["group"].asString + "/" + case["name"].asString
-                    val verifier = ResponseSigningVerifier(
-                        listOf(case["root_b64"].asString),
-                        leafHost = "ff-cdn." + case["site"].asString,
-                        rust = { core }
-                    )
+                    val leaf = bytes(case["leaf_b64"].asString)
+                    val intermediates = case.getAsJsonArray("intermediates_b64").map { bytes(it.asString) }
+                    val leafHost = "ff-cdn." + case["site"].asString
                     val now = case["now"].asLong
-                    val chainAccepted = try {
-                        // The chain only: the leaf and intermediate signatures go through the JNI callback.
-                        verifier.chain(
-                            bytes(case["leaf_b64"].asString),
-                            case.getAsJsonArray("intermediates_b64").map { bytes(it.asString) },
-                            now,
-                            case["created"].asLong,
-                            case["expires"].asLong.let { if (it == now) now + 1 else it }
-                        )
-                        true
-                    } catch (_: SigningCheckException) {
-                        false
-                    }
+                    val chain = CertificateChainVerifier().verifyChain(
+                        leaf,
+                        intermediates,
+                        ResponseSigningEnvironment(null, listOf(case["root_b64"].asString), leafHost),
+                        now,
+                        case["created"].asLong,
+                        case["expires"].asLong
+                    )
+                    // The chain only: the core gives SIGNATURE for the placeholder message signature.
+                    val kind = core.verify(
+                        bytes(case["root_b64"].asString),
+                        listOf(leaf) + intermediates,
+                        leafHost,
+                        now,
+                        ByteArray(0),
+                        RustChainVerifier.envelope(RustChainVerifier.subjectKeyId(leaf), byteArrayOf(0))
+                    )
+                    val chainAccepted = chain is ChainResult.Verified &&
+                        (kind == RustChainVerifier.Kind.ACCEPTED || kind == RustChainVerifier.Kind.SIGNATURE)
                     if (chainAccepted) accepted++
                     assertEquals(id, id !in gaps, chainAccepted)
                 }
@@ -133,7 +137,7 @@ internal class ResponseSigningInstrumentedTest {
             val id = vector["id"].asString
             // A case anchor replaces the file anchor (root-profile cases).
             val anchor = (vector["anchor_der_base64"] ?: corpus["anchor_der_base64"]).asString
-            val verifier = ResponseSigningVerifier(listOf(anchor))
+            val verifier = ResponseSigningVerifier(environment(anchor, vector))
             val input = vector.getAsJsonObject("request")
             val output = vector.getAsJsonObject("response")
             val request = Request.Builder().url(input["url"].asString)
@@ -156,6 +160,13 @@ internal class ResponseSigningInstrumentedTest {
         }
     }
 
+    private fun environment(anchor: String, vector: JsonObject): ResponseSigningEnvironment =
+        ResponseSigningEnvironment(
+            origin = null,
+            roots = listOf(anchor),
+            leafHost = "ff-cdn." + vector["site"].asString
+        )
+
     private fun asset(name: String): ByteArray =
         InstrumentationRegistry.getInstrumentation().context.assets.open(name).use { it.readBytes() }
 
@@ -168,6 +179,9 @@ internal class ResponseSigningInstrumentedTest {
     }.build()
 
     private companion object {
+        const val FOLDER = "response-signing-feature-flags-v1"
+        const val PROFILE = "feature-flags-v1"
+
         // The red-team low-s rule rejects this case; remove it when the pinned corpus has the rule.
         val REJECTED_AFTER_PIN = emptySet<String>()
     }

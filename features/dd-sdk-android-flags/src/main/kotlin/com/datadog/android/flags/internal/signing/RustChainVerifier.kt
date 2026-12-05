@@ -10,6 +10,7 @@ package com.datadog.android.flags.internal.signing
 
 import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ResponseSigningFailureReason
+import com.datadog.android.flags.internal.signing.rfc9421.ResponseSigningV1
 import okio.Buffer
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
@@ -19,13 +20,14 @@ import java.lang.reflect.Method
  * through JNI. This module does not depend on that module, so the bridge finds its class by name.
  *
  * The core verifies the RC `DetachedSignature` protocol: it finds the leaf by its SKI, builds the path from AKI to SKI
- * under [root], and runs webpki (chain signatures, validity at the clock, basic constraints, name constraints, the
+ * under the root, and runs webpki (chain signatures, validity at the clock, basic constraints, name constraints, the
  * codeSigning EKU when the leaf has an EKU, and the name match with the host). Then it verifies the message signature
- * with the leaf key. Kotlin runs every other profile rule before the call.
+ * with the leaf key. It runs after [CertificateChainVerifier] and the RFC 9421 checks accept the response, as a second
+ * verifier: it does not replace them.
  */
 internal class RustChainVerifier(private val nativeVerify: Method) {
 
-    /** Returns a [Kind] number of the core; [CALL_FAILED] if the JNI call throws. */
+    /** Returns a [Kind] number of the core; [failure] maps the others. A JNI call that throws is `unavailable-crypto`. */
     @Suppress("LongParameterList") // The JNI entry point has these inputs.
     fun verify(
         root: ByteArray,
@@ -75,33 +77,77 @@ internal class RustChainVerifier(private val nativeVerify: Method) {
         private const val BYTE_MASK = 0xff
         private const val BYTE_BITS = 8
         private const val LENGTH_BYTES = 4
+        private const val RAW_SIGNATURE_BYTES = 64
+        private const val SIGN_BIT = 0x80
+        private const val INTEGER_TAG = 0x02
+        private const val OCTET_STRING_TAG = 0x04
+        private const val SEQUENCE_TAG = 0x30
+        private const val EXTENSIONS_TAG = 0xa3
+
+        // The OID contents (without tag and length) of subjectKeyIdentifier 2.5.29.14.
+        private val SUBJECT_KEY_ID_OID = signingHex("551d0e")
 
         /** The core, or null when the module or its native library is not in the app; never retried. */
         val instance: RustChainVerifier? by lazy { load() }
 
         /**
-         * The reason and rule of a result other than [Kind.ACCEPTED] and [Kind.SIGNATURE]. Invalid arguments, an
-         * internal error (a panic), a missing callback and a failed JNI call are `unavailable-crypto`. The time, name constraint
-         * and host results also have a Kotlin check that runs first, so they appear only for a known Rust gap.
+         * The reason and rule code of a result other than [Kind.ACCEPTED]. Invalid arguments, an internal error (a
+         * panic), a missing callback and a failed JNI call are `unavailable-crypto`: a fault of the verifier, not of a
+         * certificate. The Kotlin checks run first, so a reject here is a known Rust gap or a disagreement.
          */
-        fun failure(kind: Int): Nothing = when (kind) {
+        fun failure(kind: Int): Pair<ResponseSigningFailureReason, String> = when (kind) {
+            Kind.SIGNATURE -> ResponseSigningFailureReason.INVALID_SIGNATURE to ResponseSigningV1.SIGNATURE_MISMATCH
             Kind.CERT_EXPIRED, Kind.CERT_FUTURE_VALIDITY ->
-                signingFailure(ResponseSigningFailureReason.EXPIRED_PROOF)
-            Kind.CHAIN_NAME_CONSTRAINT -> signingFailure(rule = ResponseSigningV1.NAME_CONSTRAINTS_PERMITTED)
-            Kind.LEAF_NAME_MISMATCH -> signingFailure(rule = ResponseSigningV1.LEAF_SITE_HOST)
-            // A fault of the verifier, not of a certificate.
+                ResponseSigningFailureReason.EXPIRED_PROOF to CertificateChainVerifier.CERTIFICATE_TIME
+            Kind.CHAIN_NAME_CONSTRAINT ->
+                ResponseSigningFailureReason.INVALID_CERTIFICATE to CertificateChainVerifier.NAME_CONSTRAINTS_PERMITTED
+            Kind.LEAF_NAME_MISMATCH ->
+                ResponseSigningFailureReason.INVALID_CERTIFICATE to CertificateChainVerifier.LEAF_SITE_HOST
             Kind.INVALID_ARGUMENT, Kind.INTERNAL_ERROR, Kind.CALLBACK_MISSING, CALL_FAILED ->
-                SigningProvider.unavailable()
-            else -> signingFailure()
+                ResponseSigningFailureReason.UNAVAILABLE_CRYPTO to CertificateChainVerifier.CRYPTO_PROVIDER
+            else -> ResponseSigningFailureReason.INVALID_CERTIFICATE to CertificateChainVerifier.CHAIN_LINK
+        }
+
+        /**
+         * The DER `ECDSA-Sig-Value` of a raw `r || s` signature. [ResponseSigningV1.verifySignature] already accepted
+         * its length, range and low s.
+         */
+        fun derSignature(raw: ByteArray): ByteArray {
+            signingCheck(raw.size == RAW_SIGNATURE_BYTES, ResponseSigningV1.SIGNATURE_LENGTH)
+            val half = RAW_SIGNATURE_BYTES / 2
+            val integers = derInteger(signingSlice(raw, 0, half)) + derInteger(signingSlice(raw, half, raw.size))
+            return byteArrayOf(SEQUENCE_TAG.toByte(), integers.size.toByte()) + integers
+        }
+
+        /** The subjectKeyIdentifier of a DER certificate, or empty: the core then finds no leaf. */
+        fun subjectKeyId(certificate: ByteArray): ByteArray {
+            val tbs = SigningDer.read(certificate).sequence()[0].sequence()
+            val extensions = tbs.lastOrNull()?.takeIf { it.tag == EXTENSIONS_TAG }?.children?.firstOrNull()
+            val extension = extensions?.sequence()?.firstOrNull { field ->
+                field.sequence().firstOrNull()?.value?.contentEquals(SUBJECT_KEY_ID_OID) == true
+            }
+            val identifier = extension?.sequence()?.lastOrNull()?.value?.let { SigningDer.read(it) }
+            return identifier?.takeIf { it.tag == OCTET_STRING_TAG }?.value ?: ByteArray(0)
+        }
+
+        private fun derInteger(value: ByteArray): ByteArray {
+            var start = 0
+            while (start < value.size - 1 && value[start] == 0.toByte()) start++
+            val magnitude = signingSlice(value, start, value.size)
+            val content = if (magnitude[0].toInt() and SIGN_BIT != 0) byteArrayOf(0) + magnitude else magnitude
+            return byteArrayOf(INTEGER_TAG.toByte(), content.size.toByte()) + content
         }
 
         /** A serialized `rc.x509.signature.v1.DetachedSignature`: `cert_id` (field 1), then `signature` (field 2). */
         fun envelope(certId: ByteArray, signature: ByteArray): ByteArray {
-            signingCheck(certId.size <= MAX_SINGLE_BYTE_LENGTH && signature.size <= MAX_SINGLE_BYTE_LENGTH)
+            signingCheck(
+                certId.size <= MAX_SINGLE_BYTE_LENGTH && signature.size <= MAX_SINGLE_BYTE_LENGTH,
+                CertificateChainVerifier.CRYPTO_PROVIDER
+            )
             return Buffer()
                 .writeByte(FIELD_CERT_ID).writeByte(certId.size).write(certId)
                 .writeByte(FIELD_SIGNATURE).writeByte(signature.size).write(signature)
-                .signingBytes()
+                .signingBytes(CertificateChainVerifier.CRYPTO_PROVIDER)
         }
 
         /** The FFI certificate list: each DER certificate after its 4-byte little-endian length. */
@@ -113,7 +159,7 @@ internal class RustChainVerifier(private val nativeVerify: Method) {
                 }
                 buffer.write(certificate)
             }
-            return buffer.signingBytes()
+            return buffer.signingBytes(CertificateChainVerifier.CRYPTO_PROVIDER)
         }
 
         private fun load(): RustChainVerifier? = try {

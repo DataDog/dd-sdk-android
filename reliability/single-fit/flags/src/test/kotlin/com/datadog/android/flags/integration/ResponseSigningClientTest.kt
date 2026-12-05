@@ -1126,7 +1126,7 @@ internal class ResponseSigningClientTest {
                 "anchor"
             )
             assertThat(it["mode"]).isEqualTo("observe")
-            assertThat(it["anchors"] as? String).startsWith("profiles=(\"ffe-v1\"), anchors=(:")
+            assertThat(it["anchors"] as? String).startsWith("profiles=(\"feature-flags-v1\"), anchors=(:")
         }
         assertThat(signingEvents().map { it["result"] to it["reason"] }.distinct())
             .containsExactlyInAnyOrder("verified" to null, "unverified" to "missing-proof")

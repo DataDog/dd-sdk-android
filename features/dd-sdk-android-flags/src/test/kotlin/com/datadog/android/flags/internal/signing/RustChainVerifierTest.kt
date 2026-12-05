@@ -11,7 +11,6 @@ package com.datadog.android.flags.internal.signing
 import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ResponseSigningFailureReason
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.catchThrowableOfType
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
@@ -20,23 +19,24 @@ internal class RustChainVerifierTest {
 
     @ParameterizedTest(name = "{0} -> {1}, {2}")
     @CsvSource(
-        "8, EXPIRED_PROOF, ''",
-        "9, EXPIRED_PROOF, ''",
-        "10, INVALID_PROOF, leaf-site-host",
-        "11, INVALID_PROOF, name-constraints-permitted",
-        "3, INVALID_PROOF, ''",
-        "13, INVALID_PROOF, ''",
+        "17, INVALID_SIGNATURE, signature-mismatch",
+        "8, EXPIRED_PROOF, certificate-time",
+        "9, EXPIRED_PROOF, certificate-time",
+        "10, INVALID_CERTIFICATE, leaf-site-host",
+        "11, INVALID_CERTIFICATE, name-constraints-permitted",
+        "3, INVALID_CERTIFICATE, chain-link",
+        "13, INVALID_CERTIFICATE, chain-link",
         "18, UNAVAILABLE_CRYPTO, crypto-provider",
         "21, UNAVAILABLE_CRYPTO, crypto-provider",
         "22, UNAVAILABLE_CRYPTO, crypto-provider",
         "-1, UNAVAILABLE_CRYPTO, crypto-provider"
     )
-    fun `M map the core result W failure()`(kind: Int, reason: ResponseSigningFailureReason, rule: String?) {
+    fun `M map the core result W failure()`(kind: Int, reason: ResponseSigningFailureReason, rule: String) {
         // When
-        val failure = catchThrowableOfType(SigningCheckException::class.java) { RustChainVerifier.failure(kind) }
+        val (gotReason, gotRule) = RustChainVerifier.failure(kind)
 
         // Then
-        assertThat(failure.reason).isEqualTo(reason)
-        assertThat(failure.rule).isEqualTo(rule?.ifEmpty { null })
+        assertThat(gotReason).isEqualTo(reason)
+        assertThat(gotRule).isEqualTo(rule)
     }
 }

@@ -8,10 +8,11 @@ package com.datadog.android.flags.internal.signing
 
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okio.ByteString.Companion.decodeBase64
 
 /**
  * One signing environment: the flags endpoint [origin] (`https://` + authority, see
- * [ResponseSigningVerifier.authority]), its pinned [roots] (padded base64 DER) and the [leafHost] that one leaf SAN
+ * [ResponseSigningTrustRoots.origin]), its pinned [roots] (padded base64 DER) and the [leafHost] that one leaf SAN
  * dNSName must equal. A null [origin] admits any origin; only test roots use it.
  */
 internal data class ResponseSigningEnvironment(
@@ -44,54 +45,55 @@ internal object ResponseSigningTrustRoots {
         leafHost = "ff-cdn.datad0g.com"
     )
 
+    /** The request header that tells the server the signing profiles and the pinned roots of this build. */
+    const val HEADER: String = "x-dd-feature-flags-signing"
+
+    private const val PROFILE = "feature-flags-v1"
+
+    /** The X.509 position of the SubjectPublicKeyInfo in a v3 TBSCertificate. */
+    private const val TBS_SPKI_INDEX = 6
+
     private val ENVIRONMENTS = listOf(STAGING)
 
-    /** The request header of [signingHeaderValue]. */
-    const val SIGNING_HEADER: String = "x-dd-feature-flags-signing"
-    private const val PROFILES = "profiles"
-    private const val ANCHORS = "anchors"
-    private val PROFILE_TAGS = listOf("ffe-v1")
-    private const val PIN_BYTES = 32
+    private const val HTTPS_PORT = 443
+    private const val HTTP_PORT = 80
 
-    // The TBSCertificate fields: version, serial, signature, issuer, validity, subject, then SubjectPublicKeyInfo.
-    private const val SPKI_INDEX = 6
-
-    /** The environment of the flags [endpoint] URL, by origin, or null: then signing is not available. */
+    /**
+     * The environment of the flags [endpoint] URL, by origin, or null: then signing is not available. Only an https
+     * URL without userinfo has an environment.
+     */
     fun environment(endpoint: String?): ResponseSigningEnvironment? {
         val url = endpoint?.toHttpUrlOrNull() ?: return null
-        return ENVIRONMENTS.firstOrNull { it.origin == origin(url) }
+        val signable = url.isHttps && url.username.isEmpty() && url.password.isEmpty()
+        return ENVIRONMENTS.firstOrNull { signable && it.origin == origin(url) }
     }
 
-    fun origin(url: HttpUrl): String = url.scheme + "://" + ResponseSigningVerifier.authority(url)
-
     /**
-     * The `x-dd-feature-flags-signing` request header value: an RFC 9651 dictionary with the profile tags that the
-     * client can verify and the [anchorPin] of each pinned root, in pin order. It is the same for every install of one
-     * build. It is a hint only and not a covered component: the client verifies against its own pins.
+     * The [HEADER] value for the flags [endpoint], or null if the endpoint has no environment. It is an RFC 9651
+     * dictionary: `profiles` lists the profile tags, and `anchors` lists the [signingAnchor] of each pinned root, in
+     * pin order. The value is the same for every install of one build. It is not a covered signature component.
      */
-    fun signingHeaderValue(roots: List<String>): String =
-        "$PROFILES=" + StructuredFields.serialize(
-            SfMember.InnerList(PROFILE_TAGS.map { SfMember.Item(SfBareItem.Text(it), emptyList()) }, emptyList())
-        ) + ", $ANCHORS=" + StructuredFields.serialize(
-            SfMember.InnerList(
-                roots.mapNotNull { anchorPin(it) }.map { pin ->
-                    SfMember.Item(SfBareItem.Bytes(ResponseSigningVerifier.base64(pin, PIN_BYTES)), emptyList())
-                },
-                emptyList()
-            )
-        )
+    fun header(endpoint: String?): String? = environment(endpoint)?.let { header(it) }
 
-    /**
-     * The HPKP `pin-sha256` form of a pinned [root] (padded base64 DER): the base64 SHA-256 of its DER
-     * SubjectPublicKeyInfo. Null for a root that does not parse; such a root never verifies a chain.
-     */
-    fun anchorPin(root: String): String? = try {
-        val der = ResponseSigningVerifier.base64(root, 2 * ResponseSigningVerifier.MAX_CERTIFICATE_BYTES)
-        SigningDer.read(der).sequence().firstOrNull()?.sequence()?.getOrNull(SPKI_INDEX)?.let { spkiPin(it.encoded) }
-    } catch (_: IllegalArgumentException) {
+    /** The [HEADER] value of [environment], or null if none of its roots can be read. */
+    fun header(environment: ResponseSigningEnvironment): String? {
+        val anchors = environment.roots.mapNotNull { anchor(it) }
+        if (anchors.isEmpty()) return null
+        return "profiles=(\"$PROFILE\"), anchors=(" + anchors.joinToString(" ") { ":$it:" } + ")"
+    }
+
+    /** The scheme, `://`, the lowercase host (IPv6 in brackets) and the port if it is not the default port. */
+    fun origin(url: HttpUrl): String {
+        val host = if (url.host.contains(':')) "[${url.host}]" else url.host
+        val defaultPort = if (url.isHttps) HTTPS_PORT else HTTP_PORT
+        return url.scheme + "://" + host + if (url.port == defaultPort) "" else ":${url.port}"
+    }
+
+    private fun anchor(root: String): String? = try {
+        val der = root.decodeBase64()?.toByteArray()
+        val tbs = der?.let { SigningDer.read(it).sequence().firstOrNull()?.sequence() }
+        tbs?.getOrNull(TBS_SPKI_INDEX)?.let { signingAnchor(it.encoded) }
+    } catch (_: SigningCheckException) {
         null
     }
-
-    /** The base64 SHA-256 of a DER SubjectPublicKeyInfo. */
-    fun spkiPin(spki: ByteArray): String = spki.signingBytes().sha256().base64()
 }

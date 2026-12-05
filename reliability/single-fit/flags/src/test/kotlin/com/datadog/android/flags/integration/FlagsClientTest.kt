@@ -23,6 +23,7 @@ import com.datadog.android.flags.integration.tests.utils.targetingKey
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
+import com.datadog.android.privacy.TrackingConsent
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -236,7 +237,11 @@ class FlagsClientTest {
             return StubSDKCore(
                 forge = forge,
                 mockContext = mockApplication,
-                datadogContext = forge.getForgery<DatadogContext>().copy(source = "android", site = site)
+                datadogContext = forge.getForgery<DatadogContext>().copy(
+                    source = "android",
+                    site = site,
+                    trackingConsent = TrackingConsent.GRANTED
+                )
             )
         }
     }

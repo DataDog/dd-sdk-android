@@ -27,7 +27,6 @@ android {
     sourceSets.getByName("test").resources.srcDir(
         rootProject.file("features/dd-sdk-android-flags/src/test/resources")
     )
-    testBuildType = "release"
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -37,14 +36,9 @@ dependencies {
     implementation(project(":dd-sdk-android-core"))
     implementation(project(":dd-sdk-android-internal"))
     implementation(project(":features:dd-sdk-android-rum"))
-    val flagsArtifactDirectory = providers.gradleProperty("flagsArtifactDirectory").orNull
-    if (flagsArtifactDirectory == null) {
-        implementation(project(":features:dd-sdk-android-flags"))
-        implementation(project(":features:dd-sdk-android-flags-openfeature"))
-    } else {
-        implementation(files("$flagsArtifactDirectory/dd-sdk-android-flags-release.aar"))
-        implementation(files("$flagsArtifactDirectory/dd-sdk-android-flags-openfeature-release.aar"))
-    }
+    implementation(project(":features:dd-sdk-android-flags"))
+    implementation(project(":features:dd-sdk-android-flags-openfeature"))
+    androidTestImplementation(libs.elmyrJUnit4)
     androidTestImplementation(libs.openFeatureKotlinSdk)
     androidTestImplementation(libs.coroutinesCore)
     androidTestImplementation(libs.androidXTestCore)

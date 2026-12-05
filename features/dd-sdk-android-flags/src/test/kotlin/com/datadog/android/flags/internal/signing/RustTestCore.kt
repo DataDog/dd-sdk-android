@@ -47,7 +47,7 @@ internal object RustTestCore {
         JsonParser.parseString(checkNotNull(stream).use { it.readBytes() }.toString(Charsets.UTF_8)).asJsonObject
     }
 
-    /** The known Rust gaps of one corpus (`ffe-v1` or `v1`) in `response-signing-rust-gaps.json`. */
+    /** The known Rust gaps of one corpus (`feature-flags-v1` or `v1`) in `response-signing-rust-gaps.json`. */
     fun gaps(corpus: String): Set<String> = gapFile.getAsJsonObject(corpus).keySet()
 
     /** Asserts that [mismatch] (null when the case matches the corpus) agrees with the gap list. */

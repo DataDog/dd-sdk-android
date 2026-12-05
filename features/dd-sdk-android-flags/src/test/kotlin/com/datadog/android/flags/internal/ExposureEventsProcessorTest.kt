@@ -6,6 +6,12 @@
 
 package com.datadog.android.flags.internal
 
+import com.datadog.android.api.context.DatadogContext
+import com.datadog.android.api.feature.EventWriteScope
+import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
+import com.datadog.android.api.feature.FeatureScope
+import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.flags.assertj.ExposureEventAssert.Companion.assertThatExposureEvent
 import com.datadog.android.flags.internal.model.ExposureEvent
 import com.datadog.android.flags.internal.model.PrecomputedFlag
@@ -15,6 +21,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.privacy.TrackingConsent
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.DoubleForgery
@@ -27,16 +34,21 @@ import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeast
 import org.mockito.kotlin.atMost
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -44,7 +56,20 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @ExtendWith(MockitoExtension::class, ForgeExtension::class)
 @ForgeConfiguration(ForgeConfigurator::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 internal class ExposureEventsProcessorTest {
+
+    @Mock
+    lateinit var mockSdkCore: FeatureSdkCore
+
+    @Mock
+    lateinit var mockFlagsScope: FeatureScope
+
+    @Mock
+    lateinit var mockDatadogContext: DatadogContext
+
+    @Mock
+    lateinit var mockBatchWriter: EventBatchWriter
 
     @Mock
     lateinit var mockRecordWriter: RecordWriter
@@ -69,11 +94,37 @@ internal class ExposureEventsProcessorTest {
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        testedProcessor = ExposureEventsProcessor(mockRecordWriter, mockTimeProvider)
+        whenever(mockSdkCore.getFeature(FLAGS_FEATURE_NAME)).thenReturn(mockFlagsScope)
+        whenever(mockFlagsScope.withWriteContext(any(), any())).thenAnswer {
+            val callback = it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(1)
+            callback(mockDatadogContext) { block -> block(mockBatchWriter) }
+        }
+        testedProcessor = grantedProcessor()
         fakeFlag = forge.getForgery<PrecomputedFlag>().copy(
             allocationKey = fakeAllocationKey,
             variationKey = fakeVariationKey
         )
+    }
+
+    private fun grantedProcessor(writer: RecordWriter = mockRecordWriter, writeEvents: Boolean = true) =
+        ExposureEventsProcessor(writer, mockTimeProvider, mockSdkCore, writeEvents).apply {
+            updateTrackingConsent(null, TrackingConsent.GRANTED)
+        }
+
+    @Test
+    fun `M record without writing W processEvent() twice {feature unavailable}`() {
+        // Given
+        whenever(mockSdkCore.getFeature(FLAGS_FEATURE_NAME)).thenReturn(null)
+        val context = EvaluationContext(targetingKey = fakeTargetingKey)
+
+        // When
+        val first = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+        val second = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // Then
+        assertThat(first).isFalse()
+        assertThat(second).isTrue()
+        verifyNoInteractions(mockRecordWriter)
     }
 
     @Test
@@ -88,7 +139,65 @@ internal class ExposureEventsProcessorTest {
         // Then
         assertThat(first).isFalse()
         assertThat(second).isTrue()
-        verify(mockRecordWriter).write(any())
+        verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TrackingConsent::class, names = ["GRANTED", "PENDING"])
+    fun `M report a new exposure only after denial ends W updateTrackingConsent() and processEvent()`(
+        nextConsent: TrackingConsent
+    ) {
+        // Given
+        val context = EvaluationContext(targetingKey = fakeTargetingKey)
+        testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // When
+        testedProcessor.updateTrackingConsent(TrackingConsent.GRANTED, TrackingConsent.NOT_GRANTED)
+        val duringDenial = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+        testedProcessor.updateTrackingConsent(TrackingConsent.NOT_GRANTED, nextConsent)
+        val afterDenial = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // Then
+        assertThat(duringDenial).isTrue()
+        assertThat(afterDenial).isFalse()
+        verify(mockRecordWriter, times(2)).write(any(), eq(mockBatchWriter))
+    }
+
+    @Test
+    fun `M report repeats W updateTrackingConsent() and processEvent() {consent changes without denial}`() {
+        // Given
+        val context = EvaluationContext(targetingKey = fakeTargetingKey)
+        testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // When
+        testedProcessor.updateTrackingConsent(TrackingConsent.GRANTED, TrackingConsent.PENDING)
+        val afterPending = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+        testedProcessor.updateTrackingConsent(TrackingConsent.PENDING, TrackingConsent.GRANTED)
+        val afterGrant = testedProcessor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // Then
+        assertThat(afterPending).isTrue()
+        assertThat(afterGrant).isTrue()
+        verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
+    }
+
+    @Test
+    fun `M keep a startup cache entry until denial ends W updateTrackingConsent() and processEvent()`() {
+        // Given
+        val context = EvaluationContext(targetingKey = fakeTargetingKey)
+        val processor = ExposureEventsProcessor(mockRecordWriter, mockTimeProvider, mockSdkCore, writeEvents = false)
+        processor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // When
+        processor.updateTrackingConsent(null, TrackingConsent.NOT_GRANTED)
+        val afterFirstObservation = processor.processEvent(fakeFlagKey, context, fakeFlag)
+        processor.updateTrackingConsent(TrackingConsent.NOT_GRANTED, TrackingConsent.GRANTED)
+        val afterGrant = processor.processEvent(fakeFlagKey, context, fakeFlag)
+
+        // Then
+        assertThat(afterFirstObservation).isTrue()
+        assertThat(afterGrant).isFalse()
+        verifyNoInteractions(mockRecordWriter)
     }
 
     @Test
@@ -119,14 +228,15 @@ internal class ExposureEventsProcessorTest {
         // Then
         assertThat(variantChanged).isFalse()
         assertThat(serialChanged).isFalse()
-        verify(mockRecordWriter, times(3)).write(any())
+        verify(mockRecordWriter, times(3)).write(any(), eq(mockBatchWriter))
     }
 
     @Test
     fun `M record without building events W processEvent() twice {writeEvents false}`() {
         // Given
         val fakeContext = EvaluationContext(targetingKey = fakeTargetingKey)
-        testedProcessor = ExposureEventsProcessor(mockRecordWriter, mockTimeProvider, writeEvents = false)
+        testedProcessor =
+            grantedProcessor(writeEvents = false)
 
         // When
         val first = testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)
@@ -161,7 +271,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter).write(eventCaptor.capture())
+        verify(mockRecordWriter).write(eventCaptor.capture(), eq(mockBatchWriter))
         assertThatExposureEvent(eventCaptor.firstValue)
             .hasFeatures(mapOf("exposure" to fakeExposureValue, "both" to fakeSharedValue))
     }
@@ -177,7 +287,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter).write(eventCaptor.capture())
+        verify(mockRecordWriter).write(eventCaptor.capture(), eq(mockBatchWriter))
         assertThatExposureEvent(eventCaptor.firstValue).hasNoFeatures()
     }
 
@@ -203,7 +313,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         assertThat(isRecorded).isTrue()
-        verify(mockRecordWriter).write(any())
+        verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
     }
 
     // region processEvent
@@ -220,7 +330,7 @@ internal class ExposureEventsProcessorTest {
         testedProcessor.processEvent(fakeFlagKey, fakeContext, fakeNetworkFlag)
 
         // Then
-        verify(mockRecordWriter).write(any())
+        verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -243,7 +353,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter, times(3)).write(eventCaptor.capture())
+        verify(mockRecordWriter, times(3)).write(eventCaptor.capture(), eq(mockBatchWriter))
         assertThat(eventCaptor.allValues.map { it.allocation.key }).containsExactly(
             "allocation-a",
             "allocation-b",
@@ -270,7 +380,7 @@ internal class ExposureEventsProcessorTest {
         testedProcessor.processEvent(anotherFlagKey, fakeContext, fakeFlag)
 
         // Then
-        verify(mockRecordWriter, times(2)).write(any())
+        verify(mockRecordWriter, times(2)).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -283,7 +393,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter).write(eventCaptor.capture())
+        verify(mockRecordWriter).write(eventCaptor.capture(), eq(mockBatchWriter))
 
         val capturedEvent = eventCaptor.firstValue
         assertThat(capturedEvent.subject.id).isEqualTo(fakeTargetingKey)
@@ -308,7 +418,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter).write(eventCaptor.capture())
+        verify(mockRecordWriter).write(eventCaptor.capture(), eq(mockBatchWriter))
 
         val capturedEvent = eventCaptor.firstValue
         capturedEvent.subject.attributes.additionalProperties.values.forEach { value ->
@@ -335,7 +445,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter).write(eventCaptor.capture())
+        verify(mockRecordWriter).write(eventCaptor.capture(), eq(mockBatchWriter))
 
         val capturedEvent = eventCaptor.firstValue
         assertThat(capturedEvent.flag.key).isEmpty()
@@ -361,7 +471,7 @@ internal class ExposureEventsProcessorTest {
         testedProcessor.processEvent(fakeFlagKey, context2, fakeFlag)
 
         // Then
-        verify(mockRecordWriter).write(any())
+        verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -388,7 +498,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter, times(2)).write(eventCaptor.capture())
+        verify(mockRecordWriter, times(2)).write(eventCaptor.capture(), eq(mockBatchWriter))
 
         val capturedEvents = eventCaptor.allValues
         assertThat(capturedEvents[0].timestamp).isEqualTo(fakeTimestamp1)
@@ -440,7 +550,7 @@ internal class ExposureEventsProcessorTest {
         testedProcessor.processEvent(flagKey2, context2, flag2)
 
         // Then
-        verify(mockRecordWriter, times(2)).write(any())
+        verify(mockRecordWriter, times(2)).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -473,7 +583,7 @@ internal class ExposureEventsProcessorTest {
         testedProcessor.processEvent("flag", scenario2Context, scenario2Flag)
 
         // Then
-        verify(mockRecordWriter, times(2)).write(any())
+        verify(mockRecordWriter, times(2)).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -500,7 +610,7 @@ internal class ExposureEventsProcessorTest {
         testedProcessor.processEvent("flag", context2, baseFlag)
 
         // Then
-        verify(mockRecordWriter, times(3)).write(any())
+        verify(mockRecordWriter, times(3)).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -538,7 +648,7 @@ internal class ExposureEventsProcessorTest {
         testedProcessor.processEvent("flag1", context1, flag1) // Assignment changed back
 
         // Then
-        verify(mockRecordWriter, times(5)).write(any())
+        verify(mockRecordWriter, times(5)).write(any(), eq(mockBatchWriter))
     }
 
     // endregion
@@ -557,7 +667,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter).write(eventCaptor.capture())
+        verify(mockRecordWriter).write(eventCaptor.capture(), eq(mockBatchWriter))
         assertThat(eventCaptor.firstValue.serialId).isEqualTo(fakeSerialId)
         assertThat(eventCaptor.firstValue.toJson().asJsonObject.get("serial_id").asLong)
             .isEqualTo(fakeSerialId)
@@ -574,7 +684,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter).write(eventCaptor.capture())
+        verify(mockRecordWriter).write(eventCaptor.capture(), eq(mockBatchWriter))
         assertThat(eventCaptor.firstValue.serialId).isEqualTo(0L)
     }
 
@@ -589,7 +699,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter).write(eventCaptor.capture())
+        verify(mockRecordWriter).write(eventCaptor.capture(), eq(mockBatchWriter))
         assertThat(eventCaptor.firstValue.serialId).isNull()
         assertThat(eventCaptor.firstValue.toJson().asJsonObject.has("serial_id")).isFalse()
     }
@@ -608,7 +718,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter, times(2)).write(eventCaptor.capture())
+        verify(mockRecordWriter, times(2)).write(eventCaptor.capture(), eq(mockBatchWriter))
         assertThat(eventCaptor.firstValue.serialId).isNull()
         assertThat(eventCaptor.secondValue.serialId).isEqualTo(fakeSerialId)
     }
@@ -627,7 +737,7 @@ internal class ExposureEventsProcessorTest {
 
         // Then
         val eventCaptor = argumentCaptor<ExposureEvent>()
-        verify(mockRecordWriter, times(2)).write(eventCaptor.capture())
+        verify(mockRecordWriter, times(2)).write(eventCaptor.capture(), eq(mockBatchWriter))
         assertThat(eventCaptor.firstValue.serialId).isEqualTo(fakeSerialId)
         assertThat(eventCaptor.secondValue.serialId).isEqualTo(fakeSerialId + 1)
     }
@@ -643,7 +753,7 @@ internal class ExposureEventsProcessorTest {
         testedProcessor.processEvent(fakeFlagKey, fakeContext, flag)
 
         // Then
-        verify(mockRecordWriter).write(any())
+        verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
     }
 
     // endregion
@@ -674,7 +784,7 @@ internal class ExposureEventsProcessorTest {
         threads.forEach { it.join() }
 
         // Then
-        verify(mockRecordWriter).write(any())
+        verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -708,14 +818,14 @@ internal class ExposureEventsProcessorTest {
         threads.forEach { it.join() }
 
         // Then
-        verify(mockRecordWriter, times(totalExpectedWrites)).write(any())
+        verify(mockRecordWriter, times(totalExpectedWrites)).write(any(), eq(mockBatchWriter))
     }
 
     @Test
     fun `M keep cache updates ordered with writes W processEvent() { concurrent assignment changes }`() {
         // Given
         val blockingRecordWriter = BlockingRecordWriter()
-        testedProcessor = ExposureEventsProcessor(blockingRecordWriter, mockTimeProvider)
+        testedProcessor = grantedProcessor(blockingRecordWriter)
         val context = EvaluationContext(targetingKey = fakeTargetingKey)
         val flagA = fakeFlag.copy(
             allocationKey = "allocation-a",
@@ -778,7 +888,8 @@ internal class ExposureEventsProcessorTest {
             Thread {
                 repeat(10) {
                     Thread.sleep(5)
-                    testedProcessor = ExposureEventsProcessor(mockRecordWriter, mockTimeProvider)
+                    testedProcessor =
+                        grantedProcessor()
                 }
             }
         }
@@ -788,8 +899,8 @@ internal class ExposureEventsProcessorTest {
         allThreads.forEach { it.join() }
 
         // Then
-        verify(mockRecordWriter, atLeast(1)).write(any())
-        verify(mockRecordWriter, atMost(processingThreadCount * executionsPerThread)).write(any())
+        verify(mockRecordWriter, atLeast(1)).write(any(), eq(mockBatchWriter))
+        verify(mockRecordWriter, atMost(processingThreadCount * executionsPerThread)).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -816,7 +927,7 @@ internal class ExposureEventsProcessorTest {
         threads.forEach { it.join() }
 
         // Then
-        verify(mockRecordWriter).write(any())
+        verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -856,7 +967,7 @@ internal class ExposureEventsProcessorTest {
         threads.forEach { it.join() }
 
         // Then - each unique entry should be written exactly once
-        verify(mockRecordWriter, times(totalExpectedWrites)).write(any())
+        verify(mockRecordWriter, times(totalExpectedWrites)).write(any(), eq(mockBatchWriter))
     }
 
     @Test
@@ -869,7 +980,7 @@ internal class ExposureEventsProcessorTest {
         )
 
         testedProcessor.processEvent("known-flag", knownContext, knownFlag)
-        verify(mockRecordWriter).write(any())
+        verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
 
         val threadCount = 10
         val executionsPerThread = 100
@@ -904,7 +1015,7 @@ internal class ExposureEventsProcessorTest {
         // Then
         val uniqueWrites = threadCount * (executionsPerThread / 2)
         val totalExpectedWrites = 1 + uniqueWrites
-        verify(mockRecordWriter, times(totalExpectedWrites)).write(any())
+        verify(mockRecordWriter, times(totalExpectedWrites)).write(any(), eq(mockBatchWriter))
     }
 
     // endregion
@@ -917,7 +1028,7 @@ internal class ExposureEventsProcessorTest {
         private val releaseFirstWrite = CountDownLatch(1)
         private val secondWriteStarted = CountDownLatch(1)
 
-        override fun write(record: ExposureEvent) {
+        override fun write(record: ExposureEvent, batchWriter: EventBatchWriter) {
             when (writeCount.incrementAndGet()) {
                 1 -> {
                     firstWriteStarted.countDown()

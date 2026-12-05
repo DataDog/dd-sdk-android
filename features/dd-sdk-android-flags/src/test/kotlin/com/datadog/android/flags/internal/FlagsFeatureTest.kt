@@ -23,6 +23,7 @@ import com.datadog.android.flags.internal.selection.FlagSelectionError
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -180,7 +181,38 @@ internal class FlagsFeatureTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [true, false])
-    fun `M send exposures only when tracking them W onInitialize() + processEvent()`(
+    fun `M report a repeat W processEvent() twice {consent denied}`(
+        trackExposures: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        testedFeature = FlagsFeature(mockSdkCore, FlagsConfiguration.Builder().trackExposures(trackExposures).build())
+        val flag = PrecomputedFlag(
+            "boolean",
+            "true",
+            true,
+            forge.anAlphabeticalString(),
+            forge.anAlphabeticalString(),
+            JSONObject(),
+            "TARGETING_MATCH"
+        )
+        val context = EvaluationContext(forge.anAlphabeticalString())
+        val flagKey = forge.anAlphabeticalString()
+        testedFeature.onInitialize(mockContext)
+        testedFeature.processor.updateTrackingConsent(null, TrackingConsent.NOT_GRANTED)
+
+        // When
+        val first = testedFeature.processor.processEvent(flagKey, context, flag)
+        val second = testedFeature.processor.processEvent(flagKey, context, flag)
+
+        // Then
+        assertThat(first).isFalse()
+        assertThat(second).isTrue()
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `M preserve startup deduplication W processEvent() + updateTrackingConsent() + processEvent()`(
         trackExposures: Boolean,
         forge: Forge
     ) {
@@ -202,10 +234,13 @@ internal class FlagsFeatureTest {
         // When
         val first = testedFeature.processor.processEvent(flagKey, context, flag)
         val second = testedFeature.processor.processEvent(flagKey, context, flag)
+        testedFeature.processor.updateTrackingConsent(null, TrackingConsent.GRANTED)
+        val afterGrant = testedFeature.processor.processEvent(flagKey, context, flag)
 
         // Then
         assertThat(first).isFalse()
         assertThat(second).isTrue()
+        assertThat(afterGrant).isTrue()
         if (trackExposures) {
             verify(mockSdkCore).getFeature(FLAGS_FEATURE_NAME)
         } else {

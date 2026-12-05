@@ -11,16 +11,28 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 
 /**
- * Tracks the image captures waiting to be resolved. A capture that makes the same image the same way as queued work
- * waits for that work instead of repeating it: one of a bitmap, which is copied when the capture is admitted, until the
- * work completes, and one of a drawable, which the worker reads when it starts, only until then, so that it never shows
- * an image older than its own snapshot.
+ * Tracks the image captures waiting to be resolved and bounds the pixels they hold.
  *
- * A capture reserves the pixels of the bitmap copy it keeps alive while it waits, and new work is refused while the
- * reservations of pending work exceed a budget. A capture of a drawable that is not attached to a view is held until it
- * is processed, so no more than [MAX_HELD_DRAWABLES] are held at once; their pixels belong to the application and are
- * not counted, so they are limited by number. A drawable attached to a view is held weakly and reserves nothing. Captures are processed one at a time, so what processing allocates, such as a raster or a scaled
- * copy, is not reserved.
+ * Each capture reserves, from admission until it completes, the bitmap pixels its queued work keeps alive: its copy or
+ * scaled copy or full readback of a bitmap, or the buffer of a hardware bitmap it records, which is released before the
+ * capture completes. Captures are processed one at a time, so the working memory of the one being processed, such as a
+ * raster, a conversion, a scaled copy or compression buffers, is not counted. Each Session Replay instance has a budget
+ * of its own.
+ *
+ * New work is refused while the reservations of pending captures would exceed the budget, but a capture is always
+ * admitted while no other pending capture holds pixels, so that a large image can still be captured. Each of its
+ * operations is bounded instead: a full-size readback, conversion, which also holds the copy it converts, or copy is
+ * skipped when it alone would exceed the budget, and any other copy or raster is at most the 10 MB drawing limit.
+ *
+ * A capture of a drawable that is not attached to a view is held until it is processed, so no more than
+ * [MAX_HELD_DRAWABLES] are held at once; their pixels belong to the application and are not counted, so they are
+ * limited by number. A drawable attached to a view is held weakly and reserves nothing.
+ *
+ * A capture that makes the same image the same way as queued work waits for that work instead of repeating it: one of a
+ * bitmap, which is copied when the capture is admitted, until the work completes, and one of a drawable, which the
+ * worker reads when it starts, only until then, so that it never shows an image older than its own snapshot. A capture
+ * of an image whose resource was published since it was looked up uses that resource. Each of the captures waiting on
+ * the same work receives its result even when another one's callback throws an exception.
  */
 internal class PendingImageRequests(
     private val internalLogger: InternalLogger,
@@ -40,11 +52,20 @@ internal class PendingImageRequests(
 
     /**
      * Starts resolving a capture, or attaches it to the request already resolving the same [key].
-     * @return the request to resolve, or null when the capture joined in-flight work or was refused; a refused
-     * capture's [callback] has already failed.
+     *
+     * Work for the same image can complete between the caller's cache lookup and this call, and it publishes its
+     * resource before it completes, so [findPublishedResource] is checked again before a capture is refused or new work
+     * is started.
+     * @return the request to resolve, or null when the capture joined in-flight work, used the published resource or
+     * was refused; the [callback] of a capture that used the resource or was refused has already been called.
      */
     @MainThread
-    fun start(key: CaptureKey, byteCount: Long, callback: ResourceResolverCallback): Request? {
+    fun start(
+        key: CaptureKey,
+        reservedBytes: Long,
+        callback: ResourceResolverCallback,
+        findPublishedResource: () -> String?
+    ): Request? {
         var isRefused = false
         val request = synchronized(lock) {
             val existing = joinable[key]
@@ -54,26 +75,41 @@ internal class PendingImageRequests(
                     null
                 }
 
-                isOverBudget(key, byteCount) -> {
+                isOverBudget(key, reservedBytes) -> {
                     isRefused = true
                     null
                 }
 
-                else -> Request(key, byteCount, callback).also { request ->
+                else -> Request(key, reservedBytes, callback).also { request ->
                     joinable[key] = request
-                    pendingBytes += byteCount
+                    pendingBytes += reservedBytes
                     if (key.holdsDrawableStrongly) heldDrawables++
                 }
             }
         }
-        if (isRefused) deliver { callback.onFailure() }
+        when {
+            isRefused -> {
+                val publishedResourceId = findPublishedResource()
+                deliver {
+                    if (publishedResourceId == null) callback.onFailure() else callback.onSuccess(publishedResourceId)
+                }
+            }
+
+            request != null -> {
+                val publishedResourceId = findPublishedResource()
+                if (publishedResourceId != null) {
+                    request.onSuccess(publishedResourceId)
+                    return null
+                }
+            }
+        }
         return request
     }
 
     // A capture is always admitted while no other pending work holds pixels, so an image larger than the budget can
     // still be captured. Called with the lock held.
-    private fun isOverBudget(key: CaptureKey, byteCount: Long): Boolean {
-        val isOverBytes = byteCount > 0 && pendingBytes > 0 && pendingBytes + byteCount > maxPendingBytes
+    private fun isOverBudget(key: CaptureKey, reservedBytes: Long): Boolean {
+        val isOverBytes = reservedBytes > 0 && pendingBytes > 0 && pendingBytes + reservedBytes > maxPendingBytes
         val isOverHeld = key.holdsDrawableStrongly && heldDrawables >= MAX_HELD_DRAWABLES
         return isOverBytes || isOverHeld
     }
@@ -97,7 +133,7 @@ internal class PendingImageRequests(
     /** Completes every capture waiting on this request and releases its budget, once, whichever path ends it. */
     internal inner class Request internal constructor(
         private val key: CaptureKey,
-        private val byteCount: Long,
+        private val reservedBytes: Long,
         callback: ResourceResolverCallback
     ) : ResourceResolverCallback {
         // Guarded by the enclosing lock.
@@ -125,7 +161,7 @@ internal class PendingImageRequests(
         private fun complete(): List<ResourceResolverCallback> = synchronized(lock) {
             if (isCompleted) return emptyList()
             isCompleted = true
-            pendingBytes -= byteCount
+            pendingBytes -= reservedBytes
             if (key.holdsDrawableStrongly) heldDrawables--
             leaveJoinable()
             callbacks.toList()

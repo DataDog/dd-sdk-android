@@ -52,6 +52,8 @@ import org.mockito.quality.Strictness
 class SpanExtIntegrationTest {
     @AutoClose
     private lateinit var stubSdkCore: StubSDKCore
+
+    @AutoClose
     private lateinit var mockServer: MockWebServer
 
     private val expectedEnv: String get() = stubSdkCore.getDatadogContext().env
@@ -98,7 +100,6 @@ class SpanExtIntegrationTest {
     fun `tear down`() {
         GlobalDatadogTracer.clear()
         Datadog.stopInstance(stubSdkCore.name)
-        mockServer.shutdown()
     }
 
     @Test

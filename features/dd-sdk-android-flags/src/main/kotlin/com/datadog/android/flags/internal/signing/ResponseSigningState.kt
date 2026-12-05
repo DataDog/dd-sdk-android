@@ -66,15 +66,13 @@ internal class ResponseSigningState(
     private var requestedContext: EvaluationContext? = null
     private var expectedScope: String? = null
 
-    /** The `x-dd-feature-flags-signing` value of the pinned roots; also the `anchors` telemetry property. */
-    val signingHint: String = ResponseSigningTrustRoots.signingHeaderValue(environment.roots)
+    /** The [ResponseSigningTrustRoots.HEADER] value of the pinned roots; also the `anchors` telemetry property. */
+    val signingHeader: String? = ResponseSigningTrustRoots.header(environment)
     val verifier =
         ResponseSigningVerifier(
-            environment.roots,
+            environment,
             minimumNotBefore,
             configuration.buildFloor,
-            leafHost = environment.leafHost,
-            origin = environment.origin,
             rust = rustCore()
         ) { reason ->
             // Draft revocation details stay in debug output; telemetry carries only the shared event.
@@ -172,7 +170,7 @@ internal class ResponseSigningState(
     fun prepare(original: Request, requestGeneration: Long): Preparation = try {
         val nonce = ByteArray(NONCE_BYTES)
         SecureRandom().nextBytes(nonce)
-        val request = ResponseSigningV1.prepare(original, nonce.signingBytes().hex(), signingHint)
+        val request = ResponseSigningRequest.prepare(original, nonce.signingBytes().hex(), signingHeader)
         val scope = ResponseSigningVerifier.scope(request)
         admit(requestGeneration) { expectedScope = scope }
         Preparation(request, null)
@@ -224,7 +222,7 @@ internal class ResponseSigningState(
      * [rule] is the rule code of the failure; it goes to telemetry and the maintainer log, never to the user message.
      * [skipped] is the unauthenticated `x-datadog-feature-flags-signing-skipped` value of an unverified response; it is a
      * diagnostic only, for the maintainer log and OBSERVE telemetry, and never changes a decision. [anchor] is the
-     * `pin-sha256` form of the anchor that validated the chain of a verified response.
+     * [VerifiedResponse.anchorId] of a verified response.
      */
     fun report(
         failure: ResponseSigningFailureReason?,
@@ -233,7 +231,7 @@ internal class ResponseSigningState(
         anchor: String? = null
     ) {
         val skippedReason = skipped?.takeIf { failure != null }?.let { sanitizeSkipped(it) }
-        telemetry.report(configuration.mode, failure, rule, skippedReason, signingHint, anchor)
+        telemetry.report(configuration.mode, failure, rule, skippedReason, signingHeader, anchor)
         if (failure == null) return
         if (skippedReason != null) {
             logger.log(

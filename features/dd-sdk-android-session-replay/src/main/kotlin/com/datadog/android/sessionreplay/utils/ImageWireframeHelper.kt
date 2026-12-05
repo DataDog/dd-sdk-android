@@ -65,7 +65,8 @@ interface ImageWireframeHelper {
      * Creates an image wireframe based on a given bitmap.
      * @param id the unique id for the wireframe.
      * @param globalBounds the global bounds of the bitmap.
-     * @param bitmap the bitmap to capture.
+     * @param bitmap the bitmap to capture. A bitmap that was not captured before is copied on the calling thread, or
+     * from API 28 recorded there when it is a hardware bitmap, so the application can change or recycle it afterwards.
      * @param density the density of the screen.
      * @param isContextualImage if the image is contextual.
      * @param imagePrivacy defines which images should be hidden.

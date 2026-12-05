@@ -18,8 +18,10 @@ import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.model.AssignmentAuthorizationErrorResponse
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
 import com.datadog.android.flags.internal.selection.FlagSelectionIgnoredReason
+import com.datadog.android.flags.internal.signing.ResponseSigningRequest
 import com.datadog.android.flags.internal.signing.ResponseSigningState
 import com.datadog.android.flags.internal.signing.ResponseSigningVerifier
+import com.datadog.android.flags.internal.signing.rfc9421.ResponseSigningV1
 import com.datadog.android.flags.model.EvaluationContext
 import com.google.gson.JsonParseException
 import okhttp3.Call
@@ -115,7 +117,7 @@ internal class PrecomputedAssignmentsDownloader(
                 }
                 if (redirected(response, request) || call.isCanceled()) return null
                 val body = response.body ?: return null
-                if (required && body.source().request(ResponseSigningVerifier.MAX_RESPONSE_BYTES.toLong() + 1)) {
+                if (required && body.source().request(ResponseSigningV1.MAX_RESPONSE_BYTES.toLong() + 1)) {
                     state.report(ResponseSigningFailureReason.RESPONSE_TOO_LARGE)
                     return PrecomputedAssignmentsResult.SigningRejected(ResponseSigningFailureReason.RESPONSE_TOO_LARGE)
                 }
@@ -124,7 +126,7 @@ internal class PrecomputedAssignmentsDownloader(
                     // Preparation already reported its failure.
                     prepared == null -> ResponseSigningVerifier.Verification(null, preparation.failure)
                     // A transport that rewrote the request cannot match the signed request.
-                    !ResponseSigningVerifier.matchesRequest(prepared, response.request) ->
+                    !ResponseSigningRequest.matchesRequest(prepared, response.request) ->
                         ResponseSigningVerifier.Verification(null, ResponseSigningFailureReason.UNSUPPORTED_REQUEST)
                     else -> state.verification(prepared, response.code, response.headers, bytes)
                 }
@@ -135,11 +137,11 @@ internal class PrecomputedAssignmentsDownloader(
                         verification.failure,
                         verification.rule,
                         response.header(ResponseSigningState.SIGNING_SKIPPED_HEADER),
-                        proof?.anchorPin
+                        proof?.anchorId
                     )
                 }
                 if (prepared != null && !required &&
-                    !ResponseSigningVerifier.matchesRequest(prepared, response.request)
+                    !ResponseSigningRequest.matchesRequest(prepared, response.request)
                 ) {
                     state.rescope(generation, response.request)
                 }
@@ -154,7 +156,7 @@ internal class PrecomputedAssignmentsDownloader(
                     if (requestFactory.sendsFlagSelection) {
                         // A verified response acts only on the signed value, never on a second read of the header.
                         val ignored = if (proof != null) {
-                            proof.responseHeaders[ResponseSigningVerifier.FLAG_SELECTION_IGNORED_HEADER]
+                            proof.responseHeaders[ResponseSigningV1.FLAG_SELECTION_IGNORED_HEADER]
                         } else {
                             response.header(HEADER_FLAG_SELECTION_IGNORED)
                         }

@@ -5,8 +5,8 @@
     "The conformance tests fail when a listed case matches the corpus, so this list stays current."
   ],
   "libdd_rc_commit": "fb5bacc51d587dc7fb0438d4c9383103679e3684",
-  "corpus_commit": "82c96bbd079e601c8019657ccb2aa2864770d58c",
+  "corpus_commit": "97dbcf6c9a042de4ab6740ee95daffdff44d10ab",
   "kinds": {},
-  "ffe-v1": {},
+  "feature-flags-v1": {},
   "v1": {}
 }

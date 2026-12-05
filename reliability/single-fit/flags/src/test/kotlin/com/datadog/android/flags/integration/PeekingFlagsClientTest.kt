@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 @ExtendWith(ForgeExtension::class, TestConfigurationExtension::class)
 @ForgeConfiguration(FlagsIntegrationForgeConfigurator::class)
 internal class PeekingFlagsClientTest {
+    @AutoClose
     private lateinit var fixture: FlagsTelemetryTestFixture
 
     @BeforeEach
@@ -48,7 +50,6 @@ internal class PeekingFlagsClientTest {
     @AfterEach
     fun `tear down`() {
         runBlocking { OpenFeatureAPI.shutdown() }
-        fixture.close()
     }
 
     @Test

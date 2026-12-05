@@ -33,7 +33,7 @@ internal class ResponseSigningTelemetry(
     /**
      * [rule] is a rule code, and [skipped] the sanitized `signing-skipped` reason of an unsigned response. Both are
      * properties only, so they add no telemetry identity. [skipped] is reported in OBSERVE only. [anchors] is the
-     * `x-dd-feature-flags-signing` value that the client sends. [anchor] is the `pin-sha256` form of the anchor that
+     * `x-dd-feature-flags-signing` value that the client sends. [anchor] is the anchor id (`pin-sha256` form) of the anchor that
      * validated the chain of a verified response. Both are the same for every install of one build.
      */
     @Suppress("LongParameterList") // Each value is a separate optional telemetry property.

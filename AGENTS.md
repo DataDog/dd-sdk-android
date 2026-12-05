@@ -1,8 +1,8 @@
 # Start here
 
 Read and follow all guidance in [CONTRIBUTING.md](CONTRIBUTING.md).
-Use the [documentation map](docs/README.md) to select current SDK guidance and
-Foundation validation commands. Follow the module rules and validation tasks below.
+Use the [documentation map](docs/README.md) to select current SDK guidance.
+Follow the module rules and validation tasks below.
 
 Assess documentation impact from changed behavior and reader needs. Include necessary
 documentation with each implementation change. Code-only or test-only fixes with no
@@ -16,17 +16,6 @@ after explicit adoption.
 Record actual validation evidence in task output or reports. Include validation in
 PR descriptions only when relevant to review, following the
 [PR preparation skill](ai/skills/sdk-pr-prepare/SKILL.md).
-Before a Foundation command, follow the [runtime selection route](docs/README.md#factorykit-runtime).
-Use the verified exact executable without shell activation. For staged documentation validation:
-
-```sh
-"$factorykit_executable" --root . foundation gate \
-  --entry-point ci/scripts/foundation_check.py --snapshot index --against HEAD --format json
-```
-
-Report an unavailable runtime as not-run evidence and follow the same installation
-route. Retain existing installation authority without another permission question.
-This manual gate supplements the existing module validation tasks.
 
 # Module Map
 
@@ -210,7 +199,7 @@ Unit test conventions (class boilerplate, naming, test rules, Elmyr Forge config
 
 `instrumented/integration`, `reliability/core-it` and `reliability/with-backend` contain instrumented tests that run on a connected device or emulator.
 
-`reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedReleaseAndroidTest`. Its README documents the exact-AAR option. Its shared conformance fixtures are git-ignored: Gradle runs `ci/sync-feature-flags-precomputed-fixtures.py` to fetch the commit pinned in `ci/feature-flags-precomputed-fixtures.json` before unit tests. The Session Replay Compose recording tests also run on a connected device or emulator: `./gradlew :reliability:single-fit:session-replay-compose:connectedDebugAndroidTest`.
+`reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedDebugAndroidTest`. Its shared conformance fixtures are git-ignored: Gradle runs `ci/sync-feature-flags-precomputed-fixtures.py` to fetch the commit pinned in `ci/feature-flags-precomputed-fixtures.json` before unit tests. The Session Replay Compose recording tests also run on a connected device or emulator: `./gradlew :reliability:single-fit:session-replay-compose:connectedDebugAndroidTest`.
 
 ```bash
 ./gradlew instrumentTestAll                                        # all integration tests

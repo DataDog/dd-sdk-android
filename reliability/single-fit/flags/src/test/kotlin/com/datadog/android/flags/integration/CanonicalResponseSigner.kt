@@ -114,7 +114,7 @@ internal object CanonicalResponseSigner {
         flagSelectionIgnored?.let { response[SELECTION_IGNORED_HEADER] = it }
         // The edge covers the Accept-Signature list, each received request header of the allowed set, then the
         // headers that it acts on.
-        val required = Regex("ffe=\\(([^)]*)\\)").find(accept)?.groupValues?.get(1).orEmpty().split(' ')
+        val required = Regex("feature-flags=\\(([^)]*)\\)").find(accept)?.groupValues?.get(1).orEmpty().split(' ')
         val components = required + BOUND_REQUEST_HEADERS.filter { request.header(it) != null }.map { "\"$it\";req" } +
             listOfNotNull(
                 minimumNotBefore?.let { "\"${PREFIX}minimum-leaf-not-before\"" },
@@ -145,8 +145,8 @@ internal object CanonicalResponseSigner {
         }.sign()
         return Headers.Builder()
             .apply { response.forEach { (name, value) -> add(name, value) } }
-            .add("signature-input", "ffe=$params")
-            .add("signature", "ffe=:${raw(der).toByteString().base64()}:")
+            .add("signature-input", "feature-flags=$params")
+            .add("signature", "feature-flags=:${raw(der).toByteString().base64()}:")
             .build()
     }
 

@@ -28,8 +28,9 @@ The client never falls back to the Kotlin verifier.
 
 ## What the core checks
 
-Kotlin parses the RFC 9421 headers and applies the endpoint table, the gate, the clock floors and every RC profile
-rule. It does these checks before the core runs. Then one JNI call to the core does these checks:
+The Kotlin verifier runs first and must accept: the RFC 9421 rules, every chain rule with its JCA signature checks,
+the endpoint table, the gate and the clock floors. The core is a second verifier. It does not replace a Kotlin check.
+Then one JNI call to the core does these checks:
 - the path from the leaf to the chosen anchor
 - the chain signatures
 - the validity at the anchor clock
@@ -52,8 +53,8 @@ features/dd-sdk-android-flags-rust/rust/build.sh --update   # build, copy and wr
 
 ## Tests
 
-The conformance tests of `dd-sdk-android-flags` run the shared corpus against both verifiers when Gradle gets the
-folder of a host build of the core:
+`ResponseSigningV1EndToEndTest` and `ResponseSigningRustConformanceTest` in `dd-sdk-android-flags` run the shared
+corpora with both implementations when Gradle gets the folder of a host build of the core:
 
 ```bash
 dir="$(features/dd-sdk-android-flags-rust/rust/build.sh --host | tail -1)"

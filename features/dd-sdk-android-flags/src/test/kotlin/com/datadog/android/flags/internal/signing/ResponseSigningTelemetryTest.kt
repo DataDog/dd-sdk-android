@@ -163,7 +163,7 @@ internal class ResponseSigningTelemetryTest {
     private companion object {
         const val SITE = "datad0g.com"
         const val ANCHOR = "3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc="
-        const val ANCHORS = "profiles=(\"ffe-v1\"), anchors=(:$ANCHOR:)"
+        const val ANCHORS = "profiles=(\"feature-flags-v1\"), anchors=(:$ANCHOR:)"
         const val SDK_VERSION = "3.9.0"
     }
 }
