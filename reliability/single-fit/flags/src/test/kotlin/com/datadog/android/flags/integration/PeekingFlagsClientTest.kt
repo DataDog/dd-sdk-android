@@ -82,7 +82,14 @@ internal class PeekingFlagsClientTest {
         fixture.flush()
 
         // Then
-        assertThat(resolved).isEqualTo(peeked)
+        // Both clients read the same assignment, but each evaluation carries its own client policy.
+        assertThat(resolved.value).isEqualTo(peeked.value)
+        assertThat(resolved.variant).isEqualTo(peeked.variant)
+        assertThat(resolved.reason).isEqualTo(peeked.reason)
+        assertThat(peeked.flagMetadata["__dd_telemetry_policy.evaluations"]).isEqualTo("NONE")
+        assertThat(peeked.flagMetadata["__dd_telemetry_policy.exposures"]).isEqualTo("NONE")
+        assertThat(resolved.flagMetadata["__dd_telemetry_policy.evaluations"]).isNotEqualTo("NONE")
+        assertThat(resolved.flagMetadata["__dd_telemetry_policy.exposures"]).isNull()
         val exposure = fixture.events(Feature.FLAGS_FEATURE_NAME).single()
         assertThat(exposure["flag"].asJsonObject["key"].asString).isEqualTo(FLAG)
         assertThat(exposure["subject"].asJsonObject["id"].asString).isEqualTo(SUBJECT)

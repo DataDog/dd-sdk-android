@@ -380,6 +380,19 @@ internal class ConvertersTest {
         assertThat(result.metadata.getString("count")).isEqualTo("42")
     }
 
+    @Test
+    fun `M preserve Float as numeric metadata W toProviderEvaluation()`() {
+        // When
+        val result = ResolutionDetails(
+            value = true,
+            flagMetadata = mapOf("serial" to 42f, "timestamp" to 0f)
+        ).toProviderEvaluation()
+
+        // Then
+        assertThat(result.metadata.getDouble("serial")).isEqualTo(42.0)
+        assertThat(result.metadata.getDouble("timestamp")).isZero()
+    }
+
     // endregion
 
     // region toDatadogEvaluationContext

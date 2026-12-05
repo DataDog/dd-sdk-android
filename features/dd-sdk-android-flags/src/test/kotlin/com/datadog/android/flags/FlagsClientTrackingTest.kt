@@ -22,6 +22,8 @@ import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.internal.EvaluationsFeature
 import com.datadog.android.flags.internal.ExposureEventsProcessor
 import com.datadog.android.flags.internal.FlagsFeature
+import com.datadog.android.flags.internal.model.EVALUATIONS_POLICY_METADATA_KEY
+import com.datadog.android.flags.internal.model.EXPOSURES_POLICY_METADATA_KEY
 import com.datadog.android.flags.internal.model.ExposureEvent
 import com.datadog.android.flags.internal.model.FlagsStateEntry
 import com.datadog.android.flags.internal.model.PrecomputedFlag
@@ -182,7 +184,12 @@ internal class FlagsClientTrackingTest {
         verifyExposuresWritten(0)
         verifyEvaluationsTracked(0)
         verifyRumEvaluationsLogged(0)
-        assertThat(result).isEqualTo(defaultClient.resolve(fakeFlagKey, false))
+        val defaultResult = defaultClient.resolve(fakeFlagKey, false)
+        assertThat(result.value).isEqualTo(defaultResult.value)
+        assertThat(result.variant).isEqualTo(defaultResult.variant)
+        assertThat(result.reason).isEqualTo(defaultResult.reason)
+        assertThat(result.flagMetadata).containsEntry(EVALUATIONS_POLICY_METADATA_KEY, "NONE")
+        assertThat(result.flagMetadata).containsEntry(EXPOSURES_POLICY_METADATA_KEY, "NONE")
     }
 
     @Test

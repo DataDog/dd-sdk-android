@@ -79,6 +79,7 @@ internal fun Map<String, Any>.toEvaluationMetadata(): EvaluationMetadata {
             is String -> builder.putString(key, value)
             is Boolean -> builder.putBoolean(key, value)
             is Int -> builder.putInt(key, value)
+            is Float -> builder.putDouble(key, value.toDouble())
             is Double -> builder.putDouble(key, value)
             else -> builder.putString(key, value.toString())
         }

@@ -25,6 +25,8 @@ import com.datadog.android.flags.openfeature.internal.exposure.ExposureAdmission
 import com.datadog.android.flags.openfeature.internal.exposure.ExposureDecisions
 import com.datadog.android.flags.openfeature.internal.exposure.ExposureMetadata
 import com.datadog.android.flags.openfeature.internal.setEvaluationContextSuspend
+import com.datadog.android.internal.time.DefaultTimeProvider
+import com.datadog.android.internal.time.TimeProvider
 import dev.openfeature.kotlin.sdk.FeatureProvider
 import dev.openfeature.kotlin.sdk.Hook
 import dev.openfeature.kotlin.sdk.OpenFeatureAPI
@@ -95,6 +97,8 @@ class DatadogFlagsProvider private constructor(
     private val internalLogger: InternalLogger
 ) :
     FeatureProvider {
+
+    private var timeProvider: TimeProvider = DefaultTimeProvider()
 
     private val contextUpdateAdmission = ContextUpdateAdmission(this)
     private val experimentationOptOutEnabled = _FlagsInternalProxy(flagsClient).isExperimentationOptOutEnabled()
@@ -350,7 +354,10 @@ class DatadogFlagsProvider private constructor(
             value = defaultValue,
             reason = ResolutionReason.ERROR.name,
             errorCode = OpenFeatureErrorCode.PROVIDER_NOT_READY,
-            errorMessage = "The current OpenFeature context is not ready."
+            errorMessage = "The current OpenFeature context is not ready.",
+            metadata = _FlagsInternalProxy(flagsClient).getProviderOwnedEvaluationMetadata(
+                timeProvider.getDeviceTimestampMillis()
+            ).toEvaluationMetadata()
         )
     }
 
@@ -487,7 +494,10 @@ class DatadogFlagsProvider private constructor(
 
         internal fun wrap(
             flagsClient: FlagsClient,
-            internalLogger: InternalLogger
-        ): DatadogFlagsProvider = DatadogFlagsProvider(flagsClient, internalLogger)
+            internalLogger: InternalLogger,
+            timeProvider: TimeProvider = DefaultTimeProvider()
+        ): DatadogFlagsProvider = DatadogFlagsProvider(flagsClient, internalLogger).also {
+            it.timeProvider = timeProvider
+        }
     }
 }
