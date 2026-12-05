@@ -6,7 +6,9 @@
 
 package com.datadog.android.flags.internal.aggregation
 
-/** A validated telemetry identity, computed before repeated evaluations. */
+/**
+ * A validated telemetry identity, computed before repeated evaluations.
+ */
 @ConsistentCopyVisibility
 internal data class EvaluationTargetingKey private constructor(val value: String?) {
     companion object {

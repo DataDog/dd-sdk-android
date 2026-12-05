@@ -141,11 +141,11 @@ OpenFeatureAPI.setProviderAndWait(provider, initialContext = initialContext)
 val enabled = OpenFeatureAPI.getClient().getBooleanValue("new-feature", false)
 ```
 
-Only boolean `true` suppresses new evaluation events, counts, and automatic RUM flag annotations. Missing, false, null, strings, numbers, and other types preserve telemetry. Activation defaults to disabled.
+Only boolean `true` removes subject identifiers and evaluation context from new Flags evaluation EVP events. Evaluation counts and automatic RUM flag annotations continue. This setting does not remove ordinary RUM user or session identity, which may still be present on RUM views. Missing, false, null, strings, numbers, and other types preserve the configured evaluation detail level. Activation defaults to disabled.
 
 Update the decision through `OpenFeatureAPI.setEvaluationContext`. The attribute remains available for targeting and exposure reporting. The provider converts it to a string for targeting, like other attributes. Attribute changes use the normal assignment refresh path.
 
-Opting out suppresses new evaluation reporting immediately. Opting the same subject back in also applies immediately. Switching to another subject does not re-enable reporting for an opted-out subject whose assignments remain active during a pending or failed refresh. Suppression does not change flag values or exposure logging. Targeting rules can still change assignments, and normal exposure deduplication applies.
+Opting out anonymizes new evaluation reporting immediately. Opting the same subject back in also applies immediately. Switching to another subject does not restore identified reporting for an opted-out subject whose assignments remain active during a pending or failed refresh. The control does not change flag values or exposure logging. Targeting rules can still change assignments, and normal exposure deduplication applies.
 
 Customer hooks, manual annotations, and unrelated telemetry remain unchanged. This control does not remove previously recorded events or existing RUM annotations. Exposure events can still contain subject data.
 
@@ -288,7 +288,7 @@ Keep in mind:
 - The provider records exposures in its own hook. Evaluate flags through an OpenFeature client: a direct call to a provider `get...Evaluation` method records no exposure.
 - The callback runs on the evaluating thread. Do not do I/O in it: hand the data to a background queue.
 - An exception from the callback does not affect the evaluation. The SDK logs the first one as a warning, and later ones at debug level. An `Error` from the callback reaches the caller of the evaluation, with the exposure already recorded.
-- Exposures need the `DatadogFlagsProvider` as the OpenFeature provider, or a provider that wraps it and returns its `hooks` and its `metadata`. The provider records exposures in its `hooks`, and `ExposureHook` finds each decision through its `metadata`. A wrapper that returns the `metadata` and drops the `hooks` records an exposure when an `ExposureHook` callback runs. Earlier SDK versions recorded exposures inside the `get...Evaluation` calls, so this applies to existing wrappers too. A composed provider such as `MultiProvider` skips provider hooks, so the SDK records no exposures under it.
+- Exposures need the `DatadogFlagsProvider` as the OpenFeature provider, or a provider that wraps it and returns its `hooks` and its `metadata`. The provider records Datadog telemetry in its hooks, and `ExposureHook` finds each BYOL decision through its metadata. A wrapper that returns the metadata but drops the hooks can still invoke the BYOL callback, but the SDK records no Datadog telemetry. A composed provider such as `MultiProvider` skips provider hooks, so the SDK records no telemetry under it.
 - Repeats are detected for recent subjects and flags in the current process only. The cache resets after a restart or when Flags observes tracking consent change from `NOT_GRANTED` to `PENDING` or `GRANTED`. The next eligible evaluation for each subject and flag reports `isCacheHit = false` and `shouldSend() = true`, even for assignments delivered before denial. This also applies when `FlagsConfiguration.Builder().trackExposures(false)` turns off Datadog delivery.
 - An evaluation immediately after a grant request can race the cache reset. It can produce one duplicate exposure, or miss one if the assignment was cached during denial and is never evaluated again.
 
@@ -306,6 +306,7 @@ This allows you to correlate feature flag usage with application performance, er
 1. Add the `dd-sdk-android-rum` dependency to your project
 2. Enable RUM before initializing the Flags feature (see [Initial setup](#initial-setup) section)
 3. Ensure `rumIntegrationEnabled` is set to `true` in your `FlagsConfiguration` (this is the default)
+4. Ensure `trackEvaluations` is set to `true` in your `FlagsConfiguration` (this is the default)
 
 If RUM is not enabled, the OpenFeature provider will continue to work normally, but flag evaluations will not appear in RUM views.
 

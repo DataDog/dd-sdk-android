@@ -377,7 +377,7 @@ internal class FlagsClientTrackingTest {
         // Then
         verifyExposuresWritten(1)
         verifyEvaluationsTracked(0)
-        verifyRumEvaluationsLogged(1)
+        verifyRumEvaluationsLogged(0)
     }
 
     @Test
@@ -457,7 +457,7 @@ internal class FlagsClientTrackingTest {
     }
 
     private fun verifyEvaluationsTracked(count: Int, flagKey: String = fakeFlagKey) {
-        verify(mockEvaluationsFeature, times(count)).processEvaluation(
+        verify(mockEvaluationsFeature, times(count)).processEvaluationAt(
             eq(flagKey),
             any(),
             anyOrNull(),
@@ -467,6 +467,7 @@ internal class FlagsClientTrackingTest {
             any(),
             anyOrNull(),
             anyOrNull(),
+            any(),
             any()
         )
     }

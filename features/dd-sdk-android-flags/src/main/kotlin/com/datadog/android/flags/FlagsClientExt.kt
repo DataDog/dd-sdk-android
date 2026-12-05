@@ -10,10 +10,13 @@ import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.model.EvaluationContext
 
 /**
- * Sets whether this client suppresses new evaluation telemetry and automatic RUM flag annotations.
+ * Sets whether this client removes identifiable evaluation data from new evaluation telemetry.
  *
  * This synchronous, local change does not fetch assignments or change flag values and exposures.
- * Existing telemetry remains queued. This function has no effect unless
+ * When enabled, new Flags evaluation EVP events omit the subject identifier and evaluation context. Evaluation counts
+ * and automatic RUM annotations may still be emitted. Ordinary RUM user and session identity is unaffected. Exposure
+ * behavior is unchanged. Existing telemetry remains queued.
+ * This function has no effect unless
  * [FlagsClient.Builder.enableEvaluationTelemetryOptOutParameter] enabled the parameter for this client.
  * Custom [FlagsClient] implementations and no-op clients ignore this function.
  *
@@ -21,7 +24,8 @@ import com.datadog.android.flags.model.EvaluationContext
  * OpenFeature integrations read the Boolean `dd_evaluation_telemetry_opt_out` context attribute.
  * Java callers can use `FlagsClientExtKt.setEvaluationTelemetryOptOut(client, true)`.
  *
- * @param optOut whether to suppress new evaluation telemetry.
+ * @param optOut whether to remove identifiable data from new evaluation telemetry. Evaluation counts and automatic
+ * RUM annotations may still be emitted.
  */
 fun FlagsClient.setEvaluationTelemetryOptOut(optOut: Boolean) {
     if (this is DatadogFlagsClient) {

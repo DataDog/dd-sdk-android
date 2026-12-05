@@ -299,7 +299,7 @@ val client = FlagsClient.Builder("app")
 client.setEvaluationTelemetryOptOut(customerOptedOut)
 ```
 
-When `customerOptedOut` is `true`, the client suppresses new evaluation events, counts, and automatic RUM flag annotations. Flag values and exposure logging remain unchanged.
+When `customerOptedOut` is `true`, the client removes subject identifiers and evaluation context from new Flags evaluation EVP events. Evaluation counts and automatic RUM flag annotations continue. This setting does not remove ordinary RUM user or session identity, which may still be present on RUM views. Flag values and exposure logging remain unchanged.
 
 The native targeting context contains strings. Use the typed setter above; a string `"true"` in the context does not activate opt-out. The [OpenFeature provider](../dd-sdk-android-flags-openfeature/README.md#control-evaluation-telemetry) accepts a boolean context attribute instead.
 
@@ -543,6 +543,7 @@ This allows you to correlate feature flag usage with application performance, er
 1. Add the `dd-sdk-android-rum` dependency to your project
 2. Enable RUM before initializing the Flags feature (see [Initial setup](#initial-setup) section)
 3. Ensure `rumIntegrationEnabled` is set to `true` in your `FlagsConfiguration` (this is the default)
+4. Ensure `trackEvaluations` is set to `true` in your `FlagsConfiguration` (this is the default)
 
 If RUM is not enabled, the Flags SDK will continue to work normally, but flag evaluations will not appear in RUM views.
 

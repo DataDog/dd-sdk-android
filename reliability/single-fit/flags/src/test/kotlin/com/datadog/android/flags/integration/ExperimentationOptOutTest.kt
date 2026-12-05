@@ -17,6 +17,7 @@ import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeConfigurator
 import com.datadog.android.flags.integration.tests.utils.FakeAssignment
 import com.datadog.android.flags.integration.tests.utils.bodyAsJson
+import com.datadog.android.flags.integration.tests.utils.getBooleanEvaluationWithHooks
 import com.datadog.android.flags.integration.tests.utils.httpResponse
 import com.datadog.android.flags.integration.tests.utils.precomputedAssignmentsBody
 import com.datadog.android.flags.integration.tests.utils.targetingKey
@@ -569,7 +570,7 @@ internal class ExperimentationOptOutTest {
 
         // When
         provider.initialize(context)
-        val result = provider.getBooleanEvaluation("flag", false, context)
+        val result = provider.getBooleanEvaluationWithHooks("flag", false)
         stubSdkCore.stopFeatures()
 
         // Then
@@ -577,7 +578,7 @@ internal class ExperimentationOptOutTest {
         assertThat(result.errorCode).isNull()
         assertThat(stubSdkCore.eventsWritten(Feature.FLAGS_FEATURE_NAME)).isEmpty()
         assertThat(stubSdkCore.eventsWritten(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
-            .hasSize(if (telemetryOptedOut) 0 else 1)
+            .hasSize(1)
         val request = stubSdkCore.requestsSent().single().bodyAsJson()
             .getJSONObject("data").getJSONObject("attributes").getJSONObject("subject")
         assertThat(request.getString("targeting_key")).isEqualTo("subject")
