@@ -40,6 +40,7 @@ internal class CertificateChainVerifierTest {
         ProfileCase("leaf EKU contains serverAuth", null, leafEku = listOf(SERVER_AUTH, SAMPLE_OID, CODE)),
         ProfileCase("leaf EKU sample OID only", RULE_LEAF_EKU, leafEku = listOf(SAMPLE_OID)),
         ProfileCase("leaf EKU critical", null, leafEkuCritical = true),
+        ProfileCase("leaf unknown extension with universal tag 0", null, leafExtra = "0000"),
         ProfileCase("leaf basicConstraints absent", null, leafBasic = null),
         ProfileCase("leaf basicConstraints not critical", null, leafBasicCritical = false),
         ProfileCase("leaf basicConstraints cA TRUE", "leaf-basic-constraints", leafBasic = "30030101ff"),
@@ -382,6 +383,9 @@ internal class CertificateChainVerifierTest {
         } + DynamicTest.dynamicTest("SEQUENCE and SET stay accepted") {
             // When / Then
             assertThat(SigningDer.read(signingHex("3005310302010a")).children).hasSize(1)
+        } + DynamicTest.dynamicTest("universal tag 0 stays accepted") {
+            // When / Then
+            assertThat(SigningDer.read(signingHex("30020000")).children.single().tag).isEqualTo(0)
         }
 
     @TestFactory
@@ -466,7 +470,8 @@ internal class CertificateChainVerifierTest {
         val leafNotAfter: String = "260602000000Z",
         val nameConstraints: List<String>? = null,
         val intermediateSan: List<String>? = null,
-        val leafSanExplicitFalse: Boolean = false
+        val leafSanExplicitFalse: Boolean = false,
+        val leafExtra: String? = null
     ) {
         fun mint(): MintedChain {
             val root = Minted.mint("Root", keyPair(), null, caExtensions(rootPathLength, true, "03020106", rootEku))
@@ -498,7 +503,8 @@ internal class CertificateChainVerifierTest {
                     } else {
                         extension(SUBJECT_ALT_NAME, false, san(it))
                     }
-                }
+                },
+                leafExtra?.let { extension(OTHER_PRODUCT, false, it.hex()) }
             )
             val leaf = Minted.mint("ffe-signer", leafKey, issuer, leafExtensions, "260530000000Z", leafNotAfter)
             return MintedChain(root.der, intermediates.map { it.der }, leaf.der, leafKey)

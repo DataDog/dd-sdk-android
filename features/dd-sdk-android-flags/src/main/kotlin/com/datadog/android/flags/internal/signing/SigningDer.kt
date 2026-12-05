@@ -40,7 +40,7 @@ internal class SigningDer private constructor(
             check(depth <= 24 && --budget[0] >= 0 && start + 2 <= limit)
             var offset = start
             val tag = bytes[offset++].toInt() and 255
-            check(tag != 0 && tag and 31 != 31)
+            check(tag and 31 != 31)
             var length = bytes[offset++].toInt() and 255
             if (length >= 128) {
                 val count = length and 127
