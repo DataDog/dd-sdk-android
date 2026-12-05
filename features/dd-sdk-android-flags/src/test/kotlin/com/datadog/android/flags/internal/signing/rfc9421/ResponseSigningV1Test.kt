@@ -14,6 +14,7 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import okhttp3.Headers
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -271,6 +272,54 @@ internal class ResponseSigningV1Test {
 
         // Then
         assertRejected(result, ResponseSigningReason.INVALID_PROOF, ResponseSigningV1.CERTIFICATE_SIZE)
+    }
+
+    @Test
+    fun `M reject with the first rule W checkResponse() {one chain entry over the size limit}`() {
+        // Given
+        val request = V1TestSigner.request()
+        val headers = sign(request).newBuilder()
+            .set(V1TestSigner.PREFIX + "signing-chain", "A".repeat(17_000))
+            .build()
+
+        // When
+        val result = verify(request, headers)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.INVALID_PROOF, ResponseSigningV1.CERTIFICATE_SIZE)
+    }
+
+    @Test
+    fun `M reject with the first rule W checkResponse() {changed request body and repeated request header}`() {
+        // Given
+        val valid = V1TestSigner.request()
+        val request = valid.newBuilder()
+            .addHeader("dd-service", "a")
+            .addHeader("dd-service", "b")
+            .post("{}".toRequestBody())
+            .build()
+
+        // When
+        val result = verify(request, sign(valid))
+
+        // Then
+        assertRejected(result, ResponseSigningReason.UNSUPPORTED_REQUEST, ResponseSigningV1.REQUEST_DIGEST)
+    }
+
+    @Test
+    fun `M reject with the first rule W checkResponse() {wrong alg and unknown parameter}`() {
+        // Given
+        val request = V1TestSigner.request()
+        val signed = sign(request)
+        val input = checkNotNull(signed["Signature-Input"])
+            .replace("alg=\"ecdsa-p256-sha256\"", "alg=\"ed25519\"") + ";x=1"
+        val headers = signed.newBuilder().set("Signature-Input", input).build()
+
+        // When
+        val result = verify(request, headers)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.INVALID_PROOF, "parameter-alg")
     }
 
     private fun verify(
