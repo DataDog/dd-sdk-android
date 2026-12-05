@@ -6,6 +6,8 @@
 
 package com.datadog.android.flags.internal
 
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import com.datadog.android.api.InternalLogger
@@ -339,6 +341,43 @@ internal class FlagsFeatureTest {
             onlyOnce = true,
             additionalProperties = mapOf("reason" to "too_many_values")
         )
+    }
+
+    @Test
+    fun `M recheck served flags W app returns to the foreground`() {
+        // Given
+        val mockApplication = mock<Application>()
+        whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
+        val mockClient = mock<DatadogFlagsClient>()
+        testedFeature.onInitialize(mockApplication)
+        testedFeature.getOrRegisterNewClient("client") { mockClient }
+        val callbacks = argumentCaptor<Application.ActivityLifecycleCallbacks>()
+        verify(mockApplication).registerActivityLifecycleCallbacks(callbacks.capture())
+
+        // When
+        callbacks.firstValue.onActivityStarted(mock<Activity>())
+
+        // Then
+        verify(mockClient).checkServedFlags()
+    }
+
+    @Test
+    fun `M stop clients and remove the lifecycle callbacks W onStop()`() {
+        // Given
+        val mockApplication = mock<Application>()
+        whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
+        val mockClient = mock<DatadogFlagsClient>()
+        testedFeature.onInitialize(mockApplication)
+        testedFeature.getOrRegisterNewClient("client") { mockClient }
+        val callbacks = argumentCaptor<Application.ActivityLifecycleCallbacks>()
+        verify(mockApplication).registerActivityLifecycleCallbacks(callbacks.capture())
+
+        // When
+        testedFeature.onStop()
+
+        // Then
+        verify(mockClient).stop()
+        verify(mockApplication).unregisterActivityLifecycleCallbacks(callbacks.firstValue)
     }
 
     @Test

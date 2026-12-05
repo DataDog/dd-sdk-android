@@ -168,6 +168,8 @@ internal class DatadogFlagsClient(
         evaluationTelemetryOptOut = evaluationTelemetryOptOutParameterEnabled && optOut
     }
 
+    internal fun checkServedFlags() = evaluationsManager.checkServedFlags()
+
     internal fun stop() = evaluationsManager.stop()
 
     private fun isSubjectOptedOut(subject: String?): Boolean =
@@ -420,9 +422,10 @@ internal class DatadogFlagsClient(
     )
 
     private fun evaluationSnapshot(flagKey: String): EvaluationSnapshot {
+        // A read after expires-at or past expireAfter changes the state at once, even before the timers run. The
+        // age check comes after the persistence load, so it also applies to the loaded cache.
         flagsRepository.waitForPersistenceLoad()
-        // A read past expireAfter changes the state at once, even before the timer runs.
-        evaluationsManager.checkAge()
+        evaluationsManager.checkServedFlags()
         // Keep the subject decision alive until it has been captured with the
         // assignments. Repository reads inside this lock must not wait for persistence.
         return synchronized(telemetryLock) { readEvaluationSnapshot(flagKey) }

@@ -9,10 +9,13 @@ package com.datadog.android.flags
 import com.datadog.android.Datadog
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
+import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_EVALUATIONS_FEATURE_NAME
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
 import com.datadog.android.api.feature.Feature.Companion.RUM_FEATURE_NAME
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.api.storage.datastore.DataStoreHandler
+import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.utils.executeSafe
 import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.internal.DefaultRumEvaluationLogger
@@ -29,10 +32,15 @@ import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsDownloader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
+import com.datadog.android.flags.internal.persistence.FlagsPersistenceManager
 import com.datadog.android.flags.internal.repository.AgeLimit
 import com.datadog.android.flags.internal.repository.DefaultFlagsRepository
+import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
+import com.datadog.android.flags.internal.repository.SigningFlagsRepository
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
+import com.datadog.android.flags.internal.signing.ResponseSigningContext
+import com.datadog.android.flags.internal.signing.ResponseSigningEnvironment
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionDetails
@@ -427,6 +435,18 @@ interface FlagsClient {
      * ensuring thread-safe access and proper lifecycle management.
      */
     companion object {
+        private const val SIGNING_MILLIS_PER_SECOND = 1000
+        private const val RESPONSE_SIGNING_STAGING_ONLY =
+            "Flags response signing is supported only on the Datadog staging site and its flags endpoint in this SDK" +
+                " version. " +
+                "Production support comes in a later release."
+        internal val RESPONSE_SIGNING_REQUIRED_UNAVAILABLE_MESSAGE =
+            ResponseSigningFailureReason.UNSUPPORTED_SITE.message +
+                " ResponseSigningMode.REQUIRED fails every flag fetch on this site or endpoint and sends no request." +
+                " Remove ResponseSigningMode.REQUIRED or use ResponseSigningMode.OBSERVE."
+        internal const val RESPONSE_SIGNING_OBSERVE_UNAVAILABLE_MESSAGE = RESPONSE_SIGNING_STAGING_ONLY +
+            " ResponseSigningMode.OBSERVE has no effect on this site or endpoint: requests are sent without signing," +
+            " and flags are not verified."
         private const val DEFAULT_CLIENT_NAME = "default"
 
         /**
@@ -518,7 +538,19 @@ interface FlagsClient {
             trackExposures: Boolean = true,
             trackEvaluations: Boolean = true
         ): FlagsClient {
-            val experimentationOptOut = ExperimentationOptOut(experimentationOptOutMode)
+            val signingMode = configuration.responseSigning.mode
+            // getDatadogContext() waits for the core context executor, so only a client with signing reads it, once.
+            val signingDatadogContext = flagsFeature.signingContext?.let {
+                (featureSdkCore as? InternalSdkCore)?.getDatadogContext()
+            }
+            val signingSetup =
+                signingSetup(featureSdkCore, configuration, flagsFeature.signingContext, signingDatadogContext)
+            val signingContext = signingSetup?.first
+            val unsupportedSigningError = unsupportedSigningError(signingMode, signingContext)
+            val experimentationOptOut = ExperimentationOptOut(
+                experimentationOptOutMode,
+                signingContext?.lock ?: Any()
+            )
             val assignmentAuthorization = AssignmentAuthorization(
                 featureSdkCore.internalLogger,
                 experimentationOptOut.stateLock
@@ -526,35 +558,77 @@ interface FlagsClient {
             val networkExecutorService = featureSdkCore.createSingleThreadExecutorService(
                 executorContext = FLAGS_NETWORK_EXECUTOR_NAME
             )
+            val signing = signingSetup?.let { (context, environment) ->
+                configuration.responseSigningFactory?.state(
+                    configuration.responseSigning,
+                    environment,
+                    featureSdkCore.internalLogger,
+                    context = context,
+                    minimumNotBefore = flagsFeature.minimumNotBefore,
+                    intakeEndpoint = signingDatadogContext?.site?.intakeEndpoint,
+                    sdkVersion = signingDatadogContext?.sdkVersion.orEmpty(),
+                    elapsedRealtimeMillis = { featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis() }
+                ) {
+                    featureSdkCore.timeProvider.getDeviceTimestampMillis() / SIGNING_MILLIS_PER_SECOND
+                }
+            }
+            val deliverFirstFlags: (Runnable) -> Unit = { delivery ->
+                val worker = featureSdkCore.createSingleThreadExecutorService(FLAGS_FIRST_FLAGS_EXECUTOR_NAME)
+                try {
+                    worker.executeSafe("Deliver first flags", featureSdkCore.internalLogger, delivery)
+                } finally {
+                    worker.shutdown()
+                }
+            }
             val datastore = featureSdkCore.getFeature(FLAGS_FEATURE_NAME)
                 ?.dataStore
-            val flagsRepository = if (datastore != null) {
-                DefaultFlagsRepository(
-                    featureSdkCore = featureSdkCore,
-                    dataStore = datastore,
-                    instanceName = name,
-                    flagSelection = flagsFeature.flagSelection,
-                    experimentationOptOutMode = experimentationOptOutMode,
-                    expireAfter = AgeLimit(configuration.expireAfterMs) {
-                        featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
-                    },
-                    staleAfter = AgeLimit(configuration.staleAfterMs) {
-                        featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
-                    },
-                    deliverFirstFlags = { delivery ->
-                        val worker = featureSdkCore.createSingleThreadExecutorService(FLAGS_FIRST_FLAGS_EXECUTOR_NAME)
-                        try {
-                            worker.executeSafe("Deliver first flags", featureSdkCore.internalLogger, delivery)
-                        } finally {
-                            worker.shutdown()
-                        }
-                    }
-                )
-            } else {
+            datastore?.let { removeOtherModeEntries(it, name, signingMode) }
+            val expireAfter = AgeLimit(configuration.expireAfterMs) {
+                featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
+            }
+            val staleAfter = AgeLimit(configuration.staleAfterMs) {
+                featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
+            }
+            val ordinaryRepository: (String?, Boolean) -> FlagsRepository = { scope, observeSigning ->
+                if (datastore != null) {
+                    DefaultFlagsRepository(
+                        featureSdkCore = featureSdkCore,
+                        dataStore = datastore,
+                        instanceName = name,
+                        flagSelection = flagsFeature.flagSelection,
+                        experimentationOptOutMode = experimentationOptOutMode,
+                        deliverFirstFlags = deliverFirstFlags,
+                        responseSigningCacheScope = scope,
+                        observeSigning = observeSigning,
+                        expireAfter = expireAfter,
+                        staleAfter = staleAfter
+                    )
+                } else {
+                    NoOpFlagsRepository()
+                }
+            }
+            val flagsRepository = if (unsupportedSigningError != null) {
                 NoOpFlagsRepository()
+            } else {
+                signing?.let {
+                    SigningFlagsRepository(
+                        { scope -> ordinaryRepository(scope, true) },
+                        it,
+                        deliverFirstFlags,
+                        expireAfter,
+                        staleAfter
+                    )
+                } ?: ordinaryRepository(null, false)
             }
 
-            val callFactory = featureSdkCore.createOkHttpCallFactory()
+            val callFactory = if (signing == null) {
+                featureSdkCore.createOkHttpCallFactory()
+            } else {
+                featureSdkCore.createOkHttpCallFactory {
+                    followRedirects(false)
+                    followSslRedirects(false)
+                }
+            }
             val assignmentsDownloader = PrecomputedAssignmentsDownloader(
                 internalLogger = featureSdkCore.internalLogger,
                 callFactory = callFactory,
@@ -567,7 +641,8 @@ interface FlagsClient {
                     )
                 } else {
                     flagsFeature.precomputedRequestFactory
-                }
+                },
+                signing = signing
             )
 
             val precomputeMapper = PrecomputeMapper(featureSdkCore.internalLogger, experimentationOptOutMode)
@@ -589,12 +664,14 @@ interface FlagsClient {
                 flagStateManager = flagStateManager,
                 initializationTimeoutMs = configuration.initializationTimeoutMs,
                 initializationTimeoutScheduler = flagsFeature.initializationTimeoutScheduler,
+                signing = signing,
                 ageCheckScheduler = flagsFeature.ageCheckScheduler,
                 experimentationOptOut = experimentationOptOut,
                 callbackExecutor = EvaluationCallbackDispatcher(featureSdkCore.internalLogger) {
                     featureSdkCore.createSingleThreadExecutorService(FLAGS_CALLBACK_EXECUTOR_NAME)
                 },
                 assignmentAuthorization = assignmentAuthorization,
+                unsupportedSigningError = unsupportedSigningError,
                 expireAfterMs = configuration.expireAfterMs,
                 staleAfterMs = configuration.staleAfterMs
             )
@@ -619,6 +696,65 @@ interface FlagsClient {
                 evaluationTelemetryOptOutParameterEnabled = evaluationTelemetryOptOutParameterEnabled,
                 assignmentAuthorization = assignmentAuthorization
             )
+        }
+
+        // A mode change must not leave the other mode's persisted targeting data on disk.
+        private fun removeOtherModeEntries(dataStore: DataStoreHandler, name: String, mode: ResponseSigningMode) {
+            listOf(false, true).forEach { observeSigning ->
+                val remove = when (mode) {
+                    ResponseSigningMode.OFF -> observeSigning
+                    ResponseSigningMode.OBSERVE -> false
+                    ResponseSigningMode.REQUIRED -> true
+                }
+                if (!remove) return@forEach
+                ExperimentationOptOutMode.values().forEach { optOut ->
+                    listOf(false, true).forEach { selected ->
+                        dataStore.removeValue(
+                            FlagsPersistenceManager.stateKey(name, optOut, selected, observeSigning)
+                        )
+                    }
+                }
+            }
+        }
+
+        // No production anchor exists yet, so required signing off staging must not accept unsigned flags.
+        private fun unsupportedSigningError(
+            mode: ResponseSigningMode,
+            signingContext: ResponseSigningContext?
+        ): FlagsResponseSigningException? = if (mode == ResponseSigningMode.REQUIRED && signingContext == null) {
+            FlagsResponseSigningException(ResponseSigningFailureReason.UNSUPPORTED_SITE)
+        } else {
+            null
+        }
+
+        // Only the staging flags endpoint has pinned anchors. Elsewhere OBSERVE keeps today's requests.
+        private fun signingSetup(
+            featureSdkCore: FeatureSdkCore,
+            configuration: FlagsConfiguration,
+            signingContext: ResponseSigningContext?,
+            datadogContext: DatadogContext?
+        ): Pair<ResponseSigningContext, ResponseSigningEnvironment>? {
+            if (signingContext == null) return null
+            val environment = configuration.responseSigning.environment(
+                datadogContext?.site,
+                configuration.customFlagEndpoint
+            )
+            if (environment == null) {
+                val required = configuration.responseSigning.mode == ResponseSigningMode.REQUIRED
+                featureSdkCore.internalLogger.log(
+                    if (required) InternalLogger.Level.ERROR else InternalLogger.Level.WARN,
+                    InternalLogger.Target.USER,
+                    {
+                        if (required) {
+                            RESPONSE_SIGNING_REQUIRED_UNAVAILABLE_MESSAGE
+                        } else {
+                            RESPONSE_SIGNING_OBSERVE_UNAVAILABLE_MESSAGE
+                        }
+                    },
+                    onlyOnce = true
+                )
+            }
+            return environment?.let { signingContext to it }
         }
 
         private fun createRumEvaluationLogger(featureSdkCore: FeatureSdkCore): RumEvaluationLogger {

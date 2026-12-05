@@ -33,6 +33,8 @@ internal class DefaultFlagsRepository(
     private val persistenceLoadTimeoutMs: Long = PERSISTENCE_LOAD_TIMEOUT_MS,
     private val deliverFirstFlags: (Runnable) -> Unit = Runnable::run,
     experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
+    responseSigningCacheScope: String? = null,
+    observeSigning: Boolean = false,
     private val expireAfter: AgeLimit = AgeLimit.NONE,
     private val staleAfter: AgeLimit = AgeLimit.NONE
 ) : FlagsRepository {
@@ -89,10 +91,14 @@ internal class DefaultFlagsRepository(
         instanceName = instanceName,
         flagSelection = flagSelection,
         internalLogger = internalLogger,
-        experimentationOptOutMode = experimentationOptOutMode
+        experimentationOptOutMode = experimentationOptOutMode,
+        responseSigningCacheScope = responseSigningCacheScope,
+        observeSigning = observeSigning
     ) { loadedState ->
         // State fetched with a different selection holds a different set of flags.
-        val persistedState = loadedState?.takeIf { it.flagSelection == flagSelection }
+        val persistedState = loadedState?.takeIf {
+            it.flagSelection == flagSelection && it.responseSigningCacheScope == responseSigningCacheScope
+        }
         // Flags retired by expireAfter keep the slot closed, so a late load cannot serve the old cache.
         val cachedState = try {
             persistedState?.let {

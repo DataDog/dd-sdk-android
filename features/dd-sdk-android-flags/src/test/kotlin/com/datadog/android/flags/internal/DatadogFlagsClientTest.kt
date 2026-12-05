@@ -786,7 +786,8 @@ internal class DatadogFlagsClientTest {
         // Then
         assertThat(result.value).isTrue()
         verify(mockProcessor).processEvent(fakeKey, fakeContext, fakeFlag)
-        verify(mockEvaluationsManager).checkAge()
+        // A read checks proof expiry and the age limits only; it starts no fetch.
+        verify(mockEvaluationsManager).checkServedFlags()
         verifyNoMoreInteractions(mockEvaluationsManager)
         if (enabled) {
             verifyNoInteractions(mockRumEvaluationLogger, mockEvaluationsFeature)

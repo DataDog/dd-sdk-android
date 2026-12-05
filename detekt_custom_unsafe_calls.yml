@@ -17,6 +17,7 @@ datadog:
       - "android.content.SharedPreferences.getBoolean(kotlin.String?, kotlin.Boolean):java.lang.ClassCastException"
       - "android.content.SharedPreferences.getFloat(kotlin.String?, kotlin.Float):java.lang.ClassCastException"
       - "android.content.SharedPreferences.getInt(kotlin.String?, kotlin.Int):java.lang.ClassCastException"
+      - "android.content.SharedPreferences.getLong(kotlin.String?, kotlin.Long):java.lang.ClassCastException"
       - "android.content.SharedPreferences.getString(kotlin.String?, kotlin.String?):java.lang.ClassCastException"
       - "android.content.SharedPreferences.getStringSet(kotlin.String?,kotlin.collections.MutableSet?):java.lang.ClassCastException"
       - "android.database.sqlite.SQLiteDatabase.beginTransaction():java.lang.IllegalStateException"
@@ -319,4 +320,11 @@ datadog:
       # region SQLDelight
       - "com.squareup.sqldelight.transaction(kotlin.Boolean, kotlin.Function1):java.lang.IllegalStateException"
       - "com.squareup.sqldelight.transactionWithResult(kotlin.Boolean, kotlin.Function1):java.lang.IllegalStateException"
+      # endregion
+      # region Response signing v1
+      - "java.security.SecureRandom.nextBytes(kotlin.ByteArray?):java.security.ProviderException"
+      - "java.security.Signature.getInstance(kotlin.String?):java.security.NoSuchAlgorithmException"
+      - "java.security.KeyFactory.getInstance(kotlin.String?):java.security.NoSuchAlgorithmException"
+      - "okhttp3.ResponseBody.bytes():java.io.IOException"
+      - "okio.BufferedSource.request(kotlin.Long):java.io.IOException,java.lang.IllegalArgumentException"
       # endregion

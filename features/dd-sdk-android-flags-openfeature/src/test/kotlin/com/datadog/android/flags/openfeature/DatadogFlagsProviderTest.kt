@@ -1302,6 +1302,28 @@ internal class DatadogFlagsProviderTest {
     }
 
     @Test
+    fun `M emit ProviderError W observe() {signing failure outside a context operation}`() = runTest {
+        // Given
+        val events = mutableListOf<OpenFeatureProviderEvents>()
+        val expiredMessage = "Flag response signing failed (expired-proof): the proof expired"
+        val stubSigningError = RuntimeException(expiredMessage)
+
+        // When
+        val job = launch {
+            provider.observe().collect { events.add(it) }
+        }
+        testScheduler.runCurrent()
+        checkNotNull(capturedStateListener).onStateChanged(FlagsClientState.Error(stubSigningError))
+        testScheduler.runCurrent()
+        job.cancel()
+
+        // Then - only initialize() and onContextSet() report a signing failure through their thrown error
+        val providerError = events.single() as OpenFeatureProviderEvents.ProviderError
+        assertThat(providerError.error).isInstanceOf(OpenFeatureError.GeneralError::class.java)
+        assertThat(providerError.error).hasMessage(expiredMessage)
+    }
+
+    @Test
     fun `M filter NotReady state W observe() {state changes to NotReady}`() = runTest {
         // Given
         val events = mutableListOf<OpenFeatureProviderEvents>()

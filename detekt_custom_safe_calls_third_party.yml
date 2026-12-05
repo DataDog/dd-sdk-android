@@ -1286,3 +1286,23 @@ datadog:
       # region SQLDelight
       - "com.squareup.sqldelight.android.AndroidSqliteDriver.Callback.onCorruption(androidx.sqlite.db.SupportSQLiteDatabase)"
       # endregion
+      # region Response signing v1
+      - "java.util.LinkedHashMap.containsKey(kotlin.String)"
+      - "java.util.concurrent.atomic.AtomicReference.constructor(com.datadog.android.flags.internal.repository.SigningFlagsRepository.VerifiedFlags?)"
+      - "java.util.concurrent.atomic.AtomicReference.set(com.datadog.android.flags.internal.repository.SigningFlagsRepository.VerifiedFlags?)"
+      - "kotlin.collections.MutableSet.sorted()"
+      - "okhttp3.Call.isCanceled()"
+      - "okhttp3.OkHttpClient.Builder.followRedirects(kotlin.Boolean)"
+      - "okhttp3.OkHttpClient.Builder.followSslRedirects(kotlin.Boolean)"
+      - "okhttp3.ResponseBody.source()"
+      - "okio.Buffer.write(kotlin.ByteArray)"
+      - "okio.Buffer.write(okio.ByteString)"
+      - "okio.Buffer.writeByte(kotlin.Int)"
+      - "okio.Buffer.writeInt(kotlin.Int)"
+      - "okio.Buffer.writeLong(kotlin.Long)"
+      - "okio.Buffer.writeShort(kotlin.Int)"
+      - "okio.Buffer.writeUtf8(kotlin.String)"
+      # endregion
+      # region Response signing v2
+      - "kotlin.collections.listOf(kotlin.Pair)"
+      # endregion
