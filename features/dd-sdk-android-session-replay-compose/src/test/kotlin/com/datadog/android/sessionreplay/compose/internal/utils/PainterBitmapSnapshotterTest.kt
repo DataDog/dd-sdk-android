@@ -48,6 +48,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.spy
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -534,25 +535,75 @@ internal class PainterBitmapSnapshotterTest {
     @Test
     fun `M keep encoded bitmap alive after eviction W snapshot()`() {
         // Given
-        val fakeBudget = (SNAPSHOTS_PER_BUDGET * ARGB_BYTES * fakeWidth * fakeHeight).coerceAtLeast(MIN_ENTRY_BYTES)
-        val testedSmallCache = PainterBitmapSnapshotter(fakeBudget)
-        whenever(mockSnapshot.allocationByteCount).thenReturn(fakeBudget)
+        val fakeEntryBytes = fakeSnapshotBytes()
+        val testedSmallCache = PainterBitmapSnapshotter(2 * fakeEntryBytes)
+        whenever(mockSnapshot.allocationByteCount).thenReturn(fakeEntryBytes)
         val fakeFirstPainter = RecordingPainter()
-        val fakeSecondPainter = RecordingPainter()
+        val fakeEvictedPainter = RecordingPainter()
+        val fakeLastPainter = RecordingPainter()
         mockStatic(Bitmap::class.java).use { bitmapFactory ->
             bitmapFactory.`when`<Bitmap> {
                 Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888)
             }.thenReturn(mockSnapshot)
             mockConstruction(Canvas::class.java).use {
                 testedSmallCache.snapshotMask(fakeFirstPainter)
-
-                // When
-                testedSmallCache.snapshotMask(fakeSecondPainter)
+                testedSmallCache.snapshotMask(fakeEvictedPainter)
+                // Reading a snapshot again ends the scan, which leaves the other snapshot free to evict.
                 testedSmallCache.snapshotMask(fakeFirstPainter)
 
+                // When
+                testedSmallCache.snapshotMask(fakeLastPainter)
+                testedSmallCache.snapshotMask(fakeEvictedPainter)
+
                 // Then
-                assertThat(fakeFirstPainter.drawCount).isEqualTo(2)
+                assertThat(fakeEvictedPainter.drawCount).isEqualTo(2)
+                assertThat(fakeFirstPainter.drawCount).isEqualTo(1)
                 verify(mockSnapshot, never()).recycle()
+            }
+        }
+    }
+
+    @Test
+    fun `M keep serving cached snapshots W snapshot() { scan over more snapshots than fit }`() {
+        // Given
+        val fakeEntryBytes = fakeSnapshotBytes()
+        val testedSmallCache = PainterBitmapSnapshotter(SNAPSHOTS_PER_BUDGET * fakeEntryBytes)
+        whenever(mockSnapshot.allocationByteCount).thenReturn(fakeEntryBytes)
+        val fakePainters = List(SNAPSHOTS_PER_BUDGET + 2) { RecordingPainter() }
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> {
+                Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888)
+            }.thenReturn(mockSnapshot)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                repeat(3) { _ -> fakePainters.forEach { painter -> testedSmallCache.snapshotMask(painter) } }
+
+                // Then
+                val fakeUncachedCount = fakePainters.size - SNAPSHOTS_PER_BUDGET
+                assertThat(fakePainters.sumOf { painter -> painter.drawCount })
+                    .isEqualTo(fakePainters.size + 2 * fakeUncachedCount)
+            }
+        }
+    }
+
+    @Test
+    fun `M clear observed state W snapshot() { cache has no room for the snapshot }`() {
+        // Given
+        val fakeEntryBytes = fakeSnapshotBytes()
+        val spyStateObserver = spy(SnapshotStateObserver { it() })
+        val testedSmallCache = PainterBitmapSnapshotter(SNAPSHOTS_PER_BUDGET * fakeEntryBytes, spyStateObserver)
+        whenever(mockSnapshot.allocationByteCount).thenReturn(fakeEntryBytes)
+        val fakePainters = List(SNAPSHOTS_PER_BUDGET + 1) { RecordingPainter() }
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> {
+                Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888)
+            }.thenReturn(mockSnapshot)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                fakePainters.forEach { painter -> testedSmallCache.snapshotMask(painter) }
+
+                // Then
+                verify(spyStateObserver).clear(any())
             }
         }
     }
@@ -627,6 +678,11 @@ internal class PainterBitmapSnapshotterTest {
         }
         return snapshotter
     }
+
+    // The bytes one snapshot takes in the cache, which is also the largest a snapshot may take in a cache that
+    // holds SNAPSHOTS_PER_BUDGET of them.
+    private fun fakeSnapshotBytes(): Int =
+        (SNAPSHOTS_PER_BUDGET * ARGB_BYTES * fakeWidth * fakeHeight).coerceAtLeast(MIN_ENTRY_BYTES)
 
     private fun WeakReference<*>.awaitCollection() {
         repeat(GC_ATTEMPTS) {

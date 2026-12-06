@@ -398,6 +398,7 @@ datadog:
       - "java.util.function.Consumer(kotlin.Function1)"
       - "java.util.HashMap.clear()"
       - "java.util.HashMap.orEmpty()"
+      - "java.util.HashMap.remove(kotlin.Any)"
       - "java.util.HashSet.addAll(kotlin.collections.Collection)"
       - "java.util.HashSet.find(kotlin.Function1)"
       - "java.util.IdentityHashMap.clear()"

@@ -1,0 +1,106 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.sessionreplay.compose.internal.utils
+
+/**
+ * A cache bounded by size, for values that a scan reads in the same order every time, such as the snapshots of the
+ * icons of a screen at every capture. When a scan reads more values than fit, evicting the least recently used one
+ * evicts the value the next scan needs first, so none of them is ever found. So a value read during the current scan
+ * is never evicted, and a value that cannot fit without evicting one is not cached. A scan ends when a value read
+ * during it is read again.
+ *
+ * Not thread safe.
+ */
+internal class ScanAwareCache<K : Any, V : Any>(
+    private val maxSize: Int,
+    private val sizeOf: (V) -> Int,
+    private val onRemoved: (V) -> Unit
+) {
+    private val entries = HashMap<K, Entry<K, V>>()
+    private var totalSize = 0
+    private var scan = 0L
+    private var clock = 0L
+
+    fun get(key: K): V? {
+        val entry = entries[key] ?: return null
+        if (entry.scan == scan) {
+            scan++
+        }
+        entry.scan = scan
+        entry.lastUsed = ++clock
+        return entry.value
+    }
+
+    /**
+     * Replaces any value cached for [key].
+     * @return false when the value was not cached, because making room needs the eviction of values read during
+     * the current scan or the value is larger than the cache
+     */
+    fun put(key: K, value: V): Boolean {
+        remove(key)
+        val size = sizeOf(value)
+        if (!makeRoom(size)) {
+            return false
+        }
+        entries[key] = Entry(key, value, size, scan, ++clock)
+        totalSize += size
+        return true
+    }
+
+    private fun makeRoom(size: Int): Boolean {
+        val missing = totalSize + size - maxSize
+        return missing <= 0 || evict(missing)
+    }
+
+    // Evicts nothing unless the values that may be evicted free enough room.
+    private fun evict(missing: Int): Boolean {
+        if (evictableSize() < missing) {
+            return false
+        }
+        var freed = 0
+        while (freed < missing) {
+            val victim = leastRecentlyUsedEvictable() ?: break
+            remove(victim.key)
+            freed += victim.size
+        }
+        return freed >= missing
+    }
+
+    private fun evictableSize(): Int {
+        var evictableSize = 0
+        for (entry in entries.values) {
+            if (entry.scan != scan) {
+                evictableSize += entry.size
+            }
+        }
+        return evictableSize
+    }
+
+    private fun leastRecentlyUsedEvictable(): Entry<K, V>? {
+        var victim: Entry<K, V>? = null
+        for (entry in entries.values) {
+            if (entry.scan != scan && (victim == null || entry.lastUsed < victim.lastUsed)) {
+                victim = entry
+            }
+        }
+        return victim
+    }
+
+    private fun remove(key: K) {
+        val entry = entries.remove(key) ?: return
+        totalSize -= entry.size
+        onRemoved(entry.value)
+    }
+
+    private class Entry<K, V>(
+        val key: K,
+        val value: V,
+        val size: Int,
+        var scan: Long,
+        var lastUsed: Long
+    )
+}

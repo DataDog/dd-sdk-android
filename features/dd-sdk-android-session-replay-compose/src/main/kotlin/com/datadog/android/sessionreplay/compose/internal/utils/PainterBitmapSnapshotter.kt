@@ -8,7 +8,6 @@ package com.datadog.android.sessionreplay.compose.internal.utils
 
 import android.graphics.Bitmap
 import androidx.annotation.UiThread
-import androidx.collection.LruCache
 import androidx.compose.runtime.snapshots.ObserverHandle
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
@@ -36,18 +35,11 @@ internal class PainterBitmapSnapshotter(
     private val onStateChanged: (StateDependencies) -> Unit = { it.isChanged = true }
     private var isObservingState = false
 
-    private val cache = object : LruCache<CacheKey, CachedSnapshot>(maxCacheBytes.coerceAtLeast(1)) {
-        override fun sizeOf(key: CacheKey, value: CachedSnapshot): Int = value.sizeBytes
-
-        override fun entryRemoved(
-            evicted: Boolean,
-            key: CacheKey,
-            oldValue: CachedSnapshot,
-            newValue: CachedSnapshot?
-        ) {
-            stateObserver.clear(oldValue.dependencies)
-        }
-    }
+    private val cache = ScanAwareCache<CacheKey, CachedSnapshot>(
+        maxSize = maxCacheBytes.coerceAtLeast(1),
+        sizeOf = { it.sizeBytes },
+        onRemoved = { stateObserver.clear(it.dependencies) }
+    )
 
     // Larger snapshots would not stay cached, so they would be redrawn on the main thread at every capture.
     private val maxSnapshotBytes = maxCacheBytes / MIN_CACHED_SNAPSHOTS
@@ -128,7 +120,10 @@ internal class PainterBitmapSnapshotter(
                     with(painter) { draw(key.drawSize, alpha = key.alpha, colorFilter = key.colorFilter) }
                 }
             }
-            rememberSnapshot(key, source, painter, target, dependencies)
+            if (!rememberSnapshot(key, source, painter, target, dependencies)) {
+                // The cache has no room for it, so it is drawn again at the next capture.
+                stateObserver.clear(dependencies)
+            }
             // Evicted snapshots are not recycled: a resource encoder may still be reading them.
             target
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
@@ -151,18 +146,16 @@ internal class PainterBitmapSnapshotter(
         painter: Painter,
         target: Bitmap,
         dependencies: StateDependencies
-    ) {
-        cache.put(
-            key,
-            CachedSnapshot(
-                WeakReference(painter),
-                WeakReference(source),
-                target,
-                dependencies,
-                target.allocationByteCount.coerceAtLeast(MIN_ENTRY_BYTES)
-            )
+    ): Boolean = cache.put(
+        key,
+        CachedSnapshot(
+            WeakReference(painter),
+            WeakReference(source),
+            target,
+            dependencies,
+            target.allocationByteCount.coerceAtLeast(MIN_ENTRY_BYTES)
         )
-    }
+    )
 
     private fun onDrawingFailure(
         snapshot: Bitmap?,
