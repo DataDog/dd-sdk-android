@@ -41,6 +41,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
+import org.mockito.exceptions.base.MockitoException
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -220,6 +221,145 @@ internal class PainterBitmapSnapshotterTest {
                 onlyOnce = true
             )
         }
+    }
+
+    @Test
+    fun `M recycle snapshot and log W snapshot() { canvas cannot be created }`(@StringForgery fakeMessage: String) {
+        // Given
+        val fakeException = RuntimeException(fakeMessage)
+        val fakePainter = RecordingPainter()
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> {
+                Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888)
+            }.thenReturn(mockSnapshot)
+            mockConstruction(Canvas::class.java, { _, context ->
+                if (context.arguments().firstOrNull() === mockSnapshot) throw fakeException
+            }).use {
+                // When
+                val result = testedSnapshotter.snapshotMask(fakePainter)
+
+                // Then
+                assertThat(result).isNull()
+                assertThat(fakePainter.drawnSize).isNull()
+                verify(mockSnapshot).recycle()
+                // Mockito wraps the failure of a construction initializer in a MockitoException.
+                mockInternalLogger.verifyLog(
+                    InternalLogger.Level.ERROR,
+                    InternalLogger.Target.MAINTAINER,
+                    "Failed to snapshot Compose painter",
+                    throwableClass = MockitoException::class.java,
+                    onlyOnce = true
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `M recycle snapshot and log W snapshot() { painter throws unexpected exception }`(
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        val fakeException = RuntimeException(fakeMessage)
+        val fakePainter = RecordingPainter(fakeException)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> {
+                Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888)
+            }.thenReturn(mockSnapshot)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val result = testedSnapshotter.snapshotMask(fakePainter)
+
+                // Then
+                assertThat(result).isNull()
+                verify(mockSnapshot).recycle()
+                mockInternalLogger.verifyLog(
+                    InternalLogger.Level.ERROR,
+                    InternalLogger.Target.MAINTAINER,
+                    "Failed to snapshot Compose painter",
+                    throwable = fakeException,
+                    onlyOnce = true
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `M recycle snapshot and log W snapshot() { apply observer of other code throws }`(
+        @StringForgery fakeMessage: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeException = RuntimeException(fakeMessage)
+        val fakePainter = RecordingPainter()
+        val fakeState = mutableStateOf(forge.anInt())
+        val failingObserver = Snapshot.registerApplyObserver { _, _ -> throw fakeException }
+        try {
+            fakeState.value = fakeState.value xor 1
+            mockStatic(Bitmap::class.java).use { bitmapFactory ->
+                bitmapFactory.`when`<Bitmap> {
+                    Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888)
+                }.thenReturn(mockSnapshot)
+                mockConstruction(Canvas::class.java).use {
+                    // When
+                    val result = testedSnapshotter.snapshotMask(fakePainter)
+
+                    // Then
+                    assertThat(result).isNull()
+                    assertThat(fakePainter.drawnSize).isNull()
+                    verify(mockSnapshot).recycle()
+                    mockInternalLogger.verifyLog(
+                        InternalLogger.Level.ERROR,
+                        InternalLogger.Target.MAINTAINER,
+                        "Failed to observe Compose state changes",
+                        throwable = fakeException,
+                        onlyOnce = true
+                    )
+                }
+            }
+        } finally {
+            failingObserver.dispose()
+        }
+    }
+
+    @Test
+    fun `M stop observer and log W startUntilCollected() { apply observer of other code throws once started }`(
+        @StringForgery fakeMessage: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeException = RuntimeException(fakeMessage)
+        val fakeState = mutableStateOf(forge.anInt())
+        val stateObserver = SnapshotStateObserver { it() }
+        var applyCount = 0
+        val failingObserver = Snapshot.registerApplyObserver { _, _ ->
+            if (applyCount++ == 0) fakeState.value = fakeState.value xor 1 else throw fakeException
+        }
+        fakeState.value = fakeState.value xor 1
+
+        // When
+        val result = try {
+            stateObserver.startUntilCollected(WeakReference(Any()), mockInternalLogger)
+        } finally {
+            failingObserver.dispose()
+        }
+        var notificationCount = 0
+        val fakeScope = Any()
+        stateObserver.observeReads(fakeScope, { _: Any -> notificationCount++ }) { fakeState.value }
+        fakeState.value = fakeState.value xor 1
+        Snapshot.sendApplyNotifications()
+
+        // Then
+        assertThat(result).isFalse()
+        assertThat(applyCount).isEqualTo(2)
+        assertThat(notificationCount).isZero()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            "Failed to observe Compose state changes",
+            throwable = fakeException,
+            onlyOnce = true
+        )
+        Reference.reachabilityFence(fakeScope)
     }
 
     @Test

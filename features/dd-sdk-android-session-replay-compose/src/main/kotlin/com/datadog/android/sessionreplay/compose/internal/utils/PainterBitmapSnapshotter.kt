@@ -119,7 +119,10 @@ internal class PainterBitmapSnapshotter(
             )
             snapshot = target
             val canvas = Canvas(target.asImageBitmap())
-            startObservingState()
+            if (!startObservingState(internalLogger)) {
+                target.recycle()
+                return null
+            }
             stateObserver.observeReads(dependencies, onStateChanged) {
                 CanvasDrawScope().draw(Density(key.density, key.fontScale), key.layoutDirection, canvas, key.drawSize) {
                     with(painter) { draw(key.drawSize, alpha = key.alpha, colorFilter = key.colorFilter) }
@@ -128,21 +131,18 @@ internal class PainterBitmapSnapshotter(
             rememberSnapshot(key, source, painter, target, dependencies)
             // Evicted snapshots are not recycled: a resource encoder may still be reading them.
             target
-        } catch (e: IllegalStateException) {
-            stateObserver.clear(dependencies)
-            onDrawingFailure(snapshot, e, internalLogger)
-        } catch (e: IllegalArgumentException) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // The exceptions that Compose and the framework throw here are not documented.
             stateObserver.clear(dependencies)
             onDrawingFailure(snapshot, e, internalLogger)
         }
     }
 
-    private fun startObservingState() {
+    private fun startObservingState(internalLogger: InternalLogger): Boolean {
         if (!isObservingState) {
-            stateObserver.start()
-            stateObserver.stopWhenCollected(WeakReference(this))
-            isObservingState = true
+            isObservingState = stateObserver.startUntilCollected(WeakReference(this), internalLogger)
         }
+        return isObservingState
     }
 
     private fun rememberSnapshot(
@@ -166,7 +166,7 @@ internal class PainterBitmapSnapshotter(
 
     private fun onDrawingFailure(
         snapshot: Bitmap?,
-        exception: RuntimeException,
+        exception: Exception,
         internalLogger: InternalLogger
     ): Bitmap? {
         snapshot?.recycle()
@@ -222,15 +222,34 @@ internal class PainterBitmapSnapshotter(
 // Compose keeps a started observer, and the states it observed, in a process-wide list until it is stopped.
 // Nothing tells the owner that recording ended, so stop the observer on the first snapshot apply after the
 // owner has been garbage collected. The callback must not reference the owner.
-internal fun SnapshotStateObserver.stopWhenCollected(owner: WeakReference<*>) {
+// Registering an apply observer first runs the ones other code registered, and they may throw. The observer is then
+// left stopped, since nothing would stop it later.
+internal fun SnapshotStateObserver.startUntilCollected(
+    owner: WeakReference<*>,
+    internalLogger: InternalLogger
+): Boolean {
     val observer = this
     val registration = AtomicReference<ObserverHandle>()
-    registration.set(
-        Snapshot.registerApplyObserver { _, _ ->
-            if (owner.get() == null) {
-                observer.stop()
-                registration.get()?.dispose()
+    return try {
+        observer.start()
+        registration.set(
+            Snapshot.registerApplyObserver { _, _ ->
+                if (owner.get() == null) {
+                    observer.stop()
+                    registration.get()?.dispose()
+                }
             }
-        }
-    )
+        )
+        true
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        observer.stop()
+        internalLogger.log(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            { "Failed to observe Compose state changes" },
+            e,
+            onlyOnce = true
+        )
+        false
+    }
 }
