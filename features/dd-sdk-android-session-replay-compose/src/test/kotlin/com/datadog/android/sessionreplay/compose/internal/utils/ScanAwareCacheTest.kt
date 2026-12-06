@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.compose.internal.utils
 
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import fr.xgouchet.elmyr.annotation.IntForgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -25,6 +26,9 @@ internal class ScanAwareCacheTest {
 
     @IntForgery(min = 1, max = 1000)
     private var fakeItemSize: Int = 0
+
+    @LongForgery(min = 0L, max = 1_000_000_000_000L)
+    private var fakeNowNs: Long = 0
 
     @Test
     fun `M return the value W get() { value was put }`() {
@@ -194,11 +198,90 @@ internal class ScanAwareCacheTest {
         assertThat(testedCache.get(0)).isSameAs(fakeItems[0])
     }
 
+    @Test
+    fun `M cache the new screen W put() { values of the screen that was left were not read for a while }`() {
+        // Given
+        val testedCache = cacheOf(slots = 3)
+        val fakeOldItems = List(3) { Item(fakeItemSize) }
+        fakeOldItems.forEachIndexed { key, item -> testedCache.put(key, item) }
+        repeat(2) { fakeOldItems.indices.forEach { key -> testedCache.get(key) } }
+        fakeNowNs += ScanAwareCache.PROTECTION_TIME_NS
+        val fakeNewItem = Item(fakeItemSize)
+
+        // When
+        val result = testedCache.put(10, fakeNewItem)
+
+        // Then
+        assertThat(result).isTrue()
+        assertThat(removedItems).containsExactly(fakeOldItems[0])
+        assertThat(testedCache.get(10)).isSameAs(fakeNewItem)
+    }
+
+    @Test
+    fun `M not cache the new screen W put() { values of the screen that was left were read lately }`() {
+        // Given
+        val testedCache = cacheOf(slots = 3)
+        List(3) { Item(fakeItemSize) }.forEachIndexed { key, item -> testedCache.put(key, item) }
+        repeat(2) { (0 until 3).forEach { key -> testedCache.get(key) } }
+        fakeNowNs += ScanAwareCache.PROTECTION_TIME_NS - 1
+
+        // When
+        val result = testedCache.put(10, Item(fakeItemSize))
+
+        // Then
+        assertThat(result).isFalse()
+        assertThat(removedItems).isEmpty()
+    }
+
+    @Test
+    fun `M keep protecting values W put() { reads keep coming }`() {
+        // Given
+        val testedCache = cacheOf(slots = 3)
+        List(3) { Item(fakeItemSize) }.forEachIndexed { key, item -> testedCache.put(key, item) }
+        // Every capture reads each value again, a little later than the one before.
+        repeat(10) {
+            fakeNowNs += ScanAwareCache.PROTECTION_TIME_NS / 2
+            (0 until 3).forEach { key -> testedCache.get(key) }
+        }
+
+        // When
+        val result = testedCache.put(10, Item(fakeItemSize))
+
+        // Then
+        assertThat(result).isFalse()
+        assertThat(removedItems).isEmpty()
+    }
+
+    @Test
+    fun `M keep serving cached values W get() { scans over more values than fit, time passing }`() {
+        // Given
+        val testedCache = cacheOf(slots = 3)
+
+        // When
+        val hitsPerScan = List(5) {
+            fakeNowNs += CAPTURE_INTERVAL_NS
+            (0 until 5).count { key ->
+                (testedCache.get(key) != null).also { cached ->
+                    if (!cached) testedCache.put(key, Item(fakeItemSize))
+                }
+            }
+        }
+
+        // Then
+        assertThat(hitsPerScan).containsExactly(0, 3, 3, 3, 3)
+    }
+
     private fun cacheOf(slots: Int) = ScanAwareCache<Int, Item>(
         maxSize = slots * fakeItemSize,
         sizeOf = { it.size },
-        onRemoved = { removedItems.add(it) }
+        onRemoved = { removedItems.add(it) },
+        monotonicNanos = { fakeNowNs }
     )
 
     private class Item(val size: Int)
+
+    private companion object {
+        // Captures are debounced by 64 ms.
+        const val CAPTURE_INTERVAL_NS = 64_000_000L
+    }
 }
