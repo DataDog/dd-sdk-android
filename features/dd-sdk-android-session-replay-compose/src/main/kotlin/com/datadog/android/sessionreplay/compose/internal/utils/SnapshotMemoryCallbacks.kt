@@ -15,14 +15,16 @@ import java.lang.ref.WeakReference
 
 /**
  * Trims a [PainterBitmapSnapshotter] when the system runs low on memory. The application keeps the callbacks until
- * they are unregistered, so they only hold the snapshotter weakly and unregister themselves once it is collected.
- * The system calls them on the main thread.
+ * they are unregistered, so they only hold the snapshotter and the logger weakly (a logger keeps its SDK instance
+ * alive) and unregister themselves once the snapshotter is collected. The system calls them on the main thread.
  */
 internal class SnapshotMemoryCallbacks(
     private val applicationContext: Context,
     private val snapshotter: WeakReference<PainterBitmapSnapshotter>,
-    private val internalLogger: InternalLogger
+    internalLogger: InternalLogger
 ) : ComponentCallbacks2 {
+
+    private val internalLogger = WeakReference(internalLogger)
 
     @UiThread
     override fun onTrimMemory(level: Int) {
@@ -50,7 +52,7 @@ internal class SnapshotMemoryCallbacks(
         try {
             target.trimMemory(level)
         } catch (e: Exception) {
-            internalLogger.log(
+            internalLogger.get()?.log(
                 InternalLogger.Level.ERROR,
                 InternalLogger.Target.MAINTAINER,
                 { "Failed to trim the Compose painter snapshots" },

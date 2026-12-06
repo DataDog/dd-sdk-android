@@ -9,12 +9,14 @@ package com.datadog.android.sessionreplay.compose.internal.utils
 import android.content.ComponentCallbacks2
 import android.content.Context
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.sessionreplay.compose.test.awaitCollection
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -27,6 +29,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.lang.ref.Reference
 import java.lang.ref.WeakReference
 
 @Extensions(
@@ -113,5 +116,28 @@ internal class SnapshotMemoryCallbacksTest {
             throwable = fakeException,
             onlyOnce = true
         )
+    }
+
+    @Test
+    fun `M not keep the logger alive W constructor { logger is not referenced elsewhere }`() {
+        // Given
+        val (fakeCallbacks, fakeLoggerRef) = callbacksOfUnreferencedLogger()
+
+        // When
+        fakeLoggerRef.awaitCollection()
+
+        // Then
+        assertThat(fakeLoggerRef.get()).isNull()
+        Reference.reachabilityFence(fakeCallbacks)
+    }
+
+    private fun callbacksOfUnreferencedLogger(): Pair<SnapshotMemoryCallbacks, WeakReference<InternalLogger>> {
+        val fakeLogger = object : InternalLogger by mockInternalLogger {}
+        val fakeCallbacks = SnapshotMemoryCallbacks(
+            mockApplicationContext,
+            WeakReference(mockSnapshotter),
+            fakeLogger
+        )
+        return fakeCallbacks to WeakReference(fakeLogger)
     }
 }

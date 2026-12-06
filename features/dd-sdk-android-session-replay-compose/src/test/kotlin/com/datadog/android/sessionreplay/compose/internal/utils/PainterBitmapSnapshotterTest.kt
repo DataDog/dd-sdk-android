@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.sessionreplay.compose.test.awaitCollection
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -795,12 +796,6 @@ internal class PainterBitmapSnapshotterTest {
     private fun fakeSnapshotBytes(): Int =
         (SNAPSHOTS_PER_BUDGET * ARGB_BYTES * fakeWidth * fakeHeight).coerceAtLeast(MIN_ENTRY_BYTES)
 
-    private fun WeakReference<*>.awaitCollection() {
-        repeat(GC_ATTEMPTS) {
-            if (get() != null) System.gc()
-        }
-    }
-
     internal enum class Change {
         MASK_CONTENT, INTRINSIC_STATE, INVALIDATION_STATE, TINT, SIZE, ALPHA, DENSITY, DIRECTION
     }
@@ -839,6 +834,5 @@ internal class PainterBitmapSnapshotterTest {
         const val SNAPSHOTS_PER_BUDGET = 4
         const val ARGB_BYTES = 4
         const val MIN_ENTRY_BYTES = 4096
-        const val GC_ATTEMPTS = 10
     }
 }

@@ -356,6 +356,7 @@ datadog:
       - "java.lang.ref.WeakReference.constructor(android.view.View?)"
       - "java.lang.ref.WeakReference.constructor(android.view.Window?)"
       - "java.lang.ref.WeakReference.constructor(androidx.compose.ui.graphics.painter.Painter?)"
+      - "java.lang.ref.WeakReference.constructor(com.datadog.android.api.InternalLogger?)"
       - "java.lang.ref.WeakReference.constructor(com.datadog.android.api.SdkCore?)"
       - "java.lang.ref.WeakReference.constructor(com.datadog.android.rum.tracking.ViewTarget?)"
       - "java.lang.ref.WeakReference.constructor(com.datadog.android.sessionreplay.compose.internal.utils.PainterBitmapSnapshotter?)"
