@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.VectorPainter
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -127,6 +128,30 @@ internal class SemanticsUtils(
         val x = (offset.x / density).toLong() + windowOffset.xDp
         val y = (offset.y / density).toLong() + windowOffset.yDp
         return GlobalBounds(x, y, width, height)
+    }
+
+    /**
+     * The bounds of the painter's own layout node, which leave out the padding applied before the painter, as in
+     * `Modifier.clickable { }.padding(12.dp)`.
+     * @return the bounds, or null when the node has no painter modifier or its coordinates are detached
+     */
+    internal fun resolvePainterBounds(
+        semanticsNode: SemanticsNode,
+        windowOffset: ComposeWindowOffset = ComposeWindowOffset.NONE
+    ): GlobalBounds? {
+        val coordinates = reflectionUtils.getPainterCoordinates(semanticsNode) ?: return null
+        val density = semanticsNode.layoutInfo.density.density
+        return try {
+            val offset = coordinates.positionInRoot()
+            GlobalBounds(
+                x = (offset.x / density).toLong() + windowOffset.xDp,
+                y = (offset.y / density).toLong() + windowOffset.yDp,
+                width = (coordinates.size.width / density).toLong(),
+                height = (coordinates.size.height / density).toLong()
+            )
+        } catch (@Suppress("SwallowedException") e: IllegalStateException) {
+            null
+        }
     }
 
     private fun resolveInnerSize(semanticsNode: SemanticsNode): Size? {

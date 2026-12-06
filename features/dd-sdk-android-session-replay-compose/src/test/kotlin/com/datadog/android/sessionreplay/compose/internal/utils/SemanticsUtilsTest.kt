@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.layout.Placeable
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
@@ -63,6 +65,7 @@ import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -123,6 +126,9 @@ internal class SemanticsUtilsTest {
 
     @Mock
     private lateinit var mockModifierInfo: ModifierInfo
+
+    @Mock
+    private lateinit var mockCoordinates: LayoutCoordinates
 
     @Mock
     private lateinit var mockOnDraw: Any
@@ -356,6 +362,60 @@ internal class SemanticsUtilsTest {
 
         // Then
         assertThat(result).isEqualTo(fakeColor.value.toLong())
+    }
+
+    @Test
+    fun `M return painter node bounds W resolvePainterBounds`(
+        @Forgery fakeWindowOffset: ComposeWindowOffset,
+        @FloatForgery(min = 0f, max = 1000f) fakeX: Float,
+        @FloatForgery(min = 0f, max = 1000f) fakeY: Float,
+        @IntForgery(min = 1, max = 500) fakeWidth: Int,
+        @IntForgery(min = 1, max = 500) fakeHeight: Int
+    ) {
+        // Given
+        whenever(mockReflectionUtils.getPainterCoordinates(mockSemanticsNode)) doReturn mockCoordinates
+        whenever(mockCoordinates.localToRoot(Offset.Zero)) doReturn Offset(fakeX, fakeY)
+        whenever(mockCoordinates.size) doReturn IntSize(fakeWidth, fakeHeight)
+
+        // When
+        val result = testedSemanticsUtils.resolvePainterBounds(mockSemanticsNode, fakeWindowOffset)
+
+        // Then
+        assertThat(result).isEqualTo(
+            GlobalBounds(
+                x = (fakeX / fakeDensity).toLong() + fakeWindowOffset.xDp,
+                y = (fakeY / fakeDensity).toLong() + fakeWindowOffset.yDp,
+                width = (fakeWidth / fakeDensity).toLong(),
+                height = (fakeHeight / fakeDensity).toLong()
+            )
+        )
+    }
+
+    @Test
+    fun `M return null W resolvePainterBounds { no painter coordinates }`() {
+        // Given
+        whenever(mockReflectionUtils.getPainterCoordinates(mockSemanticsNode)) doReturn null
+
+        // When
+        val result = testedSemanticsUtils.resolvePainterBounds(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M return null W resolvePainterBounds { coordinates cannot be resolved }`(
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        whenever(mockReflectionUtils.getPainterCoordinates(mockSemanticsNode)) doReturn mockCoordinates
+        whenever(mockCoordinates.localToRoot(Offset.Zero)).thenThrow(IllegalStateException(fakeMessage))
+
+        // When
+        val result = testedSemanticsUtils.resolvePainterBounds(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isNull()
     }
 
     @Test

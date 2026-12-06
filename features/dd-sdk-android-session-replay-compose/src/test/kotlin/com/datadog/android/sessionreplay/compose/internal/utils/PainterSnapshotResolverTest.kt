@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.isDebugInspectorInfoEnabled
@@ -64,6 +65,9 @@ internal class PainterSnapshotResolverTest {
 
     @Mock
     private lateinit var mockLayoutInfo: LayoutInfo
+
+    @Mock
+    private lateinit var mockCoordinates: LayoutCoordinates
 
     @Mock
     private lateinit var mockPainter: VectorPainter
@@ -136,6 +140,38 @@ internal class PainterSnapshotResolverTest {
                 mockPainter,
                 mockLayoutInfo,
                 fakeNodeSize,
+                1f,
+                null,
+                mockInternalLogger
+            )
+        ) doReturn mockSnapshot
+
+        // When
+        val result = testedResolver.resolveSnapshot(mockMask, mockPainter, mockSemanticsNode, null, mockInternalLogger)
+
+        // Then
+        assertThat(result).isSameAs(mockSnapshot)
+    }
+
+    @Test
+    fun `M draw at painter node size W resolveSnapshot() { padding before the painter }`(
+        @IntForgery(min = 1, max = 100) fakeWidth: Int,
+        @IntForgery(min = 1, max = 100) fakeHeight: Int,
+        @IntForgery(min = 1, max = 50) fakePadding: Int
+    ) {
+        // Given
+        val fakePainterSize = Size(fakeWidth.toFloat(), fakeHeight.toFloat())
+        whenever(mockPainter.intrinsicSize) doReturn Size.Unspecified
+        whenever(mockSemanticsNode.size) doReturn IntSize(fakeWidth + 2 * fakePadding, fakeHeight + 2 * fakePadding)
+        whenever(mockReflectionUtils.getPainterCoordinates(mockSemanticsNode)) doReturn mockCoordinates
+        whenever(mockCoordinates.size) doReturn IntSize(fakeWidth, fakeHeight)
+        stubPaintModifier(null, 1f)
+        whenever(
+            mockPainterBitmapSnapshotter.snapshot(
+                mockMask,
+                mockPainter,
+                mockLayoutInfo,
+                fakePainterSize,
                 1f,
                 null,
                 mockInternalLogger

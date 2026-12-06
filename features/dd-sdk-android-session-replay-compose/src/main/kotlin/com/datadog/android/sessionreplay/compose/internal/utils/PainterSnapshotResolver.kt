@@ -59,7 +59,8 @@ internal class PainterSnapshotResolver(
         contentScale: ContentScale,
         internalLogger: InternalLogger
     ): Size? {
-        val nodeSize = Size(node.size.width.toFloat(), node.size.height.toFloat())
+        val painterNodeSize = reflectionUtils.getPainterCoordinates(node)?.size ?: node.size
+        val nodeSize = Size(painterNodeSize.width.toFloat(), painterNodeSize.height.toFloat())
         val intrinsic = painter.intrinsicSize
         val specified = intrinsic != Size.Unspecified
         val sourceSize = Size(

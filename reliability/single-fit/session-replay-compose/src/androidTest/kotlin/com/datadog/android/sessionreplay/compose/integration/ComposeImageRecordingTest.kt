@@ -12,15 +12,20 @@ import android.graphics.Paint
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.isDebugInspectorInfoEnabled
 import androidx.compose.ui.platform.testTag
@@ -181,6 +186,83 @@ internal class ComposeImageRecordingTest {
             isDebugInspectorInfoEnabled = previousInspectorFlag
         }
     }
+
+    @Test
+    fun `M_recordTintedIconAtPaintedBounds_W_map_paddingAfterClickable`() {
+        val mask = Bitmap.createBitmap(32, 32, Bitmap.Config.ALPHA_8)
+        Canvas(mask).drawRect(8f, 8f, 24f, 24f, Paint().apply { color = AndroidColor.WHITE })
+
+        val recording = recordPaddedAfterClickable(mask, ColorFilter.tint(Color.Blue))
+
+        assertBoundsMatchPaintedBounds(recording)
+        // The snapshot is drawn at the painted size, not at the padded size.
+        assertEquals(recording.painted.width.toDouble(), recording.recorded.width.toDouble(), 1.0)
+        assertEquals(recording.painted.height.toDouble(), recording.recorded.height.toDouble(), 1.0)
+    }
+
+    @Test
+    fun `M_recordPhotoAtPaintedBounds_W_map_paddingAfterClickable`() {
+        val photo = forge.aSolidBitmap(forge.anInt() or AndroidColor.BLACK, 96, 96)
+
+        val recording = recordPaddedAfterClickable(photo, null)
+
+        assertBoundsMatchPaintedBounds(recording)
+    }
+
+    private fun recordPaddedAfterClickable(bitmap: Bitmap, colorFilter: ColorFilter?): PaddedImageRecording {
+        // Given
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val testedRecorder = ComposeRecordingTestFixture(context)
+        var painted: Rect? = null
+        val previousInspectorFlag = isDebugInspectorInfoEnabled
+        isDebugInspectorInfoEnabled = false
+        try {
+            composeTestRule.setContent {
+                Box(Modifier.padding(top = 10.dp).testTag("padded")) {
+                    Image(
+                        bitmap.asImageBitmap(),
+                        "padded",
+                        Modifier.clickable { }
+                            .padding(12.dp)
+                            .size(24.dp)
+                            .onGloballyPositioned { painted = it.boundsInRoot() },
+                        colorFilter = colorFilter
+                    )
+                }
+            }
+            val node = composeTestRule.onNodeWithTag("padded", useUnmergedTree = true).fetchSemanticsNode()
+
+            // When
+            val wireframes = composeTestRule.runOnIdle { testedRecorder.map(node) }
+
+            // Then
+            assertEquals(1, wireframes.size)
+            assertEquals(0, testedRecorder.pendingJobs)
+            return PaddedImageRecording(
+                painted = checkNotNull(painted) { "The image was not laid out" },
+                density = context.resources.displayMetrics.density,
+                wireframe = wireframes.single(),
+                recorded = testedRecorder.decode(wireframes.single())
+            )
+        } finally {
+            isDebugInspectorInfoEnabled = previousInspectorFlag
+        }
+    }
+
+    private fun assertBoundsMatchPaintedBounds(recording: PaddedImageRecording) {
+        val (painted, density, wireframe) = recording
+        assertEquals((painted.left / density).toDouble(), wireframe.x.toDouble(), 1.0)
+        assertEquals((painted.top / density).toDouble(), wireframe.y.toDouble(), 1.0)
+        assertEquals((painted.width / density).toDouble(), wireframe.width.toDouble(), 1.0)
+        assertEquals((painted.height / density).toDouble(), wireframe.height.toDouble(), 1.0)
+    }
+
+    private data class PaddedImageRecording(
+        val painted: Rect,
+        val density: Float,
+        val wireframe: MobileSegment.Wireframe.ImageWireframe,
+        val recorded: Bitmap
+    )
 
     private fun assertRootFillingPhotoIsMasked(imagePrivacy: ImagePrivacy, bitmap: Bitmap) {
         // Given

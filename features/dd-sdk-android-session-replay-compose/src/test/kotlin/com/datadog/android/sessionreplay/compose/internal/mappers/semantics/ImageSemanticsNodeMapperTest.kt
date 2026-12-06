@@ -530,6 +530,58 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
     }
 
     @Test
+    fun `M use painter bounds as container W map { padding before the painter }`() {
+        // Given
+        val mockSemanticsNode = mockSemanticsNodeWithBound()
+        val fakePainterBounds = GlobalBounds(x = 22, y = 33, width = 24, height = 24)
+        val bitmapInfo = BitmapInfo(
+            bitmap = mockBitmap,
+            isContextualImage = false,
+            contentScale = ContentScale.FillBounds,
+            alignment = Alignment.Center
+        )
+        whenever(
+            mockSemanticsUtils.resolvePainterBounds(mockSemanticsNode, fakeUiContext.windowOffset)
+        ) doReturn fakePainterBounds
+        whenever(mockSemanticsUtils.resolveInnerBounds(any(), any())) doReturn
+            GlobalBounds(x = 10, y = 21, width = 48, height = 48)
+        whenever(mockSemanticsUtils.resolveSemanticsPainter(any(), any(), any())) doReturn bitmapInfo
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(any())) doReturn null
+        whenever(mockSemanticsUtils.resolveBackgroundInfo(any(), any())) doReturn emptyList()
+        whenever(
+            mockImageWireframeHelper.createImageWireframeByBitmap(
+                id = any(),
+                globalBounds = any(),
+                bitmap = any(),
+                density = any(),
+                isContextualImage = any(),
+                imagePrivacy = any(),
+                asyncJobStatusCallback = any(),
+                clipping = anyOrNull(),
+                shapeStyle = anyOrNull(),
+                border = anyOrNull()
+            )
+        ) doReturn fakeImageWireframe
+
+        // When
+        testedMapper.map(mockSemanticsNode, fakeUiContext, mockAsyncJobStatusCallback, mockInternalLogger)
+
+        // Then
+        verify(mockImageWireframeHelper).createImageWireframeByBitmap(
+            id = any(),
+            globalBounds = eq(fakePainterBounds),
+            bitmap = any(),
+            density = any(),
+            isContextualImage = any(),
+            imagePrivacy = any(),
+            asyncJobStatusCallback = any(),
+            clipping = anyOrNull(),
+            shapeStyle = anyOrNull(),
+            border = anyOrNull()
+        )
+    }
+
+    @Test
     fun `M return empty wireframes W map { no bitmapInfo }`() {
         // Given
         val mockSemanticsNode = mockSemanticsNodeWithBound()

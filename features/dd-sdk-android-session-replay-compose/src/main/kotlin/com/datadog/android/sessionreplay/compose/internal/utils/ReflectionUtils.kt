@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.semantics.SemanticsNode
@@ -213,6 +214,12 @@ internal class ReflectionUtils {
         return semanticsNode.layoutInfo.getModifierInfo().firstOrNull {
             PainterElementClass?.isInstance(it.modifier) == true
         }
+    }
+
+    // The coordinates of the painter's own layout node, which leave out the padding applied before the painter.
+    fun getPainterCoordinates(semanticsNode: SemanticsNode): LayoutCoordinates? {
+        val coordinates = getPainterModifierInfo(semanticsNode)?.coordinates
+        return if (coordinates?.isAttached == true) coordinates else null
     }
 
     fun getContentScale(semanticsNode: SemanticsNode): ContentScale? {

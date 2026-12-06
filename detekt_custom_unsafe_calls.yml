@@ -72,6 +72,7 @@ datadog:
       - "androidx.compose.ui.graphics.drawscope.CanvasDrawScope.draw(androidx.compose.ui.unit.Density, androidx.compose.ui.unit.LayoutDirection, androidx.compose.ui.graphics.Canvas, androidx.compose.ui.geometry.Size, kotlin.Function1):java.lang.IllegalArgumentException,java.lang.IllegalStateException"
       - "androidx.compose.ui.graphics.drawscope.DrawScope.draw(androidx.compose.ui.geometry.Size, kotlin.Float, androidx.compose.ui.graphics.ColorFilter?):java.lang.IllegalArgumentException,java.lang.IllegalStateException"
       - "androidx.compose.ui.layout.ContentScale.computeScaleFactor(androidx.compose.ui.geometry.Size, androidx.compose.ui.geometry.Size):java.lang.AssertionError,java.lang.Exception,java.lang.LinkageError"
+      - "androidx.compose.ui.layout.LayoutCoordinates.positionInRoot():java.lang.IllegalStateException"
       - "androidx.metrics.performance.JankStats.createAndTrack(android.view.Window, androidx.metrics.performance.JankStats.OnFrameListener):java.lang.IllegalStateException"
       - "androidx.navigation.Navigation.findNavController(android.app.Activity, kotlin.Int):java.lang.IllegalStateException"
       - "androidx.work.WorkManager.enqueueUniqueWork(kotlin.String, androidx.work.ExistingWorkPolicy, androidx.work.OneTimeWorkRequest):java.util.concurrent.RejectedExecutionException,java.lang.NullPointerException"

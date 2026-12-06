@@ -32,7 +32,8 @@ internal class ImageSemanticsNodeMapper(
         asyncJobStatusCallback: AsyncJobStatusCallback,
         internalLogger: InternalLogger
     ): SemanticsWireframe {
-        val containerBounds = resolveBounds(semanticsNode, parentContext)
+        val containerBounds = semanticsUtils.resolvePainterBounds(semanticsNode, parentContext.windowOffset)
+            ?: resolveBounds(semanticsNode, parentContext)
         val imagePrivacy =
             semanticsUtils.getImagePrivacyOverride(semanticsNode) ?: parentContext.imagePrivacy
         val bitmapInfo = semanticsUtils.resolveSemanticsPainter(semanticsNode, imagePrivacy, internalLogger)
