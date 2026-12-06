@@ -271,6 +271,38 @@ internal class ScanAwareCacheTest {
         assertThat(hitsPerScan).containsExactly(0, 3, 3, 3, 3)
     }
 
+    @Test
+    fun `M cache the new screen once protection ends W get() { repeated captures of entirely different values }`() {
+        // Given
+        val testedCache = cacheOf(slots = 3)
+        val fakeOldItems = List(3) { Item(fakeItemSize) }
+        fakeOldItems.forEachIndexed { key, item -> testedCache.put(key, item) }
+        repeat(3) {
+            fakeNowNs += CAPTURE_INTERVAL_NS
+            fakeOldItems.indices.forEach { key -> testedCache.get(key) }
+        }
+
+        // When
+        val hitsPerCapture = List(40) {
+            fakeNowNs += CAPTURE_INTERVAL_NS
+            (10 until 13).count { key ->
+                (testedCache.get(key) != null).also { cached ->
+                    if (!cached) testedCache.put(key, Item(fakeItemSize))
+                }
+            }
+        }
+
+        // Then
+        val firstHit = hitsPerCapture.indexOfFirst { it > 0 }
+        assertThat((firstHit + 1) * CAPTURE_INTERVAL_NS).isBetween(
+            ScanAwareCache.PROTECTION_TIME_NS,
+            ScanAwareCache.PROTECTION_TIME_NS + 3 * CAPTURE_INTERVAL_NS
+        )
+        assertThat(hitsPerCapture.take(firstHit)).containsOnly(0)
+        assertThat(hitsPerCapture.drop(firstHit)).containsOnly(3)
+        assertThat(removedItems).containsExactlyInAnyOrderElementsOf(fakeOldItems)
+    }
+
     private fun cacheOf(slots: Int) = ScanAwareCache<Int, Item>(
         maxSize = slots * fakeItemSize,
         sizeOf = { it.size },
