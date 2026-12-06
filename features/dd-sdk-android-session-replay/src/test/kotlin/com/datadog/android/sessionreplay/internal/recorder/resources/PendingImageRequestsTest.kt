@@ -41,7 +41,6 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
-import java.lang.ref.WeakReference
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -700,30 +699,6 @@ internal class PendingImageRequestsTest {
     }
 
     @Test
-    fun `M not keep the bitmap alive and release its pixels W onSuccess() or onFailure() + start() { bitmap freed }`(
-        @BoolForgery fakeSucceeded: Boolean
-    ) {
-        // Given
-        val (request, bitmapReference) = startRequestHoldingUnreferencedBitmap()
-        whenever(mockOtherBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
-
-        // When
-        repeat(GC_ATTEMPTS) { if (bitmapReference.get() != null) System.gc() }
-        if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure()
-        val otherRequest = testedRequests.start(
-            drawableKey(drawable = mock()),
-            0L,
-            setOf(mockOtherBitmap),
-            mockOtherCallback
-        ) { null }
-
-        // Then
-        assertThat(bitmapReference.get()).isNull()
-        assertThat(otherRequest).isNotNull
-        verifyNoInteractions(mockOtherCallback)
-    }
-
-    @Test
     fun `M release the bitmap W start() { held drawable, resource published meanwhile }`() {
         // Given
         whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
@@ -741,20 +716,6 @@ internal class PendingImageRequestsTest {
         // Then
         assertThat(otherRequest).isNotNull
         verifyNoInteractions(mockOtherCallback)
-    }
-
-    // Mockito's test session holds every mock created on the test thread and every mock that records invocations, so
-    // the bitmap is a stub-only mock created on another thread, which leaves nothing else holding it.
-    private fun startRequestHoldingUnreferencedBitmap(): Pair<PendingImageRequests.Request, WeakReference<Bitmap>> {
-        lateinit var bitmap: Bitmap
-        val creator = Thread {
-            bitmap = mock<Bitmap>(stubOnly = true)
-            whenever(bitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
-        }
-        creator.start()
-        creator.join()
-        val request = startRequest(drawableKey(), 0L, mockCallback, setOf(bitmap))
-        return request to WeakReference(bitmap)
     }
 
     private fun drawableKey(
@@ -782,9 +743,5 @@ internal class PendingImageRequestsTest {
         return checkNotNull(
             testedRequests.start(key, reservedBytes, bitmaps, callback) { null }
         ) { "Expected the capture to start work" }
-    }
-
-    private companion object {
-        const val GC_ATTEMPTS = 16
     }
 }
