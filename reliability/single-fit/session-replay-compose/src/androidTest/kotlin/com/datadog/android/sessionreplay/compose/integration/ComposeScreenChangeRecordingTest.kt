@@ -10,8 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -58,18 +57,11 @@ internal class ComposeScreenChangeRecordingTest {
         try {
             composeTestRule.setContent {
                 val tints = if (showNewScreen) newScreenTints else oldScreenTints
-                Column(Modifier.padding(16.dp).testTag("screen")) {
-                    tints.chunked(ICONS_PER_ROW).forEachIndexed { row, rowTints ->
-                        Row {
-                            rowTints.forEachIndexed { column, tint ->
-                                Image(
-                                    image,
-                                    "icon-$row-$column",
-                                    Modifier.size(iconSize),
-                                    colorFilter = ColorFilter.tint(tint)
-                                )
-                            }
-                        }
+                // The icons are stacked, because a row or a column squeezes the icons that do not fit the screen,
+                // and an icon without a size has no snapshot.
+                Box(Modifier.padding(16.dp).testTag("screen")) {
+                    tints.forEachIndexed { index, tint ->
+                        Image(image, "icon-$index", Modifier.size(iconSize), colorFilter = ColorFilter.tint(tint))
                     }
                 }
             }
@@ -114,7 +106,6 @@ internal class ComposeScreenChangeRecordingTest {
     private companion object {
         // Every icon takes about 25 KB as a snapshot, so the old screen needs more than the 1 MiB the cache holds.
         const val ICON_PX = 80
-        const val ICONS_PER_ROW = 10
         const val OLD_SCREEN_ICONS = 60
         const val NEW_SCREEN_ICONS = 12
         const val OLD_SCREEN_CAPTURES = 3
