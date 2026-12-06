@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.utils
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.annotation.UiThread
 import androidx.compose.ui.geometry.Size
@@ -25,6 +26,11 @@ internal class PainterSnapshotResolver(
     private val reflectionUtils: ReflectionUtils,
     private val painterBitmapSnapshotter: PainterBitmapSnapshotter = PainterBitmapSnapshotter()
 ) {
+
+    @UiThread
+    fun registerMemoryCallbacks(applicationContext: Context, internalLogger: InternalLogger) {
+        painterBitmapSnapshotter.registerMemoryCallbacks(applicationContext, internalLogger)
+    }
 
     @UiThread
     fun resolveSnapshot(

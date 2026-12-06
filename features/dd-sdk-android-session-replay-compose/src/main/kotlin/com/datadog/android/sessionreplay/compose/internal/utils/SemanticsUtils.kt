@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.utils
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.view.View
 import androidx.annotation.UiThread
@@ -111,6 +112,11 @@ internal class SemanticsUtils(
 
     internal fun resolveCornerRadius(shape: Shape, currentBounds: GlobalBounds, density: Density): Float =
         backgroundResolver.resolveCornerRadius(shape, currentBounds, density)
+
+    @UiThread
+    internal fun registerMemoryCallbacks(applicationContext: Context, internalLogger: InternalLogger) {
+        painterSnapshotResolver.registerMemoryCallbacks(applicationContext, internalLogger)
+    }
 
     internal fun resolveInnerBounds(
         semanticsNode: SemanticsNode,

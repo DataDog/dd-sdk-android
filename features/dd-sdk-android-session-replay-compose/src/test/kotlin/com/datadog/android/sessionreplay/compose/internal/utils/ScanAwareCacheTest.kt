@@ -146,6 +146,54 @@ internal class ScanAwareCacheTest {
         assertThat(hitsPerScan).containsExactly(0, 3, 3)
     }
 
+    @Test
+    fun `M evict least recently used values first, even ones read during this scan W trimToSize()`() {
+        // Given
+        val testedCache = cacheOf(slots = 4)
+        val fakeItems = List(4) { Item(fakeItemSize) }
+        fakeItems.forEachIndexed { key, item -> testedCache.put(key, item) }
+
+        // When
+        testedCache.trimToSize(2 * fakeItemSize)
+
+        // Then
+        assertThat(removedItems).containsExactly(fakeItems[0], fakeItems[1])
+        assertThat(testedCache.get(0)).isNull()
+        assertThat(testedCache.get(1)).isNull()
+        assertThat(testedCache.get(2)).isSameAs(fakeItems[2])
+        assertThat(testedCache.get(3)).isSameAs(fakeItems[3])
+    }
+
+    @Test
+    fun `M evict every value W trimToSize() { zero }`() {
+        // Given
+        val testedCache = cacheOf(slots = 3)
+        val fakeItems = List(3) { Item(fakeItemSize) }
+        fakeItems.forEachIndexed { key, item -> testedCache.put(key, item) }
+
+        // When
+        testedCache.trimToSize(0)
+
+        // Then
+        assertThat(removedItems).containsExactlyInAnyOrderElementsOf(fakeItems)
+        assertThat(fakeItems.indices.map { testedCache.get(it) }).containsOnlyNulls()
+    }
+
+    @Test
+    fun `M keep every value W trimToSize() { cache already small enough }`() {
+        // Given
+        val testedCache = cacheOf(slots = 2)
+        val fakeItems = List(2) { Item(fakeItemSize) }
+        fakeItems.forEachIndexed { key, item -> testedCache.put(key, item) }
+
+        // When
+        testedCache.trimToSize(2 * fakeItemSize)
+
+        // Then
+        assertThat(removedItems).isEmpty()
+        assertThat(testedCache.get(0)).isSameAs(fakeItems[0])
+    }
+
     private fun cacheOf(slots: Int) = ScanAwareCache<Int, Item>(
         maxSize = slots * fakeItemSize,
         sizeOf = { it.size },

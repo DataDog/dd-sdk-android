@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.utils
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.paint
@@ -40,6 +41,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -81,10 +83,22 @@ internal class PainterSnapshotResolverTest {
     @Mock
     private lateinit var mockInternalLogger: InternalLogger
 
+    @Mock
+    private lateinit var mockApplicationContext: Context
+
     @BeforeEach
     fun `set up`() {
         whenever(mockSemanticsNode.layoutInfo) doReturn mockLayoutInfo
         testedResolver = PainterSnapshotResolver(mockReflectionUtils, mockPainterBitmapSnapshotter)
+    }
+
+    @Test
+    fun `M register memory callbacks of the snapshotter W registerMemoryCallbacks()`() {
+        // When
+        testedResolver.registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
+
+        // Then
+        verify(mockPainterBitmapSnapshotter).registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
     }
 
     @ParameterizedTest

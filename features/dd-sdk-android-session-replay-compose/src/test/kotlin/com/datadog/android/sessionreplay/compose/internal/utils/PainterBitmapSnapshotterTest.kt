@@ -6,6 +6,9 @@
 
 package com.datadog.android.sessionreplay.compose.internal.utils
 
+import android.content.ComponentCallbacks
+import android.content.ComponentCallbacks2
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.runtime.State
@@ -45,6 +48,7 @@ import org.mockito.exceptions.base.MockitoException
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -74,6 +78,9 @@ internal class PainterBitmapSnapshotterTest {
 
     @Mock
     private lateinit var mockInternalLogger: InternalLogger
+
+    @Mock
+    private lateinit var mockApplicationContext: Context
 
     @Mock
     private lateinit var stubLayoutInfo: LayoutInfo
@@ -587,6 +594,89 @@ internal class PainterBitmapSnapshotterTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
+    fun `M drop every snapshot W trimMemory() { level asks to release everything }`(forge: Forge) {
+        // Given
+        val fakeLevel = forge.anElementFrom(
+            ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
+            ComponentCallbacks2.TRIM_MEMORY_COMPLETE,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        )
+
+        // When
+        val drawCounts = drawCountsAfterTrim(fakeLevel)
+
+        // Then
+        assertThat(drawCounts).containsOnly(2)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `M keep the most recently used half W trimMemory() { running low }`() {
+        // When
+        val drawCounts = drawCountsAfterTrim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+
+        // Then
+        assertThat(drawCounts).containsExactly(2, 2, 1, 1)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `M keep three quarters W trimMemory() { moderate }`(forge: Forge) {
+        // Given
+        val fakeLevel = forge.anElementFrom(
+            ComponentCallbacks2.TRIM_MEMORY_MODERATE,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+        )
+
+        // When
+        val drawCounts = drawCountsAfterTrim(fakeLevel)
+
+        // Then
+        assertThat(drawCounts).containsExactly(2, 1, 1, 1)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `M keep every snapshot W trimMemory() { interface hidden }`() {
+        // When
+        val drawCounts = drawCountsAfterTrim(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+
+        // Then
+        assertThat(drawCounts).containsOnly(1)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `M register callbacks that trim this snapshotter once W registerMemoryCallbacks() twice`() {
+        // Given
+        val fakeEntryBytes = fakeSnapshotBytes()
+        val testedSmallCache = PainterBitmapSnapshotter(SNAPSHOTS_PER_BUDGET * fakeEntryBytes)
+        whenever(mockSnapshot.allocationByteCount).thenReturn(fakeEntryBytes)
+        val fakePainter = RecordingPainter()
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> {
+                Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888)
+            }.thenReturn(mockSnapshot)
+            mockConstruction(Canvas::class.java).use {
+                testedSmallCache.snapshotMask(fakePainter)
+
+                // When
+                testedSmallCache.registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
+                testedSmallCache.registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
+                argumentCaptor<ComponentCallbacks> {
+                    verify(mockApplicationContext).registerComponentCallbacks(capture())
+                    (firstValue as ComponentCallbacks2).onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+                }
+                testedSmallCache.snapshotMask(fakePainter)
+
+                // Then
+                assertThat(fakePainter.drawCount).isEqualTo(2)
+            }
+        }
+    }
+
+    @Test
     fun `M clear observed state W snapshot() { cache has no room for the snapshot }`() {
         // Given
         val fakeEntryBytes = fakeSnapshotBytes()
@@ -677,6 +767,27 @@ internal class PainterBitmapSnapshotterTest {
             }
         }
         return snapshotter
+    }
+
+    // Fills a cache of SNAPSHOTS_PER_BUDGET snapshots with one snapshot per painter, trims it, then reads every
+    // snapshot again in the same order and returns how often each painter has been drawn.
+    private fun drawCountsAfterTrim(level: Int): List<Int> {
+        val fakeEntryBytes = fakeSnapshotBytes()
+        val testedSmallCache = PainterBitmapSnapshotter(SNAPSHOTS_PER_BUDGET * fakeEntryBytes)
+        whenever(mockSnapshot.allocationByteCount).thenReturn(fakeEntryBytes)
+        val fakePainters = List(SNAPSHOTS_PER_BUDGET) { RecordingPainter() }
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> {
+                Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888)
+            }.thenReturn(mockSnapshot)
+            mockConstruction(Canvas::class.java).use {
+                fakePainters.forEach { painter -> testedSmallCache.snapshotMask(painter) }
+
+                testedSmallCache.trimMemory(level)
+                fakePainters.forEach { painter -> testedSmallCache.snapshotMask(painter) }
+            }
+        }
+        return fakePainters.map { painter -> painter.drawCount }
     }
 
     // The bytes one snapshot takes in the cache, which is also the largest a snapshot may take in a cache that

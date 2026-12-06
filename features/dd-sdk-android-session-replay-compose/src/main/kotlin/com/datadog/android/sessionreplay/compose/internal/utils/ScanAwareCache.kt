@@ -51,6 +51,17 @@ internal class ScanAwareCache<K : Any, V : Any>(
         return true
     }
 
+    /**
+     * Evicts the least recently used values, including the ones read during the current scan, until the cache
+     * holds at most [size].
+     */
+    fun trimToSize(size: Int) {
+        while (totalSize > size) {
+            val victim = leastRecentlyUsed(evictableOnly = false) ?: break
+            remove(victim.key)
+        }
+    }
+
     private fun makeRoom(size: Int): Boolean {
         val missing = totalSize + size - maxSize
         return missing <= 0 || evict(missing)
@@ -63,7 +74,7 @@ internal class ScanAwareCache<K : Any, V : Any>(
         }
         var freed = 0
         while (freed < missing) {
-            val victim = leastRecentlyUsedEvictable() ?: break
+            val victim = leastRecentlyUsed(evictableOnly = true) ?: break
             remove(victim.key)
             freed += victim.size
         }
@@ -80,10 +91,11 @@ internal class ScanAwareCache<K : Any, V : Any>(
         return evictableSize
     }
 
-    private fun leastRecentlyUsedEvictable(): Entry<K, V>? {
+    private fun leastRecentlyUsed(evictableOnly: Boolean): Entry<K, V>? {
         var victim: Entry<K, V>? = null
         for (entry in entries.values) {
-            if (entry.scan != scan && (victim == null || entry.lastUsed < victim.lastUsed)) {
+            val mayEvict = !evictableOnly || entry.scan != scan
+            if (mayEvict && (victim == null || entry.lastUsed < victim.lastUsed)) {
                 victim = entry
             }
         }

@@ -6,6 +6,8 @@
 
 package com.datadog.android.sessionreplay.compose.integration
 
+import android.app.Application
+import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -181,6 +183,60 @@ internal class ComposeImageRecordingTest {
                 assertEquals(0, AndroidColor.alpha(recorded.getPixel(0, 0)))
             }
             assertEquals(Bitmap.Config.ALPHA_8, mask.config)
+            assertEquals(0, testedRecorder.pendingJobs)
+        } finally {
+            isDebugInspectorInfoEnabled = previousInspectorFlag
+        }
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `M_keepRecordingTintedIcon_W_map_afterTrimMemory`() {
+        // Given
+        val mask = Bitmap.createBitmap(32, 32, Bitmap.Config.ALPHA_8)
+        Canvas(mask).drawRect(8f, 8f, 24f, 24f, Paint().apply { color = AndroidColor.WHITE })
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val testedRecorder = ComposeRecordingTestFixture(context)
+        lateinit var card: ComposeView
+        val previousInspectorFlag = isDebugInspectorInfoEnabled
+        isDebugInspectorInfoEnabled = false
+        try {
+            composeTestRule.setContent {
+                AndroidView(
+                    factory = { viewContext ->
+                        ComposeView(viewContext).apply {
+                            card = this
+                            setContent {
+                                Box(Modifier.padding(16.dp)) {
+                                    Image(
+                                        mask.asImageBitmap(),
+                                        "icon",
+                                        Modifier.size(32.dp),
+                                        colorFilter = ColorFilter.tint(Color.Blue)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+            composeTestRule.waitForIdle()
+            val before = composeTestRule.runOnIdle { testedRecorder.map(card) }
+
+            // When
+            composeTestRule.runOnUiThread {
+                (context.applicationContext as Application).onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+            }
+            val after = composeTestRule.runOnIdle { testedRecorder.map(card) }
+
+            // Then
+            assertEquals(1, before.size)
+            assertEquals(1, after.size)
+            val recorded = testedRecorder.decode(after.single())
+            val center = recorded.getPixel(recorded.width / 2, recorded.height / 2)
+            assertSimilar(0, AndroidColor.red(center))
+            assertSimilar(0, AndroidColor.green(center))
+            assertSimilar(255, AndroidColor.blue(center))
             assertEquals(0, testedRecorder.pendingJobs)
         } finally {
             isDebugInspectorInfoEnabled = previousInspectorFlag

@@ -6,6 +6,8 @@
 
 package com.datadog.android.sessionreplay.compose.internal.utils
 
+import android.content.ComponentCallbacks2
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.annotation.UiThread
 import androidx.compose.runtime.snapshots.ObserverHandle
@@ -34,15 +36,50 @@ internal class PainterBitmapSnapshotter(
 ) {
     private val onStateChanged: (StateDependencies) -> Unit = { it.isChanged = true }
     private var isObservingState = false
+    private var isListeningToMemory = false
+    private val cacheBytes = maxCacheBytes.coerceAtLeast(1)
 
     private val cache = ScanAwareCache<CacheKey, CachedSnapshot>(
-        maxSize = maxCacheBytes.coerceAtLeast(1),
+        maxSize = cacheBytes,
         sizeOf = { it.sizeBytes },
         onRemoved = { stateObserver.clear(it.dependencies) }
     )
 
     // Larger snapshots would not stay cached, so they would be redrawn on the main thread at every capture.
     private val maxSnapshotBytes = maxCacheBytes / MIN_CACHED_SNAPSHOTS
+
+    /**
+     * Trims the cache when the system runs low on memory, until this snapshotter is garbage collected.
+     * Does nothing once it is registered.
+     */
+    @UiThread
+    fun registerMemoryCallbacks(applicationContext: Context, internalLogger: InternalLogger) {
+        if (!isListeningToMemory) {
+            applicationContext.registerComponentCallbacks(
+                SnapshotMemoryCallbacks(applicationContext, WeakReference(this), internalLogger)
+            )
+            isListeningToMemory = true
+        }
+    }
+
+    // The levels and the share of the cache they keep match the caches of the Session Replay module.
+    // Some levels are no longer sent after API 34, but older versions still send them.
+    @UiThread
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int) {
+        when (level) {
+            ComponentCallbacks2.TRIM_MEMORY_MODERATE,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> cache.trimToSize(shareOfCache(MODERATE_PERCENT))
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> cache.trimToSize(shareOfCache(LOW_PERCENT))
+            ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> Unit
+            ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
+            ComponentCallbacks2.TRIM_MEMORY_COMPLETE,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> cache.trimToSize(0)
+            else -> cache.trimToSize(0)
+        }
+    }
+
+    private fun shareOfCache(percent: Int): Int = (cacheBytes.toLong() * percent / PERCENT_DENOMINATOR).toInt()
 
     /**
      * Draws [painter] into a new ARGB_8888 bitmap, reusing the previous snapshot while its inputs
@@ -209,6 +246,9 @@ internal class PainterBitmapSnapshotter(
         const val MIN_ENTRY_BYTES = 4096
         const val MIN_CACHED_SNAPSHOTS = 4
         const val ARGB_8888_BYTES = 4
+        const val MODERATE_PERCENT = 75
+        const val LOW_PERCENT = 50
+        const val PERCENT_DENOMINATOR = 100
     }
 }
 

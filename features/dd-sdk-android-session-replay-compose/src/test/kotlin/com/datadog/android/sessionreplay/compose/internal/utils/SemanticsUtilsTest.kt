@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.utils
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.view.View
 import androidx.compose.animation.core.AnimationState
@@ -129,6 +130,9 @@ internal class SemanticsUtilsTest {
 
     @Mock
     private lateinit var mockCoordinates: LayoutCoordinates
+
+    @Mock
+    private lateinit var mockApplicationContext: Context
 
     @Mock
     private lateinit var mockOnDraw: Any
@@ -362,6 +366,15 @@ internal class SemanticsUtilsTest {
 
         // Then
         assertThat(result).isEqualTo(fakeColor.value.toLong())
+    }
+
+    @Test
+    fun `M register memory callbacks of the painter snapshot resolver W registerMemoryCallbacks()`() {
+        // When
+        testedSemanticsUtils.registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
+
+        // Then
+        verify(mockPainterSnapshotResolver).registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
     }
 
     @Test
