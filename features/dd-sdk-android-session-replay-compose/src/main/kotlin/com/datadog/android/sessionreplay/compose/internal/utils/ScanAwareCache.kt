@@ -128,8 +128,8 @@ internal class ScanAwareCache<K : Any, V : Any>(
 
     internal companion object {
         // Captures are at least 64 ms apart while the screen changes, so this keeps the values of a screen that is
-        // shown through slow captures, and still releases a screen that was left within a couple of seconds.
-        const val PROTECTION_TIME_NS = 2_000_000_000L
+        // shown through slow captures, and still releases a screen that was left within half a second.
+        const val PROTECTION_TIME_NS = 500_000_000L
     }
 }
 

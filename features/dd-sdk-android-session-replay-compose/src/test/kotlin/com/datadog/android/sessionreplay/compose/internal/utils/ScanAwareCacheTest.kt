@@ -303,6 +303,45 @@ internal class ScanAwareCacheTest {
         assertThat(removedItems).containsExactlyInAnyOrderElementsOf(fakeOldItems)
     }
 
+    @Test
+    fun `M serve every cached value W get() { captures inside the protection time, new value first }`() {
+        // Given
+        val testedCache = cacheOf(slots = 3)
+
+        // When
+        val hitsPerCapture = List(6) { capture ->
+            fakeNowNs += ScanAwareCache.PROTECTION_TIME_NS - 1
+            captureStartingWithNewValue(testedCache, newKey = 100 + capture)
+        }
+
+        // Then
+        assertThat(hitsPerCapture.takeLast(4)).containsOnly(3)
+    }
+
+    @Test
+    fun `M serve fewer cached values W get() { captures beyond the protection time, new value first }`() {
+        // Given
+        val testedCache = cacheOf(slots = 3)
+
+        // When
+        val hitsPerCapture = List(6) { capture ->
+            fakeNowNs += ScanAwareCache.PROTECTION_TIME_NS
+            captureStartingWithNewValue(testedCache, newKey = 100 + capture)
+        }
+
+        // Then
+        assertThat(hitsPerCapture.takeLast(4).sum()).isLessThan(3 * 4)
+    }
+
+    private fun captureStartingWithNewValue(testedCache: ScanAwareCache<Int, Item>, newKey: Int): Int {
+        if (testedCache.get(newKey) == null) testedCache.put(newKey, Item(fakeItemSize))
+        return (0 until 5).count { key ->
+            (testedCache.get(key) != null).also { cached ->
+                if (!cached) testedCache.put(key, Item(fakeItemSize))
+            }
+        }
+    }
+
     private fun cacheOf(slots: Int) = ScanAwareCache<Int, Item>(
         maxSize = slots * fakeItemSize,
         sizeOf = { it.size },
