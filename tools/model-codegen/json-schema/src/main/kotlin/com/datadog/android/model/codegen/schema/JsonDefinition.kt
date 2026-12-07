@@ -16,6 +16,8 @@ import com.google.gson.annotations.SerializedName
  * after reading. The nested definition retains the additional properties' mutability in [readOnly].
  * @property source Original parsed node used to identify explicit references after normalization.
  * It is null on parsed nodes and on synthetic nodes introduced while merging compositions.
+ * @property referenced Whether this use resolves a `$ref`, including a transparent `allOf` wrapper.
+ * Referenced definitions need a shared declaration scope rather than a particular property's owner.
  */
 internal data class JsonDefinition(
     @SerializedName("title") val title: String?,
@@ -37,7 +39,8 @@ internal data class JsonDefinition(
     @SerializedName("readOnly") val readOnly: Boolean?,
     @SerializedName("additionalProperties") val additionalProperties: Any?,
     @SerializedName("default") val default: Any?,
-    @Transient val source: JsonDefinition?
+    @Transient val source: JsonDefinition?,
+    @Transient val referenced: Boolean
 ) {
 
     fun isEnum(): Boolean = !enum.isNullOrEmpty()
@@ -71,7 +74,8 @@ internal data class JsonDefinition(
             readOnly = null,
             additionalProperties = null,
             default = null,
-            source = null
+            source = null,
+            referenced = false
         )
 
         val ANY = JsonDefinition(
@@ -94,7 +98,8 @@ internal data class JsonDefinition(
             readOnly = null,
             additionalProperties = null,
             default = null,
-            source = null
+            source = null,
+            referenced = false
         )
     }
 }

@@ -5,6 +5,9 @@
  */
 @file:Suppress("StringLiteralDuplication")
 
+import com.datadog.android.model.codegen.annotations.ConstructorVisibility
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
+import com.datadog.gradle.plugin.jsonschemanew.GenerateJsonSchemaTask
 import com.datadog.gradle.utils.cloneRumEventsFormat
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import com.datadog.gradle.utils.createRumEventsFormatCloneTask
@@ -126,6 +129,33 @@ tasks.register("cloneSessionReplaySchemas") {
 createJsonModelsGenerationTask("generateSessionReplayModels") {
     inputDirPath = "src/main/json/schemas"
     targetPackageName = "com.datadog.android.sessionreplay.model"
+}
+
+val generateNewSessionReplayModels = tasks.register<GenerateJsonSchemaTask>("generateNewSessionReplayModels") {
+    inputDir.set(layout.projectDirectory.dir("src/main/json/schemas"))
+    inputFiles.set(
+        listOf(
+            "session-replay-mobile-schema.json" to "NewMobileSegment",
+            "resource-hashes-entry.json" to "NewResourceHashesEntry",
+            "resource-metadata-schema.json" to "NewResourceMetadata"
+        ).map { (file, name) ->
+            file to ModelCodegenConfig(
+                json = true,
+                builder = true,
+                name = name,
+                constructorVisibility = ConstructorVisibility.PRIVATE
+            )
+        }
+    )
+    targetPackageName.set("com.datadog.android.sessionreplay.model")
+    destinationGenDirectory.set(layout.buildDirectory.dir("generated/generateNewSessionReplayModels"))
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.kotlin?.addGeneratedSourceDirectory(
+        generateNewSessionReplayModels,
+        GenerateJsonSchemaTask::destinationGenDirectory
+    )
 }
 
 datadogBuild {

@@ -1,0 +1,78 @@
+{
+  "title": "OwnedModels",
+  "type": "object",
+  "$defs": {
+    "shared": {
+      "type": "object",
+      "properties": { "label": { "type": "string" } },
+      "required": ["label"]
+    }
+  },
+  "properties": {
+    "first": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "value": { "type": "string" },
+            "status": { "type": "string", "enum": ["on", "off"] }
+          },
+          "required": ["value", "status"]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "id": { "type": "integer" } },
+            "required": ["id"]
+          }
+        },
+        "choice": {
+          "oneOf": [
+            {
+              "title": "Inline",
+              "type": "object",
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "properties": { "value": { "type": "string" } },
+                  "required": ["value"]
+                }
+              },
+              "required": ["data"]
+            },
+            { "type": "string" }
+          ]
+        },
+        "shared": { "$ref": "#/$defs/shared" },
+        "groups": { "$ref": "#/properties/groups" }
+      },
+      "required": ["data", "items", "choice", "shared", "groups"]
+    },
+    "second": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "value": { "type": "string" },
+            "status": { "type": "string", "enum": ["on", "off"] }
+          },
+          "required": ["value", "status"]
+        },
+        "shared": { "$ref": "#/$defs/shared" }
+      },
+      "required": ["data", "shared"]
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": { "id": { "type": "string" } },
+        "required": ["id"]
+      }
+    }
+  },
+  "required": ["first", "second", "groups"]
+}

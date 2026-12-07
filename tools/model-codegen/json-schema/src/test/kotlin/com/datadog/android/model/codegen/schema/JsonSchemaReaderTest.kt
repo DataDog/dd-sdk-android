@@ -13,6 +13,31 @@ import java.io.File
 internal class JsonSchemaReaderTest {
 
     @Test
+    fun `M preserve reference ownership through transparent wrappers W readSchema()`() {
+        // Given
+        val testedReader = JsonSchemaReader()
+
+        // When
+        val definition = testedReader.readSchema(fixture("/jsonschemanew/distinct-definitions.json"))
+
+        // Then
+        val properties = checkNotNull(definition.properties)
+        val first = properties.getValue("first")
+        val firstSource = checkNotNull(first.source)
+        assertThat(definition.referenced).isFalse()
+        assertThat(first.referenced).isTrue()
+        listOf("firstAgain", "firstAlias", "firstWrapped", "firstNestedWrapper").forEach { name ->
+            val alias = properties.getValue(name)
+            assertThat(alias.referenced).isTrue()
+            assertThat(alias.source).isSameAs(firstSource)
+        }
+        val extended = properties.getValue("extended")
+        assertThat(extended.referenced).isFalse()
+        assertThat(extended.source).isNotSameAs(firstSource)
+        assertThat(checkNotNull(extended.properties).keys).containsExactly("value", "extra")
+    }
+
+    @Test
     fun `M preserve required fields mutability constants and additional properties W readSchema()`() {
         // Given
         val testedReader = JsonSchemaReader()

@@ -46,7 +46,11 @@ entries; there is no separate schema type hierarchy between these steps.
 
 Separate schema declarations produce separate Kotlin types, even when their fields,
 enum values, or union alternatives are identical. Explicit `$ref` uses share their
-referenced declaration within each root. Name collisions receive numeric suffixes.
+referenced declaration within each root. Inline objects, enums and unions are nested
+inside the class containing their property, including inline array items. Referenced
+types use a shared scope directly under the root; union variants stay inside their
+sealed class. Numeric suffixes resolve name collisions only within the same enclosing
+class, so separate records can each declare their own `Data` type.
 
 ## Annotated Kotlin input
 

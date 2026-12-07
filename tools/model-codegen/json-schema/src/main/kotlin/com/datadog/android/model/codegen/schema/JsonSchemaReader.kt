@@ -221,7 +221,7 @@ internal class JsonSchemaReader(
         !definition.ref.isNullOrBlank() -> {
             val reference = findDefinitionReference(definition.ref, fromFile)
                 ?: error("Definition reference not found: ${definition.ref}.")
-            transform(reference.definition, reference.typeName, reference.fromFile)
+            transform(reference.definition, reference.typeName, reference.fromFile).copy(referenced = true)
         }
         definition.type == JsonType.OBJECT || !definition.required.isNullOrEmpty() ->
             generateDataClass(typeName, definition, fromFile)
@@ -280,7 +280,8 @@ internal class JsonSchemaReader(
             definition.required.isNullOrEmpty() && definition.oneOf.isNullOrEmpty() &&
             definition.anyOf.isNullOrEmpty() && definition.items == null && definition.uniqueItems == null
         return if (wrapsSingleDefinition) {
-            merged.copy(source = normalized.single().source)
+            val wrapped = normalized.single()
+            merged.copy(source = wrapped.source, referenced = wrapped.referenced)
         } else {
             merged
         }
@@ -330,10 +331,14 @@ internal class JsonSchemaReader(
     }
 
     private fun mergeProperty(first: JsonDefinition, second: JsonDefinition): JsonDefinition =
-        if (first == second) {
-            if (first.source === second.source) first else first.copy(source = null)
+        if (first.copy(referenced = false) == second.copy(referenced = false)) {
+            if (first.source === second.source) {
+                first.copy(referenced = first.referenced || second.referenced)
+            } else {
+                first.copy(source = null, referenced = false)
+            }
         } else {
-            mergeTypes(first, second).copy(readOnly = true, default = null, source = null)
+            mergeTypes(first, second).copy(readOnly = true, default = null, source = null, referenced = false)
         }
 
     private fun mergeDescription(first: JsonDefinition, second: JsonDefinition): String =

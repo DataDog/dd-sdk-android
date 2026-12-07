@@ -168,6 +168,95 @@ internal class SchemaModelMapperTest {
     }
 
     @Test
+    fun `M nest inline objects enums and array items under their owners W map()`() {
+        // Given
+        val definition = readFixture("/jsonschemanew/owned-definitions.json")
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
+
+        // When
+        val models = testedMapper.map(definition)
+
+        // Then
+        val root = models.getValue(name("OwnedModels"))
+        val first = models.getValue(name("OwnedModels", "First"))
+        val second = models.getValue(name("OwnedModels", "Second"))
+        val firstDataName = name("OwnedModels", "First", "Data")
+        val secondDataName = name("OwnedModels", "Second", "Data")
+        assertThat(root.children).containsExactly(
+            first.targetName,
+            second.targetName,
+            name("OwnedModels", "Group"),
+            name("OwnedModels", "Shared")
+        )
+        assertThat(first.children).containsExactly(
+            firstDataName,
+            name("OwnedModels", "First", "Item"),
+            name("OwnedModels", "First", "Choice")
+        )
+        assertThat(second.children).containsExactly(secondDataName)
+        assertThat(first.properties.single { it.name == "data" }.type).isEqualTo(firstDataName)
+        assertThat(second.properties.single { it.name == "data" }.type).isEqualTo(secondDataName)
+        assertThat(first.properties.single { it.name == "items" }.type)
+            .isEqualTo(LIST.parameterizedBy(name("OwnedModels", "First", "Item")))
+        assertThat(models.getValue(firstDataName).supertypes).isEmpty()
+        assertThat(models.getValue(secondDataName).supertypes).isEmpty()
+        listOf(firstDataName, secondDataName).forEach { dataName ->
+            val statusName = dataName.nestedClass("Status")
+            val data = models.getValue(dataName)
+            assertThat(data.children).containsExactly(statusName)
+            assertThat(data.properties.single { it.name == "status" }.type).isEqualTo(statusName)
+            assertThat(models.getValue(statusName).kind).isEqualTo(ModelKind.ENUM)
+        }
+        assertThat(models.keys).doesNotContain(name("OwnedModels", "Data"), name("OwnedModels", "Data1"))
+    }
+
+    @Test
+    fun `M separate inline ownership from union inheritance W map()`() {
+        // Given
+        val definition = readFixture("/jsonschemanew/owned-definitions.json")
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
+
+        // When
+        val models = testedMapper.map(definition)
+
+        // Then
+        val choiceName = name("OwnedModels", "First", "Choice")
+        val variantName = choiceName.nestedClass("Inline")
+        val dataName = variantName.nestedClass("Data")
+        val choice = models.getValue(choiceName)
+        val variant = models.getValue(variantName)
+        assertThat(choice.variants).containsExactly(variantName, choiceName.nestedClass("String"))
+        assertThat(choice.children).isEqualTo(choice.variants)
+        assertThat(variant.supertypes).containsExactly(SupertypeModel(choiceName, isInterface = false))
+        assertThat(variant.children).containsExactly(dataName)
+        assertThat(variant.properties.single().type).isEqualTo(dataName)
+        assertThat(models.getValue(dataName).supertypes).isEmpty()
+    }
+
+    @Test
+    fun `M share referenced definitions across owners W map() {reference precedes inline declaration}`() {
+        // Given
+        val definition = readFixture("/jsonschemanew/owned-definitions.json")
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
+
+        // When
+        val models = testedMapper.map(definition)
+
+        // Then
+        val root = models.getValue(name("OwnedModels"))
+        val first = models.getValue(name("OwnedModels", "First"))
+        val second = models.getValue(name("OwnedModels", "Second"))
+        val sharedName = name("OwnedModels", "Shared")
+        val groupsType = LIST.parameterizedBy(name("OwnedModels", "Group"))
+        assertThat(first.properties.single { it.name == "shared" }.type).isEqualTo(sharedName)
+        assertThat(second.properties.single { it.name == "shared" }.type).isEqualTo(sharedName)
+        assertThat(root.properties.single { it.name == "groups" }.type).isEqualTo(groupsType)
+        assertThat(first.properties.single { it.name == "groups" }.type).isEqualTo(groupsType)
+        assertThat(models.keys.filter { it.simpleName == "Shared" }).containsExactly(sharedName)
+        assertThat(models.keys.filter { it.simpleName == "Group" }).containsExactly(name("OwnedModels", "Group"))
+    }
+
+    @Test
     fun `M keep identical named objects enums and unions distinct W map()`() {
         // Given
         val definition = readFixture("/jsonschemanew/distinct-definitions.json")

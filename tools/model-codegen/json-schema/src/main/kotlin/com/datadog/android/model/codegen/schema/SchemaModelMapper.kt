@@ -27,6 +27,7 @@ import com.squareup.kotlinpoet.STRING
 import com.squareup.kotlinpoet.TypeName
 import java.math.BigDecimal
 import java.util.ArrayDeque
+import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.Locale
 
@@ -43,27 +44,39 @@ internal class SchemaModelMapper(
     fun map(definition: JsonDefinition): Map<ClassName, ModelSpec> = MappingSession().map(definition)
 
     private inner class MappingSession {
-        private val declarations =
-            IdentityHashMap<JsonDefinition, IdentityHashMap<RegisteredType?, RegisteredType>>()
+        private val declarations = IdentityHashMap<JsonDefinition, MutableMap<DeclarationScope, RegisteredType>>()
+        private val referencedDefinitions = Collections.newSetFromMap(IdentityHashMap<JsonDefinition, Boolean>())
         private val pending = ArrayDeque<RegisteredType>()
-        private val allocatedTypes = mutableSetOf<ClassName>()
+        private val registeredTypes = linkedMapOf<ClassName, RegisteredType>()
         private val models = linkedMapOf<ClassName, ModelSpec>()
-        private lateinit var rootName: ClassName
+        private lateinit var root: RegisteredType
 
         fun map(definition: JsonDefinition): Map<ClassName, ModelSpec> {
             require(definition.isObject() || definition.isUnion()) { "Top level type $definition is not supported" }
-            rootName = ClassName(packageName, definition.typeName())
-            val root = RegisteredType(rootName, definition)
+            collectReferences(definition)
+            root = RegisteredType(
+                name = ClassName(packageName, definition.typeName()),
+                definition = definition,
+                owner = null,
+                supertype = null
+            )
             remember(definition, root)
-            val children = mutableListOf<ClassName>()
             while (pending.isNotEmpty()) {
-                val registered = pending.removeFirst()
-                emit(registered)
-                if (registered.parent == null && registered !== root) children += registered.name
+                emit(pending.removeFirst())
             }
-            val rootModel = models.getValue(root.name)
-            models[root.name] = rootModel.copy(children = rootModel.children + children)
-            return models
+            val childrenByOwner = registeredTypes.values.groupBy { it.owner?.name }
+            return models.mapValues { (name, model) ->
+                model.copy(children = childrenByOwner[name].orEmpty().map { it.name })
+            }
+        }
+
+        private fun collectReferences(definition: JsonDefinition, throughArray: Boolean = false) {
+            val referenced = definition.referenced || throughArray
+            if (referenced) referencedDefinitions += definition.source ?: definition
+            definition.items?.let { collectReferences(it, throughArray = referenced) }
+            definition.properties.orEmpty().values.forEach { collectReferences(it) }
+            definition.oneOf.orEmpty().forEach { collectReferences(it) }
+            (definition.additionalProperties as? JsonDefinition)?.let { collectReferences(it) }
         }
 
         private fun emit(registered: RegisteredType) {
@@ -78,12 +91,12 @@ internal class SchemaModelMapper(
 
         private fun objectModel(registered: RegisteredType): ModelSpec {
             val definition = registered.definition
-            val supertypes = registered.parent?.let {
+            val supertypes = registered.supertype?.let {
                 listOf(SupertypeModel(it.name, isInterface = false))
             }.orEmpty()
             val properties = definition.properties.orEmpty().map { (wireName, property) ->
                 val constant = property.constant != null
-                val type = typeName(property).copy(
+                val type = typeName(property, registered).copy(
                     nullable = property.type == JsonType.NULL ||
                         (!constant && wireName !in definition.required.orEmpty())
                 )
@@ -109,7 +122,13 @@ internal class SchemaModelMapper(
                 var fieldName = "additionalProperties"
                 while (properties.any { it.name == fieldName }) fieldName += "_"
                 val map = if (additional.readOnly == true) MAP else MUTABLE_MAP
-                val value = if (additional.isPrimitive()) typeName(additional) else ANY.copy(nullable = true)
+                val value = if (additional.isPrimitive()) {
+                    additional.type.asKotlinTypeName()
+                } else {
+                    ANY.copy(
+                        nullable = true
+                    )
+                }
                 properties += PropertyModel(
                     name = fieldName,
                     jsonName = fieldName,
@@ -138,14 +157,13 @@ internal class SchemaModelMapper(
             val name = registered.name
             val variants = definition.oneOf.orEmpty().map { option ->
                 require(option.isObject() || option.isPrimitive()) { "Cannot create a union variant for $option" }
-                register(option, parent = registered).name
+                register(option, owner = registered, supertype = registered).name
             }.distinct()
             return model(
                 name,
                 ModelKind.SEALED_CLASS,
                 definition.description,
                 emptyList(),
-                children = variants,
                 variants = variants
             )
         }
@@ -169,7 +187,7 @@ internal class SchemaModelMapper(
                     overrides = false
                 )
             ),
-            supertypes = listOf(SupertypeModel(checkNotNull(registered.parent).name, isInterface = false))
+            supertypes = listOf(SupertypeModel(checkNotNull(registered.supertype).name, isInterface = false))
         )
 
         private fun enumModel(definition: JsonDefinition, name: ClassName): ModelSpec = model(
@@ -195,7 +213,6 @@ internal class SchemaModelMapper(
             properties: List<PropertyModel>,
             enumEntries: List<EnumEntryModel> = emptyList(),
             supertypes: List<SupertypeModel> = emptyList(),
-            children: List<ClassName> = emptyList(),
             variants: List<ClassName> = emptyList()
         ): ModelSpec = ModelSpec(
             sourceName = name,
@@ -207,48 +224,53 @@ internal class SchemaModelMapper(
             properties = properties,
             enumEntries = enumEntries,
             supertypes = supertypes,
-            children = children,
+            children = emptyList(),
             variants = variants,
             doc = description.asDoc(),
             generateBuilder = config.builder,
             constructorVisibility = constructorVisibility
         )
 
-        private fun typeName(definition: JsonDefinition): TypeName = when {
-            definition.isEnum() || definition.isUnion() || definition.isObject() -> register(definition).name
+        private fun typeName(definition: JsonDefinition, owner: RegisteredType): TypeName = when {
+            definition.isEnum() || definition.isUnion() || definition.isObject() -> register(definition, owner).name
             definition.type == JsonType.ARRAY -> {
                 val collection = if (definition.uniqueItems == true) SET else LIST
-                collection.parameterizedBy(typeName(definition.items ?: JsonDefinition.EMPTY))
+                collection.parameterizedBy(typeName(definition.items ?: JsonDefinition.EMPTY, owner))
             }
             definition.type == null || definition.type == JsonType.NULL -> NOTHING
             else -> definition.type.asKotlinTypeName()
         }
 
-        private fun register(definition: JsonDefinition, parent: RegisteredType? = null): RegisteredType {
-            lookup(definition, parent)?.let { return it }
+        private fun register(
+            definition: JsonDefinition,
+            owner: RegisteredType,
+            supertype: RegisteredType? = null
+        ): RegisteredType {
+            val source = definition.source ?: definition
+            val declarationOwner = if (supertype == null && source in referencedDefinitions) root else owner
+            val scope = DeclarationScope(declarationOwner.name, supertype?.name)
+            declarations[source]?.get(scope)?.let { return it }
             val requestedName = if (definition.isPrimitive()) definition.type.primitiveName() else definition.typeName()
-            val name = uniqueName(parent?.name ?: rootName, requestedName)
-            return RegisteredType(name, definition.copy(title = name.simpleName), parent)
+            val name = uniqueName(declarationOwner.name, requestedName)
+            return RegisteredType(name, definition.copy(title = name.simpleName), declarationOwner, supertype)
                 .also { remember(definition, it) }
         }
 
         private fun uniqueName(scope: ClassName, requestedName: String): ClassName {
             var name = scope.nestedClass(requestedName)
             var suffix = 0
-            while (name in allocatedTypes) {
+            while (name in registeredTypes) {
                 suffix++
                 name = scope.nestedClass("$requestedName$suffix")
             }
             return name
         }
 
-        private fun lookup(definition: JsonDefinition, parent: RegisteredType?): RegisteredType? =
-            declarations[definition.source ?: definition]?.get(parent)
-
         private fun remember(definition: JsonDefinition, registered: RegisteredType) {
             val source = definition.source ?: definition
-            declarations.getOrPut(source) { IdentityHashMap() }[registered.parent] = registered
-            allocatedTypes += registered.name
+            val scope = DeclarationScope(registered.owner?.name, registered.supertype?.name)
+            declarations.getOrPut(source) { mutableMapOf() }[scope] = registered
+            registeredTypes[registered.name] = registered
             pending.addLast(registered)
         }
     }
@@ -256,8 +278,12 @@ internal class SchemaModelMapper(
     private class RegisteredType(
         val name: ClassName,
         val definition: JsonDefinition,
-        val parent: RegisteredType? = null
+        val owner: RegisteredType?,
+        val supertype: RegisteredType?
     )
+
+    // Sharing a schema declaration must not change its enclosing class or sealed superclass.
+    private data class DeclarationScope(val owner: ClassName?, val supertype: ClassName?)
 
     private fun constantLiteral(definition: JsonDefinition): String = when (definition.type) {
         JsonType.STRING -> JsonPrimitive(definition.constant.toString()).toString()

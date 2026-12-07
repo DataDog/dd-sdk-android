@@ -101,19 +101,19 @@ internal class NewModelSerializationTest {
         val expectedIndex = ResourceEvent.Path.Long(fakeIndex).toJson()
 
         // When
-        val text = NewResourceEvent.Path.String.Builder(fakeValue).build()
-        val index = NewResourceEvent.Path.Long.Builder(fakeIndex).build()
-        val textJson = NewResourceEvent.Path.JsonAdapter.toJson(text)
-        val indexJson = NewResourceEvent.Path.JsonAdapter.toJson(index)
-        val decodedText = NewResourceEvent.Path.JsonAdapter.fromJsonElement(textJson)
-        val decodedIndex = NewResourceEvent.Path.JsonAdapter.fromJsonElement(indexJson)
+        val text = NewResourceEvent.Graphql.Error.Path.String.Builder(fakeValue).build()
+        val index = NewResourceEvent.Graphql.Error.Path.Long.Builder(fakeIndex).build()
+        val textJson = NewResourceEvent.Graphql.Error.Path.JsonAdapter.toJson(text)
+        val indexJson = NewResourceEvent.Graphql.Error.Path.JsonAdapter.toJson(index)
+        val decodedText = NewResourceEvent.Graphql.Error.Path.JsonAdapter.fromJsonElement(textJson)
+        val decodedIndex = NewResourceEvent.Graphql.Error.Path.JsonAdapter.fromJsonElement(indexJson)
 
         // Then
         assertThat(textJson).isEqualTo(expectedText)
         assertThat(indexJson).isEqualTo(expectedIndex)
-        assertThat(decodedText).isInstanceOf(NewResourceEvent.Path.String::class.java)
-        assertThat((decodedText as NewResourceEvent.Path.String).item).isEqualTo(fakeValue)
-        assertThat(decodedIndex).isInstanceOf(NewResourceEvent.Path.Long::class.java)
-        assertThat((decodedIndex as NewResourceEvent.Path.Long).item).isEqualTo(fakeIndex)
+        assertThat(decodedText).isInstanceOf(NewResourceEvent.Graphql.Error.Path.String::class.java)
+        assertThat((decodedText as NewResourceEvent.Graphql.Error.Path.String).item).isEqualTo(fakeValue)
+        assertThat(decodedIndex).isInstanceOf(NewResourceEvent.Graphql.Error.Path.Long::class.java)
+        assertThat((decodedIndex as NewResourceEvent.Graphql.Error.Path.Long).item).isEqualTo(fakeIndex)
     }
 }

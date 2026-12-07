@@ -33,6 +33,9 @@ uses the builder-only KSP annotation, alongside `noopfactory`. The SDK includes 
 generator through build-logic's settings for Gradle and IDE import.
 Maven Local and a separate prototype checkout are not required.
 
+The [Session Replay experiment](../../../../../../../../../features/dd-sdk-android-session-replay/README.md#generated-model-experiment)
+uses the same generator for its three schema roots, with `New`-prefixed names.
+
 ## Registering another task
 
 ```kotlin
@@ -91,8 +94,14 @@ reader resolves references and merges `allOf`. It retains the existing lowering
 conventions: `anyOf` follows `oneOf`, and a union containing an array becomes its
 first array alternative. This is not a full JSON Schema validator.
 
+Inline objects, enums and unions are nested under the class containing their
+property; inline array items follow the same rule. Explicit `$ref` targets share
+declarations directly under the root, while union variants stay inside their sealed
+class. For example, each Session Replay record has its own nested `Data` class.
+
 Optional builder properties default to null, additional-property maps start empty,
-and other non-null, nonconstant properties require setters. Constants and enum
+and other non-null, nonconstant properties are required constructor arguments in
+alphabetical order for both builders and Kotlin factories. Constants and enum
 wire values come from schema metadata. Constructor default expressions are not
 generated.
 

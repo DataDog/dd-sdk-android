@@ -1522,6 +1522,1542 @@ public final class com/datadog/android/sessionreplay/model/MobileSegment$Wirefra
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/MobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Companion;
+	public synthetic fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;JJJLjava/lang/Long;Ljava/lang/Boolean;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getApplication ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;
+	public final fun getEnd ()J
+	public final fun getHasFullSnapshot ()Ljava/lang/Boolean;
+	public final fun getIndexInView ()Ljava/lang/Long;
+	public final fun getRecords ()Ljava/util/List;
+	public final fun getRecordsCount ()J
+	public final fun getSession ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;
+	public final fun getSource ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public final fun getStart ()J
+	public final fun getView ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Application {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getId ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Application$Builder {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;
+	public final fun getId ()Ljava/lang/String;
+	public final fun setId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application$Builder;
+	public final synthetic fun setId (Ljava/lang/String;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Application$Companion {
+	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Builder {
+	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;JLjava/util/List;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$View;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment;
+	public final fun getApplication ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;
+	public final fun getEnd ()J
+	public final fun getHasFullSnapshot ()Ljava/lang/Boolean;
+	public final fun getIndexInView ()Ljava/lang/Long;
+	public final fun getRecords ()Ljava/util/List;
+	public final fun getRecordsCount ()J
+	public final fun getSession ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;
+	public final fun getSource ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public final fun getStart ()J
+	public final fun getView ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;
+	public final fun setApplication (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Builder;
+	public final synthetic fun setApplication (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;)V
+	public final fun setEnd (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Builder;
+	public final synthetic fun setEnd (J)V
+	public final fun setHasFullSnapshot (Ljava/lang/Boolean;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Builder;
+	public final synthetic fun setHasFullSnapshot (Ljava/lang/Boolean;)V
+	public final fun setIndexInView (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Builder;
+	public final synthetic fun setIndexInView (Ljava/lang/Long;)V
+	public final fun setRecords (Ljava/util/List;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Builder;
+	public final synthetic fun setRecords (Ljava/util/List;)V
+	public final fun setRecordsCount (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Builder;
+	public final synthetic fun setRecordsCount (J)V
+	public final fun setSession (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Builder;
+	public final synthetic fun setSession (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;)V
+	public final fun setSource (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Builder;
+	public final synthetic fun setSource (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;)V
+	public final fun setStart (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Builder;
+	public final synthetic fun setStart (J)V
+	public final fun setView (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Builder;
+	public final synthetic fun setView (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Companion {
+	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;JLjava/util/List;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$View;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment;
+}
+
+public abstract class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData {
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Companion;
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAdds ()Ljava/util/List;
+	public final fun getRemoves ()Ljava/util/List;
+	public final fun getSource ()J
+	public final fun getUpdates ()Ljava/util/List;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add$Companion;
+	public synthetic fun <init> (Ljava/lang/Long;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getPreviousId ()Ljava/lang/Long;
+	public final fun getWireframe ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add$Builder {
+	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add;
+	public final fun getPreviousId ()Ljava/lang/Long;
+	public final fun getWireframe ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;
+	public final fun setPreviousId (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add$Builder;
+	public final synthetic fun setPreviousId (Ljava/lang/Long;)V
+	public final fun setWireframe (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add$Builder;
+	public final synthetic fun setWireframe (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add$Companion {
+	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Builder {
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData;
+	public final fun getAdds ()Ljava/util/List;
+	public final fun getRemoves ()Ljava/util/List;
+	public final fun getUpdates ()Ljava/util/List;
+	public final fun setAdds (Ljava/util/List;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Builder;
+	public final synthetic fun setAdds (Ljava/util/List;)V
+	public final fun setRemoves (Ljava/util/List;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Builder;
+	public final synthetic fun setRemoves (Ljava/util/List;)V
+	public final fun setUpdates (Ljava/util/List;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Builder;
+	public final synthetic fun setUpdates (Ljava/util/List;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Companion {
+	public final synthetic fun invoke (Ljava/util/List;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove$Companion;
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getId ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove$Builder {
+	public fun <init> (J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove;
+	public final fun getId ()J
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove$Builder;
+	public final synthetic fun setId (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove$Companion {
+	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$Companion;
+	public synthetic fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;JLjava/lang/Number;Ljava/lang/Number;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getPointerEventType ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
+	public final fun getPointerId ()J
+	public final fun getPointerType ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
+	public final fun getSource ()J
+	public final fun getX ()Ljava/lang/Number;
+	public final fun getY ()Ljava/lang/Number;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$Builder {
+	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;Ljava/lang/Number;Ljava/lang/Number;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData;
+	public final fun getPointerEventType ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
+	public final fun getPointerId ()J
+	public final fun getPointerType ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
+	public final fun getX ()Ljava/lang/Number;
+	public final fun getY ()Ljava/lang/Number;
+	public final fun setPointerEventType (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$Builder;
+	public final synthetic fun setPointerEventType (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;)V
+	public final fun setPointerId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$Builder;
+	public final synthetic fun setPointerId (J)V
+	public final fun setPointerType (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$Builder;
+	public final synthetic fun setPointerType (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;)V
+	public final fun setX (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$Builder;
+	public final synthetic fun setX (Ljava/lang/Number;)V
+	public final fun setY (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$Builder;
+	public final synthetic fun setY (Ljava/lang/Number;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$Companion {
+	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;Ljava/lang/Number;Ljava/lang/Number;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType : java/lang/Enum {
+	public static final field DOWN Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
+	public static final field MOVE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
+	public static final field UP Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
+	public static fun values ()[Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType : java/lang/Enum {
+	public static final field MOUSE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
+	public static final field PEN Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
+	public static final field TOUCH Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
+	public static fun values ()[Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Companion;
+	public synthetic fun <init> (Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getPositions ()Ljava/util/List;
+	public final fun getSource ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Builder {
+	public fun <init> ()V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData;
+	public final fun getPositions ()Ljava/util/List;
+	public final fun setPositions (Ljava/util/List;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Builder;
+	public final synthetic fun setPositions (Ljava/util/List;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Companion {
+	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position$Companion;
+	public synthetic fun <init> (JJJJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getId ()J
+	public final fun getTimestamp ()J
+	public final fun getX ()J
+	public final fun getY ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position$Builder {
+	public fun <init> (JJJJ)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position;
+	public final fun getId ()J
+	public final fun getTimestamp ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setTimestamp (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position$Builder;
+	public final synthetic fun setTimestamp (J)V
+	public final fun setX (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position$Builder;
+	public final synthetic fun setX (J)V
+	public final fun setY (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position$Builder;
+	public final synthetic fun setY (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position$Companion {
+	public final synthetic fun invoke (JJJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData$Companion;
+	public synthetic fun <init> (JJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getHeight ()J
+	public final fun getSource ()J
+	public final fun getWidth ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData$Builder {
+	public fun <init> (JJ)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData;
+	public final fun getHeight ()J
+	public final fun getWidth ()J
+	public final fun setHeight (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData$Builder;
+	public final synthetic fun setHeight (J)V
+	public final fun setWidth (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData$Builder;
+	public final synthetic fun setWidth (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData$Companion {
+	public final synthetic fun invoke (JJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData;
+}
+
+public abstract class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Companion;
+	public synthetic fun <init> (JLjava/lang/String;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getData ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun getType ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Builder {
+	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord;
+	public final fun getData ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun setData (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Builder;
+	public final synthetic fun setData (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;)V
+	public final fun setSlotId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Builder;
+	public final synthetic fun setSlotId (Ljava/lang/String;)V
+	public final fun setTimestamp (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Builder;
+	public final synthetic fun setTimestamp (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Companion {
+	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data$Companion;
+	public synthetic fun <init> (ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getHasFocus ()Z
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data$Builder {
+	public fun <init> (Z)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;
+	public final fun getHasFocus ()Z
+	public final fun setHasFocus (Z)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data$Builder;
+	public final synthetic fun setHasFocus (Z)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data$Companion {
+	public final synthetic fun invoke (ZLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Companion;
+	public synthetic fun <init> (JLjava/lang/String;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getData ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun getType ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Builder {
+	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord;
+	public final fun getData ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun setData (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Builder;
+	public final synthetic fun setData (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;)V
+	public final fun setSlotId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Builder;
+	public final synthetic fun setSlotId (Ljava/lang/String;)V
+	public final fun setTimestamp (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Builder;
+	public final synthetic fun setTimestamp (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Companion {
+	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data$Companion;
+	public synthetic fun <init> (JJLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getHeight ()J
+	public final fun getHref ()Ljava/lang/String;
+	public final fun getWidth ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data$Builder {
+	public fun <init> (JJ)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;
+	public final fun getHeight ()J
+	public final fun getHref ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun setHeight (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data$Builder;
+	public final synthetic fun setHeight (J)V
+	public final fun setHref (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data$Builder;
+	public final synthetic fun setHref (Ljava/lang/String;)V
+	public final fun setWidth (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data$Builder;
+	public final synthetic fun setWidth (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data$Companion {
+	public final synthetic fun invoke (JJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Companion;
+	public synthetic fun <init> (JLcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getData ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun getType ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Builder {
+	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord;
+	public final fun getData ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun setData (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Builder;
+	public final synthetic fun setData (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;)V
+	public final fun setSlotId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Builder;
+	public final synthetic fun setSlotId (Ljava/lang/String;)V
+	public final fun setTimestamp (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Builder;
+	public final synthetic fun setTimestamp (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Companion {
+	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data$Companion;
+	public synthetic fun <init> (Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getWireframes ()Ljava/util/List;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data$Builder {
+	public fun <init> (Ljava/util/List;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;
+	public final fun getWireframes ()Ljava/util/List;
+	public final fun setWireframes (Ljava/util/List;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data$Builder;
+	public final synthetic fun setWireframes (Ljava/util/List;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data$Companion {
+	public final synthetic fun invoke (Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord$Companion;
+	public synthetic fun <init> (JLcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getData ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun getType ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord$Builder {
+	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord;
+	public final fun getData ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun setData (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord$Builder;
+	public final synthetic fun setData (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;)V
+	public final fun setSlotId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord$Builder;
+	public final synthetic fun setSlotId (Ljava/lang/String;)V
+	public final fun setTimestamp (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord$Builder;
+	public final synthetic fun setTimestamp (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord$Companion {
+	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord$Companion;
+	public synthetic fun <init> (JLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun getType ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord$Builder {
+	public fun <init> (J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun setSlotId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord$Builder;
+	public final synthetic fun setSlotId (Ljava/lang/String;)V
+	public final fun setTimestamp (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord$Builder;
+	public final synthetic fun setTimestamp (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord$Companion {
+	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Companion;
+	public synthetic fun <init> (JLjava/lang/String;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getData ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun getType ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Builder {
+	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord;
+	public final fun getData ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun setData (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Builder;
+	public final synthetic fun setData (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;)V
+	public final fun setSlotId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Builder;
+	public final synthetic fun setSlotId (Ljava/lang/String;)V
+	public final fun setTimestamp (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Builder;
+	public final synthetic fun setTimestamp (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Companion {
+	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$Companion;
+	public synthetic fun <init> (Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getHeight ()Ljava/lang/Number;
+	public final fun getOffsetLeft ()Ljava/lang/Number;
+	public final fun getOffsetTop ()Ljava/lang/Number;
+	public final fun getPageLeft ()Ljava/lang/Number;
+	public final fun getPageTop ()Ljava/lang/Number;
+	public final fun getScale ()Ljava/lang/Number;
+	public final fun getWidth ()Ljava/lang/Number;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$Builder {
+	public fun <init> (Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;
+	public final fun getHeight ()Ljava/lang/Number;
+	public final fun getOffsetLeft ()Ljava/lang/Number;
+	public final fun getOffsetTop ()Ljava/lang/Number;
+	public final fun getPageLeft ()Ljava/lang/Number;
+	public final fun getPageTop ()Ljava/lang/Number;
+	public final fun getScale ()Ljava/lang/Number;
+	public final fun getWidth ()Ljava/lang/Number;
+	public final fun setHeight (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$Builder;
+	public final synthetic fun setHeight (Ljava/lang/Number;)V
+	public final fun setOffsetLeft (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$Builder;
+	public final synthetic fun setOffsetLeft (Ljava/lang/Number;)V
+	public final fun setOffsetTop (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$Builder;
+	public final synthetic fun setOffsetTop (Ljava/lang/Number;)V
+	public final fun setPageLeft (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$Builder;
+	public final synthetic fun setPageLeft (Ljava/lang/Number;)V
+	public final fun setPageTop (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$Builder;
+	public final synthetic fun setPageTop (Ljava/lang/Number;)V
+	public final fun setScale (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$Builder;
+	public final synthetic fun setScale (Ljava/lang/Number;)V
+	public final fun setWidth (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$Builder;
+	public final synthetic fun setWidth (Ljava/lang/Number;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$Companion {
+	public final synthetic fun invoke (Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Session {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getId ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Session$Builder {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;
+	public final fun getId ()Ljava/lang/String;
+	public final fun setId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session$Builder;
+	public final synthetic fun setId (Ljava/lang/String;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Session$Companion {
+	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder$Companion;
+	public synthetic fun <init> (Ljava/lang/String;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColor ()Ljava/lang/String;
+	public final fun getWidth ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder$Builder {
+	public fun <init> (Ljava/lang/String;J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getColor ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun setColor (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder$Builder;
+	public final synthetic fun setColor (Ljava/lang/String;)V
+	public final fun setWidth (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder$Builder;
+	public final synthetic fun setWidth (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder$Companion {
+	public final synthetic fun invoke (Ljava/lang/String;JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Number;Ljava/lang/Number;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBackgroundColor ()Ljava/lang/String;
+	public final fun getCornerRadius ()Ljava/lang/Number;
+	public final fun getOpacity ()Ljava/lang/Number;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle$Builder {
+	public fun <init> ()V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getBackgroundColor ()Ljava/lang/String;
+	public final fun getCornerRadius ()Ljava/lang/Number;
+	public final fun getOpacity ()Ljava/lang/Number;
+	public final fun setBackgroundColor (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle$Builder;
+	public final synthetic fun setBackgroundColor (Ljava/lang/String;)V
+	public final fun setCornerRadius (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle$Builder;
+	public final synthetic fun setCornerRadius (Ljava/lang/Number;)V
+	public final fun setOpacity (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle$Builder;
+	public final synthetic fun setOpacity (Ljava/lang/Number;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle$Companion {
+	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Source : java/lang/Enum {
+	public static final field ANDROID Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public static final field FLUTTER Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public static final field IOS Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public static final field KOTLIN_MULTIPLATFORM Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public static final field MAUI Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public static final field REACT_NATIVE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public static final field UNREAL Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public static fun values ()[Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Companion;
+	public synthetic fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAlignment ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;
+	public final fun getPadding ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Companion;
+	public synthetic fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getHorizontal ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;
+	public final fun getVertical ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Builder {
+	public fun <init> ()V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;
+	public final fun getHorizontal ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;
+	public final fun getVertical ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
+	public final fun setHorizontal (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Builder;
+	public final synthetic fun setHorizontal (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;)V
+	public final fun setVertical (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Builder;
+	public final synthetic fun setVertical (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Companion {
+	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal : java/lang/Enum {
+	public static final field CENTER Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;
+	public static final field LEFT Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;
+	public static final field RIGHT Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;
+	public static fun values ()[Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical : java/lang/Enum {
+	public static final field BOTTOM Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
+	public static final field CENTER Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
+	public static final field TOP Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
+	public static fun values ()[Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Builder {
+	public fun <init> ()V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
+	public final fun getAlignment ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;
+	public final fun getPadding ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;
+	public final fun setAlignment (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Builder;
+	public final synthetic fun setAlignment (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;)V
+	public final fun setPadding (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Builder;
+	public final synthetic fun setPadding (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Companion {
+	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding$Companion;
+	public synthetic fun <init> (Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBottom ()Ljava/lang/Long;
+	public final fun getLeft ()Ljava/lang/Long;
+	public final fun getRight ()Ljava/lang/Long;
+	public final fun getTop ()Ljava/lang/Long;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding$Builder {
+	public fun <init> ()V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;
+	public final fun getBottom ()Ljava/lang/Long;
+	public final fun getLeft ()Ljava/lang/Long;
+	public final fun getRight ()Ljava/lang/Long;
+	public final fun getTop ()Ljava/lang/Long;
+	public final fun setBottom (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding$Builder;
+	public final synthetic fun setBottom (Ljava/lang/Long;)V
+	public final fun setLeft (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding$Builder;
+	public final synthetic fun setLeft (Ljava/lang/Long;)V
+	public final fun setRight (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding$Builder;
+	public final synthetic fun setRight (Ljava/lang/Long;)V
+	public final fun setTop (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding$Builder;
+	public final synthetic fun setTop (Ljava/lang/Long;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding$Companion {
+	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$Companion;
+	public synthetic fun <init> (Ljava/lang/String;JLjava/lang/String;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColor ()Ljava/lang/String;
+	public final fun getFamily ()Ljava/lang/String;
+	public final fun getSize ()J
+	public final fun getTruncationMode ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$Builder {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;
+	public final fun getColor ()Ljava/lang/String;
+	public final fun getFamily ()Ljava/lang/String;
+	public final fun getSize ()J
+	public final fun getTruncationMode ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+	public final fun setColor (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$Builder;
+	public final synthetic fun setColor (Ljava/lang/String;)V
+	public final fun setFamily (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$Builder;
+	public final synthetic fun setFamily (Ljava/lang/String;)V
+	public final fun setSize (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$Builder;
+	public final synthetic fun setSize (J)V
+	public final fun setTruncationMode (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$Builder;
+	public final synthetic fun setTruncationMode (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$Companion {
+	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode : java/lang/Enum {
+	public static final field CLIP Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+	public static final field HEAD Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+	public static final field MIDDLE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+	public static final field TAIL Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+	public static fun values ()[Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$View {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getId ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$View$Builder {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;
+	public final fun getId ()Ljava/lang/String;
+	public final fun setId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View$Builder;
+	public final synthetic fun setId (Ljava/lang/String;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$View$Companion {
+	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;
+}
+
+public abstract class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Companion;
+	public synthetic fun <init> (JJJJJLcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun isVisible ()Ljava/lang/Boolean;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder {
+	public fun <init> (JJLjava/lang/String;JJJ)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun isVisible ()Ljava/lang/Boolean;
+	public final fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final synthetic fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)V
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final fun setHeight (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final synthetic fun setHeight (J)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setIsVisible (Ljava/lang/Boolean;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final fun setPermanentId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final synthetic fun setPermanentId (Ljava/lang/String;)V
+	public final fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final synthetic fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)V
+	public final fun setSlotId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final synthetic fun setSlotId (Ljava/lang/String;)V
+	public final synthetic fun setVisible (Ljava/lang/Boolean;)V
+	public final fun setWidth (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final synthetic fun setWidth (J)V
+	public final fun setX (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final synthetic fun setX (J)V
+	public final fun setY (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Builder;
+	public final synthetic fun setY (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$Companion {
+	public final synthetic fun invoke (JJLjava/lang/String;JJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Companion;
+	public synthetic fun <init> (JJJJJLcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBase64 ()Ljava/lang/String;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getMimeType ()Ljava/lang/String;
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getResourceId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun isEmpty ()Ljava/lang/Boolean;
+	public final fun setBase64 (Ljava/lang/String;)V
+	public final fun setEmpty (Ljava/lang/Boolean;)V
+	public final fun setMimeType (Ljava/lang/String;)V
+	public final fun setResourceId (Ljava/lang/String;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder {
+	public fun <init> (JJJJJ)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe;
+	public final fun getBase64 ()Ljava/lang/String;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getMimeType ()Ljava/lang/String;
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getResourceId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun isEmpty ()Ljava/lang/Boolean;
+	public final fun setBase64 (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setBase64 (Ljava/lang/String;)V
+	public final fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)V
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final synthetic fun setEmpty (Ljava/lang/Boolean;)V
+	public final fun setHeight (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setHeight (J)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setIsEmpty (Ljava/lang/Boolean;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final fun setMimeType (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setMimeType (Ljava/lang/String;)V
+	public final fun setPermanentId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setPermanentId (Ljava/lang/String;)V
+	public final fun setResourceId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setResourceId (Ljava/lang/String;)V
+	public final fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)V
+	public final fun setWidth (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setWidth (J)V
+	public final fun setX (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setX (J)V
+	public final fun setY (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Builder;
+	public final synthetic fun setY (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$Companion {
+	public final synthetic fun invoke (JJJJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Companion;
+	public synthetic fun <init> (JJJJJLcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun setLabel (Ljava/lang/String;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Builder {
+	public fun <init> (JJJJJ)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final fun setHeight (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Builder;
+	public final synthetic fun setHeight (J)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setLabel (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Builder;
+	public final synthetic fun setLabel (Ljava/lang/String;)V
+	public final fun setPermanentId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Builder;
+	public final synthetic fun setPermanentId (Ljava/lang/String;)V
+	public final fun setWidth (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Builder;
+	public final synthetic fun setWidth (J)V
+	public final fun setX (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Builder;
+	public final synthetic fun setX (J)V
+	public final fun setY (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Builder;
+	public final synthetic fun setY (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Companion {
+	public final synthetic fun invoke (JJJJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Companion;
+	public synthetic fun <init> (JJJJJLcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Builder {
+	public fun <init> (JJJJJ)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Builder;
+	public final synthetic fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)V
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final fun setHeight (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Builder;
+	public final synthetic fun setHeight (J)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setPermanentId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Builder;
+	public final synthetic fun setPermanentId (Ljava/lang/String;)V
+	public final fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Builder;
+	public final synthetic fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)V
+	public final fun setWidth (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Builder;
+	public final synthetic fun setWidth (J)V
+	public final fun setX (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Builder;
+	public final synthetic fun setX (J)V
+	public final fun setY (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Builder;
+	public final synthetic fun setY (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$Companion {
+	public final synthetic fun invoke (JJJJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Companion;
+	public synthetic fun <init> (JJJJJLcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTextPosition ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
+	public final fun getTextStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun setText (Ljava/lang/String;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder {
+	public fun <init> (JJLjava/lang/String;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;JJJ)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTextPosition ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
+	public final fun getTextStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)V
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final fun setHeight (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setHeight (J)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setPermanentId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setPermanentId (Ljava/lang/String;)V
+	public final fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)V
+	public final fun setText (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setText (Ljava/lang/String;)V
+	public final fun setTextPosition (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setTextPosition (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;)V
+	public final fun setTextStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setTextStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;)V
+	public final fun setWidth (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setWidth (J)V
+	public final fun setX (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setX (J)V
+	public final fun setY (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Builder;
+	public final synthetic fun setY (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$Companion {
+	public final synthetic fun invoke (JJLjava/lang/String;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;JJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Companion;
+	public synthetic fun <init> (JJJJJLcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun isVisible ()Ljava/lang/Boolean;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder {
+	public fun <init> (JJLjava/lang/String;JJJ)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()J
+	public final fun getId ()J
+	public final fun getPermanentId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getWidth ()J
+	public final fun getX ()J
+	public final fun getY ()J
+	public final fun isVisible ()Ljava/lang/Boolean;
+	public final fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final synthetic fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)V
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final fun setHeight (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final synthetic fun setHeight (J)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setIsVisible (Ljava/lang/Boolean;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final fun setPermanentId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final synthetic fun setPermanentId (Ljava/lang/String;)V
+	public final fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final synthetic fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)V
+	public final fun setSlotId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final synthetic fun setSlotId (Ljava/lang/String;)V
+	public final synthetic fun setVisible (Ljava/lang/Boolean;)V
+	public final fun setWidth (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final synthetic fun setWidth (J)V
+	public final fun setX (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final synthetic fun setX (J)V
+	public final fun setY (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Builder;
+	public final synthetic fun setY (J)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Companion {
+	public final synthetic fun invoke (JJLjava/lang/String;JJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip$Companion;
+	public synthetic fun <init> (Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBottom ()Ljava/lang/Long;
+	public final fun getLeft ()Ljava/lang/Long;
+	public final fun getRight ()Ljava/lang/Long;
+	public final fun getTop ()Ljava/lang/Long;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip$Builder {
+	public fun <init> ()V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getBottom ()Ljava/lang/Long;
+	public final fun getLeft ()Ljava/lang/Long;
+	public final fun getRight ()Ljava/lang/Long;
+	public final fun getTop ()Ljava/lang/Long;
+	public final fun setBottom (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip$Builder;
+	public final synthetic fun setBottom (Ljava/lang/Long;)V
+	public final fun setLeft (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip$Builder;
+	public final synthetic fun setLeft (Ljava/lang/Long;)V
+	public final fun setRight (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip$Builder;
+	public final synthetic fun setRight (Ljava/lang/Long;)V
+	public final fun setTop (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip$Builder;
+	public final synthetic fun setTop (Ljava/lang/Long;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip$Companion {
+	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+}
+
+public abstract class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Companion;
+	public synthetic fun <init> (JLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Ljava/lang/Boolean;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun isVisible ()Ljava/lang/Boolean;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder {
+	public fun <init> (JLjava/lang/String;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun isVisible ()Ljava/lang/Boolean;
+	public final fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder;
+	public final synthetic fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)V
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final fun setHeight (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder;
+	public final synthetic fun setHeight (Ljava/lang/Long;)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setIsVisible (Ljava/lang/Boolean;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder;
+	public final fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder;
+	public final synthetic fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)V
+	public final fun setSlotId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder;
+	public final synthetic fun setSlotId (Ljava/lang/String;)V
+	public final synthetic fun setVisible (Ljava/lang/Boolean;)V
+	public final fun setWidth (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder;
+	public final synthetic fun setWidth (Ljava/lang/Long;)V
+	public final fun setX (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder;
+	public final synthetic fun setX (Ljava/lang/Long;)V
+	public final fun setY (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Builder;
+	public final synthetic fun setY (Ljava/lang/Long;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$Companion {
+	public final synthetic fun invoke (JLjava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Companion;
+	public synthetic fun <init> (JLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBase64 ()Ljava/lang/String;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getMimeType ()Ljava/lang/String;
+	public final fun getResourceId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun isEmpty ()Ljava/lang/Boolean;
+	public final fun setBase64 (Ljava/lang/String;)V
+	public final fun setEmpty (Ljava/lang/Boolean;)V
+	public final fun setMimeType (Ljava/lang/String;)V
+	public final fun setResourceId (Ljava/lang/String;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder {
+	public fun <init> (J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate;
+	public final fun getBase64 ()Ljava/lang/String;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getMimeType ()Ljava/lang/String;
+	public final fun getResourceId ()Ljava/lang/String;
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun isEmpty ()Ljava/lang/Boolean;
+	public final fun setBase64 (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setBase64 (Ljava/lang/String;)V
+	public final fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)V
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final synthetic fun setEmpty (Ljava/lang/Boolean;)V
+	public final fun setHeight (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setHeight (Ljava/lang/Long;)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setIsEmpty (Ljava/lang/Boolean;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final fun setMimeType (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setMimeType (Ljava/lang/String;)V
+	public final fun setResourceId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setResourceId (Ljava/lang/String;)V
+	public final fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)V
+	public final fun setWidth (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setWidth (Ljava/lang/Long;)V
+	public final fun setX (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setX (Ljava/lang/Long;)V
+	public final fun setY (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Builder;
+	public final synthetic fun setY (Ljava/lang/Long;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$Companion {
+	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Companion;
+	public synthetic fun <init> (JLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun setLabel (Ljava/lang/String;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Builder {
+	public fun <init> (J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final fun setHeight (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Builder;
+	public final synthetic fun setHeight (Ljava/lang/Long;)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setLabel (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Builder;
+	public final synthetic fun setLabel (Ljava/lang/String;)V
+	public final fun setWidth (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Builder;
+	public final synthetic fun setWidth (Ljava/lang/Long;)V
+	public final fun setX (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Builder;
+	public final synthetic fun setX (Ljava/lang/Long;)V
+	public final fun setY (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Builder;
+	public final synthetic fun setY (Ljava/lang/Long;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Companion {
+	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Companion;
+	public synthetic fun <init> (JLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Builder {
+	public fun <init> (J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Builder;
+	public final synthetic fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)V
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final fun setHeight (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Builder;
+	public final synthetic fun setHeight (Ljava/lang/Long;)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Builder;
+	public final synthetic fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)V
+	public final fun setWidth (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Builder;
+	public final synthetic fun setWidth (Ljava/lang/Long;)V
+	public final fun setX (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Builder;
+	public final synthetic fun setX (Ljava/lang/Long;)V
+	public final fun setY (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Builder;
+	public final synthetic fun setY (Ljava/lang/Long;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$Companion {
+	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Companion;
+	public synthetic fun <init> (JLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTextPosition ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
+	public final fun getTextStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun setText (Ljava/lang/String;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder {
+	public fun <init> (J)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTextPosition ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
+	public final fun getTextStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)V
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final fun setHeight (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setHeight (Ljava/lang/Long;)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)V
+	public final fun setText (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setText (Ljava/lang/String;)V
+	public final fun setTextPosition (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setTextPosition (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;)V
+	public final fun setTextStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setTextStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;)V
+	public final fun setWidth (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setWidth (Ljava/lang/Long;)V
+	public final fun setX (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setX (Ljava/lang/Long;)V
+	public final fun setY (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Builder;
+	public final synthetic fun setY (Ljava/lang/Long;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$Companion {
+	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Companion;
+	public synthetic fun <init> (JLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Ljava/lang/Boolean;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getType ()Ljava/lang/String;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun isVisible ()Ljava/lang/Boolean;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder {
+	public fun <init> (JLjava/lang/String;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate;
+	public final fun getBorder ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public final fun getClip ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public final fun getHeight ()Ljava/lang/Long;
+	public final fun getId ()J
+	public final fun getShapeStyle ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public final fun getSlotId ()Ljava/lang/String;
+	public final fun getWidth ()Ljava/lang/Long;
+	public final fun getX ()Ljava/lang/Long;
+	public final fun getY ()Ljava/lang/Long;
+	public final fun isVisible ()Ljava/lang/Boolean;
+	public final fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder;
+	public final synthetic fun setBorder (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)V
+	public final fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder;
+	public final synthetic fun setClip (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)V
+	public final fun setHeight (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder;
+	public final synthetic fun setHeight (Ljava/lang/Long;)V
+	public final fun setId (J)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder;
+	public final synthetic fun setId (J)V
+	public final fun setIsVisible (Ljava/lang/Boolean;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder;
+	public final fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder;
+	public final synthetic fun setShapeStyle (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)V
+	public final fun setSlotId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder;
+	public final synthetic fun setSlotId (Ljava/lang/String;)V
+	public final synthetic fun setVisible (Ljava/lang/Boolean;)V
+	public final fun setWidth (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder;
+	public final synthetic fun setWidth (Ljava/lang/Long;)V
+	public final fun setX (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder;
+	public final synthetic fun setX (Ljava/lang/Long;)V
+	public final fun setY (Ljava/lang/Long;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Builder;
+	public final synthetic fun setY (Ljava/lang/Long;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Companion {
+	public final synthetic fun invoke (JLjava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceHashesEntry {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry$Companion;
+	public synthetic fun <init> (Ljava/lang/Number;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getLastUpdateDateNs ()Ljava/lang/Number;
+	public final fun getResourceHashes ()Ljava/util/List;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceHashesEntry$Builder {
+	public fun <init> (Ljava/lang/Number;Ljava/util/List;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry;
+	public final fun getLastUpdateDateNs ()Ljava/lang/Number;
+	public final fun getResourceHashes ()Ljava/util/List;
+	public final fun setLastUpdateDateNs (Ljava/lang/Number;)Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry$Builder;
+	public final synthetic fun setLastUpdateDateNs (Ljava/lang/Number;)V
+	public final fun setResourceHashes (Ljava/util/List;)Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry$Builder;
+	public final synthetic fun setResourceHashes (Ljava/util/List;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceHashesEntry$Companion {
+	public final synthetic fun invoke (Ljava/lang/Number;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceMetadata {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Companion;
+	public synthetic fun <init> (Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getApplication ()Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;
+	public final fun getType ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceMetadata$Application {
+	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getId ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceMetadata$Application$Builder {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;
+	public final fun getId ()Ljava/lang/String;
+	public final fun setId (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application$Builder;
+	public final synthetic fun setId (Ljava/lang/String;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceMetadata$Application$Companion {
+	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceMetadata$Builder {
+	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;)V
+	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewResourceMetadata;
+	public final fun getApplication ()Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;
+	public final fun setApplication (Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Builder;
+	public final synthetic fun setApplication (Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;)V
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceMetadata$Companion {
+	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata;
+}
+
 public final class com/datadog/android/sessionreplay/model/ResourceHashesEntry {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/ResourceHashesEntry$Companion;
 	public fun <init> (Ljava/lang/Number;Ljava/util/List;)V

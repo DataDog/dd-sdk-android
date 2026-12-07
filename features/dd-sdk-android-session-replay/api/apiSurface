@@ -519,3 +519,631 @@ data class com.datadog.android.sessionreplay.model.ResourceMetadata
     companion object 
       fun fromJson(jsonString: kotlin.String): Application
       fun fromJsonObject(jsonObject: com.google.gson.JsonObject): Application
+class com.datadog.android.sessionreplay.model.NewMobileSegment
+  companion object 
+    fun invoke(application: Application, end: kotlin.Long, records: kotlin.collections.List<MobileRecord>, recordsCount: kotlin.Long, session: Session, source: Source, start: kotlin.Long, view: View, initializer: Builder.() -> kotlin.Unit): NewMobileSegment
+  class Builder
+    constructor(application: Application, end: kotlin.Long, records: kotlin.collections.List<MobileRecord>, recordsCount: kotlin.Long, session: Session, source: Source, start: kotlin.Long, view: View)
+    var indexInView: kotlin.Long?
+    var hasFullSnapshot: kotlin.Boolean?
+    fun setApplication(application: Application): Builder
+    fun setSession(session: Session): Builder
+    fun setView(view: View): Builder
+    fun setStart(start: kotlin.Long): Builder
+    fun setEnd(end: kotlin.Long): Builder
+    fun setRecordsCount(recordsCount: kotlin.Long): Builder
+    fun setIndexInView(indexInView: kotlin.Long?): Builder
+    fun setHasFullSnapshot(hasFullSnapshot: kotlin.Boolean?): Builder
+    fun setSource(source: Source): Builder
+    fun setRecords(records: kotlin.collections.List<MobileRecord>): Builder
+    fun build(): NewMobileSegment
+  class Application
+    companion object 
+      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Application
+    class Builder
+      constructor(id: kotlin.String)
+      fun setId(id: kotlin.String): Builder
+      fun build(): Application
+  class Session
+    companion object 
+      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Session
+    class Builder
+      constructor(id: kotlin.String)
+      fun setId(id: kotlin.String): Builder
+      fun build(): Session
+  class View
+    companion object 
+      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): View
+    class Builder
+      constructor(id: kotlin.String)
+      fun setId(id: kotlin.String): Builder
+      fun build(): View
+  enum Source
+    - ANDROID
+    - IOS
+    - FLUTTER
+    - REACT_NATIVE
+    - KOTLIN_MULTIPLATFORM
+    - MAUI
+    - UNREAL
+  sealed class MobileRecord
+    class MobileFullSnapshotRecord : MobileRecord
+      val type: kotlin.Long
+      companion object 
+        fun invoke(data: Data, timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): MobileFullSnapshotRecord
+      class Builder
+        constructor(data: Data, timestamp: kotlin.Long)
+        var slotId: kotlin.String?
+        fun setTimestamp(timestamp: kotlin.Long): Builder
+        fun setData(data: Data): Builder
+        fun setSlotId(slotId: kotlin.String?): Builder
+        fun build(): MobileFullSnapshotRecord
+      class Data
+        companion object 
+          fun invoke(wireframes: kotlin.collections.List<Wireframe>, initializer: Builder.() -> kotlin.Unit): Data
+        class Builder
+          constructor(wireframes: kotlin.collections.List<Wireframe>)
+          fun setWireframes(wireframes: kotlin.collections.List<Wireframe>): Builder
+          fun build(): Data
+    class MobileIncrementalSnapshotRecord : MobileRecord
+      val type: kotlin.Long
+      companion object 
+        fun invoke(data: MobileIncrementalData, timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): MobileIncrementalSnapshotRecord
+      class Builder
+        constructor(data: MobileIncrementalData, timestamp: kotlin.Long)
+        var slotId: kotlin.String?
+        fun setTimestamp(timestamp: kotlin.Long): Builder
+        fun setData(data: MobileIncrementalData): Builder
+        fun setSlotId(slotId: kotlin.String?): Builder
+        fun build(): MobileIncrementalSnapshotRecord
+    class MetaRecord : MobileRecord
+      val type: kotlin.Long
+      companion object 
+        fun invoke(data: Data, timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): MetaRecord
+      class Builder
+        constructor(data: Data, timestamp: kotlin.Long)
+        var slotId: kotlin.String?
+        fun setTimestamp(timestamp: kotlin.Long): Builder
+        fun setSlotId(slotId: kotlin.String?): Builder
+        fun setData(data: Data): Builder
+        fun build(): MetaRecord
+      class Data
+        companion object 
+          fun invoke(height: kotlin.Long, width: kotlin.Long, initializer: Builder.() -> kotlin.Unit): Data
+        class Builder
+          constructor(height: kotlin.Long, width: kotlin.Long)
+          var href: kotlin.String?
+          fun setWidth(width: kotlin.Long): Builder
+          fun setHeight(height: kotlin.Long): Builder
+          fun setHref(href: kotlin.String?): Builder
+          fun build(): Data
+    class FocusRecord : MobileRecord
+      val type: kotlin.Long
+      companion object 
+        fun invoke(data: Data, timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): FocusRecord
+      class Builder
+        constructor(data: Data, timestamp: kotlin.Long)
+        var slotId: kotlin.String?
+        fun setTimestamp(timestamp: kotlin.Long): Builder
+        fun setSlotId(slotId: kotlin.String?): Builder
+        fun setData(data: Data): Builder
+        fun build(): FocusRecord
+      class Data
+        companion object 
+          fun invoke(hasFocus: kotlin.Boolean, initializer: Builder.() -> kotlin.Unit): Data
+        class Builder
+          constructor(hasFocus: kotlin.Boolean)
+          fun setHasFocus(hasFocus: kotlin.Boolean): Builder
+          fun build(): Data
+    class ViewEndRecord : MobileRecord
+      val type: kotlin.Long
+      companion object 
+        fun invoke(timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ViewEndRecord
+      class Builder
+        constructor(timestamp: kotlin.Long)
+        var slotId: kotlin.String?
+        fun setTimestamp(timestamp: kotlin.Long): Builder
+        fun setSlotId(slotId: kotlin.String?): Builder
+        fun build(): ViewEndRecord
+    class VisualViewportRecord : MobileRecord
+      val type: kotlin.Long
+      companion object 
+        fun invoke(data: Data, timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): VisualViewportRecord
+      class Builder
+        constructor(data: Data, timestamp: kotlin.Long)
+        var slotId: kotlin.String?
+        fun setTimestamp(timestamp: kotlin.Long): Builder
+        fun setSlotId(slotId: kotlin.String?): Builder
+        fun setData(data: Data): Builder
+        fun build(): VisualViewportRecord
+      class Data
+        companion object 
+          fun invoke(height: kotlin.Number, offsetLeft: kotlin.Number, offsetTop: kotlin.Number, pageLeft: kotlin.Number, pageTop: kotlin.Number, scale: kotlin.Number, width: kotlin.Number, initializer: Builder.() -> kotlin.Unit): Data
+        class Builder
+          constructor(height: kotlin.Number, offsetLeft: kotlin.Number, offsetTop: kotlin.Number, pageLeft: kotlin.Number, pageTop: kotlin.Number, scale: kotlin.Number, width: kotlin.Number)
+          fun setHeight(height: kotlin.Number): Builder
+          fun setOffsetLeft(offsetLeft: kotlin.Number): Builder
+          fun setOffsetTop(offsetTop: kotlin.Number): Builder
+          fun setPageLeft(pageLeft: kotlin.Number): Builder
+          fun setPageTop(pageTop: kotlin.Number): Builder
+          fun setScale(scale: kotlin.Number): Builder
+          fun setWidth(width: kotlin.Number): Builder
+          fun build(): Data
+  sealed class MobileIncrementalData
+    class MobileMutationData : MobileIncrementalData
+      val source: kotlin.Long
+      companion object 
+        fun invoke(adds: kotlin.collections.List<Add>, removes: kotlin.collections.List<Remove>, updates: kotlin.collections.List<WireframeUpdateMutation>, initializer: Builder.() -> kotlin.Unit): MobileMutationData
+      class Builder
+        constructor(adds: kotlin.collections.List<Add>, removes: kotlin.collections.List<Remove>, updates: kotlin.collections.List<WireframeUpdateMutation>)
+        fun setAdds(adds: kotlin.collections.List<Add>): Builder
+        fun setRemoves(removes: kotlin.collections.List<Remove>): Builder
+        fun setUpdates(updates: kotlin.collections.List<WireframeUpdateMutation>): Builder
+        fun build(): MobileMutationData
+      class Add
+        companion object 
+          fun invoke(wireframe: Wireframe, initializer: Builder.() -> kotlin.Unit): Add
+        class Builder
+          constructor(wireframe: Wireframe)
+          var previousId: kotlin.Long?
+          fun setPreviousId(previousId: kotlin.Long?): Builder
+          fun setWireframe(wireframe: Wireframe): Builder
+          fun build(): Add
+      class Remove
+        companion object 
+          fun invoke(id: kotlin.Long, initializer: Builder.() -> kotlin.Unit): Remove
+        class Builder
+          constructor(id: kotlin.Long)
+          fun setId(id: kotlin.Long): Builder
+          fun build(): Remove
+    class TouchData : MobileIncrementalData
+      val source: kotlin.Long
+      companion object 
+        fun invoke(initializer: Builder.() -> kotlin.Unit): TouchData
+      class Builder
+        constructor()
+        var positions: kotlin.collections.List<Position>?
+        fun setPositions(positions: kotlin.collections.List<Position>?): Builder
+        fun build(): TouchData
+      class Position
+        companion object 
+          fun invoke(id: kotlin.Long, timestamp: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): Position
+        class Builder
+          constructor(id: kotlin.Long, timestamp: kotlin.Long, x: kotlin.Long, y: kotlin.Long)
+          fun setId(id: kotlin.Long): Builder
+          fun setX(x: kotlin.Long): Builder
+          fun setY(y: kotlin.Long): Builder
+          fun setTimestamp(timestamp: kotlin.Long): Builder
+          fun build(): Position
+    class ViewportResizeData : MobileIncrementalData
+      val source: kotlin.Long
+      companion object 
+        fun invoke(height: kotlin.Long, width: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ViewportResizeData
+      class Builder
+        constructor(height: kotlin.Long, width: kotlin.Long)
+        fun setWidth(width: kotlin.Long): Builder
+        fun setHeight(height: kotlin.Long): Builder
+        fun build(): ViewportResizeData
+    class PointerInteractionData : MobileIncrementalData
+      val source: kotlin.Long
+      companion object 
+        fun invoke(pointerEventType: PointerEventType, pointerId: kotlin.Long, pointerType: PointerType, x: kotlin.Number, y: kotlin.Number, initializer: Builder.() -> kotlin.Unit): PointerInteractionData
+      class Builder
+        constructor(pointerEventType: PointerEventType, pointerId: kotlin.Long, pointerType: PointerType, x: kotlin.Number, y: kotlin.Number)
+        fun setPointerEventType(pointerEventType: PointerEventType): Builder
+        fun setPointerType(pointerType: PointerType): Builder
+        fun setPointerId(pointerId: kotlin.Long): Builder
+        fun setX(x: kotlin.Number): Builder
+        fun setY(y: kotlin.Number): Builder
+        fun build(): PointerInteractionData
+      enum PointerEventType
+        - DOWN
+        - UP
+        - MOVE
+      enum PointerType
+        - MOUSE
+        - TOUCH
+        - PEN
+  sealed class Wireframe
+    class ShapeWireframe : Wireframe
+      val type: kotlin.String
+      companion object 
+        fun invoke(height: kotlin.Long, id: kotlin.Long, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ShapeWireframe
+      class Builder
+        constructor(height: kotlin.Long, id: kotlin.Long, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long)
+        var clip: WireframeClip?
+        var shapeStyle: ShapeStyle?
+        var border: ShapeBorder?
+        var permanentId: kotlin.String?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long): Builder
+        fun setY(y: kotlin.Long): Builder
+        fun setWidth(width: kotlin.Long): Builder
+        fun setHeight(height: kotlin.Long): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setShapeStyle(shapeStyle: ShapeStyle?): Builder
+        fun setBorder(border: ShapeBorder?): Builder
+        fun setPermanentId(permanentId: kotlin.String?): Builder
+        fun build(): ShapeWireframe
+    class TextWireframe : Wireframe
+      val type: kotlin.String
+      companion object 
+        fun invoke(height: kotlin.Long, id: kotlin.Long, text: kotlin.String, textStyle: TextStyle, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): TextWireframe
+      class Builder
+        constructor(height: kotlin.Long, id: kotlin.Long, text: kotlin.String, textStyle: TextStyle, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long)
+        var clip: WireframeClip?
+        var shapeStyle: ShapeStyle?
+        var border: ShapeBorder?
+        var textPosition: TextPosition?
+        var permanentId: kotlin.String?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long): Builder
+        fun setY(y: kotlin.Long): Builder
+        fun setWidth(width: kotlin.Long): Builder
+        fun setHeight(height: kotlin.Long): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setShapeStyle(shapeStyle: ShapeStyle?): Builder
+        fun setBorder(border: ShapeBorder?): Builder
+        fun setText(text: kotlin.String): Builder
+        fun setTextStyle(textStyle: TextStyle): Builder
+        fun setTextPosition(textPosition: TextPosition?): Builder
+        fun setPermanentId(permanentId: kotlin.String?): Builder
+        fun build(): TextWireframe
+    class ImageWireframe : Wireframe
+      val type: kotlin.String
+      companion object 
+        fun invoke(height: kotlin.Long, id: kotlin.Long, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ImageWireframe
+      class Builder
+        constructor(height: kotlin.Long, id: kotlin.Long, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long)
+        var clip: WireframeClip?
+        var shapeStyle: ShapeStyle?
+        var border: ShapeBorder?
+        var base64: kotlin.String?
+        var resourceId: kotlin.String?
+        var mimeType: kotlin.String?
+        var isEmpty: kotlin.Boolean?
+        var permanentId: kotlin.String?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long): Builder
+        fun setY(y: kotlin.Long): Builder
+        fun setWidth(width: kotlin.Long): Builder
+        fun setHeight(height: kotlin.Long): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setShapeStyle(shapeStyle: ShapeStyle?): Builder
+        fun setBorder(border: ShapeBorder?): Builder
+        fun setBase64(base64: kotlin.String?): Builder
+        fun setResourceId(resourceId: kotlin.String?): Builder
+        fun setMimeType(mimeType: kotlin.String?): Builder
+        fun setIsEmpty(isEmpty: kotlin.Boolean?): Builder
+        fun setPermanentId(permanentId: kotlin.String?): Builder
+        fun build(): ImageWireframe
+    class PlaceholderWireframe : Wireframe
+      val type: kotlin.String
+      companion object 
+        fun invoke(height: kotlin.Long, id: kotlin.Long, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): PlaceholderWireframe
+      class Builder
+        constructor(height: kotlin.Long, id: kotlin.Long, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long)
+        var clip: WireframeClip?
+        var label: kotlin.String?
+        var permanentId: kotlin.String?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long): Builder
+        fun setY(y: kotlin.Long): Builder
+        fun setWidth(width: kotlin.Long): Builder
+        fun setHeight(height: kotlin.Long): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setLabel(label: kotlin.String?): Builder
+        fun setPermanentId(permanentId: kotlin.String?): Builder
+        fun build(): PlaceholderWireframe
+    class WebviewWireframe : Wireframe
+      val type: kotlin.String
+      companion object 
+        fun invoke(height: kotlin.Long, id: kotlin.Long, slotId: kotlin.String, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): WebviewWireframe
+      class Builder
+        constructor(height: kotlin.Long, id: kotlin.Long, slotId: kotlin.String, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long)
+        var clip: WireframeClip?
+        var shapeStyle: ShapeStyle?
+        var border: ShapeBorder?
+        var isVisible: kotlin.Boolean?
+        var permanentId: kotlin.String?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long): Builder
+        fun setY(y: kotlin.Long): Builder
+        fun setWidth(width: kotlin.Long): Builder
+        fun setHeight(height: kotlin.Long): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setShapeStyle(shapeStyle: ShapeStyle?): Builder
+        fun setBorder(border: ShapeBorder?): Builder
+        fun setSlotId(slotId: kotlin.String): Builder
+        fun setIsVisible(isVisible: kotlin.Boolean?): Builder
+        fun setPermanentId(permanentId: kotlin.String?): Builder
+        fun build(): WebviewWireframe
+    class EmbeddedContentWireframe : Wireframe
+      val type: kotlin.String
+      companion object 
+        fun invoke(height: kotlin.Long, id: kotlin.Long, slotId: kotlin.String, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): EmbeddedContentWireframe
+      class Builder
+        constructor(height: kotlin.Long, id: kotlin.Long, slotId: kotlin.String, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long)
+        var clip: WireframeClip?
+        var shapeStyle: ShapeStyle?
+        var border: ShapeBorder?
+        var isVisible: kotlin.Boolean?
+        var permanentId: kotlin.String?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long): Builder
+        fun setY(y: kotlin.Long): Builder
+        fun setWidth(width: kotlin.Long): Builder
+        fun setHeight(height: kotlin.Long): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setShapeStyle(shapeStyle: ShapeStyle?): Builder
+        fun setBorder(border: ShapeBorder?): Builder
+        fun setSlotId(slotId: kotlin.String): Builder
+        fun setIsVisible(isVisible: kotlin.Boolean?): Builder
+        fun setPermanentId(permanentId: kotlin.String?): Builder
+        fun build(): EmbeddedContentWireframe
+  sealed class WireframeUpdateMutation
+    class TextWireframeUpdate : WireframeUpdateMutation
+      val type: kotlin.String
+      companion object 
+        fun invoke(id: kotlin.Long, initializer: Builder.() -> kotlin.Unit): TextWireframeUpdate
+      class Builder
+        constructor(id: kotlin.Long)
+        var x: kotlin.Long?
+        var y: kotlin.Long?
+        var width: kotlin.Long?
+        var height: kotlin.Long?
+        var clip: WireframeClip?
+        var shapeStyle: ShapeStyle?
+        var border: ShapeBorder?
+        var text: kotlin.String?
+        var textStyle: TextStyle?
+        var textPosition: TextPosition?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long?): Builder
+        fun setY(y: kotlin.Long?): Builder
+        fun setWidth(width: kotlin.Long?): Builder
+        fun setHeight(height: kotlin.Long?): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setShapeStyle(shapeStyle: ShapeStyle?): Builder
+        fun setBorder(border: ShapeBorder?): Builder
+        fun setText(text: kotlin.String?): Builder
+        fun setTextStyle(textStyle: TextStyle?): Builder
+        fun setTextPosition(textPosition: TextPosition?): Builder
+        fun build(): TextWireframeUpdate
+    class ShapeWireframeUpdate : WireframeUpdateMutation
+      val type: kotlin.String
+      companion object 
+        fun invoke(id: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ShapeWireframeUpdate
+      class Builder
+        constructor(id: kotlin.Long)
+        var x: kotlin.Long?
+        var y: kotlin.Long?
+        var width: kotlin.Long?
+        var height: kotlin.Long?
+        var clip: WireframeClip?
+        var shapeStyle: ShapeStyle?
+        var border: ShapeBorder?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long?): Builder
+        fun setY(y: kotlin.Long?): Builder
+        fun setWidth(width: kotlin.Long?): Builder
+        fun setHeight(height: kotlin.Long?): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setShapeStyle(shapeStyle: ShapeStyle?): Builder
+        fun setBorder(border: ShapeBorder?): Builder
+        fun build(): ShapeWireframeUpdate
+    class ImageWireframeUpdate : WireframeUpdateMutation
+      val type: kotlin.String
+      companion object 
+        fun invoke(id: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ImageWireframeUpdate
+      class Builder
+        constructor(id: kotlin.Long)
+        var x: kotlin.Long?
+        var y: kotlin.Long?
+        var width: kotlin.Long?
+        var height: kotlin.Long?
+        var clip: WireframeClip?
+        var shapeStyle: ShapeStyle?
+        var border: ShapeBorder?
+        var base64: kotlin.String?
+        var resourceId: kotlin.String?
+        var mimeType: kotlin.String?
+        var isEmpty: kotlin.Boolean?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long?): Builder
+        fun setY(y: kotlin.Long?): Builder
+        fun setWidth(width: kotlin.Long?): Builder
+        fun setHeight(height: kotlin.Long?): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setShapeStyle(shapeStyle: ShapeStyle?): Builder
+        fun setBorder(border: ShapeBorder?): Builder
+        fun setBase64(base64: kotlin.String?): Builder
+        fun setResourceId(resourceId: kotlin.String?): Builder
+        fun setMimeType(mimeType: kotlin.String?): Builder
+        fun setIsEmpty(isEmpty: kotlin.Boolean?): Builder
+        fun build(): ImageWireframeUpdate
+    class PlaceholderWireframeUpdate : WireframeUpdateMutation
+      val type: kotlin.String
+      companion object 
+        fun invoke(id: kotlin.Long, initializer: Builder.() -> kotlin.Unit): PlaceholderWireframeUpdate
+      class Builder
+        constructor(id: kotlin.Long)
+        var x: kotlin.Long?
+        var y: kotlin.Long?
+        var width: kotlin.Long?
+        var height: kotlin.Long?
+        var clip: WireframeClip?
+        var label: kotlin.String?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long?): Builder
+        fun setY(y: kotlin.Long?): Builder
+        fun setWidth(width: kotlin.Long?): Builder
+        fun setHeight(height: kotlin.Long?): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setLabel(label: kotlin.String?): Builder
+        fun build(): PlaceholderWireframeUpdate
+    class WebviewWireframeUpdate : WireframeUpdateMutation
+      val type: kotlin.String
+      companion object 
+        fun invoke(id: kotlin.Long, slotId: kotlin.String, initializer: Builder.() -> kotlin.Unit): WebviewWireframeUpdate
+      class Builder
+        constructor(id: kotlin.Long, slotId: kotlin.String)
+        var x: kotlin.Long?
+        var y: kotlin.Long?
+        var width: kotlin.Long?
+        var height: kotlin.Long?
+        var clip: WireframeClip?
+        var shapeStyle: ShapeStyle?
+        var border: ShapeBorder?
+        var isVisible: kotlin.Boolean?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long?): Builder
+        fun setY(y: kotlin.Long?): Builder
+        fun setWidth(width: kotlin.Long?): Builder
+        fun setHeight(height: kotlin.Long?): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setShapeStyle(shapeStyle: ShapeStyle?): Builder
+        fun setBorder(border: ShapeBorder?): Builder
+        fun setSlotId(slotId: kotlin.String): Builder
+        fun setIsVisible(isVisible: kotlin.Boolean?): Builder
+        fun build(): WebviewWireframeUpdate
+    class EmbeddedContentWireframeUpdate : WireframeUpdateMutation
+      val type: kotlin.String
+      companion object 
+        fun invoke(id: kotlin.Long, slotId: kotlin.String, initializer: Builder.() -> kotlin.Unit): EmbeddedContentWireframeUpdate
+      class Builder
+        constructor(id: kotlin.Long, slotId: kotlin.String)
+        var x: kotlin.Long?
+        var y: kotlin.Long?
+        var width: kotlin.Long?
+        var height: kotlin.Long?
+        var clip: WireframeClip?
+        var shapeStyle: ShapeStyle?
+        var border: ShapeBorder?
+        var isVisible: kotlin.Boolean?
+        fun setId(id: kotlin.Long): Builder
+        fun setX(x: kotlin.Long?): Builder
+        fun setY(y: kotlin.Long?): Builder
+        fun setWidth(width: kotlin.Long?): Builder
+        fun setHeight(height: kotlin.Long?): Builder
+        fun setClip(clip: WireframeClip?): Builder
+        fun setShapeStyle(shapeStyle: ShapeStyle?): Builder
+        fun setBorder(border: ShapeBorder?): Builder
+        fun setSlotId(slotId: kotlin.String): Builder
+        fun setIsVisible(isVisible: kotlin.Boolean?): Builder
+        fun build(): EmbeddedContentWireframeUpdate
+  class WireframeClip
+    companion object 
+      fun invoke(initializer: Builder.() -> kotlin.Unit): WireframeClip
+    class Builder
+      constructor()
+      var top: kotlin.Long?
+      var bottom: kotlin.Long?
+      var left: kotlin.Long?
+      var right: kotlin.Long?
+      fun setTop(top: kotlin.Long?): Builder
+      fun setBottom(bottom: kotlin.Long?): Builder
+      fun setLeft(left: kotlin.Long?): Builder
+      fun setRight(right: kotlin.Long?): Builder
+      fun build(): WireframeClip
+  class ShapeStyle
+    companion object 
+      fun invoke(initializer: Builder.() -> kotlin.Unit): ShapeStyle
+    class Builder
+      constructor()
+      var backgroundColor: kotlin.String?
+      var opacity: kotlin.Number?
+      var cornerRadius: kotlin.Number?
+      fun setBackgroundColor(backgroundColor: kotlin.String?): Builder
+      fun setOpacity(opacity: kotlin.Number?): Builder
+      fun setCornerRadius(cornerRadius: kotlin.Number?): Builder
+      fun build(): ShapeStyle
+  class ShapeBorder
+    companion object 
+      fun invoke(color: kotlin.String, width: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ShapeBorder
+    class Builder
+      constructor(color: kotlin.String, width: kotlin.Long)
+      fun setColor(color: kotlin.String): Builder
+      fun setWidth(width: kotlin.Long): Builder
+      fun build(): ShapeBorder
+  class TextStyle
+    companion object 
+      fun invoke(color: kotlin.String, family: kotlin.String, size: kotlin.Long, initializer: Builder.() -> kotlin.Unit): TextStyle
+    class Builder
+      constructor(color: kotlin.String, family: kotlin.String, size: kotlin.Long)
+      var truncationMode: TruncationMode?
+      fun setFamily(family: kotlin.String): Builder
+      fun setSize(size: kotlin.Long): Builder
+      fun setColor(color: kotlin.String): Builder
+      fun setTruncationMode(truncationMode: TruncationMode?): Builder
+      fun build(): TextStyle
+    enum TruncationMode
+      - CLIP
+      - HEAD
+      - TAIL
+      - MIDDLE
+  class TextPosition
+    companion object 
+      fun invoke(initializer: Builder.() -> kotlin.Unit): TextPosition
+    class Builder
+      constructor()
+      var padding: Padding?
+      var alignment: Alignment?
+      fun setPadding(padding: Padding?): Builder
+      fun setAlignment(alignment: Alignment?): Builder
+      fun build(): TextPosition
+    class Padding
+      companion object 
+        fun invoke(initializer: Builder.() -> kotlin.Unit): Padding
+      class Builder
+        constructor()
+        var top: kotlin.Long?
+        var bottom: kotlin.Long?
+        var left: kotlin.Long?
+        var right: kotlin.Long?
+        fun setTop(top: kotlin.Long?): Builder
+        fun setBottom(bottom: kotlin.Long?): Builder
+        fun setLeft(left: kotlin.Long?): Builder
+        fun setRight(right: kotlin.Long?): Builder
+        fun build(): Padding
+    class Alignment
+      companion object 
+        fun invoke(initializer: Builder.() -> kotlin.Unit): Alignment
+      class Builder
+        constructor()
+        var horizontal: Horizontal?
+        var vertical: Vertical?
+        fun setHorizontal(horizontal: Horizontal?): Builder
+        fun setVertical(vertical: Vertical?): Builder
+        fun build(): Alignment
+      enum Horizontal
+        - LEFT
+        - RIGHT
+        - CENTER
+      enum Vertical
+        - TOP
+        - BOTTOM
+        - CENTER
+class com.datadog.android.sessionreplay.model.NewResourceHashesEntry
+  companion object 
+    fun invoke(lastUpdateDateNs: kotlin.Number, resourceHashes: kotlin.collections.List<kotlin.String>, initializer: Builder.() -> kotlin.Unit): NewResourceHashesEntry
+  class Builder
+    constructor(lastUpdateDateNs: kotlin.Number, resourceHashes: kotlin.collections.List<kotlin.String>)
+    fun setLastUpdateDateNs(lastUpdateDateNs: kotlin.Number): Builder
+    fun setResourceHashes(resourceHashes: kotlin.collections.List<kotlin.String>): Builder
+    fun build(): NewResourceHashesEntry
+class com.datadog.android.sessionreplay.model.NewResourceMetadata
+  val type: kotlin.String
+  companion object 
+    fun invoke(application: Application, initializer: Builder.() -> kotlin.Unit): NewResourceMetadata
+  class Builder
+    constructor(application: Application)
+    fun setApplication(application: Application): Builder
+    fun build(): NewResourceMetadata
+  class Application
+    companion object 
+      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Application
+    class Builder
+      constructor(id: kotlin.String)
+      fun setId(id: kotlin.String): Builder
+      fun build(): Application
