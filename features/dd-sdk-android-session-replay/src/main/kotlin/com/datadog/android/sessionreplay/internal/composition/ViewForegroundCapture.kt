@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.internal.composition
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
@@ -110,12 +111,7 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
     override fun rasterize(view: View): Bitmap? {
         var bitmap: Bitmap? = null
         return try {
-            // Only a ripple without content is judged by a thumbnail: it paints across the whole view or not at all,
-            // and one at rest is the common foreground. Any other drawable, and any content layer of a ripple, can
-            // paint something a thumbnail skips, such as a nine-patch frame or a bitmap line, so it is judged on its
-            // own raster.
-            val ripple = view.foreground?.current as? RippleDrawable
-            if (ripple != null && !ripple.hasContentLayer() && paintsNothing(view)) return null
+            if (paintsNothing(view.foreground?.current, view)) return null
             // A view over the raster budget is drawn smaller rather than allocated at full resolution.
             val (width, height) = PixelCaptureEligibility.rasterSize(view.width, view.height)
             val captured = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -144,6 +140,21 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
         }
     }
 
+    // A fully transparent color, such as the idle state of a selector, paints nothing. Only a ColorDrawable is trusted
+    // to say so: it reports TRANSPARENT only without alpha, filter or tint, where a custom drawable may report it
+    // without being so. A ripple without content is judged by a thumbnail: it paints across the whole view or not at
+    // all, and one at rest is the common foreground. Any other drawable, and any content layer of a ripple, can paint
+    // something a thumbnail skips, such as a nine-patch frame or a bitmap line, so it is judged on its own raster.
+    @UiThread
+    private fun paintsNothing(current: Drawable?, view: View): Boolean = when (current) {
+        is ColorDrawable -> current.isFullyTransparent()
+        is RippleDrawable -> !current.hasContentLayer() && thumbnailPaintsNothing(view)
+        else -> false
+    }
+
+    @Suppress("DEPRECATION") // ColorDrawable still reports TRANSPARENT exactly, on every level from API 23 to 37.
+    private fun ColorDrawable.isFullyTransparent(): Boolean = opacity == PixelFormat.TRANSPARENT
+
     // The mask only shapes the ripple and is never drawn, so every other layer is content.
     private fun RippleDrawable.hasContentLayer(): Boolean {
         val maskLayers = if (findDrawableByLayerId(android.R.id.mask) != null) 1 else 0
@@ -152,7 +163,7 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
 
     // A thumbnail tells whether a ripple paints anything, and spares a full-size bitmap that would stay transparent.
     @UiThread
-    private fun paintsNothing(view: View): Boolean {
+    private fun thumbnailPaintsNothing(view: View): Boolean {
         val longSide = maxOf(view.width, view.height, THUMBNAIL_SIDE_PX)
         val width = maxOf(1, view.width * THUMBNAIL_SIDE_PX / longSide)
         val height = maxOf(1, view.height * THUMBNAIL_SIDE_PX / longSide)
