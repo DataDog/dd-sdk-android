@@ -322,32 +322,38 @@ internal class ViewPixelCaptureTest {
         assertThat(fakePending).isEmpty()
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M respect hidden and stronger child privacy W capture subtree`(fakeHidden: Boolean) {
+    @Test
+    fun `M leave the container to the fallback W capture() { descendant is hidden }`() {
         // Given
-        val stubParent: ViewGroup = mock()
-        val stubResources = resources()
-        whenever(stubParent.resources).thenReturn(stubResources)
         val stubChild = view()
-        whenever(stubParent.childCount).thenReturn(1)
-        whenever(stubParent.getChildAt(0)).thenReturn(stubChild)
-        if (fakeHidden) {
-            whenever(stubChild.getTag(R.id.datadog_hidden)).thenReturn(true)
-        } else {
-            whenever(stubChild.getTag(R.id.datadog_image_privacy)).thenReturn(ImagePrivacy.MASK_ALL.name)
-        }
+        whenever(stubChild.getTag(R.id.datadog_hidden)).thenReturn(true)
+        val stubParent = container(stubChild)
+        val mockBitmap: Bitmap = mock()
+        whenever(mockRasterizer.rasterize(any())).thenReturn(mockBitmap)
 
         // When
-        val result = testedMapper.captureTransformed(
-            stubParent,
-            fakeContext,
-            fakeTransform,
-            true
-        ) as CapturedViewMapperResult.Wireframes
+        val result = testedMapper.capture(stubParent, fakeContext)
 
         // Then
-        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        assertThat(result).isNull()
+        verifyNoInteractions(mockRasterizer)
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
+    fun `M leave the container to the fallback W capture() { descendant masks all images }`() {
+        // Given
+        val stubChild = view()
+        whenever(stubChild.getTag(R.id.datadog_image_privacy)).thenReturn(ImagePrivacy.MASK_ALL.name)
+        val stubParent = container(stubChild)
+        val mockBitmap: Bitmap = mock()
+        whenever(mockRasterizer.rasterize(any())).thenReturn(mockBitmap)
+
+        // When
+        val result = testedMapper.capture(stubParent, fakeContext)
+
+        // Then
+        assertThat(result).isNull()
         verifyNoInteractions(mockRasterizer)
         assertThat(fakePending).isEmpty()
     }
@@ -787,6 +793,17 @@ internal class ViewPixelCaptureTest {
         whenever(stubView.width).thenReturn(100)
         whenever(stubView.height).thenReturn(50)
         return stubView
+    }
+
+    private fun container(stubChild: View): ViewGroup {
+        val stubParent: ViewGroup = mock()
+        val stubResources = resources()
+        whenever(stubParent.resources).thenReturn(stubResources)
+        whenever(stubParent.width).thenReturn(100)
+        whenever(stubParent.height).thenReturn(50)
+        whenever(stubParent.childCount).thenReturn(1)
+        whenever(stubParent.getChildAt(0)).thenReturn(stubChild)
+        return stubParent
     }
 
     private fun viewInWindow(): View {
