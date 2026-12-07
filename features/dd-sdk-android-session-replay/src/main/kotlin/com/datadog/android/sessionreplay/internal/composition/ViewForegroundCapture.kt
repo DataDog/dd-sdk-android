@@ -105,7 +105,7 @@ internal fun interface ViewForegroundRasterizer {
  */
 internal class DefaultViewForegroundRasterizer(private val internalLogger: InternalLogger) : ViewForegroundRasterizer {
     @UiThread
-    @Suppress("TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall") // Draw failures caught below.
+    @Suppress("TooGenericExceptionCaught") // Draw failures caught below.
     override fun rasterize(view: View): Bitmap? {
         var bitmap: Bitmap? = null
         return try {
@@ -122,6 +122,7 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
             val canvas = Canvas(captured)
             canvas.scale(width / view.width.toFloat(), height / view.height.toFloat())
             canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+            @Suppress("UnsafeThirdPartyFunctionCall") // The view's own drawing is caught below.
             view.onDrawForeground(canvas)
             if (captured.isTransparent(width, height)) {
                 captured.recycle()
@@ -150,16 +151,19 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
 
     // A thumbnail tells whether a ripple paints anything, and spares a full-size bitmap that would stay transparent.
     @UiThread
-    @Suppress("UnsafeThirdPartyFunctionCall") // Owned thumbnail bitmap and canvas.
     private fun paintsNothing(view: View): Boolean {
         val longSide = maxOf(view.width, view.height, THUMBNAIL_SIDE_PX)
         val width = maxOf(1, view.width * THUMBNAIL_SIDE_PX / longSide)
         val height = maxOf(1, view.height * THUMBNAIL_SIDE_PX / longSide)
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // Positive dimensions.
         val thumbnail = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         return try {
+            @Suppress("UnsafeThirdPartyFunctionCall") // Owned mutable bitmap.
             val canvas = Canvas(thumbnail)
             canvas.scale(width / view.width.toFloat(), height / view.height.toFloat())
             canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+            @Suppress("UnsafeThirdPartyFunctionCall") // The caller catches the view's own drawing.
             view.onDrawForeground(canvas)
             thumbnail.isTransparent(width, height)
         } finally {
@@ -168,12 +172,12 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
     }
 
     // Read in strips, since copying a full-size raster into one array would double its memory.
-    @Suppress("UnsafeThirdPartyFunctionCall") // Owned bitmap and array.
     private fun Bitmap.isTransparent(width: Int, height: Int): Boolean {
         val strip = IntArray(width * minOf(height, SCAN_STRIP_ROWS))
         var top = 0
         while (top < height) {
             val rows = minOf(SCAN_STRIP_ROWS, height - top)
+            @Suppress("UnsafeThirdPartyFunctionCall") // Owned bitmap and array, rows within the bitmap.
             getPixels(strip, 0, width, 0, top, width, rows)
             for (i in 0 until width * rows) {
                 if (strip[i] ushr ALPHA_SHIFT_ANDROID != 0) return false
@@ -201,10 +205,11 @@ internal fun interface ForegroundColorResolver {
  */
 internal class DefaultForegroundColorResolver(private val internalLogger: InternalLogger) : ForegroundColorResolver {
     @UiThread
-    @Suppress("TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall") // Draw failures caught below.
+    @Suppress("TooGenericExceptionCaught") // Draw failures caught below.
     override fun resolve(drawable: ColorDrawable): Int? {
         var bitmap: Bitmap? = null
         return try {
+            @Suppress("UnsafeThirdPartyFunctionCall") // Caught below.
             val sample = drawable.constantState?.newDrawable()?.mutate() ?: return null
             sample.setState(drawable.state)
             sample.colorFilter = drawable.colorFilter
