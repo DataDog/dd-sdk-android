@@ -27,8 +27,11 @@ internal class ViewTransform(val matrix: FloatArray, val pixelBounds: GlobalBoun
             return if (supported) scale else null
         }
 
-    /** Projects local rectangular clips for the uniform-scale semantic path. */
-    fun mapBounds(bounds: GlobalBounds): GlobalBounds {
+    /**
+     * Projects local rectangular clips for the uniform-scale semantic path. It reads only the scale and the
+     * translation, so it is right only while [uniformScale] is not null.
+     */
+    fun mapUniformBounds(bounds: GlobalBounds): GlobalBounds {
         val scale = matrix[Matrix.MSCALE_X].toDouble()
         val left = floor(matrix[Matrix.MTRANS_X] + bounds.x * scale).toLong()
         val top = floor(matrix[Matrix.MTRANS_Y] + bounds.y * scale).toLong()

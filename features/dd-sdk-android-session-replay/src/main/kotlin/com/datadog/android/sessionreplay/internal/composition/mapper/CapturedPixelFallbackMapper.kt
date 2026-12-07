@@ -189,6 +189,10 @@ internal fun interface ViewRasterizer {
     @UiThread
     fun rasterize(view: View): Bitmap?
 
+    /**
+     * Draws [view] as it appears under [transform], within its own bounds when [clipToBounds]. An implementation
+     * that cannot draw under a transform returns null, and the view then ends as a placeholder.
+     */
     @UiThread
     fun rasterize(view: View, transform: ViewTransform, clipToBounds: Boolean): Bitmap? = null
 }
