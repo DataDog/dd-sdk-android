@@ -11,6 +11,7 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -491,6 +492,83 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
+    fun `M return nothing without drawing W rasterize {foreground is a fully transparent color}`() {
+        // Given
+        val stubView = view(color(PixelFormat.TRANSPARENT))
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isNull()
+                bitmapFactory.verifyNoInteractions()
+                verify(stubView, never()).onDrawForeground(any())
+            }
+        }
+    }
+
+    @Test
+    fun `M return nothing without drawing W rasterize {state list is in a fully transparent state}`() {
+        // Given
+        val stubList: StateListDrawable = mock()
+        val stubColor = color(PixelFormat.TRANSPARENT)
+        whenever(stubList.current).thenReturn(stubColor)
+        val stubView = view(stubList)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isNull()
+                bitmapFactory.verifyNoInteractions()
+                verify(stubView, never()).onDrawForeground(any())
+            }
+        }
+    }
+
+    @Test
+    fun `M draw the full size bitmap W rasterize {color is translucent}`() {
+        // Given
+        val stubView = view(color(PixelFormat.TRANSLUCENT))
+        val mockBitmap = bitmap(isPainted = true)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+            }
+        }
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `M draw the full size bitmap W rasterize {custom drawable claims to be transparent}`() {
+        // Given
+        val stubCustom: Drawable = mock()
+        whenever(stubCustom.current).thenReturn(stubCustom)
+        whenever(stubCustom.opacity).thenReturn(PixelFormat.TRANSPARENT)
+        val stubView = view(stubCustom)
+        val mockBitmap = bitmap(isPainted = true)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+            }
+        }
+    }
+
+    @Test
     fun `M return nothing without a full size bitmap W rasterize {state list ripple paints nothing}`() {
         // Given
         val stubRipple = ripple()
@@ -806,6 +884,14 @@ internal class ViewForegroundCaptureTest {
             null
         }
         return mockBitmap
+    }
+
+    @Suppress("DEPRECATION")
+    private fun color(opacity: Int): ColorDrawable {
+        val stubColor: ColorDrawable = mock()
+        whenever(stubColor.current).thenReturn(stubColor)
+        whenever(stubColor.opacity).thenReturn(opacity)
+        return stubColor
     }
 
     private fun ripple(contentLayers: Int = 0, hasMask: Boolean = false): RippleDrawable {
