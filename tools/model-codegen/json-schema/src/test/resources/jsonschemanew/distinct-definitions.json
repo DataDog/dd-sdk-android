@@ -1,0 +1,42 @@
+{
+  "title": "DistinctDefinitions",
+  "type": "object",
+  "$defs": {
+    "first": {
+      "type": "object",
+      "properties": { "value": { "type": "string" } },
+      "required": ["value"]
+    },
+    "second": {
+      "type": "object",
+      "properties": { "value": { "type": "string" } },
+      "required": ["value"]
+    },
+    "firstState": { "type": "string", "enum": ["on", "off"] },
+    "secondState": { "type": "string", "enum": ["on", "off"] },
+    "firstChoice": { "oneOf": [{ "type": "string" }, { "type": "integer" }] },
+    "secondChoice": { "oneOf": [{ "type": "string" }, { "type": "integer" }] }
+  },
+  "properties": {
+    "first": { "$ref": "#/$defs/first" },
+    "firstAgain": { "$ref": "#/$defs/first" },
+    "firstAlias": { "$ref": "./distinct-definitions.json#/$defs/first" },
+    "firstWrapped": { "allOf": [{ "$ref": "#/$defs/first" }] },
+    "firstNestedWrapper": { "allOf": [{ "allOf": [{ "$ref": "#/$defs/first" }] }] },
+    "second": { "$ref": "#/$defs/second" },
+    "firstState": { "$ref": "#/$defs/firstState" },
+    "secondState": { "$ref": "#/$defs/secondState" },
+    "firstChoice": { "$ref": "#/$defs/firstChoice" },
+    "secondChoice": { "$ref": "#/$defs/secondChoice" },
+    "extended": {
+      "allOf": [
+        { "$ref": "#/$defs/first" },
+        {
+          "type": "object",
+          "properties": { "extra": { "type": "string" } },
+          "required": ["extra"]
+        }
+      ]
+    }
+  }
+}

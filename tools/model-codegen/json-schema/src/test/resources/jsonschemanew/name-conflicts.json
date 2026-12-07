@@ -14,8 +14,8 @@
       "type": "array",
       "items": {
         "type": "object",
-        "properties": { "count": { "type": "integer" } },
-        "required": ["count"]
+        "properties": { "value": { "type": "string" } },
+        "required": ["value"]
       }
     },
     "again": { "$ref": "#/properties/data" }

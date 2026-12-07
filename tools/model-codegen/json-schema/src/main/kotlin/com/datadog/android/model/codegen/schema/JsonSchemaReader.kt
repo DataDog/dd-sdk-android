@@ -21,13 +21,13 @@ internal class JsonSchemaReader(
 
     fun readSchema(schemaFile: File): JsonDefinition {
         log("Reading schema ${schemaFile.name}")
-        val schema = loadSchema(schemaFile)
+        val sourceFile = schemaFile.canonicalFile
+        val schema = loadSchema(sourceFile)
         val customName = nameMapping[schemaFile.name]
         val fileName = schemaFile.nameWithoutExtension
         val typeName = (customName ?: schema.title ?: fileName).toCamelCase()
 
-        val rawType = transform(schema, typeName, schemaFile)
-        return sanitize(rawType)
+        return transform(schema, typeName, sourceFile)
     }
 
     // endregion
@@ -68,7 +68,7 @@ internal class JsonSchemaReader(
             { _: String, def: JsonDefinition -> def.id == id }
         }
 
-        val match = knownSchemas[fromFile]
+        val match = knownSchemas[fromFile.canonicalFile]
             ?.let {
                 // only explicit properties lookup supported
                 if (type == REF_TYPE_PROPERTIES) {
@@ -98,7 +98,7 @@ internal class JsonSchemaReader(
         ref: String,
         fromFile: File
     ): JsonDefinitionReference? {
-        val file = File(fromFile.parentFile.absolutePath + File.separator + path)
+        val file = File(fromFile.parentFile, path).canonicalFile
         val schema = loadSchema(file)
 
         return if (ref.isBlank()) {
@@ -119,15 +119,16 @@ internal class JsonSchemaReader(
      * @return the loaded [JsonDefinition]
      */
     private fun loadSchema(file: File): JsonDefinition {
-        val knownSchema = knownSchemas[file]
+        val canonicalFile = file.canonicalFile
+        val knownSchema = knownSchemas[canonicalFile]
         if (knownSchema != null) {
             return knownSchema
         }
 
-        val schema = file.reader(Charsets.UTF_8).use { reader ->
+        val schema = canonicalFile.reader(Charsets.UTF_8).use { reader ->
             gson.fromJson(reader, JsonDefinition::class.java)
         }
-        knownSchemas[file] = schema
+        knownSchemas[canonicalFile] = schema
 
         return schema
     }
@@ -173,7 +174,7 @@ internal class JsonSchemaReader(
     ): JsonDefinition {
         if (definition == null) return JsonDefinition.EMPTY.copy(type = JsonType.NULL, description = "")
 
-        return when (definition.type) {
+        val normalized = when (definition.type) {
             JsonType.NULL -> JsonDefinition.EMPTY.copy(
                 type = JsonType.NULL,
                 description = definition.description.orEmpty()
@@ -188,6 +189,7 @@ internal class JsonSchemaReader(
             )
             JsonType.OBJECT, null -> transformType(definition, typeName, fromFile)
         }
+        return normalized.copy(source = normalized.source ?: definition)
     }
 
     private fun transformPrimitive(definition: JsonDefinition, typeName: String): JsonDefinition =
@@ -207,7 +209,7 @@ internal class JsonSchemaReader(
         !definition.enum.isNullOrEmpty() || definition.constant != null -> transformPrimitive(definition, typeName)
         !definition.properties.isNullOrEmpty() || definition.additionalProperties != null ->
             generateDataClass(typeName, definition, fromFile)
-        !definition.allOf.isNullOrEmpty() -> generateTypeAllOf(typeName, definition.allOf, fromFile)
+        !definition.allOf.isNullOrEmpty() -> generateTypeAllOf(typeName, definition, fromFile)
         !definition.oneOf.isNullOrEmpty() ->
             generateTypeOneOf(typeName, definition.oneOf, definition.description, fromFile)
         !definition.anyOf.isNullOrEmpty() ->
@@ -257,7 +259,7 @@ internal class JsonSchemaReader(
 
     private fun generateTypeAllOf(
         typeName: String,
-        allOf: List<JsonDefinition>,
+        definition: JsonDefinition,
         fromFile: File
     ): JsonDefinition {
         val empty = JsonDefinition.EMPTY.copy(
@@ -267,7 +269,17 @@ internal class JsonSchemaReader(
             properties = emptyMap(),
             required = emptyList()
         )
-        return allOf.fold(empty) { merged, definition -> mergeTypes(merged, transform(definition, typeName, fromFile)) }
+        val components = definition.allOf.orEmpty()
+        val normalized = components.map { transform(it, typeName, fromFile) }
+        val merged = normalized.fold(empty) { accumulated, component -> mergeTypes(accumulated, component) }
+        val wrapsSingleDefinition = components.size == 1 &&
+            definition.required.isNullOrEmpty() && definition.oneOf.isNullOrEmpty() &&
+            definition.anyOf.isNullOrEmpty() && definition.items == null && definition.uniqueItems == null
+        return if (wrapsSingleDefinition) {
+            merged.copy(source = normalized.single().source)
+        } else {
+            merged
+        }
     }
 
     private fun generateDataClass(
@@ -314,50 +326,15 @@ internal class JsonSchemaReader(
     }
 
     private fun mergeProperty(first: JsonDefinition, second: JsonDefinition): JsonDefinition =
-        if (first.sameProperty(second)) {
-            first
+        if (first == second) {
+            if (first.source === second.source) first else first.copy(source = null)
         } else {
-            mergeTypes(first, second).copy(readOnly = true, default = null)
+            mergeTypes(first, second).copy(readOnly = true, default = null, source = null)
         }
 
     private fun mergeDescription(first: JsonDefinition, second: JsonDefinition): String =
         "${first.description.orEmpty()}\n${second.description.orEmpty()}".trim()
 
-    private fun sanitize(definition: JsonDefinition): JsonDefinition {
-        if (!definition.isObject()) return definition
-        val encountered = mutableListOf<JsonDefinition>()
-        val duplicates = mutableSetOf<String>()
-        children(definition).forEach { child ->
-            if (encountered.none { it.sameType(child) }) {
-                if (encountered.any { it.title == child.title }) duplicates += checkNotNull(child.title)
-                encountered += child
-            }
-        }
-        return rename(definition, duplicates, "")
-    }
-
-    private fun children(definition: JsonDefinition): List<JsonDefinition> {
-        val properties = definition.properties.orEmpty().values
-        val direct = properties.filter { it.isObject() || !it.enum.isNullOrEmpty() }
-        val indirect = properties.filter { it.isObject() }.flatMap { children(it) }
-        return direct + indirect + definition
-    }
-
-    private fun rename(definition: JsonDefinition, duplicates: Set<String>, parentName: String): JsonDefinition {
-        val name = checkNotNull(definition.title)
-        val newName = if (name in duplicates) "$parentName$name" else name
-        return definition.copy(
-            title = newName,
-            properties = definition.properties.orEmpty().mapValues { (_, property) ->
-                when {
-                    property.isObject() -> rename(property, duplicates, newName)
-                    !property.enum.isNullOrEmpty() && property.title in duplicates ->
-                        property.copy(title = "$newName${property.title}")
-                    else -> property
-                }
-            }
-        )
-    }
     // endregion
 
     companion object {

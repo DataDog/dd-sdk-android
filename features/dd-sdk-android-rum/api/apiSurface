@@ -4303,9 +4303,9 @@ class com.datadog.android.rum.model.NewActionEvent
     fun setBuildVersion(kotlin.String?): Builder
     fun setBuildId(kotlin.String?): Builder
     fun setDdtags(kotlin.String?): Builder
-    fun setSession(NewActionEventSession): Builder
-    fun setSource(NewActionEventSource?): Builder
-    fun setView(NewActionEventView): Builder
+    fun setSession(Session): Builder
+    fun setSource(Source?): Builder
+    fun setView(View): Builder
     fun setUsr(Usr?): Builder
     fun setAccount(Account?): Builder
     fun setTab(Tab?): Builder
@@ -4319,22 +4319,22 @@ class com.datadog.android.rum.model.NewActionEvent
     fun setContext(Context?): Builder
     fun setStream(Stream?): Builder
     fun setContainer(Container?): Builder
-    fun setAction(NewActionEventAction): Builder
+    fun setAction(Action): Builder
     fun build(): NewActionEvent
   class Application
     class Builder
       fun setId(kotlin.String): Builder
       fun setCurrentLocale(kotlin.String?): Builder
       fun build(): Application
-  class NewActionEventSession
+  class Session
     class Builder
       fun setId(kotlin.String): Builder
-      fun setType(NewActionEventSessionType): Builder
+      fun setType(Type): Builder
       fun setHasReplay(kotlin.Boolean?): Builder
       fun setIsMainProcess(kotlin.Boolean?): Builder
       fun setHasTimeseries(kotlin.Boolean?): Builder
-      fun build(): NewActionEventSession
-  enum NewActionEventSource
+      fun build(): Session
+  enum Source
     - ANDROID
     - IOS
     - BROWSER
@@ -4347,14 +4347,14 @@ class com.datadog.android.rum.model.NewActionEvent
     - CPP
     - MAUI
     - UNREAL
-  class NewActionEventView
+  class View
     class Builder
       fun setId(kotlin.String): Builder
       fun setReferrer(kotlin.String?): Builder
       fun setUrl(kotlin.String): Builder
       fun setName(kotlin.String?): Builder
       fun setInForeground(kotlin.Boolean?): Builder
-      fun build(): NewActionEventView
+      fun build(): View
   class Usr
     class Builder
       fun setId(kotlin.String?): Builder
@@ -4404,7 +4404,7 @@ class com.datadog.android.rum.model.NewActionEvent
       fun build(): Os
   class Device
     class Builder
-      fun setType(DeviceType?): Builder
+      fun setType(Type1?): Builder
       fun setName(kotlin.String?): Builder
       fun setModel(kotlin.String?): Builder
       fun setBrand(kotlin.String?): Builder
@@ -4422,11 +4422,11 @@ class com.datadog.android.rum.model.NewActionEvent
   class Dd
     val formatVersion: kotlin.Long
     class Builder
-      fun setSession(DdSession?): Builder
+      fun setSession(Session1?): Builder
       fun setConfiguration(Configuration?): Builder
       fun setBrowserSdkVersion(kotlin.String?): Builder
       fun setSdkName(kotlin.String?): Builder
-      fun setAction(DdAction?): Builder
+      fun setAction(Action1?): Builder
       fun build(): Dd
   class Context
     class Builder
@@ -4438,22 +4438,22 @@ class com.datadog.android.rum.model.NewActionEvent
       fun build(): Stream
   class Container
     class Builder
-      fun setView(ContainerView): Builder
-      fun setSource(NewActionEventSource): Builder
+      fun setView(View1): Builder
+      fun setSource(Source1): Builder
       fun build(): Container
-  class NewActionEventAction
+  class Action
     class Builder
-      fun setType(NewActionEventActionType): Builder
+      fun setType(Type2): Builder
       fun setId(kotlin.String?): Builder
       fun setLoadingTime(kotlin.Long?): Builder
-      fun setTarget(NewActionEventActionTarget?): Builder
+      fun setTarget(Target?): Builder
       fun setFrustration(Frustration?): Builder
       fun setError(Error?): Builder
       fun setCrash(Crash?): Builder
       fun setLongTask(LongTask?): Builder
       fun setResource(Resource?): Builder
-      fun build(): NewActionEventAction
-  enum NewActionEventSessionType
+      fun build(): Action
+  enum Type
     - USER
     - SYNTHETICS
     - CI_TEST
@@ -4486,7 +4486,7 @@ class com.datadog.android.rum.model.NewActionEvent
       fun setWidth(kotlin.Number): Builder
       fun setHeight(kotlin.Number): Builder
       fun build(): Viewport
-  enum DeviceType
+  enum Type1
     - MOBILE
     - DESKTOP
     - TABLET
@@ -4494,11 +4494,11 @@ class com.datadog.android.rum.model.NewActionEvent
     - GAMING_CONSOLE
     - BOT
     - OTHER
-  class DdSession
+  class Session1
     class Builder
       fun setPlan(Plan?): Builder
       fun setSessionPrecondition(SessionPrecondition?): Builder
-      fun build(): DdSession
+      fun build(): Session1
   class Configuration
     class Builder
       fun setSessionSampleRate(kotlin.Number): Builder
@@ -4507,17 +4507,30 @@ class com.datadog.android.rum.model.NewActionEvent
       fun setTraceSampleRate(kotlin.Number?): Builder
       fun setSessionReplayExperimentalFeatures(kotlin.collections.List<kotlin.String>?): Builder
       fun build(): Configuration
-  class DdAction
+  class Action1
     class Builder
       fun setPosition(Position?): Builder
-      fun setTarget(DdActionTarget?): Builder
+      fun setTarget(Target1?): Builder
       fun setNameSource(NameSource?): Builder
-      fun build(): DdAction
-  class ContainerView
+      fun build(): Action1
+  class View1
     class Builder
       fun setId(kotlin.String): Builder
-      fun build(): ContainerView
-  enum NewActionEventActionType
+      fun build(): View1
+  enum Source1
+    - ANDROID
+    - IOS
+    - BROWSER
+    - FLUTTER
+    - REACT_NATIVE
+    - ROKU
+    - UNITY
+    - KOTLIN_MULTIPLATFORM
+    - ELECTRON
+    - CPP
+    - MAUI
+    - UNREAL
+  enum Type2
     - CUSTOM
     - CLICK
     - TAP
@@ -4525,13 +4538,13 @@ class com.datadog.android.rum.model.NewActionEvent
     - SWIPE
     - APPLICATION_START
     - BACK
-  class NewActionEventActionTarget
+  class Target
     class Builder
       fun setName(kotlin.String): Builder
-      fun build(): NewActionEventActionTarget
+      fun build(): Target
   class Frustration
     class Builder
-      fun setType(kotlin.collections.List<Type>): Builder
+      fun setType(kotlin.collections.List<Type3>): Builder
       fun build(): Frustration
   class Error
     class Builder
@@ -4565,14 +4578,14 @@ class com.datadog.android.rum.model.NewActionEvent
       fun setX(kotlin.Long): Builder
       fun setY(kotlin.Long): Builder
       fun build(): Position
-  class DdActionTarget
+  class Target1
     class Builder
       fun setSelector(kotlin.String?): Builder
       fun setComposedPathSelector(kotlin.String?): Builder
       fun setWidth(kotlin.Long?): Builder
       fun setHeight(kotlin.Long?): Builder
       fun setPermanentId(kotlin.String?): Builder
-      fun build(): DdActionTarget
+      fun build(): Target1
   enum NameSource
     - CUSTOM_ATTRIBUTE
     - MASK_PLACEHOLDER
@@ -4580,7 +4593,7 @@ class com.datadog.android.rum.model.NewActionEvent
     - TEXT_CONTENT
     - MASK_DISALLOWED
     - BLANK
-  enum Type
+  enum Type3
     - RAGE_CLICK
     - DEAD_CLICK
     - ERROR_CLICK
@@ -4596,9 +4609,9 @@ class com.datadog.android.rum.model.NewErrorEvent
     fun setBuildVersion(kotlin.String?): Builder
     fun setBuildId(kotlin.String?): Builder
     fun setDdtags(kotlin.String?): Builder
-    fun setSession(NewErrorEventSession): Builder
-    fun setSource(NewErrorEventSource?): Builder
-    fun setView(NewErrorEventView): Builder
+    fun setSession(Session): Builder
+    fun setSource(Source?): Builder
+    fun setView(View): Builder
     fun setUsr(Usr?): Builder
     fun setAccount(Account?): Builder
     fun setTab(Tab?): Builder
@@ -4615,22 +4628,22 @@ class com.datadog.android.rum.model.NewErrorEvent
     fun setContainer(Container?): Builder
     fun setError(Error): Builder
     fun setFreeze(Freeze?): Builder
-    fun setFeatureFlags(Context?): Builder
+    fun setFeatureFlags(FeatureFlags?): Builder
     fun build(): NewErrorEvent
   class Application
     class Builder
       fun setId(kotlin.String): Builder
       fun setCurrentLocale(kotlin.String?): Builder
       fun build(): Application
-  class NewErrorEventSession
+  class Session
     class Builder
       fun setId(kotlin.String): Builder
-      fun setType(NewErrorEventSessionType): Builder
+      fun setType(Type): Builder
       fun setHasReplay(kotlin.Boolean?): Builder
       fun setIsMainProcess(kotlin.Boolean?): Builder
       fun setHasTimeseries(kotlin.Boolean?): Builder
-      fun build(): NewErrorEventSession
-  enum NewErrorEventSource
+      fun build(): Session
+  enum Source
     - ANDROID
     - IOS
     - BROWSER
@@ -4643,14 +4656,14 @@ class com.datadog.android.rum.model.NewErrorEvent
     - CPP
     - MAUI
     - UNREAL
-  class NewErrorEventView
+  class View
     class Builder
       fun setId(kotlin.String): Builder
       fun setReferrer(kotlin.String?): Builder
       fun setUrl(kotlin.String): Builder
       fun setName(kotlin.String?): Builder
       fun setInForeground(kotlin.Boolean?): Builder
-      fun build(): NewErrorEventView
+      fun build(): View
   class Usr
     class Builder
       fun setId(kotlin.String?): Builder
@@ -4671,7 +4684,7 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun build(): Tab
   class Connectivity
     class Builder
-      fun setStatus(ConnectivityStatus): Builder
+      fun setStatus(Status): Builder
       fun setInterfaces(kotlin.collections.List<Interface>?): Builder
       fun setEffectiveType(EffectiveType?): Builder
       fun setCellular(Cellular?): Builder
@@ -4700,7 +4713,7 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun build(): Os
   class Device
     class Builder
-      fun setType(DeviceType?): Builder
+      fun setType(Type1?): Builder
       fun setName(kotlin.String?): Builder
       fun setModel(kotlin.String?): Builder
       fun setBrand(kotlin.String?): Builder
@@ -4718,7 +4731,7 @@ class com.datadog.android.rum.model.NewErrorEvent
   class Dd
     val formatVersion: kotlin.Long
     class Builder
-      fun setSession(DdSession?): Builder
+      fun setSession(Session1?): Builder
       fun setConfiguration(Configuration?): Builder
       fun setBrowserSdkVersion(kotlin.String?): Builder
       fun setSdkName(kotlin.String?): Builder
@@ -4743,14 +4756,14 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun build(): Action
   class Container
     class Builder
-      fun setView(ContainerView): Builder
-      fun setSource(NewErrorEventSource): Builder
+      fun setView(View1): Builder
+      fun setSource(Source1): Builder
       fun build(): Container
   class Error
     class Builder
       fun setId(kotlin.String?): Builder
       fun setMessage(kotlin.String): Builder
-      fun setSource(ErrorSource): Builder
+      fun setSource(Source2): Builder
       fun setStack(kotlin.String?): Builder
       fun setCauses(kotlin.collections.List<Cause>?): Builder
       fun setIsCrash(kotlin.Boolean?): Builder
@@ -4772,11 +4785,15 @@ class com.datadog.android.rum.model.NewErrorEvent
     class Builder
       fun setDuration(kotlin.Long): Builder
       fun build(): Freeze
-  enum NewErrorEventSessionType
+  class FeatureFlags
+    class Builder
+      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
+      fun build(): FeatureFlags
+  enum Type
     - USER
     - SYNTHETICS
     - CI_TEST
-  enum ConnectivityStatus
+  enum Status
     - CONNECTED
     - NOT_CONNECTED
     - MAYBE
@@ -4805,7 +4822,7 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun setWidth(kotlin.Number): Builder
       fun setHeight(kotlin.Number): Builder
       fun build(): Viewport
-  enum DeviceType
+  enum Type1
     - MOBILE
     - DESKTOP
     - TABLET
@@ -4813,11 +4830,11 @@ class com.datadog.android.rum.model.NewErrorEvent
     - GAMING_CONSOLE
     - BOT
     - OTHER
-  class DdSession
+  class Session1
     class Builder
       fun setPlan(Plan?): Builder
       fun setSessionPrecondition(SessionPrecondition?): Builder
-      fun build(): DdSession
+      fun build(): Session1
   class Configuration
     class Builder
       fun setSessionSampleRate(kotlin.Number): Builder
@@ -4828,7 +4845,7 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun build(): Configuration
   class Profiling
     class Builder
-      fun setStatus(ProfilingStatus?): Builder
+      fun setStatus(Status1?): Builder
       fun setErrorReason(ErrorReason?): Builder
       fun setQuotaReason(QuotaReason?): Builder
       fun build(): Profiling
@@ -4837,11 +4854,24 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun setUrl(kotlin.String): Builder
       fun setId(kotlin.String): Builder
       fun build(): DebugId
-  class ContainerView
+  class View1
     class Builder
       fun setId(kotlin.String): Builder
-      fun build(): ContainerView
-  enum ErrorSource
+      fun build(): View1
+  enum Source1
+    - ANDROID
+    - IOS
+    - BROWSER
+    - FLUTTER
+    - REACT_NATIVE
+    - ROKU
+    - UNITY
+    - KOTLIN_MULTIPLATFORM
+    - ELECTRON
+    - CPP
+    - MAUI
+    - UNREAL
+  enum Source2
     - NETWORK
     - SOURCE
     - CONSOLE
@@ -4855,7 +4885,7 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun setMessage(kotlin.String): Builder
       fun setType(kotlin.String?): Builder
       fun setStack(kotlin.String?): Builder
-      fun setSource(ErrorSource): Builder
+      fun setSource(Source3): Builder
       fun build(): Cause
   enum Category
     - ANR
@@ -4933,7 +4963,7 @@ class com.datadog.android.rum.model.NewErrorEvent
     - PREWARM
     - FROM_NON_INTERACTIVE_SESSION
     - EXPLICIT_STOP
-  enum ProfilingStatus
+  enum Status1
     - STARTING
     - RUNNING
     - STOPPED
@@ -4951,6 +4981,15 @@ class com.datadog.android.rum.model.NewErrorEvent
     - UNDEFINED
     - TIMEOUT
     - API_ERROR
+  enum Source3
+    - NETWORK
+    - SOURCE
+    - CONSOLE
+    - LOGGER
+    - AGENT
+    - WEBVIEW
+    - CUSTOM
+    - REPORT
   enum Method
     - POST
     - GET
@@ -4965,7 +5004,7 @@ class com.datadog.android.rum.model.NewErrorEvent
     class Builder
       fun setDomain(kotlin.String?): Builder
       fun setName(kotlin.String?): Builder
-      fun setType(ProviderType?): Builder
+      fun setType(Type2?): Builder
       fun build(): Provider
   class Graphql
     class Builder
@@ -4979,7 +5018,7 @@ class com.datadog.android.rum.model.NewErrorEvent
   enum Disposition
     - ENFORCE
     - REPORT
-  enum ProviderType
+  enum Type2
     - AD
     - ADVERTISING
     - ANALYTICS
@@ -5029,9 +5068,9 @@ class com.datadog.android.rum.model.NewLongTaskEvent
     fun setBuildVersion(kotlin.String?): Builder
     fun setBuildId(kotlin.String?): Builder
     fun setDdtags(kotlin.String?): Builder
-    fun setSession(NewLongTaskEventSession): Builder
-    fun setSource(NewLongTaskEventSource?): Builder
-    fun setView(NewLongTaskEventView): Builder
+    fun setSession(Session): Builder
+    fun setSource(Source?): Builder
+    fun setView(View): Builder
     fun setUsr(Usr?): Builder
     fun setAccount(Account?): Builder
     fun setTab(Tab?): Builder
@@ -5053,15 +5092,15 @@ class com.datadog.android.rum.model.NewLongTaskEvent
       fun setId(kotlin.String): Builder
       fun setCurrentLocale(kotlin.String?): Builder
       fun build(): Application
-  class NewLongTaskEventSession
+  class Session
     class Builder
       fun setId(kotlin.String): Builder
-      fun setType(NewLongTaskEventSessionType): Builder
+      fun setType(Type): Builder
       fun setHasReplay(kotlin.Boolean?): Builder
       fun setIsMainProcess(kotlin.Boolean?): Builder
       fun setHasTimeseries(kotlin.Boolean?): Builder
-      fun build(): NewLongTaskEventSession
-  enum NewLongTaskEventSource
+      fun build(): Session
+  enum Source
     - ANDROID
     - IOS
     - BROWSER
@@ -5074,302 +5113,13 @@ class com.datadog.android.rum.model.NewLongTaskEvent
     - CPP
     - MAUI
     - UNREAL
-  class NewLongTaskEventView
+  class View
     class Builder
       fun setId(kotlin.String): Builder
       fun setReferrer(kotlin.String?): Builder
       fun setUrl(kotlin.String): Builder
       fun setName(kotlin.String?): Builder
-      fun build(): NewLongTaskEventView
-  class Usr
-    class Builder
-      fun setId(kotlin.String?): Builder
-      fun setName(kotlin.String?): Builder
-      fun setEmail(kotlin.String?): Builder
-      fun setAnonymousId(kotlin.String?): Builder
-      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
-      fun build(): Usr
-  class Account
-    class Builder
-      fun setId(kotlin.String): Builder
-      fun setName(kotlin.String?): Builder
-      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
-      fun build(): Account
-  class Tab
-    class Builder
-      fun setId(kotlin.String): Builder
-      fun build(): Tab
-  class Connectivity
-    class Builder
-      fun setStatus(ConnectivityStatus): Builder
-      fun setInterfaces(kotlin.collections.List<Interface>?): Builder
-      fun setEffectiveType(EffectiveType?): Builder
-      fun setCellular(Cellular?): Builder
-      fun build(): Connectivity
-  class Display
-    class Builder
-      fun setViewport(Viewport?): Builder
-      fun build(): Display
-  class Synthetics
-    class Builder
-      fun setTestId(kotlin.String): Builder
-      fun setResultId(kotlin.String): Builder
-      fun setInjected(kotlin.Boolean?): Builder
-      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
-      fun build(): Synthetics
-  class CiTest
-    class Builder
-      fun setTestExecutionId(kotlin.String): Builder
-      fun build(): CiTest
-  class Os
-    class Builder
-      fun setName(kotlin.String): Builder
-      fun setVersion(kotlin.String): Builder
-      fun setBuild(kotlin.String?): Builder
-      fun setVersionMajor(kotlin.String): Builder
-      fun build(): Os
-  class Device
-    class Builder
-      fun setType(DeviceType?): Builder
-      fun setName(kotlin.String?): Builder
-      fun setModel(kotlin.String?): Builder
-      fun setBrand(kotlin.String?): Builder
-      fun setArchitecture(kotlin.String?): Builder
-      fun setLocale(kotlin.String?): Builder
-      fun setLocales(kotlin.collections.List<kotlin.String>?): Builder
-      fun setTimeZone(kotlin.String?): Builder
-      fun setBatteryLevel(kotlin.Number?): Builder
-      fun setPowerSavingMode(kotlin.Boolean?): Builder
-      fun setBrightnessLevel(kotlin.Number?): Builder
-      fun setLogicalCpuCount(kotlin.Number?): Builder
-      fun setTotalRam(kotlin.Number?): Builder
-      fun setIsLowRam(kotlin.Boolean?): Builder
-      fun build(): Device
-  class Dd
-    val formatVersion: kotlin.Long
-    class Builder
-      fun setSession(DdSession?): Builder
-      fun setConfiguration(Configuration?): Builder
-      fun setBrowserSdkVersion(kotlin.String?): Builder
-      fun setSdkName(kotlin.String?): Builder
-      fun setDiscarded(kotlin.Boolean?): Builder
-      fun setProfiling(Profiling?): Builder
-      fun setDebugIds(kotlin.collections.List<DebugId>?): Builder
-      fun build(): Dd
-  class Context
-    class Builder
-      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
-      fun build(): Context
-  class Stream
-    class Builder
-      fun setId(kotlin.String): Builder
-      fun build(): Stream
-  class Action
-    class Builder
-      fun setId(kotlin.collections.List<kotlin.String>): Builder
-      fun build(): Action
-  class Container
-    class Builder
-      fun setView(ContainerView): Builder
-      fun setSource(NewLongTaskEventSource): Builder
-      fun build(): Container
-  class LongTask
-    class Builder
-      fun setId(kotlin.String?): Builder
-      fun setStartTime(kotlin.Number?): Builder
-      fun setEntryType(EntryType?): Builder
-      fun setDuration(kotlin.Long): Builder
-      fun setBlockingDuration(kotlin.Long?): Builder
-      fun setRenderStart(kotlin.Number?): Builder
-      fun setStyleAndLayoutStart(kotlin.Number?): Builder
-      fun setFirstUiEventTimestamp(kotlin.Number?): Builder
-      fun setIsFrozenFrame(kotlin.Boolean?): Builder
-      fun setScripts(kotlin.collections.List<Script>?): Builder
-      fun build(): LongTask
-  enum NewLongTaskEventSessionType
-    - USER
-    - SYNTHETICS
-    - CI_TEST
-  enum ConnectivityStatus
-    - CONNECTED
-    - NOT_CONNECTED
-    - MAYBE
-  enum Interface
-    - BLUETOOTH
-    - CELLULAR
-    - ETHERNET
-    - WIFI
-    - WIMAX
-    - MIXED
-    - OTHER
-    - UNKNOWN
-    - NONE
-  enum EffectiveType
-    - SLOW_2G
-    - `2G`
-    - `3G`
-    - `4G`
-  class Cellular
-    class Builder
-      fun setTechnology(kotlin.String?): Builder
-      fun setCarrierName(kotlin.String?): Builder
-      fun build(): Cellular
-  class Viewport
-    class Builder
-      fun setWidth(kotlin.Number): Builder
-      fun setHeight(kotlin.Number): Builder
-      fun build(): Viewport
-  enum DeviceType
-    - MOBILE
-    - DESKTOP
-    - TABLET
-    - TV
-    - GAMING_CONSOLE
-    - BOT
-    - OTHER
-  class DdSession
-    class Builder
-      fun setPlan(Plan?): Builder
-      fun setSessionPrecondition(SessionPrecondition?): Builder
-      fun build(): DdSession
-  class Configuration
-    class Builder
-      fun setSessionSampleRate(kotlin.Number): Builder
-      fun setSessionReplaySampleRate(kotlin.Number?): Builder
-      fun setProfilingSampleRate(kotlin.Number?): Builder
-      fun setTraceSampleRate(kotlin.Number?): Builder
-      fun setSessionReplayExperimentalFeatures(kotlin.collections.List<kotlin.String>?): Builder
-      fun build(): Configuration
-  class Profiling
-    class Builder
-      fun setStatus(ProfilingStatus?): Builder
-      fun setErrorReason(ErrorReason?): Builder
-      fun setQuotaReason(QuotaReason?): Builder
-      fun build(): Profiling
-  class DebugId
-    class Builder
-      fun setUrl(kotlin.String): Builder
-      fun setId(kotlin.String): Builder
-      fun build(): DebugId
-  class ContainerView
-    class Builder
-      fun setId(kotlin.String): Builder
-      fun build(): ContainerView
-  enum EntryType
-    - LONG_TASK
-    - LONG_ANIMATION_FRAME
-  class Script
-    class Builder
-      fun setDuration(kotlin.Long?): Builder
-      fun setPauseDuration(kotlin.Long?): Builder
-      fun setForcedStyleAndLayoutDuration(kotlin.Long?): Builder
-      fun setStartTime(kotlin.Number?): Builder
-      fun setExecutionStart(kotlin.Number?): Builder
-      fun setSourceUrl(kotlin.String?): Builder
-      fun setSourceFunctionName(kotlin.String?): Builder
-      fun setSourceCharPosition(kotlin.Long?): Builder
-      fun setInvoker(kotlin.String?): Builder
-      fun setInvokerType(InvokerType?): Builder
-      fun setWindowAttribution(kotlin.String?): Builder
-      fun build(): Script
-  enum Plan
-    - PLAN_1
-    - PLAN_2
-  enum SessionPrecondition
-    - USER_APP_LAUNCH
-    - INACTIVITY_TIMEOUT
-    - MAX_DURATION
-    - BACKGROUND_LAUNCH
-    - PREWARM
-    - FROM_NON_INTERACTIVE_SESSION
-    - EXPLICIT_STOP
-  enum ProfilingStatus
-    - STARTING
-    - RUNNING
-    - STOPPED
-    - ERROR
-  enum ErrorReason
-    - NOT_SUPPORTED_BY_BROWSER
-    - FAILED_TO_LAZY_LOAD
-    - MISSING_DOCUMENT_POLICY_HEADER
-    - UNEXPECTED_EXCEPTION
-  enum QuotaReason
-    - QUOTA_OK
-    - QUOTA_EXCEEDED
-    - ORG_DISABLED
-    - BACKEND_UNAVAILABLE
-    - UNDEFINED
-    - TIMEOUT
-    - API_ERROR
-  enum InvokerType
-    - USER_CALLBACK
-    - EVENT_LISTENER
-    - RESOLVE_PROMISE
-    - REJECT_PROMISE
-    - CLASSIC_SCRIPT
-    - MODULE_SCRIPT
-class com.datadog.android.rum.model.NewResourceEvent
-  val type: kotlin.String
-  class Builder
-    fun setDate(kotlin.Long): Builder
-    fun setApplication(Application): Builder
-    fun setService(kotlin.String?): Builder
-    fun setVersion(kotlin.String?): Builder
-    fun setBuildVersion(kotlin.String?): Builder
-    fun setBuildId(kotlin.String?): Builder
-    fun setDdtags(kotlin.String?): Builder
-    fun setSession(NewResourceEventSession): Builder
-    fun setSource(NewResourceEventSource?): Builder
-    fun setView(NewResourceEventView): Builder
-    fun setUsr(Usr?): Builder
-    fun setAccount(Account?): Builder
-    fun setTab(Tab?): Builder
-    fun setConnectivity(Connectivity?): Builder
-    fun setDisplay(Display?): Builder
-    fun setSynthetics(Synthetics?): Builder
-    fun setCiTest(CiTest?): Builder
-    fun setOs(Os?): Builder
-    fun setDevice(Device?): Builder
-    fun setDd(Dd): Builder
-    fun setContext(Context?): Builder
-    fun setStream(Stream?): Builder
-    fun setAction(Action?): Builder
-    fun setContainer(Container?): Builder
-    fun setResource(Resource): Builder
-    fun build(): NewResourceEvent
-  class Application
-    class Builder
-      fun setId(kotlin.String): Builder
-      fun setCurrentLocale(kotlin.String?): Builder
-      fun build(): Application
-  class NewResourceEventSession
-    class Builder
-      fun setId(kotlin.String): Builder
-      fun setType(NewResourceEventSessionType): Builder
-      fun setHasReplay(kotlin.Boolean?): Builder
-      fun setIsMainProcess(kotlin.Boolean?): Builder
-      fun setHasTimeseries(kotlin.Boolean?): Builder
-      fun build(): NewResourceEventSession
-  enum NewResourceEventSource
-    - ANDROID
-    - IOS
-    - BROWSER
-    - FLUTTER
-    - REACT_NATIVE
-    - ROKU
-    - UNITY
-    - KOTLIN_MULTIPLATFORM
-    - ELECTRON
-    - CPP
-    - MAUI
-    - UNREAL
-  class NewResourceEventView
-    class Builder
-      fun setId(kotlin.String): Builder
-      fun setReferrer(kotlin.String?): Builder
-      fun setUrl(kotlin.String): Builder
-      fun setName(kotlin.String?): Builder
-      fun build(): NewResourceEventView
+      fun build(): View
   class Usr
     class Builder
       fun setId(kotlin.String?): Builder
@@ -5419,7 +5169,7 @@ class com.datadog.android.rum.model.NewResourceEvent
       fun build(): Os
   class Device
     class Builder
-      fun setType(DeviceType?): Builder
+      fun setType(Type1?): Builder
       fun setName(kotlin.String?): Builder
       fun setModel(kotlin.String?): Builder
       fun setBrand(kotlin.String?): Builder
@@ -5437,15 +5187,13 @@ class com.datadog.android.rum.model.NewResourceEvent
   class Dd
     val formatVersion: kotlin.Long
     class Builder
-      fun setSession(DdSession?): Builder
+      fun setSession(Session1?): Builder
       fun setConfiguration(Configuration?): Builder
       fun setBrowserSdkVersion(kotlin.String?): Builder
       fun setSdkName(kotlin.String?): Builder
-      fun setSpanId(kotlin.String?): Builder
-      fun setParentSpanId(kotlin.String?): Builder
-      fun setTraceId(kotlin.String?): Builder
-      fun setRulePsr(kotlin.Number?): Builder
       fun setDiscarded(kotlin.Boolean?): Builder
+      fun setProfiling(Profiling?): Builder
+      fun setDebugIds(kotlin.collections.List<DebugId>?): Builder
       fun build(): Dd
   class Context
     class Builder
@@ -5461,38 +5209,23 @@ class com.datadog.android.rum.model.NewResourceEvent
       fun build(): Action
   class Container
     class Builder
-      fun setView(ContainerView): Builder
-      fun setSource(NewResourceEventSource): Builder
+      fun setView(View1): Builder
+      fun setSource(Source1): Builder
       fun build(): Container
-  class Resource
+  class LongTask
     class Builder
       fun setId(kotlin.String?): Builder
-      fun setType(ResourceType): Builder
-      fun setMethod(Method?): Builder
-      fun setUrl(kotlin.String): Builder
-      fun setStatusCode(kotlin.Long?): Builder
-      fun setDuration(kotlin.Long?): Builder
-      fun setSize(kotlin.Long?): Builder
-      fun setEncodedBodySize(kotlin.Long?): Builder
-      fun setDecodedBodySize(kotlin.Long?): Builder
-      fun setTransferSize(kotlin.Long?): Builder
-      fun setRenderBlockingStatus(RenderBlockingStatus?): Builder
-      fun setWorker(Worker?): Builder
-      fun setRedirect(Redirect?): Builder
-      fun setDns(Dns?): Builder
-      fun setConnect(Connect?): Builder
-      fun setSsl(Ssl?): Builder
-      fun setFirstByte(FirstByte?): Builder
-      fun setDownload(Download?): Builder
-      fun setProtocol(kotlin.String?): Builder
-      fun setDeliveryType(DeliveryType?): Builder
-      fun setLocalCacheHit(kotlin.Boolean?): Builder
-      fun setProvider(Provider?): Builder
-      fun setRequest(Request?): Builder
-      fun setResponse(Response?): Builder
-      fun setGraphql(Graphql?): Builder
-      fun build(): Resource
-  enum NewResourceEventSessionType
+      fun setStartTime(kotlin.Number?): Builder
+      fun setEntryType(EntryType?): Builder
+      fun setDuration(kotlin.Long): Builder
+      fun setBlockingDuration(kotlin.Long?): Builder
+      fun setRenderStart(kotlin.Number?): Builder
+      fun setStyleAndLayoutStart(kotlin.Number?): Builder
+      fun setFirstUiEventTimestamp(kotlin.Number?): Builder
+      fun setIsFrozenFrame(kotlin.Boolean?): Builder
+      fun setScripts(kotlin.collections.List<Script>?): Builder
+      fun build(): LongTask
+  enum Type
     - USER
     - SYNTHETICS
     - CI_TEST
@@ -5525,7 +5258,7 @@ class com.datadog.android.rum.model.NewResourceEvent
       fun setWidth(kotlin.Number): Builder
       fun setHeight(kotlin.Number): Builder
       fun build(): Viewport
-  enum DeviceType
+  enum Type1
     - MOBILE
     - DESKTOP
     - TABLET
@@ -5533,11 +5266,11 @@ class com.datadog.android.rum.model.NewResourceEvent
     - GAMING_CONSOLE
     - BOT
     - OTHER
-  class DdSession
+  class Session1
     class Builder
       fun setPlan(Plan?): Builder
       fun setSessionPrecondition(SessionPrecondition?): Builder
-      fun build(): DdSession
+      fun build(): Session1
   class Configuration
     class Builder
       fun setSessionSampleRate(kotlin.Number): Builder
@@ -5546,11 +5279,343 @@ class com.datadog.android.rum.model.NewResourceEvent
       fun setTraceSampleRate(kotlin.Number?): Builder
       fun setSessionReplayExperimentalFeatures(kotlin.collections.List<kotlin.String>?): Builder
       fun build(): Configuration
-  class ContainerView
+  class Profiling
+    class Builder
+      fun setStatus(Status1?): Builder
+      fun setErrorReason(ErrorReason?): Builder
+      fun setQuotaReason(QuotaReason?): Builder
+      fun build(): Profiling
+  class DebugId
+    class Builder
+      fun setUrl(kotlin.String): Builder
+      fun setId(kotlin.String): Builder
+      fun build(): DebugId
+  class View1
     class Builder
       fun setId(kotlin.String): Builder
-      fun build(): ContainerView
-  enum ResourceType
+      fun build(): View1
+  enum Source1
+    - ANDROID
+    - IOS
+    - BROWSER
+    - FLUTTER
+    - REACT_NATIVE
+    - ROKU
+    - UNITY
+    - KOTLIN_MULTIPLATFORM
+    - ELECTRON
+    - CPP
+    - MAUI
+    - UNREAL
+  enum EntryType
+    - LONG_TASK
+    - LONG_ANIMATION_FRAME
+  class Script
+    class Builder
+      fun setDuration(kotlin.Long?): Builder
+      fun setPauseDuration(kotlin.Long?): Builder
+      fun setForcedStyleAndLayoutDuration(kotlin.Long?): Builder
+      fun setStartTime(kotlin.Number?): Builder
+      fun setExecutionStart(kotlin.Number?): Builder
+      fun setSourceUrl(kotlin.String?): Builder
+      fun setSourceFunctionName(kotlin.String?): Builder
+      fun setSourceCharPosition(kotlin.Long?): Builder
+      fun setInvoker(kotlin.String?): Builder
+      fun setInvokerType(InvokerType?): Builder
+      fun setWindowAttribution(kotlin.String?): Builder
+      fun build(): Script
+  enum Plan
+    - PLAN_1
+    - PLAN_2
+  enum SessionPrecondition
+    - USER_APP_LAUNCH
+    - INACTIVITY_TIMEOUT
+    - MAX_DURATION
+    - BACKGROUND_LAUNCH
+    - PREWARM
+    - FROM_NON_INTERACTIVE_SESSION
+    - EXPLICIT_STOP
+  enum Status1
+    - STARTING
+    - RUNNING
+    - STOPPED
+    - ERROR
+  enum ErrorReason
+    - NOT_SUPPORTED_BY_BROWSER
+    - FAILED_TO_LAZY_LOAD
+    - MISSING_DOCUMENT_POLICY_HEADER
+    - UNEXPECTED_EXCEPTION
+  enum QuotaReason
+    - QUOTA_OK
+    - QUOTA_EXCEEDED
+    - ORG_DISABLED
+    - BACKEND_UNAVAILABLE
+    - UNDEFINED
+    - TIMEOUT
+    - API_ERROR
+  enum InvokerType
+    - USER_CALLBACK
+    - EVENT_LISTENER
+    - RESOLVE_PROMISE
+    - REJECT_PROMISE
+    - CLASSIC_SCRIPT
+    - MODULE_SCRIPT
+class com.datadog.android.rum.model.NewResourceEvent
+  val type: kotlin.String
+  class Builder
+    fun setDate(kotlin.Long): Builder
+    fun setApplication(Application): Builder
+    fun setService(kotlin.String?): Builder
+    fun setVersion(kotlin.String?): Builder
+    fun setBuildVersion(kotlin.String?): Builder
+    fun setBuildId(kotlin.String?): Builder
+    fun setDdtags(kotlin.String?): Builder
+    fun setSession(Session): Builder
+    fun setSource(Source?): Builder
+    fun setView(View): Builder
+    fun setUsr(Usr?): Builder
+    fun setAccount(Account?): Builder
+    fun setTab(Tab?): Builder
+    fun setConnectivity(Connectivity?): Builder
+    fun setDisplay(Display?): Builder
+    fun setSynthetics(Synthetics?): Builder
+    fun setCiTest(CiTest?): Builder
+    fun setOs(Os?): Builder
+    fun setDevice(Device?): Builder
+    fun setDd(Dd): Builder
+    fun setContext(Context?): Builder
+    fun setStream(Stream?): Builder
+    fun setAction(Action?): Builder
+    fun setContainer(Container?): Builder
+    fun setResource(Resource): Builder
+    fun build(): NewResourceEvent
+  class Application
+    class Builder
+      fun setId(kotlin.String): Builder
+      fun setCurrentLocale(kotlin.String?): Builder
+      fun build(): Application
+  class Session
+    class Builder
+      fun setId(kotlin.String): Builder
+      fun setType(Type): Builder
+      fun setHasReplay(kotlin.Boolean?): Builder
+      fun setIsMainProcess(kotlin.Boolean?): Builder
+      fun setHasTimeseries(kotlin.Boolean?): Builder
+      fun build(): Session
+  enum Source
+    - ANDROID
+    - IOS
+    - BROWSER
+    - FLUTTER
+    - REACT_NATIVE
+    - ROKU
+    - UNITY
+    - KOTLIN_MULTIPLATFORM
+    - ELECTRON
+    - CPP
+    - MAUI
+    - UNREAL
+  class View
+    class Builder
+      fun setId(kotlin.String): Builder
+      fun setReferrer(kotlin.String?): Builder
+      fun setUrl(kotlin.String): Builder
+      fun setName(kotlin.String?): Builder
+      fun build(): View
+  class Usr
+    class Builder
+      fun setId(kotlin.String?): Builder
+      fun setName(kotlin.String?): Builder
+      fun setEmail(kotlin.String?): Builder
+      fun setAnonymousId(kotlin.String?): Builder
+      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
+      fun build(): Usr
+  class Account
+    class Builder
+      fun setId(kotlin.String): Builder
+      fun setName(kotlin.String?): Builder
+      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
+      fun build(): Account
+  class Tab
+    class Builder
+      fun setId(kotlin.String): Builder
+      fun build(): Tab
+  class Connectivity
+    class Builder
+      fun setStatus(Status): Builder
+      fun setInterfaces(kotlin.collections.List<Interface>?): Builder
+      fun setEffectiveType(EffectiveType?): Builder
+      fun setCellular(Cellular?): Builder
+      fun build(): Connectivity
+  class Display
+    class Builder
+      fun setViewport(Viewport?): Builder
+      fun build(): Display
+  class Synthetics
+    class Builder
+      fun setTestId(kotlin.String): Builder
+      fun setResultId(kotlin.String): Builder
+      fun setInjected(kotlin.Boolean?): Builder
+      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
+      fun build(): Synthetics
+  class CiTest
+    class Builder
+      fun setTestExecutionId(kotlin.String): Builder
+      fun build(): CiTest
+  class Os
+    class Builder
+      fun setName(kotlin.String): Builder
+      fun setVersion(kotlin.String): Builder
+      fun setBuild(kotlin.String?): Builder
+      fun setVersionMajor(kotlin.String): Builder
+      fun build(): Os
+  class Device
+    class Builder
+      fun setType(Type1?): Builder
+      fun setName(kotlin.String?): Builder
+      fun setModel(kotlin.String?): Builder
+      fun setBrand(kotlin.String?): Builder
+      fun setArchitecture(kotlin.String?): Builder
+      fun setLocale(kotlin.String?): Builder
+      fun setLocales(kotlin.collections.List<kotlin.String>?): Builder
+      fun setTimeZone(kotlin.String?): Builder
+      fun setBatteryLevel(kotlin.Number?): Builder
+      fun setPowerSavingMode(kotlin.Boolean?): Builder
+      fun setBrightnessLevel(kotlin.Number?): Builder
+      fun setLogicalCpuCount(kotlin.Number?): Builder
+      fun setTotalRam(kotlin.Number?): Builder
+      fun setIsLowRam(kotlin.Boolean?): Builder
+      fun build(): Device
+  class Dd
+    val formatVersion: kotlin.Long
+    class Builder
+      fun setSession(Session1?): Builder
+      fun setConfiguration(Configuration?): Builder
+      fun setBrowserSdkVersion(kotlin.String?): Builder
+      fun setSdkName(kotlin.String?): Builder
+      fun setSpanId(kotlin.String?): Builder
+      fun setParentSpanId(kotlin.String?): Builder
+      fun setTraceId(kotlin.String?): Builder
+      fun setRulePsr(kotlin.Number?): Builder
+      fun setDiscarded(kotlin.Boolean?): Builder
+      fun build(): Dd
+  class Context
+    class Builder
+      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
+      fun build(): Context
+  class Stream
+    class Builder
+      fun setId(kotlin.String): Builder
+      fun build(): Stream
+  class Action
+    class Builder
+      fun setId(kotlin.collections.List<kotlin.String>): Builder
+      fun build(): Action
+  class Container
+    class Builder
+      fun setView(View1): Builder
+      fun setSource(Source1): Builder
+      fun build(): Container
+  class Resource
+    class Builder
+      fun setId(kotlin.String?): Builder
+      fun setType(Type2): Builder
+      fun setMethod(Method?): Builder
+      fun setUrl(kotlin.String): Builder
+      fun setStatusCode(kotlin.Long?): Builder
+      fun setDuration(kotlin.Long?): Builder
+      fun setSize(kotlin.Long?): Builder
+      fun setEncodedBodySize(kotlin.Long?): Builder
+      fun setDecodedBodySize(kotlin.Long?): Builder
+      fun setTransferSize(kotlin.Long?): Builder
+      fun setRenderBlockingStatus(RenderBlockingStatus?): Builder
+      fun setWorker(Worker?): Builder
+      fun setRedirect(Redirect?): Builder
+      fun setDns(Dns?): Builder
+      fun setConnect(Connect?): Builder
+      fun setSsl(Ssl?): Builder
+      fun setFirstByte(FirstByte?): Builder
+      fun setDownload(Download?): Builder
+      fun setProtocol(kotlin.String?): Builder
+      fun setDeliveryType(DeliveryType?): Builder
+      fun setLocalCacheHit(kotlin.Boolean?): Builder
+      fun setProvider(Provider?): Builder
+      fun setRequest(Request?): Builder
+      fun setResponse(Response?): Builder
+      fun setGraphql(Graphql?): Builder
+      fun build(): Resource
+  enum Type
+    - USER
+    - SYNTHETICS
+    - CI_TEST
+  enum Status
+    - CONNECTED
+    - NOT_CONNECTED
+    - MAYBE
+  enum Interface
+    - BLUETOOTH
+    - CELLULAR
+    - ETHERNET
+    - WIFI
+    - WIMAX
+    - MIXED
+    - OTHER
+    - UNKNOWN
+    - NONE
+  enum EffectiveType
+    - SLOW_2G
+    - `2G`
+    - `3G`
+    - `4G`
+  class Cellular
+    class Builder
+      fun setTechnology(kotlin.String?): Builder
+      fun setCarrierName(kotlin.String?): Builder
+      fun build(): Cellular
+  class Viewport
+    class Builder
+      fun setWidth(kotlin.Number): Builder
+      fun setHeight(kotlin.Number): Builder
+      fun build(): Viewport
+  enum Type1
+    - MOBILE
+    - DESKTOP
+    - TABLET
+    - TV
+    - GAMING_CONSOLE
+    - BOT
+    - OTHER
+  class Session1
+    class Builder
+      fun setPlan(Plan?): Builder
+      fun setSessionPrecondition(SessionPrecondition?): Builder
+      fun build(): Session1
+  class Configuration
+    class Builder
+      fun setSessionSampleRate(kotlin.Number): Builder
+      fun setSessionReplaySampleRate(kotlin.Number?): Builder
+      fun setProfilingSampleRate(kotlin.Number?): Builder
+      fun setTraceSampleRate(kotlin.Number?): Builder
+      fun setSessionReplayExperimentalFeatures(kotlin.collections.List<kotlin.String>?): Builder
+      fun build(): Configuration
+  class View1
+    class Builder
+      fun setId(kotlin.String): Builder
+      fun build(): View1
+  enum Source1
+    - ANDROID
+    - IOS
+    - BROWSER
+    - FLUTTER
+    - REACT_NATIVE
+    - ROKU
+    - UNITY
+    - KOTLIN_MULTIPLATFORM
+    - ELECTRON
+    - CPP
+    - MAUI
+    - UNREAL
+  enum Type2
     - DOCUMENT
     - XHR
     - BEACON
@@ -5618,17 +5683,17 @@ class com.datadog.android.rum.model.NewResourceEvent
     class Builder
       fun setDomain(kotlin.String?): Builder
       fun setName(kotlin.String?): Builder
-      fun setType(ProviderType?): Builder
+      fun setType(Type3?): Builder
       fun build(): Provider
   class Request
     class Builder
       fun setEncodedBodySize(kotlin.Long?): Builder
       fun setDecodedBodySize(kotlin.Long?): Builder
-      fun setHeaders(RequestHeaders?): Builder
+      fun setHeaders(Headers?): Builder
       fun build(): Request
   class Response
     class Builder
-      fun setHeaders(RequestHeaders?): Builder
+      fun setHeaders(Headers1?): Builder
       fun build(): Response
   class Graphql
     class Builder
@@ -5650,7 +5715,7 @@ class com.datadog.android.rum.model.NewResourceEvent
     - PREWARM
     - FROM_NON_INTERACTIVE_SESSION
     - EXPLICIT_STOP
-  enum ProviderType
+  enum Type3
     - AD
     - ADVERTISING
     - ANALYTICS
@@ -5665,10 +5730,14 @@ class com.datadog.android.rum.model.NewResourceEvent
     - TAG_MANAGER
     - UTILITY
     - VIDEO
-  class RequestHeaders
+  class Headers
     class Builder
       fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.String>): Builder
-      fun build(): RequestHeaders
+      fun build(): Headers
+  class Headers1
+    class Builder
+      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.String>): Builder
+      fun build(): Headers1
   enum OperationType
     - QUERY
     - MUTATION
@@ -5704,7 +5773,7 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
     fun setBuildVersion(kotlin.String?): Builder
     fun setBuildId(kotlin.String?): Builder
     fun setDdtags(kotlin.String?): Builder
-    fun setSession(NewTimeseriesCpuEventSession): Builder
+    fun setSession(Session): Builder
     fun setSource(Source?): Builder
     fun setView(View?): Builder
     fun setUsr(Usr?): Builder
@@ -5726,14 +5795,14 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
       fun setId(kotlin.String): Builder
       fun setCurrentLocale(kotlin.String?): Builder
       fun build(): Application
-  class NewTimeseriesCpuEventSession
+  class Session
     class Builder
       fun setId(kotlin.String): Builder
-      fun setType(NewTimeseriesCpuEventSessionType): Builder
+      fun setType(Type): Builder
       fun setHasReplay(kotlin.Boolean?): Builder
       fun setIsMainProcess(kotlin.Boolean?): Builder
       fun setHasTimeseries(kotlin.Boolean?): Builder
-      fun build(): NewTimeseriesCpuEventSession
+      fun build(): Session
   enum Source
     - ANDROID
     - IOS
@@ -5803,7 +5872,7 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
       fun build(): Os
   class Device
     class Builder
-      fun setType(DeviceType?): Builder
+      fun setType(Type1?): Builder
       fun setName(kotlin.String?): Builder
       fun setModel(kotlin.String?): Builder
       fun setBrand(kotlin.String?): Builder
@@ -5821,7 +5890,7 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
   class Dd
     val formatVersion: kotlin.Long
     class Builder
-      fun setSession(DdSession?): Builder
+      fun setSession(Session1?): Builder
       fun setConfiguration(Configuration?): Builder
       fun setBrowserSdkVersion(kotlin.String?): Builder
       fun setSdkName(kotlin.String?): Builder
@@ -5843,7 +5912,7 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
       fun setEnd(kotlin.Long): Builder
       fun setData(Data): Builder
       fun build(): Timeseries
-  enum NewTimeseriesCpuEventSessionType
+  enum Type
     - USER
     - SYNTHETICS
     - CI_TEST
@@ -5876,7 +5945,7 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
       fun setWidth(kotlin.Number): Builder
       fun setHeight(kotlin.Number): Builder
       fun build(): Viewport
-  enum DeviceType
+  enum Type1
     - MOBILE
     - DESKTOP
     - TABLET
@@ -5884,11 +5953,11 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
     - GAMING_CONSOLE
     - BOT
     - OTHER
-  class DdSession
+  class Session1
     class Builder
       fun setPlan(Plan?): Builder
       fun setSessionPrecondition(SessionPrecondition?): Builder
-      fun build(): DdSession
+      fun build(): Session1
   class Configuration
     class Builder
       fun setSessionSampleRate(kotlin.Number): Builder
@@ -5927,7 +5996,7 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
     fun setBuildVersion(kotlin.String?): Builder
     fun setBuildId(kotlin.String?): Builder
     fun setDdtags(kotlin.String?): Builder
-    fun setSession(NewTimeseriesMemoryEventSession): Builder
+    fun setSession(Session): Builder
     fun setSource(Source?): Builder
     fun setView(View?): Builder
     fun setUsr(Usr?): Builder
@@ -5949,14 +6018,14 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
       fun setId(kotlin.String): Builder
       fun setCurrentLocale(kotlin.String?): Builder
       fun build(): Application
-  class NewTimeseriesMemoryEventSession
+  class Session
     class Builder
       fun setId(kotlin.String): Builder
-      fun setType(NewTimeseriesMemoryEventSessionType): Builder
+      fun setType(Type): Builder
       fun setHasReplay(kotlin.Boolean?): Builder
       fun setIsMainProcess(kotlin.Boolean?): Builder
       fun setHasTimeseries(kotlin.Boolean?): Builder
-      fun build(): NewTimeseriesMemoryEventSession
+      fun build(): Session
   enum Source
     - ANDROID
     - IOS
@@ -6026,7 +6095,7 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
       fun build(): Os
   class Device
     class Builder
-      fun setType(DeviceType?): Builder
+      fun setType(Type1?): Builder
       fun setName(kotlin.String?): Builder
       fun setModel(kotlin.String?): Builder
       fun setBrand(kotlin.String?): Builder
@@ -6044,7 +6113,7 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
   class Dd
     val formatVersion: kotlin.Long
     class Builder
-      fun setSession(DdSession?): Builder
+      fun setSession(Session1?): Builder
       fun setConfiguration(Configuration?): Builder
       fun setBrowserSdkVersion(kotlin.String?): Builder
       fun setSdkName(kotlin.String?): Builder
@@ -6066,7 +6135,7 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
       fun setEnd(kotlin.Long): Builder
       fun setData(Data): Builder
       fun build(): Timeseries
-  enum NewTimeseriesMemoryEventSessionType
+  enum Type
     - USER
     - SYNTHETICS
     - CI_TEST
@@ -6099,7 +6168,7 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
       fun setWidth(kotlin.Number): Builder
       fun setHeight(kotlin.Number): Builder
       fun build(): Viewport
-  enum DeviceType
+  enum Type1
     - MOBILE
     - DESKTOP
     - TABLET
@@ -6107,11 +6176,11 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
     - GAMING_CONSOLE
     - BOT
     - OTHER
-  class DdSession
+  class Session1
     class Builder
       fun setPlan(Plan?): Builder
       fun setSessionPrecondition(SessionPrecondition?): Builder
-      fun build(): DdSession
+      fun build(): Session1
   class Configuration
     class Builder
       fun setSessionSampleRate(kotlin.Number): Builder
@@ -6151,9 +6220,9 @@ class com.datadog.android.rum.model.NewViewEvent
     fun setBuildVersion(kotlin.String?): Builder
     fun setBuildId(kotlin.String?): Builder
     fun setDdtags(kotlin.String?): Builder
-    fun setSession(NewViewEventSession): Builder
-    fun setSource(NewViewEventSource?): Builder
-    fun setView(NewViewEventView): Builder
+    fun setSession(Session): Builder
+    fun setSource(Source?): Builder
+    fun setView(View): Builder
     fun setUsr(Usr?): Builder
     fun setAccount(Account?): Builder
     fun setTab(Tab?): Builder
@@ -6167,7 +6236,7 @@ class com.datadog.android.rum.model.NewViewEvent
     fun setContext(Context?): Builder
     fun setStream(Stream?): Builder
     fun setContainer(Container?): Builder
-    fun setFeatureFlags(Context?): Builder
+    fun setFeatureFlags(FeatureFlags?): Builder
     fun setPrivacy(Privacy?): Builder
     fun build(): NewViewEvent
   class Application
@@ -6175,17 +6244,17 @@ class com.datadog.android.rum.model.NewViewEvent
       fun setId(kotlin.String): Builder
       fun setCurrentLocale(kotlin.String?): Builder
       fun build(): Application
-  class NewViewEventSession
+  class Session
     class Builder
       fun setId(kotlin.String): Builder
-      fun setType(NewViewEventSessionType): Builder
+      fun setType(Type): Builder
       fun setHasReplay(kotlin.Boolean?): Builder
       fun setIsMainProcess(kotlin.Boolean?): Builder
       fun setHasTimeseries(kotlin.Boolean?): Builder
       fun setIsActive(kotlin.Boolean?): Builder
       fun setSampledForReplay(kotlin.Boolean?): Builder
-      fun build(): NewViewEventSession
-  enum NewViewEventSource
+      fun build(): Session
+  enum Source
     - ANDROID
     - IOS
     - BROWSER
@@ -6198,7 +6267,7 @@ class com.datadog.android.rum.model.NewViewEvent
     - CPP
     - MAUI
     - UNREAL
-  class NewViewEventView
+  class View
     class Builder
       fun setId(kotlin.String): Builder
       fun setReferrer(kotlin.String?): Builder
@@ -6251,7 +6320,7 @@ class com.datadog.android.rum.model.NewViewEvent
       fun setJsRefreshRate(FlutterBuildTime?): Builder
       fun setPerformance(Performance?): Builder
       fun setAccessibility(Accessibility?): Builder
-      fun build(): NewViewEventView
+      fun build(): View
   class Usr
     class Builder
       fun setId(kotlin.String?): Builder
@@ -6272,7 +6341,7 @@ class com.datadog.android.rum.model.NewViewEvent
       fun build(): Tab
   class Connectivity
     class Builder
-      fun setStatus(ConnectivityStatus): Builder
+      fun setStatus(Status): Builder
       fun setInterfaces(kotlin.collections.List<Interface>?): Builder
       fun setEffectiveType(EffectiveType?): Builder
       fun setCellular(Cellular?): Builder
@@ -6302,7 +6371,7 @@ class com.datadog.android.rum.model.NewViewEvent
       fun build(): Os
   class Device
     class Builder
-      fun setType(DeviceType?): Builder
+      fun setType(Type1?): Builder
       fun setName(kotlin.String?): Builder
       fun setModel(kotlin.String?): Builder
       fun setBrand(kotlin.String?): Builder
@@ -6320,14 +6389,14 @@ class com.datadog.android.rum.model.NewViewEvent
   class Dd
     val formatVersion: kotlin.Long
     class Builder
-      fun setSession(DdSession?): Builder
+      fun setSession(Session1?): Builder
       fun setConfiguration(Configuration?): Builder
       fun setBrowserSdkVersion(kotlin.String?): Builder
       fun setSdkName(kotlin.String?): Builder
       fun setDocumentVersion(kotlin.Long): Builder
       fun setPageStates(kotlin.collections.List<PageState>?): Builder
       fun setReplayStats(ReplayStats?): Builder
-      fun setCls(DdCls?): Builder
+      fun setCls(Cls?): Builder
       fun setProfiling(Profiling?): Builder
       fun build(): Dd
   class Context
@@ -6340,14 +6409,18 @@ class com.datadog.android.rum.model.NewViewEvent
       fun build(): Stream
   class Container
     class Builder
-      fun setView(ContainerView): Builder
-      fun setSource(NewViewEventSource): Builder
+      fun setView(View1): Builder
+      fun setSource(Source1): Builder
       fun build(): Container
+  class FeatureFlags
+    class Builder
+      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
+      fun build(): FeatureFlags
   class Privacy
     class Builder
       fun setReplayLevel(ReplayLevel): Builder
       fun build(): Privacy
-  enum NewViewEventSessionType
+  enum Type
     - USER
     - SYNTHETICS
     - CI_TEST
@@ -6411,7 +6484,7 @@ class com.datadog.android.rum.model.NewViewEvent
       fun build(): FlutterBuildTime
   class Performance
     class Builder
-      fun setCls(PerformanceCls?): Builder
+      fun setCls(Cls1?): Builder
       fun setFcp(Fcp?): Builder
       fun setFid(Fid?): Builder
       fun setInp(Inp?): Builder
@@ -6443,7 +6516,7 @@ class com.datadog.android.rum.model.NewViewEvent
       fun setSpeakSelectionEnabled(kotlin.Boolean?): Builder
       fun setRtlEnabled(kotlin.Boolean?): Builder
       fun build(): Accessibility
-  enum ConnectivityStatus
+  enum Status
     - CONNECTED
     - NOT_CONNECTED
     - MAYBE
@@ -6479,7 +6552,7 @@ class com.datadog.android.rum.model.NewViewEvent
       fun setMaxScrollHeight(kotlin.Number): Builder
       fun setMaxScrollHeightTime(kotlin.Number): Builder
       fun build(): Scroll
-  enum DeviceType
+  enum Type1
     - MOBILE
     - DESKTOP
     - TABLET
@@ -6487,11 +6560,11 @@ class com.datadog.android.rum.model.NewViewEvent
     - GAMING_CONSOLE
     - BOT
     - OTHER
-  class DdSession
+  class Session1
     class Builder
       fun setPlan(Plan?): Builder
       fun setSessionPrecondition(SessionPrecondition?): Builder
-      fun build(): DdSession
+      fun build(): Session1
   class Configuration
     class Builder
       fun setSessionSampleRate(kotlin.Number): Builder
@@ -6513,32 +6586,45 @@ class com.datadog.android.rum.model.NewViewEvent
       fun setSegmentsCount(kotlin.Long?): Builder
       fun setSegmentsTotalRawSize(kotlin.Long?): Builder
       fun build(): ReplayStats
-  class DdCls
+  class Cls
     class Builder
       fun setDevicePixelRatio(kotlin.Number?): Builder
-      fun build(): DdCls
+      fun build(): Cls
   class Profiling
     class Builder
-      fun setStatus(ProfilingStatus?): Builder
+      fun setStatus(Status1?): Builder
       fun setErrorReason(ErrorReason?): Builder
       fun setQuotaReason(QuotaReason?): Builder
       fun build(): Profiling
-  class ContainerView
+  class View1
     class Builder
       fun setId(kotlin.String): Builder
-      fun build(): ContainerView
+      fun build(): View1
+  enum Source1
+    - ANDROID
+    - IOS
+    - BROWSER
+    - FLUTTER
+    - REACT_NATIVE
+    - ROKU
+    - UNITY
+    - KOTLIN_MULTIPLATFORM
+    - ELECTRON
+    - CPP
+    - MAUI
+    - UNREAL
   enum ReplayLevel
     - ALLOW
     - MASK
     - MASK_USER_INPUT
-  class PerformanceCls
+  class Cls1
     class Builder
       fun setScore(kotlin.Number): Builder
       fun setTimestamp(kotlin.Long?): Builder
       fun setTargetSelector(kotlin.String?): Builder
       fun setPreviousRect(PreviousRect?): Builder
       fun setCurrentRect(PreviousRect?): Builder
-      fun build(): PerformanceCls
+      fun build(): Cls1
   class Fcp
     class Builder
       fun setTimestamp(kotlin.Long): Builder
@@ -6554,14 +6640,14 @@ class com.datadog.android.rum.model.NewViewEvent
       fun setDuration(kotlin.Long): Builder
       fun setTimestamp(kotlin.Long?): Builder
       fun setTargetSelector(kotlin.String?): Builder
-      fun setSubParts(InpSubParts?): Builder
+      fun setSubParts(SubParts?): Builder
       fun build(): Inp
   class Lcp
     class Builder
       fun setTimestamp(kotlin.Long): Builder
       fun setTargetSelector(kotlin.String?): Builder
       fun setResourceUrl(kotlin.String?): Builder
-      fun setSubParts(LcpSubParts?): Builder
+      fun setSubParts(SubParts1?): Builder
       fun build(): Lcp
   class Fbc
     class Builder
@@ -6584,7 +6670,7 @@ class com.datadog.android.rum.model.NewViewEvent
     - HIDDEN
     - FROZEN
     - TERMINATED
-  enum ProfilingStatus
+  enum Status1
     - STARTING
     - RUNNING
     - STOPPED
@@ -6609,24 +6695,24 @@ class com.datadog.android.rum.model.NewViewEvent
       fun setWidth(kotlin.Number): Builder
       fun setHeight(kotlin.Number): Builder
       fun build(): PreviousRect
-  class InpSubParts
+  class SubParts
     class Builder
       fun setInputDelay(kotlin.Long): Builder
       fun setProcessingTime(kotlin.Long): Builder
       fun setPresentationDelay(kotlin.Long): Builder
-      fun build(): InpSubParts
-  class LcpSubParts
+      fun build(): SubParts
+  class SubParts1
     class Builder
       fun setLoadDelay(kotlin.Long): Builder
       fun setLoadTime(kotlin.Long): Builder
       fun setRenderDelay(kotlin.Long): Builder
-      fun build(): LcpSubParts
+      fun build(): SubParts1
 class com.datadog.android.rum.model.NewViewUpdateEvent
   val type: kotlin.String
   class Builder
     fun setContainer(Container?): Builder
-    fun setView(NewViewUpdateEventView): Builder
-    fun setSession(NewViewUpdateEventSession): Builder
+    fun setView(View): Builder
+    fun setSession(Session): Builder
     fun setFeatureFlags(FeatureFlags?): Builder
     fun setPrivacy(Privacy?): Builder
     fun setDisplay(Display?): Builder
@@ -6638,7 +6724,7 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
     fun setBuildVersion(kotlin.String?): Builder
     fun setBuildId(kotlin.String?): Builder
     fun setDdtags(kotlin.String?): Builder
-    fun setSource(NewViewUpdateEventSource?): Builder
+    fun setSource(Source?): Builder
     fun setUsr(Usr?): Builder
     fun setAccount(Account?): Builder
     fun setTab(Tab?): Builder
@@ -6647,15 +6733,15 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
     fun setCiTest(CiTest?): Builder
     fun setOs(Os?): Builder
     fun setDevice(Device?): Builder
-    fun setContext(FeatureFlags?): Builder
+    fun setContext(Context?): Builder
     fun setStream(Stream?): Builder
     fun build(): NewViewUpdateEvent
   class Container
     class Builder
-      fun setView(ContainerView): Builder
-      fun setSource(NewViewUpdateEventSource): Builder
+      fun setView(View1): Builder
+      fun setSource(Source1): Builder
       fun build(): Container
-  class NewViewUpdateEventView
+  class View
     class Builder
       fun setLoadingTime(kotlin.Long?): Builder
       fun setNetworkSettledTime(kotlin.Long?): Builder
@@ -6708,17 +6794,17 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun setReferrer(kotlin.String?): Builder
       fun setUrl(kotlin.String): Builder
       fun setName(kotlin.String?): Builder
-      fun build(): NewViewUpdateEventView
-  class NewViewUpdateEventSession
+      fun build(): View
+  class Session
     class Builder
       fun setIsActive(kotlin.Boolean?): Builder
       fun setSampledForReplay(kotlin.Boolean?): Builder
       fun setId(kotlin.String): Builder
-      fun setType(NewViewUpdateEventSessionType): Builder
+      fun setType(Type): Builder
       fun setHasReplay(kotlin.Boolean?): Builder
       fun setIsMainProcess(kotlin.Boolean?): Builder
       fun setHasTimeseries(kotlin.Boolean?): Builder
-      fun build(): NewViewUpdateEventSession
+      fun build(): Session
   class FeatureFlags
     class Builder
       fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
@@ -6738,10 +6824,10 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun setDocumentVersion(kotlin.Long): Builder
       fun setPageStates(kotlin.collections.List<PageState>?): Builder
       fun setReplayStats(ReplayStats?): Builder
-      fun setCls(DdCls?): Builder
+      fun setCls(Cls?): Builder
       fun setConfiguration(Configuration?): Builder
       fun setProfiling(Profiling?): Builder
-      fun setSession(DdSession?): Builder
+      fun setSession(Session1?): Builder
       fun setBrowserSdkVersion(kotlin.String?): Builder
       fun setSdkName(kotlin.String?): Builder
       fun build(): Dd
@@ -6750,7 +6836,7 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun setId(kotlin.String): Builder
       fun setCurrentLocale(kotlin.String?): Builder
       fun build(): Application
-  enum NewViewUpdateEventSource
+  enum Source
     - ANDROID
     - IOS
     - BROWSER
@@ -6783,7 +6869,7 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun build(): Tab
   class Connectivity
     class Builder
-      fun setStatus(ConnectivityStatus): Builder
+      fun setStatus(Status): Builder
       fun setInterfaces(kotlin.collections.List<Interface>?): Builder
       fun setEffectiveType(EffectiveType?): Builder
       fun setCellular(Cellular?): Builder
@@ -6808,7 +6894,7 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun build(): Os
   class Device
     class Builder
-      fun setType(DeviceType?): Builder
+      fun setType(Type1?): Builder
       fun setName(kotlin.String?): Builder
       fun setModel(kotlin.String?): Builder
       fun setBrand(kotlin.String?): Builder
@@ -6823,14 +6909,31 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun setTotalRam(kotlin.Number?): Builder
       fun setIsLowRam(kotlin.Boolean?): Builder
       fun build(): Device
+  class Context
+    class Builder
+      fun setAdditionalProperties(kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
+      fun build(): Context
   class Stream
     class Builder
       fun setId(kotlin.String): Builder
       fun build(): Stream
-  class ContainerView
+  class View1
     class Builder
       fun setId(kotlin.String): Builder
-      fun build(): ContainerView
+      fun build(): View1
+  enum Source1
+    - ANDROID
+    - IOS
+    - BROWSER
+    - FLUTTER
+    - REACT_NATIVE
+    - ROKU
+    - UNITY
+    - KOTLIN_MULTIPLATFORM
+    - ELECTRON
+    - CPP
+    - MAUI
+    - UNREAL
   enum LoadingType
     - INITIAL_LOAD
     - ROUTE_CHANGE
@@ -6891,7 +6994,7 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun build(): FlutterBuildTime
   class Performance
     class Builder
-      fun setCls(PerformanceCls?): Builder
+      fun setCls(Cls1?): Builder
       fun setFcp(Fcp?): Builder
       fun setFid(Fid?): Builder
       fun setInp(Inp?): Builder
@@ -6923,7 +7026,7 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun setSpeakSelectionEnabled(kotlin.Boolean?): Builder
       fun setRtlEnabled(kotlin.Boolean?): Builder
       fun build(): Accessibility
-  enum NewViewUpdateEventSessionType
+  enum Type
     - USER
     - SYNTHETICS
     - CI_TEST
@@ -6954,10 +7057,10 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun setSegmentsCount(kotlin.Long?): Builder
       fun setSegmentsTotalRawSize(kotlin.Long?): Builder
       fun build(): ReplayStats
-  class DdCls
+  class Cls
     class Builder
       fun setDevicePixelRatio(kotlin.Number?): Builder
-      fun build(): DdCls
+      fun build(): Cls
   class Configuration
     class Builder
       fun setStartSessionReplayRecordingManually(kotlin.Boolean?): Builder
@@ -6970,16 +7073,16 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun build(): Configuration
   class Profiling
     class Builder
-      fun setStatus(ProfilingStatus?): Builder
+      fun setStatus(Status1?): Builder
       fun setErrorReason(ErrorReason?): Builder
       fun setQuotaReason(QuotaReason?): Builder
       fun build(): Profiling
-  class DdSession
+  class Session1
     class Builder
       fun setPlan(Plan?): Builder
       fun setSessionPrecondition(SessionPrecondition?): Builder
-      fun build(): DdSession
-  enum ConnectivityStatus
+      fun build(): Session1
+  enum Status
     - CONNECTED
     - NOT_CONNECTED
     - MAYBE
@@ -7003,7 +7106,7 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun setTechnology(kotlin.String?): Builder
       fun setCarrierName(kotlin.String?): Builder
       fun build(): Cellular
-  enum DeviceType
+  enum Type1
     - MOBILE
     - DESKTOP
     - TABLET
@@ -7011,14 +7114,14 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
     - GAMING_CONSOLE
     - BOT
     - OTHER
-  class PerformanceCls
+  class Cls1
     class Builder
       fun setScore(kotlin.Number): Builder
       fun setTimestamp(kotlin.Long?): Builder
       fun setTargetSelector(kotlin.String?): Builder
       fun setPreviousRect(PreviousRect?): Builder
       fun setCurrentRect(PreviousRect?): Builder
-      fun build(): PerformanceCls
+      fun build(): Cls1
   class Fcp
     class Builder
       fun setTimestamp(kotlin.Long): Builder
@@ -7034,14 +7137,14 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun setDuration(kotlin.Long): Builder
       fun setTimestamp(kotlin.Long?): Builder
       fun setTargetSelector(kotlin.String?): Builder
-      fun setSubParts(InpSubParts?): Builder
+      fun setSubParts(SubParts?): Builder
       fun build(): Inp
   class Lcp
     class Builder
       fun setTimestamp(kotlin.Long): Builder
       fun setTargetSelector(kotlin.String?): Builder
       fun setResourceUrl(kotlin.String?): Builder
-      fun setSubParts(LcpSubParts?): Builder
+      fun setSubParts(SubParts1?): Builder
       fun build(): Lcp
   class Fbc
     class Builder
@@ -7053,7 +7156,7 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
     - HIDDEN
     - FROZEN
     - TERMINATED
-  enum ProfilingStatus
+  enum Status1
     - STARTING
     - RUNNING
     - STOPPED
@@ -7089,18 +7192,18 @@ class com.datadog.android.rum.model.NewViewUpdateEvent
       fun setWidth(kotlin.Number): Builder
       fun setHeight(kotlin.Number): Builder
       fun build(): PreviousRect
-  class InpSubParts
+  class SubParts
     class Builder
       fun setInputDelay(kotlin.Long): Builder
       fun setProcessingTime(kotlin.Long): Builder
       fun setPresentationDelay(kotlin.Long): Builder
-      fun build(): InpSubParts
-  class LcpSubParts
+      fun build(): SubParts
+  class SubParts1
     class Builder
       fun setLoadDelay(kotlin.Long): Builder
       fun setLoadTime(kotlin.Long): Builder
       fun setRenderDelay(kotlin.Long): Builder
-      fun build(): LcpSubParts
+      fun build(): SubParts1
 class com.datadog.android.rum.model.NewVitalAppLaunchEvent
   val type: kotlin.String
   class Builder
@@ -7111,9 +7214,9 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
     fun setBuildVersion(kotlin.String?): Builder
     fun setBuildId(kotlin.String?): Builder
     fun setDdtags(kotlin.String?): Builder
-    fun setSession(NewVitalAppLaunchEventSession): Builder
-    fun setSource(NewVitalAppLaunchEventSource?): Builder
-    fun setView(NewVitalAppLaunchEventView): Builder
+    fun setSession(Session): Builder
+    fun setSource(Source?): Builder
+    fun setView(View): Builder
     fun setUsr(Usr?): Builder
     fun setAccount(Account?): Builder
     fun setTab(Tab?): Builder
@@ -7134,15 +7237,15 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun setId(kotlin.String): Builder
       fun setCurrentLocale(kotlin.String?): Builder
       fun build(): Application
-  class NewVitalAppLaunchEventSession
+  class Session
     class Builder
       fun setId(kotlin.String): Builder
-      fun setType(NewVitalAppLaunchEventSessionType): Builder
+      fun setType(Type): Builder
       fun setHasReplay(kotlin.Boolean?): Builder
       fun setIsMainProcess(kotlin.Boolean?): Builder
       fun setHasTimeseries(kotlin.Boolean?): Builder
-      fun build(): NewVitalAppLaunchEventSession
-  enum NewVitalAppLaunchEventSource
+      fun build(): Session
+  enum Source
     - ANDROID
     - IOS
     - BROWSER
@@ -7155,13 +7258,13 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
     - CPP
     - MAUI
     - UNREAL
-  class NewVitalAppLaunchEventView
+  class View
     class Builder
       fun setId(kotlin.String): Builder
       fun setReferrer(kotlin.String?): Builder
       fun setUrl(kotlin.String): Builder
       fun setName(kotlin.String?): Builder
-      fun build(): NewVitalAppLaunchEventView
+      fun build(): View
   class Usr
     class Builder
       fun setId(kotlin.String?): Builder
@@ -7182,7 +7285,7 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun build(): Tab
   class Connectivity
     class Builder
-      fun setStatus(ConnectivityStatus): Builder
+      fun setStatus(Status): Builder
       fun setInterfaces(kotlin.collections.List<Interface>?): Builder
       fun setEffectiveType(EffectiveType?): Builder
       fun setCellular(Cellular?): Builder
@@ -7211,7 +7314,7 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun build(): Os
   class Device
     class Builder
-      fun setType(DeviceType?): Builder
+      fun setType(Type1?): Builder
       fun setName(kotlin.String?): Builder
       fun setModel(kotlin.String?): Builder
       fun setBrand(kotlin.String?): Builder
@@ -7229,7 +7332,7 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
   class Dd
     val formatVersion: kotlin.Long
     class Builder
-      fun setSession(DdSession?): Builder
+      fun setSession(Session1?): Builder
       fun setConfiguration(Configuration?): Builder
       fun setBrowserSdkVersion(kotlin.String?): Builder
       fun setSdkName(kotlin.String?): Builder
@@ -7245,8 +7348,8 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun build(): Stream
   class Container
     class Builder
-      fun setView(ContainerView): Builder
-      fun setSource(NewVitalAppLaunchEventSource): Builder
+      fun setView(View1): Builder
+      fun setSource(Source1): Builder
       fun build(): Container
   class Vital
     val type: kotlin.String
@@ -7260,11 +7363,11 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun setIsPrewarmed(kotlin.Boolean?): Builder
       fun setHasSavedInstanceStateBundle(kotlin.Boolean?): Builder
       fun build(): Vital
-  enum NewVitalAppLaunchEventSessionType
+  enum Type
     - USER
     - SYNTHETICS
     - CI_TEST
-  enum ConnectivityStatus
+  enum Status
     - CONNECTED
     - NOT_CONNECTED
     - MAYBE
@@ -7293,7 +7396,7 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun setWidth(kotlin.Number): Builder
       fun setHeight(kotlin.Number): Builder
       fun build(): Viewport
-  enum DeviceType
+  enum Type1
     - MOBILE
     - DESKTOP
     - TABLET
@@ -7301,11 +7404,11 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
     - GAMING_CONSOLE
     - BOT
     - OTHER
-  class DdSession
+  class Session1
     class Builder
       fun setPlan(Plan?): Builder
       fun setSessionPrecondition(SessionPrecondition?): Builder
-      fun build(): DdSession
+      fun build(): Session1
   class Configuration
     class Builder
       fun setSessionSampleRate(kotlin.Number): Builder
@@ -7316,14 +7419,27 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun build(): Configuration
   class Profiling
     class Builder
-      fun setStatus(ProfilingStatus?): Builder
+      fun setStatus(Status1?): Builder
       fun setErrorReason(ErrorReason?): Builder
       fun setQuotaReason(QuotaReason?): Builder
       fun build(): Profiling
-  class ContainerView
+  class View1
     class Builder
       fun setId(kotlin.String): Builder
-      fun build(): ContainerView
+      fun build(): View1
+  enum Source1
+    - ANDROID
+    - IOS
+    - BROWSER
+    - FLUTTER
+    - REACT_NATIVE
+    - ROKU
+    - UNITY
+    - KOTLIN_MULTIPLATFORM
+    - ELECTRON
+    - CPP
+    - MAUI
+    - UNREAL
   enum AppLaunchMetric
     - TTID
     - TTFD
@@ -7341,7 +7457,7 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
     - PREWARM
     - FROM_NON_INTERACTIVE_SESSION
     - EXPLICIT_STOP
-  enum ProfilingStatus
+  enum Status1
     - STARTING
     - RUNNING
     - STOPPED
@@ -7369,9 +7485,9 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
     fun setBuildVersion(kotlin.String?): Builder
     fun setBuildId(kotlin.String?): Builder
     fun setDdtags(kotlin.String?): Builder
-    fun setSession(NewVitalOperationStepEventSession): Builder
-    fun setSource(NewVitalOperationStepEventSource?): Builder
-    fun setView(NewVitalOperationStepEventView): Builder
+    fun setSession(Session): Builder
+    fun setSource(Source?): Builder
+    fun setView(View): Builder
     fun setUsr(Usr?): Builder
     fun setAccount(Account?): Builder
     fun setTab(Tab?): Builder
@@ -7392,15 +7508,15 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun setId(kotlin.String): Builder
       fun setCurrentLocale(kotlin.String?): Builder
       fun build(): Application
-  class NewVitalOperationStepEventSession
+  class Session
     class Builder
       fun setId(kotlin.String): Builder
-      fun setType(NewVitalOperationStepEventSessionType): Builder
+      fun setType(Type): Builder
       fun setHasReplay(kotlin.Boolean?): Builder
       fun setIsMainProcess(kotlin.Boolean?): Builder
       fun setHasTimeseries(kotlin.Boolean?): Builder
-      fun build(): NewVitalOperationStepEventSession
-  enum NewVitalOperationStepEventSource
+      fun build(): Session
+  enum Source
     - ANDROID
     - IOS
     - BROWSER
@@ -7413,13 +7529,13 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
     - CPP
     - MAUI
     - UNREAL
-  class NewVitalOperationStepEventView
+  class View
     class Builder
       fun setId(kotlin.String): Builder
       fun setReferrer(kotlin.String?): Builder
       fun setUrl(kotlin.String): Builder
       fun setName(kotlin.String?): Builder
-      fun build(): NewVitalOperationStepEventView
+      fun build(): View
   class Usr
     class Builder
       fun setId(kotlin.String?): Builder
@@ -7440,7 +7556,7 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun build(): Tab
   class Connectivity
     class Builder
-      fun setStatus(ConnectivityStatus): Builder
+      fun setStatus(Status): Builder
       fun setInterfaces(kotlin.collections.List<Interface>?): Builder
       fun setEffectiveType(EffectiveType?): Builder
       fun setCellular(Cellular?): Builder
@@ -7469,7 +7585,7 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun build(): Os
   class Device
     class Builder
-      fun setType(DeviceType?): Builder
+      fun setType(Type1?): Builder
       fun setName(kotlin.String?): Builder
       fun setModel(kotlin.String?): Builder
       fun setBrand(kotlin.String?): Builder
@@ -7487,7 +7603,7 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
   class Dd
     val formatVersion: kotlin.Long
     class Builder
-      fun setSession(DdSession?): Builder
+      fun setSession(Session1?): Builder
       fun setConfiguration(Configuration?): Builder
       fun setBrowserSdkVersion(kotlin.String?): Builder
       fun setSdkName(kotlin.String?): Builder
@@ -7503,8 +7619,8 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun build(): Stream
   class Container
     class Builder
-      fun setView(ContainerView): Builder
-      fun setSource(NewVitalOperationStepEventSource): Builder
+      fun setView(View1): Builder
+      fun setSource(Source1): Builder
       fun build(): Container
   class Vital
     val type: kotlin.String
@@ -7516,11 +7632,11 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun setStepType(StepType): Builder
       fun setFailureReason(FailureReason?): Builder
       fun build(): Vital
-  enum NewVitalOperationStepEventSessionType
+  enum Type
     - USER
     - SYNTHETICS
     - CI_TEST
-  enum ConnectivityStatus
+  enum Status
     - CONNECTED
     - NOT_CONNECTED
     - MAYBE
@@ -7549,7 +7665,7 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun setWidth(kotlin.Number): Builder
       fun setHeight(kotlin.Number): Builder
       fun build(): Viewport
-  enum DeviceType
+  enum Type1
     - MOBILE
     - DESKTOP
     - TABLET
@@ -7557,11 +7673,11 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
     - GAMING_CONSOLE
     - BOT
     - OTHER
-  class DdSession
+  class Session1
     class Builder
       fun setPlan(Plan?): Builder
       fun setSessionPrecondition(SessionPrecondition?): Builder
-      fun build(): DdSession
+      fun build(): Session1
   class Configuration
     class Builder
       fun setSessionSampleRate(kotlin.Number): Builder
@@ -7572,14 +7688,27 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun build(): Configuration
   class Profiling
     class Builder
-      fun setStatus(ProfilingStatus?): Builder
+      fun setStatus(Status1?): Builder
       fun setErrorReason(ErrorReason?): Builder
       fun setQuotaReason(QuotaReason?): Builder
       fun build(): Profiling
-  class ContainerView
+  class View1
     class Builder
       fun setId(kotlin.String): Builder
-      fun build(): ContainerView
+      fun build(): View1
+  enum Source1
+    - ANDROID
+    - IOS
+    - BROWSER
+    - FLUTTER
+    - REACT_NATIVE
+    - ROKU
+    - UNITY
+    - KOTLIN_MULTIPLATFORM
+    - ELECTRON
+    - CPP
+    - MAUI
+    - UNREAL
   enum StepType
     - START
     - UPDATE
@@ -7600,7 +7729,7 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
     - PREWARM
     - FROM_NON_INTERACTIVE_SESSION
     - EXPLICIT_STOP
-  enum ProfilingStatus
+  enum Status1
     - STARTING
     - RUNNING
     - STOPPED

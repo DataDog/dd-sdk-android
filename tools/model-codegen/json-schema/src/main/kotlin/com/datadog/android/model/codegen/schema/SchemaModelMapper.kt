@@ -25,6 +25,8 @@ import com.squareup.kotlinpoet.SET
 import com.squareup.kotlinpoet.STRING
 import com.squareup.kotlinpoet.TypeName
 import java.math.BigDecimal
+import java.util.ArrayDeque
+import java.util.IdentityHashMap
 import java.util.Locale
 
 internal class SchemaModelMapper(
@@ -35,25 +37,23 @@ internal class SchemaModelMapper(
     fun map(definition: JsonDefinition): Map<ClassName, ModelSpec> = MappingSession().map(definition)
 
     private inner class MappingSession {
-        private val knownTypes = mutableListOf<RegisteredType>()
+        private val declarations =
+            IdentityHashMap<JsonDefinition, IdentityHashMap<RegisteredType?, RegisteredType>>()
+        private val pending = ArrayDeque<RegisteredType>()
+        private val allocatedTypes = mutableSetOf<ClassName>()
         private val models = linkedMapOf<ClassName, ModelSpec>()
-        private lateinit var rootName: String
+        private lateinit var rootName: ClassName
 
         fun map(definition: JsonDefinition): Map<ClassName, ModelSpec> {
             require(definition.isObject() || definition.isUnion()) { "Top level type $definition is not supported" }
-            rootName = definition.typeName()
-            val root = RegisteredType(rootName, ClassName(packageName, rootName), definition)
-            knownTypes += root
-            emit(root)
+            rootName = ClassName(packageName, definition.typeName())
+            val root = RegisteredType(rootName, definition)
+            remember(definition, root)
             val children = mutableListOf<ClassName>()
-            while (knownTypes.any { !it.emitted }) {
-                knownTypes.filterNot { it.emitted }.toList().forEach { nested ->
-                    // Object alternatives are emitted by their sealed parent, not again at the root.
-                    if (!nested.emitted) {
-                        emit(nested)
-                        children += nested.name
-                    }
-                }
+            while (pending.isNotEmpty()) {
+                val registered = pending.removeFirst()
+                emit(registered)
+                if (registered.parent == null && registered !== root) children += registered.name
             }
             val rootModel = models.getValue(root.name)
             models[root.name] = rootModel.copy(children = rootModel.children + children)
@@ -61,11 +61,11 @@ internal class SchemaModelMapper(
         }
 
         private fun emit(registered: RegisteredType) {
-            registered.emitted = true
             models[registered.name] = when {
                 registered.definition.isEnum() -> enumModel(registered.definition, registered.name)
                 registered.definition.isUnion() -> unionModel(registered)
                 registered.definition.isObject() -> objectModel(registered)
+                registered.definition.isPrimitive() -> primitiveModel(registered)
                 else -> error("Cannot declare model for ${registered.definition}")
             }
         }
@@ -131,40 +131,9 @@ internal class SchemaModelMapper(
             val definition = registered.definition
             val name = registered.name
             val variants = definition.oneOf.orEmpty().map { option ->
-                when {
-                    option.isObject() -> {
-                        val nested = register(option, parent = registered)
-                        emit(nested)
-                        nested.name
-                    }
-                    option.isPrimitive() -> {
-                        val nested = name.nestedClass(option.type.primitiveName())
-                        models[nested] = model(
-                            name = nested,
-                            kind = ModelKind.CLASS,
-                            description = "",
-                            properties = listOf(
-                                PropertyModel(
-                                    name = "item",
-                                    jsonName = "item",
-                                    type = option.type.asKotlinTypeName(),
-                                    doc = option.description.asDoc(),
-                                    mutable = false,
-                                    additionalProperties = false,
-                                    jsonValue = true,
-                                    constant = null,
-                                    constructorParameter = true,
-                                    abstract = false,
-                                    overrides = false
-                                )
-                            ),
-                            supertypes = listOf(SupertypeModel(name, isInterface = false))
-                        )
-                        nested
-                    }
-                    else -> error("Cannot create a union variant for $option")
-                }
-            }
+                require(option.isObject() || option.isPrimitive()) { "Cannot create a union variant for $option" }
+                register(option, parent = registered).name
+            }.distinct()
             return model(
                 name,
                 ModelKind.SEALED_CLASS,
@@ -174,6 +143,28 @@ internal class SchemaModelMapper(
                 variants = variants
             )
         }
+
+        private fun primitiveModel(registered: RegisteredType): ModelSpec = model(
+            name = registered.name,
+            kind = ModelKind.CLASS,
+            description = "",
+            properties = listOf(
+                PropertyModel(
+                    name = "item",
+                    jsonName = "item",
+                    type = registered.definition.type.asKotlinTypeName(),
+                    doc = registered.definition.description.asDoc(),
+                    mutable = false,
+                    additionalProperties = false,
+                    jsonValue = true,
+                    constant = null,
+                    constructorParameter = true,
+                    abstract = false,
+                    overrides = false
+                )
+            ),
+            supertypes = listOf(SupertypeModel(checkNotNull(registered.parent).name, isInterface = false))
+        )
 
         private fun enumModel(definition: JsonDefinition, name: ClassName): ModelSpec = model(
             name,
@@ -228,33 +219,38 @@ internal class SchemaModelMapper(
         }
 
         private fun register(definition: JsonDefinition, parent: RegisteredType? = null): RegisteredType {
-            val existing = knownTypes.firstOrNull {
-                it.definition.matches(definition) && (!definition.isObject() || it.parent === parent)
-            }
-            if (existing != null) return existing
-            val requestedName = definition.typeName()
-            var uniqueName = requestedName
+            lookup(definition, parent)?.let { return it }
+            val requestedName = if (definition.isPrimitive()) definition.type.primitiveName() else definition.typeName()
+            val name = uniqueName(parent?.name ?: rootName, requestedName)
+            return RegisteredType(name, definition.copy(title = name.simpleName), parent)
+                .also { remember(definition, it) }
+        }
+
+        private fun uniqueName(scope: ClassName, requestedName: String): ClassName {
+            var name = scope.nestedClass(requestedName)
             var suffix = 0
-            while (knownTypes.any { it.simpleName == uniqueName }) {
+            while (name in allocatedTypes) {
                 suffix++
-                uniqueName = "$requestedName$suffix"
+                name = scope.nestedClass("$requestedName$suffix")
             }
-            val name = if (parent == null || parent.simpleName == rootName) {
-                ClassName(packageName, rootName, uniqueName)
-            } else {
-                ClassName(packageName, rootName, parent.simpleName, uniqueName)
-            }
-            return RegisteredType(uniqueName, name, definition.copy(title = uniqueName), parent)
-                .also { knownTypes += it }
+            return name
+        }
+
+        private fun lookup(definition: JsonDefinition, parent: RegisteredType?): RegisteredType? =
+            declarations[definition.source ?: definition]?.get(parent)
+
+        private fun remember(definition: JsonDefinition, registered: RegisteredType) {
+            val source = definition.source ?: definition
+            declarations.getOrPut(source) { IdentityHashMap() }[registered.parent] = registered
+            allocatedTypes += registered.name
+            pending.addLast(registered)
         }
     }
 
-    private data class RegisteredType(
-        val simpleName: String,
+    private class RegisteredType(
         val name: ClassName,
         val definition: JsonDefinition,
-        val parent: RegisteredType? = null,
-        var emitted: Boolean = false
+        val parent: RegisteredType? = null
     )
 
     private fun constantLiteral(definition: JsonDefinition): String = when (definition.type) {

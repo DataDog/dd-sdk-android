@@ -38,6 +38,10 @@ parsed `JsonDefinition` values. It merges `allOf` requirements before choosing
 Kotlin nullability. The mapper then allocates type names and produces `ModelSpec`
 entries; there is no separate schema type hierarchy between these steps.
 
+Separate schema declarations produce separate Kotlin types, even when their fields,
+enum values, or union alternatives are identical. Explicit `$ref` uses share their
+referenced declaration within each root. Name collisions receive numeric suffixes.
+
 ## Annotated Kotlin input
 
 A consumer applying KSP can use the catalog entries:

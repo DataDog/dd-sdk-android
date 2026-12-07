@@ -138,7 +138,7 @@ internal class SchemaModelMapperTest {
         val firstVariant = models.getValue(firstChoice.variants.first())
         val secondVariant = models.getValue(secondChoice.variants.first())
         assertThat(firstVariant.targetName).isEqualTo(name("VariantParents", "FirstChoice", "Shared"))
-        assertThat(secondVariant.targetName).isEqualTo(name("VariantParents", "SecondChoice", "Shared1"))
+        assertThat(secondVariant.targetName).isEqualTo(name("VariantParents", "SecondChoice", "Shared"))
         assertThat(firstVariant.supertypes)
             .containsExactly(SupertypeModel(firstChoice.targetName, isInterface = false))
         assertThat(secondVariant.supertypes)
@@ -148,7 +148,7 @@ internal class SchemaModelMapperTest {
     }
 
     @Test
-    fun `M suffix conflicting names and reuse matching shapes W map()`() {
+    fun `M separate identical declarations and reuse explicit references W map()`() {
         // Given
         val definition = readFixture("/jsonschemanew/name-conflicts.json")
         val testedMapper = SchemaModelMapper(PACKAGE_NAME)
@@ -164,6 +164,37 @@ internal class SchemaModelMapperTest {
             LIST.parameterizedBy(name("Event", "Data1")).copy(nullable = true),
             LIST.parameterizedBy(name("Event", "Data")).copy(nullable = true)
         )
+        assertThat(root.children.map { models.getValue(it).properties.single().type }).containsOnly(STRING)
+    }
+
+    @Test
+    fun `M keep identical named objects enums and unions distinct W map()`() {
+        // Given
+        val definition = readFixture("/jsonschemanew/distinct-definitions.json")
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME)
+
+        // When
+        val models = testedMapper.map(definition)
+
+        // Then
+        val root = models.getValue(name("DistinctDefinitions"))
+        val types = root.properties.associate { it.name to it.type }
+        assertThat(types.getValue("first")).isEqualTo(name("DistinctDefinitions", "First").copy(nullable = true))
+        assertThat(types.getValue("firstAgain")).isEqualTo(types.getValue("first"))
+        assertThat(types.getValue("firstAlias")).isEqualTo(types.getValue("first"))
+        assertThat(types.getValue("firstWrapped")).isEqualTo(types.getValue("first"))
+        assertThat(types.getValue("firstNestedWrapper")).isEqualTo(types.getValue("first"))
+        assertThat(types.getValue("second")).isEqualTo(name("DistinctDefinitions", "Second").copy(nullable = true))
+        assertThat(types.getValue("firstState"))
+            .isEqualTo(name("DistinctDefinitions", "FirstState").copy(nullable = true))
+        assertThat(types.getValue("secondState"))
+            .isEqualTo(name("DistinctDefinitions", "SecondState").copy(nullable = true))
+        assertThat(types.getValue("firstChoice"))
+            .isEqualTo(name("DistinctDefinitions", "FirstChoice").copy(nullable = true))
+        assertThat(types.getValue("secondChoice"))
+            .isEqualTo(name("DistinctDefinitions", "SecondChoice").copy(nullable = true))
+        assertThat(models.getValue(name("DistinctDefinitions", "Extended")).properties.map { it.name })
+            .containsExactly("value", "extra")
     }
 
     @Test

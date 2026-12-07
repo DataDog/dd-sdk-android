@@ -14,6 +14,8 @@ import com.google.gson.annotations.SerializedName
  *
  * @property additionalProperties A boolean or map when parsed; null or a normalized [JsonDefinition]
  * after reading. The nested definition retains the additional properties' mutability in [readOnly].
+ * @property source Original parsed node used to identify explicit references after normalization.
+ * It is null on parsed nodes and on synthetic nodes introduced while merging compositions.
  */
 internal data class JsonDefinition(
     @SerializedName("title") val title: String?,
@@ -34,8 +36,19 @@ internal data class JsonDefinition(
     @SerializedName("\$defs") val defs: Map<String, JsonDefinition>?,
     @SerializedName("readOnly") val readOnly: Boolean?,
     @SerializedName("additionalProperties") val additionalProperties: Any?,
-    @SerializedName("default") val default: Any?
+    @SerializedName("default") val default: Any?,
+    @Transient val source: JsonDefinition?
 ) {
+
+    fun isEnum(): Boolean = !enum.isNullOrEmpty()
+
+    fun isUnion(): Boolean = !oneOf.isNullOrEmpty()
+
+    fun isObject(): Boolean = type == JsonType.OBJECT && !isEnum() && !isUnion() && constant == null
+
+    fun isPrimitive(): Boolean =
+        type in setOf(JsonType.BOOLEAN, JsonType.NUMBER, JsonType.INTEGER, JsonType.STRING) &&
+            !isEnum() && constant == null
 
     companion object {
         val EMPTY = JsonDefinition(
@@ -57,7 +70,8 @@ internal data class JsonDefinition(
             defs = null,
             readOnly = null,
             additionalProperties = null,
-            default = null
+            default = null,
+            source = null
         )
 
         val ANY = JsonDefinition(
@@ -79,7 +93,8 @@ internal data class JsonDefinition(
             defs = null,
             readOnly = null,
             additionalProperties = null,
-            default = null
+            default = null,
+            source = null
         )
     }
 }
