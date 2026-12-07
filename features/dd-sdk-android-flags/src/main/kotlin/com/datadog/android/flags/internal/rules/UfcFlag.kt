@@ -20,12 +20,16 @@ internal data class UfcFlag(
         private const val ALLOCATIONS = (4 shl FIELD_SHIFT) or WIRE_LEN
 
         val EMPTY: UfcFlag = UfcFlag(0, UfcVariationType.UNSPECIFIED, emptyList(), emptyList())
+    }
 
-        fun decode(reader: UfcReader, base: UfcFlag?): UfcFlag {
-            var minimumFeatureLevel = base?.minimumFeatureLevel ?: 0
-            var variationType = base?.variationType ?: UfcVariationType.UNSPECIFIED
-            val variations = base?.variations.orEmpty().toMutableList()
-            val allocations = base?.allocations.orEmpty().toMutableList()
+    /** Merges the occurrences of a `Flag` field (see [UfcBuilder]). It starts from a copy of [base]. */
+    internal class Builder(base: UfcFlag? = null) : UfcBuilder<UfcFlag> {
+        private var minimumFeatureLevel = base?.minimumFeatureLevel ?: 0
+        private var variationType = base?.variationType ?: UfcVariationType.UNSPECIFIED
+        private val variations = base?.variations.orEmpty().toMutableList()
+        private val allocations = base?.allocations.orEmpty().toMutableList()
+
+        override fun merge(reader: UfcReader) {
             reader.forEachField { tag ->
                 when (tag) {
                     MINIMUM_FEATURE_LEVEL -> minimumFeatureLevel = reader.int32()
@@ -35,7 +39,10 @@ internal data class UfcFlag(
                     else -> reader.skipField(tag)
                 }
             }
-            return UfcFlag(minimumFeatureLevel, variationType, variations, allocations)
+        }
+
+        override fun build(): UfcFlag {
+            return UfcFlag(minimumFeatureLevel, variationType, variations.toList(), allocations.toList())
         }
     }
 }
