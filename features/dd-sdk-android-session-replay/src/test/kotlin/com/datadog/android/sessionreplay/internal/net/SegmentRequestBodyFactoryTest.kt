@@ -150,14 +150,13 @@ internal class SegmentRequestBodyFactoryTest {
         forge: Forge
     ) {
         // Given
-        val factoryWithRealCompressor = SegmentRequestBodyFactory(BytesCompressor())
         val specialJson = JsonObject().apply {
             addProperty("html", "<div attr='a&b=c'>hello</div>")
             add("nullable", JsonNull.INSTANCE)
             addProperty("unicode", "こんにちは 🚀 café")
             addProperty("number", -42.5)
-            // Exceed both the 8 KiB BufferedWriter buffer and 16 KiB Deflater chunk buffer
-            // so mid-stream flushing and multi-byte UTF-8 boundary encoding are exercised.
+            // Exceed the 8 KiB BufferedWriter buffer multiple times so mid-stream flushing
+            // and multi-byte UTF-8 boundary encoding are exercised.
             add(
                 "records",
                 JsonArray().apply {
@@ -180,24 +179,24 @@ internal class SegmentRequestBodyFactoryTest {
         val expectedRawBytes = (specialJson.toString() + "\n").toByteArray()
 
         // When
-        val body = factoryWithRealCompressor.create(listOf(Pair(fakeSegment, specialJson)))
+        val body = testedRequestBodyFactory.create(listOf(Pair(fakeSegment, specialJson)))
 
         // Then
         assertThat(expectedRawBytes.size).isGreaterThan(MIN_MULTI_FLUSH_BYTES)
+        assertThat(capturedRawSegments).hasSize(1)
+        assertThat(capturedRawSegments[0]).isEqualTo(expectedRawBytes)
         assertThat(body).isInstanceOf(MultipartBody::class.java)
         val multipartBody = body as MultipartBody
-        val compressedSegmentBytes = multipartBody.parts[0].body.toByteArray()
+        assertThat(multipartBody.parts[0].body.toByteArray()).isEqualTo(fakeCompressedData[0])
         val metadataJson = JsonParser.parseString(
             String(multipartBody.parts[1].body.toByteArray(), Charsets.UTF_8)
         ).asJsonArray[0].asJsonObject
-
-        assertThat(inflateCompressedBytes(compressedSegmentBytes)).isEqualTo(expectedRawBytes)
         assertThat(
             metadataJson.get(SegmentRequestBodyFactory.RAW_SEGMENT_SIZE_FORM_KEY).asInt
         ).isEqualTo(expectedRawBytes.size)
         assertThat(
             metadataJson.get(SegmentRequestBodyFactory.COMPRESSED_SEGMENT_SIZE_FORM_KEY).asInt
-        ).isEqualTo(compressedSegmentBytes.size)
+        ).isEqualTo(fakeCompressedData[0].size)
     }
 
     @Test

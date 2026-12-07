@@ -23,6 +23,7 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.quality.Strictness
+import java.io.ByteArrayOutputStream
 import java.util.Random
 import java.util.zip.Inflater
 import kotlin.math.min
@@ -81,7 +82,7 @@ internal class BytesCompressorTest {
         val compressed = testedBytesCompressor.compressBytes(fakeData)
 
         // Then
-        assertThat(inflateCompressedBytes(compressed)).isEqualTo(fakeData)
+        assertThat(inflate(compressed)).isEqualTo(fakeData)
     }
 
     @RepeatedTest(10)
@@ -111,7 +112,7 @@ internal class BytesCompressorTest {
 
         // Then
         assertThat(compressed.rawSize).isEqualTo(fakeDataAsByteArray.size)
-        assertThat(inflateCompressedBytes(compressed.data)).isEqualTo(fakeDataAsByteArray)
+        assertThat(inflate(compressed.data)).isEqualTo(fakeDataAsByteArray)
         val decompressor = Inflater()
         try {
             decompressor.setInput(
@@ -148,7 +149,7 @@ internal class BytesCompressorTest {
 
         // Then
         assertThat(compressed.rawSize).isEqualTo(fakeData.size)
-        assertThat(inflateCompressedBytes(compressed.data)).isEqualTo(fakeData)
+        assertThat(inflate(compressed.data)).isEqualTo(fakeData)
     }
 
     @Test
@@ -158,6 +159,27 @@ internal class BytesCompressorTest {
 
         // Then
         assertThat(compressed.rawSize).isEqualTo(0)
-        assertThat(inflateCompressedBytes(compressed.data)).isEmpty()
+        assertThat(inflate(compressed.data)).isEmpty()
+    }
+
+    private fun inflate(compressed: ByteArray): ByteArray {
+        val inflater = Inflater()
+        try {
+            inflater.setInput(compressed)
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(INFLATE_BUFFER_SIZE_IN_BYTES)
+            while (!inflater.finished()) {
+                val count = inflater.inflate(buffer)
+                check(count > 0 || inflater.finished()) { "The compressed stream is truncated or invalid" }
+                output.write(buffer, 0, count)
+            }
+            return output.toByteArray()
+        } finally {
+            inflater.end()
+        }
+    }
+
+    companion object {
+        private const val INFLATE_BUFFER_SIZE_IN_BYTES = 8192
     }
 }
