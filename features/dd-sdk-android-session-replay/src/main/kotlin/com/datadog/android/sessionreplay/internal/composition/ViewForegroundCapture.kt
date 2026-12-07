@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.internal.composition
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
@@ -198,10 +199,11 @@ internal fun interface ForegroundColorResolver {
 }
 
 /**
- * Sampling a uniform drawable preserves tint and drawable alpha without multiplying the view alpha.
- * It samples a copy, since resizing the live drawable invalidates its view and every capture
- * would then request the next one. The copy keeps a color filter only where the platform lets it be
- * read, which API 24 and below do not.
+ * Samples the foreground as the view paints it: the live drawable over its own bounds, scaled onto one pixel,
+ * so that its color filter, tint, alpha and state all count without multiplying the view alpha. A copy could not
+ * do this, since it reads no color filter before API 29. The bounds of the live drawable are left as they are,
+ * since resizing it invalidates its view and every capture would then request the next one. A drawable that its
+ * view has not drawn yet has no bounds, so a copy stands in for it.
  */
 internal class DefaultForegroundColorResolver(private val internalLogger: InternalLogger) : ForegroundColorResolver {
     @UiThread
@@ -209,14 +211,17 @@ internal class DefaultForegroundColorResolver(private val internalLogger: Intern
     override fun resolve(drawable: ColorDrawable): Int? {
         var bitmap: Bitmap? = null
         return try {
-            @Suppress("UnsafeThirdPartyFunctionCall") // Caught below.
-            val sample = drawable.constantState?.newDrawable()?.mutate() ?: return null
-            sample.setState(drawable.state)
-            sample.colorFilter = drawable.colorFilter
-            sample.setBounds(0, 0, 1, 1)
+            val bounds = drawable.bounds
+            val hasBounds = !bounds.isEmpty
+            val sample: Drawable = if (hasBounds) drawable else copyOf(drawable) ?: return null
             val captured = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
             bitmap = captured
-            sample.draw(Canvas(captured))
+            val canvas = Canvas(captured)
+            if (hasBounds) {
+                canvas.scale(1f / bounds.width(), 1f / bounds.height())
+                canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+            }
+            sample.draw(canvas)
             captured.getPixel(0, 0)
         } catch (e: Exception) {
             internalLogger.log(
@@ -230,5 +235,14 @@ internal class DefaultForegroundColorResolver(private val internalLogger: Intern
         } finally {
             bitmap?.recycle()
         }
+    }
+
+    private fun copyOf(drawable: ColorDrawable): Drawable? {
+        @Suppress("UnsafeThirdPartyFunctionCall") // The caller catches a failing copy.
+        val sample = drawable.constantState?.newDrawable()?.mutate() ?: return null
+        sample.setState(drawable.state)
+        sample.colorFilter = drawable.colorFilter
+        sample.setBounds(0, 0, 1, 1)
+        return sample
     }
 }
