@@ -10,6 +10,8 @@ dependencies {
     compileOnly(project(":annotations"))
     implementation(libs.gson)
     ksp(project(":ksp"))
+
+    testImplementation(project(":builder-only-tests"))
 }
 
 kotlin { compilerOptions.allWarningsAsErrors.set(true) }

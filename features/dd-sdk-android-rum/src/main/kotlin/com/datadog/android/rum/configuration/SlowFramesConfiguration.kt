@@ -5,7 +5,7 @@
  */
 package com.datadog.android.rum.configuration
 
-import com.datadog.android.model.codegen.annotations.GenerateBuilder
+import com.datadog.android.model.codegen.annotations.ModelCodegen
 
 /**
  * The [com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener] provides various statistics to assist in identifying UI performance issues:
@@ -41,7 +41,7 @@ import com.datadog.android.model.codegen.annotations.GenerateBuilder
  * for monitoring. The default value is 1,000,000,000 ns (1 s).
  */
 
-@GenerateBuilder(name = "NewSlowFramesConfiguration")
+@ModelCodegen(builder = true, name = "NewSlowFramesConfiguration")
 @Suppress("ForbiddenPublicDataClass")
 data class SlowFramesConfiguration(
     internal val maxSlowFramesAmount: Int = DEFAULT_SLOW_FRAME_RECORDS_MAX_AMOUNT,

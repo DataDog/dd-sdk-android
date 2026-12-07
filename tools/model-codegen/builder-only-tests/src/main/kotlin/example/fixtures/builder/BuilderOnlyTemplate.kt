@@ -6,9 +6,9 @@
 
 package example.fixtures.builder
 
-import com.datadog.android.model.codegen.annotations.GenerateBuilder
+import com.datadog.android.model.codegen.annotations.ModelCodegen
 
-@GenerateBuilder
+@ModelCodegen(builder = true)
 private class BuilderOnlyTemplate(
     /** The name displayed to the customer. */
     val displayName: String,

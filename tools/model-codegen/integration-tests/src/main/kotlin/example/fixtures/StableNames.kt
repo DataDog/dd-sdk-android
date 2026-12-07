@@ -6,16 +6,13 @@
 
 package example.fixtures
 
-import com.datadog.android.model.codegen.annotations.GenerateBuilder
-import com.datadog.android.model.codegen.annotations.GenerateJson
 import com.datadog.android.model.codegen.annotations.JsonValue
+import com.datadog.android.model.codegen.annotations.ModelCodegen
 
-@GenerateBuilder(name = "StableChild")
-@GenerateJson
+@ModelCodegen(json = true, builder = true, name = "StableChild")
 private class StableChildSpec(val value: String)
 
-@GenerateBuilder(name = "StableEvent")
-@GenerateJson
+@ModelCodegen(json = true, builder = true, name = "StableEvent")
 private class StableEventSpec(
     val child: StableChildSpec,
     val children: Map<String, List<StableChildSpec>>,

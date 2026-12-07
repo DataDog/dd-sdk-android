@@ -7,9 +7,9 @@
 package example.fixtures.orgjson
 
 import com.datadog.android.model.codegen.annotations.AdditionalProperties
-import com.datadog.android.model.codegen.annotations.GenerateJson
+import com.datadog.android.model.codegen.annotations.ModelCodegen
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class OrgJsonEnvelope(
     val name: String,
     val optional: String?,

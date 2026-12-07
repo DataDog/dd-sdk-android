@@ -56,23 +56,28 @@ dependencies {
 For example:
 
 ```kotlin
-import com.datadog.android.model.codegen.annotations.GenerateBuilder
-import com.datadog.android.model.codegen.annotations.GenerateJson
+import com.datadog.android.model.codegen.annotations.ModelCodegen
 
-@GenerateBuilder(name = "Point")
-@GenerateJson
+@ModelCodegen(json = true, builder = true, name = "Point")
 private class PointSpec(val x: Long)
 ```
 
 This produces `Point`, its private constructor, `Point.Builder` and an internal
-JSON adapter. Without an explicit name, `@GenerateBuilder` appends `Impl` to the
-source class name. It can be used without `@GenerateJson`. Annotated input classes
-remain part of the KSP consumer's compilation.
+JSON adapter. `builder = true` generates a new model with a nested builder; without
+an explicit `name`, it appends `Impl` to the source class name. `json = true` adds
+JSON support independently. Both options default to `false`; using the annotation
+without enabling either produces a processor error. Annotated input classes remain
+part of the KSP consumer's compilation.
 
-`@GenerateJson` alone adds an internal adapter for the existing class; it does not
-replace that class. This supports internal data classes with accessible
+`@ModelCodegen(json = true)` adds an internal adapter for the existing class. This
+supports internal data classes with accessible
 constructors. JSON generation requires Gson on the consumer's compile/runtime
 classpath.
+
+Generated models have private constructors by default. Set `constructorVisibility`
+to `ConstructorVisibility.INTERNAL` or `ConstructorVisibility.PUBLIC` to allow direct
+construction. Unannotated nested models inherit that setting. JSON-only generation
+leaves the existing class and its constructor unchanged.
 
 The same annotation package also provides `JsonName`, `AdditionalProperties`,
 `JsonConstant`, `JsonEnumValue` and `JsonValue`. These describe wire names, flattened
@@ -84,9 +89,9 @@ are not copied into generated models.
 
 `ModelSpec.generateClass` controls whether a model is emitted; `generateBuilder` and
 `json` control builders and adapters independently. IR constructors have no default
-arguments; callers explicitly provide all options. Both frontends choose private
-constructors for models with builders and internal constructors otherwise via
-`constructorVisibility`.
+arguments; callers explicitly provide all options. The schema frontend chooses
+private constructors for models with builders and internal constructors otherwise.
+The KSP frontend takes generated constructor visibility from `@ModelCodegen`.
 JSON-only adapters call the existing model's constructor.
 
 Generated adapters use explicit Gson tree conversion, including ordered

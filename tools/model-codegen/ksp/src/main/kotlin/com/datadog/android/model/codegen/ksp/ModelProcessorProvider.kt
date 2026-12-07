@@ -33,13 +33,12 @@ private class ModelProcessor(
     private val emitted = mutableSetOf<String>()
 
     override fun process(resolver: Resolver): List<KSAnnotated> {
-        val annotated = listOf(
-            "com.datadog.android.model.codegen.annotations.GenerateBuilder",
-            "com.datadog.android.model.codegen.annotations.GenerateJson"
-        ).flatMap { resolver.getSymbolsWithAnnotation(it).toList() }.distinct()
+        val annotated = resolver.getSymbolsWithAnnotation(
+            "com.datadog.android.model.codegen.annotations.ModelCodegen"
+        ).toList()
         val roots = annotated.filterIsInstance<KSClassDeclaration>()
         annotated.filterNot { it is KSClassDeclaration }.forEach {
-            logger.error("Model generation annotations apply to classes only.", it)
+            logger.error("@ModelCodegen applies to classes only.", it)
         }
         if (roots.any { !it.validate(enableNewFeatures = true) }) return roots
         if (roots.isEmpty()) return emptyList()

@@ -21,6 +21,7 @@ import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSDeclaration
+import com.google.devtools.ksp.symbol.KSName
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Modifier
@@ -45,7 +46,8 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
     private data class Node(
         val declaration: KSClassDeclaration,
         var generateClass: Boolean,
-        var json: Boolean
+        var json: Boolean,
+        var constructorVisibility: KModifier
     )
 
     private val nodes = linkedMapOf<ClassName, Node>()
@@ -55,7 +57,7 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
         get() = nodes.mapValues { it.value.declaration }
 
     fun build(roots: List<KSClassDeclaration>): Map<ClassName, ModelSpec>? {
-        roots.forEach { register(it, it.hasAnnotation("GenerateBuilder"), it.hasAnnotation("GenerateJson")) }
+        roots.forEach { register(it, generateClass = false, json = false) }
         var previous: List<Pair<ClassName, Pair<Boolean, Boolean>>>
         do {
             previous = nodes.map { it.key to (it.value.generateClass to it.value.json) }
@@ -73,7 +75,7 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
             val name = requestedName(node)
             if (name.isNotEmpty() && !isSimpleName(name)) {
                 error(
-                    "@GenerateBuilder name must be a simple Kotlin class name, not a package or qualified name: $name.",
+                    "@ModelCodegen name must be a simple Kotlin class name, not a package or qualified name: $name.",
                     node.declaration
                 )
             }
@@ -89,7 +91,7 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
             if (target in nodes) {
                 error(
                     "Generated class ${target.canonicalName} collides with a source model. " +
-                        "Choose a different @GenerateBuilder name.",
+                        "Choose a different @ModelCodegen name.",
                     node.declaration
                 )
             }
@@ -150,7 +152,7 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
                 emptyList()
             },
             generateBuilder = node.generateClass,
-            constructorVisibility = if (node.generateClass) KModifier.PRIVATE else KModifier.INTERNAL
+            constructorVisibility = if (node.generateClass) node.constructorVisibility else KModifier.INTERNAL
         )
     }
 
@@ -161,22 +163,65 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
         else -> emptyList()
     }
 
-    private fun register(declaration: KSClassDeclaration, generateClass: Boolean, json: Boolean) {
+    private fun register(
+        declaration: KSClassDeclaration,
+        generateClass: Boolean,
+        json: Boolean,
+        inheritedConstructorVisibility: KModifier = KModifier.PRIVATE
+    ) {
         if (declaration.classKind == ClassKind.ENUM_ENTRY || declaration.isCompanionObject) return
         val name = declaration.toClassName()
         val existing = nodes[name]
-        val useBuilder = generateClass || declaration.hasAnnotation("GenerateBuilder")
-        val useJson = json || declaration.hasAnnotation("GenerateJson")
-        if (existing != null && (!useBuilder || existing.generateClass) && (!useJson || existing.json)) return
-        val node = existing ?: Node(declaration, useBuilder, useJson).also { nodes[name] = it }
+        val configuration = declaration.annotations.toList().findAnnotation("ModelCodegen")
+        val builderEnabled = configuration?.argument("builder") as? Boolean ?: false
+        val jsonEnabled = configuration?.argument("json") as? Boolean ?: false
+        if (configuration != null && !builderEnabled && !jsonEnabled) {
+            error("@ModelCodegen requires builder = true or json = true.", declaration)
+        }
+        val useBuilder = generateClass || builderEnabled
+        val useJson = json || jsonEnabled
+        val visibility = if (configuration == null) {
+            inheritedConstructorVisibility
+        } else {
+            constructorVisibility(configuration, declaration)
+        }
+        if (existing != null && (!useBuilder || existing.generateClass) && (!useJson || existing.json) &&
+            (!useBuilder || visibility == existing.constructorVisibility)
+        ) {
+            return
+        }
+        val node = existing ?: Node(declaration, useBuilder, useJson, visibility).also { nodes[name] = it }
         node.generateClass = node.generateClass || useBuilder
         node.json = node.json || useJson
-        // Builder templates own the complete nested tree. JSON-only roots also process nested declarations.
+        if (useBuilder) node.constructorVisibility = visibility
+        // Generated templates own the nested tree; JSON-only roots also process nested declarations.
         declaration.declarations.filterIsInstance<KSClassDeclaration>()
             .filter { !it.isCompanionObject && it.classKind != ClassKind.ENUM_ENTRY }
-            .forEach { register(it, node.generateClass, node.json) }
+            .forEach { register(it, node.generateClass, node.json, node.constructorVisibility) }
         if (Modifier.SEALED in declaration.modifiers) {
-            declaration.getSealedSubclasses().forEach { register(it, node.generateClass, node.json) }
+            declaration.getSealedSubclasses().forEach {
+                register(it, node.generateClass, node.json, node.constructorVisibility)
+            }
+        }
+    }
+
+    private fun constructorVisibility(annotation: KSAnnotation, declaration: KSClassDeclaration): KModifier {
+        val value = annotation.argument("constructorVisibility") ?: return KModifier.PRIVATE
+        val name = when (value) {
+            is KSType -> value.declaration.simpleName.asString()
+            is KSDeclaration -> value.simpleName.asString()
+            is KSName -> value.asString().substringAfterLast('.')
+            is Enum<*> -> value.name
+            else -> value.toString().substringAfterLast('.')
+        }
+        return when (name) {
+            "PRIVATE" -> KModifier.PRIVATE
+            "INTERNAL" -> KModifier.INTERNAL
+            "PUBLIC" -> KModifier.PUBLIC
+            else -> {
+                error("Unsupported @ModelCodegen constructor visibility: $value.", declaration)
+                KModifier.PRIVATE
+            }
         }
     }
 
@@ -190,14 +235,15 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
             return
         }
         nodes[name]?.let {
-            register(declaration, it.generateClass, true)
+            register(declaration, it.generateClass, true, it.constructorVisibility)
             return
         }
         if (declaration.classKind == ClassKind.ENUM_CLASS || declaration.containingFile != null) {
-            register(declaration, declaration.hasAnnotation("GenerateBuilder"), true)
+            register(declaration, generateClass = false, json = true)
         } else {
             error(
-                "No JSON codec for ${name.canonicalName}. Use a source model annotated with @GenerateJson.",
+                "No JSON codec for ${name.canonicalName}. " +
+                    "Use a source model annotated with @ModelCodegen(json = true).",
                 declaration
             )
         }
@@ -217,7 +263,7 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
     }
 
     private fun requestedName(node: Node): String =
-        node.declaration.annotations.toList().findAnnotation("GenerateBuilder")?.argument("name") as? String ?: ""
+        node.declaration.annotations.toList().findAnnotation("ModelCodegen")?.argument("name") as? String ?: ""
 
     private fun isSimpleName(name: String): Boolean =
         name.any { it != '_' } && '$' !in name && Character.isJavaIdentifierStart(name.first()) &&

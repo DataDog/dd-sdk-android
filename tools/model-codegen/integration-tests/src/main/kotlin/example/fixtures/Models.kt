@@ -7,15 +7,13 @@
 package example.fixtures
 
 import com.datadog.android.model.codegen.annotations.AdditionalProperties
-import com.datadog.android.model.codegen.annotations.GenerateBuilder
-import com.datadog.android.model.codegen.annotations.GenerateJson
 import com.datadog.android.model.codegen.annotations.JsonConstant
 import com.datadog.android.model.codegen.annotations.JsonEnumValue
 import com.datadog.android.model.codegen.annotations.JsonName
 import com.datadog.android.model.codegen.annotations.JsonValue
+import com.datadog.android.model.codegen.annotations.ModelCodegen
 
-@GenerateBuilder
-@GenerateJson
+@ModelCodegen(json = true, builder = true)
 private data class Event(
     /** Version of the application build. */
     @JsonName("build_version") val buildVersion: String?,
@@ -57,10 +55,10 @@ private data class Event(
     }
 }
 
-@GenerateBuilder
+@ModelCodegen(builder = true)
 private data class Shared(val value: String)
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class InternalRecord(
     @JsonName("item_count") val count: Long = 999,
     val label: String? = "constructor default",
@@ -71,25 +69,25 @@ internal data class InternalRecord(
     data class Nested(val enabled: Boolean)
 }
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class TypedExtras(
     @JsonName("wire_name") val name: String?,
     @AdditionalProperties val values: MutableMap<String, Long>
 )
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal sealed interface Untagged {
     data class Named(val name: String) : Untagged
     data class Sized(val size: Long) : Untagged
 }
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal sealed interface Ambiguous {
     data class First(val value: String) : Ambiguous
     data class Second(val value: String) : Ambiguous
 }
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal sealed class Tagged {
     data class Named(val name: String) : Tagged() {
         @JsonConstant("\"named\"")
@@ -101,61 +99,59 @@ internal sealed class Tagged {
     }
 }
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class WeirdNames(
     @JsonName("json\"key") val `when`: String,
     @AdditionalProperties val extras: Map<String, Any?>
 )
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class ConstantArgument(
     @JsonConstant("\"constant\"") val type: String,
     val value: String
 )
 
-@GenerateBuilder
-@GenerateJson
+@ModelCodegen(json = true, builder = true)
 private sealed class LegacyPath {
     data class String(@JsonValue val item: kotlin.String) : LegacyPath()
     data class Long(@JsonValue val item: kotlin.Long) : LegacyPath()
 }
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class NumericConstant(
     @JsonConstant("1") val fixed: Number,
     val value: String
 )
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class OnlyExtras(@AdditionalProperties val anyName: Map<String, Any?>)
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class ComplexCollections(
     val matrix: List<List<Long>>,
     val maps: List<Map<String, List<Long?>>>,
     @AdditionalProperties val flags: Map<String, Boolean>
 )
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class NullConstant(
     @JsonConstant("null") val fixed: String?,
     val value: String
 )
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class OptionalNullConstant(
     @JsonConstant("null", required = false) val fixed: String?,
     val value: String
 )
 
-@GenerateBuilder
+@ModelCodegen(builder = true)
 internal data class MixedChild(val value: String)
 
-@GenerateJson
+@ModelCodegen(json = true)
 internal data class JsonHolder(val child: MixedChild, val children: List<MixedChild>)
 
-@GenerateBuilder
-@GenerateJson
+@ModelCodegen(json = true, builder = true)
 private sealed interface TopLevelShape
 
 private data class Circle(val radius: Long) : TopLevelShape

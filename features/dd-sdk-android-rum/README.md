@@ -34,8 +34,8 @@ for options and schema behavior.
 
 ## Experimental configuration builder
 
-`SlowFramesConfiguration` uses `@GenerateBuilder(name = "NewSlowFramesConfiguration")`
-without `@GenerateJson`. After compiling RUM, inspect
+`SlowFramesConfiguration` uses `@ModelCodegen(builder = true, name = "NewSlowFramesConfiguration")`.
+JSON generation stays disabled. After compiling RUM, inspect
 `build/generated/ksp/debug/kotlin/com/datadog/android/rum/configuration/NewSlowFramesConfiguration.kt`.
 The generated class has a private constructor and a nested `Builder` with five
 setters and `build()`. No JSON adapter is generated for it.
