@@ -600,7 +600,7 @@ private fun View.hasReliableGeometry(
 
 private fun GlobalBounds.paddingClip(view: ViewGroup, transform: ViewTransform?): GlobalBounds? {
     if (!view.clipToPadding || !view.hasNonZeroPadding()) return null
-    return transform?.mapBounds(
+    return transform?.mapUniformBounds(
         GlobalBounds(
             view.paddingLeft.toLong(),
             view.paddingTop.toLong(),
