@@ -325,7 +325,7 @@ internal class RasterizerBitmapTest {
                 verify(mockBitmap).recycle()
                 mockInternalLogger.verifyLog(
                     InternalLogger.Level.WARN,
-                    InternalLogger.Target.TELEMETRY,
+                    InternalLogger.Target.MAINTAINER,
                     "Failed to rasterize view for pixel-fallback capture",
                     throwable = fakeError,
                     onlyOnce = true
