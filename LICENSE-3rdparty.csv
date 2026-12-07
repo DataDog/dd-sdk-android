@@ -56,6 +56,7 @@ import,androidx.work,Apache-2.0,Copyright 2018 The Android Open Source Project
 import,com.android.tools,Apache-2.0,Copyright 2018 The Android Open Source Project
 import,com.apollographql.apollo,MIT,"Copyright (c) 2016-2024 Apollo Graph, Inc. (Formerly Meteor Development Group, Inc.)"
 import,com.benasher44,MIT,"Copyright (c) 2019 Ben Asher"
+import,com.example.ksp,Apache-2.0,"Copyright 2016-Present Datadog, Inc."
 import,com.github.bumptech.glide,"BSD 3-Clause","Copyright 2014 Google, Inc. All rights reserved, Copyright (c) 2013. Bump Technologies Inc. All Rights Reserved."
 import,com.facebook.fresco,MIT,"Copyright (c) Facebook, Inc. and its affiliates"
 import,com.facebook.stetho,MIT,"Copyright (c) Facebook, Inc. and its affiliates"

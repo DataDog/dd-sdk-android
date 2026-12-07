@@ -5,9 +5,11 @@
  */
 @file:Suppress("StringLiteralDuplication")
 
+import com.datadog.gradle.plugin.jsonschemanew.GenerateJsonSchemaTask
 import com.datadog.gradle.utils.cloneRumEventsFormat
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import com.datadog.gradle.utils.createRumEventsFormatCloneTask
+import dev.detekt.gradle.Detekt
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.nio.file.Paths
 
@@ -52,9 +54,23 @@ android {
 
     namespace = "com.datadog.android.rum"
 
+    sourceSets.named("main") {
+        kotlin.directories.add("src/main/modelTemplates")
+    }
+
     testFixtures {
         enable = true
     }
+}
+
+ktlint {
+    filter {
+        exclude { it.file.invariantSeparatorsPath.contains("/src/main/modelTemplates/") }
+    }
+}
+
+tasks.withType<Detekt>().configureEach {
+    exclude { it.file.invariantSeparatorsPath.contains("/src/main/modelTemplates/") }
 }
 
 dependencies {
@@ -64,6 +80,10 @@ dependencies {
     implementation(libs.kotlinRuntime)
     implementation(libs.gson)
     implementation(libs.okHttp)
+    compileOnly(libs.modelGeneratorAnnotations) {
+        // The prototype's Kotlin runtime is newer than the SDK's supported runtime.
+        isTransitive = false
+    }
 
     // Android Instrumentation
     implementation(libs.androidXCollection)
@@ -75,6 +95,7 @@ dependencies {
 
     // Generate NoOp implementations
     ksp(project(":tools:noopfactory"))
+    ksp(libs.modelGeneratorProcessor)
 
     testImplementation(project(":tools:unit")) {
         attributes {
@@ -138,6 +159,19 @@ createRumEventsFormatCloneTask("cloneTelemetrySchema") {
     )
 }
 
+val rumModelNames = mapOf(
+    "action-schema.json" to "ActionEvent",
+    "error-schema.json" to "ErrorEvent",
+    "resource-schema.json" to "ResourceEvent",
+    "view-schema.json" to "ViewEvent",
+    "view_update-schema.json" to "ViewUpdateEvent",
+    "long_task-schema.json" to "LongTaskEvent",
+    "vital-app-launch-schema.json" to "VitalAppLaunchEvent",
+    "vital-operation-step-schema.json" to "VitalOperationStepEvent",
+    "timeseries-memory-schema.json" to "TimeseriesMemoryEvent",
+    "timeseries-cpu-schema.json" to "TimeseriesCpuEvent"
+)
+
 createJsonModelsGenerationTask("generateRumModelsFromJson") {
     inputDirPath = "src/main/json/rum"
     targetPackageName = "com.datadog.android.rum.model"
@@ -156,18 +190,15 @@ createJsonModelsGenerationTask("generateRumModelsFromJson") {
         "_view-properties-schema.json",
         "_vital-common-schema.json"
     )
-    inputNameMapping = mapOf(
-        "action-schema.json" to "ActionEvent",
-        "error-schema.json" to "ErrorEvent",
-        "resource-schema.json" to "ResourceEvent",
-        "view-schema.json" to "ViewEvent",
-        "view_update-schema.json" to "ViewUpdateEvent",
-        "long_task-schema.json" to "LongTaskEvent",
-        "vital-app-launch-schema.json" to "VitalAppLaunchEvent",
-        "vital-operation-step-schema.json" to "VitalOperationStepEvent",
-        "timeseries-memory-schema.json" to "TimeseriesMemoryEvent",
-        "timeseries-cpu-schema.json" to "TimeseriesCpuEvent"
-    )
+    inputNameMapping = rumModelNames
+}
+
+tasks.register<GenerateJsonSchemaTask>("generateRumModelTemplatesFromJson") {
+    inputDir.set(layout.projectDirectory.dir("src/main/json/rum"))
+    inputFiles.setFrom(rumModelNames.keys.map { inputDir.file(it) })
+    inputNameMapping.set(rumModelNames.mapValues { (_, name) -> "New$name" })
+    targetPackageName.set("com.datadog.android.rum.model")
+    destinationGenDirectory.set(layout.projectDirectory.dir("src/main/modelTemplates"))
 }
 
 createJsonModelsGenerationTask("generateTelemetryModelsFromJson") {

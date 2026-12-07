@@ -1,8 +1,9 @@
 # JSON Schema model templates
 
 This package emits Kotlin source templates for the prototype KSP processor in
-`~/projects/test-ksp`. It is independent of `jsonschema`; existing SDK generation
-and module configuration continue using that package.
+`~/projects/test-ksp`. It is independent of `jsonschema`; existing SDK compilation
+continues using that package's models. RUM compiles the new templates and their
+KSP output alongside those current models.
 
 The schema reader resolves references, merges `allOf`, and lowers unions using the
 existing generator's conventions. The emitter produces one self-contained private
@@ -20,7 +21,24 @@ Nested types keep their existing public names under the generated root. For exam
 a private `ViewEventSpec` produces `ViewEvent`, `ViewEvent.Usr`, and so on. Templates
 contain no JSON methods, builders, or runtime Gson dependencies of their own.
 
-## Explicit regeneration
+## RUM experiment
+
+RUM registers this task for its ten event schemas:
+
+```sh
+./gradlew :features:dd-sdk-android-rum:generateRumModelTemplatesFromJson
+```
+
+It writes committed templates under
+`features/dd-sdk-android-rum/src/main/modelTemplates/com/datadog/android/rum/model`.
+Root names use the `New` prefix: `NewViewEventSpec` has
+`@GenerateBuilder(name = "NewViewEvent")`, so KSP output does not conflict with
+the current `ViewEvent`. The template directory is a main Kotlin source directory.
+Normal compilation reads the committed templates and runs KSP; it does not depend
+on the schema regeneration task. The task's output directory is dedicated to these
+templates and is replaced on explicit regeneration.
+
+## Registering another task
 
 Import the new task type when manually migrating a module:
 
@@ -62,15 +80,33 @@ The emitted root name requires prototype version **0.3.1** or later:
 
 ```kotlin
 dependencies {
-    compileOnly("com.example.ksp:annotations:0.3.1")
+    compileOnly("com.example.ksp:annotations:0.3.1") {
+        isTransitive = false
+    }
     ksp("com.example.ksp:processor:0.3.1")
 }
 ```
 
-Apply the KSP plugin and make the locally published prototype artifacts available
-through the consuming build's repository configuration. Generated JSON adapters
-also need Gson on the module compile/runtime classpath. Neither dependency nor
-repository configuration is added automatically by this package.
+RUM already applies KSP, adds the dependencies above, and includes
+`src/main/modelTemplates` in its main Kotlin sources. The SDK settings restrict
+Maven Local resolution to the `com.example.ksp` group. Before compiling RUM,
+publish version `0.3.1` from the prototype checkout:
+
+```sh
+cd ~/projects/test-ksp
+./gradlew :annotations:publishToMavenLocal :processor:publishToMavenLocal
+```
+
+Then run this from the Android SDK repository root:
+
+```sh
+./gradlew :features:dd-sdk-android-rum:compileDebugKotlin
+```
+
+For another module, apply KSP and configure its source directory, dependencies,
+and repository access explicitly. Generated JSON adapters also need Gson on the
+module compile/runtime classpath; RUM already provides it. This generator package
+does not add consumer configuration automatically.
 
 When migrating a root, stop generating its old public model before enabling the
 new KSP output of the same name. The schema files and existing generator are not

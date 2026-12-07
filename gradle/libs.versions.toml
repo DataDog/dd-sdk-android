@@ -70,6 +70,7 @@ kover = "0.9.8"
 kspTesting = "0.12.1"
 
 # Tools
+modelGenerator = "0.3.1"
 detekt = "2.0.0-alpha.6"
 dokka = "2.2.0"
 ktlint = "1.8.0"
@@ -133,6 +134,8 @@ dokkaGradlePlugin = { module = "org.jetbrains.dokka:dokka-gradle-plugin", versio
 detektGradlePlugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
 
 # Annotation processors
+modelGeneratorAnnotations = { module = "com.example.ksp:annotations", version.ref = "modelGenerator" }
+modelGeneratorProcessor = { module = "com.example.ksp:processor", version.ref = "modelGenerator" }
 glideKsp = { module = "com.github.bumptech.glide:ksp", version.ref = "glide" }
 roomCompiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 

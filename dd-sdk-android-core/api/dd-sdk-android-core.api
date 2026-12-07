@@ -74,6 +74,14 @@ public final class com/datadog/android/DatadogSite : java/lang/Enum {
 	public static fun values ()[Lcom/datadog/android/DatadogSite;
 }
 
+public final class com/datadog/android/SomeApi {
+	public final fun component2 ()I
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getY ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/datadog/android/_InternalProxy {
 	public static final field Companion Lcom/datadog/android/_InternalProxy$Companion;
 	public final fun flushAndShutdownExecutors ()V

@@ -27,6 +27,7 @@ enum com.datadog.android.DatadogSite
   - US2_FED
   - STAGING
   val intakeEndpoint: String
+data class com.datadog.android.SomeApi
 class com.datadog.android._InternalProxy
   class _TelemetryProxy
     fun debug(message: String, additionalProperties: Map<String, Any?>? = null)
