@@ -251,7 +251,7 @@ internal class RulesConfigurationDecoderTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("decodingCases")
-    fun `M accept and reject the same bytes as the iOS decoder W decode() {decoding-cases tsv}`(
+    fun `M give the expected outcome W decode() {shared decoding vectors}`(
         case: DecodingCases.Case
     ) {
         // When

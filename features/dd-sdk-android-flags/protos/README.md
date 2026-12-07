@@ -40,9 +40,11 @@ The decoder follows proto3. It accepts and rejects the same bytes as the iOS dec
   messages and groups nested more than 100 levels deep (the top-level message is the first level, and a map entry is
   not a level), and a string that is not valid UTF-8.
 
-`src/test/resources/rules/decoding-cases.tsv` lists cases of these rules, with the results of the iOS decoder.
-`RulesConfigurationDecoderTest` checks that this decoder gives the same results. A change to these rules needs the
-same change in both SDKs and in this file.
+The shared decoding vectors of ffe-system-test-data (`ufc-protobuf-decoding/decoding-vectors.json`) list cases of
+these rules, with the outcomes of SwiftProtobuf 1.41.0. The unit tests fetch them at the commit pinned in
+`ci/feature-flags-precomputed-fixtures.json`, and `RulesConfigurationDecoderTest` checks that this decoder gives the
+expected outcome of each one. The iOS SDK checks the same vectors. A change to these rules needs a change to the
+vectors in ffe-system-test-data first, then in both SDKs.
 
 protobuf-java is less strict in four cases: it keeps the low 32 bits of a tag or a length, it reads a tag of up to 10
 bytes in a message, and it does not count the top-level message as a nesting level.
