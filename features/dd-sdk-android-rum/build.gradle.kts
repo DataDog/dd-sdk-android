@@ -9,7 +9,6 @@ import com.datadog.gradle.plugin.jsonschemanew.GenerateJsonSchemaTask
 import com.datadog.gradle.utils.cloneRumEventsFormat
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import com.datadog.gradle.utils.createRumEventsFormatCloneTask
-import dev.detekt.gradle.Detekt
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.nio.file.Paths
 
@@ -54,23 +53,9 @@ android {
 
     namespace = "com.datadog.android.rum"
 
-    sourceSets.named("main") {
-        kotlin.directories.add("src/main/modelTemplates")
-    }
-
     testFixtures {
         enable = true
     }
-}
-
-ktlint {
-    filter {
-        exclude { it.file.invariantSeparatorsPath.contains("/src/main/modelTemplates/") }
-    }
-}
-
-tasks.withType<Detekt>().configureEach {
-    exclude { it.file.invariantSeparatorsPath.contains("/src/main/modelTemplates/") }
 }
 
 dependencies {
@@ -80,10 +65,6 @@ dependencies {
     implementation(libs.kotlinRuntime)
     implementation(libs.gson)
     implementation(libs.okHttp)
-    compileOnly(libs.modelGeneratorAnnotations) {
-        // The prototype's Kotlin runtime is newer than the SDK's supported runtime.
-        isTransitive = false
-    }
 
     // Android Instrumentation
     implementation(libs.androidXCollection)
@@ -95,7 +76,6 @@ dependencies {
 
     // Generate NoOp implementations
     ksp(project(":tools:noopfactory"))
-    ksp(libs.modelGeneratorProcessor)
 
     testImplementation(project(":tools:unit")) {
         attributes {
@@ -193,12 +173,20 @@ createJsonModelsGenerationTask("generateRumModelsFromJson") {
     inputNameMapping = rumModelNames
 }
 
-tasks.register<GenerateJsonSchemaTask>("generateRumModelTemplatesFromJson") {
+val generateNewRumModels = tasks.register<GenerateJsonSchemaTask>("generateNewRumModelsFromJson") {
     inputDir.set(layout.projectDirectory.dir("src/main/json/rum"))
     inputFiles.setFrom(rumModelNames.keys.map { inputDir.file(it) })
     inputNameMapping.set(rumModelNames.mapValues { (_, name) -> "New$name" })
     targetPackageName.set("com.datadog.android.rum.model")
-    destinationGenDirectory.set(layout.projectDirectory.dir("src/main/modelTemplates"))
+    supportsOrgJson.set(true)
+    destinationGenDirectory.set(layout.buildDirectory.dir("generated/generateNewRumModelsFromJson"))
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.kotlin?.addGeneratedSourceDirectory(
+        generateNewRumModels,
+        GenerateJsonSchemaTask::destinationGenDirectory
+    )
 }
 
 createJsonModelsGenerationTask("generateTelemetryModelsFromJson") {

@@ -55,7 +55,6 @@ org.jetbrains.kotlin:kotlin-stdlib:2.0.21                                       
 org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4                               |    19 Kb | both
 org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.6.4                              |  1442 Kb | both
 org.jetbrains:annotations:13.0                                                       |    17 Kb | both
-example:ksp:annotations                                                              |     5 Kb | compile
 
 Total compile dependency artifact size: 8 Mb
 Total runtime dependency artifact size: 9 Mb

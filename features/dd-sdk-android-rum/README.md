@@ -4,36 +4,29 @@ See the dedicated [Datadog Android RUM Collection documentation][1] to learn how
 
 [1]: https://docs.datadoghq.com/real_user_monitoring/android/?tab=kotlin
 
-## Experimental model templates
+## Experimental model generation
 
-Regenerate the private, annotated templates for all ten RUM event schemas with:
-
-```shell
-./gradlew :features:dd-sdk-android-rum:generateRumModelTemplatesFromJson
-```
-
-The task writes Kotlin files to `src/main/modelTemplates/com/datadog/android/rum/model`,
-which is a main Kotlin source directory. For example, `NewViewEventSpec.kt` declares
-a private template annotated with `@GenerateBuilder(name = "NewViewEvent")` and
-`@GenerateJson`. KSP generates `NewViewEvent` and its nested models alongside the
-existing `ViewEvent` hierarchy.
-
-Before compiling RUM, publish the prototype annotations and processor from their
-local checkout:
+Generate final experimental models for all ten RUM event schemas with:
 
 ```shell
-cd ~/projects/test-ksp
-./gradlew :annotations:publishToMavenLocal :processor:publishToMavenLocal
+./gradlew :features:dd-sdk-android-rum:generateNewRumModelsFromJson
 ```
 
-Then, from the Android SDK repository root, compile RUM with:
+The task writes Kotlin sources under
+`build/generated/generateNewRumModelsFromJson/com/datadog/android/rum/model`,
+including `NewViewEvent` and its nested types. These compile alongside the existing
+legacy `ViewEvent` hierarchy.
+
+Android variants consume the generation task directly. Normal builds run it when
+needed; generated files are not committed:
 
 ```shell
 ./gradlew :features:dd-sdk-android-rum:compileDebugKotlin
 ```
 
-RUM uses prototype version `0.3.1`; Maven Local resolution is restricted to the
-`com.example.ksp` group. Commit template changes after explicit regeneration.
-Normal builds compile the committed templates without running the regeneration
-task. See the [template generator guide](../../build-logic/src/main/kotlin/com/datadog/gradle/plugin/jsonschemanew/README.md)
-for the processor setup and generation behavior.
+The schema frontend and shared KotlinPoet backend live in the
+[model generator included build](../../tools/model-codegen/README.md). RUM uses no
+annotated model templates or model-generator KSP dependencies. Its existing KSP
+setup remains for `noopfactory`. No Maven Local publication is required. See the
+[schema task guide](../../build-logic/src/main/kotlin/com/datadog/gradle/plugin/jsonschemanew/README.md)
+for options and schema behavior.

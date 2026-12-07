@@ -1,0 +1,97 @@
+# Kotlin model generation
+
+This included build generates Kotlin models, builders and Gson tree codecs from
+JSON Schema or annotated Kotlin. Both frontends produce the same `ModelSpec` graph;
+`KotlinModelGenerator` turns that graph into KotlinPoet `FileSpec` values. The shared
+core has no KSP, Gradle or file-writing dependency.
+
+## Modules
+
+- `core`: shared model graph and KotlinPoet generators.
+- `annotations`: source annotations in
+  `com.datadog.android.model.codegen.annotations`.
+- `json-schema`: schema reader and mapping into the shared graph.
+- `ksp`: annotated Kotlin reader, KSP round handling and generated-file writing.
+
+Three fixture modules compile generated sources and exercise their behavior:
+
+- `integration-tests`: generated models and JSON-only adapters, including nested
+  models, enums, constants, additional properties and unions.
+- `builder-only-tests`: builder generation without a Gson runtime dependency.
+- `org-json-tests`: additional-property conversion when `org.json` is available.
+
+The root `settings.gradle.kts` includes this build directly for Gradle and IDE
+import. Sync the SDK project in Android Studio to load its subprojects.
+`build-logic/settings.gradle.kts` also includes it so build logic can resolve the
+generator when opened separately. Gradle substitutes the local modules for the
+catalog dependencies; no Maven Local setup or external publication is required.
+
+## JSON Schema input
+
+The build-logic task reads schemas into the shared graph and writes final Kotlin
+sources directly. There is no annotated Kotlin template between the schema reader
+and the generator. See the [schema task guide](../../build-logic/src/main/kotlin/com/datadog/gradle/plugin/jsonschemanew/README.md)
+for task options and the RUM experiment.
+
+## Annotated Kotlin input
+
+A consumer applying KSP can use the catalog entries:
+
+```kotlin
+dependencies {
+    compileOnly(libs.modelGeneratorAnnotations)
+    ksp(libs.modelGeneratorProcessor)
+}
+```
+
+For example:
+
+```kotlin
+import com.datadog.android.model.codegen.annotations.GenerateBuilder
+import com.datadog.android.model.codegen.annotations.GenerateJson
+
+@GenerateBuilder(name = "Point")
+@GenerateJson
+private class PointSpec(val x: Long)
+```
+
+This produces `Point`, its private constructor, `Point.Builder` and an internal
+JSON adapter. Without an explicit name, `@GenerateBuilder` appends `Impl` to the
+source class name. It can be used without `@GenerateJson`. Annotated input classes
+remain part of the KSP consumer's compilation.
+
+`@GenerateJson` alone adds an internal adapter for the existing class; it does not
+replace that class. This supports internal data classes with accessible
+constructors. JSON generation requires Gson on the consumer's compile/runtime
+classpath.
+
+The same annotation package also provides `JsonName`, `AdditionalProperties`,
+`JsonConstant`, `JsonEnumValue` and `JsonValue`. These describe wire names, flattened
+maps, fixed values, enum wire values and scalar/collection wrappers. Constructor
+property KDoc is copied to builder setters. Kotlin constructor default expressions
+are not copied into generated models.
+
+## Construction and output
+
+`ModelSpec.generated` controls whether a model is emitted; `generateBuilder` and
+`json` control builders and adapters independently. Generated models with builders
+have private constructors by default. Models without builders have internal
+constructors by default. `constructorVisibility` can override either choice.
+JSON-only adapters call the existing model's constructor.
+
+Generated adapters use explicit Gson tree conversion, including ordered
+first-success union parsing. They do not use Gson reflection. Both frontends
+preserve nested model names and pass wire metadata through the shared graph.
+
+Internal JSON helper names are scoped to a model root so separate generation runs
+can coexist. `GenerationOptions.jsonSupportName` can override that name.
+
+## Validation commands
+
+Run from the SDK repository root:
+
+```sh
+./gradlew :model-codegen:core:test :model-codegen:json-schema:test
+./gradlew :model-codegen:integration-tests:test :model-codegen:builder-only-tests:test :model-codegen:org-json-tests:test
+./gradlew :features:dd-sdk-android-rum:compileDebugKotlin
+```

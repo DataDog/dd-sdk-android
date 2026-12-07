@@ -16,6 +16,8 @@ plugins {
     id("com.datadog.gradle.build-cache")
 }
 
+includeBuild("../tools/model-codegen")
+
 val datadogRepositories = DatadogRepositories(providers)
 
 pluginManagement.repositories {

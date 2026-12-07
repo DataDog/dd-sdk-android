@@ -31,6 +31,7 @@ dependencies {
     // JsonSchema 2 Poko
     implementation(libs.gson)
     implementation(libs.kotlinPoet)
+    implementation(libs.modelGeneratorSchema)
 
     // Verification Metadata XML
     implementation(libs.kotlinXmlBuilder)

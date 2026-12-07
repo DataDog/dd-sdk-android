@@ -20,6 +20,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinJvmCompilerOptions
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompileTool
 import java.nio.file.Paths
+import com.datadog.gradle.plugin.jsonschemanew.GenerateJsonSchemaTask as GenerateSharedJsonSchemaTask
 
 class ApiSurfacePlugin : Plugin<Project> {
 
@@ -34,11 +35,13 @@ class ApiSurfacePlugin : Plugin<Project> {
         val compilerMetaFile = apiDir.file("compiler-meta.txt")
 
         val jsonToModelGenerations = target.tasks.withType<GenerateJsonSchemaTask>()
+        val sharedModelGenerations = target.tasks.withType<GenerateSharedJsonSchemaTask>()
         val parserClasspath = target.createParserConfiguration()
         val generateApiSurfaceTask = target.tasks
             .register<GenerateApiSurfaceTask>(TASK_GEN_KOTLIN_API_SURFACE) {
                 this.srcDir.set(srcDir)
                 this.genDir.from(jsonToModelGenerations.map { it.destinationGenDirectory })
+                this.genDir.from(sharedModelGenerations.map { it.destinationGenDirectory })
                 this.parserClasspath.from(parserClasspath)
                 this.surfaceFile.set(kotlinSurfaceFile)
             }

@@ -42,10 +42,6 @@ dependencyResolutionManagement {
     @Suppress("UnstableApiUsage")
     repositories {
         repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
-        exclusiveContent {
-            forRepository { mavenLocal() }
-            filter { includeGroup("com.example.ksp") }
-        }
         datadogRepositories.mavenCentralDepotProxied(this)
         datadogRepositories.googleConstrained(this)
         datadogRepositories.jitpackConstrained(this)

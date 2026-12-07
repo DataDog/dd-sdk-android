@@ -1,142 +1,91 @@
-# JSON Schema model templates
+# JSON Schema model generation
 
-This package emits Kotlin source templates for the prototype KSP processor in
-`~/projects/test-ksp`. It is independent of `jsonschema`; existing SDK compilation
-continues using that package's models. RUM compiles the new templates and their
-KSP output alongside those current models.
-
-The schema reader resolves references, merges `allOf`, and lowers unions using the
-existing generator's conventions. The emitter produces one self-contained private
-`<Root>Spec` hierarchy per selected root, with:
-
-- `@GenerateBuilder(name = "<Root>")` and `@GenerateJson` on the root.
-- Direct property KDoc, Kotlin types/nullability, and `val`/`var` mutability.
-- `@JsonName` for renamed fields and string enum values.
-- `@AdditionalProperties` on flattened typed/untyped maps.
-- `@JsonConstant` with primitive literal metadata and required/optional input policy.
-- `@JsonEnumValue` for numeric/null enum values.
-- Sealed unions with `@JsonValue` on primitive-wrapper properties.
-
-Nested types keep their existing public names under the generated root. For example,
-a private `ViewEventSpec` produces `ViewEvent`, `ViewEvent.Usr`, and so on. Templates
-contain no JSON methods, builders, or runtime Gson dependencies of their own.
+This package provides the Gradle task for the
+[shared model generator](../../../../../../../../../tools/model-codegen/README.md).
+The schema frontend produces a shared model graph; the KotlinPoet backend emits
+final models, builders and internal Gson tree adapters. It does not emit annotated
+Kotlin templates or run KSP.
 
 ## RUM experiment
 
-RUM registers this task for its ten event schemas:
+Generate the ten experimental RUM event hierarchies with:
 
 ```sh
-./gradlew :features:dd-sdk-android-rum:generateRumModelTemplatesFromJson
+./gradlew :features:dd-sdk-android-rum:generateNewRumModelsFromJson
 ```
 
-It writes committed templates under
-`features/dd-sdk-android-rum/src/main/modelTemplates/com/datadog/android/rum/model`.
-Root names use the `New` prefix: `NewViewEventSpec` has
-`@GenerateBuilder(name = "NewViewEvent")`, so KSP output does not conflict with
-the current `ViewEvent`. The template directory is a main Kotlin source directory.
-Normal compilation reads the committed templates and runs KSP; it does not depend
-on the schema regeneration task. The task's output directory is dedicated to these
-templates and is replaced on explicit regeneration.
-
-## Registering another task
-
-Import the new task type when manually migrating a module:
-
-```kotlin
-import com.datadog.gradle.plugin.jsonschemanew.GenerateJsonSchemaTask
-
-tasks.register<GenerateJsonSchemaTask>("generateViewEventTemplate") {
-    inputDir.set(layout.projectDirectory.dir("src/main/json/rum"))
-    inputFiles.setFrom(inputDir.file("view-schema.json"))
-    targetPackageName.set("com.datadog.android.rum.model")
-    destinationGenDirectory.set(layout.projectDirectory.dir("src/main/modelTemplates"))
-}
-```
-
-```sh
-./gradlew :features:dd-sdk-android-rum:generateViewEventTemplate
-```
-
-The task above is an example to register during migration; it is not registered
-by this change. It would write
-`src/main/modelTemplates/com/datadog/android/rum/model/ViewEventSpec.kt`.
-Commit the resulting templates. Add `src/main/modelTemplates` as a main Kotlin
-source directory when enabling KSP for that module; normal compilation should
-consume the committed sources without depending on the regeneration task.
-
-`inputFiles` defaults to all JSON files under `inputDir`, but only its immediate
-children become roots. Use `setFrom` to select individual roots or `ignoredFiles`
-to exclude helper schemas. All files under `inputDir` are watched for cache
-invalidation. For references outside it, set `extraInputWatchDir` as well.
-`inputNameMapping` accepts the same filename-to-root-name mapping as the old task.
-
-**Use a dedicated destination directory.** Successful regeneration replaces its
-entire contents, removing stale templates. Failed parsing/emission leaves existing
-outputs intact because files are generated in a staging directory first.
-
-## KSP consumer setup
-
-The emitted root name requires prototype version **0.3.1** or later:
-
-```kotlin
-dependencies {
-    compileOnly("com.example.ksp:annotations:0.3.1") {
-        isTransitive = false
-    }
-    ksp("com.example.ksp:processor:0.3.1")
-}
-```
-
-RUM already applies KSP, adds the dependencies above, and includes
-`src/main/modelTemplates` in its main Kotlin sources. The SDK settings restrict
-Maven Local resolution to the `com.example.ksp` group. Before compiling RUM,
-publish version `0.3.1` from the prototype checkout:
-
-```sh
-cd ~/projects/test-ksp
-./gradlew :annotations:publishToMavenLocal :processor:publishToMavenLocal
-```
-
-Then run this from the Android SDK repository root:
+The task writes final Kotlin sources under
+`features/dd-sdk-android-rum/build/generated/generateNewRumModelsFromJson`.
+Roots use the `New` prefix, such as `NewViewEvent`, and retain their nested model
+names. Android variants consume this generated source directory through the task
+provider, so normal builds run generation when needed:
 
 ```sh
 ./gradlew :features:dd-sdk-android-rum:compileDebugKotlin
 ```
 
-For another module, apply KSP and configure its source directory, dependencies,
-and repository access explicitly. Generated JSON adapters also need Gson on the
-module compile/runtime classpath; RUM already provides it. This generator package
-does not add consumer configuration automatically.
+The old `src/main/modelTemplates` intermediate directory is no longer used.
+Generated output belongs in `build/` and is not committed. Existing legacy RUM
+models and their generation tasks remain in place.
 
-When migrating a root, stop generating its old public model before enabling the
-new KSP output of the same name. The schema files and existing generator are not
-changed by this package.
+RUM does not depend on the model generator annotations or processor. Its existing
+KSP setup remains for `noopfactory`. The root settings include the generator
+directly for IDE import; build-logic settings also include it for standalone use.
+Maven Local and a separate prototype checkout are not required.
 
-## Preserved scope
+## Registering another task
 
-Each root owns its referenced nested types, including references originating in
-other schema files; templates do not share inaccessible private roots. The reader
-retains existing lowering behavior: `anyOf` follows `oneOf`, and a union containing
-an array is reduced to its first array alternative. This is not a full JSON Schema
-validator.
+```kotlin
+import com.datadog.gradle.plugin.jsonschemanew.GenerateJsonSchemaTask
 
-Constructor default expressions are not emitted. KSP builders currently use null
-for optional fields, empty additional-property maps, and require other non-null
-properties. Fixed values come from annotations, not initializer expressions.
-Schema `internalModels` is not a new task option: these templates are private,
-and the current builder prototype emits public models from private templates.
+val generateModels = tasks.register<GenerateJsonSchemaTask>("generateModelsFromJson") {
+    inputDir.set(layout.projectDirectory.dir("src/main/json/events"))
+    inputFiles.setFrom(inputDir.file("event-schema.json"))
+    targetPackageName.set("com.datadog.android.events.model")
+    destinationGenDirectory.set(layout.buildDirectory.dir("generated/generateModelsFromJson"))
+}
 
-Private templates still compile into the library alongside KSP output; artifact
-stripping is outside this generator.
-
-## Validation
-
-```sh
-./gradlew :build-logic:test --tests 'com.datadog.gradle.plugin.jsonschemanew.*'
-./gradlew :build-logic:test
+androidComponents.onVariants { variant ->
+    variant.sources.kotlin?.addGeneratedSourceDirectory(
+        generateModels,
+        GenerateJsonSchemaTask::destinationGenDirectory
+    )
+}
 ```
 
-Tests cover schema reference/merge behavior and template metadata, including
-additional properties, constants, enums, primitive/object unions, property KDoc,
-and independent private roots. The prototype KSP has separate compilation and
-JSON round-trip tests.
+This is an example registration, not an additional task already present in RUM.
+`inputFiles` defaults to JSON files below `inputDir`, but only immediate children
+become roots. Select roots with `setFrom`, exclude helpers with `ignoredFiles`,
+and rename roots with `inputNameMapping`.
+
+All files under `inputDir` participate in cache invalidation. Set
+`extraInputWatchDir` when references reach outside that directory. Use a dedicated
+`destinationGenDirectory`: successful generation replaces its entire contents;
+failed parsing or emission leaves its previous contents intact.
+
+`generateBuilders` and `generateJsonAdapters` both default to `true`. Disabling
+builders gives generated models internal constructors by default. Set
+`supportsOrgJson` to `true` when the consumer provides `org.json`, as RUM does.
+Generated JSON adapters require Gson on the consumer's compile/runtime classpath.
+
+## Schema behavior
+
+Each root owns its referenced nested types, including cross-file references. The
+reader resolves references and merges `allOf`. It retains the existing lowering
+conventions: `anyOf` follows `oneOf`, and a union containing an array becomes its
+first array alternative. This is not a full JSON Schema validator.
+
+Optional builder properties default to null, additional-property maps start empty,
+and other non-null, nonconstant properties require setters. Constants and enum
+wire values come from schema metadata. Constructor default expressions are not
+generated.
+
+## Validation commands
+
+Run from the SDK repository root:
+
+```sh
+./gradlew :model-codegen:core:test :model-codegen:json-schema:test
+./gradlew :model-codegen:integration-tests:test :model-codegen:builder-only-tests:test :model-codegen:org-json-tests:test
+./gradlew :features:dd-sdk-android-rum:compileDebugKotlin
+```

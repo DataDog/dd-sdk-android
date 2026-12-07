@@ -6,7 +6,9 @@
 
 package com.datadog.gradle.plugin.jsonschemanew
 
-import com.datadog.gradle.plugin.jsonschemanew.generator.FileGenerator
+import com.datadog.android.model.codegen.GenerationOptions
+import com.datadog.android.model.codegen.KotlinModelGenerator
+import com.datadog.android.model.codegen.schema.SchemaModelReader
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -25,7 +27,7 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import javax.inject.Inject
 
-/** Explicit regeneration of committed model templates; registering this task does not wire compilation. */
+/** Generates final Kotlin models through the shared, input-independent code generator. */
 @CacheableTask
 abstract class GenerateJsonSchemaTask @Inject constructor(
     private val fileSystemOperations: FileSystemOperations
@@ -35,7 +37,7 @@ abstract class GenerateJsonSchemaTask @Inject constructor(
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val inputDir: DirectoryProperty
 
-    /** Selected root schemas. Only files directly inside [inputDir] are emitted as template roots. */
+    /** Selected root schemas. Only files directly inside [inputDir] are emitted as model roots. */
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val inputFiles: ConfigurableFileCollection
@@ -55,15 +57,28 @@ abstract class GenerateJsonSchemaTask @Inject constructor(
     @get:Input
     abstract val inputNameMapping: MapProperty<String, String>
 
-    /** Dedicated template source directory; successful regeneration replaces its entire contents. */
+    @get:Input
+    abstract val generateBuilders: Property<Boolean>
+
+    @get:Input
+    abstract val generateJsonAdapters: Property<Boolean>
+
+    /** Enable org.json handling when the consuming compilation provides it, such as Android. */
+    @get:Input
+    abstract val supportsOrgJson: Property<Boolean>
+
+    /** Dedicated generated source directory; successful generation replaces its entire contents. */
     @get:OutputDirectory
     abstract val destinationGenDirectory: DirectoryProperty
 
     init {
         group = "datadog"
-        description = "Generate private annotated Kotlin model templates from JSON schemas"
+        description = "Generate Kotlin models, builders and JSON adapters from JSON schemas"
         ignoredFiles.convention(emptyList())
         inputNameMapping.convention(emptyMap())
+        generateBuilders.convention(true)
+        generateJsonAdapters.convention(true)
+        supportsOrgJson.convention(false)
         inputFiles.from(inputDir.map { it.asFileTree.matching { include("**/*.json") } })
     }
 
@@ -77,12 +92,19 @@ abstract class GenerateJsonSchemaTask @Inject constructor(
         }.sortedBy { it.name }
         require(roots.isNotEmpty()) { "No root JSON schemas selected in $input." }
 
-        // Parse and emit before replacing committed files, so an invalid schema leaves them intact.
-        val staging = temporaryDir.resolve("templates")
+        // Parse and emit before replacing outputs, so an invalid schema leaves existing outputs intact.
+        val staging = temporaryDir.resolve("sources")
         fileSystemOperations.delete { delete(staging) }
-        val reader = JsonSchemaReader(inputNameMapping.get(), logger)
-        val generator = FileGenerator(staging, targetPackageName.get(), logger)
-        roots.forEach { generator.generate(reader.readSchema(it)) }
+        val reader = SchemaModelReader(
+            packageName = targetPackageName.get(),
+            inputNameMapping = inputNameMapping.get(),
+            generateBuilder = generateBuilders.get(),
+            generateJson = generateJsonAdapters.get(),
+            log = { logger.info(it) }
+        )
+        val models = reader.readSchemas(roots)
+        val options = GenerationOptions(supportsOrgJson = supportsOrgJson.get())
+        KotlinModelGenerator().generate(models, options).forEach { it.writeTo(staging) }
         fileSystemOperations.sync {
             from(staging)
             into(destinationGenDirectory.get().asFile)

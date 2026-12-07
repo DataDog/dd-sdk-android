@@ -1,0 +1,214 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.model.codegen
+
+import com.squareup.kotlinpoet.ANY
+import com.squareup.kotlinpoet.ClassName
+import com.squareup.kotlinpoet.INT
+import com.squareup.kotlinpoet.KModifier
+import com.squareup.kotlinpoet.MAP
+import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import com.squareup.kotlinpoet.STRING
+import com.squareup.kotlinpoet.TypeSpec
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+
+internal class KotlinModelGeneratorTest {
+
+    private val testedGenerator = KotlinModelGenerator()
+
+    @Test
+    fun `M exclude constants from constructor and builder W generate`() {
+        // Given
+        val fakeModel = model(
+            generated = true,
+            properties = listOf(
+                PropertyModel("name", "name", STRING),
+                PropertyModel("version", "version", INT, constant = ConstantSpec("42"))
+            )
+        )
+
+        // When
+        val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel))
+
+        // Then
+        val generatedType = files.single { it.name == "Record" }.members.filterIsInstance<TypeSpec>().single()
+        val constructor = checkNotNull(generatedType.primaryConstructor)
+        assertThat(constructor.modifiers).contains(KModifier.PRIVATE)
+        assertThat(constructor.parameters.map { it.name }).containsExactly("name")
+        assertThat(generatedType.propertySpecs.map { it.name }).containsExactly("name", "version")
+        val builder = generatedType.typeSpecs.single { it.name == "Builder" }
+        assertThat(builder.funSpecs.map { it.name }).containsExactly("setName", "build")
+        assertThat(generatedType.typeSpecs.map { it.name }).contains("JsonAdapter")
+    }
+
+    @Test
+    fun `M omit builder and allow internal construction W generate {builder disabled}`() {
+        // Given
+        val fakeModel = model(generated = true, json = false, generateBuilder = false)
+
+        // When
+        val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel))
+
+        // Then
+        assertThat(files).hasSize(1)
+        val generatedType = files.single().members.filterIsInstance<TypeSpec>().single()
+        assertThat(generatedType.name).isEqualTo("Record")
+        assertThat(generatedType.typeSpecs).isEmpty()
+        val constructor = checkNotNull(generatedType.primaryConstructor)
+        assertThat(constructor.modifiers).contains(KModifier.INTERNAL)
+        assertThat(constructor.parameters.map { it.name }).containsExactly("name")
+        assertThat(generatedType.propertySpecs.map { it.name }).containsExactly("name")
+    }
+
+    @Test
+    fun `M honor explicit constructor visibility W generate`() {
+        // Given
+        val fakeModel = model(generated = true, json = false, generateBuilder = false)
+            .copy(constructorVisibility = KModifier.PUBLIC)
+
+        // When
+        val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel))
+
+        // Then
+        val generatedType = files.single().members.filterIsInstance<TypeSpec>().single()
+        val constructor = checkNotNull(generatedType.primaryConstructor)
+        assertThat(constructor.modifiers).contains(KModifier.PUBLIC)
+    }
+
+    @Test
+    fun `M emit adapter without replacing existing class W generate {JSON only}`() {
+        // Given
+        val fakeModel = model(generated = false, json = true)
+
+        // When
+        val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel))
+
+        // Then
+        assertThat(files.map { it.name }).containsExactly("RecordJsonAdapter", "RecordJsonValues")
+        val adapter = files.first().members.filterIsInstance<TypeSpec>().single()
+        assertThat(adapter.modifiers).contains(KModifier.INTERNAL)
+        assertThat(adapter.funSpecs.single { it.name == "toJson" }.parameters.single().type)
+            .isEqualTo(fakeModel.targetName)
+        assertThat(adapter.funSpecs.single { it.name == "fromJsonObject" }.toString())
+            .contains("return example.model.Record(", "name = property0")
+    }
+
+    @Test
+    fun `M emit nothing W generate {empty graph}`() {
+        // When / Then
+        assertThat(testedGenerator.generate(emptyMap())).isEmpty()
+    }
+
+    @Test
+    fun `M scope helper to first target W generate {independent model graphs}`() {
+        // Given
+        val fakeModel = model()
+        val fakeFirstName = ClassName("example.model", "Alpha")
+        val fakeLastName = ClassName("example.model", "Zulu")
+        val fakeOtherName = ClassName("example.model", "Beta")
+        val fakeFirst = fakeModel.copy(sourceName = fakeFirstName, targetName = fakeFirstName)
+        val fakeLast = fakeModel.copy(sourceName = fakeLastName, targetName = fakeLastName)
+        val fakeOther = fakeModel.copy(sourceName = fakeOtherName, targetName = fakeOtherName)
+
+        // When
+        val firstFiles = testedGenerator.generate(
+            linkedMapOf(fakeLastName to fakeLast, fakeFirstName to fakeFirst)
+        )
+        val otherFiles = testedGenerator.generate(mapOf(fakeOtherName to fakeOther))
+
+        // Then
+        val helpers = listOf(firstFiles.last(), otherFiles.last()).map { ClassName(it.packageName, it.name) }
+        assertThat(helpers).containsExactly(
+            ClassName("example.model.internal", "AlphaJsonValues"),
+            ClassName("example.model.internal", "BetaJsonValues")
+        )
+    }
+
+    @Test
+    fun `M reject non-map additional properties W generate`() {
+        // Given
+        val fakeModel = model(
+            properties = listOf(PropertyModel("extras", "extras", STRING, additionalProperties = true))
+        )
+
+        // When / Then
+        assertThatThrownBy { testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel)) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("Map<String, V>")
+    }
+
+    @Test
+    fun `M reject nullable additional-properties map W generate`() {
+        // Given
+        val fakeModel = model(
+            properties = listOf(
+                PropertyModel(
+                    "extras",
+                    "extras",
+                    MAP.parameterizedBy(STRING, ANY.copy(nullable = true)).copy(nullable = true),
+                    additionalProperties = true
+                )
+            )
+        )
+
+        // When / Then
+        assertThatThrownBy { testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel)) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("Map<String, V>")
+    }
+
+    @Test
+    fun `M use configured helper name and org-json support W generate`() {
+        // Given
+        val fakeModel = model(
+            properties = listOf(
+                PropertyModel(
+                    "extras",
+                    "extras",
+                    MAP.parameterizedBy(STRING, ANY.copy(nullable = true)),
+                    additionalProperties = true
+                )
+            )
+        )
+        val fakeHelperName = ClassName("example.json", "JsonSupport")
+        val fakeOptions = GenerationOptions(supportsOrgJson = true, jsonSupportName = fakeHelperName)
+
+        // When
+        val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel), fakeOptions)
+
+        // Then
+        val helperFile = files.single { it.name == fakeHelperName.simpleName }
+        assertThat(helperFile.packageName).isEqualTo(fakeHelperName.packageName)
+        val helper = helperFile.members.filterIsInstance<TypeSpec>().single()
+        assertThat(helper.funSpecs.single().toString())
+            .contains("org.json.JSONObject", "org.json.JSONArray")
+        val adapter = files.single { it.name == "RecordJsonAdapter" }.members.filterIsInstance<TypeSpec>().single()
+        assertThat(adapter.funSpecs.single { it.name == "toJson" }.toString())
+            .contains("example.json.JsonSupport.toJsonElement(extraValue)")
+    }
+
+    private fun model(
+        generated: Boolean = false,
+        json: Boolean = true,
+        generateBuilder: Boolean = generated,
+        properties: List<PropertyModel> = listOf(PropertyModel("name", "name", STRING))
+    ): ModelSpec {
+        val name = ClassName("example.model", "Record")
+        return ModelSpec(
+            sourceName = name,
+            targetName = name,
+            kind = ModelKind.CLASS,
+            generated = generated,
+            json = json,
+            visibility = KModifier.INTERNAL,
+            properties = properties,
+            generateBuilder = generateBuilder
+        )
+    }
+}
