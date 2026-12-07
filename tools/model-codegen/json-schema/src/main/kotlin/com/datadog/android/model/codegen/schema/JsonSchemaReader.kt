@@ -19,7 +19,7 @@ internal class JsonSchemaReader(
 
     // region JsonSchemaReader
 
-    fun readSchema(schemaFile: File): TypeDefinition {
+    fun readSchema(schemaFile: File): JsonDefinition {
         log("Reading schema ${schemaFile.name}")
         val schema = loadSchema(schemaFile)
         val customName = nameMapping[schemaFile.name]
@@ -150,162 +150,76 @@ internal class JsonSchemaReader(
 
     // region Internal
 
-    @Suppress("FunctionMaxLength")
     private fun extractAdditionalProperties(
         definition: JsonDefinition,
         fromFile: File
-    ): TypeProperty? {
-        return when (val additional = definition.additionalProperties) {
-            null -> null // TODO additionalProperties is true by default !
-            is Map<*, *> -> {
-                val type = additional["type"]?.toString()
-                val readOnly = additional["readOnly"] as? Boolean
-                if (type == null) {
-                    error("additionalProperties object is missing a `type`")
-                } else {
-                    val jsonType = JsonType.entries.firstOrNull { it.name.equals(type, true) }
-                    val typeDef = transform(JsonDefinition.ANY.copy(type = jsonType), "?", fromFile)
-                    TypeProperty(
-                        name = "",
-                        type = typeDef,
-                        readOnly = readOnly ?: false,
-                        defaultValue = null
-                    )
-                }
-            }
-
-            is Boolean -> {
-                if (additional) {
-                    val typeDef = transform(JsonDefinition.ANY.copy(type = JsonType.OBJECT), "?", fromFile)
-                    TypeProperty(
-                        name = "",
-                        type = typeDef,
-                        readOnly = false,
-                        defaultValue = null
-                    )
-                } else {
-                    null
-                }
-            }
-
-            else -> {
-                error("additionalProperties uses an unknown format")
-            }
+    ): JsonDefinition? = when (val additional = definition.additionalProperties) {
+        null, false -> null
+        true -> transform(JsonDefinition.ANY, "?", fromFile).copy(readOnly = false)
+        is Map<*, *> -> {
+            val type = additional["type"]?.toString()
+                ?: error("additionalProperties object is missing a `type`")
+            val jsonType = JsonType.entries.firstOrNull { it.name.equals(type, true) }
+            transform(JsonDefinition.ANY.copy(type = jsonType), "?", fromFile)
+                .copy(readOnly = additional["readOnly"] as? Boolean ?: false)
         }
+        else -> error("additionalProperties uses an unknown format")
     }
 
     private fun transform(
         definition: JsonDefinition?,
         typeName: String,
         fromFile: File
-    ): TypeDefinition {
-        if (definition == null) return TypeDefinition.Null()
+    ): JsonDefinition {
+        if (definition == null) return JsonDefinition.EMPTY.copy(type = JsonType.NULL, description = "")
 
         return when (definition.type) {
-            JsonType.NULL -> TypeDefinition.Null(definition.description.orEmpty())
-            JsonType.BOOLEAN -> transformPrimitive(definition, JsonPrimitiveType.BOOLEAN, typeName)
-            JsonType.NUMBER -> transformPrimitive(definition, JsonPrimitiveType.NUMBER, typeName)
-            JsonType.INTEGER -> transformPrimitive(definition, JsonPrimitiveType.INTEGER, typeName)
-            JsonType.STRING -> transformPrimitive(definition, JsonPrimitiveType.STRING, typeName)
-            JsonType.ARRAY -> transformArray(definition, typeName, fromFile)
-            JsonType.OBJECT,
-            null -> transformType(definition, typeName, fromFile)
-        }
-    }
-
-    private fun transformPrimitive(
-        definition: JsonDefinition,
-        primitiveType: JsonPrimitiveType,
-        typeName: String
-    ): TypeDefinition {
-        return if (!definition.enum.isNullOrEmpty()) {
-            transformEnum(typeName, definition.type, definition.enum, definition.description)
-        } else if (definition.constant != null) {
-            transformConstant(definition.type, definition.constant, definition.description)
-        } else {
-            TypeDefinition.Primitive(
-                type = primitiveType,
+            JsonType.NULL -> JsonDefinition.EMPTY.copy(
+                type = JsonType.NULL,
                 description = definition.description.orEmpty()
             )
+            JsonType.BOOLEAN, JsonType.NUMBER, JsonType.INTEGER, JsonType.STRING ->
+                transformPrimitive(definition, typeName)
+            JsonType.ARRAY -> JsonDefinition.EMPTY.copy(
+                type = JsonType.ARRAY,
+                items = transform(definition.items, typeName.singular(), fromFile),
+                uniqueItems = definition.uniqueItems ?: false,
+                description = definition.description.orEmpty()
+            )
+            JsonType.OBJECT, null -> transformType(definition, typeName, fromFile)
         }
     }
 
-    private fun transformEnum(
-        typeName: String,
-        type: JsonType?,
-        values: List<String?>,
-        description: String?
-    ): TypeDefinition.Enum {
-        return TypeDefinition.Enum(
-            name = typeName,
-            type = type,
-            values = values,
-            description = description.orEmpty()
-        )
-    }
-
-    private fun transformConstant(
-        type: JsonType?,
-        constant: Any,
-        description: String?
-    ): TypeDefinition.Constant {
-        return TypeDefinition.Constant(
-            type = type,
-            value = constant,
-            description = description.orEmpty()
-        )
-    }
-
-    private fun transformArray(
-        definition: JsonDefinition,
-        typeName: String,
-        fromFile: File
-    ): TypeDefinition {
-        val singularName = typeName.singular()
-        val items = definition.items
-        return TypeDefinition.Array(
-            items = transform(items, singularName, fromFile),
-            uniqueItems = definition.uniqueItems ?: false,
+    private fun transformPrimitive(definition: JsonDefinition, typeName: String): JsonDefinition =
+        JsonDefinition.EMPTY.copy(
+            title = typeName.takeIf { !definition.enum.isNullOrEmpty() },
+            type = definition.type,
+            enum = definition.enum?.takeIf { it.isNotEmpty() },
+            constant = definition.constant.takeIf { definition.enum.isNullOrEmpty() },
             description = definition.description.orEmpty()
         )
-    }
 
     private fun transformType(
         definition: JsonDefinition,
         typeName: String,
         fromFile: File
-    ): TypeDefinition {
-        return if (!definition.enum.isNullOrEmpty()) {
-            transformEnum(typeName, definition.type, definition.enum, definition.description)
-        } else if (definition.constant != null) {
-            transformConstant(definition.type, definition.constant, definition.description)
-        } else if (!definition.properties.isNullOrEmpty() ||
-            definition.additionalProperties != null
-        ) {
+    ): JsonDefinition = when {
+        !definition.enum.isNullOrEmpty() || definition.constant != null -> transformPrimitive(definition, typeName)
+        !definition.properties.isNullOrEmpty() || definition.additionalProperties != null ->
             generateDataClass(typeName, definition, fromFile)
-        } else if (!definition.allOf.isNullOrEmpty()) {
-            generateTypeAllOf(typeName, definition.allOf, fromFile)
-        } else if (!definition.oneOf.isNullOrEmpty()) {
+        !definition.allOf.isNullOrEmpty() -> generateTypeAllOf(typeName, definition.allOf, fromFile)
+        !definition.oneOf.isNullOrEmpty() ->
             generateTypeOneOf(typeName, definition.oneOf, definition.description, fromFile)
-        } else if (!definition.anyOf.isNullOrEmpty()) {
-            // for now let's consider anyOf to be equivalent to oneOf
+        !definition.anyOf.isNullOrEmpty() ->
             generateTypeOneOf(typeName, definition.anyOf, definition.description, fromFile)
-        } else if (!definition.ref.isNullOrBlank()) {
-            val refDefinition = findDefinitionReference(definition.ref, fromFile)
-            if (refDefinition != null) {
-                transform(refDefinition.definition, refDefinition.typeName, refDefinition.fromFile)
-            } else {
-                error(
-                    "Definition reference not found: ${definition.ref}."
-                )
-            }
-        } else if (definition.type == JsonType.OBJECT) {
-            generateDataClass(typeName, definition, fromFile)
-        } else if (definition.required?.isNotEmpty() == true) {
-            generateDataClass(typeName, definition, fromFile)
-        } else {
-            throw UnsupportedOperationException("Unsupported schema definition\n$definition")
+        !definition.ref.isNullOrBlank() -> {
+            val reference = findDefinitionReference(definition.ref, fromFile)
+                ?: error("Definition reference not found: ${definition.ref}.")
+            transform(reference.definition, reference.typeName, reference.fromFile)
         }
+        definition.type == JsonType.OBJECT || !definition.required.isNullOrEmpty() ->
+            generateDataClass(typeName, definition, fromFile)
+        else -> throw UnsupportedOperationException("Unsupported schema definition\n$definition")
     }
 
     private fun generateTypeOneOf(
@@ -313,39 +227,30 @@ internal class JsonSchemaReader(
         oneOf: List<JsonDefinition>,
         description: String?,
         fromFile: File
-    ): TypeDefinition {
-        val options = oneOf.mapIndexed { i, type ->
-            transform(type, type.title ?: "${typeName}_$i", fromFile)
+    ): JsonDefinition {
+        val options = oneOf.mapIndexed { index, type ->
+            transform(type, type.title ?: "${typeName}_$index", fromFile)
         }
-
-        val asArray = options.filterIsInstance<TypeDefinition.Array>().firstOrNull()
-
-        return if (options.isEmpty()) {
-            TypeDefinition.Null(description.orEmpty())
-        } else if (options.size == 1) {
-            options.first()
-        } else if (asArray != null) {
-            // we're (probably) in a case with `oneOf(<T>, Array<T>)`
-            // because we can't make a type matching both, we simplify it to be always an array
-            log("Simplifying a 'oneOf' constraint to $asArray")
-            asArray
-        } else {
-            TypeDefinition.OneOfClass(
-                typeName,
-                options.flatMap {
-                    when (it) {
-                        is TypeDefinition.OneOfClass -> it.options
-                        is TypeDefinition.Class -> listOf(TypeDefinition.OneOfClass.Option.Class(it))
-                        is TypeDefinition.Primitive -> listOf(TypeDefinition.OneOfClass.Option.Primitive(it))
-                        else -> {
-                            throw UnsupportedOperationException(
-                                "Unable to implement `oneOf` constraint with types:\n  " +
-                                    options.joinToString("\n  ")
-                            )
-                        }
+        val asArray = options.firstOrNull { it.type == JsonType.ARRAY }
+        return when {
+            options.isEmpty() -> JsonDefinition.EMPTY.copy(type = JsonType.NULL, description = description.orEmpty())
+            options.size == 1 -> options.first()
+            asArray != null -> {
+                log("Simplifying a 'oneOf' constraint to $asArray")
+                asArray
+            }
+            else -> JsonDefinition.EMPTY.copy(
+                title = typeName,
+                description = description.orEmpty(),
+                oneOf = options.flatMap { option ->
+                    when {
+                        !option.oneOf.isNullOrEmpty() -> option.oneOf
+                        option.isObject() || option.isPrimitive() -> listOf(option)
+                        else -> throw UnsupportedOperationException(
+                            "Unable to implement `oneOf` constraint with types:\n  " + options.joinToString("\n  ")
+                        )
                     }
-                },
-                description.orEmpty()
+                }
             )
         }
     }
@@ -354,70 +259,104 @@ internal class JsonSchemaReader(
         typeName: String,
         allOf: List<JsonDefinition>,
         fromFile: File
-    ): TypeDefinition {
-        var mergedType: TypeDefinition = TypeDefinition.Class(
-            name = typeName,
-            properties = emptyList(),
-            required = emptySet()
+    ): JsonDefinition {
+        val empty = JsonDefinition.EMPTY.copy(
+            title = typeName,
+            type = JsonType.OBJECT,
+            description = "",
+            properties = emptyMap(),
+            required = emptyList()
         )
-
-        allOf.forEach {
-            val type = transform(it, typeName, fromFile)
-            mergedType = mergedType.mergedWith(type)
-        }
-        return mergedType
+        return allOf.fold(empty) { merged, definition -> mergeTypes(merged, transform(definition, typeName, fromFile)) }
     }
 
     private fun generateDataClass(
         typeName: String,
         definition: JsonDefinition,
         fromFile: File
-    ): TypeDefinition {
-        val properties = mutableListOf<TypeProperty>()
-        definition.properties?.forEach { (name, property) ->
-            val readOnly = (property.readOnly == null) || (property.readOnly)
-            val propertyType = transform(
-                property,
-                name.toCamelCase(),
-                fromFile
+    ): JsonDefinition = JsonDefinition.EMPTY.copy(
+        title = typeName,
+        type = JsonType.OBJECT,
+        description = definition.description.orEmpty(),
+        properties = definition.properties.orEmpty().mapValues { (name, property) ->
+            transform(property, name.toCamelCase(), fromFile).copy(
+                readOnly = property.readOnly ?: true,
+                default = property.default
             )
-            properties.add(
-                TypeProperty(
-                    name,
-                    propertyType,
-                    readOnly,
-                    property.default
-                )
+        },
+        additionalProperties = extractAdditionalProperties(definition, fromFile),
+        required = definition.required.orEmpty().distinct()
+    )
+
+    private fun mergeTypes(first: JsonDefinition, second: JsonDefinition): JsonDefinition = when {
+        first.type == JsonType.NULL -> second
+        first.isPrimitive() && second.isPrimitive() && first.type == second.type ->
+            JsonDefinition.EMPTY.copy(type = first.type, description = mergeDescription(first, second))
+        first.isObject() && second.isObject() -> {
+            val properties = first.properties.orEmpty().toMutableMap()
+            second.properties.orEmpty().forEach { (name, property) ->
+                properties[name] = properties[name]?.let { mergeProperty(it, property) } ?: property
+            }
+            val firstAdditional = first.additionalProperties as? JsonDefinition
+            val secondAdditional = second.additionalProperties as? JsonDefinition
+            first.copy(
+                properties = properties,
+                description = mergeDescription(first, second),
+                required = (first.required.orEmpty() + second.required.orEmpty()).distinct(),
+                additionalProperties = when {
+                    firstAdditional == null -> secondAdditional
+                    secondAdditional == null -> firstAdditional
+                    else -> mergeProperty(firstAdditional, secondAdditional)
+                }
             )
         }
-        val additional = extractAdditionalProperties(definition, fromFile)
-
-        return TypeDefinition.Class(
-            name = typeName,
-            description = definition.description.orEmpty(),
-            properties = properties,
-            additionalProperties = additional,
-            required = definition.required.orEmpty().toSet()
-        )
+        else -> error("Cannot merge schema types: $first and $second")
     }
 
-    private fun sanitize(type: TypeDefinition): TypeDefinition {
-        if (type is TypeDefinition.Class) {
-            val names = type.getChildrenTypeNames().distinct().sortedBy { it.first }
-            val duplicates = mutableSetOf<String>()
+    private fun mergeProperty(first: JsonDefinition, second: JsonDefinition): JsonDefinition =
+        if (first.sameProperty(second)) {
+            first
+        } else {
+            mergeTypes(first, second).copy(readOnly = true, default = null)
+        }
 
-            names.forEachIndexed { i, n ->
-                if (i > 0) {
-                    if (n.first == names[i - 1].first) {
-                        duplicates.add(n.first)
-                    }
+    private fun mergeDescription(first: JsonDefinition, second: JsonDefinition): String =
+        "${first.description.orEmpty()}\n${second.description.orEmpty()}".trim()
+
+    private fun sanitize(definition: JsonDefinition): JsonDefinition {
+        if (!definition.isObject()) return definition
+        val encountered = mutableListOf<JsonDefinition>()
+        val duplicates = mutableSetOf<String>()
+        children(definition).forEach { child ->
+            if (encountered.none { it.sameType(child) }) {
+                if (encountered.any { it.title == child.title }) duplicates += checkNotNull(child.title)
+                encountered += child
+            }
+        }
+        return rename(definition, duplicates, "")
+    }
+
+    private fun children(definition: JsonDefinition): List<JsonDefinition> {
+        val properties = definition.properties.orEmpty().values
+        val direct = properties.filter { it.isObject() || !it.enum.isNullOrEmpty() }
+        val indirect = properties.filter { it.isObject() }.flatMap { children(it) }
+        return direct + indirect + definition
+    }
+
+    private fun rename(definition: JsonDefinition, duplicates: Set<String>, parentName: String): JsonDefinition {
+        val name = checkNotNull(definition.title)
+        val newName = if (name in duplicates) "$parentName$name" else name
+        return definition.copy(
+            title = newName,
+            properties = definition.properties.orEmpty().mapValues { (_, property) ->
+                when {
+                    property.isObject() -> rename(property, duplicates, newName)
+                    !property.enum.isNullOrEmpty() && property.title in duplicates ->
+                        property.copy(title = "$newName${property.title}")
+                    else -> property
                 }
             }
-
-            return type.renameRecursive(duplicates, "")
-        } else {
-            return type
-        }
+        )
     }
     // endregion
 

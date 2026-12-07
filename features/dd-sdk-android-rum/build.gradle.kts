@@ -65,6 +65,7 @@ dependencies {
     implementation(libs.kotlinRuntime)
     implementation(libs.gson)
     implementation(libs.okHttp)
+    compileOnly(libs.modelGeneratorAnnotations)
 
     // Android Instrumentation
     implementation(libs.androidXCollection)
@@ -76,6 +77,7 @@ dependencies {
 
     // Generate NoOp implementations
     ksp(project(":tools:noopfactory"))
+    ksp(libs.modelGeneratorProcessor)
 
     testImplementation(project(":tools:unit")) {
         attributes {

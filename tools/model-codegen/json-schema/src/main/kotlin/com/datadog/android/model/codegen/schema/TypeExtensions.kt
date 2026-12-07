@@ -37,13 +37,3 @@ internal fun JsonType?.asKotlinTypeName(): TypeName {
         )
     }
 }
-
-internal fun JsonPrimitiveType?.asKotlinTypeName(): TypeName {
-    return when (this) {
-        JsonPrimitiveType.BOOLEAN -> BOOLEAN
-        JsonPrimitiveType.STRING -> STRING
-        JsonPrimitiveType.INTEGER -> LONG
-        JsonPrimitiveType.NUMBER -> NUMBER
-        null -> NOTHING_NULLABLE
-    }
-}

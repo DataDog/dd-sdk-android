@@ -441,7 +441,10 @@ class JsonCodecGenerator(
     private fun construct(model: ModelSpec, value: (PropertyModel) -> CodeBlock): CodeBlock {
         if (model.kind == ModelKind.OBJECT) return code("%T", model.targetName)
         val result = CodeBlock.builder().add("%T(\n", model.targetName).indent()
-        model.properties.filter { it.constructorParameter && !it.abstract && (!model.generated || it.constant == null) }
+        model.properties.filter {
+            it.constructorParameter && !it.abstract &&
+                (!model.generateClass || it.constant == null)
+        }
             .forEach { property -> result.add("%N = %L,\n", property.name, value(property)) }
         return result.unindent().add(")").build()
     }

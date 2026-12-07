@@ -303,6 +303,25 @@ public final class com/datadog/android/rum/_RumInternalProxy$Companion {
 	public final fun toResourceAttributes (Lcom/datadog/android/rum/resource/ResourceHeadersExtractor;Ljava/util/Map;Ljava/util/Map;Lcom/datadog/android/api/InternalLogger;)Ljava/util/Map;
 }
 
+public final class com/datadog/android/rum/configuration/NewSlowFramesConfiguration {
+	public synthetic fun <init> (IJJJJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getContinuousSlowFrameThresholdNs ()J
+	public final fun getFreezeDurationThresholdNs ()J
+	public final fun getMaxSlowFrameThresholdNs ()J
+	public final fun getMaxSlowFramesAmount ()I
+	public final fun getMinViewLifetimeThresholdNs ()J
+}
+
+public final class com/datadog/android/rum/configuration/NewSlowFramesConfiguration$Builder {
+	public fun <init> ()V
+	public final fun build ()Lcom/datadog/android/rum/configuration/NewSlowFramesConfiguration;
+	public final fun setContinuousSlowFrameThresholdNs (J)Lcom/datadog/android/rum/configuration/NewSlowFramesConfiguration$Builder;
+	public final fun setFreezeDurationThresholdNs (J)Lcom/datadog/android/rum/configuration/NewSlowFramesConfiguration$Builder;
+	public final fun setMaxSlowFrameThresholdNs (J)Lcom/datadog/android/rum/configuration/NewSlowFramesConfiguration$Builder;
+	public final fun setMaxSlowFramesAmount (I)Lcom/datadog/android/rum/configuration/NewSlowFramesConfiguration$Builder;
+	public final fun setMinViewLifetimeThresholdNs (J)Lcom/datadog/android/rum/configuration/NewSlowFramesConfiguration$Builder;
+}
+
 public final class com/datadog/android/rum/configuration/RumNetworkInstrumentationConfiguration {
 	public fun <init> ()V
 	public final fun setRumResourceAttributesProvider (Lcom/datadog/android/rum/RumResourceAttributesProvider;)Lcom/datadog/android/rum/configuration/RumNetworkInstrumentationConfiguration;

@@ -25,8 +25,21 @@ needed; generated files are not committed:
 ```
 
 The schema frontend and shared KotlinPoet backend live in the
-[model generator included build](../../tools/model-codegen/README.md). RUM uses no
-annotated model templates or model-generator KSP dependencies. Its existing KSP
-setup remains for `noopfactory`. No Maven Local publication is required. See the
+[model generator included build](../../tools/model-codegen/README.md). Schema
+generation runs directly through the Gradle task. RUM also uses the model-generator
+KSP processor for the builder-only example below, alongside `noopfactory`.
+No Maven Local publication is required. See the
 [schema task guide](../../build-logic/src/main/kotlin/com/datadog/gradle/plugin/jsonschemanew/README.md)
 for options and schema behavior.
+
+## Experimental configuration builder
+
+`SlowFramesConfiguration` uses `@GenerateBuilder(name = "NewSlowFramesConfiguration")`
+without `@GenerateJson`. After compiling RUM, inspect
+`build/generated/ksp/debug/kotlin/com/datadog/android/rum/configuration/NewSlowFramesConfiguration.kt`.
+The generated class has a private constructor and a nested `Builder` with five
+setters and `build()`. No JSON adapter is generated for it.
+
+This example keeps the existing configuration class and SDK usages. Constructor
+defaults and companion declarations are not copied by the processor, so all five
+values must be supplied to the generated builder.

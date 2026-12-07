@@ -7,6 +7,7 @@
 package com.datadog.android.model.codegen.schema
 
 import com.squareup.kotlinpoet.ClassName
+import com.squareup.kotlinpoet.STRING
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -53,12 +54,12 @@ internal class SchemaModelReaderTest {
 
         // Then
         assertThat(builderModels.values).allSatisfy {
-            assertThat(it.generated).isTrue()
+            assertThat(it.generateClass).isTrue()
             assertThat(it.generateBuilder).isTrue()
             assertThat(it.json).isFalse()
         }
         assertThat(jsonModels.values).allSatisfy {
-            assertThat(it.generated).isTrue()
+            assertThat(it.generateClass).isTrue()
             assertThat(it.generateBuilder).isFalse()
             assertThat(it.json).isTrue()
         }
@@ -74,6 +75,25 @@ internal class SchemaModelReaderTest {
         assertThatThrownBy { testedReader.readSchemas(listOf(file, file)) }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("Duplicate generated model name")
+    }
+
+    @Test
+    fun `M apply required-only allOf fragments before choosing nullability W readSchema()`() {
+        // Given
+        val file = fixture("/jsonschemanew/required-all-of.json")
+        val testedReader = SchemaModelReader(PACKAGE_NAME)
+
+        // When
+        val models = testedReader.readSchema(file)
+
+        // Then
+        val rootName = ClassName(PACKAGE_NAME, "RequiredFragments")
+        val root = models.getValue(rootName)
+        assertThat(root.properties.single { it.name == "id" }.type).isEqualTo(STRING)
+        assertThat(root.properties.single { it.name == "optional" }.type).isEqualTo(STRING.copy(nullable = true))
+        val detailsName = rootName.nestedClass("Details")
+        assertThat(root.properties.single { it.name == "details" }.type).isEqualTo(detailsName.copy(nullable = true))
+        assertThat(models.getValue(detailsName).properties.single().type).isEqualTo(STRING)
     }
 
     private fun fixture(path: String): File = File(checkNotNull(javaClass.getResource(path)).toURI())

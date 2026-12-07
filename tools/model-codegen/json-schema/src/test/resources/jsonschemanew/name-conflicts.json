@@ -1,0 +1,23 @@
+{
+  "title": "Event",
+  "type": "object",
+  "properties": {
+    "data": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": { "value": { "type": "string" } },
+        "required": ["value"]
+      }
+    },
+    "datas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": { "count": { "type": "integer" } },
+        "required": ["count"]
+      }
+    },
+    "again": { "$ref": "#/properties/data" }
+  }
+}

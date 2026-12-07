@@ -27,7 +27,7 @@ class KotlinModelGenerator {
         val builderGenerator = BuilderGenerator(jsonGenerator)
         val files = mutableListOf<FileSpec>()
 
-        models.values.filter { it.generated && !hasGeneratedOwner(it, models) }.forEach { model ->
+        models.values.filter { it.generateClass && !hasGeneratedOwner(it, models) }.forEach { model ->
             files += FileSpec.builder(model.targetName)
                 .addType(builderGenerator.generate(model, models))
                 .build()
@@ -44,5 +44,5 @@ class KotlinModelGenerator {
     }
 
     private fun hasGeneratedOwner(model: ModelSpec, models: Map<ClassName, ModelSpec>): Boolean =
-        model.targetName.enclosingClassName()?.let { models[it]?.generated } == true
+        model.targetName.enclosingClassName()?.let { models[it]?.generateClass } == true
 }

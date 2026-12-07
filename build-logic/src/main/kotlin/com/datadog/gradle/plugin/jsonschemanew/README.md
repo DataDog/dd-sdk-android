@@ -28,8 +28,8 @@ The old `src/main/modelTemplates` intermediate directory is no longer used.
 Generated output belongs in `build/` and is not committed. Existing legacy RUM
 models and their generation tasks remain in place.
 
-RUM does not depend on the model generator annotations or processor. Its existing
-KSP setup remains for `noopfactory`. The root settings include the generator
+RUM's schema models do not use KSP. Its separate `SlowFramesConfiguration` example
+uses the builder-only KSP annotation, alongside `noopfactory`. The root settings include the generator
 directly for IDE import; build-logic settings also include it for standalone use.
 Maven Local and a separate prototype checkout are not required.
 

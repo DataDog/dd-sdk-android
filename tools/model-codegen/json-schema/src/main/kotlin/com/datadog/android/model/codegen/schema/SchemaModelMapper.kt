@@ -25,25 +25,23 @@ import com.squareup.kotlinpoet.SET
 import com.squareup.kotlinpoet.STRING
 import com.squareup.kotlinpoet.TypeName
 import java.math.BigDecimal
+import java.util.Locale
 
 internal class SchemaModelMapper(
     private val packageName: String,
     private val generateBuilder: Boolean = true,
     private val generateJson: Boolean = true
 ) {
-    fun map(definition: TypeDefinition): Map<ClassName, ModelSpec> = MappingSession().map(definition)
+    fun map(definition: JsonDefinition): Map<ClassName, ModelSpec> = MappingSession().map(definition)
 
     private inner class MappingSession {
         private val knownTypes = mutableListOf<RegisteredType>()
         private val models = linkedMapOf<ClassName, ModelSpec>()
         private lateinit var rootName: String
 
-        fun map(definition: TypeDefinition): Map<ClassName, ModelSpec> {
-            rootName = when (definition) {
-                is TypeDefinition.Class -> definition.name
-                is TypeDefinition.OneOfClass -> definition.name
-                else -> error("Top level type $definition is not supported")
-            }
+        fun map(definition: JsonDefinition): Map<ClassName, ModelSpec> {
+            require(definition.isObject() || definition.isUnion()) { "Top level type $definition is not supported" }
+            rootName = definition.typeName()
             val root = RegisteredType(rootName, ClassName(packageName, rootName), definition)
             knownTypes += root
             emit(root)
@@ -64,65 +62,83 @@ internal class SchemaModelMapper(
 
         private fun emit(registered: RegisteredType) {
             registered.emitted = true
-            models[registered.name] = when (val definition = registered.definition) {
-                is TypeDefinition.Class -> objectModel(definition, registered.name)
-                is TypeDefinition.OneOfClass -> unionModel(definition, registered.name)
-                is TypeDefinition.Enum -> enumModel(definition, registered.name)
-                else -> error("Cannot declare model for $definition")
+            models[registered.name] = when {
+                registered.definition.isEnum() -> enumModel(registered.definition, registered.name)
+                registered.definition.isUnion() -> unionModel(registered)
+                registered.definition.isObject() -> objectModel(registered)
+                else -> error("Cannot declare model for ${registered.definition}")
             }
         }
 
-        private fun objectModel(definition: TypeDefinition.Class, name: ClassName): ModelSpec {
-            val supertypes = definition.parentType?.let {
-                listOf(SupertypeModel(typeName(it) as ClassName, isInterface = false))
+        private fun objectModel(registered: RegisteredType): ModelSpec {
+            val definition = registered.definition
+            val supertypes = registered.parent?.let {
+                listOf(SupertypeModel(it.name, isInterface = false))
             }.orEmpty()
-            val properties = definition.properties.map { property ->
-                val type = typeName(property.type).copy(
-                    nullable = property.type is TypeDefinition.Null ||
-                        (property.type !is TypeDefinition.Constant && property.name !in definition.required)
+            val properties = definition.properties.orEmpty().map { (wireName, property) ->
+                val constant = property.constant != null
+                val type = typeName(property).copy(
+                    nullable = property.type == JsonType.NULL ||
+                        (!constant && wireName !in definition.required.orEmpty())
                 )
                 PropertyModel(
-                    name = property.name.variableName(),
-                    jsonName = property.name,
+                    name = wireName.variableName(),
+                    jsonName = wireName,
                     type = type,
-                    doc = property.type.description.asDoc(),
-                    mutable = !property.readOnly && property.type !is TypeDefinition.Constant,
-                    constant = (property.type as? TypeDefinition.Constant)?.let {
-                        ConstantSpec(constantLiteral(it), required = property.name in definition.required)
-                    }
+                    doc = property.description.asDoc(),
+                    mutable = property.readOnly == false && !constant,
+                    additionalProperties = false,
+                    jsonValue = false,
+                    constant = if (constant) {
+                        ConstantSpec(constantLiteral(property), required = wireName in definition.required.orEmpty())
+                    } else {
+                        null
+                    },
+                    constructorParameter = true,
+                    abstract = false,
+                    overrides = false
                 )
             }.toMutableList()
-            definition.additionalProperties?.let { additional ->
+            (definition.additionalProperties as? JsonDefinition)?.let { additional ->
                 var fieldName = "additionalProperties"
                 while (properties.any { it.name == fieldName }) fieldName += "_"
-                val map = if (additional.readOnly) MAP else MUTABLE_MAP
-                val value = if (additional.type is TypeDefinition.Primitive) {
-                    typeName(additional.type)
-                } else {
-                    ANY.copy(nullable = true)
-                }
+                val map = if (additional.readOnly == true) MAP else MUTABLE_MAP
+                val value = if (additional.isPrimitive()) typeName(additional) else ANY.copy(nullable = true)
                 properties += PropertyModel(
                     name = fieldName,
                     jsonName = fieldName,
                     type = map.parameterizedBy(STRING, value),
-                    doc = additional.type.description.asDoc(),
-                    additionalProperties = true
+                    doc = additional.description.asDoc(),
+                    mutable = false,
+                    additionalProperties = true,
+                    jsonValue = false,
+                    constant = null,
+                    constructorParameter = true,
+                    abstract = false,
+                    overrides = false
                 )
             }
-            return model(name, ModelKind.CLASS, definition.description, properties, supertypes = supertypes)
+            return model(
+                registered.name,
+                ModelKind.CLASS,
+                definition.description,
+                properties,
+                supertypes = supertypes
+            )
         }
 
-        private fun unionModel(definition: TypeDefinition.OneOfClass, name: ClassName): ModelSpec {
-            val variants = definition.options.map { option ->
-                when (option) {
-                    is TypeDefinition.OneOfClass.Option.Class -> {
-                        val nested = register(option.cls.copy(parentType = definition))
+        private fun unionModel(registered: RegisteredType): ModelSpec {
+            val definition = registered.definition
+            val name = registered.name
+            val variants = definition.oneOf.orEmpty().map { option ->
+                when {
+                    option.isObject() -> {
+                        val nested = register(option, parent = registered)
                         emit(nested)
                         nested.name
                     }
-                    is TypeDefinition.OneOfClass.Option.Primitive -> {
-                        val primitive = option.primitive
-                        val nested = name.nestedClass(primitive.type.nameString())
+                    option.isPrimitive() -> {
+                        val nested = name.nestedClass(option.type.primitiveName())
                         models[nested] = model(
                             name = nested,
                             kind = ModelKind.CLASS,
@@ -131,15 +147,22 @@ internal class SchemaModelMapper(
                                 PropertyModel(
                                     name = "item",
                                     jsonName = "item",
-                                    type = primitive.type.asKotlinTypeName(),
-                                    doc = primitive.description.asDoc(),
-                                    jsonValue = true
+                                    type = option.type.asKotlinTypeName(),
+                                    doc = option.description.asDoc(),
+                                    mutable = false,
+                                    additionalProperties = false,
+                                    jsonValue = true,
+                                    constant = null,
+                                    constructorParameter = true,
+                                    abstract = false,
+                                    overrides = false
                                 )
                             ),
                             supertypes = listOf(SupertypeModel(name, isInterface = false))
                         )
                         nested
                     }
+                    else -> error("Cannot create a union variant for $option")
                 }
             }
             return model(
@@ -152,12 +175,12 @@ internal class SchemaModelMapper(
             )
         }
 
-        private fun enumModel(definition: TypeDefinition.Enum, name: ClassName): ModelSpec = model(
+        private fun enumModel(definition: JsonDefinition, name: ClassName): ModelSpec = model(
             name,
             ModelKind.ENUM,
             definition.description,
             emptyList(),
-            enumEntries = definition.values.map { value ->
+            enumEntries = definition.enum.orEmpty().map { value ->
                 val literal = when {
                     value == null -> "null"
                     definition.type == JsonType.INTEGER -> BigDecimal(value).toBigIntegerExact().toString()
@@ -171,7 +194,7 @@ internal class SchemaModelMapper(
         private fun model(
             name: ClassName,
             kind: ModelKind,
-            description: String,
+            description: String?,
             properties: List<PropertyModel>,
             enumEntries: List<EnumEntryModel> = emptyList(),
             supertypes: List<SupertypeModel> = emptyList(),
@@ -181,7 +204,7 @@ internal class SchemaModelMapper(
             sourceName = name,
             targetName = name,
             kind = kind,
-            generated = true,
+            generateClass = true,
             json = generateJson,
             visibility = KModifier.PUBLIC,
             properties = properties,
@@ -190,74 +213,75 @@ internal class SchemaModelMapper(
             children = children,
             variants = variants,
             doc = description.asDoc(),
-            generateBuilder = generateBuilder
+            generateBuilder = generateBuilder,
+            constructorVisibility = if (generateBuilder) KModifier.PRIVATE else KModifier.INTERNAL
         )
 
-        private fun typeName(definition: TypeDefinition): TypeName = when (definition) {
-            is TypeDefinition.Null -> NOTHING
-            is TypeDefinition.Primitive -> definition.type.asKotlinTypeName()
-            is TypeDefinition.Constant -> definition.type.asKotlinTypeName()
-            is TypeDefinition.Array -> {
-                val collection = if (definition.uniqueItems) SET else LIST
-                collection.parameterizedBy(typeName(definition.items))
+        private fun typeName(definition: JsonDefinition): TypeName = when {
+            definition.isEnum() || definition.isUnion() || definition.isObject() -> register(definition).name
+            definition.type == JsonType.ARRAY -> {
+                val collection = if (definition.uniqueItems == true) SET else LIST
+                collection.parameterizedBy(typeName(definition.items ?: JsonDefinition.EMPTY))
             }
-            is TypeDefinition.Class,
-            is TypeDefinition.Enum,
-            is TypeDefinition.OneOfClass -> register(definition).name
+            definition.type == null || definition.type == JsonType.NULL -> NOTHING
+            else -> definition.type.asKotlinTypeName()
         }
 
-        private fun register(definition: TypeDefinition): RegisteredType {
+        private fun register(definition: JsonDefinition, parent: RegisteredType? = null): RegisteredType {
             val existing = knownTypes.firstOrNull {
-                it.definition.matches(definition) &&
-                    (
-                        definition !is TypeDefinition.Class ||
-                            (it.definition as TypeDefinition.Class).parentType == definition.parentType
-                        )
+                it.definition.matches(definition) && (!definition.isObject() || it.parent === parent)
             }
             if (existing != null) return existing
-            val requestedName = when (definition) {
-                is TypeDefinition.Class -> definition.name
-                is TypeDefinition.Enum -> definition.name
-                is TypeDefinition.OneOfClass -> definition.name
-                else -> error("Cannot register $definition")
-            }
+            val requestedName = definition.typeName()
             var uniqueName = requestedName
             var suffix = 0
             while (knownTypes.any { it.simpleName == uniqueName }) {
                 suffix++
                 uniqueName = "$requestedName$suffix"
             }
-            val parent = (definition as? TypeDefinition.Class)?.parentType
-            val name = if (parent == null || parent.name == rootName) {
+            val name = if (parent == null || parent.simpleName == rootName) {
                 ClassName(packageName, rootName, uniqueName)
             } else {
-                ClassName(packageName, rootName, parent.name, uniqueName)
+                ClassName(packageName, rootName, parent.simpleName, uniqueName)
             }
-            val renamed = when (definition) {
-                is TypeDefinition.Class -> definition.copy(name = uniqueName)
-                is TypeDefinition.Enum -> definition.copy(name = uniqueName)
-                is TypeDefinition.OneOfClass -> definition.copy(name = uniqueName)
-                else -> error("Cannot rename $definition")
-            }
-            return RegisteredType(uniqueName, name, renamed).also { knownTypes += it }
+            return RegisteredType(uniqueName, name, definition.copy(title = uniqueName), parent)
+                .also { knownTypes += it }
         }
     }
 
     private data class RegisteredType(
         val simpleName: String,
         val name: ClassName,
-        val definition: TypeDefinition,
+        val definition: JsonDefinition,
+        val parent: RegisteredType? = null,
         var emitted: Boolean = false
     )
 
-    private fun constantLiteral(constant: TypeDefinition.Constant): String = when (constant.type) {
-        JsonType.STRING -> JsonPrimitive(constant.value.toString()).toString()
-        JsonType.INTEGER -> BigDecimal(constant.value.toString()).toBigIntegerExact().toString()
-        JsonType.NUMBER -> BigDecimal(constant.value.toString()).toString()
-        JsonType.BOOLEAN -> JsonPrimitive(constant.value as Boolean).toString()
+    private fun constantLiteral(definition: JsonDefinition): String = when (definition.type) {
+        JsonType.STRING -> JsonPrimitive(definition.constant.toString()).toString()
+        JsonType.INTEGER -> BigDecimal(definition.constant.toString()).toBigIntegerExact().toString()
+        JsonType.NUMBER -> BigDecimal(definition.constant.toString()).toString()
+        JsonType.BOOLEAN -> JsonPrimitive(definition.constant as Boolean).toString()
         JsonType.NULL, null -> "null"
-        JsonType.OBJECT, JsonType.ARRAY -> error("Only primitive JSON constants are supported: $constant")
+        JsonType.OBJECT, JsonType.ARRAY -> error("Only primitive JSON constants are supported: $definition")
     }
 
-    private fun String.asDoc(): String? = trimIndent().takeIf { it.isNotBlank() }
+    private fun JsonDefinition.typeName(): String = checkNotNull(title) { "Missing normalized model title: $this" }
+
+    private fun JsonDefinition.enumConstantName(value: String?): String = when {
+        value == null -> "${typeName().uppercase(Locale.US)}_NULL"
+        type == JsonType.NUMBER -> "${typeName().uppercase(Locale.US)}_${value.sanitizedEnumName()}"
+        else -> value.sanitizedEnumName()
+    }
+
+    private fun String.sanitizedEnumName(): String = uppercase(Locale.US).replace(Regex("[^A-Z0-9]+"), "_")
+    private fun JsonType?.primitiveName(): String = when (this) {
+        JsonType.STRING -> "String"
+        JsonType.BOOLEAN -> "Boolean"
+        JsonType.INTEGER -> "Long"
+        JsonType.NUMBER -> "Number"
+        else -> error("Cannot create a primitive union variant for $this")
+    }
+
+    private fun String?.asDoc(): String? = this?.trimIndent()?.takeIf { it.isNotBlank() }
 }

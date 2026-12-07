@@ -8,6 +8,13 @@ package com.datadog.android.model.codegen.schema
 
 import com.google.gson.annotations.SerializedName
 
+/**
+ * JSON Schema input, also used after reference resolution and composition normalization.
+ * Normalized named definitions carry their resolved Kotlin name in [title].
+ *
+ * @property additionalProperties A boolean or map when parsed; null or a normalized [JsonDefinition]
+ * after reading. The nested definition retains the additional properties' mutability in [readOnly].
+ */
 internal data class JsonDefinition(
     @SerializedName("title") val title: String?,
     @SerializedName("description") val description: String?,

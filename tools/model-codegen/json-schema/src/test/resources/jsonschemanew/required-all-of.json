@@ -1,0 +1,23 @@
+{
+  "title": "RequiredFragments",
+  "type": "object",
+  "allOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "optional": { "type": "string" },
+        "details": {
+          "type": "object",
+          "properties": { "value": { "type": "string" } }
+        }
+      }
+    },
+    {
+      "required": ["id"],
+      "properties": {
+        "details": { "required": ["value"] }
+      }
+    }
+  ]
+}

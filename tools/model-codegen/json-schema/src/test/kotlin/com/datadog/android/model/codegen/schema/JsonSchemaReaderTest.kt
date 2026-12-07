@@ -21,24 +21,24 @@ internal class JsonSchemaReaderTest {
         val definition = testedReader.readSchema(fixture("/jsonschemanew/template-event.json"))
 
         // Then
-        assertThat(definition).isInstanceOf(TypeDefinition.Class::class.java)
-        val root = definition as TypeDefinition.Class
-        assertThat(root.name).isEqualTo("TemplateEvent")
+        val root = definition
+        assertThat(root.type).isEqualTo(JsonType.OBJECT)
+        assertThat(root.title).isEqualTo("TemplateEvent")
         assertThat(root.required).containsExactly("context", "plan", "kind", "choice")
-        assertThat(root.additionalProperties?.readOnly).isFalse()
-        val context = root.properties.single { it.name == "context" }.type as TypeDefinition.Class
-        assertThat(context.properties.single { it.name == "mutable_count" }.readOnly).isFalse()
+        assertThat((root.additionalProperties as JsonDefinition).readOnly).isFalse()
+        val context = checkNotNull(root.properties).getValue("context")
+        assertThat(checkNotNull(context.properties).getValue("mutable_count").readOnly).isFalse()
         assertThat(context.required).containsExactly("id", "mutable_count")
-        val metrics = root.properties.single { it.name == "metrics" }.type as TypeDefinition.Class
-        val typedExtras = checkNotNull(metrics.additionalProperties)
+        val metrics = checkNotNull(root.properties).getValue("metrics")
+        val typedExtras = metrics.additionalProperties as JsonDefinition
         assertThat(typedExtras.readOnly).isTrue()
-        assertThat(typedExtras.type).isEqualTo(TypeDefinition.Primitive(JsonPrimitiveType.NUMBER))
-        val kind = root.properties.single { it.name == "kind" }.type as TypeDefinition.Constant
+        assertThat(typedExtras.type).isEqualTo(JsonType.NUMBER)
+        val kind = checkNotNull(root.properties).getValue("kind")
         assertThat(kind.type).isEqualTo(JsonType.STRING)
-        assertThat(kind.value).isEqualTo("view")
-        val plan = root.properties.single { it.name == "plan" }.type as TypeDefinition.Enum
+        assertThat(kind.constant).isEqualTo("view")
+        val plan = checkNotNull(root.properties).getValue("plan")
         assertThat(plan.type).isEqualTo(JsonType.NUMBER)
-        assertThat(plan.values).containsExactly("1", "2")
+        assertThat(plan.enum).containsExactly("1", "2")
     }
 
     @Test
@@ -50,12 +50,14 @@ internal class JsonSchemaReaderTest {
         val definition = testedReader.readSchema(fixture("/input/all_of_merged.json"))
 
         // Then
-        val root = definition as TypeDefinition.Class
-        assertThat(root.name).isEqualTo("RenamedUser")
-        assertThat(root.properties.map { it.name }).containsExactly("email", "phone", "info", "firstname", "lastname")
+        val root = definition
+        assertThat(root.title).isEqualTo("RenamedUser")
+        assertThat(
+            checkNotNull(root.properties).keys
+        ).containsExactly("email", "phone", "info", "firstname", "lastname")
         assertThat(root.required).containsExactly("lastname")
-        val info = root.properties.single { it.name == "info" }.type as TypeDefinition.Class
-        assertThat(info.properties.map { it.name }).containsExactly("notes", "source")
+        val info = checkNotNull(root.properties).getValue("info")
+        assertThat(checkNotNull(info.properties).keys).containsExactly("notes", "source")
     }
 
     @Test
@@ -68,21 +70,14 @@ internal class JsonSchemaReaderTest {
         val second = testedReader.readSchema(fixture("/input/cross_file_one_of_primitive_b.json"))
 
         // Then
-        val firstRoot = first as TypeDefinition.Class
-        val secondRoot = second as TypeDefinition.Class
-        assertThat(firstRoot.name).isEqualTo("CrossFileOneOfPrimitiveA")
-        assertThat(secondRoot.name).isEqualTo("CrossFileOneOfPrimitiveB")
-        val firstPath = firstRoot.properties.single { it.name == "path" }.type as TypeDefinition.OneOfClass
-        val secondPath = secondRoot.properties.single { it.name == "path" }.type as TypeDefinition.OneOfClass
-        assertThat(firstPath.name).isEqualTo("Path")
-        assertThat(firstPath.options).containsExactly(
-            TypeDefinition.OneOfClass.Option.Primitive(
-                TypeDefinition.Primitive(JsonPrimitiveType.STRING, "string element")
-            ),
-            TypeDefinition.OneOfClass.Option.Primitive(
-                TypeDefinition.Primitive(JsonPrimitiveType.INTEGER, "integer element")
-            )
-        )
+        assertThat(first.title).isEqualTo("CrossFileOneOfPrimitiveA")
+        assertThat(second.title).isEqualTo("CrossFileOneOfPrimitiveB")
+        val firstPath = checkNotNull(first.properties).getValue("path")
+        val secondPath = checkNotNull(second.properties).getValue("path")
+        assertThat(firstPath.title).isEqualTo("Path")
+        val options = checkNotNull(firstPath.oneOf)
+        assertThat(options.map { it.type }).containsExactly(JsonType.STRING, JsonType.INTEGER)
+        assertThat(options.map { it.description }).containsExactly("string element", "integer element")
         assertThat(secondPath).isEqualTo(firstPath)
     }
 

@@ -26,10 +26,34 @@ internal class KotlinModelGeneratorTest {
     fun `M exclude constants from constructor and builder W generate`() {
         // Given
         val fakeModel = model(
-            generated = true,
+            generateClass = true,
             properties = listOf(
-                PropertyModel("name", "name", STRING),
-                PropertyModel("version", "version", INT, constant = ConstantSpec("42"))
+                PropertyModel(
+                    name = "name",
+                    jsonName = "name",
+                    type = STRING,
+                    doc = null,
+                    mutable = false,
+                    additionalProperties = false,
+                    jsonValue = false,
+                    constant = null,
+                    constructorParameter = true,
+                    abstract = false,
+                    overrides = false
+                ),
+                PropertyModel(
+                    name = "version",
+                    jsonName = "version",
+                    type = INT,
+                    doc = null,
+                    mutable = false,
+                    additionalProperties = false,
+                    jsonValue = false,
+                    constant = ConstantSpec("42", required = true),
+                    constructorParameter = true,
+                    abstract = false,
+                    overrides = false
+                )
             )
         )
 
@@ -50,7 +74,7 @@ internal class KotlinModelGeneratorTest {
     @Test
     fun `M omit builder and allow internal construction W generate {builder disabled}`() {
         // Given
-        val fakeModel = model(generated = true, json = false, generateBuilder = false)
+        val fakeModel = model(generateClass = true, json = false, generateBuilder = false)
 
         // When
         val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel))
@@ -69,7 +93,7 @@ internal class KotlinModelGeneratorTest {
     @Test
     fun `M honor explicit constructor visibility W generate`() {
         // Given
-        val fakeModel = model(generated = true, json = false, generateBuilder = false)
+        val fakeModel = model(generateClass = true, json = false, generateBuilder = false)
             .copy(constructorVisibility = KModifier.PUBLIC)
 
         // When
@@ -84,7 +108,7 @@ internal class KotlinModelGeneratorTest {
     @Test
     fun `M emit adapter without replacing existing class W generate {JSON only}`() {
         // Given
-        val fakeModel = model(generated = false, json = true)
+        val fakeModel = model(generateClass = false, json = true)
 
         // When
         val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel))
@@ -134,7 +158,21 @@ internal class KotlinModelGeneratorTest {
     fun `M reject non-map additional properties W generate`() {
         // Given
         val fakeModel = model(
-            properties = listOf(PropertyModel("extras", "extras", STRING, additionalProperties = true))
+            properties = listOf(
+                PropertyModel(
+                    name = "extras",
+                    jsonName = "extras",
+                    type = STRING,
+                    doc = null,
+                    mutable = false,
+                    additionalProperties = true,
+                    jsonValue = false,
+                    constant = null,
+                    constructorParameter = true,
+                    abstract = false,
+                    overrides = false
+                )
+            )
         )
 
         // When / Then
@@ -149,10 +187,17 @@ internal class KotlinModelGeneratorTest {
         val fakeModel = model(
             properties = listOf(
                 PropertyModel(
-                    "extras",
-                    "extras",
-                    MAP.parameterizedBy(STRING, ANY.copy(nullable = true)).copy(nullable = true),
-                    additionalProperties = true
+                    name = "extras",
+                    jsonName = "extras",
+                    type = MAP.parameterizedBy(STRING, ANY.copy(nullable = true)).copy(nullable = true),
+                    doc = null,
+                    mutable = false,
+                    additionalProperties = true,
+                    jsonValue = false,
+                    constant = null,
+                    constructorParameter = true,
+                    abstract = false,
+                    overrides = false
                 )
             )
         )
@@ -169,10 +214,17 @@ internal class KotlinModelGeneratorTest {
         val fakeModel = model(
             properties = listOf(
                 PropertyModel(
-                    "extras",
-                    "extras",
-                    MAP.parameterizedBy(STRING, ANY.copy(nullable = true)),
-                    additionalProperties = true
+                    name = "extras",
+                    jsonName = "extras",
+                    type = MAP.parameterizedBy(STRING, ANY.copy(nullable = true)),
+                    doc = null,
+                    mutable = false,
+                    additionalProperties = true,
+                    jsonValue = false,
+                    constant = null,
+                    constructorParameter = true,
+                    abstract = false,
+                    overrides = false
                 )
             )
         )
@@ -194,21 +246,41 @@ internal class KotlinModelGeneratorTest {
     }
 
     private fun model(
-        generated: Boolean = false,
+        generateClass: Boolean = false,
         json: Boolean = true,
-        generateBuilder: Boolean = generated,
-        properties: List<PropertyModel> = listOf(PropertyModel("name", "name", STRING))
+        generateBuilder: Boolean = generateClass,
+        properties: List<PropertyModel> = listOf(
+            PropertyModel(
+                name = "name",
+                jsonName = "name",
+                type = STRING,
+                doc = null,
+                mutable = false,
+                additionalProperties = false,
+                jsonValue = false,
+                constant = null,
+                constructorParameter = true,
+                abstract = false,
+                overrides = false
+            )
+        )
     ): ModelSpec {
         val name = ClassName("example.model", "Record")
         return ModelSpec(
             sourceName = name,
             targetName = name,
             kind = ModelKind.CLASS,
-            generated = generated,
+            generateClass = generateClass,
             json = json,
             visibility = KModifier.INTERNAL,
             properties = properties,
-            generateBuilder = generateBuilder
+            enumEntries = emptyList(),
+            supertypes = emptyList(),
+            children = emptyList(),
+            variants = emptyList(),
+            doc = null,
+            generateBuilder = generateBuilder,
+            constructorVisibility = if (generateBuilder) KModifier.PRIVATE else KModifier.INTERNAL
         )
     }
 }

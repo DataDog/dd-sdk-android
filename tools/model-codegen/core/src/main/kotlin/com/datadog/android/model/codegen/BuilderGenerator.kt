@@ -50,7 +50,7 @@ internal class BuilderGenerator(private val jsonGenerator: JsonCodecGenerator) {
             }
         }
         model.children.forEach { name ->
-            models[name]?.takeIf { it.generated }?.let { generated.addType(generate(it, models)) }
+            models[name]?.takeIf { it.generateClass }?.let { generated.addType(generate(it, models)) }
         }
         if (model.json && hasNestedAdapter(model)) generated.addType(jsonGenerator.generate(model, models))
         return generated.build()

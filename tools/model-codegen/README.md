@@ -33,6 +33,11 @@ sources directly. There is no annotated Kotlin template between the schema reade
 and the generator. See the [schema task guide](../../build-logic/src/main/kotlin/com/datadog/gradle/plugin/jsonschemanew/README.md)
 for task options and the RUM experiment.
 
+The schema reader resolves references and normalizes compositions directly on
+parsed `JsonDefinition` values. It merges `allOf` requirements before choosing
+Kotlin nullability. The mapper then allocates type names and produces `ModelSpec`
+entries; there is no separate schema type hierarchy between these steps.
+
 ## Annotated Kotlin input
 
 A consumer applying KSP can use the catalog entries:
@@ -73,10 +78,11 @@ are not copied into generated models.
 
 ## Construction and output
 
-`ModelSpec.generated` controls whether a model is emitted; `generateBuilder` and
-`json` control builders and adapters independently. Generated models with builders
-have private constructors by default. Models without builders have internal
-constructors by default. `constructorVisibility` can override either choice.
+`ModelSpec.generateClass` controls whether a model is emitted; `generateBuilder` and
+`json` control builders and adapters independently. IR constructors have no default
+arguments; callers explicitly provide all options. Both frontends choose private
+constructors for models with builders and internal constructors otherwise via
+`constructorVisibility`.
 JSON-only adapters call the existing model's constructor.
 
 Generated adapters use explicit Gson tree conversion, including ordered
