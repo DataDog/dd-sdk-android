@@ -82,9 +82,9 @@ internal class ViewPixelCapture(
         val bounds = transform?.pixelBounds?.toTransformedReplayBounds(context.screenDensity)
             ?: context.bounds ?: CapturedBounds(0, 0, 0, 0)
         // A view its parent does not clip may draw outside its own bounds. Image privacy judges a view by its own
-        // bounds, so that overflow is rasterized, over the window, only when every image is let through.
+        // bounds, so that overflow is rasterized only when every image is let through.
         val rastersOverflow = !clipToBounds && context.imagePrivacy == ImagePrivacy.MASK_NONE
-        val raster = transform?.let { if (rastersOverflow) windowBounds(view) ?: it.pixelBounds else it.pixelBounds }
+        val raster = transform?.let { if (rastersOverflow) overflowBounds(view, it.pixelBounds) else it.pixelBounds }
         val result = if (transform != null && raster != null && !context.isCompositionHost) {
             val rasterBounds = raster.toTransformedReplayBounds(context.screenDensity)
             captureSubtree(
@@ -285,6 +285,19 @@ internal class ViewPixelCapture(
             metrics.widthPixels.toLong() * metrics.heightPixels
         )
     }
+}
+
+// One view size on every side, within the window, so that the raster costs in proportion to the view rather
+// than to the window it may overflow into. Overflow beyond that margin is not drawn.
+@UiThread
+private fun overflowBounds(view: View, own: GlobalBounds): GlobalBounds {
+    val window = windowBounds(view) ?: return own
+    val margin = maxOf(own.width, own.height)
+    val left = maxOf(own.x - margin, window.x)
+    val top = maxOf(own.y - margin, window.y)
+    val right = minOf(own.x + own.width + margin, window.x + window.width)
+    val bottom = minOf(own.y + own.height + margin, window.y + window.height)
+    return GlobalBounds(left, top, right - left, bottom - top)
 }
 
 @UiThread

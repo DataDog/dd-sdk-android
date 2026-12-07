@@ -440,26 +440,65 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
-    fun `M retain overflow capture placement W capture without parent clipping`() {
+    fun `M raster one view size around the view W captureTransformed() { parent does not clip }`() {
+        // Given
+        val stubView = viewInWindow()
+        val mockBitmap: Bitmap = mock()
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+        val fakeInnerTransform = ViewTransform(fakeTransform.matrix, GlobalBounds(400, 300, 100, 50))
+
+        // When
+        val result = testedMapper.captureTransformed(
+            stubView,
+            fakeContext,
+            fakeInnerTransform,
+            false
+        ) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.single().bounds).isEqualTo(CapturedBounds(300, 200, 300, 250))
+        val fakeRaster = argumentCaptor<ViewTransform>()
+        verify(mockRasterizer).rasterize(any(), fakeRaster.capture(), eq(false))
+        assertThat(fakeRaster.firstValue.pixelBounds).isEqualTo(GlobalBounds(300, 200, 300, 250))
+        assertThat(fakePending.single().placeholderBounds).isEqualTo(CapturedBounds(400, 300, 100, 50))
+    }
+
+    @Test
+    fun `M raster within the window W captureTransformed() { parent does not clip, view near the edge }`() {
         // Given
         val stubView = viewInWindow()
         val mockBitmap: Bitmap = mock()
         whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
 
         // When
+        testedMapper.captureTransformed(stubView, fakeContext, fakeTransform, false)
+
+        // Then
+        val fakeRaster = argumentCaptor<ViewTransform>()
+        verify(mockRasterizer).rasterize(any(), fakeRaster.capture(), eq(false))
+        assertThat(fakeRaster.firstValue.pixelBounds).isEqualTo(GlobalBounds(0, 0, 450, 475))
+        assertThat(fakePending.single().placeholderBounds).isEqualTo(CapturedBounds(50, 175, 200, 100))
+    }
+
+    @Test
+    fun `M emit a placeholder without drawing W captureTransformed() { parent does not clip, view outside window }`() {
+        // Given
+        val stubView = viewInWindow()
+        val fakeOutsideTransform = ViewTransform(fakeTransform.matrix, GlobalBounds(-1000, 100, 100, 50))
+
+        // When
         val result = testedMapper.captureTransformed(
             stubView,
             fakeContext,
-            fakeTransform,
+            fakeOutsideTransform,
             false
         ) as CapturedViewMapperResult.Wireframes
 
         // Then
-        assertThat(result.wireframes.single().bounds.width).isEqualTo(1000)
-        val fakeRaster = argumentCaptor<ViewTransform>()
-        verify(mockRasterizer).rasterize(any(), fakeRaster.capture(), eq(false))
-        assertThat(fakeRaster.firstValue.pixelBounds).isEqualTo(GlobalBounds(0, 0, 1000, 800))
-        assertThat(fakePending.single().placeholderBounds).isEqualTo(CapturedBounds(50, 175, 200, 100))
+        val fakePlaceholder = result.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(fakePlaceholder.bounds).isEqualTo(CapturedBounds(-1000, 100, 100, 50))
+        verifyNoInteractions(mockRasterizer)
+        assertThat(fakePending).isEmpty()
     }
 
     @Test
