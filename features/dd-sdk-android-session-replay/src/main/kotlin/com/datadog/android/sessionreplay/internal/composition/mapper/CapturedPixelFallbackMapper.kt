@@ -216,7 +216,7 @@ internal class DefaultViewRasterizer(
             bitmap?.recycle()
             internalLogger.log(
                 InternalLogger.Level.WARN,
-                InternalLogger.Target.TELEMETRY,
+                InternalLogger.Target.MAINTAINER,
                 { "Failed to rasterize view for pixel-fallback capture" },
                 e,
                 onlyOnce = true
