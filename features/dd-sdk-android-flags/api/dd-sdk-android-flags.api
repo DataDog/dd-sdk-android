@@ -136,11 +136,22 @@ public final class com/datadog/android/flags/_FlagsCoreInternalProxy$Companion {
 public final class com/datadog/android/flags/_FlagsCoreInternalProxy$Configuration {
 }
 
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$DependencyEvaluation {
+	public final fun getErrorCode ()Ljava/lang/String;
+	public final fun getFlag ()Lcom/datadog/android/flags/model/UnparsedFlagWithConsent;
+	public final fun getFlagKey ()Ljava/lang/String;
+	public final fun getHookFeatures ()Ljava/util/Map;
+	public final fun isSelected ()Z
+}
+
 public final class com/datadog/android/flags/_FlagsCoreInternalProxy$Evaluation {
+	public final fun getConfigurationId ()Ljava/lang/String;
 	public final fun getContext ()Lcom/datadog/android/flags/model/EvaluationContext;
+	public final fun getDependencies ()Ljava/util/List;
 	public final fun getDetails ()Lcom/datadog/android/flags/model/ResolutionDetails;
 	public final fun getErrorCode ()Ljava/lang/String;
 	public final fun getFlag ()Lcom/datadog/android/flags/model/UnparsedFlagWithConsent;
+	public final fun getReason ()Ljava/lang/String;
 }
 
 public abstract interface class com/datadog/android/flags/_FlagsCoreInternalProxy$Event {

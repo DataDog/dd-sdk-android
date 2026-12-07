@@ -24,6 +24,19 @@ internal object CoreProviderFixtures {
         "YWx0EAEYZCIMCgQIABBkEAAYByABKAEiJgoIZmFsbGJhY2saDBIKCgRzYWx0EAEYZCIMCgQIABBkEAAYByACIgYSBAoCCAMiAgoAKgJv" +
         "bioDb2ZmKgJVUyoHY291bnRyeTIEXlVTJDoJCgExCgEyCgEzSgYqBAgAEAJQAA=="
 
+    /**
+     * A rules response with prerequisite flags, all boolean with the variants "on" and "off". `leaf` serves "on" to
+     * every subject from `leaf-allocation`, which logs exposures. `gate` (from `gate-allocation`, which logs
+     * exposures) and `quiet-gate` (from `quiet-allocation`, which does not) serve "on" when `leaf` is "on".
+     * `broken-gate` needs `missing-flag`, which does not exist. `unknown-reason` serves "on" from a split without a
+     * reason.
+     */
+    const val DEPENDENT_RULES_RESPONSE = "EgR0ZXN0GjEKBGxlYWYSKRAEGgQIACgBGgQIASgAIhkKD2xlYWYtYWxsb2NhdGlvbiIEEAAgASg" +
+        "BGjMKBGdhdGUSKxAEGgQIACgBGgQIASgAIhsKD2dhdGUtYWxsb2NhdGlvbhAAIgQQACABKAEaOAoKcXVpZXQtZ2F0ZRIqEAQaBAgAKAEaB" +
+        "AgBKAAiGgoQcXVpZXQtYWxsb2NhdGlvbhAAIgQQACABGjwKC2Jyb2tlbi1nYXRlEi0QBBoECAAoARoECAEoACIdChFicm9rZW4tYWxsb2N" +
+        "hdGlvbhABIgQQACABKAEaOgoOdW5rbm93bi1yZWFzb24SKBAEGgQIACgBGgQIASgAIhgKEnVua25vd24tYWxsb2NhdGlvbiICEAAqAm9uK" +
+        "gNvZmYqBGxlYWYqDG1pc3NpbmctZmxhZ0oHWgUIAhIBAEoHWgUIAxIBAA=="
+
     const val TEST_FLAG = "test-flag"
     const val STATIC_FLAG = "static-flag"
     const val UNDECODABLE_RULES = "Rules configuration response could not be decoded"
@@ -33,6 +46,9 @@ internal object CoreProviderFixtures {
 
     /** The browser's rules wire. */
     val RULES_WIRE: String = rulesWire(etag = "rules-etag")
+
+    /** A wire with the rules entry of [DEPENDENT_RULES_RESPONSE]. */
+    val DEPENDENT_RULES_WIRE: String = wire(rules = rulesEntry(response = DEPENDENT_RULES_RESPONSE))
 
     /** The browser's `precomputedConfiguration`: one string flag, for `static-user` with the plan `free`. */
     val PRECOMPUTED_WIRE: String = wire(precomputed = precomputedEntry())

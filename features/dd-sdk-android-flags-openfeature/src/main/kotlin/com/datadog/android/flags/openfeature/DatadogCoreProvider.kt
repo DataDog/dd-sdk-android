@@ -207,8 +207,9 @@ class DatadogCoreProvider internal constructor(
      * 1. evaluate the context that OpenFeature passes with the core, which removes the assignment token and puts the
      * configuration ID in the flag metadata;
      * 2. register the exposure decision that [hooks] completes, with the verdict of the repeat rule in the metadata, as
-     * the browser's `stampExposureCacheVerdict` does;
-     * 3. send the evaluation event and the RUM flag evaluation, unless the subject opted out of evaluation telemetry.
+     * the browser's `stampExposureCacheVerdict` does. Like the browser, the prerequisites that the served allocation
+     * selected expose with it, first;
+     * 3. send the evaluation events and the RUM flag evaluations, unless the subject opted out of evaluation telemetry.
      */
     private fun <T : Any, V : Any> resolve(
         key: String,
@@ -228,36 +229,106 @@ class DatadogCoreProvider internal constructor(
             null
         }
         val hookFeatures = details.hookFeatures()
-        val hasDecision = recordExposure != null || hookFeatures.isNotEmpty()
+        val dependencies = dependencyDecisions(evaluation, evaluationTimestampMs)
+        val hasDecision = recordExposure != null || hookFeatures.isNotEmpty() || dependencies.isNotEmpty()
         val metadata = details.flagMetadata.toMutableMap()
         flag?.let { metadata.putAll(assignmentMetadata(it)) }
         isRecorded?.let { metadata[EXPOSURE_CACHE_HIT] = it }
         // A decision ID makes the metadata unique, so it keys the decision of this evaluation.
         if (hasDecision) metadata[ExposureMetadata.DECISION_ID] = nextDecisionId.incrementAndGet()
-        if (telemetryPolicy.allowsTelemetry(context)) {
-            tracking.trackEvaluationEvent(
-                key,
-                flag,
-                evaluation.context,
-                evaluation.errorCode,
-                observeFullEvaluationData = details.flagMetadata[OBSERVE_FULL_EVALUATION_DATA] == true,
-                evaluationTimestampMs = evaluationTimestampMs
-            )
-            val variant = details.variant
-            if (evaluation.errorCode == null && variant != null) tracking.trackRumEvaluation(key, variant)
-        }
+        if (telemetryPolicy.allowsTelemetry(context)) trackEvaluation(key, evaluation, evaluationTimestampMs)
         val providerEvaluation = ProviderEvaluation(
             value = value(details.value),
             variant = details.variant,
-            reason = details.reason?.name,
+            reason = evaluation.reason,
             errorCode = evaluation.errorCode?.let { openFeatureErrorCode(it) },
             errorMessage = details.errorMessage,
             metadata = metadata.toEvaluationMetadata()
         )
         if (hasDecision) {
-            exposureDecisions.register(providerEvaluation.metadata, hookFeatures, evaluation.context, recordExposure)
+            exposureDecisions.register(
+                providerEvaluation.metadata,
+                hookFeatures,
+                evaluation.context,
+                dependencies,
+                recordExposure
+            )
         }
         return providerEvaluation
+    }
+
+    /**
+     * The exposure decisions of the prerequisites that the served allocation selected. Like the browser, only a served
+     * value exposes its prerequisites. As for the requested flag, only a prerequisite whose allocation logs exposures
+     * carries the configuration ID.
+     */
+    private fun dependencyDecisions(
+        evaluation: _FlagsCoreInternalProxy.Evaluation<*>,
+        evaluationTimestampMs: Long
+    ): List<ExposureDecisions.Dependency> = evaluation.dependencies.mapNotNull { dependency ->
+        val isServed = evaluation.errorCode == null && evaluation.details.variant != null
+        val flag = dependency.flag?.takeIf { isServed && dependency.isSelected } ?: return@mapNotNull null
+        val configurationId = evaluation.configurationId?.takeIf { flag.doLog }
+        val isRecorded = tracking.isExposureRecorded(dependency.flagKey, flag, evaluation.context, configurationId)
+        val recordExposure: (() -> Boolean?)? = if (isRecorded != null) {
+            {
+                tracking.recordExposure(
+                    dependency.flagKey,
+                    flag,
+                    evaluation.context,
+                    configurationId,
+                    evaluationTimestampMs
+                )
+            }
+        } else {
+            null
+        }
+        ExposureDecisions.Dependency(
+            dependency.flagKey,
+            flag.variationKey,
+            flag.allocationKey,
+            ExposureDecisions.Decision(dependency.hookFeatures, evaluation.context, recordExposure = recordExposure)
+        )
+    }
+
+    /**
+     * Sends the evaluation events and the RUM flag evaluations. Like the browser, the events of the prerequisites come
+     * first, failed ones included, and a served value also sends the RUM evaluations of the selected prerequisites.
+     */
+    private fun trackEvaluation(
+        key: String,
+        evaluation: _FlagsCoreInternalProxy.Evaluation<*>,
+        evaluationTimestampMs: Long
+    ) {
+        val consent = evaluation.details.flagMetadata[OBSERVE_FULL_EVALUATION_DATA] == true
+        for (dependency in evaluation.dependencies) {
+            tracking.trackEvaluationEvent(
+                dependency.flagKey,
+                dependency.flag,
+                evaluation.context,
+                dependency.errorCode,
+                observeFullEvaluationData = consent,
+                evaluationTimestampMs = evaluationTimestampMs
+            )
+        }
+        tracking.trackEvaluationEvent(
+            key,
+            evaluation.flag,
+            evaluation.context,
+            evaluation.errorCode,
+            observeFullEvaluationData = consent,
+            evaluationTimestampMs = evaluationTimestampMs
+        )
+        val variant = evaluation.details.variant
+        if (evaluation.errorCode == null && variant != null) {
+            for (dependency in evaluation.dependencies) {
+                val dependencyVariant = dependency.flag?.variationKey
+                if (dependency.isSelected && dependencyVariant != null) {
+                    tracking.trackRumEvaluation(dependency.flagKey, dependencyVariant)
+                }
+            }
+            tracking.trackRumEvaluation(key, variant)
+        }
     }
 
     /**

@@ -12,6 +12,7 @@ import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags._FlagsTrackingInternalProxy
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.UnparsedFlag
+import com.datadog.android.flags.openfeature.CoreProviderFixtures.DEPENDENT_RULES_WIRE
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.PRECOMPUTED_WIRE
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.RULES_WIRE
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.STATIC_FLAG
@@ -58,6 +59,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -415,6 +417,123 @@ internal class DatadogCoreProviderTrackingTest {
 
     // endregion
 
+    // region Prerequisite flags
+
+    @Test
+    fun `M send the prerequisite's events first W getBooleanEvaluation() {flag with a prerequisite}`() = runTest {
+        // Like the browser: the evaluation event and the RUM evaluation of each prerequisite come before the flag's.
+        val provider = provider(DEPENDENT_RULES_WIRE)
+        provider.initialize(usSubject())
+
+        // When
+        val result = provider.getBooleanEvaluation(GATE, false, usSubject())
+
+        // Then
+        assertThat(result.value).isTrue()
+        val trackedContext = EvaluationContext("user-1", mapOf("country" to "US"))
+        inOrder(mockTracking) {
+            verify(mockTracking)
+                .trackEvaluationEvent(eq(LEAF), any(), eq(trackedContext), isNull(), eq(false), eq(fakeNowMs))
+            verify(mockTracking)
+                .trackEvaluationEvent(eq(GATE), any(), eq(trackedContext), isNull(), eq(false), eq(fakeNowMs))
+            verify(mockTracking).trackRumEvaluation(LEAF, "on")
+            verify(mockTracking).trackRumEvaluation(GATE, "on")
+        }
+    }
+
+    @Test
+    fun `M record the prerequisite's exposure first W getBooleanDetails() {flag with a prerequisite}`() = runTest {
+        // Like the browser: the exposure of the selected prerequisite is recorded, and passed to the ExposureHook,
+        // before the flag's.
+        start(provider(DEPENDENT_RULES_WIRE), usSubject())
+
+        // When
+        val details = OpenFeatureAPI.getClient().getBooleanDetails(GATE, false)
+
+        // Then
+        assertThat(details.value).isTrue()
+        assertThat(sentExposures.map { it.substringBefore('|') }).containsExactly(LEAF, GATE)
+        assertThat(exposureEvaluations.map { it.flagKey }).containsExactly(LEAF, GATE)
+        assertThat(exposureEvaluations.map { it.allocationKey }).containsExactly("leaf-allocation", "gate-allocation")
+        assertThat(exposureEvaluations.map { it.shouldSend() }).containsExactly(true, true)
+    }
+
+    @Test
+    fun `M record the prerequisite's exposure W getBooleanDetails() {flag that does not log exposures}`() = runTest {
+        // The flag's allocation does not log exposures, but the prerequisite's does. Its exposure still has the
+        // configuration ID.
+        start(provider(DEPENDENT_RULES_WIRE), usSubject())
+
+        // When
+        OpenFeatureAPI.getClient().getBooleanDetails(QUIET_GATE, false)
+
+        // Then
+        val entry = sentExposures.single().split('|')
+        assertThat(entry.first()).isEqualTo(LEAF)
+        assertThat(entry.last()).isNotEqualTo("null")
+        assertThat(exposureEvaluations.map { it.flagKey }).containsExactly(LEAF, QUIET_GATE)
+        assertThat(exposureEvaluations.map { it.isExposure }).containsExactly(true, false)
+    }
+
+    @Test
+    fun `M send the failed prerequisite's evaluation event W getBooleanEvaluation() {missing prerequisite}`() =
+        runTest {
+            // Like the browser: a failed prerequisite has its evaluation event, and the flag exposes nothing.
+            val provider = provider(DEPENDENT_RULES_WIRE)
+            provider.initialize(usSubject())
+
+            // When
+            val result = provider.getBooleanEvaluation(BROKEN_GATE, false, usSubject())
+
+            // Then
+            assertThat(result.errorCode).isEqualTo(ErrorCode.GENERAL)
+            inOrder(mockTracking) {
+                verify(mockTracking).trackEvaluationEvent(
+                    eq("missing-flag"),
+                    isNull(),
+                    any(),
+                    eq("FLAG_NOT_FOUND"),
+                    eq(false),
+                    eq(fakeNowMs)
+                )
+                verify(mockTracking)
+                    .trackEvaluationEvent(eq(BROKEN_GATE), isNull(), any(), eq("GENERAL"), eq(false), eq(fakeNowMs))
+            }
+            verify(mockTracking, never()).trackRumEvaluation(any(), any())
+            verify(mockTracking, never()).isExposureRecorded(any(), any(), any(), anyOrNull())
+        }
+
+    @Test
+    fun `M send no prerequisite event W getBooleanEvaluation() {subject opted out of telemetry}`() = runTest {
+        // Given
+        val optedOut = optedOutSubject(Value.Boolean(true))
+        val provider = provider(DEPENDENT_RULES_WIRE, telemetryOptOut = true)
+        provider.initialize(optedOut)
+
+        // When
+        provider.getBooleanEvaluation(GATE, false, optedOut)
+
+        // Then
+        verify(mockTracking, never()).trackEvaluationEvent(any(), anyOrNull(), any(), anyOrNull(), any(), any())
+        verify(mockTracking, never()).trackRumEvaluation(any(), any())
+    }
+
+    @Test
+    fun `M report the exact reason W getBooleanEvaluation() {split without a known reason}`() = runTest {
+        // Like the browser, the reason is UNKNOWN, which the SDK's ResolutionReason has no case for.
+        val provider = provider(DEPENDENT_RULES_WIRE)
+        provider.initialize(usSubject())
+
+        // When
+        val result = provider.getBooleanEvaluation(UNKNOWN_REASON, false, usSubject())
+
+        // Then
+        assertThat(result.value).isTrue()
+        assertThat(result.reason).isEqualTo("UNKNOWN")
+    }
+
+    // endregion
+
     // region Evaluation telemetry opt-out
 
     @Test
@@ -542,5 +661,12 @@ internal class DatadogCoreProviderTrackingTest {
 
     private companion object {
         const val LATCH_TIMEOUT_S = 5L
+
+        // The flags of DEPENDENT_RULES_WIRE.
+        const val LEAF = "leaf"
+        const val GATE = "gate"
+        const val QUIET_GATE = "quiet-gate"
+        const val BROKEN_GATE = "broken-gate"
+        const val UNKNOWN_REASON = "unknown-reason"
     }
 }

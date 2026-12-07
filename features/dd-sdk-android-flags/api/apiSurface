@@ -62,6 +62,7 @@ class com.datadog.android.flags._FlagsCoreInternalProxy
   fun <T: Any> evaluate(flagKey: String, defaultValue: T, context: Map<String, Any?>): Evaluation<T>
   class Configuration
   class Evaluation<T: Any>
+  class DependencyEvaluation
   class Failure
   sealed interface Event
     object Ready : Event

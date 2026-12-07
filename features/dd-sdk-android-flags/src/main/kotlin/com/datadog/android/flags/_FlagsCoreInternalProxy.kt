@@ -104,7 +104,12 @@ class _FlagsCoreInternalProxy(
             evaluation.details,
             evaluation.flag,
             evaluation.errorCode,
-            PortableContext.toEvaluationContext(jsonContext)
+            PortableContext.toEvaluationContext(jsonContext),
+            evaluation.reason,
+            evaluation.dependencies.map {
+                DependencyEvaluation(it.flagKey, it.flag, it.errorCode, it.isSelected, it.hookFeatures)
+            },
+            evaluation.configurationId
         )
     }
 
@@ -126,12 +131,39 @@ class _FlagsCoreInternalProxy(
      * be `TARGETING_KEY_MISSING`.
      * @property context the evaluated context for [_FlagsTrackingInternalProxy], without the assignment token. Strings
      * are kept, and other values are their `JSON.stringify` text, as the precomputed fetch sends them.
+     * @property reason the exact reason, as the browser reports it. [ResolutionDetails.reason] has no case for an
+     * unknown or future reason, such as `UNKNOWN`.
+     * @property dependencies the prerequisite flags that a rules evaluation reached, in the order their evaluation
+     * completed, failed ones included. Empty for a precomputed evaluation.
+     * @property configurationId the ID of the installed configuration, for the exposures of [dependencies]: unlike
+     * [details], it is there also when the requested flag does not log exposures.
      */
     class Evaluation<T : Any> internal constructor(
         val details: ResolutionDetails<T>,
         val flag: UnparsedFlagWithConsent?,
         val errorCode: String?,
-        val context: EvaluationContext
+        val context: EvaluationContext,
+        val reason: String?,
+        val dependencies: List<DependencyEvaluation>,
+        val configurationId: String?
+    )
+
+    /**
+     * One prerequisite flag of a rules evaluation, like the browser's dependency evaluations.
+     *
+     * @property flagKey the key of the prerequisite flag.
+     * @property flag its assignment, or null when it failed or no allocation served it.
+     * @property errorCode the exact error code when it failed, or null.
+     * @property isSelected whether the served allocation of the requested flag selected it, so that its exposure
+     * belongs to that assignment.
+     * @property hookFeatures the `HOOK` features of its split.
+     */
+    class DependencyEvaluation internal constructor(
+        val flagKey: String,
+        val flag: UnparsedFlagWithConsent?,
+        val errorCode: String?,
+        val isSelected: Boolean,
+        val hookFeatures: Map<String, Any>
     )
 
     /**
