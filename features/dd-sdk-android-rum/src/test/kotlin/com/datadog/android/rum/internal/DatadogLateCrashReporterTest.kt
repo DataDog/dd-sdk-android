@@ -53,6 +53,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -1420,7 +1421,47 @@ internal class DatadogLateCrashReporterTest {
     }
 
     @Test
-    fun `M not send anything W handleAnrCrash() { empty threads dump }`(
+    fun `M use the crashed thread stack W handleAnrCrash() { main thread not named main }`(
+        @Forgery viewEvent: ViewEvent,
+        forge: Forge
+    ) {
+        // Given
+        val fakeViewEvent = viewEvent.copy(
+            date = fakeCurrentTimeMs - forge.aLong(
+                min = 0L,
+                max = DatadogLateCrashReporter.VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD - 1000
+            )
+        )
+        val fakeTimestamp = fakeViewEvent.date + forge.aLong(min = 1L, max = 1000000L)
+        val fakeViewEventJson = fakeViewEvent.toJson().asJsonObject
+        whenever(mockRumEventDeserializer.deserialize(fakeViewEventJson)) doReturn fakeViewEvent
+
+        // debuggerd native-only traces name the main thread after the process, not "main"
+        val otherThreads = forge.aList { getForgery<ThreadDump>() }
+            .map { it.copy(name = forge.anAlphabeticalString(), crashed = false) }
+        val crashedThread = forge.getForgery<ThreadDump>()
+            .copy(name = forge.anAlphabeticalString(), crashed = true)
+        val fakeThreadsDump = forge.shuffle(otherThreads + crashedThread)
+        whenever(mockAndroidTraceParser.parse(any())) doReturn fakeThreadsDump
+        val mockAnrExitInfo = mock<ApplicationExitInfo>().apply {
+            whenever(traceInputStream) doReturn mock()
+            whenever(timestamp) doReturn fakeTimestamp
+        }
+
+        // When
+        testedHandler.handleAnrCrash(mockAnrExitInfo, fakeViewEventJson, mockRumWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            ErrorEventAssert.assertThat(firstValue as ErrorEvent)
+                .hasStackTrace(crashedThread.stack)
+                .hasThreads(fakeThreadsDump)
+        }
+    }
+
+    @Test
+    fun `M send RUM error without threads W handleAnrCrash() { empty threads dump }`(
         @Forgery viewEvent: ViewEvent,
         forge: Forge
     ) {
@@ -1454,11 +1495,19 @@ internal class DatadogLateCrashReporterTest {
         testedHandler.handleAnrCrash(mockAnrExitInfo, fakeViewEventJson, mockRumWriter)
 
         // Then
-        verifyNoInteractions(mockRumWriter)
+        verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
+        argumentCaptor<Any> {
+            verify(mockRumWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            val errorEvent = firstValue as ErrorEvent
+            assertThat(errorEvent.error.category).isEqualTo(ErrorEvent.Category.ANR)
+            assertThat(errorEvent.error.isCrash).isTrue()
+            assertThat(errorEvent.error.stack).isEmpty()
+            assertThat(errorEvent.error.threads).isNull()
+        }
     }
 
     @Test
-    fun `M not send anything W handleAnrCrash() {cannot open trace information, IOException,IllegalArgumentException }`(
+    fun `M send RUM error without threads W handleAnrCrash() { opening trace throws }`(
         @LongForgery(min = 1) fakeTimestamp: Long,
         @Forgery viewEvent: ViewEvent,
         forge: Forge
@@ -1492,7 +1541,15 @@ internal class DatadogLateCrashReporterTest {
         testedHandler.handleAnrCrash(mockAnrExitInfo, fakeViewEventJson, mockRumWriter)
 
         // Then
-        verifyNoInteractions(mockRumWriter)
+        verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
+        argumentCaptor<Any> {
+            verify(mockRumWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            val errorEvent = firstValue as ErrorEvent
+            assertThat(errorEvent.error.category).isEqualTo(ErrorEvent.Category.ANR)
+            assertThat(errorEvent.error.isCrash).isTrue()
+            assertThat(errorEvent.error.stack).isEmpty()
+            assertThat(errorEvent.error.threads).isNull()
+        }
 
         argumentCaptor<() -> String> {
             verify(mockInternalLogger).log(
@@ -1508,7 +1565,7 @@ internal class DatadogLateCrashReporterTest {
     }
 
     @Test
-    fun `M not send anything W handleAnrCrash() { cannot open trace information, null }`(
+    fun `M send RUM error without threads W handleAnrCrash() { cannot open trace information, null }`(
         @LongForgery(min = 1) fakeTimestamp: Long,
         @Forgery viewEvent: ViewEvent,
         forge: Forge
@@ -1541,7 +1598,15 @@ internal class DatadogLateCrashReporterTest {
         testedHandler.handleAnrCrash(mockAnrExitInfo, fakeViewEventJson, mockRumWriter)
 
         // Then
-        verifyNoInteractions(mockRumWriter)
+        verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
+        argumentCaptor<Any> {
+            verify(mockRumWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            val errorEvent = firstValue as ErrorEvent
+            assertThat(errorEvent.error.category).isEqualTo(ErrorEvent.Category.ANR)
+            assertThat(errorEvent.error.isCrash).isTrue()
+            assertThat(errorEvent.error.stack).isEmpty()
+            assertThat(errorEvent.error.threads).isNull()
+        }
 
         argumentCaptor<() -> String> {
             verify(mockInternalLogger).log(
