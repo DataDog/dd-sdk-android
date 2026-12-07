@@ -152,6 +152,34 @@ internal class RasterizerBitmapTest {
     }
 
     @Test
+    fun `M return null and report once W rasterize() { background fails to draw }`() {
+        // Given
+        val fakeError = IllegalArgumentException("Software rendering doesn't support hardware bitmaps")
+        val mockBackground: Drawable = mock()
+        whenever(mockBackground.draw(any())).thenThrow(fakeError)
+        whenever(mockSoftwareDrawableResolver.resolve(mockBackground)).thenReturn(mockBackground)
+        val testedRasterizer = DefaultViewBackgroundRasterizer(mockInternalLogger, mockSoftwareDrawableResolver)
+
+        mockStatic(Bitmap::class.java).use { factory ->
+            factory.`when`<Bitmap> { Bitmap.createBitmap(100, 40, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val result = testedRasterizer.rasterize(backgroundView(100, 40, mockBackground))
+
+                // Then
+                assertThat(result).isNull()
+                mockInternalLogger.verifyLog(
+                    InternalLogger.Level.WARN,
+                    InternalLogger.Target.MAINTAINER,
+                    "Failed to rasterize view background for pixel-fallback capture",
+                    throwable = fakeError,
+                    onlyOnce = true
+                )
+            }
+        }
+    }
+
+    @Test
     fun `M draw the icon at its bounds origin without changing its bounds W rasterize() { compound drawable }`() {
         // Given
         val mockDrawable: Drawable = mock()
@@ -200,6 +228,35 @@ internal class RasterizerBitmapTest {
                 val (width, height) = fakeSizes.single()
                 assertThat(PixelCaptureEligibility.exceedsRasterBudget(width, height)).isFalse()
                 verify(canvases.constructed().single()).scale(width / 4000f, height / 4000f)
+            }
+        }
+    }
+
+    @Test
+    fun `M return null and report once W rasterize() { compound drawable fails to draw }`() {
+        // Given
+        val fakeError = IllegalArgumentException("Software rendering doesn't support hardware bitmaps")
+        val mockDrawable: Drawable = mock()
+        whenever(mockDrawable.bounds).thenReturn(Rect())
+        whenever(mockDrawable.draw(any())).thenThrow(fakeError)
+        whenever(mockSoftwareDrawableResolver.resolve(mockDrawable)).thenReturn(mockDrawable)
+        val testedRasterizer = DefaultCompoundDrawableRasterizer(mockInternalLogger, mockSoftwareDrawableResolver)
+
+        mockStatic(Bitmap::class.java).use { factory ->
+            factory.`when`<Bitmap> { Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val result = testedRasterizer.rasterize(mockDrawable, 20, 20)
+
+                // Then
+                assertThat(result).isNull()
+                mockInternalLogger.verifyLog(
+                    InternalLogger.Level.WARN,
+                    InternalLogger.Target.MAINTAINER,
+                    "Failed to rasterize compound drawable for pixel-fallback capture",
+                    throwable = fakeError,
+                    onlyOnce = true
+                )
             }
         }
     }
