@@ -509,8 +509,9 @@ internal class RulesConfigurationDecoderTest {
     private fun bytesOf(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
 
     companion object {
-        // The rules response of the browser SDK fixture `rules-v1-wire.json`, so both SDKs decode the same bytes.
-        private const val BROWSER_RULES_FIXTURE = "rules/browser-rules.binpb"
+        // The rules response of the browser SDK fixture `rules-v1-wire.json`, so both SDKs decode the same bytes. It is
+        // fetched from openfeature-js-client at the commit pinned in `ci/feature-flags-precomputed-fixtures.json`.
+        private const val BROWSER_RULES_FIXTURE = "browser-rules/browser-rules.binpb"
 
         // `rules/all-fields.txtpb`, encoded by protoc. It uses every message, field, oneof case and enum.
         private const val ALL_FIELDS_FIXTURE = "rules/all-fields.binpb"

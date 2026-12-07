@@ -19,6 +19,18 @@
       "path": "ufc-protobuf-decoding/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/ufc-protobuf-decoding",
       "commit": "c40dad7e495ea2ccb164b96bbc100b7104f18a7d"
+    },
+    {
+      "name": "browser-rules",
+      "repository": "https://github.com/DataDog/openfeature-js-client.git",
+      "format": "base64-field",
+      "path": "packages/browser/test/data/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/browser-rules",
+      "commit": "006a8b42b1968c1576e379cb7d528d1c05bf44cf",
+      "files": {
+        "packages/browser/test/data/rules-v1-wire.json": "browser-rules.binpb"
+      },
+      "field": "rules.response"
     }
   ]
 }
