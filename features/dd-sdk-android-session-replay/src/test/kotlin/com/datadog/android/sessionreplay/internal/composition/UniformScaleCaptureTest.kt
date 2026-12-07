@@ -141,6 +141,24 @@ internal class UniformScaleCaptureTest {
     }
 
     @Test
+    fun `M scale the compound drawable placement W traverseWindow`() {
+        // Given
+        defaults()
+        val stubDrawable: Drawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect(0, 0, 10, 10))
+        whenever(stubText.compoundDrawables).thenReturn(arrayOf(stubDrawable, null, null, null))
+
+        // When
+        val fakeCopy = capture()
+        val fakeResult = checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeGeneration))
+
+        // Then
+        val fakeIcon = fakeResult.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>().single()
+        assertThat(fakeIcon.bounds).isEqualTo(CapturedBounds(28, 50, 20, 20))
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
     fun `M resolve a scaled descendant from its parent W traverseWindow`() {
         // Given
         defaults()
