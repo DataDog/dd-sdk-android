@@ -652,6 +652,7 @@ internal class ViewForegroundCaptureTest {
     fun `M log the failure once W resolve {drawing fails}`() {
         // Given
         val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect())
         val fakeError = IllegalStateException("draw")
         val mockSample = sampleOf(stubDrawable)
         whenever(mockSample.draw(any())).thenThrow(fakeError)
@@ -674,9 +675,10 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M sample a copy and leave the live drawable untouched W resolve`() {
+    fun `M sample a copy and leave the live drawable untouched W resolve {drawable has no bounds yet}`() {
         // Given
         val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect())
         val fakeState = intArrayOf(1, 2)
         val mockFilter: ColorFilter = mock()
         whenever(stubDrawable.state).thenReturn(fakeState)
@@ -707,9 +709,60 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M release the color sample W resolve {drawing fails}`() {
+    fun `M draw the live drawable over its bounds W resolve`() {
         // Given
         val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect(10, 20, 110, 70))
+        val mockBitmap: Bitmap = mock()
+        whenever(mockBitmap.getPixel(0, 0)).thenReturn(0x8000ff00.toInt())
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use { fakeCanvases ->
+                // When
+                val fakeResult = DefaultForegroundColorResolver(mock()).resolve(stubDrawable)
+
+                // Then
+                assertThat(fakeResult).isEqualTo(0x8000ff00.toInt())
+                val mockCanvas = fakeCanvases.constructed().single()
+                inOrder(mockCanvas, stubDrawable) {
+                    verify(mockCanvas).scale(0.01f, 0.02f)
+                    verify(mockCanvas).translate(-10f, -20f)
+                    verify(stubDrawable).draw(mockCanvas)
+                }
+                verify(stubDrawable, never()).setBounds(any(), any(), any(), any())
+                verify(stubDrawable, never()).setBounds(any<Rect>())
+                verify(stubDrawable, never()).setState(any())
+                verify(stubDrawable, never()).setColorFilter(any<ColorFilter>())
+                verify(mockBitmap).recycle()
+            }
+        }
+    }
+
+    @Test
+    fun `M release the color sample W resolve {drawing the live drawable fails}`() {
+        // Given
+        val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect(0, 0, 100, 50))
+        whenever(stubDrawable.draw(any())).thenThrow(IllegalStateException("draw"))
+        val mockBitmap: Bitmap = mock()
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val fakeResult = DefaultForegroundColorResolver(mock()).resolve(stubDrawable)
+
+                // Then
+                assertThat(fakeResult).isNull()
+                verify(mockBitmap).recycle()
+            }
+        }
+    }
+
+    @Test
+    fun `M release the color sample W resolve {drawing the copy fails}`() {
+        // Given
+        val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect())
         val mockSample = sampleOf(stubDrawable)
         whenever(mockSample.draw(any())).thenThrow(IllegalStateException("draw"))
         val mockBitmap: Bitmap = mock()
@@ -729,9 +782,10 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M return null W resolve {drawable has no constant state}`() {
+    fun `M return null W resolve {drawable has no bounds and no constant state}`() {
         // Given
         val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect())
 
         // When
         val fakeResult = DefaultForegroundColorResolver(mock()).resolve(stubDrawable)
