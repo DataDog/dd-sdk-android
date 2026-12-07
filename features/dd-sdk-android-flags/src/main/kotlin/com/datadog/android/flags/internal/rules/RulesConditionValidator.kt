@@ -30,6 +30,10 @@ internal class RulesConditionValidator(private val configuration: RulesConfigura
     }
     private val patterns = Array<Pattern?>(configuration.regexes.size) { null }
 
+    // A null pattern can also be an invalid regex, so this says which regexes were compiled already: like the browser
+    // SDK, each one compiles once, valid or not.
+    private val isCompiled = BooleanArray(configuration.regexes.size)
+
     // The nesting depth of each condition: 1 for a leaf.
     private val depths = IntArray(configuration.conditions.size) { 1 }
     private val conditionErrors = Array<String?>(configuration.conditions.size) { null }
@@ -128,7 +132,10 @@ internal class RulesConditionValidator(private val configuration: RulesConfigura
 
     private fun regexError(regexIndex: Int): String? {
         val source = configuration.regexes.getOrNull(regexIndex)
-        if (source != null && patterns[regexIndex] == null) patterns[regexIndex] = RulesRegex.compile(source)
+        if (source != null && !isCompiled[regexIndex]) {
+            patterns[regexIndex] = RulesRegex.compile(source)
+            isCompiled[regexIndex] = true
+        }
         return if (patterns.getOrNull(regexIndex) == null) "Invalid regular expression" else null
     }
 
