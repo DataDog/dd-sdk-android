@@ -134,7 +134,7 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
             bitmap?.recycle()
             internalLogger.log(
                 InternalLogger.Level.WARN,
-                InternalLogger.Target.TELEMETRY,
+                InternalLogger.Target.MAINTAINER,
                 { "Failed to rasterize view foreground" },
                 e,
                 onlyOnce = true
@@ -221,7 +221,7 @@ internal class DefaultForegroundColorResolver(private val internalLogger: Intern
         } catch (e: Exception) {
             internalLogger.log(
                 InternalLogger.Level.WARN,
-                InternalLogger.Target.TELEMETRY,
+                InternalLogger.Target.MAINTAINER,
                 { "Failed to resolve foreground color" },
                 e,
                 onlyOnce = true
