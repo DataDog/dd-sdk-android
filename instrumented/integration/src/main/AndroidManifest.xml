@@ -33,6 +33,9 @@
             android:name=".rum.TimeseriesTrackingPlaygroundActivity"
             android:label="@string/rum_activity_timeseries_end_to_end" />
         <activity
+            android:name=".rum.NavigationTrackingPlaygroundActivity"
+            android:label="@string/rum_activity_navigation_end_to_end" />
+        <activity
             android:name=".rum.KioskSplashPlaygroundActivity"
             android:label="@string/activity_kiosk_end_to_end"
             android:windowSoftInputMode="adjustResize"/>

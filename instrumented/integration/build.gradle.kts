@@ -124,6 +124,7 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.kotlinRuntime)
     implementation(libs.bundles.androidXSupportBase)
+    implementation(libs.bundles.androidXNavigation)
     implementation(libs.elmyr)
     implementation(libs.leakCanaryAndroid)
 
@@ -145,6 +146,7 @@ dependencies {
     androidTestImplementation(libs.assertJ)
     androidTestImplementation(libs.bundles.integrationTests)
     androidTestImplementation(libs.okHttpMock)
+    androidTestImplementation(libs.androidXWorkManager)
     androidTestImplementation(project(":features:dd-sdk-android-trace-internal"))
     androidTestImplementation(testFixtures(project(":features:dd-sdk-android-trace")))
     if (project.hasProperty(com.datadog.gradle.Properties.USE_API21_JAVA_BACKPORT)) {

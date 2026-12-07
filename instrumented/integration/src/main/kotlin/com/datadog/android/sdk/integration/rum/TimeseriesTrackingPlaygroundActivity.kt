@@ -9,21 +9,19 @@ package com.datadog.android.sdk.integration.rum
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.Context
 import android.os.Bundle
 import com.datadog.android.Datadog
 import com.datadog.android.api.SdkCore
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.rum.DdRumContentProvider
 import com.datadog.android.rum.ExperimentalRumApi
-import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.Rum
-import com.datadog.android.rum.internal.domain.scope.RumSessionScope
-import com.datadog.android.rum.internal.monitor.DatadogRumMonitor
 import com.datadog.android.rum.timeseries.TimeseriesConfiguration
 import com.datadog.android.rum.timeseries.TimeseriesType
 import com.datadog.android.rum.tracking.ActivityViewTrackingStrategy
 import com.datadog.android.sdk.integration.RuntimeConfig
 import com.datadog.android.sdk.utils.getTrackingConsent
-import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalRumApi::class)
 internal class TimeseriesTrackingPlaygroundActivity : Activity() {
@@ -31,48 +29,8 @@ internal class TimeseriesTrackingPlaygroundActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val sdkCore = checkNotNull(
-            Datadog.initialize(
-                this,
-                RuntimeConfig.configBuilder().build(),
-                intent.getTrackingConsent()
-            )
-        )
-
-        DdRumContentProvider.processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-
-        val timeseriesConfiguration = TimeseriesConfiguration(
-            setOf(TimeseriesType.CPU, TimeseriesType.MEMORY),
-            bufferSize = BUFFER_SIZE,
-            samplingIntervalMs = TimeseriesConfiguration.DEFAULT_SAMPLING_INTERVAL_MS,
-            viewTransitionDelayMs = TimeseriesConfiguration.BACKGROUND_TRANSITION_DELAY_MS
-        )
-
-        Rum.enable(
-            sdkCore = sdkCore,
-            rumConfiguration = RuntimeConfig.rumConfigBuilder()
-                .useViewTrackingStrategy(ActivityViewTrackingStrategy(trackExtras = false))
-                .setTimeseriesConfiguration(timeseriesConfiguration)
-                // These events also trigger session expiry checks and could mask a broken timeseries notifier.
-                .trackLongTasks(0)
-                .trackNonFatalAnrs(false)
-                .build()
-        )
-        shortenSessionInactivity(sdkCore)
-    }
-
-    // The SDK has no setting for the inactivity timeout, so the test patches the active session and the expiry
-    // checker in place to avoid waiting the default 15 minutes. This reaches into private SDK state and must be
-    // updated if RumSessionScope.sessionInactivityNanos is renamed.
-    private fun shortenSessionInactivity(sdkCore: SdkCore) {
-        val monitor = GlobalRumMonitor.get(sdkCore) as DatadogRumMonitor
-        val inactivityField = RumSessionScope::class.java.getDeclaredField("sessionInactivityNanos")
-            .apply { isAccessible = true }
-        synchronized(monitor.rootScope) {
-            monitor.rootScope.childScopes.forEach {
-                inactivityField.setLong(it, TimeUnit.MILLISECONDS.toNanos(SESSION_INACTIVITY_MS))
-            }
-            monitor.sessionExpirationChecker.checkIntervalMs = SESSION_EXPIRATION_CHECK_INTERVAL_MS
+        if (!intent.getBooleanExtra(EXTRA_DEFER_SDK_INITIALIZATION, false)) {
+            initializeSdk(this, intent.getTrackingConsent())
         }
     }
 
@@ -84,5 +42,45 @@ internal class TimeseriesTrackingPlaygroundActivity : Activity() {
         const val BUFFER_SIZE = 20
         const val SESSION_INACTIVITY_MS = 10_000L
         private const val SESSION_EXPIRATION_CHECK_INTERVAL_MS = SESSION_INACTIVITY_MS / 3
+
+        // Leaves the SDK uninitialized in onCreate, so that a test can initialize it once the activity is
+        // visible, as cross-platform SDKs do.
+        const val EXTRA_DEFER_SDK_INITIALIZATION = "defer_sdk_initialization"
+
+        fun initializeSdk(context: Context, trackingConsent: TrackingConsent): SdkCore {
+            val sdkCore = checkNotNull(
+                Datadog.initialize(
+                    context,
+                    RuntimeConfig.configBuilder().build(),
+                    trackingConsent
+                )
+            )
+
+            DdRumContentProvider.processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+
+            val timeseriesConfiguration = TimeseriesConfiguration(
+                setOf(TimeseriesType.CPU, TimeseriesType.MEMORY),
+                bufferSize = BUFFER_SIZE,
+                samplingIntervalMs = TimeseriesConfiguration.DEFAULT_SAMPLING_INTERVAL_MS,
+                viewTransitionDelayMs = TimeseriesConfiguration.BACKGROUND_TRANSITION_DELAY_MS
+            )
+
+            Rum.enable(
+                sdkCore = sdkCore,
+                rumConfiguration = RuntimeConfig.rumConfigBuilder()
+                    .useViewTrackingStrategy(ActivityViewTrackingStrategy(trackExtras = false))
+                    .setTimeseriesConfiguration(timeseriesConfiguration)
+                    // These events also trigger session expiry checks and could mask a broken timeseries notifier.
+                    .trackLongTasks(0)
+                    .trackNonFatalAnrs(false)
+                    .build()
+            )
+            shortenSessionInactivity(
+                sdkCore,
+                inactivityMs = SESSION_INACTIVITY_MS,
+                checkIntervalMs = SESSION_EXPIRATION_CHECK_INTERVAL_MS
+            )
+            return sdkCore
+        }
     }
 }
