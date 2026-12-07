@@ -101,8 +101,8 @@ internal class NewModelSerializationTest {
         val expectedIndex = ResourceEvent.Path.Long(fakeIndex).toJson()
 
         // When
-        val text = NewResourceEvent.Path.String.Builder().setItem(fakeValue).build()
-        val index = NewResourceEvent.Path.Long.Builder().setItem(fakeIndex).build()
+        val text = NewResourceEvent.Path.String.Builder(fakeValue).build()
+        val index = NewResourceEvent.Path.Long.Builder(fakeIndex).build()
         val textJson = NewResourceEvent.Path.JsonAdapter.toJson(text)
         val indexJson = NewResourceEvent.Path.JsonAdapter.toJson(index)
         val decodedText = NewResourceEvent.Path.JsonAdapter.fromJsonElement(textJson)

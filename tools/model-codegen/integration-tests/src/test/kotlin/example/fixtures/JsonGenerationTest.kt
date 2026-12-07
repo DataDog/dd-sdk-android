@@ -75,7 +75,7 @@ internal class JsonGenerationTest {
     @Test
     fun `M default additional properties to an empty map W build()`() {
         // When
-        val result = EventImpl.Payload.Builder().setName("Ada").setCounter(1L).setFlags(emptySet()).build()
+        val result = EventImpl.Payload.Builder(counter = 1L, flags = emptySet(), name = "Ada").build()
 
         // Then
         assertThat(result.attributes).isEmpty()
@@ -258,8 +258,8 @@ internal class JsonGenerationTest {
     @Test
     fun `M support variant names shadowing primitives W fromJson() and toJson()`() {
         // Given
-        val text = LegacyPathImpl.String.Builder().setItem("users").build()
-        val index = LegacyPathImpl.Long.Builder().setItem(42L).build()
+        val text = LegacyPathImpl.String.Builder("users").build()
+        val index = LegacyPathImpl.Long.Builder(42L).build()
 
         // When
         val restoredText =
@@ -346,7 +346,7 @@ internal class JsonGenerationTest {
     fun `M preserve original types in JSON only owners W toJson() and fromJsonElement()`() {
         // Given
         val source = JsonHolder(MixedChild("original"), listOf(MixedChild("list")))
-        val generated = MixedChildImpl.Builder().setValue("generated").build()
+        val generated = MixedChildImpl.Builder("generated").build()
 
         // When
         val json = JsonHolderJsonAdapter.toJson(source)
@@ -362,8 +362,8 @@ internal class JsonGenerationTest {
     @Test
     fun `M rewrite externally declared sealed variant parents W toJson() and fromJsonElement()`() {
         // Given
-        val circle: TopLevelShapeImpl = CircleImpl.Builder().setRadius(3L).build()
-        val rectangle: TopLevelShapeImpl = RectangleImpl.Builder().setWidth(2L).setHeight(4L).build()
+        val circle: TopLevelShapeImpl = CircleImpl.Builder(3L).build()
+        val rectangle: TopLevelShapeImpl = RectangleImpl.Builder(height = 4L, width = 2L).build()
 
         // When
         val circleJson = TopLevelShapeImplJsonAdapter.toJson(circle)
@@ -426,18 +426,19 @@ internal class JsonGenerationTest {
     }
 
     private fun event(extras: MutableMap<String, Any?> = linkedMapOf("custom" to "source")): EventImpl {
-        val payload = EventImpl.Payload.Builder().setName("Ada").setCounter(BigDecimal("1.25"))
-            .setFlags(setOf("a", "b")).setAttributes(mapOf("score" to 42L)).build()
-        return EventImpl.Builder().setBuildVersion(null).setPayload(payload)
-            .setPaths(
-                listOf(
-                    EventImpl.Path.Text.Builder().setItem("users").build(),
-                    EventImpl.Path.Index.Builder().setItem(3L).build(),
-                    EventImpl.Path.ObjectValue.Builder().setId("object").build()
-                )
-            )
-            .setState(EventImpl.State.OK).setLabels(mutableMapOf("a" to "b"))
-            .setShared(SharedImpl.Builder().setValue("shared").build()).setExtras(extras).build()
+        val payload = EventImpl.Payload.Builder(counter = BigDecimal("1.25"), flags = setOf("a", "b"), name = "Ada")
+            .setAttributes(mapOf("score" to 42L)).build()
+        return EventImpl.Builder(
+            labels = mutableMapOf("a" to "b"),
+            paths = listOf(
+                EventImpl.Path.Text.Builder("users").build(),
+                EventImpl.Path.Index.Builder(3L).build(),
+                EventImpl.Path.ObjectValue.Builder("object").build()
+            ),
+            payload = payload,
+            shared = SharedImpl.Builder("shared").build(),
+            state = EventImpl.State.OK
+        ).setExtras(extras).build()
     }
 
     private fun Number.asBigDecimal(): BigDecimal = BigDecimal(toString())

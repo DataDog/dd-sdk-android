@@ -23,3 +23,6 @@ private class BuilderOnlyTemplate(
         val count: Int
     )
 }
+
+@ModelCodegen(builder = true)
+private class OptionalBuilderTemplate(val note: String?)

@@ -86,10 +86,29 @@ to `ConstructorVisibility.INTERNAL` or `ConstructorVisibility.PUBLIC` to allow d
 construction. Unannotated nested models inherit that setting. JSON-only generation
 leaves the existing class and its constructor unchanged.
 
+Builders take all required properties in alphabetical order in their constructor.
+Required properties keep their non-null types; nullable properties start as `null`,
+and additional-properties maps start empty. `build()` passes these values directly
+to the model constructor, without `!!` or `checkNotNull`.
+
+Kotlin callers can assign public builder properties or use a factory:
+
+```kotlin
+val point = Point(x = 42L) {
+    x = 43L
+}
+```
+
+The factory takes the same required arguments followed by a `Builder.() -> Unit`
+lambda. It is an `operator fun invoke` on the model's companion, so nested models
+support the same syntax, such as `Event.Payload(...) { ... }`. The factory and
+property setters are `@JvmSynthetic`; Java callers use `new Point.Builder(42L)`
+and the fluent `setX(...)` methods. Property getters remain available to Java.
+
 The same annotation package also provides `JsonName`, `AdditionalProperties`,
 `JsonConstant`, `JsonEnumValue` and `JsonValue`. These describe wire names, flattened
 maps, fixed values, enum wire values and scalar/collection wrappers. Constructor
-property KDoc is copied to builder setters. Kotlin constructor default expressions
+property KDoc is copied to builder properties and setters. Kotlin constructor default expressions
 are not copied into generated models.
 
 ## Construction and output

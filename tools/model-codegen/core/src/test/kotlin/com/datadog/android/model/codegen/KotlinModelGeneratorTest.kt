@@ -7,13 +7,16 @@
 package com.datadog.android.model.codegen
 
 import com.squareup.kotlinpoet.ANY
+import com.squareup.kotlinpoet.AnnotationSpec
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.INT
 import com.squareup.kotlinpoet.KModifier
+import com.squareup.kotlinpoet.LambdaTypeName
 import com.squareup.kotlinpoet.MAP
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.STRING
 import com.squareup.kotlinpoet.TypeSpec
+import com.squareup.kotlinpoet.UNIT
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -21,6 +24,62 @@ import org.junit.jupiter.api.Test
 internal class KotlinModelGeneratorTest {
 
     private val testedGenerator = KotlinModelGenerator()
+
+    @Test
+    fun `M require alphabetical arguments and expose Kotlin builder API W generate`() {
+        // Given
+        val fakeProperty = model().properties.single()
+        val fakeProperties = listOf(
+            fakeProperty.copy(name = "zulu", jsonName = "zulu", doc = "The final value."),
+            fakeProperty.copy(name = "optional", jsonName = "optional", type = STRING.copy(nullable = true)),
+            fakeProperty.copy(name = "alpha", jsonName = "alpha", type = INT),
+            fakeProperty.copy(
+                name = "extras",
+                jsonName = "extras",
+                type = MAP.parameterizedBy(STRING, ANY.copy(nullable = true)),
+                additionalProperties = true
+            )
+        )
+        val fakeModel = model(generateClass = true, properties = fakeProperties)
+
+        // When
+        val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel))
+
+        // Then
+        val generatedType = files.single { it.name == "Record" }.members.filterIsInstance<TypeSpec>().single()
+        val builder = generatedType.typeSpecs.single { it.name == "Builder" }
+        val constructor = checkNotNull(builder.primaryConstructor)
+        assertThat(constructor.parameters.map { it.name }).containsExactly("alpha", "zulu")
+        assertThat(constructor.parameters.map { it.type }).containsExactly(INT, STRING)
+        assertThat(constructor.parameters.map { it.defaultValue }).containsOnlyNulls()
+        assertThat(builder.propertySpecs.associate { it.name to it.type })
+            .isEqualTo(fakeProperties.associate { it.name to it.type })
+        builder.propertySpecs.forEach { property ->
+            assertThat(property.mutable).isTrue()
+            assertThat(property.modifiers).doesNotContain(KModifier.PRIVATE, KModifier.INTERNAL, KModifier.PROTECTED)
+            val annotation = property.annotations.single()
+            assertThat(annotation.typeName).isEqualTo(ClassName("kotlin.jvm", "JvmSynthetic"))
+            assertThat(annotation.useSiteTarget).isEqualTo(AnnotationSpec.UseSiteTarget.SET)
+        }
+        assertThat(builder.propertySpecs.single { it.name == "zulu" }.initializer.toString()).isEqualTo("zulu")
+        assertThat(builder.propertySpecs.single { it.name == "zulu" }.kdoc.toString()).contains("The final value.")
+        assertThat(builder.propertySpecs.single { it.name == "optional" }.initializer.toString()).isEqualTo("null")
+        assertThat(builder.propertySpecs.single { it.name == "extras" }.initializer.toString()).isEqualTo("emptyMap()")
+        val companion = generatedType.typeSpecs.single { type -> type.funSpecs.any { it.name == "invoke" } }
+        val factory = companion.funSpecs.single()
+        assertThat(factory.modifiers).contains(KModifier.OPERATOR)
+        assertThat(factory.annotations.single().typeName).isEqualTo(ClassName("kotlin.jvm", "JvmSynthetic"))
+        assertThat(factory.parameters.map { it.name }).containsExactly("alpha", "zulu", "initializer")
+        assertThat(factory.parameters.map { it.type }).containsExactly(
+            INT,
+            STRING,
+            LambdaTypeName.get(receiver = fakeModel.targetName.nestedClass("Builder"), returnType = UNIT)
+        )
+        assertThat(factory.parameters.map { it.defaultValue }).containsOnlyNulls()
+        assertThat(factory.returnType).isEqualTo(fakeModel.targetName)
+        assertThat(factory.toString()).contains(").apply(initializer).build()")
+        assertThat(generatedType.toString()).doesNotContain("!!", "checkNotNull")
+    }
 
     @Test
     fun `M read required values without non-null assertions W generate`() {

@@ -7,18 +7,15 @@
 package example.fixtures.builder
 
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 internal class BuilderOnlyGenerationTest {
     @Test
     fun `M generate usable nested types without JSON W build()`() {
         // Given
-        val details = BuilderOnlyTemplateImpl.Details.Builder()
-            .setTags(listOf("mobile", "test"))
-            .setCount(0)
+        val details = BuilderOnlyTemplateImpl.Details.Builder(count = 0, tags = listOf("mobile", "test"))
             .build()
-        val testedBuilder = BuilderOnlyTemplateImpl.Builder()
+        val testedBuilder = BuilderOnlyTemplateImpl.Builder(details, "Initial", true)
 
         // When
         val displayNameResult = testedBuilder.setDisplayName("Example")
@@ -39,29 +36,26 @@ internal class BuilderOnlyGenerationTest {
     }
 
     @Test
-    fun `M reject missing required primitives W build()`() {
+    fun `M use public builder properties W build()`() {
         // Given
-        val testedBuilder = BuilderOnlyTemplateImpl.Details.Builder().setTags(emptyList())
+        val testedBuilder = BuilderOnlyTemplateImpl.Details.Builder(count = 1, tags = emptyList())
+        testedBuilder.count = 0
+        testedBuilder.tags = listOf("updated")
 
         // When
-        val failure = assertThrows(IllegalStateException::class.java) { testedBuilder.build() }
+        val result = testedBuilder.build()
 
         // Then
-        assertThat(failure).hasMessageContaining("count")
+        assertThat(result.count).isZero()
+        assertThat(result.tags).containsExactly("updated")
+        assertThat(testedBuilder.count).isZero()
     }
 
     @Test
     fun `M retain previous instances W build() {reused builder}`() {
         // Given
-        val testedBuilder = BuilderOnlyTemplateImpl.Builder()
-            .setDisplayName("Example")
-            .setEnabled(true)
-            .setDetails(
-                BuilderOnlyTemplateImpl.Details.Builder()
-                    .setTags(emptyList())
-                    .setCount(1)
-                    .build()
-            )
+        val details = BuilderOnlyTemplateImpl.Details.Builder(count = 1, tags = emptyList()).build()
+        val testedBuilder = BuilderOnlyTemplateImpl.Builder(details, "Example", true)
             .setNote("First")
 
         // When
@@ -72,5 +66,51 @@ internal class BuilderOnlyGenerationTest {
         assertThat(second).isNotSameAs(first)
         assertThat(first.note).isEqualTo("First")
         assertThat(second.note).isNull()
+    }
+
+    @Test
+    fun `M support Java fluent setters W create()`() {
+        // When
+        val result = BuilderJavaInterop.create()
+
+        // Then
+        assertThat(result.displayName).isEqualTo("Java")
+        assertThat(result.enabled).isFalse()
+        assertThat(result.note).isEqualTo("From Java")
+        assertThat(result.details.count).isEqualTo(2)
+        assertThat(result.details.tags).containsExactly("java")
+    }
+
+    @Test
+    fun `M build nested models with Kotlin factories W Details() and BuilderOnlyTemplateImpl()`() {
+        // When
+        val details = BuilderOnlyTemplateImpl.Details(count = 0, tags = emptyList()) {
+            count = 2
+            tags = listOf("kotlin")
+        }
+        val result = BuilderOnlyTemplateImpl(details, "Initial", false) {
+            displayName = "Kotlin"
+            enabled = true
+            note = "From Kotlin"
+        }
+
+        // Then
+        assertThat(result.displayName).isEqualTo("Kotlin")
+        assertThat(result.enabled).isTrue()
+        assertThat(result.note).isEqualTo("From Kotlin")
+        assertThat(result.details).isSameAs(details)
+        assertThat(details.count).isEqualTo(2)
+        assertThat(details.tags).containsExactly("kotlin")
+    }
+
+    @Test
+    fun `M build without required arguments W OptionalBuilderTemplateImpl()`() {
+        // When
+        val empty = OptionalBuilderTemplateImpl {}
+        val configured = OptionalBuilderTemplateImpl { note = "Optional" }
+
+        // Then
+        assertThat(empty.note).isNull()
+        assertThat(configured.note).isEqualTo("Optional")
     }
 }

@@ -13,18 +13,13 @@ internal class StableNamesTest {
     @Test
     fun `M preserve explicit generated names throughout the model graph W build()`() {
         // Given
-        val child: StableChild = StableChild.Builder().setValue("child").build()
-        val details: StableEvent.Details = StableEvent.Details.Builder().setId(42L).build()
-        val choice: StableEvent.Choice = StableEvent.Choice.Nested.Builder().setDetails(details).build()
+        val child: StableChild = StableChild.Builder("child").build()
+        val details: StableEvent.Details = StableEvent.Details.Builder(42L).build()
+        val choice: StableEvent.Choice = StableEvent.Choice.Nested.Builder(details).build()
         val children: Map<String, List<StableChild>> = mapOf("items" to listOf(child))
 
         // When
-        val result: StableEvent = StableEvent.Builder()
-            .setChild(child)
-            .setChildren(children)
-            .setDetails(details)
-            .setChoice(choice)
-            .build()
+        val result: StableEvent = StableEvent.Builder(child, children, choice, details).build()
 
         // Then
         assertThat(result.child).isSameAs(child)
@@ -36,13 +31,13 @@ internal class StableNamesTest {
     @Test
     fun `M preserve explicit generated names in codecs W toJson() and fromJsonElement()`() {
         // Given
-        val child = StableChild.Builder().setValue("child").build()
-        val source = StableEvent.Builder()
-            .setChild(child)
-            .setChildren(mapOf("items" to listOf(child)))
-            .setDetails(StableEvent.Details.Builder().setId(42L).build())
-            .setChoice(StableEvent.Choice.Text.Builder().setItem("text").build())
-            .build()
+        val child = StableChild.Builder("child").build()
+        val source = StableEvent.Builder(
+            child = child,
+            children = mapOf("items" to listOf(child)),
+            choice = StableEvent.Choice.Text.Builder("text").build(),
+            details = StableEvent.Details.Builder(42L).build()
+        ).build()
 
         // When
         val json = StableEvent.JsonAdapter.toJson(source)
