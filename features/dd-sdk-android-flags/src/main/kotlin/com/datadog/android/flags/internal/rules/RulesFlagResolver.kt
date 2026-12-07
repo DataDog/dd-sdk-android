@@ -34,6 +34,10 @@ internal class RulesFlagResolver(
 
     private val configuration = session.prepared.configuration
 
+    // The outcome of each condition evaluated for this flag, in all its allocations, as in the browser SDK. A condition
+    // that other conditions share is evaluated once, so a shared condition graph costs one read per condition.
+    private val outcomes = HashMap<Int, ConditionOutcome>()
+
     /** Returns the assignment of the first matching allocation, [RulesResolution.Unassigned], or a failure. */
     fun resolve(): RulesResolution = when {
         // Like the browser SDK: an invalid activation must not read as a missing one, which this mode excludes.
@@ -45,7 +49,7 @@ internal class RulesFlagResolver(
     private fun resolveAllocation(prepared: PreparedAllocation): RulesResolution? {
         val checkpoint = frame.checkpoint()
         val isTargeted = !isExcluded(prepared) && isInTimeRange(prepared) &&
-            (prepared.allocation.targetingConditionIndex?.let { matchesCondition(it) } ?: true)
+            (prepared.allocation.targetingConditionIndex?.let { conditionOutcome(it).matches } ?: true)
         val dependencyFailure = session.failure
         return when {
             dependencyFailure != null -> RulesResolution.Failed(RulesErrorCode.GENERAL, dependencyFailure.rootMessage)
@@ -72,35 +76,69 @@ internal class RulesFlagResolver(
         }
 
     /**
-     * Whether the condition at [index] matches. A condition that does not match removes the prerequisites that it
-     * selected. The validator limited the nesting depth.
+     * Evaluates the condition at [index], or returns its outcome from an earlier evaluation for this flag. A condition
+     * that does not match removes the prerequisites that it selected. Like the browser SDK, an earlier matching outcome
+     * selects its prerequisites again: a condition that did not match since then may have removed them. The validator
+     * limited the nesting depth. The caller reads [RulesEvaluationSession.failure] after it.
      */
-    private fun matchesCondition(index: Int): Boolean {
-        val checkpoint = frame.checkpoint()
-        val matches = when (val kind = configuration.conditions[index].kind) {
-            is Kind.AllOf -> kind.operands.conditionIndexes.all { session.failure == null && matchesCondition(it) }
-            is Kind.AnyOf -> kind.operands.conditionIndexes.any { session.failure == null && matchesCondition(it) }
-            is Kind.FlagEvaluationStringMembership -> matchesFlagEvaluation(kind.condition)
-            null -> false
-            else -> session.matcher.matches(kind)
+    private fun conditionOutcome(index: Int): ConditionOutcome {
+        val cached = outcomes[index]
+        if (cached != null) {
+            cached.traces.forEach { frame.select(it) }
+            return cached
         }
-        if (!matches) frame.rollback(checkpoint)
-        return matches && session.failure == null
+        val checkpoint = frame.checkpoint()
+        val outcome = when (val kind = configuration.conditions[index].kind) {
+            is Kind.AllOf -> allOf(kind.operands.conditionIndexes)
+            is Kind.AnyOf -> anyOf(kind.operands.conditionIndexes)
+            is Kind.FlagEvaluationStringMembership -> flagEvaluation(kind.condition)
+            null -> ConditionOutcome.NO_MATCH
+            else -> ConditionOutcome.of(session.matcher.matches(kind))
+        }
+        if (!outcome.matches) frame.rollback(checkpoint)
+        // A failure ends the evaluation of the flag, so its outcome is never read again.
+        if (session.failure == null) outcomes[index] = outcome
+        return outcome
     }
+
+    /** Matches when every operand matches, with the prerequisites that they all selected. */
+    private fun allOf(indexes: List<Int>): ConditionOutcome {
+        var traces = emptyList<List<String>>()
+        val matches = indexes.all { child ->
+            val outcome = if (session.failure == null) conditionOutcome(child) else ConditionOutcome.NO_MATCH
+            if (outcome.traces.isNotEmpty()) traces = traces + outcome.traces
+            outcome.matches && session.failure == null
+        }
+        return when {
+            !matches -> ConditionOutcome.NO_MATCH
+            traces.isEmpty() -> ConditionOutcome.MATCH
+            else -> ConditionOutcome(matches = true, traces = traces)
+        }
+    }
+
+    /** Matches when an operand matches, with the prerequisites that the first matching one selected. */
+    private fun anyOf(indexes: List<Int>): ConditionOutcome = indexes.firstNotNullOfOrNull { child ->
+        val outcome = if (session.failure == null) conditionOutcome(child) else ConditionOutcome.NO_MATCH
+        outcome.takeIf { it.matches && session.failure == null }
+    } ?: ConditionOutcome.NO_MATCH
 
     /**
      * Evaluates the prerequisite flag and tests its variant key. A matching condition selects the prerequisite and
      * the prerequisites that selected its assignment. A prerequisite without a variant key matches no condition, a
      * negated one included: the session then holds the failure, which fails the evaluation.
      */
-    private fun matchesFlagEvaluation(condition: UfcFlagEvaluationStringMembershipCondition): Boolean {
+    private fun flagEvaluation(condition: UfcFlagEvaluationStringMembershipCondition): ConditionOutcome {
         val flagKey = configuration.strings[condition.flagKeyStringIndex]
-        val dependency = session.resolveDependency(flagKey, frame.depth + 1, frame) ?: return false
+        val dependency = session.resolveDependency(flagKey, frame.depth + 1, frame) ?: return ConditionOutcome.NO_MATCH
         val variantKey = dependency.assignment.variationKey
         val isMember = condition.variantKeyStringIndexes.any { configuration.strings[it] == variantKey }
         val matches = isMember != condition.negate
         if (matches) frame.select(dependency.trace)
-        return matches
+        return if (matches) {
+            ConditionOutcome(matches = true, traces = listOf(dependency.trace))
+        } else {
+            ConditionOutcome.NO_MATCH
+        }
     }
 
     private fun selectSplit(allocation: UfcAllocation): RulesResolution? {
@@ -227,4 +265,17 @@ internal fun UfcPartitionRange.containsCoordinate(coordinate: Long, isTimeRange:
         else -> value < upper.toULong()
     }
     return isAboveLower && isBelowUpper
+}
+
+/**
+ * Whether a condition matches, and the prerequisite traces that it selected when it does: one trace for each
+ * prerequisite condition that matched, as [CompletedDependency.trace] holds it.
+ */
+private class ConditionOutcome(val matches: Boolean, val traces: List<List<String>>) {
+    companion object {
+        val MATCH = ConditionOutcome(matches = true, traces = emptyList())
+        val NO_MATCH = ConditionOutcome(matches = false, traces = emptyList())
+
+        fun of(matches: Boolean): ConditionOutcome = if (matches) MATCH else NO_MATCH
+    }
 }
