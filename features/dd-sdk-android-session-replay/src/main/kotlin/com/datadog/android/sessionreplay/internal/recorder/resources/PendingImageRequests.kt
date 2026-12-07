@@ -56,9 +56,9 @@ internal class PendingImageRequests(
     private var heldDrawables = 0
 
     // The reservations of the application bitmaps pending work holds, so that the pixels of each are reserved once. They
-    // are keyed by the identity hash of the bitmap, and each holds its bitmap weakly and is used only for that very
-    // bitmap, so another bitmap with the same hash is reserved apart and no bitmap is kept alive.
-    private val bitmapReservations: MutableMap<Int, BitmapReservation> = mutableMapOf()
+    // are grouped by the identity hash of the bitmap, and each holds its bitmap weakly and is used only for that very
+    // bitmap, so bitmaps with the same hash are reserved apart and no bitmap is kept alive.
+    private val bitmapReservations: MutableMap<Int, MutableList<BitmapReservation>> = mutableMapOf()
 
     /**
      * Starts resolving a capture, or attaches it to the request already resolving the same [key]. The capture reserves
@@ -134,7 +134,7 @@ internal class PendingImageRequests(
 
     // Called with the lock held.
     private fun reservationOf(bitmap: Bitmap): BitmapReservation? =
-        bitmapReservations[identityHashOf(bitmap)]?.takeIf { reservation -> reservation.bitmap.get() === bitmap }
+        bitmapReservations[identityHashOf(bitmap)]?.firstOrNull { reservation -> reservation.bitmap.get() === bitmap }
 
     // Called with the lock held.
     private fun reserve(bitmap: Bitmap): BitmapReservation {
@@ -146,18 +146,19 @@ internal class PendingImageRequests(
         val identityHash = identityHashOf(bitmap)
         return BitmapReservation(identityHash, WeakReference(bitmap), bitmap.allocationByteCount.toLong())
             .also { reservation ->
-                bitmapReservations[identityHash] = reservation
+                bitmapReservations.getOrPut(identityHash) { mutableListOf() }.add(reservation)
                 pendingBytes += reservation.byteCount
             }
     }
 
-    // The requests holding a reservation release it, since its bitmap can have been freed, and another bitmap with the
-    // same hash can have replaced it in the map. Called with the lock held.
+    // The requests holding a reservation release it, since its bitmap can have been freed. Called with the lock held.
     private fun release(reservation: BitmapReservation) {
         reservation.holderCount--
         if (reservation.holderCount == 0) {
-            if (bitmapReservations[reservation.identityHash] === reservation) {
-                bitmapReservations.remove(reservation.identityHash)
+            val sameHash = bitmapReservations[reservation.identityHash]
+            if (sameHash != null) {
+                sameHash.remove(reservation)
+                if (sameHash.isEmpty()) bitmapReservations.remove(reservation.identityHash)
             }
             pendingBytes -= reservation.byteCount
         }

@@ -738,6 +738,30 @@ internal class PendingImageRequestsTest {
     }
 
     @Test
+    fun `M admit the capture W start() { its bitmap already held, another bitmap with the same identity hash held }`(
+        @IntForgery fakeIdentityHash: Int
+    ) {
+        // Given
+        testedRequests = createRequestsWithIdentityHash(fakeIdentityHash)
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt() / 2)
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt() / 2)
+        startRequest(drawableKey(), 0L, mockCallback, setOf(mockBitmap))
+        startRequest(drawableKey(drawable = mock()), 0L, mockCallback, setOf(mockOtherBitmap))
+
+        // When
+        val otherRequest = testedRequests.start(
+            drawableKey(drawable = mock()),
+            0L,
+            setOf(mockBitmap),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(otherRequest).isNotNull
+        verifyNoInteractions(mockOtherCallback)
+    }
+
+    @Test
     fun `M release each bitmap W onSuccess() or onFailure() + start() { bitmaps with the same identity hash }`(
         @BoolForgery fakeSucceeded: Boolean,
         @BoolForgery fakeReversed: Boolean,
