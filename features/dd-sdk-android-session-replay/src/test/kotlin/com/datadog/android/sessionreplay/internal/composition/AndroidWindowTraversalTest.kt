@@ -54,8 +54,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -79,69 +77,51 @@ import java.util.IdentityHashMap
 @ForgeConfiguration(ForgeConfigurator::class)
 internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() {
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M capture a transformed typed view once and decline a container W traverseWindow`(fakeGroup: Boolean) {
+    @Test
+    fun `M capture a transformed typed view once W traverseWindow`() {
         // Given
-        val stubRoot = if (fakeGroup) {
-            mockViewGroup(GlobalBounds(0, 0, 100, 50))
-        } else {
-            mockViewWithDefaults<TextView>(GlobalBounds(0, 0, 100, 50))
-        }
-        val stubMatrix: Matrix = mock()
-        whenever(stubMatrix.getValues(any())).thenAnswer {
-            floatArrayOf(2f, 0f, 0f, 0f, 3f, 0f, 0f, 0f, 1f).copyInto(it.getArgument(0))
-            null
-        }
-        whenever(stubRoot.matrix).thenReturn(stubMatrix)
-        whenever(stubRoot.alpha).thenReturn(0.5f)
-        whenever(stubRoot.foreground).thenReturn(mock<ColorDrawable>())
-        if (stubRoot is ViewGroup) {
-            val stubChild = mockView(GlobalBounds(20, 10, 20, 20))
-            whenever(stubChild.parent).thenReturn(stubRoot)
-            whenever(stubChild.getTag(R.id.datadog_touch_privacy)).thenReturn(TouchPrivacy.HIDE.name)
-            whenever(stubRoot.childCount).thenReturn(1)
-            whenever(stubRoot.getChildAt(0)).thenReturn(stubChild)
-        }
+        val stubRoot = mockViewWithDefaults<TextView>(GlobalBounds(0, 0, 100, 50))
         val mockNormalMapper: CapturedViewMapper<View> = mock()
-        val testedTraversal = traversal(
-            fallback = mockNormalMapper,
-            typedMappers = listOf(CapturedMapperTypeWrapper(View::class.java, mockNormalMapper)),
-            pixelCapture = ViewPixelCapture(
-                mock(),
-                rasterizer = mock<ViewRasterizer>().also {
-                    whenever(it.rasterize(any(), any(), any())).thenReturn(mock())
-                },
-                canMaskText = true
-            ),
-            rootImagePrivacy = ImagePrivacy.MASK_NONE
-        )
 
         // When
-        val fakeCopy = testedTraversal.traverseWindow(
-            stubRoot,
-            identityFactory.window("window"),
-            identityFactory,
-            fakeContext
-        ) as WindowCopyResult.Present
-        val fakeWindow = checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeContext))
+        val (fakeCopy, fakeWindow) = traverseTransformedRoot(stubRoot, mockNormalMapper)
 
         // Then
         assertThat(fakeCopy.window.views).hasSize(1)
         assertThat(fakeCopy.window.views.single().isGeometryReliable).isFalse()
         assertThat(fakeCopy.window.views.single().foreground).isNull()
+        assertThat(fakeCopy.window.pendingPixelCaptures).hasSize(1)
         val fakeWireframe = fakeWindow.wireframes.single()
-        if (fakeGroup) {
-            assertThat(fakeCopy.window.pendingPixelCaptures).isEmpty()
-            assertThat(fakeWireframe).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
-        } else {
-            assertThat(fakeCopy.window.pendingPixelCaptures).hasSize(1)
-            assertThat(fakeWireframe).isInstanceOf(CapturedWireframe.Pixel::class.java)
-        }
+        assertThat(fakeWireframe).isInstanceOf(CapturedWireframe.Pixel::class.java)
         assertThat(fakeWireframe.bounds).isEqualTo(fakeWindow.rootLayer.bounds)
         assertThat(fakeWindow.rootLayer.modifiers).containsExactly(CapturedModifier.Opacity(0.5))
         verify(mockNormalMapper, never()).capture(any(), any())
-        if (fakeGroup) assertThat(fakeCopy.touchOverrideAreas).containsEntry(Rect(40, 30, 80, 90), TouchPrivacy.HIDE)
+    }
+
+    @Test
+    fun `M decline a transformed container W traverseWindow`() {
+        // Given
+        val stubRoot = mockViewGroup(GlobalBounds(0, 0, 100, 50))
+        val stubChild = mockView(GlobalBounds(20, 10, 20, 20))
+        whenever(stubChild.parent).thenReturn(stubRoot)
+        whenever(stubChild.getTag(R.id.datadog_touch_privacy)).thenReturn(TouchPrivacy.HIDE.name)
+        stubRoot.withChildren(stubChild)
+        val mockNormalMapper: CapturedViewMapper<View> = mock()
+
+        // When
+        val (fakeCopy, fakeWindow) = traverseTransformedRoot(stubRoot, mockNormalMapper)
+
+        // Then
+        assertThat(fakeCopy.window.views).hasSize(1)
+        assertThat(fakeCopy.window.views.single().isGeometryReliable).isFalse()
+        assertThat(fakeCopy.window.views.single().foreground).isNull()
+        assertThat(fakeCopy.window.pendingPixelCaptures).isEmpty()
+        val fakeWireframe = fakeWindow.wireframes.single()
+        assertThat(fakeWireframe).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        assertThat(fakeWireframe.bounds).isEqualTo(fakeWindow.rootLayer.bounds)
+        assertThat(fakeWindow.rootLayer.modifiers).containsExactly(CapturedModifier.Opacity(0.5))
+        verify(mockNormalMapper, never()).capture(any(), any())
+        assertThat(fakeCopy.touchOverrideAreas).containsEntry(Rect(40, 30, 80, 90), TouchPrivacy.HIDE)
     }
 
     @Test
@@ -1121,6 +1101,39 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
         val fakeCopy = traversal(pixelCapture = pixelCapture, rootImagePrivacy = ImagePrivacy.MASK_NONE)
             .traverseWindow(stubRoot, identityFactory.window("window"), identityFactory, fakeContext) as
             WindowCopyResult.Present
+        return fakeCopy to checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeContext))
+    }
+
+    private fun traverseTransformedRoot(
+        stubRoot: View,
+        mockNormalMapper: CapturedViewMapper<View>
+    ): Pair<WindowCopyResult.Present, CapturedWindow> {
+        val stubMatrix: Matrix = mock()
+        whenever(stubMatrix.getValues(any())).thenAnswer {
+            floatArrayOf(2f, 0f, 0f, 0f, 3f, 0f, 0f, 0f, 1f).copyInto(it.getArgument(0))
+            null
+        }
+        whenever(stubRoot.matrix).thenReturn(stubMatrix)
+        whenever(stubRoot.alpha).thenReturn(0.5f)
+        whenever(stubRoot.foreground).thenReturn(mock<ColorDrawable>())
+        val testedTraversal = traversal(
+            fallback = mockNormalMapper,
+            typedMappers = listOf(CapturedMapperTypeWrapper(View::class.java, mockNormalMapper)),
+            pixelCapture = ViewPixelCapture(
+                mock(),
+                rasterizer = mock<ViewRasterizer>().also {
+                    whenever(it.rasterize(any(), any(), any())).thenReturn(mock())
+                },
+                canMaskText = true
+            ),
+            rootImagePrivacy = ImagePrivacy.MASK_NONE
+        )
+        val fakeCopy = testedTraversal.traverseWindow(
+            stubRoot,
+            identityFactory.window("window"),
+            identityFactory,
+            fakeContext
+        ) as WindowCopyResult.Present
         return fakeCopy to checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeContext))
     }
 

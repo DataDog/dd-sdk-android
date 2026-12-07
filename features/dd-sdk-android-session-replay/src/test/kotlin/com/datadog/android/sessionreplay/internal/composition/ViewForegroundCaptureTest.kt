@@ -27,11 +27,14 @@ import com.datadog.android.internal.sessionreplay.composition.RumViewIdentitySco
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
 import com.datadog.android.utils.verifyLog
+import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
@@ -44,6 +47,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
+@ExtendWith(ForgeExtension::class)
 internal class ViewForegroundCaptureTest {
     private val fakeFactory = DefaultCapturedIdentityFactory(RumViewIdentityScope("scope"))
     private val fakePending = mutableListOf<PendingPixelCapture>()
@@ -97,12 +101,12 @@ internal class ViewForegroundCaptureTest {
         verifyNoInteractions(mockRasterizer)
     }
 
-    @ParameterizedTest
-    @EnumSource(value = ImagePrivacy::class, names = ["MASK_LARGE_ONLY", "MASK_NONE"])
+    @Test
     fun `M register complex foreground pixels as skipping text detection W capture {no text detector}`(
-        fakePrivacy: ImagePrivacy
+        forge: Forge
     ) {
         // Given
+        val fakePrivacy = forge.anElementFrom(ImagePrivacy.MASK_LARGE_ONLY, ImagePrivacy.MASK_NONE)
         val stubView = view()
         val mockBitmap: Bitmap = mock()
         whenever(mockRasterizer.rasterize(stubView)).thenReturn(mockBitmap)
@@ -126,12 +130,12 @@ internal class ViewForegroundCaptureTest {
         verifyNoInteractions(mockColorResolver)
     }
 
-    @ParameterizedTest
-    @EnumSource(value = ImagePrivacy::class, names = ["MASK_LARGE_ONLY", "MASK_NONE"])
+    @Test
     fun `M register complex foreground pixels for text detection W capture {text detector}`(
-        fakePrivacy: ImagePrivacy
+        forge: Forge
     ) {
         // Given
+        val fakePrivacy = forge.anElementFrom(ImagePrivacy.MASK_LARGE_ONLY, ImagePrivacy.MASK_NONE)
         val testedDetectingMapper = ViewForegroundCapture(
             mock(),
             mockRasterizer,
@@ -529,10 +533,9 @@ internal class ViewForegroundCaptureTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
+    @Test
     fun `M draw the full size bitmap without a thumbnail W rasterize {ripple has a content layer}`(
-        fakeHasMask: Boolean
+        @BoolForgery fakeHasMask: Boolean
     ) {
         // Given
         val stubView = view(ripple(contentLayers = 1, hasMask = fakeHasMask))
