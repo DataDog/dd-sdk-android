@@ -38,8 +38,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
@@ -522,9 +520,8 @@ internal class ViewPixelCaptureTest {
         assertThat(fakePending).isEmpty()
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M draw with copied matrix and local clips W rasterize`(fakeClipToBounds: Boolean) {
+    @Test
+    fun `M draw with copied matrix and local clips W rasterize`(@BoolForgery fakeClipToBounds: Boolean) {
         // Given
         val stubView = view()
         val fakeClip = Rect(10, 5, 90, 45)
