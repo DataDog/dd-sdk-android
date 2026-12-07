@@ -79,6 +79,10 @@ datadog:
       - "com.bumptech.glide.load.engine.executor.GlideExecutor.newSourceBuilder()"
       # endregion
       # region Gson
+      - "com.google.gson.GsonBuilder.constructor()"
+      - "com.google.gson.GsonBuilder.create()"
+      - "com.google.gson.GsonBuilder.disableHtmlEscaping()"
+      - "com.google.gson.GsonBuilder.serializeNulls()"
       - "com.google.gson.JsonArray.add(com.google.gson.JsonElement?)"
       - "com.google.gson.JsonArray.add(kotlin.Number?)"
       - "com.google.gson.JsonArray.add(kotlin.String?)"
@@ -426,6 +430,8 @@ datadog:
       - "java.util.zip.Deflater.constructor(kotlin.Int)"
       - "java.util.zip.Deflater.end()"
       - "java.util.zip.Deflater.finish()"
+      - "java.util.zip.Deflater.finished()"
+      - "java.util.zip.Deflater.needsInput()"
       - "java.util.zip.Deflater.reset()"
       - "java.util.zip.Deflater.setInput(kotlin.ByteArray?)"
       # endregion

@@ -9,7 +9,9 @@ package com.datadog.android.sessionreplay.internal.net
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.google.gson.JsonArray
+import com.google.gson.JsonNull
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -31,6 +33,8 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -47,7 +51,9 @@ internal class SegmentRequestBodyFactoryTest {
 
     lateinit var fakeGroupedSegments: List<Pair<MobileSegment, JsonObject>>
 
-    lateinit var fakeCompresseData: List<ByteArray>
+    lateinit var fakeCompressedData: List<ByteArray>
+
+    private val capturedRawSegments: MutableList<ByteArray> = mutableListOf()
 
     @BeforeEach
     fun `set up`(forge: Forge) {
@@ -56,11 +62,19 @@ internal class SegmentRequestBodyFactoryTest {
             val json = forge.getForgery<JsonObject>()
             Pair(segment, json)
         }
-        fakeCompresseData = fakeGroupedSegments.map { forge.aString().toByteArray() }
-        fakeGroupedSegments.forEachIndexed { index, pair ->
-            val compressedData = fakeCompresseData[index]
-            whenever(mockCompressor.compressBytes((pair.second.toString() + "\n").toByteArray()))
-                .thenReturn(compressedData)
+        fakeCompressedData = fakeGroupedSegments.map { forge.aString().toByteArray() }
+        capturedRawSegments.clear()
+        whenever(mockCompressor.compressStream(any())).thenAnswer { invocation ->
+            val writeInput = invocation.getArgument<(OutputStream) -> Unit>(0)
+            val rawBuffer = ByteArrayOutputStream()
+            writeInput(rawBuffer)
+            val rawBytes = rawBuffer.toByteArray()
+            val index = capturedRawSegments.size
+            capturedRawSegments.add(rawBytes)
+            BytesCompressor.CompressedData(
+                data = fakeCompressedData[index],
+                rawSize = rawBytes.size
+            )
         }
         testedRequestBodyFactory = SegmentRequestBodyFactory(mockCompressor)
     }
@@ -68,16 +82,19 @@ internal class SegmentRequestBodyFactoryTest {
     @Test
     fun `M return a multipart body W create`() {
         // Given
+        val expectedRawSegments = fakeGroupedSegments.map { pair ->
+            (pair.second.toString() + "\n").toByteArray()
+        }
         val expectedFormMetadata = fakeGroupedSegments
             .mapIndexed { index, pair ->
                 pair.first.toJson().asJsonObject.apply {
                     addProperty(
                         SegmentRequestBodyFactory.COMPRESSED_SEGMENT_SIZE_FORM_KEY,
-                        fakeCompresseData[index].size
+                        fakeCompressedData[index].size
                     )
                     addProperty(
                         SegmentRequestBodyFactory.RAW_SEGMENT_SIZE_FORM_KEY,
-                        (pair.second.toString() + "\n").toByteArray().size
+                        expectedRawSegments[index].size
                     )
                 }
             }.fold(JsonArray()) { acc, element ->
@@ -89,11 +106,15 @@ internal class SegmentRequestBodyFactoryTest {
         val body = testedRequestBodyFactory.create(fakeGroupedSegments)
 
         // Then
+        assertThat(capturedRawSegments).hasSize(expectedRawSegments.size)
+        capturedRawSegments.forEachIndexed { index, rawBytes ->
+            assertThat(rawBytes).isEqualTo(expectedRawSegments[index])
+        }
         assertThat(body).isInstanceOf(MultipartBody::class.java)
         val multipartBody = body as MultipartBody
         assertThat(multipartBody.type).isEqualTo(MultipartBody.FORM)
         val parts = multipartBody.parts
-        val compressedSegmentParts = fakeCompresseData.mapIndexed { index, bytes ->
+        val compressedSegmentParts = fakeCompressedData.mapIndexed { index, bytes ->
             Part.createFormData(
                 SegmentRequestBodyFactory.SEGMENT_DATA_FORM_KEY,
                 "${SegmentRequestBodyFactory.BINARY_FILENAME_PREFIX}$index",
@@ -124,9 +145,65 @@ internal class SegmentRequestBodyFactoryTest {
     }
 
     @Test
+    fun `M stream exact json formatting W create() { multi-flush special characters, nulls, and unicode }`(
+        @Forgery fakeSegment: MobileSegment,
+        forge: Forge
+    ) {
+        // Given
+        val factoryWithRealCompressor = SegmentRequestBodyFactory(BytesCompressor())
+        val specialJson = JsonObject().apply {
+            addProperty("html", "<div attr='a&b=c'>hello</div>")
+            add("nullable", JsonNull.INSTANCE)
+            addProperty("unicode", "こんにちは 🚀 café")
+            addProperty("number", -42.5)
+            // Exceed both the 8 KiB BufferedWriter buffer and 16 KiB Deflater chunk buffer
+            // so mid-stream flushing and multi-byte UTF-8 boundary encoding are exercised.
+            add(
+                "records",
+                JsonArray().apply {
+                    repeat(MULTI_FLUSH_RECORD_COUNT) { index ->
+                        add(
+                            JsonObject().apply {
+                                addProperty("index", index)
+                                addProperty(
+                                    "text",
+                                    "<item id='$index'>こんにちは🚀&value=" +
+                                        "${forge.anAlphaNumericalString(size = 64)}</item>"
+                                )
+                                add("optional", JsonNull.INSTANCE)
+                            }
+                        )
+                    }
+                }
+            )
+        }
+        val expectedRawBytes = (specialJson.toString() + "\n").toByteArray()
+
+        // When
+        val body = factoryWithRealCompressor.create(listOf(Pair(fakeSegment, specialJson)))
+
+        // Then
+        assertThat(expectedRawBytes.size).isGreaterThan(MIN_MULTI_FLUSH_BYTES)
+        assertThat(body).isInstanceOf(MultipartBody::class.java)
+        val multipartBody = body as MultipartBody
+        val compressedSegmentBytes = multipartBody.parts[0].body.toByteArray()
+        val metadataJson = JsonParser.parseString(
+            String(multipartBody.parts[1].body.toByteArray(), Charsets.UTF_8)
+        ).asJsonArray[0].asJsonObject
+
+        assertThat(inflateCompressedBytes(compressedSegmentBytes)).isEqualTo(expectedRawBytes)
+        assertThat(
+            metadataJson.get(SegmentRequestBodyFactory.RAW_SEGMENT_SIZE_FORM_KEY).asInt
+        ).isEqualTo(expectedRawBytes.size)
+        assertThat(
+            metadataJson.get(SegmentRequestBodyFactory.COMPRESSED_SEGMENT_SIZE_FORM_KEY).asInt
+        ).isEqualTo(compressedSegmentBytes.size)
+    }
+
+    @Test
     fun `M throw W create() { mockCompressor throws }`(@Forgery fakeException: Exception) {
         // Given
-        whenever(mockCompressor.compressBytes(any())).thenThrow(fakeException)
+        whenever(mockCompressor.compressStream(any())).thenThrow(fakeException)
 
         // Then
         assertThatThrownBy { testedRequestBodyFactory.create(fakeGroupedSegments) }
@@ -137,5 +214,10 @@ internal class SegmentRequestBodyFactoryTest {
         val buffer = Buffer()
         writeTo(buffer)
         return buffer.readByteArray()
+    }
+
+    companion object {
+        private const val MULTI_FLUSH_RECORD_COUNT = 250
+        private const val MIN_MULTI_FLUSH_BYTES = 16 * 1024
     }
 }

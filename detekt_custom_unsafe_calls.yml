@@ -110,6 +110,7 @@ datadog:
       - "java.io.InputStream.skip(kotlin.Long):java.io.IOException"
       - "java.io.InputStream.use(kotlin.Function1):java.io.IOException"
       - "java.io.InputStreamReader.readText():java.io.IOException"
+      - "java.io.OutputStream.write(kotlin.ByteArray?):java.io.IOException,java.lang.NullPointerException"
       - "java.nio.ByteBuffer.allocate(kotlin.Int):java.lang.IllegalArgumentException"
       - "java.nio.ByteBuffer.array():java.nio.ReadOnlyBufferException,java.lang.UnsupportedOperationException"
       - "java.nio.ByteBuffer.get(kotlin.ByteArray?):java.nio.BufferUnderflowException"
@@ -204,6 +205,7 @@ datadog:
       # endregion
       # region Java Zip
       - "java.util.zip.Deflater.deflate(kotlin.ByteArray, kotlin.Int, kotlin.Int, kotlin.Int):java.lang.IllegalArgumentException"
+      - "java.util.zip.Deflater.setInput(kotlin.ByteArray, kotlin.Int, kotlin.Int):java.lang.ArrayIndexOutOfBoundsException"
       # endregion
       # region Kotlin primitives
       - "kotlin.ByteArray.constructor(kotlin.Int, kotlin.Function1):java.lang.NegativeArraySizeException"
