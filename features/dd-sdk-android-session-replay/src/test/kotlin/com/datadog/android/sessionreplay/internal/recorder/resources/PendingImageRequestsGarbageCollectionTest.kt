@@ -16,6 +16,7 @@ import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.recorder.resources.PendingImageRequests.Companion.MAX_PENDING_BYTES
 import com.datadog.android.sessionreplay.recorder.resources.DrawableCopier
 import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import java.lang.ref.WeakReference
@@ -39,10 +41,10 @@ internal class PendingImageRequestsGarbageCollectionTest {
     private val mockCallback: ResourceResolverCallback = mock()
     private val mockOtherCallback: ResourceResolverCallback = mock()
     private val mockOtherBitmap: Bitmap = mock()
+    private val stubBuildSdkVersionProvider: BuildSdkVersionProvider = mock()
 
     @BeforeEach
     fun `set up`() {
-        val stubBuildSdkVersionProvider: BuildSdkVersionProvider = mock()
         whenever(stubBuildSdkVersionProvider.isAtLeastO).thenReturn(true)
         testedRequests = PendingImageRequests(
             mock<InternalLogger>(),
@@ -74,6 +76,35 @@ internal class PendingImageRequestsGarbageCollectionTest {
         assertThat(bitmapReference.get()).isNull()
         assertThat(otherRequest).isNotNull
         verifyNoInteractions(mockOtherCallback)
+    }
+
+    @Test
+    fun `M refuse and fail the capture W start() { held bitmap freed, another bitmap with the same identity hash }`(
+        @IntForgery fakeIdentityHash: Int
+    ) {
+        // Given
+        testedRequests = PendingImageRequests(
+            mock<InternalLogger>(),
+            stubBuildSdkVersionProvider,
+            maxHeapBytes = Long.MAX_VALUE,
+            identityHashOf = { fakeIdentityHash }
+        )
+        val (_, bitmapReference) = startRequestHoldingUnreferencedBitmap()
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(1)
+
+        // When
+        repeat(GC_ATTEMPTS) { if (bitmapReference.get() != null) System.gc() }
+        val otherRequest = testedRequests.start(
+            drawableKey(),
+            0L,
+            setOf(mockOtherBitmap),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(bitmapReference.get()).isNull()
+        assertThat(otherRequest).isNull()
+        verify(mockOtherCallback).onFailure()
     }
 
     // The bitmap is created here so that nothing in the test holds it once this returns.

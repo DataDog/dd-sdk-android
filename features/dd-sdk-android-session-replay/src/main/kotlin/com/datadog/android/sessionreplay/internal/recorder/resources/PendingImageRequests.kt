@@ -10,7 +10,7 @@ import android.graphics.Bitmap
 import androidx.annotation.MainThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.system.BuildSdkVersionProvider
-import java.util.WeakHashMap
+import java.lang.ref.WeakReference
 
 /**
  * Tracks the image captures waiting to be resolved and bounds the pixels they hold.
@@ -41,7 +41,8 @@ import java.util.WeakHashMap
 internal class PendingImageRequests(
     private val internalLogger: InternalLogger,
     buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
-    maxHeapBytes: Long = Runtime.getRuntime().maxMemory()
+    maxHeapBytes: Long = Runtime.getRuntime().maxMemory(),
+    private val identityHashOf: (Bitmap) -> Int = { bitmap -> System.identityHashCode(bitmap) }
 ) {
     // Before API 26 bitmap pixels count against the application heap, which can be smaller than the default budget.
     internal val maxPendingBytes = if (buildSdkVersionProvider.isAtLeastO) {
@@ -54,9 +55,10 @@ internal class PendingImageRequests(
     private var pendingBytes = 0L
     private var heldDrawables = 0
 
-    // The reservations of the application bitmaps pending work holds, so that the pixels of each are reserved once. The
-    // bitmaps are held weakly, and compared by identity, since Bitmap does not override equals.
-    private val bitmapReservations = WeakHashMap<Bitmap, BitmapReservation>()
+    // The reservations of the application bitmaps pending work holds, so that the pixels of each are reserved once. They
+    // are keyed by the identity hash of the bitmap, and each holds its bitmap weakly and is used only for that very
+    // bitmap, so another bitmap with the same hash is reserved apart and no bitmap is kept alive.
+    private val bitmapReservations: MutableMap<Int, BitmapReservation> = mutableMapOf()
 
     /**
      * Starts resolving a capture, or attaches it to the request already resolving the same [key]. The capture reserves
@@ -127,28 +129,36 @@ internal class PendingImageRequests(
 
     // Called with the lock held.
     private fun unreservedByteCount(bitmaps: Set<Bitmap>): Long = bitmaps.sumOf { bitmap ->
-        if (bitmapReservations.containsKey(bitmap)) 0L else bitmap.allocationByteCount.toLong()
+        if (reservationOf(bitmap) != null) 0L else bitmap.allocationByteCount.toLong()
     }
 
     // Called with the lock held.
+    private fun reservationOf(bitmap: Bitmap): BitmapReservation? =
+        bitmapReservations[identityHashOf(bitmap)]?.takeIf { reservation -> reservation.bitmap.get() === bitmap }
+
+    // Called with the lock held.
     private fun reserve(bitmap: Bitmap): BitmapReservation {
-        val existing = bitmapReservations[bitmap]
+        val existing = reservationOf(bitmap)
         if (existing != null) {
             existing.holderCount++
             return existing
         }
-        return BitmapReservation(bitmap.allocationByteCount.toLong()).also { reservation ->
-            bitmapReservations[bitmap] = reservation
-            pendingBytes += reservation.byteCount
-        }
+        val identityHash = identityHashOf(bitmap)
+        return BitmapReservation(identityHash, WeakReference(bitmap), bitmap.allocationByteCount.toLong())
+            .also { reservation ->
+                bitmapReservations[identityHash] = reservation
+                pendingBytes += reservation.byteCount
+            }
     }
 
-    // The requests holding a reservation release it, since its bitmap can have been freed and left the map already.
-    // Called with the lock held.
+    // The requests holding a reservation release it, since its bitmap can have been freed, and another bitmap with the
+    // same hash can have replaced it in the map. Called with the lock held.
     private fun release(reservation: BitmapReservation) {
         reservation.holderCount--
         if (reservation.holderCount == 0) {
-            bitmapReservations.values.remove(reservation)
+            if (bitmapReservations[reservation.identityHash] === reservation) {
+                bitmapReservations.remove(reservation.identityHash)
+            }
             pendingBytes -= reservation.byteCount
         }
     }
@@ -215,7 +225,7 @@ internal class PendingImageRequests(
     }
 
     /** The pixels of an application bitmap as they were when it was first reserved, and the requests holding it. */
-    internal class BitmapReservation(val byteCount: Long) {
+    internal class BitmapReservation(val identityHash: Int, val bitmap: WeakReference<Bitmap>, val byteCount: Long) {
         var holderCount = 1
     }
 
