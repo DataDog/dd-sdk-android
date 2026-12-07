@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -75,6 +76,9 @@ internal class PainterSnapshotResolverTest {
     private lateinit var mockPainter: VectorPainter
 
     @Mock
+    private lateinit var mockBitmapPainter: BitmapPainter
+
+    @Mock
     private lateinit var mockMask: Bitmap
 
     @Mock
@@ -89,6 +93,7 @@ internal class PainterSnapshotResolverTest {
     @BeforeEach
     fun `set up`() {
         whenever(mockSemanticsNode.layoutInfo) doReturn mockLayoutInfo
+        whenever(mockMask.config) doReturn Bitmap.Config.ALPHA_8
         testedResolver = PainterSnapshotResolver(mockReflectionUtils, mockPainterBitmapSnapshotter)
     }
 
@@ -266,6 +271,113 @@ internal class PainterSnapshotResolverTest {
         // Then
         assertThat(thrown).isSameAs(fakeError)
         verifyNoInteractions(mockPainterBitmapSnapshotter, mockInternalLogger)
+    }
+
+    @Test
+    fun `M snapshot ARGB bitmap W resolveSnapshot() { color filter }`(
+        @IntForgery(min = 1, max = 100) fakeWidth: Int,
+        @IntForgery(min = 1, max = 100) fakeHeight: Int
+    ) {
+        // Given
+        val stubFilter = mock<ColorFilter>()
+        val fakeSize = Size(fakeWidth.toFloat(), fakeHeight.toFloat())
+        whenever(mockMask.config) doReturn Bitmap.Config.ARGB_8888
+        whenever(mockBitmapPainter.intrinsicSize) doReturn fakeSize
+        whenever(mockSemanticsNode.size) doReturn IntSize(fakeWidth, fakeHeight)
+        stubPaintModifier(stubFilter, 1f)
+        whenever(
+            mockPainterBitmapSnapshotter.snapshot(
+                mockMask,
+                mockBitmapPainter,
+                mockLayoutInfo,
+                fakeSize,
+                1f,
+                stubFilter,
+                mockInternalLogger
+            )
+        ) doReturn mockSnapshot
+
+        // When
+        val result = testedResolver.resolveSnapshot(
+            mockMask,
+            mockBitmapPainter,
+            mockSemanticsNode,
+            null,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isSameAs(mockSnapshot)
+    }
+
+    @Test
+    fun `M snapshot ARGB vector painter W resolveSnapshot() { no color filter }`(
+        @IntForgery(min = 1, max = 100) fakeWidth: Int,
+        @IntForgery(min = 1, max = 100) fakeHeight: Int
+    ) {
+        // Given
+        val fakeSize = Size(fakeWidth.toFloat(), fakeHeight.toFloat())
+        whenever(mockMask.config) doReturn Bitmap.Config.ARGB_8888
+        whenever(mockPainter.intrinsicSize) doReturn fakeSize
+        whenever(mockSemanticsNode.size) doReturn IntSize(fakeWidth, fakeHeight)
+        stubPaintModifier(null, 1f)
+        whenever(
+            mockPainterBitmapSnapshotter.snapshot(
+                mockMask,
+                mockPainter,
+                mockLayoutInfo,
+                fakeSize,
+                1f,
+                null,
+                mockInternalLogger
+            )
+        ) doReturn mockSnapshot
+
+        // When
+        val result = testedResolver.resolveSnapshot(mockMask, mockPainter, mockSemanticsNode, null, mockInternalLogger)
+
+        // Then
+        assertThat(result).isSameAs(mockSnapshot)
+    }
+
+    @Test
+    fun `M return null W resolveSnapshot() { ARGB bitmap, no color filter }`() {
+        // Given
+        whenever(mockMask.config) doReturn Bitmap.Config.ARGB_8888
+        stubPaintModifier(null, 1f)
+
+        // When
+        val result = testedResolver.resolveSnapshot(
+            mockMask,
+            mockBitmapPainter,
+            mockSemanticsNode,
+            null,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockPainterBitmapSnapshotter)
+    }
+
+    @Test
+    fun `M return null W resolveSnapshot() { unsupported bitmap config, color filter }`(forge: Forge) {
+        // Given
+        whenever(mockMask.config) doReturn forge.anElementFrom(Bitmap.Config.RGB_565, Bitmap.Config.HARDWARE)
+        stubPaintModifier(mock<ColorFilter>(), 1f)
+
+        // When
+        val result = testedResolver.resolveSnapshot(
+            mockMask,
+            mockBitmapPainter,
+            mockSemanticsNode,
+            null,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockPainterBitmapSnapshotter)
     }
 
     private fun stubPaintModifier(colorFilter: ColorFilter?, alpha: Float) {
