@@ -52,7 +52,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class ProfilingFeature(
     private val sdkCore: FeatureSdkCore,
     private val configuration: ProfilingConfiguration,
-    private val profiler: Profiler
+    private val profiler: Profiler,
+    private val processLifecycleMonitorProvider: (Application) -> ProcessLifecycleMonitor = {
+        ProcessLifecycleMonitor.install(it)
+    }
 ) : StorageBackedFeature,
     FeatureEventReceiver,
     FeatureContextUpdateReceiver,
@@ -97,6 +100,8 @@ internal class ProfilingFeature(
     internal var continuousProfilingScheduler: ContinuousProfilingScheduler? = null
 
     private var processLifecycleMonitor: ProcessLifecycleMonitor? = null
+
+    private var processLifecycleCallback: ProfilingLifecycleCallback? = null
 
     @Volatile
     private var lastQuotaResult: QuotaResult? = null
@@ -179,18 +184,19 @@ internal class ProfilingFeature(
         sdkCore.setContextUpdateReceiver(this)
 
         if (appContext is Application) {
-            processLifecycleMonitor = ProcessLifecycleMonitor(ProfilingLifecycleCallback(scheduler)).apply {
-                appContext.registerActivityLifecycleCallbacks(this)
+            val callback = ProfilingLifecycleCallback(scheduler)
+            processLifecycleMonitor = processLifecycleMonitorProvider(appContext).also {
+                it.addCallback(callback)
             }
+            processLifecycleCallback = callback
         }
 
         dispatchPendingOomProfileWrite()
     }
 
     override fun onStop() {
-        processLifecycleMonitor?.let { monitor ->
-            (appContext as? Application)?.unregisterActivityLifecycleCallbacks(monitor)
-        }
+        processLifecycleCallback?.let { processLifecycleMonitor?.removeCallback(it) }
+        processLifecycleCallback = null
         processLifecycleMonitor = null
         continuousProfilingScheduler?.stop()
         profiler.apply {

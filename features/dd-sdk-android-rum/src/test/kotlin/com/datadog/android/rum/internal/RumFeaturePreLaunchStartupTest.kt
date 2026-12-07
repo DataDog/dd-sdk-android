@@ -12,6 +12,7 @@ import android.app.Application
 import android.content.res.Resources
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.InternalSdkCore
+import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.rum.DdRumContentProvider
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.internal.domain.Time
@@ -80,6 +81,9 @@ internal class RumFeaturePreLaunchStartupTest {
 
     @Mock
     lateinit var mockSdkCore: InternalSdkCore
+
+    @Mock
+    lateinit var mockProcessLifecycleMonitor: ProcessLifecycleMonitor
 
     @Mock
     lateinit var mockRumMonitor: AdvancedRumMonitor
@@ -488,7 +492,8 @@ internal class RumFeaturePreLaunchStartupTest {
                 viewTrackingStrategy = null,
                 reportsAppDisplayInitializedManually = reportsAppDisplayInitializedManually
             ),
-            lateCrashReporterFactory = { mockLateCrashReporter }
+            lateCrashReporterFactory = { mockLateCrashReporter },
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
         )
     }
 
@@ -508,7 +513,8 @@ internal class RumFeaturePreLaunchStartupTest {
                 appStartupActivityPredicate = mockAppStartupActivityPredicate2,
                 viewTrackingStrategy = null
             ),
-            lateCrashReporterFactory = { mockLateCrashReporter }
+            lateCrashReporterFactory = { mockLateCrashReporter },
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
         )
     }
 

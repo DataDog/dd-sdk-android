@@ -6,7 +6,6 @@
 
 package com.datadog.android.core.internal
 
-import android.app.Application
 import android.content.Context
 import androidx.annotation.AnyThread
 import androidx.annotation.WorkerThread
@@ -74,6 +73,7 @@ internal class SdkFeature(
     internal val contextProvider: ContextProvider,
     internal val wrappedFeature: Feature,
     internal val internalLogger: InternalLogger,
+    private val processLifecycleMonitor: ProcessLifecycleMonitor?,
     private val benchmarkSdkUploads: BenchmarkSdkUploads = GlobalBenchmark.getBenchmarkSdkUploads()
 ) : FeatureScope {
 
@@ -99,7 +99,7 @@ internal class SdkFeature(
     internal var metricsDispatcher: MetricsDispatcher = NoOpMetricsDispatcher()
 
     @Volatile
-    internal var processLifecycleMonitor: ProcessLifecycleMonitor? = null
+    internal var processLifecycleCallback: ProcessLifecycleMonitor.Callback? = null
     internal val featureContextLock: ReadWriteLock = ReentrantReadWriteLock()
     internal val featureContext: MutableMap<String, Any?> = mutableMapOf()
 
@@ -123,7 +123,6 @@ internal class SdkFeature(
             storage = prepareStorage(
                 dataUploadConfiguration,
                 wrappedFeature,
-                context,
                 instanceId,
                 coreFeature.persistenceStrategyFactory
             )
@@ -170,9 +169,8 @@ internal class SdkFeature(
             uploader = NoOpDataUploader()
             fileOrchestrator = NoOpFileOrchestrator()
             metricsDispatcher = NoOpMetricsDispatcher()
-            (coreFeature.appContext as? Application)
-                ?.unregisterActivityLifecycleCallbacks(processLifecycleMonitor)
-            processLifecycleMonitor = null
+            processLifecycleCallback?.let { processLifecycleMonitor?.removeCallback(it) }
+            processLifecycleCallback = null
             featureContextLock.writeLock().safeTryWithLock(1, TimeUnit.SECONDS, internalLogger) {
                 featureContext.clear()
             }
@@ -268,8 +266,7 @@ internal class SdkFeature(
 
     private fun setupMetricsDispatcher(
         dataUploadConfiguration: DataUploadConfiguration?,
-        filePersistenceConfig: FilePersistenceConfig,
-        context: Context
+        filePersistenceConfig: FilePersistenceConfig
     ) {
         metricsDispatcher = BatchMetricsDispatcher(
             wrappedFeature.name,
@@ -277,12 +274,10 @@ internal class SdkFeature(
             filePersistenceConfig,
             internalLogger,
             coreFeature.timeProvider
-        ).apply {
-            if (context is Application) {
-                processLifecycleMonitor = ProcessLifecycleMonitor(this)
-                context.registerActivityLifecycleCallbacks(
-                    processLifecycleMonitor
-                )
+        ).also { dispatcher ->
+            processLifecycleMonitor?.let { monitor ->
+                processLifecycleCallback = dispatcher
+                monitor.addCallback(dispatcher)
             }
         }
     }
@@ -316,7 +311,6 @@ internal class SdkFeature(
     private fun prepareStorage(
         dataUploadConfiguration: DataUploadConfiguration?,
         wrappedFeature: StorageBackedFeature,
-        context: Context,
         instanceId: String,
         persistenceStrategyFactory: PersistenceStrategy.Factory?
     ): Storage {
@@ -330,7 +324,7 @@ internal class SdkFeature(
                 oldFileThreshold = storageConfiguration.oldBatchThreshold,
                 recentDelayMs = recentDelayMs
             )
-            setupMetricsDispatcher(dataUploadConfiguration, filePersistenceConfig, context)
+            setupMetricsDispatcher(dataUploadConfiguration, filePersistenceConfig)
 
             createFileStorage(wrappedFeature.name, filePersistenceConfig)
         } else {

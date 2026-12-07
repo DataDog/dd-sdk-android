@@ -79,11 +79,8 @@ interface com.datadog.android.internal.heatmaps.HeatmapIdentifierRegistry
   companion object 
     fun create(): HeatmapIdentifierRegistry
 class com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor : android.app.Application.ActivityLifecycleCallbacks
-  constructor(callback: Callback)
-  val activitiesResumedCounter: java.util.concurrent.atomic.AtomicInteger
-  val activitiesStartedCounter: java.util.concurrent.atomic.AtomicInteger
-  val wasPaused: java.util.concurrent.atomic.AtomicBoolean
-  val wasStopped: java.util.concurrent.atomic.AtomicBoolean
+  fun addCallback(callback: Callback)
+  fun removeCallback(callback: Callback)
   override fun onActivityPaused(activity: android.app.Activity)
   override fun onActivityStarted(activity: android.app.Activity)
   override fun onActivityDestroyed(activity: android.app.Activity)
@@ -96,6 +93,8 @@ class com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor : android.a
     fun onResumed()
     fun onStopped()
     fun onPaused()
+  companion object 
+    fun install(application: android.app.Application): ProcessLifecycleMonitor
 enum com.datadog.android.internal.network.GraphQLHeaders
   - DD_GRAPHQL_NAME_HEADER
   - DD_GRAPHQL_VARIABLES_HEADER

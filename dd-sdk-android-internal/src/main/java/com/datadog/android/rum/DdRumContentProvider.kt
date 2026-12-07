@@ -7,15 +7,19 @@
 package com.datadog.android.rum
 
 import android.app.ActivityManager
+import android.app.Application
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 
 /**
  * A Content provider used to monitor the Application startup time efficiently.
+ * It also installs the [ProcessLifecycleMonitor] before `Application.onCreate()`, so that the monitor
+ * observes every activity of the process.
  */
 class DdRumContentProvider : ContentProvider() {
 
@@ -24,6 +28,7 @@ class DdRumContentProvider : ContentProvider() {
             _processImportance = readProcessImportance()
             Log.w("DdRumContentProvider", "processImportance:$_processImportance")
         }
+        (context?.applicationContext as? Application)?.let { ProcessLifecycleMonitor.install(it) }
         return true
     }
 

@@ -107,6 +107,9 @@ internal class SdkFeatureTest {
     lateinit var mockDataStore: DataStoreHandler
 
     @Mock
+    lateinit var mockProcessLifecycleMonitor: ProcessLifecycleMonitor
+
+    @Mock
     lateinit var mockWrappedFeature: StorageBackedFeature
 
     @Mock
@@ -157,7 +160,8 @@ internal class SdkFeatureTest {
             coreFeature = coreFeature.mockInstance,
             contextProvider = mockContextProvider,
             wrappedFeature = mockWrappedFeature,
-            internalLogger = mockInternalLogger
+            internalLogger = mockInternalLogger,
+            processLifecycleMonitor = mockProcessLifecycleMonitor
         )
     }
 
@@ -171,17 +175,34 @@ internal class SdkFeatureTest {
     }
 
     @Test
-    fun `M register ProcessLifecycleMonitor for MetricsDispatcher W initialize()`() {
+    fun `M add the MetricsDispatcher as process lifecycle callback W initialize()`() {
         // When
         testedFeature.initialize(appContext.mockInstance, fakeInstanceId)
 
         // Then
-        argumentCaptor<Application.ActivityLifecycleCallbacks> {
-            verify((appContext.mockInstance)).registerActivityLifecycleCallbacks(capture())
-            assertThat(firstValue).isInstanceOf(ProcessLifecycleMonitor::class.java)
-            assertThat((firstValue as ProcessLifecycleMonitor).callback)
-                .isInstanceOf(BatchMetricsDispatcher::class.java)
+        argumentCaptor<ProcessLifecycleMonitor.Callback> {
+            verify(mockProcessLifecycleMonitor).addCallback(capture())
+            assertThat(firstValue).isInstanceOf(BatchMetricsDispatcher::class.java)
+            assertThat(firstValue).isSameAs(testedFeature.metricsDispatcher)
         }
+    }
+
+    @Test
+    fun `M not add a process lifecycle callback W initialize() { no process lifecycle monitor }`() {
+        // Given
+        testedFeature = SdkFeature(
+            coreFeature = coreFeature.mockInstance,
+            contextProvider = mockContextProvider,
+            wrappedFeature = mockWrappedFeature,
+            internalLogger = mockInternalLogger,
+            processLifecycleMonitor = null
+        )
+
+        // When
+        testedFeature.initialize(appContext.mockInstance, fakeInstanceId)
+
+        // Then
+        assertThat(testedFeature.processLifecycleCallback).isNull()
     }
 
     @Test
@@ -269,7 +290,8 @@ internal class SdkFeatureTest {
             coreFeature.mockInstance,
             mockContextProvider,
             mockFeature,
-            internalLogger = mockInternalLogger
+            internalLogger = mockInternalLogger,
+            processLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -290,7 +312,8 @@ internal class SdkFeatureTest {
             coreFeature = coreFeature.mockInstance,
             mockContextProvider,
             wrappedFeature = mockSimpleFeature,
-            internalLogger = mockInternalLogger
+            internalLogger = mockInternalLogger,
+            processLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -324,7 +347,7 @@ internal class SdkFeatureTest {
     }
 
     @Test
-    fun `M unregister ProcessLifecycleMonitor W stop()`() {
+    fun `M remove the process lifecycle callback W stop()`() {
         // Given
         testedFeature.initialize(appContext.mockInstance, fakeInstanceId)
 
@@ -332,9 +355,9 @@ internal class SdkFeatureTest {
         testedFeature.stop()
 
         // Then
-        argumentCaptor<Application.ActivityLifecycleCallbacks> {
-            verify(appContext.mockInstance).unregisterActivityLifecycleCallbacks(capture())
-            assertThat(firstValue).isInstanceOf(ProcessLifecycleMonitor::class.java)
+        argumentCaptor<ProcessLifecycleMonitor.Callback> {
+            verify(mockProcessLifecycleMonitor).addCallback(capture())
+            verify(mockProcessLifecycleMonitor).removeCallback(firstValue)
         }
     }
 
@@ -355,7 +378,7 @@ internal class SdkFeatureTest {
             .isInstanceOf(NoOpDataUploader::class.java)
         assertThat(testedFeature.fileOrchestrator)
             .isInstanceOf(NoOpFileOrchestrator::class.java)
-        assertThat(testedFeature.processLifecycleMonitor).isNull()
+        assertThat(testedFeature.processLifecycleCallback).isNull()
         assertThat(testedFeature.metricsDispatcher).isInstanceOf(NoOpMetricsDispatcher::class.java)
         assertThat(testedFeature.featureContext).isEmpty()
     }
@@ -394,7 +417,8 @@ internal class SdkFeatureTest {
             coreFeature = coreFeature.mockInstance,
             contextProvider = mockContextProvider,
             wrappedFeature = mockFeature,
-            internalLogger = mockInternalLogger
+            internalLogger = mockInternalLogger,
+            processLifecycleMonitor = mockProcessLifecycleMonitor
         )
         testedFeature.initialize(appContext.mockInstance, fakeInstanceId)
 
@@ -727,7 +751,8 @@ internal class SdkFeatureTest {
             coreFeature = coreFeature.mockInstance,
             contextProvider = mockContextProvider,
             wrappedFeature = fakeFeature,
-            internalLogger = mockInternalLogger
+            internalLogger = mockInternalLogger,
+            processLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -748,7 +773,8 @@ internal class SdkFeatureTest {
             coreFeature = coreFeature.mockInstance,
             contextProvider = mockContextProvider,
             wrappedFeature = fakeFeature,
-            internalLogger = mockInternalLogger
+            internalLogger = mockInternalLogger,
+            processLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When + Then
@@ -824,6 +850,7 @@ internal class SdkFeatureTest {
             contextProvider = mockContextProvider,
             wrappedFeature = mockWrappedFeature,
             internalLogger = mockInternalLogger,
+            processLifecycleMonitor = mockProcessLifecycleMonitor,
             benchmarkSdkUploads = mockBenchmarkSdkUploads
         )
 
