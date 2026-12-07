@@ -12,6 +12,7 @@ import com.datadog.android.model.codegen.annotations.JsonEnumValue
 import com.datadog.android.model.codegen.annotations.JsonName
 import com.datadog.android.model.codegen.annotations.JsonValue
 import com.datadog.android.model.codegen.annotations.ModelCodegen
+import com.google.gson.JsonElement
 
 @ModelCodegen(json = true, builder = true)
 private data class Event(
@@ -156,3 +157,6 @@ private sealed interface TopLevelShape
 
 private data class Circle(val radius: Long) : TopLevelShape
 private data class Rectangle(val width: Long, val height: Long) : TopLevelShape
+
+@ModelCodegen(json = true)
+internal data class RequiredTrees(val anyValue: Any, val tree: JsonElement)

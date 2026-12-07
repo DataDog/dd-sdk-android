@@ -23,6 +23,31 @@ internal class KotlinModelGeneratorTest {
     private val testedGenerator = KotlinModelGenerator()
 
     @Test
+    fun `M read required values without non-null assertions W generate`() {
+        // Given
+        val fakeModel = model(generateClass = true)
+        val constant = fakeModel.properties.single().copy(
+            name = "version",
+            jsonName = "version",
+            type = INT,
+            constant = ConstantSpec("42", required = true)
+        )
+        val fakeProperties = fakeModel.properties + constant
+
+        // When
+        val files = testedGenerator.generate(
+            mapOf(fakeModel.targetName to fakeModel.copy(properties = fakeProperties))
+        )
+
+        // Then
+        val generatedType = files.single { it.name == "Record" }.members.filterIsInstance<TypeSpec>().single()
+        val adapter = generatedType.typeSpecs.single { it.name == "JsonAdapter" }
+        assertThat(adapter.funSpecs.single { it.name == "fromJsonObject" }.toString())
+            .contains("json.get(\"name\").asString", "json.get(\"version\").asInt")
+            .doesNotContain("!!")
+    }
+
+    @Test
     fun `M exclude constants from constructor and builder W generate`() {
         // Given
         val fakeModel = model(

@@ -377,6 +377,54 @@ internal class JsonGenerationTest {
         assertThat(restoredRectangle.height).isEqualTo(4L)
     }
 
+    @Test
+    fun `M preserve required raw tree values W fromJsonObject() and toJson()`() {
+        // Given
+        val json = JsonParser.parseString(jsonFixture("required-trees-valid")).asJsonObject
+
+        // When
+        val result = RequiredTreesJsonAdapter.fromJsonObject(json)
+        val serialized = RequiredTreesJsonAdapter.toJson(result)
+
+        // Then
+        assertThat(result.anyValue).isSameAs(json.get("anyValue"))
+        assertThat(result.tree).isSameAs(json.get("tree"))
+        assertThat(serialized).isEqualTo(json)
+    }
+
+    @Test
+    fun `M reject missing required Any W fromJsonObject()`() {
+        // Given
+        val json = JsonParser.parseString(jsonFixture("required-trees-missing-any")).asJsonObject
+
+        // When / Then
+        assertThrows(JsonParseException::class.java) { RequiredTreesJsonAdapter.fromJsonObject(json) }
+    }
+
+    @Test
+    fun `M reject missing required JsonElement W fromJsonObject()`() {
+        // Given
+        val json = JsonParser.parseString(jsonFixture("required-trees-missing-tree")).asJsonObject
+
+        // When / Then
+        assertThrows(JsonParseException::class.java) { RequiredTreesJsonAdapter.fromJsonObject(json) }
+    }
+
+    @Test
+    fun `M retain explicit JsonNull for required trees W fromJsonObject() and toJson()`() {
+        // Given
+        val json = JsonParser.parseString(jsonFixture("required-trees-null")).asJsonObject
+
+        // When
+        val result = RequiredTreesJsonAdapter.fromJsonObject(json)
+        val serialized = RequiredTreesJsonAdapter.toJson(result)
+
+        // Then
+        assertThat(result.anyValue).isSameAs(JsonNull.INSTANCE)
+        assertThat(result.tree).isSameAs(JsonNull.INSTANCE)
+        assertThat(serialized).isEqualTo(json)
+    }
+
     private fun event(extras: MutableMap<String, Any?> = linkedMapOf("custom" to "source")): EventImpl {
         val payload = EventImpl.Payload.Builder().setName("Ada").setCounter(BigDecimal("1.25"))
             .setFlags(setOf("a", "b")).setAttributes(mapOf("score" to 42L)).build()

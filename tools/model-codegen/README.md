@@ -104,6 +104,8 @@ JSON-only adapters call the existing model's constructor.
 Generated adapters use explicit Gson tree conversion, including ordered
 first-success union parsing. They do not use Gson reflection. Both frontends
 preserve nested model names and pass wire metadata through the shared graph.
+Readers use direct Gson access for required fields and safe access for optional
+fields, without emitting Kotlin non-null assertions.
 
 JSON generation includes an internal conversion helper for untyped values, including
 additional properties. It always supports `org.json` objects, arrays, and null

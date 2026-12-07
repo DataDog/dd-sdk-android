@@ -158,7 +158,7 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
                 )
                 property.constant != null -> readValue(
                     property.type.copy(nullable = false),
-                    code("(%L!!)", getter),
+                    getter,
                     models
                 )
                 else -> readProperty(property, getter, models)
@@ -323,7 +323,7 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
                 readValue(property.type.copy(nullable = false), code("element"), models)
             )
         }
-        return readValue(property.type, code("(%L!!)", getter), models)
+        return readValue(property.type, getter, models)
     }
 
     private fun writeValue(
