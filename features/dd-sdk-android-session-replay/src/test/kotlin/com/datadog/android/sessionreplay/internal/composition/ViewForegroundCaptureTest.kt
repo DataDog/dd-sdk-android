@@ -638,7 +638,7 @@ internal class ViewForegroundCaptureTest {
                 // Then
                 mockInternalLogger.verifyLog(
                     InternalLogger.Level.WARN,
-                    InternalLogger.Target.TELEMETRY,
+                    InternalLogger.Target.MAINTAINER,
                     "Failed to rasterize view foreground",
                     throwable = fakeError,
                     onlyOnce = true
@@ -664,7 +664,7 @@ internal class ViewForegroundCaptureTest {
                 // Then
                 mockInternalLogger.verifyLog(
                     InternalLogger.Level.WARN,
-                    InternalLogger.Target.TELEMETRY,
+                    InternalLogger.Target.MAINTAINER,
                     "Failed to resolve foreground color",
                     throwable = fakeError,
                     onlyOnce = true
