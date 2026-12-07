@@ -9,6 +9,7 @@ plugins { alias(libs.plugins.kotlinSPGradlePlugin) }
 dependencies {
     compileOnly(project(":annotations"))
     implementation(libs.gson)
+    implementation(libs.orgJson)
     ksp(project(":ksp"))
 
     testImplementation(project(":builder-only-tests"))

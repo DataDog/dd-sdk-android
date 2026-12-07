@@ -15,7 +15,7 @@ internal class JsonSchemaReaderTest {
     @Test
     fun `M preserve required fields mutability constants and additional properties W readSchema()`() {
         // Given
-        val testedReader = JsonSchemaReader(emptyMap())
+        val testedReader = JsonSchemaReader()
 
         // When
         val definition = testedReader.readSchema(fixture("/jsonschemanew/template-event.json"))
@@ -42,12 +42,12 @@ internal class JsonSchemaReaderTest {
     }
 
     @Test
-    fun `M merge referenced allOf properties and apply root name mapping W readSchema()`() {
+    fun `M merge referenced allOf properties and apply explicit root name W readSchema()`() {
         // Given
-        val testedReader = JsonSchemaReader(mapOf("all_of_merged.json" to "RenamedUser"))
+        val testedReader = JsonSchemaReader()
 
         // When
-        val definition = testedReader.readSchema(fixture("/input/all_of_merged.json"))
+        val definition = testedReader.readSchema(fixture("/input/all_of_merged.json"), name = "RenamedUser")
 
         // Then
         val root = definition
@@ -63,7 +63,7 @@ internal class JsonSchemaReaderTest {
     @Test
     fun `M resolve cross-file primitive unions into independent root definitions W readSchema()`() {
         // Given
-        val testedReader = JsonSchemaReader(emptyMap())
+        val testedReader = JsonSchemaReader()
 
         // When
         val first = testedReader.readSchema(fixture("/input/cross_file_one_of_primitive_a.json"))

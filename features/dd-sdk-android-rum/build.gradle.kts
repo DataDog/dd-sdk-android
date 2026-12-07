@@ -5,6 +5,8 @@
  */
 @file:Suppress("StringLiteralDuplication")
 
+import com.datadog.android.model.codegen.annotations.ConstructorVisibility
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
 import com.datadog.gradle.plugin.jsonschemanew.GenerateJsonSchemaTask
 import com.datadog.gradle.utils.cloneRumEventsFormat
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
@@ -177,10 +179,17 @@ createJsonModelsGenerationTask("generateRumModelsFromJson") {
 
 val generateNewRumModels = tasks.register<GenerateJsonSchemaTask>("generateNewRumModelsFromJson") {
     inputDir.set(layout.projectDirectory.dir("src/main/json/rum"))
-    inputFiles.setFrom(rumModelNames.keys.map { inputDir.file(it) })
-    inputNameMapping.set(rumModelNames.mapValues { (_, name) -> "New$name" })
+    inputFiles.set(
+        rumModelNames.map { (file, name) ->
+            file to ModelCodegenConfig(
+                json = true,
+                builder = true,
+                name = "New$name",
+                constructorVisibility = ConstructorVisibility.PRIVATE
+            )
+        }
+    )
     targetPackageName.set("com.datadog.android.rum.model")
-    supportsOrgJson.set(true)
     destinationGenDirectory.set(layout.buildDirectory.dir("generated/generateNewRumModelsFromJson"))
 }
 

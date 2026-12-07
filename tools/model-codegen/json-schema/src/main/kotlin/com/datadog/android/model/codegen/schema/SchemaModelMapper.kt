@@ -12,6 +12,7 @@ import com.datadog.android.model.codegen.ModelKind
 import com.datadog.android.model.codegen.ModelSpec
 import com.datadog.android.model.codegen.PropertyModel
 import com.datadog.android.model.codegen.SupertypeModel
+import com.datadog.android.model.codegen.annotations.ConstructorVisibility
 import com.google.gson.JsonPrimitive
 import com.squareup.kotlinpoet.ANY
 import com.squareup.kotlinpoet.ClassName
@@ -31,9 +32,14 @@ import java.util.Locale
 
 internal class SchemaModelMapper(
     private val packageName: String,
-    private val generateBuilder: Boolean = true,
-    private val generateJson: Boolean = true
+    private val config: ModelCodegenConfig
 ) {
+    private val constructorVisibility = when (config.constructorVisibility) {
+        ConstructorVisibility.PRIVATE -> KModifier.PRIVATE
+        ConstructorVisibility.INTERNAL -> KModifier.INTERNAL
+        ConstructorVisibility.PUBLIC -> KModifier.PUBLIC
+    }
+
     fun map(definition: JsonDefinition): Map<ClassName, ModelSpec> = MappingSession().map(definition)
 
     private inner class MappingSession {
@@ -196,7 +202,7 @@ internal class SchemaModelMapper(
             targetName = name,
             kind = kind,
             generateClass = true,
-            json = generateJson,
+            json = config.json,
             visibility = KModifier.PUBLIC,
             properties = properties,
             enumEntries = enumEntries,
@@ -204,8 +210,8 @@ internal class SchemaModelMapper(
             children = children,
             variants = variants,
             doc = description.asDoc(),
-            generateBuilder = generateBuilder,
-            constructorVisibility = if (generateBuilder) KModifier.PRIVATE else KModifier.INTERNAL
+            generateBuilder = config.builder,
+            constructorVisibility = constructorVisibility
         )
 
         private fun typeName(definition: JsonDefinition): TypeName = when {

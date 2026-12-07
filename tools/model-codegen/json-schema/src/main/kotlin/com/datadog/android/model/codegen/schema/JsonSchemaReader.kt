@@ -10,24 +10,25 @@ import com.google.gson.Gson
 import java.io.File
 
 internal class JsonSchemaReader(
-    private val nameMapping: Map<String, String>,
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    inputDir: File? = null
 ) {
 
     private val gson = Gson()
     private val knownSchemas: MutableMap<File, JsonDefinition> = mutableMapOf()
+    private val inputRoot = inputDir?.canonicalFile?.toPath()
 
     // region JsonSchemaReader
 
-    fun readSchema(schemaFile: File): JsonDefinition {
+    fun readSchema(schemaFile: File, name: String = ""): JsonDefinition {
         log("Reading schema ${schemaFile.name}")
         val sourceFile = schemaFile.canonicalFile
         val schema = loadSchema(sourceFile)
-        val customName = nameMapping[schemaFile.name]
         val fileName = schemaFile.nameWithoutExtension
-        val typeName = (customName ?: schema.title ?: fileName).toCamelCase()
+        val typeName = name.ifEmpty { (schema.title ?: fileName).toCamelCase() }
 
-        return transform(schema, typeName, sourceFile)
+        val definition = transform(schema, typeName, sourceFile)
+        return if (name.isEmpty()) definition else definition.copy(title = name)
     }
 
     // endregion
@@ -120,6 +121,9 @@ internal class JsonSchemaReader(
      */
     private fun loadSchema(file: File): JsonDefinition {
         val canonicalFile = file.canonicalFile
+        require(inputRoot == null || canonicalFile.toPath().startsWith(inputRoot)) {
+            "Referenced schema must be inside inputDir: $canonicalFile"
+        }
         val knownSchema = knownSchemas[canonicalFile]
         if (knownSchema != null) {
             return knownSchema

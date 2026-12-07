@@ -13,25 +13,31 @@ import java.io.File
 /** Reads JSON Schema roots into the shared generator model, without intermediate Kotlin sources. */
 class SchemaModelReader(
     private val packageName: String,
-    private val inputNameMapping: Map<String, String> = emptyMap(),
-    private val generateBuilder: Boolean = true,
-    private val generateJson: Boolean = true,
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    private val inputDir: File? = null
 ) {
-    fun readSchema(file: File): Map<ClassName, ModelSpec> = readSchemas(listOf(file))
+    fun readSchema(file: File, config: ModelCodegenConfig): Map<ClassName, ModelSpec> =
+        readSchemas(listOf(file to config))
 
     /** Each root owns its referenced types; input files are read in filename order. */
-    fun readSchemas(files: Iterable<File>): Map<ClassName, ModelSpec> {
+    fun readSchemas(files: Iterable<Pair<File, ModelCodegenConfig>>): Map<ClassName, ModelSpec> {
         require(packageName.isNotBlank()) { "A packageName is required." }
-        val reader = JsonSchemaReader(inputNameMapping, log)
-        val mapper = SchemaModelMapper(packageName, generateBuilder, generateJson)
+        val reader = JsonSchemaReader(log, inputDir)
         val models = linkedMapOf<ClassName, ModelSpec>()
-        files.sortedBy { it.name }.forEach { file ->
-            mapper.map(reader.readSchema(file)).forEach { (name, model) ->
+        files.sortedBy { it.first.name }.forEach { (file, config) ->
+            require(config.name.isEmpty() || config.name.isSimpleName()) {
+                "A generated model name must be a simple Kotlin class name: ${config.name}"
+            }
+            val mapper = SchemaModelMapper(packageName, config)
+            mapper.map(reader.readSchema(file, config.name)).forEach { (name, model) ->
                 require(name !in models) { "Duplicate generated model name: $name" }
                 models[name] = model
             }
         }
         return models
     }
+
+    private fun String.isSimpleName(): Boolean =
+        any { it != '_' } && '$' !in this && Character.isJavaIdentifierStart(first()) &&
+            drop(1).all { Character.isJavaIdentifierPart(it) }
 }

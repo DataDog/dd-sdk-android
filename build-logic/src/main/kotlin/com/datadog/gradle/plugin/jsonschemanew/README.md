@@ -29,20 +29,31 @@ Generated output belongs in `build/` and is not committed. Existing legacy RUM
 models and their generation tasks remain in place.
 
 RUM's schema models do not use KSP. Its separate `SlowFramesConfiguration` example
-uses the builder-only KSP annotation, alongside `noopfactory`. The root settings include the generator
-directly for IDE import; build-logic settings also include it for standalone use.
+uses the builder-only KSP annotation, alongside `noopfactory`. The SDK includes the
+generator through build-logic's settings for Gradle and IDE import.
 Maven Local and a separate prototype checkout are not required.
 
 ## Registering another task
 
 ```kotlin
 import com.datadog.gradle.plugin.jsonschemanew.GenerateJsonSchemaTask
+import com.datadog.android.model.codegen.annotations.ConstructorVisibility
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
 
 val generateModels = tasks.register<GenerateJsonSchemaTask>("generateModelsFromJson") {
     inputDir.set(layout.projectDirectory.dir("src/main/json/events"))
-    inputFiles.setFrom(inputDir.file("event-schema.json"))
     targetPackageName.set("com.datadog.android.events.model")
     destinationGenDirectory.set(layout.buildDirectory.dir("generated/generateModelsFromJson"))
+    inputFiles.set(
+        listOf(
+            "event-schema.json" to ModelCodegenConfig(
+                json = true,
+                builder = true,
+                name = "Event",
+                constructorVisibility = ConstructorVisibility.PRIVATE
+            )
+        )
+    )
 }
 
 androidComponents.onVariants { variant ->
@@ -54,19 +65,24 @@ androidComponents.onVariants { variant ->
 ```
 
 This is an example registration, not an additional task already present in RUM.
-`inputFiles` defaults to JSON files below `inputDir`, but only immediate children
-become roots. Select roots with `setFrom`, exclude helpers with `ignoredFiles`,
-and rename roots with `inputNameMapping`.
+`inputFiles` is an explicit list of relative paths paired with `ModelCodegenConfig`.
+Nested paths are allowed. Only listed files become roots; other files remain
+available through `$ref`. Use each config's `name` to override the root name; an
+empty name uses the schema title or filename. Both feature flags default to `false`
+and constructor visibility defaults to `PRIVATE`, matching `@ModelCodegen`.
 
-All files under `inputDir` participate in cache invalidation. Set
-`extraInputWatchDir` when references reach outside that directory. Use a dedicated
+All files under `inputDir` and all per-file options participate in cache invalidation.
+References must remain inside that directory; use a common ancestor when schemas
+span multiple folders. Use a dedicated
 `destinationGenDirectory`: successful generation replaces its entire contents;
-failed parsing or emission leaves its previous contents intact.
+failed parsing or emission leaves its previous contents intact. An empty root list
+clears previously generated output.
 
-`generateBuilders` and `generateJsonAdapters` both default to `true`. Disabling
-builders gives generated models internal constructors by default. Set
-`supportsOrgJson` to `true` when the consumer provides `org.json`, as RUM does.
-Generated JSON adapters require Gson on the consumer's compile/runtime classpath.
+Every selected schema emits a model. `builder` and `json` enable its builder and JSON
+adapter independently, including nested models. With both disabled, generation
+emits classes only; choose `INTERNAL` or `PUBLIC` constructors for direct construction.
+JSON support code is generated automatically, including `org.json` conversion.
+Generated JSON adapters require Gson and `org.json` in the consuming compilation.
 
 ## Schema behavior
 
@@ -87,5 +103,5 @@ Run from the SDK repository root:
 ```sh
 ./gradlew :model-codegen:core:test :model-codegen:json-schema:test
 ./gradlew :model-codegen:integration-tests:test :model-codegen:builder-only-tests:test :model-codegen:org-json-tests:test
-./gradlew :features:dd-sdk-android-rum:compileDebugKotlin
+./gradlew :features:dd-sdk-android-rum:testDebugUnitTest
 ```

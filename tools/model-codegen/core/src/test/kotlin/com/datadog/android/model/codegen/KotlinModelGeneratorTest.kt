@@ -209,7 +209,7 @@ internal class KotlinModelGeneratorTest {
     }
 
     @Test
-    fun `M use configured helper name and org-json support W generate`() {
+    fun `M emit self contained conversion with org json support W generate`() {
         // Given
         val fakeModel = model(
             properties = listOf(
@@ -228,21 +228,23 @@ internal class KotlinModelGeneratorTest {
                 )
             )
         )
-        val fakeHelperName = ClassName("example.json", "JsonSupport")
-        val fakeOptions = GenerationOptions(supportsOrgJson = true, jsonSupportName = fakeHelperName)
 
         // When
-        val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel), fakeOptions)
+        val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel))
 
         // Then
-        val helperFile = files.single { it.name == fakeHelperName.simpleName }
-        assertThat(helperFile.packageName).isEqualTo(fakeHelperName.packageName)
+        assertThat(files.map { it.name }).containsExactly("RecordJsonAdapter", "RecordJsonValues")
+        val helperFile = files.single { it.name == "RecordJsonValues" }
+        assertThat(helperFile.packageName).isEqualTo("example.model.internal")
         val helper = helperFile.members.filterIsInstance<TypeSpec>().single()
-        assertThat(helper.funSpecs.single().toString())
-            .contains("org.json.JSONObject", "org.json.JSONArray")
-        val adapter = files.single { it.name == "RecordJsonAdapter" }.members.filterIsInstance<TypeSpec>().single()
-        assertThat(adapter.funSpecs.single { it.name == "toJson" }.toString())
-            .contains("example.json.JsonSupport.toJsonElement(extraValue)")
+        assertThat(helper.funSpecs.single { it.name == "toJsonElement" }.toString())
+            .contains("org.json.JSONObject.NULL", "is org.json.JSONObject", "is org.json.JSONArray")
+        val adapterFile = files.single { it.name == "RecordJsonAdapter" }
+        assertThat(adapterFile.toString())
+            .contains(
+                "import example.model.`internal`.RecordJsonValues",
+                "RecordJsonValues.toJsonElement(extraValue)"
+            )
     }
 
     private fun model(

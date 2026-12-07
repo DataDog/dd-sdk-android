@@ -7,6 +7,7 @@
 plugins { `java-library` }
 
 dependencies {
+    api(project(":annotations"))
     api(project(":core"))
     implementation(libs.gson)
 }

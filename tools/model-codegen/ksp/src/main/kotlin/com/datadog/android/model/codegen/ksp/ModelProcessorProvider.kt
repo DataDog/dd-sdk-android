@@ -6,9 +6,7 @@
 
 package com.datadog.android.model.codegen.ksp
 
-import com.datadog.android.model.codegen.GenerationOptions
 import com.datadog.android.model.codegen.KotlinModelGenerator
-import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.Dependencies
 import com.google.devtools.ksp.processing.KSPLogger
@@ -48,11 +46,7 @@ private class ModelProcessor(
             aggregating = true,
             *graph.origins.values.mapNotNull { it.containingFile }.distinct().toTypedArray()
         )
-        val options = GenerationOptions(
-            supportsOrgJson = resolver.getClassDeclarationByName("org.json.JSONObject") != null &&
-                resolver.getClassDeclarationByName("org.json.JSONArray") != null
-        )
-        KotlinModelGenerator().generate(models, options).forEach { file ->
+        KotlinModelGenerator().generate(models).forEach { file ->
             if (emitted.add(file.packageName + "." + file.name)) {
                 file.writeTo(codeGenerator, dependencies)
             }

@@ -18,12 +18,12 @@ Three fixture modules compile generated sources and exercise their behavior:
 - `integration-tests`: generated models and JSON-only adapters, including nested
   models, enums, constants, additional properties and unions.
 - `builder-only-tests`: builder generation without a Gson runtime dependency.
-- `org-json-tests`: additional-property conversion when `org.json` is available.
+- `org-json-tests`: additional-property conversion for JSON containers and null sentinels.
 
-The root `settings.gradle.kts` includes this build directly for Gradle and IDE
-import. Sync the SDK project in Android Studio to load its subprojects.
-`build-logic/settings.gradle.kts` also includes it so build logic can resolve the
-generator when opened separately. Gradle substitutes the local modules for the
+The SDK includes this build through `build-logic/settings.gradle.kts` for Gradle
+and IDE import. Sync the SDK project in Android Studio to load its subprojects.
+Build logic also resolves the generator when opened separately.
+Gradle substitutes the local modules for the
 catalog dependencies; no Maven Local setup or external publication is required.
 
 ## JSON Schema input
@@ -32,6 +32,12 @@ The build-logic task reads schemas into the shared graph and writes final Kotlin
 sources directly. There is no annotated Kotlin template between the schema reader
 and the generator. See the [schema task guide](../../build-logic/src/main/kotlin/com/datadog/gradle/plugin/jsonschemanew/README.md)
 for task options and the RUM experiment.
+
+Each root has a `ModelCodegenConfig` with the same fields and defaults as
+`@ModelCodegen`: `json`, `builder`, `name`, and `constructorVisibility`. Schema input
+always generates a model, so disabling both features generates only the class.
+An empty name uses the schema title or filename. Constructor visibility applies to
+the root and its nested concrete models.
 
 The schema reader resolves references and normalizes compositions directly on
 parsed `JsonDefinition` values. It merges `allOf` requirements before choosing
@@ -71,8 +77,9 @@ part of the KSP consumer's compilation.
 
 `@ModelCodegen(json = true)` adds an internal adapter for the existing class. This
 supports internal data classes with accessible
-constructors. JSON generation requires Gson on the consumer's compile/runtime
-classpath.
+constructors. Generated JSON adapters use Gson and include their conversion support
+code. Consumers provide Gson and `org.json`; Android supplies `org.json` through the
+platform, and JVM fixtures declare it as a dependency.
 
 Generated models have private constructors by default. Set `constructorVisibility`
 to `ConstructorVisibility.INTERNAL` or `ConstructorVisibility.PUBLIC` to allow direct
@@ -89,17 +96,19 @@ are not copied into generated models.
 
 `ModelSpec.generateClass` controls whether a model is emitted; `generateBuilder` and
 `json` control builders and adapters independently. IR constructors have no default
-arguments; callers explicitly provide all options. The schema frontend chooses
-private constructors for models with builders and internal constructors otherwise.
-The KSP frontend takes generated constructor visibility from `@ModelCodegen`.
+arguments; callers explicitly provide all options. The schema frontend takes
+constructor visibility from each root's `ModelCodegenConfig`; KSP takes it from
+`@ModelCodegen`.
 JSON-only adapters call the existing model's constructor.
 
 Generated adapters use explicit Gson tree conversion, including ordered
 first-success union parsing. They do not use Gson reflection. Both frontends
 preserve nested model names and pass wire metadata through the shared graph.
 
-Internal JSON helper names are scoped to a model root so separate generation runs
-can coexist. `GenerationOptions.jsonSupportName` can override that name.
+JSON generation includes an internal conversion helper for untyped values, including
+additional properties. It always supports `org.json` objects, arrays, and null
+sentinels. Helper names are scoped to a model root so independent generation runs
+can coexist without a configurable runtime or helper name.
 
 ## Validation commands
 
@@ -108,5 +117,5 @@ Run from the SDK repository root:
 ```sh
 ./gradlew :model-codegen:core:test :model-codegen:json-schema:test
 ./gradlew :model-codegen:integration-tests:test :model-codegen:builder-only-tests:test :model-codegen:org-json-tests:test
-./gradlew :features:dd-sdk-android-rum:compileDebugKotlin
+./gradlew :features:dd-sdk-android-rum:testDebugUnitTest
 ```

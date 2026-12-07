@@ -21,9 +21,7 @@ import com.squareup.kotlinpoet.WildcardTypeName
 import com.squareup.kotlinpoet.jvm.throws
 
 /** Emits explicit Gson tree codecs; it never asks Gson to reflect over a model. */
-class JsonCodecGenerator(
-    private val jsonSupportName: ClassName
-) {
+class JsonCodecGenerator(private val jsonSupportName: ClassName) {
     fun generate(model: ModelSpec, models: Map<ClassName, ModelSpec>): TypeSpec {
         validate(model)
         val result = TypeSpec.objectBuilder(adapterName(model).simpleName)

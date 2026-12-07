@@ -30,7 +30,7 @@ internal class SchemaModelMapperTest {
     fun `M preserve property wire contracts and docs W map()`() {
         // Given
         val definition = readFixture("/jsonschemanew/template-event.json")
-        val testedMapper = SchemaModelMapper(PACKAGE_NAME)
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
 
         // When
         val models = testedMapper.map(definition)
@@ -63,7 +63,7 @@ internal class SchemaModelMapperTest {
     fun `M preserve flattened maps and constant input policies W map()`() {
         // Given
         val definition = readFixture("/jsonschemanew/template-event.json")
-        val testedMapper = SchemaModelMapper(PACKAGE_NAME)
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
 
         // When
         val models = testedMapper.map(definition)
@@ -89,7 +89,7 @@ internal class SchemaModelMapperTest {
     fun `M preserve enum wire values and ordered unwrapped union variants W map()`() {
         // Given
         val definition = readFixture("/jsonschemanew/template-event.json")
-        val testedMapper = SchemaModelMapper(PACKAGE_NAME)
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
 
         // When
         val models = testedMapper.map(definition)
@@ -125,7 +125,7 @@ internal class SchemaModelMapperTest {
     fun `M retain identical object shapes in their distinct union parents W map()`() {
         // Given
         val definition = readFixture("/jsonschemanew/variant-parents.json")
-        val testedMapper = SchemaModelMapper(PACKAGE_NAME)
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
 
         // When
         val models = testedMapper.map(definition)
@@ -151,7 +151,7 @@ internal class SchemaModelMapperTest {
     fun `M separate identical declarations and reuse explicit references W map()`() {
         // Given
         val definition = readFixture("/jsonschemanew/name-conflicts.json")
-        val testedMapper = SchemaModelMapper(PACKAGE_NAME)
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
 
         // When
         val models = testedMapper.map(definition)
@@ -171,7 +171,7 @@ internal class SchemaModelMapperTest {
     fun `M keep identical named objects enums and unions distinct W map()`() {
         // Given
         val definition = readFixture("/jsonschemanew/distinct-definitions.json")
-        val testedMapper = SchemaModelMapper(PACKAGE_NAME)
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
 
         // When
         val models = testedMapper.map(definition)
@@ -201,7 +201,7 @@ internal class SchemaModelMapperTest {
     fun `M avoid collision with declared additionalProperties property W map()`() {
         // Given
         val definition = readFixture("/jsonschemanew/additional-properties-name.json")
-        val testedMapper = SchemaModelMapper(PACKAGE_NAME)
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
 
         // When
         val models = testedMapper.map(definition)
@@ -217,7 +217,7 @@ internal class SchemaModelMapperTest {
     fun `M retain concrete children of top level union W map()`() {
         // Given
         val definition = readFixture("/input/cross_file_one_of_primitive.json")
-        val testedMapper = SchemaModelMapper(PACKAGE_NAME)
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
 
         // When
         val models = testedMapper.map(definition)
@@ -229,7 +229,7 @@ internal class SchemaModelMapperTest {
         assertThat(root.children).isEqualTo(root.variants)
     }
 
-    private fun readFixture(path: String): JsonDefinition = JsonSchemaReader(emptyMap())
+    private fun readFixture(path: String): JsonDefinition = JsonSchemaReader()
         .readSchema(File(checkNotNull(javaClass.getResource(path)).toURI()))
 
     private fun name(root: String, vararg nested: String): ClassName = ClassName(PACKAGE_NAME, root, *nested)

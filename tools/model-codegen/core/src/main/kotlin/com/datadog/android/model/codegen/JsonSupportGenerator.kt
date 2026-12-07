@@ -16,10 +16,10 @@ import com.squareup.kotlinpoet.TypeSpec
 
 /** Emits the small runtime needed for untyped additional-property values. */
 class JsonSupportGenerator {
-    fun generate(helperName: ClassName, supportsOrgJson: Boolean): FileSpec {
+    fun generate(helperName: ClassName): FileSpec {
         val values = TypeSpec.objectBuilder(helperName.simpleName)
             .addModifiers(KModifier.INTERNAL)
-            .addFunction(converter(supportsOrgJson))
+            .addFunction(converter())
 
         return FileSpec.builder(helperName)
             .addFileComment(
@@ -30,14 +30,11 @@ class JsonSupportGenerator {
             .build()
     }
 
-    private fun converter(supportsOrgJson: Boolean): FunSpec {
+    private fun converter(): FunSpec {
         val body = CodeBlock.builder()
             .beginControlFlow("return when (item)")
             .addStatement("null, %T.INSTANCE -> %T.INSTANCE", JSON_NULL, JSON_NULL)
-
-        if (supportsOrgJson) {
-            body.addStatement("%T.NULL -> %T.INSTANCE", ORG_JSON_OBJECT, JSON_NULL)
-        }
+            .addStatement("%T.NULL -> %T.INSTANCE", ORG_JSON_OBJECT, JSON_NULL)
 
         body.addStatement("is Boolean -> %T(item)", JSON_PRIMITIVE)
             .addStatement("is Int -> %T(item)", JSON_PRIMITIVE)
@@ -57,18 +54,16 @@ class JsonSupportGenerator {
             .addStatement("is %T -> item", JSON_OBJECT)
             .addStatement("is %T -> item", JSON_PRIMITIVE)
 
-        if (supportsOrgJson) {
-            body.beginControlFlow("is %T -> %T().apply", ORG_JSON_OBJECT, JSON_OBJECT)
-                .beginControlFlow("for (key in item.keys())")
-                .addStatement("add(key, toJsonElement(item.get(key)))")
-                .endControlFlow()
-                .endControlFlow()
-                .beginControlFlow("is %T -> %T().apply", ORG_JSON_ARRAY, JSON_ARRAY)
-                .beginControlFlow("for (index in 0 until item.length())")
-                .addStatement("add(toJsonElement(item.get(index)))")
-                .endControlFlow()
-                .endControlFlow()
-        }
+        body.beginControlFlow("is %T -> %T().apply", ORG_JSON_OBJECT, JSON_OBJECT)
+            .beginControlFlow("for (key in item.keys())")
+            .addStatement("add(key, toJsonElement(item.get(key)))")
+            .endControlFlow()
+            .endControlFlow()
+            .beginControlFlow("is %T -> %T().apply", ORG_JSON_ARRAY, JSON_ARRAY)
+            .beginControlFlow("for (index in 0 until item.length())")
+            .addStatement("add(toJsonElement(item.get(index)))")
+            .endControlFlow()
+            .endControlFlow()
 
         body.addStatement("else -> %T(item.toString())", JSON_PRIMITIVE)
             .endControlFlow()

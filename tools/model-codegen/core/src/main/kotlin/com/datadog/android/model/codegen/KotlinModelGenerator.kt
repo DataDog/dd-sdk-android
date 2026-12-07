@@ -11,18 +11,14 @@ import com.squareup.kotlinpoet.FileSpec
 
 /** Generates Kotlin sources from a resolved model graph, independently of its input format. */
 class KotlinModelGenerator {
-    fun generate(
-        models: Map<ClassName, ModelSpec>,
-        options: GenerationOptions = GenerationOptions()
-    ): List<FileSpec> {
+    fun generate(models: Map<ClassName, ModelSpec>): List<FileSpec> {
         val firstTarget = models.values.minByOrNull { it.targetName.canonicalName }?.targetName ?: return emptyList()
         val supportPackage = if (firstTarget.packageName.isEmpty()) {
             "internal"
         } else {
             "${firstTarget.packageName}.internal"
         }
-        val supportName = options.jsonSupportName
-            ?: ClassName(supportPackage, firstTarget.simpleNames.first() + "JsonValues")
+        val supportName = ClassName(supportPackage, firstTarget.simpleNames.first() + "JsonValues")
         val jsonGenerator = JsonCodecGenerator(supportName)
         val builderGenerator = BuilderGenerator(jsonGenerator)
         val files = mutableListOf<FileSpec>()
@@ -37,9 +33,7 @@ class KotlinModelGenerator {
                 .addType(jsonGenerator.generate(model, models))
                 .build()
         }
-        if (models.values.any { it.json }) {
-            files += JsonSupportGenerator().generate(supportName, options.supportsOrgJson)
-        }
+        if (models.values.any { it.json }) files += JsonSupportGenerator().generate(supportName)
         return files
     }
 
