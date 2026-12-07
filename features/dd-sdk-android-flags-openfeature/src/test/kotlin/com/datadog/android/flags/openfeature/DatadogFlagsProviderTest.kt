@@ -16,12 +16,15 @@ import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.StateObservable
+import com.datadog.android.flags.internal.model.TelemetryDetailLevel
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.openfeature.internal.exposure.ExposureAdmissionHook
+import com.datadog.android.flags.openfeature.internal.toDatadogFlagEvaluationDetails
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.internal.utils.DDCoreStateHolder
 import com.datadog.tools.unit.forge.BaseConfigurator
 import dev.openfeature.kotlin.sdk.ImmutableContext
@@ -77,6 +80,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import dev.openfeature.kotlin.sdk.EvaluationContext as OpenFeatureEvaluationContext
 import dev.openfeature.kotlin.sdk.exceptions.ErrorCode as OpenFeatureErrorCode
+
+private const val PROVIDER_EVALUATED_AT_MS = 1_234L
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -162,6 +167,9 @@ internal class DatadogFlagsProviderTest {
     @Mock
     lateinit var mockDelayedContext: OpenFeatureEvaluationContext
 
+    @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
     private lateinit var provider: DatadogFlagsProvider
     private var capturedStateListener: FlagsStateListener? = null
 
@@ -169,6 +177,7 @@ internal class DatadogFlagsProviderTest {
     @Suppress("UnnecessaryApply") // lenient()'s pending-stub marker must consume the same mock invocation it wraps
     fun setUp() {
         // Use lenient stubbings for mocks that are conditionally used across different tests
+        lenient().whenever(mockTimeProvider.getDeviceTimestampMillis()).thenReturn(PROVIDER_EVALUATED_AT_MS)
         lenient().whenever(mockFlagsClient.state).thenReturn(mockStateObservable)
 
         lenient().whenever(mockStateObservable.addListener(any())).doAnswer {
@@ -185,7 +194,7 @@ internal class DatadogFlagsProviderTest {
             Unit
         }
 
-        provider = DatadogFlagsProvider.wrap(mockFlagsClient, mockInternalLogger)
+        provider = DatadogFlagsProvider.wrap(mockFlagsClient, mockInternalLogger, mockTimeProvider)
     }
 
     @AfterEach
@@ -878,7 +887,10 @@ internal class DatadogFlagsProviderTest {
         whenever(mockDelayedContext.asMap()).thenAnswer {
             conversionStarted.countDown()
             check(releaseConversion.await(5, TimeUnit.SECONDS))
-            mapOf("dd_assignment_token" to Value.String("header.payload.signature"))
+            mapOf(
+                "dd_assignment_token" to Value.String("header.payload.signature"),
+                "dd_evaluation_telemetry_opt_out" to Value.Boolean(true)
+            )
         }
         whenever(mockFlagsClient.resolve(flagKey, defaultValue)).thenReturn(
             ResolutionDetails(value = true, reason = ResolutionReason.TARGETING_MATCH)
@@ -920,6 +932,15 @@ internal class DatadogFlagsProviderTest {
             assertThat(pendingDetails.value).isEqualTo(defaultValue)
             assertThat(pendingDetails.reason).isEqualTo(ResolutionReason.ERROR.name)
             assertThat(pendingDetails.errorCode).isEqualTo(OpenFeatureErrorCode.PROVIDER_NOT_READY)
+            assertThat(
+                pendingDetails.toDatadogFlagEvaluationDetails(fallbackTimestampMs = 0).telemetryPolicy.evaluations
+            ).isEqualTo(TelemetryDetailLevel.NONE)
+            assertThat(
+                pendingDetails.toDatadogFlagEvaluationDetails(fallbackTimestampMs = 0).telemetryPolicy.exposures
+            ).isEqualTo(TelemetryDetailLevel.NONE)
+            assertThat(
+                pendingDetails.toDatadogFlagEvaluationDetails(fallbackTimestampMs = 0).evaluatedAtMs
+            ).isEqualTo(PROVIDER_EVALUATED_AT_MS)
             verify(mockFlagsClient, never()).resolve(flagKey, defaultValue)
 
             // When

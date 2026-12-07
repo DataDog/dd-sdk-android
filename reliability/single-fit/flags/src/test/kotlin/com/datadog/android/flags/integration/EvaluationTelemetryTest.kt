@@ -430,7 +430,12 @@ internal class EvaluationTelemetryTest {
         fixture.flush()
 
         // Then
-        assertThat(result).isEqualTo(first)
+        // Assignment facts remain stable, while telemetry policy is captured for each evaluation.
+        assertThat(result.value).isEqualTo(first.value)
+        assertThat(result.variant).isEqualTo(first.variant)
+        assertThat(result.reason).isEqualTo(first.reason)
+        assertThat(first.flagMetadata["__dd_telemetry_policy.evaluations"]).isEqualTo("ANONYMOUS")
+        assertThat(result.flagMetadata["__dd_telemetry_policy.evaluations"]).isNotEqualTo("ANONYMOUS")
         assertThat(updatedSnapshot).isEqualTo(snapshot)
         assertThat(fixture.evaluationCount()).isEqualTo(1)
         assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(1)
