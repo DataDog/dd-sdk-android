@@ -44,6 +44,29 @@ internal class RulesEvaluatorErrorsTest {
             .containsExactly("__dd_eval_timestamp_ms", "__dd_observe_full_evaluation_data")
     }
 
+    @Test
+    fun `M fail every flag that uses the regex W evaluate() {invalid regex in two conditions}`() {
+        // Given
+        // Two flags use the same invalid regex: the validator compiles it once, and both flags fail.
+        val builder = RulesConfigurationBuilder()
+        val email = builder.attribute("email")
+        val regex = builder.regex("*@x.com")
+        builder.gate(key = "first", condition = builder.condition(Kind.Regex(UfcRegexCondition(email, regex, false))))
+        builder.gate(key = "second", condition = builder.condition(Kind.Regex(UfcRegexCondition(email, regex, true))))
+        val evaluator = builder.evaluator()
+
+        // When
+        val evaluations = listOf("first", "second").map {
+            evaluator.evaluate(it, false, context("user", "email" to "a@x.com"), NOW_MS)
+        }
+
+        // Then
+        assertThat(evaluations.map { it.errorCode }).containsExactly(
+            RulesErrorCode.PARSE_ERROR,
+            RulesErrorCode.PARSE_ERROR
+        )
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidFlags")
     fun `M fail with parse error and keep other flags W evaluate() {invalid flag}`(
