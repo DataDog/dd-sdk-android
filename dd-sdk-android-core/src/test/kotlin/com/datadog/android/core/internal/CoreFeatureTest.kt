@@ -16,12 +16,10 @@ import android.net.ConnectivityManager
 import android.os.Process
 import com.datadog.android.Datadog
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.core.configuration.Configuration
 import com.datadog.android.core.internal.net.info.CallbackNetworkInfoProvider
 import com.datadog.android.core.internal.net.info.NoOpNetworkInfoProvider
 import com.datadog.android.core.internal.persistence.file.FilePersistenceConfig
-import com.datadog.android.core.internal.persistence.file.batch.BatchFileReaderWriter
 import com.datadog.android.core.internal.privacy.ConsentProvider
 import com.datadog.android.core.internal.privacy.NoOpConsentProvider
 import com.datadog.android.core.internal.privacy.TrackingConsentProvider
@@ -1158,23 +1156,6 @@ internal class CoreFeatureTest {
     }
 
     @Test
-    fun `M delete last fatal ANR sent W deleteLastFatalAnrSent`(
-        @TempDir tempDir: File,
-        @LongForgery fakeLastFatalAnrSent: Long
-    ) {
-        // Given
-        testedFeature.storageDir = tempDir
-        File(tempDir, CoreFeature.LAST_FATAL_ANR_SENT_FILE_NAME)
-            .writeText(fakeLastFatalAnrSent.toString())
-
-        // When
-        testedFeature.deleteLastFatalAnrSent()
-
-        // Then
-        assertThat(File(tempDir, CoreFeature.LAST_FATAL_ANR_SENT_FILE_NAME)).doesNotExist()
-    }
-
-    @Test
     fun `M write last view event W writeLastViewEvent`(
         @TempDir tempDir: File,
         @StringForgery viewEvent: String
@@ -1202,41 +1183,24 @@ internal class CoreFeatureTest {
     }
 
     @Test
-    fun `M delete last view event W deleteLastViewEvent`(
+    fun `M delete persisted view and fatal ANR marker W clearAllData`(
         @TempDir tempDir: File,
-        @StringForgery fakeViewEvent: String
+        @StringForgery fakeViewEvent: String,
+        @LongForgery fakeLastFatalAnrSent: Long
     ) {
         // Given
         testedFeature.storageDir = tempDir
         File(tempDir, CoreFeature.LAST_RUM_VIEW_EVENT_FILE_NAME)
             .writeText(fakeViewEvent)
+        File(tempDir, CoreFeature.LAST_FATAL_ANR_SENT_FILE_NAME)
+            .writeText(fakeLastFatalAnrSent.toString())
 
         // When
-        testedFeature.deleteLastViewEvent()
+        testedFeature.clearAllData()
 
         // Then
         assertThat(File(tempDir, CoreFeature.LAST_RUM_VIEW_EVENT_FILE_NAME)).doesNotExist()
-    }
-
-    @Suppress("DEPRECATION")
-    @Test
-    fun `M delete last view event W deleteLastViewEvent { legacy NDK location }`(
-        @TempDir tempDir: File,
-        @StringForgery fakeViewEvent: String
-    ) {
-        // Given
-        testedFeature.storageDir = tempDir
-        DatadogNdkCrashHandler.getLastViewEventFile(tempDir)
-            .apply {
-                parentFile?.mkdirs()
-            }
-            .writeText(fakeViewEvent)
-
-        // When
-        testedFeature.deleteLastViewEvent()
-
-        // Then
-        assertThat(DatadogNdkCrashHandler.getLastViewEventFile(tempDir)).doesNotExist()
+        assertThat(File(tempDir, CoreFeature.LAST_FATAL_ANR_SENT_FILE_NAME)).doesNotExist()
     }
 
     @Test
@@ -1256,11 +1220,14 @@ internal class CoreFeatureTest {
     @Test
     fun `M return last view event W lastViewEvent`(
         @TempDir tempDir: File,
-        @Forgery fakeViewEvent: JsonObject
+        @Forgery fakeViewEvent: JsonObject,
+        @LongForgery(min = 0L) fakeLastFatalAnrSent: Long
     ) {
         // Given
         testedFeature.storageDir = tempDir
         testedFeature.writeLastViewEvent(fakeViewEvent.toString().toByteArray())
+        val fatalAnrMarkerFile = File(tempDir, CoreFeature.LAST_FATAL_ANR_SENT_FILE_NAME)
+        fatalAnrMarkerFile.writeText(fakeLastFatalAnrSent.toString())
 
         // When
         val lastViewEvent = testedFeature.lastViewEvent
@@ -1269,37 +1236,7 @@ internal class CoreFeatureTest {
         assertThat(lastViewEvent.toString()).isEqualTo(fakeViewEvent.toString())
         // file must be deleted once view event is read
         assertThat(File(tempDir, CoreFeature.LAST_RUM_VIEW_EVENT_FILE_NAME)).doesNotExist()
-    }
-
-    @Test
-    fun `M return last view event W lastViewEvent { check old NDK location }`(
-        @TempDir tempDir: File,
-        @Forgery fakeViewEvent: JsonObject
-    ) {
-        // Given
-        testedFeature.storageDir = tempDir
-
-        @Suppress("DEPRECATION")
-        val legacyNdkViewEventFile = DatadogNdkCrashHandler.getLastViewEventFile(tempDir)
-        legacyNdkViewEventFile.parentFile?.mkdirs()
-
-        val fixtureWriter = BatchFileReaderWriter.create(
-            internalLogger = mock(),
-            encryption = null
-        )
-        val fixtureEvent = RawBatchEvent(fakeViewEvent.toString().toByteArray())
-        fixtureWriter.writeBinaryData(
-            legacyNdkViewEventFile,
-            checkNotNull(fixtureWriter.serializeToBytes(fixtureEvent, fakeTelemetryContext)),
-            append = false,
-            fakeTelemetryContext
-        )
-
-        // When
-        val lastViewEvent = testedFeature.lastViewEvent
-
-        // Then
-        assertThat(lastViewEvent.toString()).isEqualTo(fakeViewEvent.toString())
+        assertThat(fatalAnrMarkerFile.readText()).isEqualTo(fakeLastFatalAnrSent.toString())
     }
 
     @Test

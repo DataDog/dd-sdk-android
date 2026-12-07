@@ -23,12 +23,9 @@ object com.datadog.android.trace.api.DatadogTracingConstants
     const val USER_DROP: Int
     const val USER_KEEP: Int
   object TracerConfig
-    const val SPAN_TAGS: String
     const val TRACE_RATE_LIMIT: String
     const val PARTIAL_FLUSH_MIN_SPANS: String
     const val TRACE_SAMPLE_RATE: String
-    DEPRECATED const val PROPAGATION_STYLE_EXTRACT: String
-    DEPRECATED const val PROPAGATION_STYLE_INJECT: String
     const val TRACE_PROPAGATION_STYLE_EXTRACT: String
     const val TRACE_PROPAGATION_STYLE_INJECT: String
     const val SERVICE_NAME: String
@@ -45,7 +42,6 @@ object com.datadog.android.trace.api.DatadogTracingConstants
     const val TIMESTAMP_MS: String
   object ErrorPriorities
     const val UNSET: Byte
-    const val HTTP_SERVER_DECORATOR: Byte
     const val DEFAULT: Byte
 interface com.datadog.android.trace.api.propagation.DatadogHttpHeadersPropagation
   fun handleSampledHeaders(requestInfoBuilder: com.datadog.android.api.instrumentation.network.HttpRequestInfoBuilder, tracer: com.datadog.android.trace.api.tracer.DatadogTracer, span: com.datadog.android.trace.api.span.DatadogSpan): com.datadog.android.api.instrumentation.network.HttpRequestInfoBuilder

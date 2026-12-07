@@ -78,7 +78,6 @@ data class com.datadog.android.rum.RumConfiguration
     fun setActionEventMapper(eventMapper: com.datadog.android.event.EventMapper<com.datadog.android.rum.model.ActionEvent>): Builder
     fun setErrorEventMapper(eventMapper: com.datadog.android.event.EventMapper<com.datadog.android.rum.model.ErrorEvent>): Builder
     fun setLongTaskEventMapper(eventMapper: com.datadog.android.event.EventMapper<com.datadog.android.rum.model.LongTaskEvent>): Builder
-    DEPRECATED fun setVitalEventMapper(eventMapper: com.datadog.android.event.EventMapper<com.datadog.android.rum.model.VitalOperationStepEvent>): Builder
     fun setVitalEventMapper(vitalOperationStepEventMapper: com.datadog.android.event.EventMapper<com.datadog.android.rum.model.VitalOperationStepEvent> = NoOpEventMapper(), vitalAppLaunchEventMapper: com.datadog.android.event.EventMapper<com.datadog.android.rum.model.VitalAppLaunchEvent> = NoOpEventMapper()): Builder
     fun trackBackgroundEvents(enabled: Boolean): Builder
     fun trackFrustrations(enabled: Boolean): Builder
@@ -126,11 +125,8 @@ interface com.datadog.android.rum.RumMonitor
   fun addViewLoadingTime(overwrite: Boolean)
   fun addViewAttributes(attributes: Map<String, Any?>)
   fun removeViewAttributes(attributes: Collection<String>)
-  DEPRECATED fun startFeatureOperation(name: String, operationKey: String? = null, attributes: Map<String, Any?> = emptyMap())
   fun startOperation(name: String, operationKey: String? = null, options: com.datadog.android.rum.operations.OperationOptions = OperationOptions.Empty, attributes: Map<String, Any?> = emptyMap())
-  DEPRECATED fun succeedFeatureOperation(name: String, operationKey: String? = null, attributes: Map<String, Any?> = emptyMap())
   fun succeedOperation(name: String, operationKey: String? = null, attributes: Map<String, Any?> = emptyMap())
-  DEPRECATED fun failFeatureOperation(name: String, operationKey: String? = null, failureReason: com.datadog.android.rum.featureoperations.FailureReason, attributes: Map<String, Any?> = emptyMap())
   fun failOperation(name: String, operationKey: String? = null, failureReason: com.datadog.android.rum.operations.FailureReason, attributes: Map<String, Any?> = emptyMap())
   fun reportAppFullyDisplayed()
   var debug: Boolean
@@ -209,10 +205,6 @@ enum com.datadog.android.rum.configuration.VitalsUpdateFrequency
   - NEVER
 interface com.datadog.android.rum.event.ViewEventMapper : com.datadog.android.event.EventMapper<com.datadog.android.rum.model.ViewEvent>
   override fun map(event: com.datadog.android.rum.model.ViewEvent): com.datadog.android.rum.model.ViewEvent
-DEPRECATED enum com.datadog.android.rum.featureoperations.FailureReason
-  - ERROR
-  - ABANDONED
-  - OTHER
 data class com.datadog.android.rum.internal.domain.event.ResourceTiming
   constructor(dnsStart: Long = 0L, dnsDuration: Long = 0L, connectStart: Long = 0L, connectDuration: Long = 0L, sslStart: Long = 0L, sslDuration: Long = 0L, firstByteStart: Long = 0L, firstByteDuration: Long = 0L, downloadStart: Long = 0L, downloadDuration: Long = 0L)
 interface com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
@@ -279,8 +271,6 @@ class com.datadog.android.rum.metric.networksettled.TimeBasedInitialResourceIden
   override fun equals(other: Any?): Boolean
   override fun hashCode(): Int
   companion object 
-typealias RumVitalAppLaunchEvent = VitalAppLaunchEvent
-typealias RumVitalOperationStepEvent = VitalOperationStepEvent
 enum com.datadog.android.rum.operations.FailureReason
   - ERROR
   - ABANDONED

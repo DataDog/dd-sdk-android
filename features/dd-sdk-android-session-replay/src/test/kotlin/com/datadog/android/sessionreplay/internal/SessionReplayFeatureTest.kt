@@ -129,7 +129,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             startRecordingImmediately = true,
@@ -149,7 +148,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             startRecordingImmediately = true,
@@ -274,7 +272,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -363,7 +360,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -410,7 +406,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             startRecordingImmediately = true,
@@ -451,7 +446,7 @@ internal class SessionReplayFeatureTest {
     }
 
     @Test
-    fun `M unregister the feature conttext listener W onStop()`() {
+    fun `M unregister the feature context listener W onStop()`() {
         // Given
         testedFeature.onInitialize(appContext.mockInstance)
 
@@ -523,7 +518,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -567,7 +561,7 @@ internal class SessionReplayFeatureTest {
         SessionReplay.stopRecording(mockSdkCore)
         fakeLabel = "after stop"
         fakeTimeNs = TimeUnit.SECONDS.toNanos(2)
-        // Budget exhaustion must not hide a capture that was not cancelled by stopRecording().
+        // Budget exhaustion must not hide a capture that was not canceled by stopRecording().
         whenever(mockTimeBank.updateAndCheck(any())).thenReturn(true)
         fakeDispatchedRetry.run()
 
@@ -1020,7 +1014,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -1072,7 +1065,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -1355,7 +1347,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -1384,7 +1375,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -1430,7 +1420,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -1467,7 +1456,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -1525,7 +1513,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -1558,7 +1545,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -1593,7 +1579,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -1631,7 +1616,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
@@ -1718,7 +1702,6 @@ internal class SessionReplayFeatureTest {
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
-            privacy = fakeConfiguration.privacy,
             textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
             imagePrivacy = fakeConfiguration.imagePrivacy,
             startRecordingImmediately = true,

@@ -14,12 +14,13 @@ import com.datadog.android.rum.Rum
 import com.datadog.android.rum.tracking.ActivityViewTrackingStrategy
 import com.datadog.android.sdk.integration.RuntimeConfig
 import com.datadog.android.sdk.utils.getForgeSeed
-import com.datadog.android.sdk.utils.getSessionReplayPrivacy
 import com.datadog.android.sdk.utils.getSrSampleRate
 import com.datadog.android.sdk.utils.getTrackingConsent
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplay
 import com.datadog.android.sessionreplay.SessionReplayConfiguration
-import com.datadog.android.sessionreplay.SessionReplayPrivacy
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
+import com.datadog.android.sessionreplay.TouchPrivacy
 import java.util.Random
 
 internal abstract class BaseSessionReplayActivity : AppCompatActivity() {
@@ -27,7 +28,6 @@ internal abstract class BaseSessionReplayActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val config = RuntimeConfig.configBuilder().build()
         val trackingConsent = intent.getTrackingConsent()
-        val sessionReplayPrivacy = intent.getSessionReplayPrivacy()
         val sessionReplaySampleRate = intent.getSrSampleRate()
         Datadog.setVerbosity(Log.VERBOSE)
         // make sure the previous instance is stopped
@@ -45,7 +45,6 @@ internal abstract class BaseSessionReplayActivity : AppCompatActivity() {
             },
             {
                 val sessionReplayConfig = sessionReplayConfiguration(
-                    sessionReplayPrivacy,
                     sessionReplaySampleRate
                 )
                 SessionReplay.enable(sessionReplayConfig, sdkCore)
@@ -56,10 +55,11 @@ internal abstract class BaseSessionReplayActivity : AppCompatActivity() {
         supportActionBar?.hide()
     }
 
-    @Suppress("DEPRECATION")
-    open fun sessionReplayConfiguration(privacy: SessionReplayPrivacy, sampleRate: Float): SessionReplayConfiguration {
+    open fun sessionReplayConfiguration(sampleRate: Float): SessionReplayConfiguration {
         return RuntimeConfig.sessionReplayConfigBuilder(sampleRate)
-            .setPrivacy(privacy)
+            .setImagePrivacy(ImagePrivacy.MASK_NONE)
+            .setTouchPrivacy(TouchPrivacy.SHOW)
+            .setTextAndInputPrivacy(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS)
             .build()
     }
 }

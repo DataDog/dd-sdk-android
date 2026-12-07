@@ -124,13 +124,6 @@ interface InternalSdkCore : FeatureSdkCore {
     fun writeLastViewEvent(data: ByteArray)
 
     /**
-     * Deletes last RUM view event written.
-     */
-    @InternalApi
-    @WorkerThread
-    fun deleteLastViewEvent()
-
-    /**
      * Writes the timestamp of the last ANR RUM reported. Despite the "fatal" in the name,
      * this same timestamp is also written for non-fatal ANRs (see
      * `RumViewScope.persistLastNonFatalAnrSent`) so that the fatal-ANR pipeline, which
