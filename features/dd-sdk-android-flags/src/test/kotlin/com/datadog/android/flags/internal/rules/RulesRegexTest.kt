@@ -52,7 +52,12 @@ internal class RulesRegexTest {
             "a}|a\\}",
             "a{2}}|a{2}\\}",
             "\\}|\\}",
-            "[}]|[}]"
+            "[}]|[}]",
+            // The closing brace of a braced escape is part of the escape.
+            "\\p{L}+|\\p{L}+",
+            "\\P{Lu}|\\P{Lu}",
+            "\\x{4A}}|\\x{4A}\\}",
+            "[\\p{L}}]|[\\p{L}}]"
         ]
     )
     fun `M rewrite the Rust syntax W translate()`(pattern: String, expected: String) {
@@ -82,7 +87,12 @@ internal class RulesRegexTest {
             "(?-u:\\w)",
             "(?i-u)a",
             "(?R)a$",
-            "(?mR:a$)"
+            "(?mR:a$)",
+            "\\p{L",
+            "\\x{4A",
+            // In extended mode, white space is not a token, and a comment does not hide real look-around.
+            "(?x)a+ +",
+            "(?x)(?=a) # look-ahead"
         ]
     )
     fun `M reject syntax that the Rust crate rejects W compile()`(pattern: String) {
@@ -91,6 +101,41 @@ internal class RulesRegexTest {
 
         // Then
         assertThat(compiled).isNull()
+    }
+
+    @Test
+    fun `M remove white space and comments W translate() {extended mode}`() {
+        // Given
+        // Rust ignores white space and `#` comments in extended mode, also in a class, but not escaped ones. The flag
+        // can be scoped to a group, and turned off again.
+        val cases = mapOf(
+            "(?x)^yes$ # (?=ignored)\n" to "^yes\\z",
+            "(?x)[a # ]\n b]" to "[ab]",
+            "(?x)a\\ b\\#c" to "a\\ b\\#c",
+            "(?x:a b)c d" to "(?:ab)c d",
+            "(?x)a (?-x)b c" to "ab c",
+            "(?ix)a b" to "(?i)ab",
+            "(?x)a{2} b" to "a{2}b"
+        )
+
+        // When
+        val translated = cases.keys.associateWith { RulesRegex.translate(it) }
+
+        // Then
+        assertThat(translated).isEqualTo(cases)
+    }
+
+    @Test
+    fun `M match like the Rust crate W compile() {extended mode}`() {
+        // Given
+        val comment = checkNotNull(RulesRegex.compile("(?x)^ yes $ # (?=ignored)\n"))
+        // The ASCII class has a literal space, which must still count without Java's comments mode.
+        val space = checkNotNull(RulesRegex.compile("(?x)^[[:space:]]$"))
+
+        // Then
+        assertThat(comment.matcher("yes").find()).isTrue()
+        assertThat(comment.matcher("y e s").find()).isFalse()
+        assertThat(space.matcher(" ").find()).isTrue()
     }
 
     @Test
@@ -116,7 +161,11 @@ internal class RulesRegexTest {
             "(?i)k|\u212A",
             "(?u)\\bmañana\\b|llega mañana temprano",
             // A literal `}`, which the translation escapes.
-            "\\{\"id\":[0-9]+}|{\"id\":42}"
+            "\\{\"id\":[0-9]+}|{\"id\":42}",
+            // Braced escapes, whose closing brace the translation keeps.
+            "^\\p{L}+$|mañana",
+            "^\\P{L}+$|42",
+            "^\\x{4A}$|J"
         ]
     )
     fun `M match like the Rust crate W compile()`(pattern: String, input: String) {
