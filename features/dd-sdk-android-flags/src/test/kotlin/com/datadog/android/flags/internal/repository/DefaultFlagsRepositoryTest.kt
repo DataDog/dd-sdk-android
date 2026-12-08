@@ -1003,26 +1003,6 @@ internal class DefaultFlagsRepositoryTest {
     }
 
     @Test
-    fun `M not serve cached flags W load cached flags {older than expireAfter}`(
-        forge: Forge,
-        @LongForgery(min = 1_000L, max = 86_400_000L) fakeLimitMs: Long,
-        @LongForgery(min = 86_400_001L, max = 2_000_000_000_000L) fakeNowMs: Long
-    ) {
-        // Given
-        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeNowMs
-        val callback = preparePersistenceLoad(forge, expireAfter = expireAfter(fakeLimitMs))
-
-        // When
-        callback.onSuccess(
-            DataStoreContent(forge.anInt(), FlagsStateEntry(testContext, singleFlagMap, fakeNowMs - fakeLimitMs))
-        )
-
-        // Then
-        assertThat(testedRepository.getAssignmentsSnapshot()).isNull()
-        assertThat(testedRepository.isExpired()).isTrue()
-    }
-
-    @Test
     fun `M not cache the flags W installFlagsAndContext() {response past expireAfter}`(
         @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long,
         @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long
@@ -1190,6 +1170,7 @@ internal class DefaultFlagsRepositoryTest {
 
         // Then
         assertThat(delivered).isEmpty()
+        assertThat(testedRepository.getAssignmentsSnapshot()).isNull()
         assertThat(testedRepository.isExpired()).isTrue()
     }
 

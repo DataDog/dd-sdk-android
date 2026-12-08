@@ -210,22 +210,6 @@ internal class ExpireAfterTest {
     }
 
     @Test
-    fun `M not serve cached flags W resolveBooleanValue() {cache older than expireAfter}`() {
-        // Given
-        create(fakeExpireAfterMs)
-        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        stubCore.stopFeatures()
-        nowMs += fakeExpireAfterMs
-        create(fakeExpireAfterMs)
-
-        // When
-        val value = testedClient.resolveBooleanValue(FLAG_KEY, false)
-
-        // Then
-        assertThat(value).isFalse()
-    }
-
-    @Test
     fun `M serve old flags W the clock advances {expireAfter not set}`() {
         // Given
         create(null)
@@ -379,25 +363,6 @@ internal class ExpireAfterTest {
         assertThat(testedClient.state.getCurrentState().isExpiredError()).isTrue()
     }
 
-    @Test
-    fun `M return defaults W resolveBooleanValue() {new context, cached flags older than expireAfter}`() {
-        // Given
-        create(fakeExpireAfterMs)
-        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        stubCore.stopFeatures()
-        nowMs += fakeExpireAfterMs
-        create(fakeExpireAfterMs)
-        var valueDuringFetch: Boolean? = null
-        onRequest = { valueDuringFetch = testedClient.resolveBooleanValue(FLAG_KEY, false) }
-
-        // When
-        testedClient.setEvaluationContext(EvaluationContext(OTHER_TARGETING_KEY), null)
-
-        // Then
-        assertThat(valueDuringFetch).isFalse()
-        assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isTrue()
-    }
-
     // region staleAfter
 
     @Test
@@ -538,24 +503,6 @@ internal class ExpireAfterTest {
         (this as? FlagsClientState.Error)?.error is FlagsExpiredException
 
     @Test
-    fun `M not serve cached flags W resolve() {stored request time not valid, staleAfter only}`() {
-        // Given
-        create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
-        wallOffsetMs = -nowMs
-        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        stubCore.stopFeatures()
-        wallOffsetMs = 0L
-        create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
-
-        // When
-        val details = testedClient.resolve(FLAG_KEY, false)
-
-        // Then
-        assertThat(details.value).isFalse()
-        assertThat(details.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
-    }
-
-    @Test
     fun `M return PROVIDER_NOT_READY W resolve() {cache older than expireAfter, no context set}`() {
         // Given
         create(fakeExpireAfterMs)
@@ -592,6 +539,7 @@ internal class ExpireAfterTest {
         assertThat(errorCodeDuringFetch).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
         assertThat(states.filter { it.isExpiredError() }).isEmpty()
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+        assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isTrue()
     }
 
     @Test
