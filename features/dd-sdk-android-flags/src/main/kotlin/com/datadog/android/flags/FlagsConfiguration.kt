@@ -32,7 +32,8 @@ data class FlagsConfiguration internal constructor(
     internal val staleAfterMs: Long? = null
 ) {
     /**
-     * Copies this configuration and preserves the initialization timeout and the flag selection.
+     * Copies this configuration and preserves the initialization timeout, the flag selection, and the `expireAfter`
+     * and `staleAfter` limits.
      *
      * This overload keeps the public JVM signature that existed before the initialization timeout was added.
      */

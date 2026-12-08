@@ -536,7 +536,7 @@ internal class EvaluationsManager(
         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
         if (acceptedTimeoutFallback?.request === request) acceptedTimeoutFallback = null
         val result = takeCompletion(initializationCompletion, callback)
-        // A response whose request is already past expireAfter is cached but not served.
+        // A response whose request is already past expireAfter is neither cached nor served.
         if (flagsRepository.isExpired()) {
             val error = FlagsExpiredException()
             effects.enqueue { installation.complete {} }
