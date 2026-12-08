@@ -10,6 +10,14 @@ import java.nio.charset.CharacterCodingException
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
 
+/**
+ * Protects targeting keys in evaluation telemetry.
+ *
+ * Only a literal `true` in the `observeFullEvaluationData` attribute of the assignment response sends raw keys.
+ * Absent, false, null or malformed values keep protection, and so does the state before any accepted response.
+ * Protected nonempty keys are `sha256_` followed by the hex SHA-256 of the exact UTF-8 text, without Unicode
+ * normalization. Empty keys stay empty. Missing keys and malformed UTF-16 are omitted without dropping the event.
+ */
 internal object EvaluationPrivacy {
     private const val BYTE_MASK = 0xff
     private const val HEX_DIGIT_BITS = 4

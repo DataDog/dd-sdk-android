@@ -16,6 +16,7 @@ import com.datadog.android.flags.model.EvaluationContext
  * Existing telemetry remains queued. This function has no effect unless
  * [FlagsClient.Builder.enableEvaluationTelemetryOptOutParameter] enabled the parameter for this client.
  * Custom [FlagsClient] implementations and no-op clients ignore this function.
+ * Exposure events can still contain subject data. This control does not replace SDK tracking consent.
  *
  * Use this typed parameter instead of adding a string to [EvaluationContext.attributes].
  * OpenFeature integrations read the Boolean `dd_evaluation_telemetry_opt_out` context attribute.
