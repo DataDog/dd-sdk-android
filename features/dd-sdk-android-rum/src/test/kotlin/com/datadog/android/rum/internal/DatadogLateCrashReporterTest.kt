@@ -53,7 +53,6 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -1497,34 +1496,35 @@ internal class DatadogLateCrashReporterTest {
         // Then
         verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
         argumentCaptor<Any> {
-            verify(mockRumWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            // error event + updated view event, the view being recent
+            verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
             val errorEvent = firstValue as ErrorEvent
             assertThat(errorEvent.error.category).isEqualTo(ErrorEvent.Category.ANR)
             assertThat(errorEvent.error.isCrash).isTrue()
             assertThat(errorEvent.error.stack).isEmpty()
             assertThat(errorEvent.error.threads).isNull()
+            assertThat(secondValue).isInstanceOf(ViewEvent::class.java)
         }
     }
 
     @Test
     fun `M send RUM error without threads W handleAnrCrash() { opening trace throws }`(
-        @LongForgery(min = 1) fakeTimestamp: Long,
         @Forgery viewEvent: ViewEvent,
         forge: Forge
     ) {
         // Given
+        val fakeViewEvent = viewEvent.copy(
+            date = fakeCurrentTimeMs - forge.aLong(
+                min = 0L,
+                max = DatadogLateCrashReporter.VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD - 1000
+            )
+        )
+        val fakeTimestamp = fakeViewEvent.date + forge.aLong(min = 1L, max = 1000000L)
         val fakeServerOffset =
             forge.aLong(min = -fakeTimestamp, max = Long.MAX_VALUE - fakeTimestamp)
         fakeDatadogContext = fakeDatadogContext.copy(
             time = fakeDatadogContext.time.copy(
                 serverTimeOffsetMs = fakeServerOffset
-            )
-        )
-
-        val fakeViewEvent = viewEvent.copy(
-            date = System.currentTimeMillis() - forge.aLong(
-                min = 0L,
-                max = DatadogLateCrashReporter.VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD - 1000
             )
         )
         val fakeViewEventJson = fakeViewEvent.toJson().asJsonObject
@@ -1543,12 +1543,14 @@ internal class DatadogLateCrashReporterTest {
         // Then
         verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
         argumentCaptor<Any> {
-            verify(mockRumWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            // error event + updated view event, the view being recent
+            verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
             val errorEvent = firstValue as ErrorEvent
             assertThat(errorEvent.error.category).isEqualTo(ErrorEvent.Category.ANR)
             assertThat(errorEvent.error.isCrash).isTrue()
             assertThat(errorEvent.error.stack).isEmpty()
             assertThat(errorEvent.error.threads).isNull()
+            assertThat(secondValue).isInstanceOf(ViewEvent::class.java)
         }
 
         argumentCaptor<() -> String> {
@@ -1566,23 +1568,22 @@ internal class DatadogLateCrashReporterTest {
 
     @Test
     fun `M send RUM error without threads W handleAnrCrash() { cannot open trace information, null }`(
-        @LongForgery(min = 1) fakeTimestamp: Long,
         @Forgery viewEvent: ViewEvent,
         forge: Forge
     ) {
         // Given
+        val fakeViewEvent = viewEvent.copy(
+            date = fakeCurrentTimeMs - forge.aLong(
+                min = 0L,
+                max = DatadogLateCrashReporter.VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD - 1000
+            )
+        )
+        val fakeTimestamp = fakeViewEvent.date + forge.aLong(min = 1L, max = 1000000L)
         val fakeServerOffset =
             forge.aLong(min = -fakeTimestamp, max = Long.MAX_VALUE - fakeTimestamp)
         fakeDatadogContext = fakeDatadogContext.copy(
             time = fakeDatadogContext.time.copy(
                 serverTimeOffsetMs = fakeServerOffset
-            )
-        )
-
-        val fakeViewEvent = viewEvent.copy(
-            date = System.currentTimeMillis() - forge.aLong(
-                min = 0L,
-                max = DatadogLateCrashReporter.VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD - 1000
             )
         )
         val fakeViewEventJson = fakeViewEvent.toJson().asJsonObject
@@ -1600,12 +1601,14 @@ internal class DatadogLateCrashReporterTest {
         // Then
         verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
         argumentCaptor<Any> {
-            verify(mockRumWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            // error event + updated view event, the view being recent
+            verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
             val errorEvent = firstValue as ErrorEvent
             assertThat(errorEvent.error.category).isEqualTo(ErrorEvent.Category.ANR)
             assertThat(errorEvent.error.isCrash).isTrue()
             assertThat(errorEvent.error.stack).isEmpty()
             assertThat(errorEvent.error.threads).isNull()
+            assertThat(secondValue).isInstanceOf(ViewEvent::class.java)
         }
 
         argumentCaptor<() -> String> {
