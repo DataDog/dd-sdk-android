@@ -757,30 +757,36 @@ internal class ResourceResolver(
 
     // The bitmaps a detached drawable holds when its capture is admitted, which its capture keeps alive while it waits:
     // its own when it is a bitmap drawable, and those of the wrappers and layers in it and of the state a container has
-    // selected. Other drawables, such as the other states of a container, a nine-patch or a custom drawable, are not
-    // walked, nor are those past the first [MAX_WALKED_DRAWABLES] entered, so the bitmaps they hold are limited only by
-    // the number of detached drawables held.
+    // selected, nearest first. Other drawables, such as the other states of a container, a nine-patch or a custom
+    // drawable, are not walked, nor are those past the first [MAX_WALKED_DRAWABLES] entered, so the bitmaps they hold
+    // are limited only by the number of detached drawables held.
     private fun heldBitmapsOf(drawable: Drawable): Set<Bitmap> {
-        val walk = HeldBitmapsWalk()
-        addHeldBitmaps(drawable, depth = 0, walk = walk)
-        return walk.bitmaps
-    }
-
-    private fun addHeldBitmaps(drawable: Drawable?, depth: Int, walk: HeldBitmapsWalk) {
-        if (drawable == null || depth >= MAX_WRAPPER_DEPTH || walk.remainingDrawables == 0) return
-        walk.remainingDrawables--
-        when (drawable) {
-            is BitmapDrawable -> {
-                val bitmap = drawable.bitmap
-                if (bitmap != null && !bitmap.isRecycled) walk.bitmaps.add(bitmap)
-            }
-            is DrawableContainer -> addHeldBitmaps(drawable.current, depth + 1, walk)
-            is DrawableWrapper -> addHeldBitmaps(drawable.drawable, depth + 1, walk)
-            is LayerDrawable -> repeat(drawable.numberOfLayers) { index ->
-                @Suppress("UnsafeThirdPartyFunctionCall") // The index is within the layers.
-                addHeldBitmaps(drawable.getDrawable(index), depth + 1, walk)
+        val bitmaps = mutableSetOf<Bitmap>()
+        val pending = ArrayDeque<Drawable>()
+        pending.add(drawable)
+        var remainingDrawables = MAX_WALKED_DRAWABLES
+        while (remainingDrawables > 0) {
+            val current = pending.removeFirstOrNull() ?: break
+            remainingDrawables--
+            when (current) {
+                is BitmapDrawable -> {
+                    val bitmap = current.bitmap
+                    if (bitmap != null && !bitmap.isRecycled) bitmaps.add(bitmap)
+                }
+                is DrawableContainer -> enqueue(pending, current.current)
+                is DrawableWrapper -> enqueue(pending, current.drawable)
+                is LayerDrawable -> repeat(current.numberOfLayers) { index ->
+                    @Suppress("UnsafeThirdPartyFunctionCall") // The index is within the layers.
+                    enqueue(pending, current.getDrawable(index))
+                }
             }
         }
+        return bitmaps
+    }
+
+    // No more drawables are queued than the walk can still enter.
+    private fun enqueue(pending: ArrayDeque<Drawable>, drawable: Drawable?) {
+        if (drawable != null && pending.size < MAX_WALKED_DRAWABLES) pending.add(drawable)
     }
 
     // A wrapper such as a LayerDrawable or an InsetDrawable is the callback of the drawables it holds, and the drawable
@@ -807,17 +813,11 @@ internal class ResourceResolver(
         fun onFailure()
     }
 
-    // The bitmaps found so far, and how many more drawables the walk may enter.
-    private class HeldBitmapsWalk {
-        val bitmaps: MutableSet<Bitmap> = mutableSetOf()
-        var remainingDrawables: Int = MAX_WALKED_DRAWABLES
-    }
-
     // endregion
 
     internal companion object {
-        // The walk for the bitmaps a detached drawable holds enters at most this many drawables, since one that shares
-        // drawables between its layers is entered again for each of them.
+        // The walk for the bitmaps a detached drawable holds enters at most this many drawables, so that one that holds
+        // itself, or shares drawables between its layers, which are entered again for each of them, ends the walk.
         internal const val MAX_WALKED_DRAWABLES = 256
 
         private const val THREAD_POOL_MAX_KEEP_ALIVE_MS = 5000L
@@ -827,8 +827,7 @@ internal class ResourceResolver(
         private const val RESOURCE_TASK_REJECTED = "Unable to schedule $RESOURCE_RESOLVER_ALIAS task on the executor"
         private const val DRAWABLE_COPY_FAILED = "Unable to copy a drawable for Session Replay"
 
-        // Deeper wrapper chains, or a cycle of callbacks, are treated as detached, which holds the drawable strongly, and
-        // the bitmaps deeper in a drawable are not reserved, so that a cycle of drawables cannot loop.
+        // Deeper wrapper chains, or a cycle of callbacks, are treated as detached, which holds the drawable strongly.
         private const val MAX_WRAPPER_DEPTH = 16
 
         // Built-in drawable keys hold only digits, dashes and drawable states, so they never start with this prefix,

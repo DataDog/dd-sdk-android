@@ -621,6 +621,32 @@ internal class ResourceResolverTest {
     }
 
     @Test
+    fun `M reserve the bitmap W resolveResourceIdFromDrawable() { detached wrappers nested deeply }`(
+        @Mock mockBitmap: Bitmap,
+        @IntForgery(min = 17, max = 100) fakeWrapperCount: Int
+    ) {
+        // Given
+        var stubDrawable: Drawable = stubBitmapDrawable(mockBitmap)
+        repeat(fakeWrapperCount) {
+            val stubInnerDrawable = stubDrawable
+            stubDrawable = mock<ScaleDrawable> { on { drawable } doReturn stubInnerDrawable }
+        }
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = stubDrawable)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey(drawable = stubDrawable)),
+            eq(0L),
+            eq(setOf(mockBitmap)),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
     fun `M reserve every layer's bitmap W resolveResourceIdFromDrawable() { detached layers }`(
         @Mock mockLayers: LayerDrawable,
         @Mock mockWrapper: ScaleDrawable,
