@@ -30,13 +30,15 @@ internal class CapturedEditTextMapper(
     colorStringFormatter: ColorStringFormatter = DefaultColorStringFormatter,
     backgroundShapeStyleResolver: CapturedBackgroundShapeStyleResolver,
     internalLogger: InternalLogger,
-    canMaskText: Boolean = false
+    canMaskText: Boolean = false,
+    canDetectSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true }
 ) : CapturedTextViewMapper<EditText>(
     viewBoundsResolver = viewBoundsResolver,
     colorStringFormatter = colorStringFormatter,
     backgroundShapeStyleResolver = backgroundShapeStyleResolver,
     internalLogger = internalLogger,
-    canMaskText = canMaskText
+    canMaskText = canMaskText,
+    canDetectSize = canDetectSize
 ) {
 
     // Entered text is already masked under every level that masks options, as in the legacy EditTextMapper.

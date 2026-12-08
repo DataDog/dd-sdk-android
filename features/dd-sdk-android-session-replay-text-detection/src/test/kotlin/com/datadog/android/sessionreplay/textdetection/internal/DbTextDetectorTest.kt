@@ -105,7 +105,7 @@ internal class DbTextDetectorTest {
     }
 
     @Test
-    fun `M report Unavailable W detectTextRegions() {no region in a capture with a side under 24 pixels}`() {
+    fun `M report Unverifiable W detectTextRegions() {no region in a capture with a side under 24 pixels}`() {
         // Given
         givenBitmapSize(width = 200, height = 23)
         whenever(mockFinder.findBoxes(any(), anyOrNull(), any(), any())) doReturn Completed(emptyList())
@@ -114,7 +114,7 @@ internal class DbTextDetectorTest {
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
-        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        assertThat(outcomes.single()).isInstanceOf(TextDetectionOutcome.Unverifiable::class.java)
     }
 
     @Test
@@ -585,6 +585,24 @@ internal class DbTextDetectorTest {
 
         // Then
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+    }
+
+    @Test
+    fun `M accept the size W canDetect() {at the pixel limit}`() {
+        // Given
+        val testedDetector = createDetector(maxPixels = 10_000L)
+
+        // When / Then
+        assertThat(testedDetector.canDetect(widthPx = 100, heightPx = 100)).isTrue()
+    }
+
+    @Test
+    fun `M refuse the size W canDetect() {over the pixel limit}`() {
+        // Given
+        val testedDetector = createDetector(maxPixels = 10_000L)
+
+        // When / Then
+        assertThat(testedDetector.canDetect(widthPx = 100, heightPx = 101)).isFalse()
     }
 
     @Test

@@ -59,6 +59,7 @@ internal class DefaultCompositionPipelineFactory(
             windowSource,
             rumContextProvider
         ->
+        val canDetectSize = textDetectorSizeCheck(textDetector, sdkCore.internalLogger)
         AndroidCapturedSnapshotProducer(
             windowSource = windowSource,
             scopeProvider = DefaultRumViewScopeProvider(rumContextProvider),
@@ -67,13 +68,18 @@ internal class DefaultCompositionPipelineFactory(
                 mapperRegistry = builtInCapturedMappers(
                     sdkCore.internalLogger,
                     customDrawableMappers,
-                    canMaskText = textDetector != null
+                    canMaskText = textDetector != null,
+                    canDetectSize = canDetectSize
                 ),
                 internalLogger = sdkCore.internalLogger,
                 compositionHostDecomposer = compositionHostDecomposer,
                 textAndInputPrivacy = textAndInputPrivacy,
                 rootImagePrivacy = imagePrivacy,
-                pixelCapture = ViewPixelCapture(sdkCore.internalLogger, canMaskText = textDetector != null),
+                pixelCapture = ViewPixelCapture(
+                    sdkCore.internalLogger,
+                    canMaskText = textDetector != null,
+                    canDetectSize = canDetectSize
+                ),
                 optionSelectorDetector = optionSelectorDetector(customOptionSelectorDetectors)
             ),
             touchPrivacyManager = touchPrivacyManager
@@ -249,6 +255,35 @@ internal class DefaultCompositionPipelineFactory(
         private const val TEXT_DETECTION_EXECUTOR_NAME = "sr-text-detection"
         internal const val TEXT_DETECTOR_BIND_FAILED_MESSAGE =
             "Giving the text detector its executor failed, so captures that need it fall back to a placeholder"
+        internal const val TEXT_DETECTOR_SIZE_CHECK_FAILED_MESSAGE =
+            "Asking the text detector whether it can take a capture failed, so the capture falls back to a placeholder"
+
+        // Asked on the main thread before a capture that needs detection is drawn. The detector is optional
+        // third-party code, so a check that fails counts as a refusal: the capture falls back without being drawn.
+        @Suppress("TooGenericExceptionCaught")
+        internal fun textDetectorSizeCheck(
+            detector: TextDetector?,
+            internalLogger: InternalLogger
+        ): (widthPx: Int, heightPx: Int) -> Boolean = { widthPx, heightPx ->
+            try {
+                detector?.canDetect(widthPx, heightPx) ?: true
+            } catch (e: Exception) {
+                logSizeCheckFailure(internalLogger, e)
+            } catch (e: LinkageError) {
+                logSizeCheckFailure(internalLogger, e)
+            }
+        }
+
+        private fun logSizeCheckFailure(internalLogger: InternalLogger, error: Throwable): Boolean {
+            internalLogger.log(
+                level = InternalLogger.Level.WARN,
+                target = InternalLogger.Target.MAINTAINER,
+                messageBuilder = { TEXT_DETECTOR_SIZE_CHECK_FAILED_MESSAGE },
+                throwable = error,
+                onlyOnce = true
+            )
+            return false
+        }
 
         // Custom detectors come first, as in the legacy recorder.
         internal fun optionSelectorDetector(customDetectors: List<OptionSelectorDetector>): OptionSelectorDetector =
@@ -258,7 +293,8 @@ internal class DefaultCompositionPipelineFactory(
         internal fun builtInCapturedMappers(
             internalLogger: InternalLogger,
             customDrawableMappers: List<DrawableToColorMapper>,
-            canMaskText: Boolean
+            canMaskText: Boolean,
+            canDetectSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true }
         ): CapturedViewMapperRegistry {
             val backgroundResolver = CapturedBackgroundShapeStyleResolver(
                 internalLogger = internalLogger,
@@ -272,7 +308,8 @@ internal class DefaultCompositionPipelineFactory(
                         CapturedEditTextMapper(
                             backgroundShapeStyleResolver = backgroundResolver,
                             internalLogger = internalLogger,
-                            canMaskText = canMaskText
+                            canMaskText = canMaskText,
+                            canDetectSize = canDetectSize
                         )
                     ),
                     CapturedMapperTypeWrapper(
@@ -280,7 +317,8 @@ internal class DefaultCompositionPipelineFactory(
                         CapturedTextViewMapper<TextView>(
                             backgroundShapeStyleResolver = backgroundResolver,
                             internalLogger = internalLogger,
-                            canMaskText = canMaskText
+                            canMaskText = canMaskText,
+                            canDetectSize = canDetectSize
                         )
                     )
                 ),
@@ -289,7 +327,8 @@ internal class DefaultCompositionPipelineFactory(
                         backgroundShapeStyleResolver = backgroundResolver
                     ),
                     internalLogger = internalLogger,
-                    canMaskText = canMaskText
+                    canMaskText = canMaskText,
+                    canDetectSize = canDetectSize
                 ),
                 internalLogger = internalLogger
             )

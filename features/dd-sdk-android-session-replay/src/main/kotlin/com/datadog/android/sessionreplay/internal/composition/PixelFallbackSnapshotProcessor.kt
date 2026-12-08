@@ -84,6 +84,10 @@ import java.util.concurrent.atomic.AtomicReference
  * [detectionAdmission] admits the pixels to detection when a later capture has them again. Content that
  * changes with every capture therefore never reaches the detector, and content that stays is detected
  * on its second capture, which [detectionAdmission] makes happen once the screen is quiet.
+ *
+ * A capture that the detector cannot take at its size keeps its placeholder without being signed or
+ * detected. So do the pixels that the detector once reported as unverifiable, as detecting them again
+ * would give the same answer; they are remembered as the masked resources are.
  */
 internal class PixelFallbackSnapshotProcessor(
     private val resourceResolver: ResourceResolver,
@@ -99,7 +103,11 @@ internal class PixelFallbackSnapshotProcessor(
 
     // The resource that each distinct set of pixels resolved to once its text was masked.
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
-    private val resolvedContent = LruCache<Long, String>(MAX_RESOLVED_CONTENT_CACHE_SIZE)
+    private val resolvedContent = LruCache<Long, String>(MAX_REMEMBERED_CONTENT_SIZE)
+
+    // The pixels that the detector reported as unverifiable, which keep their placeholder without detecting again.
+    @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
+    private val unverifiableContent = LruCache<Long, Boolean>(MAX_REMEMBERED_CONTENT_SIZE)
     private val lateRecaptureRequested = AtomicBoolean(false)
 
     // A recapture that was asked for while another one was awaited, and goes out when that one is over.
@@ -330,16 +338,28 @@ internal class PixelFallbackSnapshotProcessor(
         }
 
         // The signature is taken before the detector or the masking touch the pixels. A capture that already has its
-        // placeholder, from the timeout or an expired generation, goes on: its result is only remembered.
+        // placeholder, from the timeout or an expired generation, goes on: its result is only remembered. A capture that
+        // the detector cannot take is not signed, as nothing would be remembered for it.
         private fun detect(detector: TextDetector) {
             advance(Stage.PENDING, Stage.DETECTING)
-            val signature = signatureGenerator.generateSignature(capture.bitmap)
+            val bitmap = capture.bitmap
+            if (guarded(DETECTION_FAILED_MESSAGE) { detector.canDetect(bitmap.width, bitmap.height) } != true) {
+                failClosed()
+                return
+            }
+            val signature = signatureGenerator.generateSignature(bitmap)
 
-            @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and its keys are never null.
+            @Suppress("UnsafeThirdPartyFunctionCall") // The caches are bounded and their keys are never null.
             val remembered = signature?.let { resolvedContent.get(it) }
+
+            @Suppress("UnsafeThirdPartyFunctionCall") // The caches are bounded and their keys are never null.
+            val isUnverifiable = signature != null && unverifiableContent.get(signature) != null
             when {
                 remembered != null ->
                     if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
+
+                // Detecting these pixels again would give the same answer.
+                isUnverifiable -> failClosed()
 
                 // Detected when a later capture has the same pixels.
                 signature != null && !detectionAdmission.admits(signature) -> failClosed()
@@ -397,6 +417,10 @@ internal class PixelFallbackSnapshotProcessor(
                 )
                 return
             }
+            if (detection is TextDetectionOutcome.Unverifiable && signature != null) {
+                @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
+                unverifiableContent.put(signature, true)
+            }
             if (advance(Stage.DETECTING, Stage.RESOLVING) && token.isValid()) {
                 resolveDetection(detection, signature)
             } else {
@@ -405,14 +429,16 @@ internal class PixelFallbackSnapshotProcessor(
             }
             // The captures that the detector turned away for want of a slot get another turn. A recognition that
             // ends with a result asks for the recapture itself, once it is remembered.
-            if (ranToTheEnd && detection is TextDetectionOutcome.Unavailable && placeholdersRemain.get()) {
+            if (ranToTheEnd && detection !is TextDetectionOutcome.Detected && placeholdersRemain.get()) {
                 requestRecaptureOnce()
             }
         }
 
         private fun resolveDetection(detection: TextDetectionOutcome, signature: Long?) {
             when (detection) {
-                is TextDetectionOutcome.Unavailable -> failDetection()
+                is TextDetectionOutcome.Unavailable,
+                is TextDetectionOutcome.Unverifiable -> failDetection()
+
                 is TextDetectionOutcome.Detected ->
                     if (maskRegions(capture.bitmap, detection.regions)) {
                         encode(signature, forThisCapture = true)
@@ -559,8 +585,8 @@ internal class PixelFallbackSnapshotProcessor(
         internal const val IGNORED_DETECTION_MESSAGE =
             "Text detection completed more than once; the extra result is ignored"
 
-        // A signature and a short resource id each: room for every distinct pixel capture on screen at once.
-        private const val MAX_RESOLVED_CONTENT_CACHE_SIZE = 200
+        // A signature and a short value each: room in each cache for every distinct pixel capture on screen at once.
+        private const val MAX_REMEMBERED_CONTENT_SIZE = 200
     }
 }
 
