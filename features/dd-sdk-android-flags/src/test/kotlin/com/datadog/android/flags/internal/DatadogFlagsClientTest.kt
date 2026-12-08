@@ -172,6 +172,7 @@ internal class DatadogFlagsClientTest {
 
         whenever(mockFeatureSdkCore.internalLogger) doReturn mockInternalLogger
         whenever(mockFeatureSdkCore.getFeature(RUM_FEATURE_NAME)) doReturn mock()
+        whenever(mockEvaluationsManager.reportsExpiry(any())) doReturn true
 
         // Mock executor to run tasks synchronously for testing
         whenever(mockExecutorService.execute(any())).thenAnswer { invocation ->

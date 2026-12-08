@@ -555,6 +555,83 @@ internal class ExpireAfterTest {
         assertThat(details.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
     }
 
+    @Test
+    fun `M return PROVIDER_NOT_READY W resolve() {cache older than expireAfter, no context set}`() {
+        // Given
+        create(fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        nowMs += fakeExpireAfterMs
+        create(fakeExpireAfterMs)
+
+        // When
+        val details = testedClient.resolve(FLAG_KEY, false)
+
+        // Then
+        assertThat(details.value).isFalse()
+        assertThat(details.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.NotReady)
+    }
+
+    @Test
+    fun `M not publish an expiry W setEvaluationContext() {another subject, cache older than expireAfter}`() {
+        // Given
+        create(fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        nowMs += fakeExpireAfterMs
+        create(fakeExpireAfterMs)
+        states.clear()
+        var errorCodeDuringFetch: ErrorCode? = null
+        onRequest = { errorCodeDuringFetch = testedClient.resolve(FLAG_KEY, false).errorCode }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(OTHER_TARGETING_KEY), null)
+
+        // Then
+        assertThat(errorCodeDuringFetch).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
+        assertThat(states.filter { it.isExpiredError() }).isEmpty()
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+    }
+
+    @Test
+    fun `M go to Error W the first fetch stalls {cache older than expireAfter, init timeout disabled}`() {
+        // Given
+        create(fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        nowMs += fakeExpireAfterMs
+        create(fakeExpireAfterMs, initTimeoutMs = 0L)
+        var stateDuringFetch: FlagsClientState? = null
+        onRequest = { stateDuringFetch = testedClient.state.getCurrentState() }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(stateDuringFetch?.isExpiredError()).isTrue()
+    }
+
+    @Test
+    fun `M go to Error W a later request stalls {cache older than expireAfter, earlier request failed}`() {
+        // Given
+        create(fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        nowMs += fakeExpireAfterMs
+        create(fakeExpireAfterMs, initTimeoutMs = 0L)
+        failRequests = true
+        testedClient.setEvaluationContext(EvaluationContext(OTHER_TARGETING_KEY), null)
+        var stateDuringFetch: FlagsClientState? = null
+        onRequest = { stateDuringFetch = testedClient.state.getCurrentState() }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(stateDuringFetch?.isExpiredError()).isTrue()
+    }
+
     private fun advanceClock(deltaMs: Long) {
         nowMs += deltaMs
         scheduledExecutors.toList().forEach { it.runDueTasks() }

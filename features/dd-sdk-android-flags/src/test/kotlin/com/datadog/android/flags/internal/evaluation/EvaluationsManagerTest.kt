@@ -3102,7 +3102,7 @@ internal class EvaluationsManagerTest {
         // Given
         val testedManager = expireAfterManager(RecordingScheduler(), executorService = mockIdleExecutorService)
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-        whenever(mockFlagsRepository.isExpired()) doReturn true
+        retireFlags(EvaluationContext(fakeTargetingKey))
 
         // When
         testedManager.checkAge()

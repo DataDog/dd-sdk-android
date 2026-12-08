@@ -452,7 +452,7 @@ internal class DatadogFlagsClient(
             observeFullEvaluationData,
             telemetryTargetingKey,
             policy.errorCode,
-            flagsExpired = expiredContext != null
+            flagsExpired = expiredContext != null && evaluationsManager.reportsExpiry(expiredContext)
         )
     }
 

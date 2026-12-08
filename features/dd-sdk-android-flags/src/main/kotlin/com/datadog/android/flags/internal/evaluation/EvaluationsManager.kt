@@ -146,6 +146,9 @@ internal class EvaluationsManager(
     // Set when the Flags feature stops; the expireAfter timer and check then change no state.
     private var stopped = false
 
+    // Set at the first Ready or Stale state. Before it, expired flags report the expiry only to their own context.
+    private var servedFlags = false
+
     init {
         // The persisted flags can load after the state that serves them, so their timer starts at the load too.
         if (expireAfterMs != null || staleAfterMs != null) {
@@ -207,6 +210,16 @@ internal class EvaluationsManager(
         fetchEvaluations(request, callback, onFetchFinished)
     }
 
+    /**
+     * Whether expired flags of [expiredContext] report the expiry: after a Ready or Stale state, or for their own
+     * context. Before that, the client is not ready.
+     */
+    fun reportsExpiry(expiredContext: EvaluationContext): Boolean =
+        synchronized(initializationTerminalLock) { reportsExpiryLocked(expiredContext) }
+
+    private fun reportsExpiryLocked(expiredContext: EvaluationContext): Boolean =
+        servedFlags || expiredContext == experimentationOptOut.currentValidRequest()?.context
+
     /** Read-time expireAfter and staleAfter check; the timer does it when no read happens. */
     fun checkAge() {
         if (!checkExpiry()) checkStale()
@@ -226,9 +239,11 @@ internal class EvaluationsManager(
         if (expireAfterMs == null || !flagsRepository.isExpired()) return false
         val changed = synchronized(initializationTerminalLock) {
             // An installation can run between the first check and the lock, so check again under the lock.
+            // While Reconciling, a cache retired before this process served flags reports only to its own context.
+            val reconcilingExpired = currentState == FlagsClientState.Reconciling &&
+                flagsRepository.expiredContext()?.let { reportsExpiryLocked(it) } == true
             val serving = !stopped && flagsRepository.isExpired() && (
-                currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
-                    currentState == FlagsClientState.Reconciling
+                currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale || reconcilingExpired
                 )
             if (serving) enqueueState(FlagsClientState.Error(FlagsExpiredException()))
             serving
@@ -529,6 +544,7 @@ internal class EvaluationsManager(
             FlagsClientState.Ready
         }
         currentState = installedState
+        servedFlags = true
         effects.enqueue {
             installation.complete {
                 effects.notifySafely { flagStateManager.updateState(installedState) }
@@ -628,7 +644,11 @@ internal class EvaluationsManager(
 
     // Called under the policy lock. State delivery must not acquire the state-holder lock here.
     private fun enqueueState(state: FlagsClientState) {
+        // A cache that the load already retired has no timer: check it when a request starts, unless its expiry is
+        // already published.
+        val checkRetiredCache = state == FlagsClientState.Reconciling && !servedFlags && !isExpiredError(currentState)
         currentState = state
+        if (state == FlagsClientState.Ready || state == FlagsClientState.Stale) servedFlags = true
         effects.enqueue { flagStateManager.updateState(state) }
         // Reconciling keeps serving the installed flags while a fetch is in flight, so it needs the timer too.
         val servesFlags = state == FlagsClientState.Ready || state == FlagsClientState.Stale ||
@@ -636,6 +656,7 @@ internal class EvaluationsManager(
         if (servesFlags) {
             effects.enqueue { scheduleAgeCheck() }
         }
+        if (checkRetiredCache) effects.enqueue { checkExpiry() }
     }
 
     // One timer for the served flags: each Ready, Stale or Reconciling state replaces it.
