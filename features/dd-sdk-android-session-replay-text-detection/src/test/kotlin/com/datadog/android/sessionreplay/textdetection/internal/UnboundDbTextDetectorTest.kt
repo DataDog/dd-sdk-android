@@ -132,6 +132,19 @@ internal class UnboundDbTextDetectorTest {
     }
 
     @Test
+    fun `M answer as the detector that it binds W canDetect()`() {
+        // Given
+        val bound = testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider, mockAssetManager)
+
+        // When
+        val answers = SIZES.map { (width, height) -> testedDetector.canDetect(width, height) }
+
+        // Then
+        assertThat(answers).isEqualTo(SIZES.map { (width, height) -> bound.canDetect(width, height) })
+        assertThat(answers).containsExactly(true, true, false)
+    }
+
+    @Test
     fun `M use the supplied clock W withExecutor() + detectTextRegions() {plain executor}`() {
         // Given
         whenever(mockBitmap.width) doReturn BITMAP_SIZE_PX
@@ -153,5 +166,8 @@ internal class UnboundDbTextDetectorTest {
 
     private companion object {
         const val BITMAP_SIZE_PX = 100
+
+        // A small capture, one at the default pixel limit, and one over it.
+        val SIZES = listOf(100 to 100, 500 to 300, 400 to 400)
     }
 }

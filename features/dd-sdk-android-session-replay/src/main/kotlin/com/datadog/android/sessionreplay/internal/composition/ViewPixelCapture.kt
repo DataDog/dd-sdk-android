@@ -38,14 +38,16 @@ import java.util.IdentityHashMap
  *
  * A view's raster may contain readable text, so it only survives when [canMaskText]. Otherwise it
  * always ends as a placeholder, and is not drawn at all rather than drawn on the UI thread to be discarded.
- * Text-free rasters, such as decorations, are always drawn.
+ * Text-free rasters, such as decorations, are always drawn. A raster that needs detection at a size that
+ * [canDetectSize] refuses is not drawn either, and ends as detection would leave it.
  */
 @Suppress("ReturnCount") // Privacy and size guards must exit before allocating or reading pixels.
 internal class ViewPixelCapture(
     private val internalLogger: InternalLogger,
     private val viewBoundsResolver: ViewBoundsResolver = DefaultViewBoundsResolver,
     private val rasterizer: ViewRasterizer = DefaultViewRasterizer(internalLogger),
-    val canMaskText: Boolean = false
+    val canMaskText: Boolean = false,
+    private val canDetectSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true }
 ) {
     /** Null lets the ordinary fallback retain semantic output and continue traversing children. */
     @UiThread
@@ -186,6 +188,13 @@ internal class ViewPixelCapture(
     ): CapturedWireframe? {
         if (!isCapturable(pixels, view)) return null
         if (!skipsTextDetection && !canMaskText) return placeholderWireframe(context, bounds)
+        if (!skipsTextDetection && !canDetectRaster(pixels)) {
+            // What a failed detection would leave of the capture.
+            return when (failure) {
+                PixelFailure.PLACEHOLDER -> placeholderWireframe(context, bounds)
+                PixelFailure.OMIT -> null
+            }
+        }
         val bitmap = rasterize() ?: return null
         val identity = context.identityFactory.imageWireframe(context.ownerIdentity)
         context.pendingPixelCaptureSink.register(
@@ -219,6 +228,9 @@ internal class ViewPixelCapture(
         bounds,
         label = label
     )
+
+    private fun canDetectRaster(pixels: GlobalBounds): Boolean =
+        PixelCaptureEligibility.canDetectRaster(pixels.width.toInt(), pixels.height.toInt(), canDetectSize)
 
     // Whole-view captures must respect stronger descendant overrides and hidden/hardware content.
     @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned work stack and valid child indices.
@@ -273,15 +285,15 @@ internal class ViewPixelCapture(
             metrics.widthPixels.toLong() * metrics.heightPixels
         )
     }
+}
 
-    @UiThread
-    private fun windowBounds(view: View): GlobalBounds? {
-        val root = view.rootView ?: return null
-        val location = IntArray(2)
-        @Suppress("UnsafeThirdPartyFunctionCall") // Owned two-element coordinate array.
-        root.getLocationOnScreen(location)
-        return GlobalBounds(location[0].toLong(), location[1].toLong(), root.width.toLong(), root.height.toLong())
-    }
+@UiThread
+private fun windowBounds(view: View): GlobalBounds? {
+    val root = view.rootView ?: return null
+    val location = IntArray(2)
+    @Suppress("UnsafeThirdPartyFunctionCall") // Owned two-element coordinate array.
+    root.getLocationOnScreen(location)
+    return GlobalBounds(location[0].toLong(), location[1].toLong(), root.width.toLong(), root.height.toLong())
 }
 
 // A raster draws the drawables a view holds as well, so each is judged like an ordinary image by its own size.

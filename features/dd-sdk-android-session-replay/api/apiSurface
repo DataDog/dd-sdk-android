@@ -142,12 +142,14 @@ interface com.datadog.android.sessionreplay.recorder.mapper.WireframeMapper<T: a
   fun map(view: T, mappingContext: com.datadog.android.sessionreplay.recorder.MappingContext, asyncJobStatusCallback: com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback, internalLogger: com.datadog.android.api.InternalLogger): List<com.datadog.android.sessionreplay.model.MobileSegment.Wireframe>
 interface com.datadog.android.sessionreplay.recorder.privacy.TextDetector
   fun detectTextRegions(bitmap: android.graphics.Bitmap, onComplete: (TextDetectionOutcome) -> Unit)
+  fun canDetect(widthPx: Int, heightPx: Int): Boolean
   fun withExecutor(executor: java.util.concurrent.ScheduledExecutorService, internalLogger: com.datadog.android.api.InternalLogger, timeProvider: com.datadog.android.internal.time.TimeProvider, assetManager: android.content.res.AssetManager): TextDetector
   fun release()
 sealed interface com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
   class Detected : TextDetectionOutcome
     constructor(regions: List<android.graphics.Rect>)
   object Unavailable : TextDetectionOutcome
+  class Unverifiable : TextDetectionOutcome
 class com.datadog.android.sessionreplay.recorder.resources.DefaultDrawableCopier : DrawableCopier
   override fun copy(originalDrawable: android.graphics.drawable.Drawable, resources: android.content.res.Resources): android.graphics.drawable.Drawable?
 interface com.datadog.android.sessionreplay.recorder.resources.DrawableCopier

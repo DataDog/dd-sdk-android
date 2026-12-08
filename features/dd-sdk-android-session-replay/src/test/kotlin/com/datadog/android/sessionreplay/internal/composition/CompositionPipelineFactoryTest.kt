@@ -47,7 +47,9 @@ import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -66,6 +68,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -386,6 +389,61 @@ internal class CompositionPipelineFactoryTest {
         clearInvocations(mockTextDetectionExecutor)
         result.stopProcessingRecords()
         verifyNoInteractions(mockTextDetectionExecutor)
+    }
+
+    @Test
+    fun `M answer as the detector W textDetectorSizeCheck()`(
+        @IntForgery(min = 1) fakeWidth: Int,
+        @IntForgery(min = 1) fakeHeight: Int,
+        @BoolForgery fakeAnswer: Boolean
+    ) {
+        // Given
+        whenever(mockTextDetector.canDetect(fakeWidth, fakeHeight)) doReturn fakeAnswer
+        val testedCheck = DefaultCompositionPipelineFactory.textDetectorSizeCheck(
+            mockTextDetector,
+            mockSdkCore.internalLogger
+        )
+
+        // When / Then
+        assertThat(testedCheck(fakeWidth, fakeHeight)).isEqualTo(fakeAnswer)
+    }
+
+    @Test
+    fun `M accept every size W textDetectorSizeCheck() {no detector}`(
+        @IntForgery(min = 1) fakeWidth: Int,
+        @IntForgery(min = 1) fakeHeight: Int
+    ) {
+        // Given
+        val testedCheck = DefaultCompositionPipelineFactory.textDetectorSizeCheck(null, mockSdkCore.internalLogger)
+
+        // When / Then
+        assertThat(testedCheck(fakeWidth, fakeHeight)).isTrue()
+    }
+
+    @Test
+    fun `M refuse the size and log W textDetectorSizeCheck() {the detector throws}`(
+        @IntForgery(min = 1) fakeWidth: Int,
+        @IntForgery(min = 1) fakeHeight: Int
+    ) {
+        // Given
+        whenever(mockTextDetector.canDetect(fakeWidth, fakeHeight)) doThrow IllegalStateException()
+        val testedCheck = DefaultCompositionPipelineFactory.textDetectorSizeCheck(
+            mockTextDetector,
+            mockSdkCore.internalLogger
+        )
+
+        // When
+        val result = testedCheck(fakeWidth, fakeHeight)
+
+        // Then
+        assertThat(result).isFalse()
+        mockSdkCore.internalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            DefaultCompositionPipelineFactory.TEXT_DETECTOR_SIZE_CHECK_FAILED_MESSAGE,
+            throwableClass = IllegalStateException::class.java,
+            onlyOnce = true
+        )
     }
 
     @Test

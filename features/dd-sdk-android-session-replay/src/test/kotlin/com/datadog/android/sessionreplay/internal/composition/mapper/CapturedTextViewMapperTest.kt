@@ -261,6 +261,35 @@ internal class CapturedTextViewMapperTest {
             .isEqualTo(fakeExpectedColor)
     }
 
+    // A mapper whose detector refuses every size, counting what it is asked and what it draws.
+    private inner class RefusingMapper {
+        val sizesAsked = mutableListOf<Pair<Int, Int>>()
+        var draws = 0
+        val mapper = CapturedTextViewMapper<TextView>(
+            viewBoundsResolver = mockViewBoundsResolver,
+            colorStringFormatter = mockColorStringFormatter,
+            backgroundShapeStyleResolver = CapturedBackgroundShapeStyleResolver(
+                mockInternalLogger,
+                mockColorStringFormatter,
+                mockDrawableToColorMapper
+            ),
+            backgroundRasterizer = ViewBackgroundRasterizer {
+                draws++
+                mockBitmap
+            },
+            compoundDrawableRasterizer = CompoundDrawableRasterizer { _, _, _ ->
+                draws++
+                mockIconBitmap
+            },
+            internalLogger = mockInternalLogger,
+            canMaskText = true,
+            canDetectSize = { width, height ->
+                sizesAsked += width to height
+                false
+            }
+        )
+    }
+
     private fun mappingContext(
         fakeScope: String,
         fakeDensity: Float,
@@ -1135,6 +1164,72 @@ internal class CapturedTextViewMapperTest {
         // Then
         assertThat(registered.single().bitmap).isSameAs(mockIconBitmap)
         assertThat(registered.single().skipsTextDetection).isFalse()
+    }
+
+    @Test
+    fun `M emit a placeholder without rasterizing W map { non-solid background, the detector cannot take its size }`(
+        @StringForgery fakeScope: String,
+        @StringForgery fakeText: String,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeTextColor: Int,
+        @StringForgery(regex = "#[0-9A-F]{8}") fakeTextColorHexString: String
+    ) {
+        // Given
+        val fakeBounds = GlobalBounds(x = 100, y = 200, width = 300, height = 50)
+        val mockTextView = stubTextView(fakeText, fakeTextColor, fakeTextColorHexString, fakeDensity = 1f, fakeBounds)
+        val mockDrawable: Drawable = mock()
+        whenever(mockTextView.background).thenReturn(mockDrawable)
+        whenever(mockDrawableToColorMapper.mapDrawableToColor(mockDrawable, mockInternalLogger)).thenReturn(null)
+        stubDisplayMetrics(mockTextView, screenWidth = 1000, screenHeight = 1000)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val mappingContext = mappingContext(
+            fakeScope,
+            fakeDensity = 1f,
+            imagePrivacy = ImagePrivacy.MASK_NONE,
+            sink = PendingPixelCaptureSink { registered += it }
+        )
+        val refusingMapper = RefusingMapper()
+
+        // When
+        val result = refusingMapper.mapper.map(mockTextView, mappingContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>()).hasSize(1)
+        assertThat(result.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).isEmpty()
+        assertThat(refusingMapper.sizesAsked).containsExactly(100 to 100)
+        assertThat(refusingMapper.draws).isEqualTo(0)
+        assertThat(registered).isEmpty()
+    }
+
+    @Test
+    fun `M emit a placeholder without rasterizing W map { compound drawable icon, the detector cannot take its size }`(
+        @StringForgery fakeScope: String,
+        @StringForgery fakeText: String,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeTextColor: Int,
+        @StringForgery(regex = "#[0-9A-F]{8}") fakeTextColorHexString: String
+    ) {
+        // Given
+        val fakeBounds = GlobalBounds(x = 100, y = 200, width = 300, height = 50)
+        val mockTextView = stubTextView(fakeText, fakeTextColor, fakeTextColorHexString, fakeDensity = 1f, fakeBounds)
+        stubCompoundDrawable(mockTextView, index = 0, widthPx = 20, heightPx = 20)
+        stubDisplayMetrics(mockTextView, screenWidth = 1000, screenHeight = 1000)
+        val registered = mutableListOf<PendingPixelCapture>()
+        val mappingContext = mappingContext(
+            fakeScope,
+            fakeDensity = 1f,
+            imagePrivacy = ImagePrivacy.MASK_NONE,
+            sink = PendingPixelCaptureSink { registered += it }
+        )
+        val refusingMapper = RefusingMapper()
+
+        // When
+        val result = refusingMapper.mapper.map(mockTextView, mappingContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>()).hasSize(1)
+        assertThat(result.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).isEmpty()
+        assertThat(refusingMapper.sizesAsked).containsExactly(20 to 20)
+        assertThat(refusingMapper.draws).isEqualTo(0)
+        assertThat(registered).isEmpty()
     }
 
     @Test

@@ -46,7 +46,7 @@ import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
  * inside it, which are decomposed rather than drawn.
  *
  * Without [canMaskText], that is with no text detector, a capture is a placeholder from the start,
- * so the view is never drawn.
+ * so the view is never drawn, and so is one at a size that [canDetectSize] refuses.
  */
 internal class CapturedPixelFallbackMapper(
     private val fallbackMapper: CapturedViewMapper<View>,
@@ -54,8 +54,9 @@ internal class CapturedPixelFallbackMapper(
     private val viewBoundsResolver: ViewBoundsResolver = DefaultViewBoundsResolver,
     viewRasterizer: ViewRasterizer = DefaultViewRasterizer(internalLogger),
     canMaskText: Boolean = false,
+    canDetectSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true },
     private val pixelCapture: ViewPixelCapture =
-        ViewPixelCapture(internalLogger, viewBoundsResolver, viewRasterizer, canMaskText),
+        ViewPixelCapture(internalLogger, viewBoundsResolver, viewRasterizer, canMaskText, canDetectSize),
     private val capturesContainers: Boolean = false
 ) : CapturedViewMapper<View> {
 
