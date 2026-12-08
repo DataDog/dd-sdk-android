@@ -47,9 +47,12 @@ internal class GenerateJsonSchemaTaskTest {
                 "public fun toJson(): JsonElement",
                 "public companion object",
                 "@JvmStatic",
-                "public fun fromJson(json: String): First"
+                "public fun fromJson(json: String): First",
+                "object JsonAdapter",
+                "JsonAdapter.toJson(this)",
+                "JsonAdapter.fromJsonObject(json)"
             )
-            .doesNotContain("class Builder", "object JsonAdapter")
+            .doesNotContain("class Builder")
         assertThat(output.resolve("Second.kt").readText())
             .contains("class Second private constructor", "class Builder")
             .doesNotContain("fun toJson(", "fun fromJson", "object JsonAdapter")

@@ -22,10 +22,24 @@ class KotlinModelGenerator {
         val jsonGenerator = JsonCodecGenerator(supportName)
         val builderGenerator = BuilderGenerator(jsonGenerator)
         val files = mutableListOf<FileSpec>()
+        val roots = models.values.filter { it.generateClass && !hasGeneratedOwner(it, models) }
+        val externalAdapters = models.values.filter { !it.generateClass && it.json }
+        val outputNames = roots.map { it.targetName } + externalAdapters.map { adapterName(it) }
+        require(
+            outputNames.distinct().size == outputNames.size &&
+                (models.values.none { it.json } || supportName !in outputNames)
+        ) {
+            "Generated model and JSON adapter output names collide. Rename the conflicting source types."
+        }
 
-        models.values.filterNot { hasGeneratedOwner(it, models) }.forEach { model ->
+        roots.forEach { model ->
             files += FileSpec.builder(model.targetName)
                 .addType(builderGenerator.generate(model, models))
+                .build()
+        }
+        externalAdapters.forEach { model ->
+            files += FileSpec.builder(adapterName(model))
+                .addType(jsonGenerator.generate(model, models))
                 .build()
         }
         if (models.values.any { it.json }) files += JsonSupportGenerator().generate(supportName)
@@ -33,5 +47,5 @@ class KotlinModelGenerator {
     }
 
     private fun hasGeneratedOwner(model: ModelSpec, models: Map<ClassName, ModelSpec>): Boolean =
-        model.targetName.enclosingClassName()?.let { it in models } == true
+        model.targetName.enclosingClassName()?.let { models[it]?.generateClass } == true
 }

@@ -6,7 +6,7 @@
 
 package com.datadog.android
 
-class SomeKlazz internal constructor(val x: Int){
+internal class SomeKlazz internal constructor(val x: Int){
     internal fun bar() {
 
     }

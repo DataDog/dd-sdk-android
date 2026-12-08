@@ -218,6 +218,7 @@ internal class SchemaModelMapper(
             sourceName = name,
             targetName = name,
             kind = kind,
+            generateClass = true,
             json = config.json,
             visibility = KModifier.PUBLIC,
             properties = properties,
@@ -258,7 +259,7 @@ internal class SchemaModelMapper(
         private fun uniqueName(scope: ClassName, requestedName: String): ClassName {
             var name = scope.nestedClass(requestedName)
             var suffix = 0
-            while (name in registeredTypes) {
+            while (name in registeredTypes || (config.json && name.simpleName == "JsonAdapter")) {
                 suffix++
                 name = scope.nestedClass("$requestedName$suffix")
             }

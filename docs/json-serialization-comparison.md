@@ -7,11 +7,12 @@ compared with `NewViewUpdateEvent` to separate generator changes from schema
 differences.
 
 **Implementation progress:** the numbered sections below preserve the original
-comparison. Items 1 and 2 have since been resolved: generated models now have
-public instance serialization methods and public companion parsing methods with
-`@JvmStatic` bridges, matching the legacy layout. JSON-only augmentation of
-handwritten classes was also removed. KSP always generates a new model, with the
-`json` and `builder` options controlling its generated features independently.
+comparison. Generated models now retain the legacy public instance serialization
+and companion parsing entry points as convenience methods. These delegate to a
+nested public `JsonAdapter`; its methods and companion parsers have `@JvmStatic`
+bridges. Separately, `@JsonAdapter` generates an external adapter for an existing
+class without generating another model. `@ModelCodegen` still generates models,
+with independent `json` and `builder` options.
 
 At that point, legacy JSON methods lived on the model and its companion. The new
 implementation used ordinary generated `JsonAdapter` helpers, not Gson
@@ -19,9 +20,11 @@ implementation used ordinary generated `JsonAdapter` helpers, not Gson
 
 ## 1. Serialization moves off the model
 
-**Current status: resolved.** Generated models now expose instance `toJson()` and
-companion parsing methods. There are no separate `JsonAdapter` objects. Readers
-share the companion with any builder lambda factory.
+**Current status: legacy entry points preserved.** Generated models expose instance
+`toJson()` and companion parsing methods that delegate to their nested
+`JsonAdapter`. Convenience readers share the companion with any builder lambda
+factory. Existing handwritten classes use external adapters through the separate
+`@JsonAdapter` annotation.
 
 Original finding:
 
@@ -33,8 +36,9 @@ Sources: [legacy class generator][legacy-class], [new JSON generator][new-json].
 
 ## 2. The JSON API's visibility changes
 
-**Current status: resolved.** Generated JSON methods are public, and companion
-parsers have `@JvmStatic` bridges, as in the legacy API.
+**Current status: resolved.** Generated-model adapters and convenience JSON methods
+are public. Adapter methods and companion parsers have `@JvmStatic` bridges.
+External adapters follow the visibility of the existing type.
 
 Original finding:
 

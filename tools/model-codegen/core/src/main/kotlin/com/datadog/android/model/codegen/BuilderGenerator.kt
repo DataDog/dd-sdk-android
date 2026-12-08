@@ -66,6 +66,7 @@ internal class BuilderGenerator(private val jsonGenerator: JsonCodecGenerator) {
             models[name]?.let { generated.addType(generate(it, models)) }
         }
         if (model.json) {
+            generated.addType(jsonGenerator.generate(model, models))
             val readers = if (model.kind == ModelKind.OBJECT) generated else companion
             jsonGenerator.addMembers(generated, readers, model, models)
         }

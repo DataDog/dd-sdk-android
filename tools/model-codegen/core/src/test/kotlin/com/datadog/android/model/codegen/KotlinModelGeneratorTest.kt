@@ -101,14 +101,14 @@ internal class KotlinModelGeneratorTest {
 
         // Then
         val generatedType = files.single { it.name == "Record" }.members.filterIsInstance<TypeSpec>().single()
-        val companion = generatedType.typeSpecs.single { type -> type.funSpecs.any { it.name == "fromJsonObject" } }
-        assertThat(companion.funSpecs.single { it.name == "fromJsonObject" }.toString())
+        val adapter = generatedType.typeSpecs.single { it.name == "JsonAdapter" }
+        assertThat(adapter.funSpecs.single { it.name == "fromJsonObject" }.toString())
             .contains("val name = json.get(\"name\").asString", "val version = json.get(\"version\").asInt")
             .doesNotContain("!!", "property0", "property1")
     }
 
     @Test
-    fun `M qualify model receivers only inside collection writers W generate`() {
+    fun `M use adapter argument without receiver labels W generate`() {
         // Given
         val fakeProperty = model().properties.single()
         val fakeModel = model(
@@ -130,11 +130,11 @@ internal class KotlinModelGeneratorTest {
 
         // Then
         val generatedType = files.first().members.filterIsInstance<TypeSpec>().single()
-        val writer = generatedType.funSpecs.single { it.name == "toJson" }.toString()
+        val adapter = generatedType.typeSpecs.single { it.name == "JsonAdapter" }
+        val writer = adapter.funSpecs.single { it.name == "toJson" }.toString()
         assertThat(writer)
-            .contains("this.name", "this.loadingTime?.let", "this.optionalItems?.let")
-            .contains("this@Record.items", "this@Record.values")
-            .doesNotContain("this@Record.name", "this@Record.loadingTime", "this@Record.optionalItems")
+            .contains("value.name", "value.loadingTime?.let", "value.optionalItems?.let", "value.items", "value.values")
+            .doesNotContain("this@")
     }
 
     @Test
@@ -183,7 +183,7 @@ internal class KotlinModelGeneratorTest {
         val builder = generatedType.typeSpecs.single { it.name == "Builder" }
         assertThat(builder.funSpecs.map { it.name }).containsExactly("setName", "build")
         assertThat(generatedType.funSpecs.map { it.name }).contains("toJson")
-        assertThat(generatedType.typeSpecs.map { it.name }).doesNotContain("JsonAdapter")
+        assertThat(generatedType.typeSpecs.map { it.name }).contains("JsonAdapter")
     }
 
     @Test
@@ -236,8 +236,8 @@ internal class KotlinModelGeneratorTest {
         val writer = generatedType.funSpecs.single { it.name == "toJson" }
         assertThat(writer.parameters).isEmpty()
         assertThat(writer.returnType).isEqualTo(ClassName("com.google.gson", "JsonElement"))
-        assertThat(writer.toString()).contains("public fun toJson()")
-        val companion = generatedType.typeSpecs.single()
+        assertThat(writer.toString()).contains("public fun toJson()", "JsonAdapter.toJson(this)")
+        val companion = generatedType.typeSpecs.single { it.isCompanion }
         assertThat(companion.toString()).contains("public companion object")
         assertThat(companion.funSpecs.map { it.name })
             .containsExactly("fromJson", "fromJsonObject", "fromJsonElement")
@@ -246,12 +246,15 @@ internal class KotlinModelGeneratorTest {
             assertThat(reader.toString()).contains("public fun " + reader.name)
         }
         assertThat(companion.funSpecs.single { it.name == "fromJsonObject" }.toString())
+            .contains("JsonAdapter.fromJsonObject(json)")
+        val adapter = generatedType.typeSpecs.single { it.name == "JsonAdapter" }
+        assertThat(adapter.funSpecs.single { it.name == "fromJsonObject" }.toString())
             .contains("return example.model.Record(", "name = name")
-        assertThat(generatedType.toString()).doesNotContain("JsonAdapter", "class Builder", "operator fun invoke")
+        assertThat(generatedType.toString()).doesNotContain("class Builder", "operator fun invoke")
     }
 
     @Test
-    fun `M declare abstract union writers and override them in variants W generate`() {
+    fun `M delegate union and variant writers to their adapters W generate`() {
         // Given
         val fakeParentName = ClassName("example.model", "Choice")
         val fakeChildName = fakeParentName.nestedClass("Child")
@@ -275,15 +278,37 @@ internal class KotlinModelGeneratorTest {
         // Then
         val parent = files.single { it.name == "Choice" }.members.filterIsInstance<TypeSpec>().single()
         val parentWriter = parent.funSpecs.single { it.name == "toJson" }
-        assertThat(parentWriter.modifiers).contains(KModifier.ABSTRACT)
+        assertThat(parentWriter.modifiers).contains(KModifier.OPEN).doesNotContain(KModifier.ABSTRACT)
         assertThat(parentWriter.parameters).isEmpty()
+        assertThat(parentWriter.toString()).contains("JsonAdapter.toJson(this)")
         val child = parent.typeSpecs.single { it.name == "Child" }
         val childWriter = child.funSpecs.single { it.name == "toJson" }
         assertThat(childWriter.modifiers).contains(KModifier.OVERRIDE)
         assertThat(childWriter.parameters).isEmpty()
-        val companion = parent.typeSpecs.single { type -> type.funSpecs.any { it.name == "fromJsonElement" } }
-        assertThat(companion.funSpecs.single { it.name == "fromJsonElement" }.toString())
-            .contains("return example.model.Choice.Child.fromJsonElement(json)")
+        val adapter = parent.typeSpecs.single { it.name == "JsonAdapter" }
+        assertThat(adapter.funSpecs.single { it.name == "fromJsonElement" }.toString())
+            .contains("return example.model.Choice.Child.JsonAdapter.fromJsonElement(json)")
+        assertThat(adapter.funSpecs.single { it.name == "toJson" }.toString())
+            .contains("example.model.Choice.Child.JsonAdapter.toJson(value)")
+    }
+
+    @Test
+    fun `M emit external adapter without a replacement model W generate`() {
+        // Given
+        val fakeModel = model(generateBuilder = false).copy(generateClass = false)
+
+        // When
+        val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel))
+
+        // Then
+        assertThat(files.map { it.name }).containsExactly("RecordJsonAdapter", "RecordJsonValues")
+        val adapter = files.first().members.filterIsInstance<TypeSpec>().single()
+        assertThat(adapter.modifiers).contains(KModifier.INTERNAL)
+        val writer = adapter.funSpecs.single { it.name == "toJson" }
+        assertThat(writer.parameters.map { it.name }).containsExactly("value")
+        assertThat(writer.annotations.map { it.typeName }).contains(ClassName("kotlin.jvm", "JvmStatic"))
+        assertThat(adapter.funSpecs.single { it.name == "fromJsonObject" }.toString())
+            .contains("return example.model.Record(", "name = name")
     }
 
     @Test
@@ -434,6 +459,7 @@ internal class KotlinModelGeneratorTest {
             sourceName = name,
             targetName = name,
             kind = ModelKind.CLASS,
+            generateClass = true,
             json = json,
             visibility = KModifier.INTERNAL,
             properties = properties,

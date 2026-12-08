@@ -3,8 +3,8 @@
 This package provides the Gradle task for the
 [shared model generator](../../../../../../../../../tools/model-codegen/README.md).
 The schema frontend produces a shared model graph; the KotlinPoet backend emits
-final models, builders and public Gson tree serialization methods. It does not emit annotated
-Kotlin templates or run KSP.
+final models, builders and nested Gson tree adapters with public convenience
+methods. It does not emit annotated Kotlin templates or run KSP.
 
 ## RUM experiment
 
@@ -86,9 +86,10 @@ public JSON methods independently, including nested models. With both disabled, 
 emits classes only; choose `INTERNAL` or `PUBLIC` constructors for direct construction.
 JSON support code is generated automatically, including `org.json` conversion.
 Generated JSON methods require Gson and `org.json` in the consuming compilation.
-Serialization uses instance `toJson()` methods; parsing uses public companion
-methods with `@JvmStatic` bridges. JSON readers share the companion with any builder
-lambda factory and call the model constructor directly.
+Each JSON-enabled model contains a public `JsonAdapter` object. Instance `toJson()`
+and public companion parsing methods delegate to it. Adapter methods and companion
+parsers have `@JvmStatic` bridges. Convenience readers share the companion with any
+builder lambda factory; the nested adapter calls the model constructor directly.
 
 ## Schema behavior
 

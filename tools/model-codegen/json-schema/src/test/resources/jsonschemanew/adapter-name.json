@@ -1,0 +1,12 @@
+{
+  "title": "AdapterNames",
+  "type": "object",
+  "properties": {
+    "json_adapter": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" }
+      }
+    }
+  }
+}

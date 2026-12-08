@@ -317,6 +317,22 @@ internal class SchemaModelMapperTest {
         assertThat(root.children).isEqualTo(root.variants)
     }
 
+    @Test
+    fun `M keep schema types separate from generated adapter W map()`() {
+        // Given
+        val definition = readFixture("/jsonschemanew/adapter-name.json")
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true))
+
+        // When
+        val models = testedMapper.map(definition)
+
+        // Then
+        val root = models.getValue(name("AdapterNames"))
+        assertThat(root.children).containsExactly(name("AdapterNames", "JsonAdapter1"))
+        assertThat(root.properties.single().type)
+            .isEqualTo(name("AdapterNames", "JsonAdapter1").copy(nullable = true))
+    }
+
     private fun readFixture(path: String): JsonDefinition = JsonSchemaReader()
         .readSchema(File(checkNotNull(javaClass.getResource(path)).toURI()))
 

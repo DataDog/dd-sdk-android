@@ -71,7 +71,9 @@ data class ModelSpec(
     val targetName: ClassName,
     /** Selects which Kotlin declaration shape to generate. */
     val kind: ModelKind,
-    /** Whether to generate public JSON methods for this type. */
+    /** Generates a new model when true; otherwise this describes an existing class for an external adapter. */
+    val generateClass: Boolean,
+    /** Whether to generate a JSON adapter and, for new models, public convenience methods. */
     val json: Boolean,
     /** Visibility of the emitted model declaration, such as public or internal. */
     val visibility: KModifier,
@@ -92,3 +94,10 @@ data class ModelSpec(
     /** Primary constructor visibility, for example private to require use of a builder. */
     val constructorVisibility: KModifier
 )
+
+/** Places adapters inside generated models, or beside existing classes that cannot be modified by KSP. */
+fun adapterName(model: ModelSpec): ClassName = if (model.generateClass) {
+    model.targetName.nestedClass("JsonAdapter")
+} else {
+    ClassName(model.targetName.packageName, model.targetName.simpleNames.joinToString("_") + "JsonAdapter")
+}

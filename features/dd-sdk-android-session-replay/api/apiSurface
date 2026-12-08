@@ -523,6 +523,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
   fun toJson(): com.google.gson.JsonElement
   class Application
     fun toJson(): com.google.gson.JsonElement
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): Application
+      fun toJson(value: Application): com.google.gson.JsonElement
+      fun fromJsonObject(json: com.google.gson.JsonObject): Application
+      fun fromJsonElement(json: com.google.gson.JsonElement): Application
     companion object 
       fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Application
       fun fromJson(json: kotlin.String): Application
@@ -534,6 +539,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
       fun build(): Application
   class Session
     fun toJson(): com.google.gson.JsonElement
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): Session
+      fun toJson(value: Session): com.google.gson.JsonElement
+      fun fromJsonObject(json: com.google.gson.JsonObject): Session
+      fun fromJsonElement(json: com.google.gson.JsonElement): Session
     companion object 
       fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Session
       fun fromJson(json: kotlin.String): Session
@@ -545,6 +555,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
       fun build(): Session
   class View
     fun toJson(): com.google.gson.JsonElement
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): View
+      fun toJson(value: View): com.google.gson.JsonElement
+      fun fromJsonObject(json: com.google.gson.JsonObject): View
+      fun fromJsonElement(json: com.google.gson.JsonElement): View
     companion object 
       fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): View
       fun fromJson(json: kotlin.String): View
@@ -563,16 +578,25 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     - MAUI
     - UNREAL
     fun toJson(): com.google.gson.JsonElement
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): Source
+      fun toJson(value: Source): com.google.gson.JsonElement
+      fun fromJsonElement(json: com.google.gson.JsonElement): Source
     companion object 
       fun fromJson(json: kotlin.String): Source
       fun fromJsonElement(json: com.google.gson.JsonElement): Source
   sealed class MobileRecord
-    abstract fun toJson(): com.google.gson.JsonElement
+    open fun toJson(): com.google.gson.JsonElement
     class MobileFullSnapshotRecord : MobileRecord
       val type: kotlin.Long
       override fun toJson(): com.google.gson.JsonElement
       class Data
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): Data
+          fun toJson(value: Data): com.google.gson.JsonElement
+          fun fromJsonObject(json: com.google.gson.JsonObject): Data
+          fun fromJsonElement(json: com.google.gson.JsonElement): Data
         companion object 
           fun invoke(wireframes: kotlin.collections.List<Wireframe>, initializer: Builder.() -> kotlin.Unit): Data
           fun fromJson(json: kotlin.String): Data
@@ -582,6 +606,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
           constructor(wireframes: kotlin.collections.List<Wireframe>)
           fun setWireframes(wireframes: kotlin.collections.List<Wireframe>): Builder
           fun build(): Data
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): MobileFullSnapshotRecord
+        fun toJson(value: MobileFullSnapshotRecord): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): MobileFullSnapshotRecord
+        fun fromJsonElement(json: com.google.gson.JsonElement): MobileFullSnapshotRecord
       companion object 
         fun invoke(data: Data, timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): MobileFullSnapshotRecord
         fun fromJson(json: kotlin.String): MobileFullSnapshotRecord
@@ -597,6 +626,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class MobileIncrementalSnapshotRecord : MobileRecord
       val type: kotlin.Long
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): MobileIncrementalSnapshotRecord
+        fun toJson(value: MobileIncrementalSnapshotRecord): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): MobileIncrementalSnapshotRecord
+        fun fromJsonElement(json: com.google.gson.JsonElement): MobileIncrementalSnapshotRecord
       companion object 
         fun invoke(data: MobileIncrementalData, timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): MobileIncrementalSnapshotRecord
         fun fromJson(json: kotlin.String): MobileIncrementalSnapshotRecord
@@ -614,6 +648,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
       override fun toJson(): com.google.gson.JsonElement
       class Data
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): Data
+          fun toJson(value: Data): com.google.gson.JsonElement
+          fun fromJsonObject(json: com.google.gson.JsonObject): Data
+          fun fromJsonElement(json: com.google.gson.JsonElement): Data
         companion object 
           fun invoke(height: kotlin.Long, width: kotlin.Long, initializer: Builder.() -> kotlin.Unit): Data
           fun fromJson(json: kotlin.String): Data
@@ -626,6 +665,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
           fun setHeight(height: kotlin.Long): Builder
           fun setHref(href: kotlin.String?): Builder
           fun build(): Data
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): MetaRecord
+        fun toJson(value: MetaRecord): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): MetaRecord
+        fun fromJsonElement(json: com.google.gson.JsonElement): MetaRecord
       companion object 
         fun invoke(data: Data, timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): MetaRecord
         fun fromJson(json: kotlin.String): MetaRecord
@@ -643,6 +687,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
       override fun toJson(): com.google.gson.JsonElement
       class Data
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): Data
+          fun toJson(value: Data): com.google.gson.JsonElement
+          fun fromJsonObject(json: com.google.gson.JsonObject): Data
+          fun fromJsonElement(json: com.google.gson.JsonElement): Data
         companion object 
           fun invoke(hasFocus: kotlin.Boolean, initializer: Builder.() -> kotlin.Unit): Data
           fun fromJson(json: kotlin.String): Data
@@ -652,6 +701,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
           constructor(hasFocus: kotlin.Boolean)
           fun setHasFocus(hasFocus: kotlin.Boolean): Builder
           fun build(): Data
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): FocusRecord
+        fun toJson(value: FocusRecord): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): FocusRecord
+        fun fromJsonElement(json: com.google.gson.JsonElement): FocusRecord
       companion object 
         fun invoke(data: Data, timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): FocusRecord
         fun fromJson(json: kotlin.String): FocusRecord
@@ -667,6 +721,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class ViewEndRecord : MobileRecord
       val type: kotlin.Long
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): ViewEndRecord
+        fun toJson(value: ViewEndRecord): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): ViewEndRecord
+        fun fromJsonElement(json: com.google.gson.JsonElement): ViewEndRecord
       companion object 
         fun invoke(timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ViewEndRecord
         fun fromJson(json: kotlin.String): ViewEndRecord
@@ -683,6 +742,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
       override fun toJson(): com.google.gson.JsonElement
       class Data
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): Data
+          fun toJson(value: Data): com.google.gson.JsonElement
+          fun fromJsonObject(json: com.google.gson.JsonObject): Data
+          fun fromJsonElement(json: com.google.gson.JsonElement): Data
         companion object 
           fun invoke(height: kotlin.Number, offsetLeft: kotlin.Number, offsetTop: kotlin.Number, pageLeft: kotlin.Number, pageTop: kotlin.Number, scale: kotlin.Number, width: kotlin.Number, initializer: Builder.() -> kotlin.Unit): Data
           fun fromJson(json: kotlin.String): Data
@@ -698,6 +762,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
           fun setScale(scale: kotlin.Number): Builder
           fun setWidth(width: kotlin.Number): Builder
           fun build(): Data
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): VisualViewportRecord
+        fun toJson(value: VisualViewportRecord): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): VisualViewportRecord
+        fun fromJsonElement(json: com.google.gson.JsonElement): VisualViewportRecord
       companion object 
         fun invoke(data: Data, timestamp: kotlin.Long, initializer: Builder.() -> kotlin.Unit): VisualViewportRecord
         fun fromJson(json: kotlin.String): VisualViewportRecord
@@ -710,16 +779,25 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
         fun setSlotId(slotId: kotlin.String?): Builder
         fun setData(data: Data): Builder
         fun build(): VisualViewportRecord
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): MobileRecord
+      fun toJson(value: MobileRecord): com.google.gson.JsonElement
+      fun fromJsonElement(json: com.google.gson.JsonElement): MobileRecord
     companion object 
       fun fromJson(json: kotlin.String): MobileRecord
       fun fromJsonElement(json: com.google.gson.JsonElement): MobileRecord
   sealed class MobileIncrementalData
-    abstract fun toJson(): com.google.gson.JsonElement
+    open fun toJson(): com.google.gson.JsonElement
     class MobileMutationData : MobileIncrementalData
       val source: kotlin.Long
       override fun toJson(): com.google.gson.JsonElement
       class Add
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): Add
+          fun toJson(value: Add): com.google.gson.JsonElement
+          fun fromJsonObject(json: com.google.gson.JsonObject): Add
+          fun fromJsonElement(json: com.google.gson.JsonElement): Add
         companion object 
           fun invoke(wireframe: Wireframe, initializer: Builder.() -> kotlin.Unit): Add
           fun fromJson(json: kotlin.String): Add
@@ -733,6 +811,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
           fun build(): Add
       class Remove
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): Remove
+          fun toJson(value: Remove): com.google.gson.JsonElement
+          fun fromJsonObject(json: com.google.gson.JsonObject): Remove
+          fun fromJsonElement(json: com.google.gson.JsonElement): Remove
         companion object 
           fun invoke(id: kotlin.Long, initializer: Builder.() -> kotlin.Unit): Remove
           fun fromJson(json: kotlin.String): Remove
@@ -742,6 +825,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
           constructor(id: kotlin.Long)
           fun setId(id: kotlin.Long): Builder
           fun build(): Remove
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): MobileMutationData
+        fun toJson(value: MobileMutationData): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): MobileMutationData
+        fun fromJsonElement(json: com.google.gson.JsonElement): MobileMutationData
       companion object 
         fun invoke(adds: kotlin.collections.List<Add>, removes: kotlin.collections.List<Remove>, updates: kotlin.collections.List<WireframeUpdateMutation>, initializer: Builder.() -> kotlin.Unit): MobileMutationData
         fun fromJson(json: kotlin.String): MobileMutationData
@@ -758,6 +846,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
       override fun toJson(): com.google.gson.JsonElement
       class Position
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): Position
+          fun toJson(value: Position): com.google.gson.JsonElement
+          fun fromJsonObject(json: com.google.gson.JsonObject): Position
+          fun fromJsonElement(json: com.google.gson.JsonElement): Position
         companion object 
           fun invoke(id: kotlin.Long, timestamp: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): Position
           fun fromJson(json: kotlin.String): Position
@@ -770,6 +863,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
           fun setY(y: kotlin.Long): Builder
           fun setTimestamp(timestamp: kotlin.Long): Builder
           fun build(): Position
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): TouchData
+        fun toJson(value: TouchData): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): TouchData
+        fun fromJsonElement(json: com.google.gson.JsonElement): TouchData
       companion object 
         fun invoke(initializer: Builder.() -> kotlin.Unit): TouchData
         fun fromJson(json: kotlin.String): TouchData
@@ -783,6 +881,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class ViewportResizeData : MobileIncrementalData
       val source: kotlin.Long
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): ViewportResizeData
+        fun toJson(value: ViewportResizeData): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): ViewportResizeData
+        fun fromJsonElement(json: com.google.gson.JsonElement): ViewportResizeData
       companion object 
         fun invoke(height: kotlin.Long, width: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ViewportResizeData
         fun fromJson(json: kotlin.String): ViewportResizeData
@@ -801,6 +904,10 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
         - UP
         - MOVE
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): PointerEventType
+          fun toJson(value: PointerEventType): com.google.gson.JsonElement
+          fun fromJsonElement(json: com.google.gson.JsonElement): PointerEventType
         companion object 
           fun fromJson(json: kotlin.String): PointerEventType
           fun fromJsonElement(json: com.google.gson.JsonElement): PointerEventType
@@ -809,9 +916,18 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
         - TOUCH
         - PEN
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): PointerType
+          fun toJson(value: PointerType): com.google.gson.JsonElement
+          fun fromJsonElement(json: com.google.gson.JsonElement): PointerType
         companion object 
           fun fromJson(json: kotlin.String): PointerType
           fun fromJsonElement(json: com.google.gson.JsonElement): PointerType
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): PointerInteractionData
+        fun toJson(value: PointerInteractionData): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): PointerInteractionData
+        fun fromJsonElement(json: com.google.gson.JsonElement): PointerInteractionData
       companion object 
         fun invoke(pointerEventType: PointerEventType, pointerId: kotlin.Long, pointerType: PointerType, x: kotlin.Number, y: kotlin.Number, initializer: Builder.() -> kotlin.Unit): PointerInteractionData
         fun fromJson(json: kotlin.String): PointerInteractionData
@@ -825,14 +941,23 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
         fun setX(x: kotlin.Number): Builder
         fun setY(y: kotlin.Number): Builder
         fun build(): PointerInteractionData
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): MobileIncrementalData
+      fun toJson(value: MobileIncrementalData): com.google.gson.JsonElement
+      fun fromJsonElement(json: com.google.gson.JsonElement): MobileIncrementalData
     companion object 
       fun fromJson(json: kotlin.String): MobileIncrementalData
       fun fromJsonElement(json: com.google.gson.JsonElement): MobileIncrementalData
   sealed class Wireframe
-    abstract fun toJson(): com.google.gson.JsonElement
+    open fun toJson(): com.google.gson.JsonElement
     class ShapeWireframe : Wireframe
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): ShapeWireframe
+        fun toJson(value: ShapeWireframe): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): ShapeWireframe
+        fun fromJsonElement(json: com.google.gson.JsonElement): ShapeWireframe
       companion object 
         fun invoke(height: kotlin.Long, id: kotlin.Long, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ShapeWireframe
         fun fromJson(json: kotlin.String): ShapeWireframe
@@ -857,6 +982,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class TextWireframe : Wireframe
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): TextWireframe
+        fun toJson(value: TextWireframe): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): TextWireframe
+        fun fromJsonElement(json: com.google.gson.JsonElement): TextWireframe
       companion object 
         fun invoke(height: kotlin.Long, id: kotlin.Long, text: kotlin.String, textStyle: TextStyle, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): TextWireframe
         fun fromJson(json: kotlin.String): TextWireframe
@@ -885,6 +1015,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class ImageWireframe : Wireframe
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): ImageWireframe
+        fun toJson(value: ImageWireframe): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): ImageWireframe
+        fun fromJsonElement(json: com.google.gson.JsonElement): ImageWireframe
       companion object 
         fun invoke(height: kotlin.Long, id: kotlin.Long, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ImageWireframe
         fun fromJson(json: kotlin.String): ImageWireframe
@@ -917,6 +1052,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class PlaceholderWireframe : Wireframe
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): PlaceholderWireframe
+        fun toJson(value: PlaceholderWireframe): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): PlaceholderWireframe
+        fun fromJsonElement(json: com.google.gson.JsonElement): PlaceholderWireframe
       companion object 
         fun invoke(height: kotlin.Long, id: kotlin.Long, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): PlaceholderWireframe
         fun fromJson(json: kotlin.String): PlaceholderWireframe
@@ -939,6 +1079,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class WebviewWireframe : Wireframe
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): WebviewWireframe
+        fun toJson(value: WebviewWireframe): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): WebviewWireframe
+        fun fromJsonElement(json: com.google.gson.JsonElement): WebviewWireframe
       companion object 
         fun invoke(height: kotlin.Long, id: kotlin.Long, slotId: kotlin.String, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): WebviewWireframe
         fun fromJson(json: kotlin.String): WebviewWireframe
@@ -966,6 +1111,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class EmbeddedContentWireframe : Wireframe
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): EmbeddedContentWireframe
+        fun toJson(value: EmbeddedContentWireframe): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): EmbeddedContentWireframe
+        fun fromJsonElement(json: com.google.gson.JsonElement): EmbeddedContentWireframe
       companion object 
         fun invoke(height: kotlin.Long, id: kotlin.Long, slotId: kotlin.String, width: kotlin.Long, x: kotlin.Long, y: kotlin.Long, initializer: Builder.() -> kotlin.Unit): EmbeddedContentWireframe
         fun fromJson(json: kotlin.String): EmbeddedContentWireframe
@@ -990,14 +1140,23 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
         fun setIsVisible(isVisible: kotlin.Boolean?): Builder
         fun setPermanentId(permanentId: kotlin.String?): Builder
         fun build(): EmbeddedContentWireframe
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): Wireframe
+      fun toJson(value: Wireframe): com.google.gson.JsonElement
+      fun fromJsonElement(json: com.google.gson.JsonElement): Wireframe
     companion object 
       fun fromJson(json: kotlin.String): Wireframe
       fun fromJsonElement(json: com.google.gson.JsonElement): Wireframe
   sealed class WireframeUpdateMutation
-    abstract fun toJson(): com.google.gson.JsonElement
+    open fun toJson(): com.google.gson.JsonElement
     class TextWireframeUpdate : WireframeUpdateMutation
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): TextWireframeUpdate
+        fun toJson(value: TextWireframeUpdate): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): TextWireframeUpdate
+        fun fromJsonElement(json: com.google.gson.JsonElement): TextWireframeUpdate
       companion object 
         fun invoke(id: kotlin.Long, initializer: Builder.() -> kotlin.Unit): TextWireframeUpdate
         fun fromJson(json: kotlin.String): TextWireframeUpdate
@@ -1030,6 +1189,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class ShapeWireframeUpdate : WireframeUpdateMutation
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): ShapeWireframeUpdate
+        fun toJson(value: ShapeWireframeUpdate): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): ShapeWireframeUpdate
+        fun fromJsonElement(json: com.google.gson.JsonElement): ShapeWireframeUpdate
       companion object 
         fun invoke(id: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ShapeWireframeUpdate
         fun fromJson(json: kotlin.String): ShapeWireframeUpdate
@@ -1056,6 +1220,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class ImageWireframeUpdate : WireframeUpdateMutation
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): ImageWireframeUpdate
+        fun toJson(value: ImageWireframeUpdate): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): ImageWireframeUpdate
+        fun fromJsonElement(json: com.google.gson.JsonElement): ImageWireframeUpdate
       companion object 
         fun invoke(id: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ImageWireframeUpdate
         fun fromJson(json: kotlin.String): ImageWireframeUpdate
@@ -1090,6 +1259,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class PlaceholderWireframeUpdate : WireframeUpdateMutation
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): PlaceholderWireframeUpdate
+        fun toJson(value: PlaceholderWireframeUpdate): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): PlaceholderWireframeUpdate
+        fun fromJsonElement(json: com.google.gson.JsonElement): PlaceholderWireframeUpdate
       companion object 
         fun invoke(id: kotlin.Long, initializer: Builder.() -> kotlin.Unit): PlaceholderWireframeUpdate
         fun fromJson(json: kotlin.String): PlaceholderWireframeUpdate
@@ -1114,6 +1288,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class WebviewWireframeUpdate : WireframeUpdateMutation
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): WebviewWireframeUpdate
+        fun toJson(value: WebviewWireframeUpdate): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): WebviewWireframeUpdate
+        fun fromJsonElement(json: com.google.gson.JsonElement): WebviewWireframeUpdate
       companion object 
         fun invoke(id: kotlin.Long, slotId: kotlin.String, initializer: Builder.() -> kotlin.Unit): WebviewWireframeUpdate
         fun fromJson(json: kotlin.String): WebviewWireframeUpdate
@@ -1143,6 +1322,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     class EmbeddedContentWireframeUpdate : WireframeUpdateMutation
       val type: kotlin.String
       override fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): EmbeddedContentWireframeUpdate
+        fun toJson(value: EmbeddedContentWireframeUpdate): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): EmbeddedContentWireframeUpdate
+        fun fromJsonElement(json: com.google.gson.JsonElement): EmbeddedContentWireframeUpdate
       companion object 
         fun invoke(id: kotlin.Long, slotId: kotlin.String, initializer: Builder.() -> kotlin.Unit): EmbeddedContentWireframeUpdate
         fun fromJson(json: kotlin.String): EmbeddedContentWireframeUpdate
@@ -1169,11 +1353,20 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
         fun setSlotId(slotId: kotlin.String): Builder
         fun setIsVisible(isVisible: kotlin.Boolean?): Builder
         fun build(): EmbeddedContentWireframeUpdate
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): WireframeUpdateMutation
+      fun toJson(value: WireframeUpdateMutation): com.google.gson.JsonElement
+      fun fromJsonElement(json: com.google.gson.JsonElement): WireframeUpdateMutation
     companion object 
       fun fromJson(json: kotlin.String): WireframeUpdateMutation
       fun fromJsonElement(json: com.google.gson.JsonElement): WireframeUpdateMutation
   class WireframeClip
     fun toJson(): com.google.gson.JsonElement
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): WireframeClip
+      fun toJson(value: WireframeClip): com.google.gson.JsonElement
+      fun fromJsonObject(json: com.google.gson.JsonObject): WireframeClip
+      fun fromJsonElement(json: com.google.gson.JsonElement): WireframeClip
     companion object 
       fun invoke(initializer: Builder.() -> kotlin.Unit): WireframeClip
       fun fromJson(json: kotlin.String): WireframeClip
@@ -1192,6 +1385,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
       fun build(): WireframeClip
   class ShapeStyle
     fun toJson(): com.google.gson.JsonElement
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): ShapeStyle
+      fun toJson(value: ShapeStyle): com.google.gson.JsonElement
+      fun fromJsonObject(json: com.google.gson.JsonObject): ShapeStyle
+      fun fromJsonElement(json: com.google.gson.JsonElement): ShapeStyle
     companion object 
       fun invoke(initializer: Builder.() -> kotlin.Unit): ShapeStyle
       fun fromJson(json: kotlin.String): ShapeStyle
@@ -1208,6 +1406,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
       fun build(): ShapeStyle
   class ShapeBorder
     fun toJson(): com.google.gson.JsonElement
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): ShapeBorder
+      fun toJson(value: ShapeBorder): com.google.gson.JsonElement
+      fun fromJsonObject(json: com.google.gson.JsonObject): ShapeBorder
+      fun fromJsonElement(json: com.google.gson.JsonElement): ShapeBorder
     companion object 
       fun invoke(color: kotlin.String, width: kotlin.Long, initializer: Builder.() -> kotlin.Unit): ShapeBorder
       fun fromJson(json: kotlin.String): ShapeBorder
@@ -1226,9 +1429,18 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
       - TAIL
       - MIDDLE
       fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): TruncationMode
+        fun toJson(value: TruncationMode): com.google.gson.JsonElement
+        fun fromJsonElement(json: com.google.gson.JsonElement): TruncationMode
       companion object 
         fun fromJson(json: kotlin.String): TruncationMode
         fun fromJsonElement(json: com.google.gson.JsonElement): TruncationMode
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): TextStyle
+      fun toJson(value: TextStyle): com.google.gson.JsonElement
+      fun fromJsonObject(json: com.google.gson.JsonObject): TextStyle
+      fun fromJsonElement(json: com.google.gson.JsonElement): TextStyle
     companion object 
       fun invoke(color: kotlin.String, family: kotlin.String, size: kotlin.Long, initializer: Builder.() -> kotlin.Unit): TextStyle
       fun fromJson(json: kotlin.String): TextStyle
@@ -1246,6 +1458,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     fun toJson(): com.google.gson.JsonElement
     class Padding
       fun toJson(): com.google.gson.JsonElement
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): Padding
+        fun toJson(value: Padding): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): Padding
+        fun fromJsonElement(json: com.google.gson.JsonElement): Padding
       companion object 
         fun invoke(initializer: Builder.() -> kotlin.Unit): Padding
         fun fromJson(json: kotlin.String): Padding
@@ -1269,6 +1486,10 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
         - RIGHT
         - CENTER
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): Horizontal
+          fun toJson(value: Horizontal): com.google.gson.JsonElement
+          fun fromJsonElement(json: com.google.gson.JsonElement): Horizontal
         companion object 
           fun fromJson(json: kotlin.String): Horizontal
           fun fromJsonElement(json: com.google.gson.JsonElement): Horizontal
@@ -1277,9 +1498,18 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
         - BOTTOM
         - CENTER
         fun toJson(): com.google.gson.JsonElement
+        object JsonAdapter
+          fun fromJson(json: kotlin.String): Vertical
+          fun toJson(value: Vertical): com.google.gson.JsonElement
+          fun fromJsonElement(json: com.google.gson.JsonElement): Vertical
         companion object 
           fun fromJson(json: kotlin.String): Vertical
           fun fromJsonElement(json: com.google.gson.JsonElement): Vertical
+      object JsonAdapter
+        fun fromJson(json: kotlin.String): Alignment
+        fun toJson(value: Alignment): com.google.gson.JsonElement
+        fun fromJsonObject(json: com.google.gson.JsonObject): Alignment
+        fun fromJsonElement(json: com.google.gson.JsonElement): Alignment
       companion object 
         fun invoke(initializer: Builder.() -> kotlin.Unit): Alignment
         fun fromJson(json: kotlin.String): Alignment
@@ -1292,6 +1522,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
         fun setHorizontal(horizontal: Horizontal?): Builder
         fun setVertical(vertical: Vertical?): Builder
         fun build(): Alignment
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): TextPosition
+      fun toJson(value: TextPosition): com.google.gson.JsonElement
+      fun fromJsonObject(json: com.google.gson.JsonObject): TextPosition
+      fun fromJsonElement(json: com.google.gson.JsonElement): TextPosition
     companion object 
       fun invoke(initializer: Builder.() -> kotlin.Unit): TextPosition
       fun fromJson(json: kotlin.String): TextPosition
@@ -1304,6 +1539,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
       fun setPadding(padding: Padding?): Builder
       fun setAlignment(alignment: Alignment?): Builder
       fun build(): TextPosition
+  object JsonAdapter
+    fun fromJson(json: kotlin.String): NewMobileSegment
+    fun toJson(value: NewMobileSegment): com.google.gson.JsonElement
+    fun fromJsonObject(json: com.google.gson.JsonObject): NewMobileSegment
+    fun fromJsonElement(json: com.google.gson.JsonElement): NewMobileSegment
   companion object 
     fun invoke(application: Application, end: kotlin.Long, records: kotlin.collections.List<MobileRecord>, recordsCount: kotlin.Long, session: Session, source: Source, start: kotlin.Long, view: View, initializer: Builder.() -> kotlin.Unit): NewMobileSegment
     fun fromJson(json: kotlin.String): NewMobileSegment
@@ -1326,6 +1566,11 @@ class com.datadog.android.sessionreplay.model.NewMobileSegment
     fun build(): NewMobileSegment
 class com.datadog.android.sessionreplay.model.NewResourceHashesEntry
   fun toJson(): com.google.gson.JsonElement
+  object JsonAdapter
+    fun fromJson(json: kotlin.String): NewResourceHashesEntry
+    fun toJson(value: NewResourceHashesEntry): com.google.gson.JsonElement
+    fun fromJsonObject(json: com.google.gson.JsonObject): NewResourceHashesEntry
+    fun fromJsonElement(json: com.google.gson.JsonElement): NewResourceHashesEntry
   companion object 
     fun invoke(lastUpdateDateNs: kotlin.Number, resourceHashes: kotlin.collections.List<kotlin.String>, initializer: Builder.() -> kotlin.Unit): NewResourceHashesEntry
     fun fromJson(json: kotlin.String): NewResourceHashesEntry
@@ -1341,6 +1586,11 @@ class com.datadog.android.sessionreplay.model.NewResourceMetadata
   fun toJson(): com.google.gson.JsonElement
   class Application
     fun toJson(): com.google.gson.JsonElement
+    object JsonAdapter
+      fun fromJson(json: kotlin.String): Application
+      fun toJson(value: Application): com.google.gson.JsonElement
+      fun fromJsonObject(json: com.google.gson.JsonObject): Application
+      fun fromJsonElement(json: com.google.gson.JsonElement): Application
     companion object 
       fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Application
       fun fromJson(json: kotlin.String): Application
@@ -1350,6 +1600,11 @@ class com.datadog.android.sessionreplay.model.NewResourceMetadata
       constructor(id: kotlin.String)
       fun setId(id: kotlin.String): Builder
       fun build(): Application
+  object JsonAdapter
+    fun fromJson(json: kotlin.String): NewResourceMetadata
+    fun toJson(value: NewResourceMetadata): com.google.gson.JsonElement
+    fun fromJsonObject(json: com.google.gson.JsonObject): NewResourceMetadata
+    fun fromJsonElement(json: com.google.gson.JsonElement): NewResourceMetadata
   companion object 
     fun invoke(application: Application, initializer: Builder.() -> kotlin.Unit): NewResourceMetadata
     fun fromJson(json: kotlin.String): NewResourceMetadata

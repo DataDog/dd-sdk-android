@@ -20,7 +20,7 @@ legacy `ViewEvent` hierarchy.
 `view_update-schema.json` uses public constructors for `NewViewUpdateEvent` and
 its nested models, with builder generation disabled. JSON serialization uses public
 instance `toJson()` methods and public companion parsing methods with `@JvmStatic`
-bridges.
+bridges. These delegate to each model's nested public `JsonAdapter` object.
 
 Android variants consume the generation task directly. Normal builds run it when
 needed; generated files are not committed:

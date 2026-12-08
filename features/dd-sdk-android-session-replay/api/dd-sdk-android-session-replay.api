@@ -1566,6 +1566,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Appl
 	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Application$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Builder {
 	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;JLjava/util/List;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$View;)V
 	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment;
@@ -1608,16 +1616,31 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Comp
 	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Application;JLjava/util/List;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$View;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment;)Lcom/google/gson/JsonElement;
+}
+
 public abstract class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$Companion;
 	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;
 	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;
-	public abstract fun toJson ()Lcom/google/gson/JsonElement;
+	public fun toJson ()Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$Companion {
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData {
@@ -1662,6 +1685,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Add;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Builder {
 	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;)V
 	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData;
@@ -1681,6 +1712,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData;
 	public final synthetic fun invoke (Ljava/util/List;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove {
@@ -1706,6 +1745,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove;
 	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$MobileMutationData$Remove;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData {
@@ -1750,6 +1797,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;JLcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;Ljava/lang/Number;Ljava/lang/Number;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType : java/lang/Enum {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType$Companion;
 	public static final field DOWN Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
@@ -1768,6 +1823,13 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerEventType;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType : java/lang/Enum {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType$Companion;
 	public static final field MOUSE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
@@ -1784,6 +1846,13 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType$Companion {
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$PointerInteractionData$PointerType;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData {
@@ -1810,6 +1879,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData;
 	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position {
@@ -1849,6 +1926,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final synthetic fun invoke (JJJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$TouchData$Position;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData$Companion;
 	public synthetic fun <init> (JJLkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1879,11 +1964,19 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final synthetic fun invoke (JJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData$ViewportResizeData;)Lcom/google/gson/JsonElement;
+}
+
 public abstract class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$Companion;
 	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord;
 	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord;
-	public abstract fun toJson ()Lcom/google/gson/JsonElement;
+	public fun toJson ()Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$Companion {
@@ -1948,6 +2041,29 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;
 	public final synthetic fun invoke (ZLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$Data;)Lcom/google/gson/JsonElement;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$FocusRecord;)Lcom/google/gson/JsonElement;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
@@ -2017,6 +2133,22 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final synthetic fun invoke (JJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$Data;)Lcom/google/gson/JsonElement;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MetaRecord;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Companion;
 	public synthetic fun <init> (JLcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2076,6 +2208,22 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final synthetic fun invoke (Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$Data;)Lcom/google/gson/JsonElement;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileFullSnapshotRecord;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord$Companion;
 	public synthetic fun <init> (JLcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2110,6 +2258,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileIncrementalData;JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$MobileIncrementalSnapshotRecord;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord$Companion;
 	public synthetic fun <init> (JLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2138,6 +2294,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord;
 	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$ViewEndRecord;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord : com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord {
@@ -2223,6 +2387,22 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Mobi
 	public final synthetic fun invoke (Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Number;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$Data;)Lcom/google/gson/JsonElement;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$MobileRecord$VisualViewportRecord;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Session {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session$Companion;
 	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2246,6 +2426,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Sess
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;
 	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Session$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Session;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder {
@@ -2275,6 +2463,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Shap
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
 	public final synthetic fun invoke (Ljava/lang/String;JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle {
@@ -2310,6 +2506,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Shap
 	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Source : java/lang/Enum {
 	public static final field ANDROID Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source$Companion;
@@ -2330,6 +2534,13 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Sour
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Source$Companion {
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Source$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Source;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition {
@@ -2390,6 +2601,21 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Text
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Horizontal;)Lcom/google/gson/JsonElement;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical : java/lang/Enum {
 	public static final field BOTTOM Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
 	public static final field CENTER Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
@@ -2408,6 +2634,13 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Text
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Alignment$Vertical;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Builder {
 	public fun <init> ()V
 	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
@@ -2424,6 +2657,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Text
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
 	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding {
@@ -2463,6 +2704,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Text
 	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextPosition$Padding;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$Companion;
 	public synthetic fun <init> (Ljava/lang/String;JLjava/lang/String;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2500,6 +2749,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Text
 	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode : java/lang/Enum {
 	public static final field CLIP Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode$Companion;
@@ -2517,6 +2774,13 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Text
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode$Companion {
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle$TruncationMode;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$View {
@@ -2544,11 +2808,19 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$View
 	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$View$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$View;)Lcom/google/gson/JsonElement;
+}
+
 public abstract class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$Companion;
 	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;
 	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;
-	public abstract fun toJson ()Lcom/google/gson/JsonElement;
+	public fun toJson ()Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$Companion {
@@ -2620,6 +2892,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe;
 	public final synthetic fun invoke (JJLjava/lang/String;JJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$EmbeddedContentWireframe;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
@@ -2700,6 +2980,21 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final synthetic fun invoke (JJJJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ImageWireframe;)Lcom/google/gson/JsonElement;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$Companion;
 	public synthetic fun <init> (JJJJJLcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2753,6 +3048,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe;
 	public final synthetic fun invoke (JJJJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$PlaceholderWireframe;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
@@ -2811,6 +3114,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe;
 	public final synthetic fun invoke (JJJJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$ShapeWireframe;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
@@ -2884,6 +3195,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final synthetic fun invoke (JJLjava/lang/String;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$TextStyle;JJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$TextWireframe;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe : com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$Companion;
 	public synthetic fun <init> (JJJJJLcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2950,6 +3269,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final synthetic fun invoke (JJLjava/lang/String;JJJLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$Wireframe$WebviewWireframe;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip$Companion;
 	public synthetic fun <init> (Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2987,11 +3314,19 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;)Lcom/google/gson/JsonElement;
+}
+
 public abstract class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$Companion;
 	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation;
 	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation;
-	public abstract fun toJson ()Lcom/google/gson/JsonElement;
+	public fun toJson ()Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$Companion {
@@ -3059,6 +3394,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate;
 	public final synthetic fun invoke (JLjava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$EmbeddedContentWireframeUpdate;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
@@ -3135,6 +3478,21 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ImageWireframeUpdate;)Lcom/google/gson/JsonElement;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$Companion;
 	public synthetic fun <init> (JLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -3184,6 +3542,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate;
 	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$PlaceholderWireframeUpdate;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
@@ -3238,6 +3604,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate;
 	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$ShapeWireframeUpdate;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
@@ -3307,6 +3681,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final synthetic fun invoke (JLkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$TextWireframeUpdate;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate : com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$Companion;
 	public synthetic fun <init> (JLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeClip;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeStyle;Lcom/datadog/android/sessionreplay/model/NewMobileSegment$ShapeBorder;Ljava/lang/String;Ljava/lang/Boolean;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -3369,6 +3751,14 @@ public final class com/datadog/android/sessionreplay/model/NewMobileSegment$Wire
 	public final synthetic fun invoke (JLjava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewMobileSegment$WireframeUpdateMutation$WebviewWireframeUpdate;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewResourceHashesEntry {
 	public static final field Companion Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry$Companion;
 	public synthetic fun <init> (Ljava/lang/Number;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -3396,6 +3786,14 @@ public final class com/datadog/android/sessionreplay/model/NewResourceHashesEntr
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry;
 	public final synthetic fun invoke (Ljava/lang/Number;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceHashesEntry$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewResourceHashesEntry;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/NewResourceMetadata {
@@ -3434,6 +3832,14 @@ public final class com/datadog/android/sessionreplay/model/NewResourceMetadata$A
 	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;
 }
 
+public final class com/datadog/android/sessionreplay/model/NewResourceMetadata$Application$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;)Lcom/google/gson/JsonElement;
+}
+
 public final class com/datadog/android/sessionreplay/model/NewResourceMetadata$Builder {
 	public fun <init> (Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;)V
 	public final fun build ()Lcom/datadog/android/sessionreplay/model/NewResourceMetadata;
@@ -3447,6 +3853,14 @@ public final class com/datadog/android/sessionreplay/model/NewResourceMetadata$C
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata;
 	public final synthetic fun invoke (Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$Application;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata;
+}
+
+public final class com/datadog/android/sessionreplay/model/NewResourceMetadata$JsonAdapter {
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/model/NewResourceMetadata$JsonAdapter;
+	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata;
+	public static final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata;
+	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/sessionreplay/model/NewResourceMetadata;
+	public static final fun toJson (Lcom/datadog/android/sessionreplay/model/NewResourceMetadata;)Lcom/google/gson/JsonElement;
 }
 
 public final class com/datadog/android/sessionreplay/model/ResourceHashesEntry {

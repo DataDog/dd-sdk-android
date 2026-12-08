@@ -18,6 +18,7 @@ in the `com.datadog.android.sessionreplay.model` package. The roots are
 their nested types, builders, Kotlin factories, and public JSON methods. Serialize
 with instance `toJson()` methods and parse with companion methods such as
 `NewMobileSegment.fromJson(...)`; parsing methods also have `@JvmStatic` bridges.
+These convenience methods delegate to each model's nested public `JsonAdapter`.
 Android builds compile these sources automatically. The existing models and their
 generation task remain in use by the SDK.
 
