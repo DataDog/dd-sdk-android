@@ -73,9 +73,14 @@ internal class JsonGenerationTest {
     }
 
     @Test
-    fun `M default additional properties to an empty map W build()`() {
+    fun `M retain explicitly empty additional properties W build()`() {
         // When
-        val result = EventImpl.Payload.Builder(counter = 1L, flags = emptySet(), name = "Ada").build()
+        val result = EventImpl.Payload.Builder(
+            attributes = emptyMap(),
+            counter = 1L,
+            flags = emptySet(),
+            name = "Ada"
+        ).build()
 
         // Then
         assertThat(result.attributes).isEmpty()
@@ -438,9 +443,14 @@ internal class JsonGenerationTest {
     }
 
     private fun event(extras: MutableMap<String, Any?> = linkedMapOf("custom" to "source")): EventImpl {
-        val payload = EventImpl.Payload.Builder(counter = BigDecimal("1.25"), flags = setOf("a", "b"), name = "Ada")
-            .setAttributes(mapOf("score" to 42L)).build()
-        return EventImpl.Builder(
+        val payload = EventImpl.Payload.Builder(
+            attributes = mapOf("score" to 42L),
+            counter = BigDecimal("1.25"),
+            flags = setOf("a", "b"),
+            name = "Ada"
+        ).build()
+        return EventImpl(
+            extras = extras,
             labels = mutableMapOf("a" to "b"),
             paths = listOf(
                 EventImpl.Path.Text.Builder("users").build(),
@@ -450,7 +460,7 @@ internal class JsonGenerationTest {
             payload = payload,
             shared = SharedImpl.Builder("shared").build(),
             state = EventImpl.State.OK
-        ).setExtras(extras).build()
+        ) {}
     }
 
     private fun Number.asBigDecimal(): BigDecimal = BigDecimal(toString())

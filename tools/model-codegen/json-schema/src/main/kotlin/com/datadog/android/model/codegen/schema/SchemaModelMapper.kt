@@ -123,7 +123,7 @@ internal class SchemaModelMapper(
                 while (properties.any { it.name == fieldName }) fieldName += "_"
                 val map = if (additional.readOnly == true) MAP else MUTABLE_MAP
                 val value = if (additional.isPrimitive()) {
-                    additional.type.asKotlinTypeName()
+                    additional.asKotlinTypeName()
                 } else {
                     ANY.copy(
                         nullable = true
@@ -176,7 +176,7 @@ internal class SchemaModelMapper(
                 PropertyModel(
                     name = "item",
                     jsonName = "item",
-                    type = registered.definition.type.asKotlinTypeName(),
+                    type = registered.definition.asKotlinTypeName(),
                     doc = registered.definition.description.asDoc(),
                     mutable = false,
                     additionalProperties = false,
@@ -238,7 +238,7 @@ internal class SchemaModelMapper(
                 collection.parameterizedBy(typeName(definition.items ?: JsonDefinition.EMPTY, owner))
             }
             definition.type == null || definition.type == JsonType.NULL -> NOTHING
-            else -> definition.type.asKotlinTypeName()
+            else -> definition.asKotlinTypeName()
         }
 
         private fun register(
@@ -250,7 +250,7 @@ internal class SchemaModelMapper(
             val declarationOwner = if (supertype == null && source in referencedDefinitions) root else owner
             val scope = DeclarationScope(declarationOwner.name, supertype?.name)
             declarations[source]?.get(scope)?.let { return it }
-            val requestedName = if (definition.isPrimitive()) definition.type.primitiveName() else definition.typeName()
+            val requestedName = if (definition.isPrimitive()) definition.primitiveName() else definition.typeName()
             val name = uniqueName(declarationOwner.name, requestedName)
             return RegisteredType(name, definition.copy(title = name.simpleName), declarationOwner, supertype)
                 .also { remember(definition, it) }
@@ -303,10 +303,10 @@ internal class SchemaModelMapper(
     }
 
     private fun String.sanitizedEnumName(): String = uppercase(Locale.US).replace(Regex("[^A-Z0-9]+"), "_")
-    private fun JsonType?.primitiveName(): String = when (this) {
+    private fun JsonDefinition.primitiveName(): String = when (type) {
         JsonType.STRING -> "String"
         JsonType.BOOLEAN -> "Boolean"
-        JsonType.INTEGER -> "Long"
+        JsonType.INTEGER -> if (format == "int32") "Int" else "Long"
         JsonType.NUMBER -> "Number"
         else -> error("Cannot create a primitive union variant for $this")
     }

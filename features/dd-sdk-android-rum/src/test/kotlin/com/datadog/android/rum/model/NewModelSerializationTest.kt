@@ -42,7 +42,7 @@ internal class NewModelSerializationTest {
         val expected = ViewEvent.Usr(id = fakeId, additionalProperties = extras).toJson()
 
         // When
-        val user = NewViewEvent.Usr.Builder().setId(fakeId).setAdditionalProperties(extras).build()
+        val user = NewViewEvent.Usr.Builder(additionalProperties = extras).setId(fakeId).build()
         val result = user.toJson().asJsonObject
 
         // Then

@@ -1,0 +1,61 @@
+{
+  "title": "IntegerFormats",
+  "type": "object",
+  "definitions": {
+    "coordinate": {
+      "type": "integer",
+      "format": "int32"
+    }
+  },
+  "properties": {
+    "x": {
+      "type": "integer",
+      "format": "int32",
+      "description": "The X axis."
+    },
+    "y": {
+      "type": "integer",
+      "format": "int32",
+      "description": "The Y axis."
+    },
+    "defaultInteger": { "type": "integer" },
+    "wideInteger": { "type": "integer", "format": "int64" },
+    "referenced": { "$ref": "#/definitions/coordinate" },
+    "values": {
+      "type": "array",
+      "items": { "type": "integer", "format": "int32" }
+    },
+    "choice": {
+      "oneOf": [
+        { "type": "integer", "format": "int32" },
+        { "type": "integer", "format": "int64" }
+      ]
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "format": "int32",
+        "description": "A measurement.",
+        "readOnly": true
+      }
+    },
+    "merged": {
+      "allOf": [
+        {
+          "type": "object",
+          "properties": { "id": { "type": "integer", "format": "int32" } },
+          "required": ["id"]
+        },
+        {
+          "type": "object",
+          "properties": { "id": { "type": "integer" } }
+        }
+      ]
+    }
+  },
+  "required": ["x", "defaultInteger", "wideInteger", "referenced", "values", "choice", "metrics", "merged"],
+  "additionalProperties": {
+    "description": "Other properties."
+  }
+}

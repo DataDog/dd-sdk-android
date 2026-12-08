@@ -12,6 +12,7 @@ import com.datadog.android.model.codegen.ModelKind
 import com.datadog.android.model.codegen.SupertypeModel
 import com.squareup.kotlinpoet.ANY
 import com.squareup.kotlinpoet.ClassName
+import com.squareup.kotlinpoet.INT
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.LIST
 import com.squareup.kotlinpoet.LONG
@@ -331,6 +332,41 @@ internal class SchemaModelMapperTest {
         assertThat(root.children).containsExactly(name("AdapterNames", "JsonAdapter1"))
         assertThat(root.properties.single().type)
             .isEqualTo(name("AdapterNames", "JsonAdapter1").copy(nullable = true))
+    }
+
+    @Test
+    fun `M preserve explicit integer widths and additional property docs W map()`() {
+        // Given
+        val definition = readFixture("/jsonschemanew/integer-formats.json")
+        val testedMapper = SchemaModelMapper(PACKAGE_NAME, ModelCodegenConfig(json = true, builder = true))
+
+        // When
+        val models = testedMapper.map(definition)
+
+        // Then
+        val root = models.getValue(name("IntegerFormats"))
+        val properties = root.properties.associateBy { it.name }
+        assertThat(properties.getValue("x").type).isEqualTo(INT)
+        assertThat(properties.getValue("x").doc).isEqualTo("The X axis.")
+        assertThat(properties.getValue("y").type).isEqualTo(INT.copy(nullable = true))
+        assertThat(properties.getValue("defaultInteger").type).isEqualTo(LONG)
+        assertThat(properties.getValue("wideInteger").type).isEqualTo(LONG)
+        assertThat(properties.getValue("referenced").type).isEqualTo(INT)
+        assertThat(properties.getValue("values").type).isEqualTo(LIST.parameterizedBy(INT))
+        val extras = properties.getValue("additionalProperties")
+        assertThat(extras.type).isEqualTo(MUTABLE_MAP.parameterizedBy(STRING, ANY.copy(nullable = true)))
+        assertThat(extras.doc).isEqualTo("Other properties.")
+        val metrics = models.getValue(name("IntegerFormats", "Metrics")).properties.single()
+        assertThat(metrics.type).isEqualTo(MAP.parameterizedBy(STRING, INT))
+        assertThat(metrics.doc).isEqualTo("A measurement.")
+        val choice = models.getValue(name("IntegerFormats", "Choice"))
+        assertThat(choice.variants).containsExactly(
+            name("IntegerFormats", "Choice", "Int"),
+            name("IntegerFormats", "Choice", "Long")
+        )
+        assertThat(choice.variants.map { models.getValue(it).properties.single().type }).containsExactly(INT, LONG)
+        val merged = models.getValue(name("IntegerFormats", "Merged"))
+        assertThat(merged.properties.single().type).isEqualTo(INT)
     }
 
     private fun readFixture(path: String): JsonDefinition = JsonSchemaReader()

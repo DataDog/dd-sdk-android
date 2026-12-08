@@ -4163,7 +4163,7 @@ public final class com/datadog/android/rum/model/NewActionEvent$Account {
 }
 
 public final class com/datadog/android/rum/model/NewActionEvent$Account$Builder {
-	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewActionEvent$Account;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getId ()Ljava/lang/String;
@@ -4180,7 +4180,7 @@ public final class com/datadog/android/rum/model/NewActionEvent$Account$Companio
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewActionEvent$Account;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewActionEvent$Account;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewActionEvent$Account;
-	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewActionEvent$Account;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewActionEvent$Account;
 }
 
 public final class com/datadog/android/rum/model/NewActionEvent$Account$JsonAdapter {
@@ -4944,7 +4944,7 @@ public final class com/datadog/android/rum/model/NewActionEvent$Context {
 }
 
 public final class com/datadog/android/rum/model/NewActionEvent$Context$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewActionEvent$Context;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewActionEvent$Context$Builder;
@@ -4955,7 +4955,7 @@ public final class com/datadog/android/rum/model/NewActionEvent$Context$Companio
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewActionEvent$Context;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewActionEvent$Context;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewActionEvent$Context;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewActionEvent$Context;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewActionEvent$Context;
 }
 
 public final class com/datadog/android/rum/model/NewActionEvent$Context$JsonAdapter {
@@ -5703,7 +5703,7 @@ public final class com/datadog/android/rum/model/NewActionEvent$Synthetics {
 }
 
 public final class com/datadog/android/rum/model/NewActionEvent$Synthetics$Builder {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewActionEvent$Synthetics;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getInjected ()Ljava/lang/Boolean;
@@ -5723,7 +5723,7 @@ public final class com/datadog/android/rum/model/NewActionEvent$Synthetics$Compa
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewActionEvent$Synthetics;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewActionEvent$Synthetics;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewActionEvent$Synthetics;
-	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewActionEvent$Synthetics;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewActionEvent$Synthetics;
 }
 
 public final class com/datadog/android/rum/model/NewActionEvent$Synthetics$JsonAdapter {
@@ -5782,7 +5782,7 @@ public final class com/datadog/android/rum/model/NewActionEvent$Usr {
 }
 
 public final class com/datadog/android/rum/model/NewActionEvent$Usr$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewActionEvent$Usr;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getAnonymousId ()Ljava/lang/String;
@@ -5805,7 +5805,7 @@ public final class com/datadog/android/rum/model/NewActionEvent$Usr$Companion {
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewActionEvent$Usr;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewActionEvent$Usr;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewActionEvent$Usr;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewActionEvent$Usr;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewActionEvent$Usr;
 }
 
 public final class com/datadog/android/rum/model/NewActionEvent$Usr$JsonAdapter {
@@ -5918,7 +5918,7 @@ public final class com/datadog/android/rum/model/NewErrorEvent$Account {
 }
 
 public final class com/datadog/android/rum/model/NewErrorEvent$Account$Builder {
-	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewErrorEvent$Account;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getId ()Ljava/lang/String;
@@ -5935,7 +5935,7 @@ public final class com/datadog/android/rum/model/NewErrorEvent$Account$Companion
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewErrorEvent$Account;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewErrorEvent$Account;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewErrorEvent$Account;
-	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewErrorEvent$Account;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewErrorEvent$Account;
 }
 
 public final class com/datadog/android/rum/model/NewErrorEvent$Account$JsonAdapter {
@@ -6421,7 +6421,7 @@ public final class com/datadog/android/rum/model/NewErrorEvent$Context {
 }
 
 public final class com/datadog/android/rum/model/NewErrorEvent$Context$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewErrorEvent$Context;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewErrorEvent$Context$Builder;
@@ -6432,7 +6432,7 @@ public final class com/datadog/android/rum/model/NewErrorEvent$Context$Companion
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewErrorEvent$Context;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewErrorEvent$Context;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewErrorEvent$Context;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewErrorEvent$Context;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewErrorEvent$Context;
 }
 
 public final class com/datadog/android/rum/model/NewErrorEvent$Context$JsonAdapter {
@@ -7561,7 +7561,7 @@ public final class com/datadog/android/rum/model/NewErrorEvent$FeatureFlags {
 }
 
 public final class com/datadog/android/rum/model/NewErrorEvent$FeatureFlags$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewErrorEvent$FeatureFlags;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewErrorEvent$FeatureFlags$Builder;
@@ -7572,7 +7572,7 @@ public final class com/datadog/android/rum/model/NewErrorEvent$FeatureFlags$Comp
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewErrorEvent$FeatureFlags;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewErrorEvent$FeatureFlags;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewErrorEvent$FeatureFlags;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewErrorEvent$FeatureFlags;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewErrorEvent$FeatureFlags;
 }
 
 public final class com/datadog/android/rum/model/NewErrorEvent$FeatureFlags$JsonAdapter {
@@ -8187,7 +8187,7 @@ public final class com/datadog/android/rum/model/NewErrorEvent$Synthetics {
 }
 
 public final class com/datadog/android/rum/model/NewErrorEvent$Synthetics$Builder {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewErrorEvent$Synthetics;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getInjected ()Ljava/lang/Boolean;
@@ -8207,7 +8207,7 @@ public final class com/datadog/android/rum/model/NewErrorEvent$Synthetics$Compan
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewErrorEvent$Synthetics;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewErrorEvent$Synthetics;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewErrorEvent$Synthetics;
-	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewErrorEvent$Synthetics;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewErrorEvent$Synthetics;
 }
 
 public final class com/datadog/android/rum/model/NewErrorEvent$Synthetics$JsonAdapter {
@@ -8266,7 +8266,7 @@ public final class com/datadog/android/rum/model/NewErrorEvent$Usr {
 }
 
 public final class com/datadog/android/rum/model/NewErrorEvent$Usr$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewErrorEvent$Usr;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getAnonymousId ()Ljava/lang/String;
@@ -8289,7 +8289,7 @@ public final class com/datadog/android/rum/model/NewErrorEvent$Usr$Companion {
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewErrorEvent$Usr;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewErrorEvent$Usr;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewErrorEvent$Usr;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewErrorEvent$Usr;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewErrorEvent$Usr;
 }
 
 public final class com/datadog/android/rum/model/NewErrorEvent$Usr$JsonAdapter {
@@ -8400,7 +8400,7 @@ public final class com/datadog/android/rum/model/NewLongTaskEvent$Account {
 }
 
 public final class com/datadog/android/rum/model/NewLongTaskEvent$Account$Builder {
-	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewLongTaskEvent$Account;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getId ()Ljava/lang/String;
@@ -8417,7 +8417,7 @@ public final class com/datadog/android/rum/model/NewLongTaskEvent$Account$Compan
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Account;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Account;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Account;
-	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Account;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Account;
 }
 
 public final class com/datadog/android/rum/model/NewLongTaskEvent$Account$JsonAdapter {
@@ -8897,7 +8897,7 @@ public final class com/datadog/android/rum/model/NewLongTaskEvent$Context {
 }
 
 public final class com/datadog/android/rum/model/NewLongTaskEvent$Context$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewLongTaskEvent$Context;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Context$Builder;
@@ -8908,7 +8908,7 @@ public final class com/datadog/android/rum/model/NewLongTaskEvent$Context$Compan
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Context;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Context;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Context;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Context;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Context;
 }
 
 public final class com/datadog/android/rum/model/NewLongTaskEvent$Context$JsonAdapter {
@@ -9861,7 +9861,7 @@ public final class com/datadog/android/rum/model/NewLongTaskEvent$Synthetics {
 }
 
 public final class com/datadog/android/rum/model/NewLongTaskEvent$Synthetics$Builder {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewLongTaskEvent$Synthetics;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getInjected ()Ljava/lang/Boolean;
@@ -9881,7 +9881,7 @@ public final class com/datadog/android/rum/model/NewLongTaskEvent$Synthetics$Com
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Synthetics;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Synthetics;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Synthetics;
-	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Synthetics;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Synthetics;
 }
 
 public final class com/datadog/android/rum/model/NewLongTaskEvent$Synthetics$JsonAdapter {
@@ -9940,7 +9940,7 @@ public final class com/datadog/android/rum/model/NewLongTaskEvent$Usr {
 }
 
 public final class com/datadog/android/rum/model/NewLongTaskEvent$Usr$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewLongTaskEvent$Usr;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getAnonymousId ()Ljava/lang/String;
@@ -9963,7 +9963,7 @@ public final class com/datadog/android/rum/model/NewLongTaskEvent$Usr$Companion 
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Usr;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Usr;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Usr;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Usr;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewLongTaskEvent$Usr;
 }
 
 public final class com/datadog/android/rum/model/NewLongTaskEvent$Usr$JsonAdapter {
@@ -10070,7 +10070,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Account {
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Account$Builder {
-	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewResourceEvent$Account;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getId ()Ljava/lang/String;
@@ -10087,7 +10087,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Account$Compan
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewResourceEvent$Account;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewResourceEvent$Account;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewResourceEvent$Account;
-	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Account;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Account;
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Account$JsonAdapter {
@@ -10567,7 +10567,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Context {
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Context$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewResourceEvent$Context;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewResourceEvent$Context$Builder;
@@ -10578,7 +10578,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Context$Compan
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewResourceEvent$Context;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewResourceEvent$Context;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewResourceEvent$Context;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Context;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Context;
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Context$JsonAdapter {
@@ -11789,7 +11789,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Resource$Reque
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Resource$Request$Headers$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Request$Headers;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Request$Headers$Builder;
@@ -11800,7 +11800,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Resource$Reque
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Request$Headers;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Request$Headers;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Request$Headers;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Request$Headers;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Request$Headers;
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Resource$Request$Headers$JsonAdapter {
@@ -11856,7 +11856,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Resource$Respo
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Resource$Response$Headers$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Response$Headers;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Response$Headers$Builder;
@@ -11867,7 +11867,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Resource$Respo
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Response$Headers;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Response$Headers;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Response$Headers;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Response$Headers;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Resource$Response$Headers;
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Resource$Response$Headers$JsonAdapter {
@@ -12148,7 +12148,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Synthetics {
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Synthetics$Builder {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewResourceEvent$Synthetics;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getInjected ()Ljava/lang/Boolean;
@@ -12168,7 +12168,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Synthetics$Com
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewResourceEvent$Synthetics;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewResourceEvent$Synthetics;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewResourceEvent$Synthetics;
-	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Synthetics;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Synthetics;
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Synthetics$JsonAdapter {
@@ -12227,7 +12227,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Usr {
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Usr$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewResourceEvent$Usr;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getAnonymousId ()Ljava/lang/String;
@@ -12250,7 +12250,7 @@ public final class com/datadog/android/rum/model/NewResourceEvent$Usr$Companion 
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewResourceEvent$Usr;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewResourceEvent$Usr;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewResourceEvent$Usr;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Usr;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewResourceEvent$Usr;
 }
 
 public final class com/datadog/android/rum/model/NewResourceEvent$Usr$JsonAdapter {
@@ -12355,7 +12355,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Account {
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Account$Builder {
-	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Account;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getId ()Ljava/lang/String;
@@ -12372,7 +12372,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Account$C
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Account;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Account;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Account;
-	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Account;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Account;
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Account$JsonAdapter {
@@ -12709,7 +12709,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Context {
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Context$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Context;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Context$Builder;
@@ -12720,7 +12720,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Context$C
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Context;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Context;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Context;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Context;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Context;
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Context$JsonAdapter {
@@ -13308,7 +13308,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Synthetic
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Synthetics$Builder {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Synthetics;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getInjected ()Ljava/lang/Boolean;
@@ -13328,7 +13328,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Synthetic
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Synthetics;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Synthetics;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Synthetics;
-	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Synthetics;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Synthetics;
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Synthetics$JsonAdapter {
@@ -13504,7 +13504,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Usr {
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Usr$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Usr;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getAnonymousId ()Ljava/lang/String;
@@ -13527,7 +13527,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Usr$Compa
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Usr;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Usr;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Usr;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Usr;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesCpuEvent$Usr;
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesCpuEvent$Usr$JsonAdapter {
@@ -13632,7 +13632,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Accoun
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Account$Builder {
-	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Account;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getId ()Ljava/lang/String;
@@ -13649,7 +13649,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Accoun
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Account;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Account;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Account;
-	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Account;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Account;
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Account$JsonAdapter {
@@ -13986,7 +13986,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Contex
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Context$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Context;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Context$Builder;
@@ -13997,7 +13997,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Contex
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Context;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Context;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Context;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Context;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Context;
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Context$JsonAdapter {
@@ -14585,7 +14585,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Synthe
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Synthetics$Builder {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Synthetics;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getInjected ()Ljava/lang/Boolean;
@@ -14605,7 +14605,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Synthe
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Synthetics;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Synthetics;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Synthetics;
-	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Synthetics;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Synthetics;
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Synthetics$JsonAdapter {
@@ -14785,7 +14785,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Usr {
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Usr$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Usr;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getAnonymousId ()Ljava/lang/String;
@@ -14808,7 +14808,7 @@ public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Usr$Co
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Usr;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Usr;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Usr;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Usr;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewTimeseriesMemoryEvent$Usr;
 }
 
 public final class com/datadog/android/rum/model/NewTimeseriesMemoryEvent$Usr$JsonAdapter {
@@ -15032,7 +15032,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$Account {
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$Account$Builder {
-	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewViewEvent$Account;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getId ()Ljava/lang/String;
@@ -15049,7 +15049,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$Account$Companion 
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewViewEvent$Account;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewViewEvent$Account;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewViewEvent$Account;
-	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$Account;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$Account;
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$Account$JsonAdapter {
@@ -15496,7 +15496,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$Context {
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$Context$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewViewEvent$Context;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewViewEvent$Context$Builder;
@@ -15507,7 +15507,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$Context$Companion 
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewViewEvent$Context;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewViewEvent$Context;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewViewEvent$Context;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$Context;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$Context;
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$Context$JsonAdapter {
@@ -16113,7 +16113,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$FeatureFlags {
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$FeatureFlags$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewViewEvent$FeatureFlags;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewViewEvent$FeatureFlags$Builder;
@@ -16124,7 +16124,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$FeatureFlags$Compa
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewViewEvent$FeatureFlags;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewViewEvent$FeatureFlags;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewViewEvent$FeatureFlags;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$FeatureFlags;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$FeatureFlags;
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$FeatureFlags$JsonAdapter {
@@ -17003,7 +17003,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$Synthetics {
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$Synthetics$Builder {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewViewEvent$Synthetics;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getInjected ()Ljava/lang/Boolean;
@@ -17023,7 +17023,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$Synthetics$Compani
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewViewEvent$Synthetics;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewViewEvent$Synthetics;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewViewEvent$Synthetics;
-	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$Synthetics;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$Synthetics;
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$Synthetics$JsonAdapter {
@@ -17082,7 +17082,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$Usr {
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$Usr$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewViewEvent$Usr;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getAnonymousId ()Ljava/lang/String;
@@ -17105,7 +17105,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$Usr$Companion {
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewViewEvent$Usr;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewViewEvent$Usr;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewViewEvent$Usr;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$Usr;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$Usr;
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$Usr$JsonAdapter {
@@ -17421,7 +17421,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$View$CustomTimings
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$View$CustomTimings$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewViewEvent$View$CustomTimings;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewViewEvent$View$CustomTimings$Builder;
@@ -17432,7 +17432,7 @@ public final class com/datadog/android/rum/model/NewViewEvent$View$CustomTimings
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewViewEvent$View$CustomTimings;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewViewEvent$View$CustomTimings;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewViewEvent$View$CustomTimings;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$View$CustomTimings;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewViewEvent$View$CustomTimings;
 }
 
 public final class com/datadog/android/rum/model/NewViewEvent$View$CustomTimings$JsonAdapter {
@@ -19603,7 +19603,7 @@ public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Account 
 }
 
 public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Account$Builder {
-	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Account;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getId ()Ljava/lang/String;
@@ -19620,7 +19620,7 @@ public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Account$
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Account;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Account;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Account;
-	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Account;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Account;
 }
 
 public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Account$JsonAdapter {
@@ -20064,7 +20064,7 @@ public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Context 
 }
 
 public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Context$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Context;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Context$Builder;
@@ -20075,7 +20075,7 @@ public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Context$
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Context;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Context;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Context;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Context;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Context;
 }
 
 public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Context$JsonAdapter {
@@ -20789,7 +20789,7 @@ public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Syntheti
 }
 
 public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Synthetics$Builder {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Synthetics;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getInjected ()Ljava/lang/Boolean;
@@ -20809,7 +20809,7 @@ public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Syntheti
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Synthetics;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Synthetics;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Synthetics;
-	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Synthetics;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Synthetics;
 }
 
 public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Synthetics$JsonAdapter {
@@ -20868,7 +20868,7 @@ public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Usr {
 }
 
 public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Usr$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Usr;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getAnonymousId ()Ljava/lang/String;
@@ -20891,7 +20891,7 @@ public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Usr$Comp
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Usr;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Usr;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Usr;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Usr;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalAppLaunchEvent$Usr;
 }
 
 public final class com/datadog/android/rum/model/NewVitalAppLaunchEvent$Usr$JsonAdapter {
@@ -21107,7 +21107,7 @@ public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Acco
 }
 
 public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Account$Builder {
-	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Account;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getId ()Ljava/lang/String;
@@ -21124,7 +21124,7 @@ public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Acco
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Account;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Account;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Account;
-	public final synthetic fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Account;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Account;
 }
 
 public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Account$JsonAdapter {
@@ -21568,7 +21568,7 @@ public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Cont
 }
 
 public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Context$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Context;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun setAdditionalProperties (Ljava/util/Map;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Context$Builder;
@@ -21579,7 +21579,7 @@ public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Cont
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Context;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Context;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Context;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Context;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Context;
 }
 
 public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Context$JsonAdapter {
@@ -22293,7 +22293,7 @@ public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Synt
 }
 
 public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Synthetics$Builder {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Synthetics;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getInjected ()Ljava/lang/Boolean;
@@ -22313,7 +22313,7 @@ public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Synt
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Synthetics;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Synthetics;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Synthetics;
-	public final synthetic fun invoke (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Synthetics;
+	public final synthetic fun invoke (Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Synthetics;
 }
 
 public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Synthetics$JsonAdapter {
@@ -22372,7 +22372,7 @@ public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Usr 
 }
 
 public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Usr$Builder {
-	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
 	public final fun build ()Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Usr;
 	public final fun getAdditionalProperties ()Ljava/util/Map;
 	public final fun getAnonymousId ()Ljava/lang/String;
@@ -22395,7 +22395,7 @@ public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Usr$
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Usr;
 	public final fun fromJsonElement (Lcom/google/gson/JsonElement;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Usr;
 	public final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Usr;
-	public final synthetic fun invoke (Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Usr;
+	public final synthetic fun invoke (Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lcom/datadog/android/rum/model/NewVitalOperationStepEvent$Usr;
 }
 
 public final class com/datadog/android/rum/model/NewVitalOperationStepEvent$Usr$JsonAdapter {

@@ -19,20 +19,19 @@ internal class JsonFieldNamesTest {
             additionalValues = "additional values field",
             element = "element field",
             error = "error field",
+            extras = mapOf(
+                "custom" to "extra",
+                "nullable" to null,
+                "json" to "injected json",
+                "reservedNames" to "injected reserved names"
+            ),
             items = listOf("one", "two"),
             json = "json field",
             key = "key field",
             measurements = mapOf("duration" to 42L),
             reservedNames = "reserved names field",
             `when` = "keyword field"
-        ).setLoadingTime(123L).setExtras(
-            mapOf(
-                "custom" to "extra",
-                "nullable" to null,
-                "json" to "injected json",
-                "reservedNames" to "injected reserved names"
-            )
-        )
+        ).setLoadingTime(123L)
 
         // When
         val source = builder.build()

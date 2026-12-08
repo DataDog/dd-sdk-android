@@ -50,8 +50,9 @@ internal class KotlinModelGeneratorTest {
         val generatedType = files.single { it.name == "Record" }.members.filterIsInstance<TypeSpec>().single()
         val builder = generatedType.typeSpecs.single { it.name == "Builder" }
         val constructor = checkNotNull(builder.primaryConstructor)
-        assertThat(constructor.parameters.map { it.name }).containsExactly("alpha", "zulu")
-        assertThat(constructor.parameters.map { it.type }).containsExactly(INT, STRING)
+        assertThat(constructor.parameters.map { it.name }).containsExactly("alpha", "extras", "zulu")
+        assertThat(constructor.parameters.map { it.type })
+            .containsExactly(INT, MAP.parameterizedBy(STRING, ANY.copy(nullable = true)), STRING)
         assertThat(constructor.parameters.map { it.defaultValue }).containsOnlyNulls()
         assertThat(builder.propertySpecs.associate { it.name to it.type })
             .isEqualTo(fakeProperties.associate { it.name to it.type })
@@ -65,20 +66,22 @@ internal class KotlinModelGeneratorTest {
         assertThat(builder.propertySpecs.single { it.name == "zulu" }.initializer.toString()).isEqualTo("zulu")
         assertThat(builder.propertySpecs.single { it.name == "zulu" }.kdoc.toString()).contains("The final value.")
         assertThat(builder.propertySpecs.single { it.name == "optional" }.initializer.toString()).isEqualTo("null")
-        assertThat(builder.propertySpecs.single { it.name == "extras" }.initializer.toString()).isEqualTo("emptyMap()")
+        assertThat(builder.propertySpecs.single { it.name == "extras" }.initializer.toString()).isEqualTo("extras")
         val companion = generatedType.typeSpecs.single { type -> type.funSpecs.any { it.name == "invoke" } }
         val factory = companion.funSpecs.single { it.name == "invoke" }
         assertThat(factory.modifiers).contains(KModifier.OPERATOR)
         assertThat(factory.annotations.single().typeName).isEqualTo(ClassName("kotlin.jvm", "JvmSynthetic"))
-        assertThat(factory.parameters.map { it.name }).containsExactly("alpha", "zulu", "initializer")
+        assertThat(factory.parameters.map { it.name }).containsExactly("alpha", "extras", "zulu", "initializer")
         assertThat(factory.parameters.map { it.type }).containsExactly(
             INT,
+            MAP.parameterizedBy(STRING, ANY.copy(nullable = true)),
             STRING,
             LambdaTypeName.get(receiver = fakeModel.targetName.nestedClass("Builder"), returnType = UNIT)
         )
         assertThat(factory.parameters.map { it.defaultValue }).containsOnlyNulls()
         assertThat(factory.returnType).isEqualTo(fakeModel.targetName)
         assertThat(factory.toString()).contains(").apply(initializer).build()")
+        assertThat(factory.toString()).contains("extras = extras")
         assertThat(generatedType.toString()).doesNotContain("!!", "checkNotNull")
     }
 

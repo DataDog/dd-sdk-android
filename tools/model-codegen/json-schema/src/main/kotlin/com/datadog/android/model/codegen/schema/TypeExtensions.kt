@@ -7,6 +7,7 @@
 package com.datadog.android.model.codegen.schema
 
 import com.squareup.kotlinpoet.BOOLEAN
+import com.squareup.kotlinpoet.INT
 import com.squareup.kotlinpoet.LONG
 import com.squareup.kotlinpoet.NOTHING
 import com.squareup.kotlinpoet.NUMBER
@@ -23,17 +24,17 @@ internal fun String.variableName(): String {
     return split.joinToCamelCaseAsVar()
 }
 
-internal fun JsonType?.asKotlinTypeName(): TypeName {
-    return when (this) {
+internal fun JsonDefinition.asKotlinTypeName(): TypeName {
+    return when (type) {
         null,
         JsonType.NULL -> NOTHING_NULLABLE
         JsonType.BOOLEAN -> BOOLEAN
         JsonType.NUMBER -> NUMBER
         JsonType.STRING -> STRING
-        JsonType.INTEGER -> LONG
+        JsonType.INTEGER -> if (format == "int32") INT else LONG
         JsonType.OBJECT,
         JsonType.ARRAY -> throw IllegalArgumentException(
-            "Cannot convert $this to a KotlinTypeName"
+            "Cannot convert $type to a KotlinTypeName"
         )
     }
 }

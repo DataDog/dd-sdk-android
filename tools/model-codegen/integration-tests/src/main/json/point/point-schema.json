@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PublicPoint",
+  "type": "object",
+  "properties": {
+    "x": {
+      "description": "The X axis.",
+      "type": "integer",
+      "format": "int32"
+    },
+    "y": {
+      "description": "The Y axis.",
+      "type": "integer",
+      "format": "int32"
+    }
+  },
+  "required": ["x"],
+  "additionalProperties": {
+    "description": "Other properties."
+  }
+}

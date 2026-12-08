@@ -163,10 +163,18 @@ internal class JsonSchemaReader(
         true -> transform(JsonDefinition.ANY, "?", fromFile).copy(readOnly = false)
         is Map<*, *> -> {
             val type = additional["type"]?.toString()
-                ?: error("additionalProperties object is missing a `type`")
-            val jsonType = JsonType.entries.firstOrNull { it.name.equals(type, true) }
-            transform(JsonDefinition.ANY.copy(type = jsonType), "?", fromFile)
-                .copy(readOnly = additional["readOnly"] as? Boolean ?: false)
+            val value = JsonDefinition.ANY.copy(
+                type = if (type ==
+                    null
+                ) {
+                    JsonType.OBJECT
+                } else {
+                    JsonType.entries.firstOrNull { it.name.equals(type, true) }
+                },
+                format = additional["format"] as? String,
+                description = additional["description"] as? String
+            )
+            transform(value, "?", fromFile).copy(readOnly = additional["readOnly"] as? Boolean ?: false)
         }
         else -> error("additionalProperties uses an unknown format")
     }
@@ -200,6 +208,7 @@ internal class JsonSchemaReader(
         JsonDefinition.EMPTY.copy(
             title = typeName.takeIf { !definition.enum.isNullOrEmpty() },
             type = definition.type,
+            format = definition.format,
             enum = definition.enum?.takeIf { it.isNotEmpty() },
             constant = definition.constant.takeIf { definition.enum.isNullOrEmpty() },
             description = definition.description.orEmpty()
@@ -308,7 +317,15 @@ internal class JsonSchemaReader(
     private fun mergeTypes(first: JsonDefinition, second: JsonDefinition): JsonDefinition = when {
         first.type == JsonType.NULL -> second
         first.isPrimitive() && second.isPrimitive() && first.type == second.type ->
-            JsonDefinition.EMPTY.copy(type = first.type, description = mergeDescription(first, second))
+            JsonDefinition.EMPTY.copy(
+                type = first.type,
+                format = if (first.format == "int32" || second.format == "int32") {
+                    "int32"
+                } else {
+                    first.format ?: second.format
+                },
+                description = mergeDescription(first, second)
+            )
         first.isObject() && second.isObject() -> {
             val properties = first.properties.orEmpty().toMutableMap()
             second.properties.orEmpty().forEach { (name, property) ->

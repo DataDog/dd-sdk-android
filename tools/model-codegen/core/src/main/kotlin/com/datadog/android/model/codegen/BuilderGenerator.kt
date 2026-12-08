@@ -13,9 +13,7 @@ import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.LambdaTypeName
-import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.PropertySpec
-import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.TypeSpec
 import com.squareup.kotlinpoet.UNIT
 import java.math.BigDecimal
@@ -100,7 +98,7 @@ internal class BuilderGenerator(private val jsonGenerator: JsonCodecGenerator) {
 
         val builderName = model.targetName.nestedClass("Builder")
         val builder = TypeSpec.classBuilder(builderName)
-        val requiredProperties = constructorProperties.filter { !it.type.isNullable && !it.additionalProperties }
+        val requiredProperties = constructorProperties.filter { !it.type.isNullable }
             .sortedBy { it.name }
         val builderConstructor = FunSpec.constructorBuilder()
         requiredProperties.forEach { builderConstructor.addParameter(it.name, it.type) }
@@ -117,7 +115,6 @@ internal class BuilderGenerator(private val jsonGenerator: JsonCodecGenerator) {
                     )
                     .initializer(
                         when {
-                            property.additionalProperties -> emptyMap(property.type)
                             property.type.isNullable -> CodeBlock.of("null")
                             else -> CodeBlock.of("%N", property.name)
                         }
@@ -161,11 +158,6 @@ internal class BuilderGenerator(private val jsonGenerator: JsonCodecGenerator) {
         }
         factory.addParameter(initializerName, LambdaTypeName.get(receiver = builderName, returnType = UNIT))
         return factory.addCode(body.unindent().add(").apply(%N).build()\n", initializerName).build()).build()
-    }
-
-    private fun emptyMap(type: TypeName): CodeBlock = when ((type as? ParameterizedTypeName)?.rawType?.canonicalName) {
-        "kotlin.collections.MutableMap" -> CodeBlock.of("mutableMapOf()")
-        else -> CodeBlock.of("emptyMap()")
     }
 
     private fun constantProperty(property: PropertyModel): PropertySpec =

@@ -52,6 +52,20 @@ types use a shared scope directly under the root; union variants stay inside the
 sealed class. Numeric suffixes resolve name collisions only within the same enclosing
 class, so separate records can each declare their own `Data` type.
 
+Schema integers use `Long` by default; `"format": "int32"` selects `Int`.
+
+The integration module includes [point-schema.json](integration-tests/src/main/json/point/point-schema.json),
+matching the fields and documentation in its Kotlin point examples. Generate it with:
+
+```sh
+./gradlew :model-codegen:integration-tests:generatePointModels
+```
+
+The output is `integration-tests/build/generated/pointModels/kotlin/example/fixtures/schema/PublicPoint.kt`.
+It uses a separate package so it can compile alongside the KSP-generated `example.fixtures.PublicPoint`.
+Both expose `x: Int`, `y: Int?`, and `additionalProperties: MutableMap<String, Any?>`,
+with a private constructor, builder, factory and JSON methods.
+
 ## Annotated Kotlin input
 
 A consumer applying KSP can use the catalog entries:
@@ -113,10 +127,11 @@ External adapters follow the existing type's visibility, including `internal`.
 A generated model can also reference a class annotated with `@JsonAdapter`: that
 property keeps the existing type, and JSON conversion uses its external adapter.
 
-Builders take all required properties in alphabetical order in their constructor.
-Required properties keep their non-null types; nullable properties start as `null`,
-and additional-properties maps start empty. `build()` passes these values directly
-to the model constructor, without `!!` or `checkNotNull`.
+Builders take all non-null, nonconstant constructor properties in alphabetical
+order, including additional-properties maps. These arguments have no defaults;
+pass the map explicitly, even when it is empty. Nullable properties start as
+`null`. `build()` passes these values directly to the model constructor, without
+`!!` or `checkNotNull`.
 
 Kotlin callers can assign public builder properties or use a factory:
 

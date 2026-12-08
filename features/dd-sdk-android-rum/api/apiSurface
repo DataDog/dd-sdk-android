@@ -4401,17 +4401,16 @@ class com.datadog.android.rum.model.NewActionEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Usr
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Usr
       fun fromJson(json: kotlin.String): Usr
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     class Builder
-      constructor()
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       var id: kotlin.String?
       var name: kotlin.String?
       var email: kotlin.String?
       var anonymousId: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String?): Builder
       fun setName(name: kotlin.String?): Builder
       fun setEmail(email: kotlin.String?): Builder
@@ -4426,14 +4425,13 @@ class com.datadog.android.rum.model.NewActionEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     companion object 
-      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
       fun fromJson(json: kotlin.String): Account
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     class Builder
-      constructor(id: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String)
       var name: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String): Builder
       fun setName(name: kotlin.String?): Builder
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
@@ -4580,14 +4578,13 @@ class com.datadog.android.rum.model.NewActionEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     companion object 
-      fun invoke(resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
       fun fromJson(json: kotlin.String): Synthetics
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     class Builder
-      constructor(resultId: kotlin.String, testId: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String)
       var injected: kotlin.Boolean?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setTestId(testId: kotlin.String): Builder
       fun setResultId(resultId: kotlin.String): Builder
       fun setInjected(injected: kotlin.Boolean?): Builder
@@ -4870,13 +4867,12 @@ class com.datadog.android.rum.model.NewActionEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Context
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Context
       fun fromJson(json: kotlin.String): Context
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): Context
   class Stream
@@ -5270,17 +5266,16 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Usr
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Usr
       fun fromJson(json: kotlin.String): Usr
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     class Builder
-      constructor()
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       var id: kotlin.String?
       var name: kotlin.String?
       var email: kotlin.String?
       var anonymousId: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String?): Builder
       fun setName(name: kotlin.String?): Builder
       fun setEmail(email: kotlin.String?): Builder
@@ -5295,14 +5290,13 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     companion object 
-      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
       fun fromJson(json: kotlin.String): Account
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     class Builder
-      constructor(id: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String)
       var name: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String): Builder
       fun setName(name: kotlin.String?): Builder
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
@@ -5449,14 +5443,13 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     companion object 
-      fun invoke(resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
       fun fromJson(json: kotlin.String): Synthetics
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     class Builder
-      constructor(resultId: kotlin.String, testId: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String)
       var injected: kotlin.Boolean?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setTestId(testId: kotlin.String): Builder
       fun setResultId(resultId: kotlin.String): Builder
       fun setInjected(injected: kotlin.Boolean?): Builder
@@ -5688,13 +5681,12 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Context
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Context
       fun fromJson(json: kotlin.String): Context
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): Context
   class Stream
@@ -6149,13 +6141,12 @@ class com.datadog.android.rum.model.NewErrorEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): FeatureFlags
       fun fromJsonElement(json: com.google.gson.JsonElement): FeatureFlags
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): FeatureFlags
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): FeatureFlags
       fun fromJson(json: kotlin.String): FeatureFlags
       fun fromJsonObject(json: com.google.gson.JsonObject): FeatureFlags
       fun fromJsonElement(json: com.google.gson.JsonElement): FeatureFlags
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): FeatureFlags
   class Profiling
@@ -6503,17 +6494,16 @@ class com.datadog.android.rum.model.NewLongTaskEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Usr
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Usr
       fun fromJson(json: kotlin.String): Usr
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     class Builder
-      constructor()
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       var id: kotlin.String?
       var name: kotlin.String?
       var email: kotlin.String?
       var anonymousId: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String?): Builder
       fun setName(name: kotlin.String?): Builder
       fun setEmail(email: kotlin.String?): Builder
@@ -6528,14 +6518,13 @@ class com.datadog.android.rum.model.NewLongTaskEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     companion object 
-      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
       fun fromJson(json: kotlin.String): Account
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     class Builder
-      constructor(id: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String)
       var name: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String): Builder
       fun setName(name: kotlin.String?): Builder
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
@@ -6682,14 +6671,13 @@ class com.datadog.android.rum.model.NewLongTaskEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     companion object 
-      fun invoke(resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
       fun fromJson(json: kotlin.String): Synthetics
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     class Builder
-      constructor(resultId: kotlin.String, testId: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String)
       var injected: kotlin.Boolean?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setTestId(testId: kotlin.String): Builder
       fun setResultId(resultId: kotlin.String): Builder
       fun setInjected(injected: kotlin.Boolean?): Builder
@@ -6915,13 +6903,12 @@ class com.datadog.android.rum.model.NewLongTaskEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Context
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Context
       fun fromJson(json: kotlin.String): Context
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): Context
   class Stream
@@ -7333,17 +7320,16 @@ class com.datadog.android.rum.model.NewResourceEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Usr
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Usr
       fun fromJson(json: kotlin.String): Usr
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     class Builder
-      constructor()
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       var id: kotlin.String?
       var name: kotlin.String?
       var email: kotlin.String?
       var anonymousId: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String?): Builder
       fun setName(name: kotlin.String?): Builder
       fun setEmail(email: kotlin.String?): Builder
@@ -7358,14 +7344,13 @@ class com.datadog.android.rum.model.NewResourceEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     companion object 
-      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
       fun fromJson(json: kotlin.String): Account
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     class Builder
-      constructor(id: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String)
       var name: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String): Builder
       fun setName(name: kotlin.String?): Builder
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
@@ -7512,14 +7497,13 @@ class com.datadog.android.rum.model.NewResourceEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     companion object 
-      fun invoke(resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
       fun fromJson(json: kotlin.String): Synthetics
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     class Builder
-      constructor(resultId: kotlin.String, testId: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String)
       var injected: kotlin.Boolean?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setTestId(testId: kotlin.String): Builder
       fun setResultId(resultId: kotlin.String): Builder
       fun setInjected(injected: kotlin.Boolean?): Builder
@@ -7732,13 +7716,12 @@ class com.datadog.android.rum.model.NewResourceEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Context
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Context
       fun fromJson(json: kotlin.String): Context
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): Context
   class Stream
@@ -8063,13 +8046,12 @@ class com.datadog.android.rum.model.NewResourceEvent
           fun fromJsonObject(json: com.google.gson.JsonObject): Headers
           fun fromJsonElement(json: com.google.gson.JsonElement): Headers
         companion object 
-          fun invoke(initializer: Builder.() -> kotlin.Unit): Headers
+          fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.String>, initializer: Builder.() -> kotlin.Unit): Headers
           fun fromJson(json: kotlin.String): Headers
           fun fromJsonObject(json: com.google.gson.JsonObject): Headers
           fun fromJsonElement(json: com.google.gson.JsonElement): Headers
         class Builder
-          constructor()
-          var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.String>
+          constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.String>)
           fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.String>): Builder
           fun build(): Headers
       object JsonAdapter
@@ -8101,13 +8083,12 @@ class com.datadog.android.rum.model.NewResourceEvent
           fun fromJsonObject(json: com.google.gson.JsonObject): Headers
           fun fromJsonElement(json: com.google.gson.JsonElement): Headers
         companion object 
-          fun invoke(initializer: Builder.() -> kotlin.Unit): Headers
+          fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.String>, initializer: Builder.() -> kotlin.Unit): Headers
           fun fromJson(json: kotlin.String): Headers
           fun fromJsonObject(json: com.google.gson.JsonObject): Headers
           fun fromJsonElement(json: com.google.gson.JsonElement): Headers
         class Builder
-          constructor()
-          var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.String>
+          constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.String>)
           fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.String>): Builder
           fun build(): Headers
       object JsonAdapter
@@ -8464,17 +8445,16 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Usr
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Usr
       fun fromJson(json: kotlin.String): Usr
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     class Builder
-      constructor()
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       var id: kotlin.String?
       var name: kotlin.String?
       var email: kotlin.String?
       var anonymousId: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String?): Builder
       fun setName(name: kotlin.String?): Builder
       fun setEmail(email: kotlin.String?): Builder
@@ -8489,14 +8469,13 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     companion object 
-      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
       fun fromJson(json: kotlin.String): Account
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     class Builder
-      constructor(id: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String)
       var name: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String): Builder
       fun setName(name: kotlin.String?): Builder
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
@@ -8643,14 +8622,13 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     companion object 
-      fun invoke(resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
       fun fromJson(json: kotlin.String): Synthetics
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     class Builder
-      constructor(resultId: kotlin.String, testId: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String)
       var injected: kotlin.Boolean?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setTestId(testId: kotlin.String): Builder
       fun setResultId(resultId: kotlin.String): Builder
       fun setInjected(injected: kotlin.Boolean?): Builder
@@ -8853,13 +8831,12 @@ class com.datadog.android.rum.model.NewTimeseriesCpuEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Context
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Context
       fun fromJson(json: kotlin.String): Context
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): Context
   class Stream
@@ -9092,17 +9069,16 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Usr
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Usr
       fun fromJson(json: kotlin.String): Usr
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     class Builder
-      constructor()
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       var id: kotlin.String?
       var name: kotlin.String?
       var email: kotlin.String?
       var anonymousId: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String?): Builder
       fun setName(name: kotlin.String?): Builder
       fun setEmail(email: kotlin.String?): Builder
@@ -9117,14 +9093,13 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     companion object 
-      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
       fun fromJson(json: kotlin.String): Account
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     class Builder
-      constructor(id: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String)
       var name: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String): Builder
       fun setName(name: kotlin.String?): Builder
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
@@ -9271,14 +9246,13 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     companion object 
-      fun invoke(resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
       fun fromJson(json: kotlin.String): Synthetics
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     class Builder
-      constructor(resultId: kotlin.String, testId: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String)
       var injected: kotlin.Boolean?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setTestId(testId: kotlin.String): Builder
       fun setResultId(resultId: kotlin.String): Builder
       fun setInjected(injected: kotlin.Boolean?): Builder
@@ -9481,13 +9455,12 @@ class com.datadog.android.rum.model.NewTimeseriesMemoryEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Context
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Context
       fun fromJson(json: kotlin.String): Context
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): Context
   class Stream
@@ -9723,13 +9696,12 @@ class com.datadog.android.rum.model.NewViewEvent
         fun fromJsonObject(json: com.google.gson.JsonObject): CustomTimings
         fun fromJsonElement(json: com.google.gson.JsonElement): CustomTimings
       companion object 
-        fun invoke(initializer: Builder.() -> kotlin.Unit): CustomTimings
+        fun invoke(additionalProperties: kotlin.collections.Map<kotlin.String, kotlin.Long>, initializer: Builder.() -> kotlin.Unit): CustomTimings
         fun fromJson(json: kotlin.String): CustomTimings
         fun fromJsonObject(json: com.google.gson.JsonObject): CustomTimings
         fun fromJsonElement(json: com.google.gson.JsonElement): CustomTimings
       class Builder
-        constructor()
-        var additionalProperties: kotlin.collections.Map<kotlin.String, kotlin.Long>
+        constructor(additionalProperties: kotlin.collections.Map<kotlin.String, kotlin.Long>)
         fun setAdditionalProperties(additionalProperties: kotlin.collections.Map<kotlin.String, kotlin.Long>): Builder
         fun build(): CustomTimings
     class Action
@@ -9995,17 +9967,16 @@ class com.datadog.android.rum.model.NewViewEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Usr
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Usr
       fun fromJson(json: kotlin.String): Usr
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     class Builder
-      constructor()
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       var id: kotlin.String?
       var name: kotlin.String?
       var email: kotlin.String?
       var anonymousId: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String?): Builder
       fun setName(name: kotlin.String?): Builder
       fun setEmail(email: kotlin.String?): Builder
@@ -10020,14 +9991,13 @@ class com.datadog.android.rum.model.NewViewEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     companion object 
-      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
       fun fromJson(json: kotlin.String): Account
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     class Builder
-      constructor(id: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String)
       var name: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String): Builder
       fun setName(name: kotlin.String?): Builder
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
@@ -10195,14 +10165,13 @@ class com.datadog.android.rum.model.NewViewEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     companion object 
-      fun invoke(resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
       fun fromJson(json: kotlin.String): Synthetics
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     class Builder
-      constructor(resultId: kotlin.String, testId: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String)
       var injected: kotlin.Boolean?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setTestId(testId: kotlin.String): Builder
       fun setResultId(resultId: kotlin.String): Builder
       fun setInjected(injected: kotlin.Boolean?): Builder
@@ -10487,13 +10456,12 @@ class com.datadog.android.rum.model.NewViewEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Context
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Context
       fun fromJson(json: kotlin.String): Context
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): Context
   class Stream
@@ -10574,13 +10542,12 @@ class com.datadog.android.rum.model.NewViewEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): FeatureFlags
       fun fromJsonElement(json: com.google.gson.JsonElement): FeatureFlags
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): FeatureFlags
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): FeatureFlags
       fun fromJson(json: kotlin.String): FeatureFlags
       fun fromJsonObject(json: com.google.gson.JsonObject): FeatureFlags
       fun fromJsonElement(json: com.google.gson.JsonElement): FeatureFlags
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): FeatureFlags
   class Privacy
@@ -11957,17 +11924,16 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Usr
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Usr
       fun fromJson(json: kotlin.String): Usr
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     class Builder
-      constructor()
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       var id: kotlin.String?
       var name: kotlin.String?
       var email: kotlin.String?
       var anonymousId: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String?): Builder
       fun setName(name: kotlin.String?): Builder
       fun setEmail(email: kotlin.String?): Builder
@@ -11982,14 +11948,13 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     companion object 
-      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
       fun fromJson(json: kotlin.String): Account
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     class Builder
-      constructor(id: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String)
       var name: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String): Builder
       fun setName(name: kotlin.String?): Builder
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
@@ -12136,14 +12101,13 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     companion object 
-      fun invoke(resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
       fun fromJson(json: kotlin.String): Synthetics
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     class Builder
-      constructor(resultId: kotlin.String, testId: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String)
       var injected: kotlin.Boolean?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setTestId(testId: kotlin.String): Builder
       fun setResultId(resultId: kotlin.String): Builder
       fun setInjected(injected: kotlin.Boolean?): Builder
@@ -12348,13 +12312,12 @@ class com.datadog.android.rum.model.NewVitalAppLaunchEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Context
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Context
       fun fromJson(json: kotlin.String): Context
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): Context
   class Stream
@@ -12702,17 +12665,16 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Usr
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Usr
       fun fromJson(json: kotlin.String): Usr
       fun fromJsonObject(json: com.google.gson.JsonObject): Usr
       fun fromJsonElement(json: com.google.gson.JsonElement): Usr
     class Builder
-      constructor()
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       var id: kotlin.String?
       var name: kotlin.String?
       var email: kotlin.String?
       var anonymousId: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String?): Builder
       fun setName(name: kotlin.String?): Builder
       fun setEmail(email: kotlin.String?): Builder
@@ -12727,14 +12689,13 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     companion object 
-      fun invoke(id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String, initializer: Builder.() -> kotlin.Unit): Account
       fun fromJson(json: kotlin.String): Account
       fun fromJsonObject(json: com.google.gson.JsonObject): Account
       fun fromJsonElement(json: com.google.gson.JsonElement): Account
     class Builder
-      constructor(id: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, id: kotlin.String)
       var name: kotlin.String?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setId(id: kotlin.String): Builder
       fun setName(name: kotlin.String?): Builder
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
@@ -12881,14 +12842,13 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     companion object 
-      fun invoke(resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String, initializer: Builder.() -> kotlin.Unit): Synthetics
       fun fromJson(json: kotlin.String): Synthetics
       fun fromJsonObject(json: com.google.gson.JsonObject): Synthetics
       fun fromJsonElement(json: com.google.gson.JsonElement): Synthetics
     class Builder
-      constructor(resultId: kotlin.String, testId: kotlin.String)
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, resultId: kotlin.String, testId: kotlin.String)
       var injected: kotlin.Boolean?
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
       fun setTestId(testId: kotlin.String): Builder
       fun setResultId(resultId: kotlin.String): Builder
       fun setInjected(injected: kotlin.Boolean?): Builder
@@ -13093,13 +13053,12 @@ class com.datadog.android.rum.model.NewVitalOperationStepEvent
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     companion object 
-      fun invoke(initializer: Builder.() -> kotlin.Unit): Context
+      fun invoke(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>, initializer: Builder.() -> kotlin.Unit): Context
       fun fromJson(json: kotlin.String): Context
       fun fromJsonObject(json: com.google.gson.JsonObject): Context
       fun fromJsonElement(json: com.google.gson.JsonElement): Context
     class Builder
-      constructor()
-      var additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>
+      constructor(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>)
       fun setAdditionalProperties(additionalProperties: kotlin.collections.MutableMap<kotlin.String, kotlin.Any?>): Builder
       fun build(): Context
   class Stream
