@@ -683,8 +683,11 @@ internal class EvaluationsManager(
         effects.drain()
     }
 
-    // The remaining time is 0 once the served flags reach staleAfter.
-    private fun isStale(): Boolean = flagsRepository.staleAfterRemainingMs() == 0L
+    // The remaining time is 0 once the served flags reach staleAfter. With staleAfter not less than expireAfter there
+    // is no stale period, even when the clock passes both limits between the expiry read and this read.
+    private fun isStale(): Boolean = staleAfterMs != null &&
+        (expireAfterMs == null || staleAfterMs < expireAfterMs) &&
+        flagsRepository.staleAfterRemainingMs() == 0L
 
     private fun isExpiredError(state: FlagsClientState): Boolean =
         (state as? FlagsClientState.Error)?.error is FlagsExpiredException

@@ -3336,7 +3336,7 @@ internal class EvaluationsManagerTest {
     fun `M keep the staleAfter timer of new flags W the timer runs {flags installed during its reads}`() {
         // Given
         val scheduler = RecordingScheduler()
-        val testedManager = expireAfterManager(scheduler, staleAfterMs = EXPIRE_AFTER_MS)
+        val testedManager = expireAfterManager(scheduler, staleAfterMs = FRESH_STALE_AFTER_REMAINING_MS)
         whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
         var staleAfterRemainingMs = FRESH_STALE_AFTER_REMAINING_MS
         whenever(mockFlagsRepository.staleAfterRemainingMs()) doAnswer { staleAfterRemainingMs }
@@ -3360,6 +3360,43 @@ internal class EvaluationsManagerTest {
         val freshStaleTimerIndex = scheduler.delays.lastIndexOf(FRESH_STALE_AFTER_REMAINING_MS)
         assertThat(scheduler.delays.last()).isEqualTo(FRESH_EXPIRE_AFTER_REMAINING_MS)
         assertThat(scheduler.cancelled).doesNotContain(freshStaleTimerIndex)
+    }
+
+    @Test
+    fun `M not publish Stale W checkAge() {staleAfter equal to expireAfter, both limits pass during the reads}`() {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, staleAfterMs = EXPIRE_AFTER_MS)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        // The expiry read sees fresh flags; the clock then passes both limits before the staleAfter read.
+        whenever(mockFlagsRepository.isExpired()) doReturn false
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn 0L
+
+        // When
+        testedManager.checkAge()
+
+        // Then
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Stale)
+    }
+
+    @Test
+    fun `M publish Stale W checkAge() {staleAfter less than expireAfter, staleAfter passed}`() {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, staleAfterMs = FRESH_STALE_AFTER_REMAINING_MS)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn FRESH_STALE_AFTER_REMAINING_MS
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.isExpired()) doReturn false
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn 0L
+
+        // When
+        testedManager.checkAge()
+
+        // Then
+        verify(mockFlagsStateManager).updateState(FlagsClientState.Stale)
     }
 
     @Test
