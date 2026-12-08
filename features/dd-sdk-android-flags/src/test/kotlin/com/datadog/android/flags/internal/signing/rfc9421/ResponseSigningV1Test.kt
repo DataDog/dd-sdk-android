@@ -13,14 +13,18 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import okhttp3.Headers
+import okhttp3.MediaType
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import java.math.BigInteger
 import java.security.KeyPair
+import java.security.KeyPairGenerator
 import java.security.PublicKey
 import java.util.Locale
 
@@ -320,6 +324,113 @@ internal class ResponseSigningV1Test {
 
         // Then
         assertRejected(result, ResponseSigningReason.INVALID_PROOF, "parameter-alg")
+    }
+
+    @Test
+    fun `M reject W checkResponse() {one-shot request body}`() {
+        // Given
+        val valid = V1TestSigner.request()
+        val request = valid.newBuilder().post(ThrowingOneShotBody).build()
+
+        // When
+        val result = testedVerifier.checkResponse(request, 200, sign(valid), BODY, fakeNow)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.UNSUPPORTED_REQUEST, ResponseSigningV1.REQUEST_SHAPE)
+    }
+
+    @Test
+    fun `M reject W verifySignature() {RSA leaf key}`() {
+        // Given
+        val request = V1TestSigner.request()
+        val rsaKey = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair().public
+
+        // When
+        val result = verify(request, sign(request), leafPublicKey = rsaKey)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.INVALID_SIGNATURE, ResponseSigningV1.SIGNATURE_MISMATCH)
+    }
+
+    @Test
+    fun `M reject W checkResponse() {Accept-Signature with another label or absent}`() {
+        // Given
+        val accept = V1TestSigner.acceptSignature()
+        val requests = listOf(
+            V1TestSigner.request(acceptSignature = accept.replaceFirst("feature-flags=", "sig1=")),
+            V1TestSigner.request().newBuilder().removeHeader("Accept-Signature").build()
+        )
+
+        // When
+        val results = requests.map { verify(it, sign(it)) }
+
+        // Then
+        results.forEach {
+            assertRejected(it, ResponseSigningReason.UNSUPPORTED_REQUEST, ResponseSigningV1.ACCEPT_SIGNATURE)
+        }
+    }
+
+    @Test
+    fun `M reject W checkResponse() {now before the epoch}`() {
+        // Given
+        val request = V1TestSigner.request()
+        val headers = V1TestSigner.sign(fakeKeys, fakeLeaf, fakeChain, request, BODY, 0L)
+
+        // When
+        val result = verify(request, headers, now = -1L)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.EXPIRED_PROOF, ResponseSigningV1.RESPONSE_TIME)
+    }
+
+    @Test
+    fun `M reject W checkResponse() {password only user info}`() {
+        // Given
+        val request = V1TestSigner.request().newBuilder()
+            .url("https://:pass@preview.ff-cdn.datad0g.com/precompute-assignments")
+            .build()
+
+        // When
+        val result = verify(request, sign(request))
+
+        // Then
+        assertRejected(result, ResponseSigningReason.UNSUPPORTED_REQUEST, ResponseSigningV1.REQUEST_SHAPE)
+    }
+
+    @Test
+    fun `M accept W checkResponse() + verifySignature() {request body at the size limit}`() {
+        // Given
+        val request = V1TestSigner.request(body = "a".repeat(ResponseSigningV1.MAX_REQUEST_BYTES))
+
+        // When
+        val result = verify(request, sign(request))
+
+        // Then
+        assertThat(result).isInstanceOf(ResponseResult.Accepted::class.java)
+    }
+
+    @Test
+    fun `M sign the parsed URL W checkResponse() {dot segments and a quote in the query}`() {
+        // Given
+        val request = V1TestSigner.request().newBuilder()
+            .url("https://preview.ff-cdn.datad0g.com/a/./b/../precompute-assignments?q='x'")
+            .build()
+
+        // When
+        val result = testedVerifier.checkResponse(request, 200, sign(request), BODY, fakeNow)
+
+        // Then
+        val base = (result as ResponseResult.Accepted).value.signatureBase
+        assertThat(base).contains("\"@path\";req: /a/precompute-assignments\n")
+        assertThat(base).contains("\"@query\";req: ?q=%27x%27\n")
+    }
+
+    private object ThrowingOneShotBody : RequestBody() {
+        override fun contentType(): MediaType? = null
+        override fun isOneShot(): Boolean = true
+        override fun writeTo(sink: BufferedSink) {
+            error("already consumed")
+        }
     }
 
     private fun verify(

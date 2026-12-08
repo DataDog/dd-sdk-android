@@ -65,14 +65,14 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
     ): ResponseResult<ParsedProof> = result { parse(request, status, headers, body, nowSeconds) }
 
     /**
-     * Corpus steps 10 and 11, after the chain rules: the response `Content-Digest`, the signature encoding, then the
-     * ECDSA P-256 signature check with [leafPublicKey].
+     * Corpus steps 10 and 11, after the chain rules: the response `x-datadog-feature-flags-content-digest`, the
+     * signature encoding, then the ECDSA P-256 signature check with [leafPublicKey].
      *
      * @param proof the result of [checkResponse].
      * @param leafPublicKey the public key of [ParsedProof.leafCertificate].
      */
     fun verifySignature(proof: ParsedProof, leafPublicKey: PublicKey): ResponseResult<ParsedProof> = result {
-        // Step 10: the response body matches its `Content-Digest`.
+        // Step 10: the response body matches its `x-datadog-feature-flags-content-digest`.
         val digest = digest(proof.digestHeader, RESPONSE_DIGEST_SYNTAX)
         v1Check(digest.contentEquals(proof.bodySha256), RESPONSE_DIGEST)
         val signature = der(proof.signature)
@@ -467,7 +467,11 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
             return bytes ?: v1Failure(rule)
         }
 
-        /** `@method` as sent, `@authority` as v1, `@path` with its escaping, and `@query` as `?` plus the query. */
+        /**
+         * `@method` as sent, `@authority` as v1, and `@path` and `@query` from the parsed request URL (PROFILE.md):
+         * [HttpUrl] removes dot segments and percent-encodes as the WHATWG URL parser does. `@query` is `?` plus the
+         * query, and `?` alone when the query is empty or absent.
+         */
         private fun derived(name: String, request: Request): String = when (name) {
             METHOD -> request.method
             AUTHORITY -> authority(request.url)
@@ -484,6 +488,8 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         }
 
         private fun requestBody(request: Request): ByteArray {
+            // The request was sent: a one-shot body cannot be written again; a duplex body can still be writing.
+            v1Check(request.body?.let { it.isOneShot() || it.isDuplex() } != true, REQUEST_SHAPE)
             val body = Buffer()
             try {
                 request.body?.writeTo(body)
