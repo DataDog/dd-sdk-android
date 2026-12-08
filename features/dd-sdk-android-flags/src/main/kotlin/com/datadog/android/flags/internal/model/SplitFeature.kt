@@ -6,25 +6,16 @@
 
 package com.datadog.android.flags.internal.model
 
-/**
- * A feature of the split selected for an assignment.
- *
- * @param key the feature key, unique within the split.
- * @param value a [String], [Double] or [Boolean].
- * @param destinations every non-empty destination received, including ones this SDK does not know.
- */
-internal data class SplitFeature(
-    val key: String,
-    val value: Any,
-    val destinations: List<String>
-) {
-    internal companion object {
-        const val DESTINATION_HOOK = "HOOK"
-        const val DESTINATION_EXPOSURE = "EXPOSURE"
-        const val DESTINATION_EVALUATION = "EVALUATION"
+import com.datadog.android.flags.model.FlagSnapshotFeature
 
-        val KNOWN_DESTINATIONS = setOf(DESTINATION_HOOK, DESTINATION_EXPOSURE, DESTINATION_EVALUATION)
-    }
+internal typealias SplitFeature = FlagSnapshotFeature
+
+internal object SplitFeatureDestinations {
+    const val DESTINATION_HOOK = "HOOK"
+    const val DESTINATION_EXPOSURE = "EXPOSURE"
+    const val DESTINATION_EVALUATION = "EVALUATION"
+
+    val KNOWN_DESTINATIONS = setOf(DESTINATION_HOOK, DESTINATION_EXPOSURE, DESTINATION_EVALUATION)
 }
 
 /** Features routed to [destination], keyed by feature key. */
@@ -32,7 +23,10 @@ internal fun List<SplitFeature>.forDestination(destination: String): Map<String,
     if (isEmpty()) return emptyMap()
     val routed = mutableMapOf<String, Any>()
     forEach { feature ->
-        if (destination in feature.destinations) routed[feature.key] = feature.value
+        val value = feature.value.scalar
+        if (destination in feature.destinations && (value !is Double || value.isFinite())) {
+            routed[feature.key] = value
+        }
     }
     return routed
 }
