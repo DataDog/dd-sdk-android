@@ -650,6 +650,32 @@ internal class ResourceResolverTest {
     }
 
     @Test
+    fun `M reserve only the first bitmaps W resolveResourceIdFromDrawable() { detached layers over the walk limit }`(
+        @Mock mockLayers: LayerDrawable
+    ) {
+        // Given
+        val stubBitmaps = List(ResourceResolver.MAX_WALKED_DRAWABLES + 1) { mock<Bitmap>() }
+        whenever(mockLayers.numberOfLayers).thenReturn(stubBitmaps.size)
+        stubBitmaps.forEachIndexed { index, bitmap ->
+            val stubLayerDrawable = stubBitmapDrawable(bitmap)
+            whenever(mockLayers.getDrawable(index)).thenReturn(stubLayerDrawable)
+        }
+        testedResourceResolver = createResourceResolver(pendingImageRequests = mockPendingImageRequests)
+
+        // When
+        resolveDrawable(mockSerializerCallback, drawable = mockLayers)
+
+        // Then
+        verify(mockPendingImageRequests).start(
+            eq(drawableRequestKey(drawable = mockLayers)),
+            eq(0L),
+            eq(stubBitmaps.take(ResourceResolver.MAX_WALKED_DRAWABLES - 1).toSet()),
+            eq(mockSerializerCallback),
+            any()
+        )
+    }
+
+    @Test
     fun `M reserve the selected bitmap W resolveResourceIdFromDrawable() { detached container }`(
         @Mock mockContainer: StateListDrawable,
         @Mock mockSelectedBitmap: Bitmap
