@@ -27,7 +27,10 @@ internal sealed interface CapturedBitmap {
     /** Releases what was captured, unless it was already claimed. */
     fun release()
 
-    /** A copy of the bitmap, which [scale] turns into the bitmap to compress when it is given. */
+    /**
+     * A copy of the bitmap, which [scale] turns into the bitmap to compress when it is given. The copy is recycled once
+     * it is scaled, unless [scale] returns the copy itself.
+     */
     class Copy(private val copy: Bitmap, private val scale: ((Bitmap) -> Bitmap?)?) : CapturedBitmap {
 
         private val isClaimed = AtomicBoolean(false)
@@ -38,10 +41,14 @@ internal sealed interface CapturedBitmap {
             return when {
                 isClaimed.getAndSet(true) -> null
                 scale == null -> copy
-                else -> try {
-                    scale(copy)
-                } finally {
-                    copy.recycle()
+                else -> {
+                    var scaled: Bitmap? = null
+                    try {
+                        scaled = scale(copy)
+                        scaled
+                    } finally {
+                        if (scaled !== copy) copy.recycle()
+                    }
                 }
             }
         }

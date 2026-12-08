@@ -84,6 +84,20 @@ internal class CapturedBitmapTest {
     }
 
     @Test
+    fun `M return the copy and not recycle it W prepare() { Copy, scale returns the copy }`() {
+        // Given
+        whenever(mockScale.invoke(mockCopy)).thenReturn(mockCopy)
+        val testedCapture = CapturedBitmap.Copy(mockCopy, mockScale)
+
+        // When
+        val result = testedCapture.prepare()
+
+        // Then
+        assertThat(result).isSameAs(mockCopy)
+        verifyNoInteractions(mockCopy)
+    }
+
+    @Test
     fun `M recycle the copy W prepare() { Copy, scale returns null }`() {
         // Given
         whenever(mockScale.invoke(mockCopy)).thenReturn(null)
