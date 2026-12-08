@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.mappers.semantics
 
+import android.content.Context
 import android.view.View
 import androidx.annotation.UiThread
 import androidx.compose.ui.graphics.toAndroidRectF
@@ -59,6 +60,11 @@ internal class RootSemanticsNodeMapper(
         semanticsUtils
     )
 ) {
+
+    @UiThread
+    internal fun registerMemoryCallbacks(applicationContext: Context, internalLogger: InternalLogger) {
+        semanticsUtils.registerMemoryCallbacks(applicationContext, internalLogger)
+    }
 
     @UiThread
     internal fun createComposeWireframes(

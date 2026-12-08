@@ -43,6 +43,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
@@ -109,13 +110,13 @@ internal class ExposureHookTest {
     @StringForgery
     lateinit var fakeFailureMessage: String
 
+    @AutoClose
     private lateinit var fixture: FlagsTelemetryTestFixture
     private val evaluations = mutableListOf<ExposureEvaluation>()
 
     @AfterEach
     fun `tear down`() {
         runBlocking { OpenFeatureAPI.shutdown() }
-        fixture.close()
     }
 
     @Test

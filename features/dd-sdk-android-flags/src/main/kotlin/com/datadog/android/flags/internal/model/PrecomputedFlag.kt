@@ -7,6 +7,7 @@
 package com.datadog.android.flags.internal.model
 
 import com.datadog.android.flags.model.UnparsedFlagWithConsent
+import com.datadog.android.flags.model.UnparsedFlagWithFeatures
 import org.json.JSONObject
 
 internal data class PrecomputedFlag(
@@ -19,5 +20,5 @@ internal data class PrecomputedFlag(
     override val reason: String,
     override val serialId: Long? = null,
     override val observeFullEvaluationData: Boolean = false,
-    val features: List<SplitFeature> = emptyList()
-) : UnparsedFlagWithConsent
+    override val features: List<SplitFeature> = emptyList()
+) : UnparsedFlagWithConsent, UnparsedFlagWithFeatures

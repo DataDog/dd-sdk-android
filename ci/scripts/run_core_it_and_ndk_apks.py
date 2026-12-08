@@ -17,7 +17,7 @@ from run_instrumented_apks import (
 
 
 def main() -> int:
-    arguments = parse_arguments(__doc__ or "Run core-it, Flags privacy, Compose replay and NDK tests.")
+    arguments = parse_arguments(__doc__ or "Run core-it, Flags privacy, Session Replay Compose and NDK tests.")
     core_it_run = InstrumentationRun(
         label="core-it",
         app_apk_directory="reliability/core-it/build/outputs/apk/debug",
@@ -26,7 +26,7 @@ def main() -> int:
     )
     flags_privacy_run = InstrumentationRun(
         label="flags-privacy",
-        test_apk_directory="reliability/single-fit/flags/build/outputs/apk/androidTest/release",
+        test_apk_directory="reliability/single-fit/flags/build/outputs/apk/androidTest/debug",
         instrumentation_package="com.datadog.android.flags.integration.test",
     )
     ndk_run = InstrumentationRun(
