@@ -22,6 +22,7 @@ import com.datadog.android.rum.internal.RumFeature
 import com.datadog.android.rum.internal.utils.resolveViewName
 import com.datadog.android.rum.internal.utils.runIfValid
 import com.datadog.android.rum.tracking.ComponentPredicate
+import java.util.WeakHashMap
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
@@ -46,6 +47,8 @@ internal open class AndroidXFragmentLifecycleCallbacks(
             InternalLogger.UNBOUND
         }
 
+    private val startedViewFragments = WeakHashMap<Fragment, Unit>()
+
     // region FragmentLifecycleCallbacks
 
     override fun register(activity: FragmentActivity, sdkCore: SdkCore) {
@@ -55,6 +58,16 @@ internal open class AndroidXFragmentLifecycleCallbacks(
 
     override fun unregister(activity: FragmentActivity) {
         activity.supportFragmentManager.unregisterFragmentLifecycleCallbacks(this)
+    }
+
+    @MainThread
+    override fun stopViews(activity: FragmentActivity) {
+        startedViewFragments.keys
+            .filter { it.activity === activity }
+            .forEach { fragment ->
+                startedViewFragments.remove(fragment)
+                rumMonitor.stopView(resolveKey(fragment))
+            }
     }
 
     // endregion
@@ -79,12 +92,14 @@ internal open class AndroidXFragmentLifecycleCallbacks(
             val viewName = componentPredicate.resolveViewName(f)
             @Suppress("UnsafeThirdPartyFunctionCall") // internal safe call
             rumMonitor.startView(key, viewName, argumentsProvider(it))
+            startedViewFragments[f] = Unit
         }
     }
 
     @MainThread
     override fun onFragmentStopped(fm: FragmentManager, f: Fragment) {
         super.onFragmentStopped(fm, f)
+        startedViewFragments.remove(f)
         executor.scheduleSafe(
             "Delayed view stop",
             STOP_VIEW_DELAY_MS,

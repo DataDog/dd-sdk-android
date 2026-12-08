@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.mappers.semantics
 
+import android.content.Context
 import android.view.View
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toAndroidRectF
@@ -59,6 +60,9 @@ class RootSemanticsNodeMapperTest {
 
     @Mock
     private lateinit var mockInternalLogger: InternalLogger
+
+    @Mock
+    private lateinit var mockApplicationContext: Context
 
     @Mock
     private lateinit var mockContainerSemanticsNodeMapper: ContainerSemanticsNodeMapper
@@ -127,6 +131,15 @@ class RootSemanticsNodeMapperTest {
             composeHiddenMapper = mockComposeHiddenMapper,
             sliderSemanticsNodeMapper = mockSliderSemanticsNodeMapper
         )
+    }
+
+    @Test
+    fun `M register memory callbacks of the semantics utils W registerMemoryCallbacks()`() {
+        // When
+        testedRootSemanticsNodeMapper.registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
+
+        // Then
+        verify(mockSemanticsUtils).registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
     }
 
     @Test

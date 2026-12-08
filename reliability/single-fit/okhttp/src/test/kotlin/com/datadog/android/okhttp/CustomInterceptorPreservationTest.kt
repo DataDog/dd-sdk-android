@@ -79,6 +79,8 @@ class CustomInterceptorPreservationTest {
 
     @AutoClose
     private lateinit var stubSdkCore: StubSDKCore
+
+    @AutoClose
     private lateinit var mockServer: MockWebServer
     private lateinit var rumMonitor: RumMonitor
 
@@ -119,7 +121,6 @@ class CustomInterceptorPreservationTest {
         GlobalDatadogTracer.clear()
         unregisterGlobalRumMonitor(stubSdkCore)
         Datadog.stopInstance(stubSdkCore.name)
-        mockServer.shutdown()
     }
 
     @Test

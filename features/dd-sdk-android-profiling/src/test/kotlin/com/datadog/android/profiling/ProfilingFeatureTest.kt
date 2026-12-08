@@ -22,6 +22,8 @@ import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.data.SharedPreferencesStorage
 import com.datadog.android.internal.profiling.ProfilerEvent
 import com.datadog.android.internal.profiling.ProfilingAnrDetectedEvent
+import com.datadog.android.internal.profiling.ProfilingContext
+import com.datadog.android.internal.profiling.profilingContext
 import com.datadog.android.internal.profiling.quota.QuotaReason
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionConstants
@@ -392,7 +394,7 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M expose continuous profiling sample rate W initialize()`() {
+    fun `M publish configured sample rates & ANR flag W initialize()`() {
         // Given
         val context = mutableMapOf<String, Any?>()
         whenever(mockSdkCore.updateFeatureContext(eq(Feature.PROFILING_FEATURE_NAME), any(), any())) doAnswer {
@@ -403,26 +405,48 @@ internal class ProfilingFeatureTest {
         testedFeature.onInitialize(mockContext)
 
         // Then
-        assertThat(context[FeatureContextKeys.PROFILING_SAMPLE_RATE])
-            .isEqualTo(fakeConfiguration.continuousSampleRate)
+        assertThat(context).isEqualTo(
+            mapOf(
+                FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(
+                    continuousSampleRate = fakeConfiguration.continuousSampleRate,
+                    applicationLaunchSampleRate = fakeConfiguration.applicationLaunchSampleRate,
+                    isAnrEnabled = fakeConfiguration.anrTriggerEnabled
+                )
+            )
+        )
     }
 
     @Test
-    fun `M expose application launch sample rate & ANR flag W initialize()`() {
+    fun `M publish whole state W onProfilingStatusChange()+propagateQuotaResult()`(
+        @BoolForgery fakeIsRunning: Boolean
+    ) {
         // Given
-        val context = mutableMapOf<String, Any?>()
+        var lastPublishedContext = emptyMap<String, Any?>()
         whenever(mockSdkCore.updateFeatureContext(eq(Feature.PROFILING_FEATURE_NAME), any(), any())) doAnswer {
+            val context = mutableMapOf<String, Any?>()
             it.getArgument<(MutableMap<String, Any?>) -> Unit>(2).invoke(context)
+            lastPublishedContext = context
         }
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
 
         // When
-        testedFeature.onInitialize(mockContext)
+        testedFeature.onProfilingStatusChange(fakeIsRunning)
+        testedFeature.simulateQuotaResult(QuotaResult.QUOTA_EXCEEDED)
 
         // Then
-        assertThat(context[FeatureContextKeys.PROFILING_APPLICATION_LAUNCH_SAMPLE_RATE])
-            .isEqualTo(fakeConfiguration.applicationLaunchSampleRate)
-        assertThat(context[FeatureContextKeys.PROFILING_ANR_ENABLED])
-            .isEqualTo(fakeConfiguration.anrTriggerEnabled)
+        assertThat(lastPublishedContext).isEqualTo(
+            mapOf(
+                FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(
+                    continuousSampleRate = fakeConfiguration.continuousSampleRate,
+                    applicationLaunchSampleRate = fakeConfiguration.applicationLaunchSampleRate,
+                    isAnrEnabled = fakeConfiguration.anrTriggerEnabled,
+                    isProfilerRunning = fakeIsRunning,
+                    quotaDeniedReason = QuotaResult.QUOTA_EXCEEDED.reason,
+                    quotaDeniedSessionId = fakeSessionId
+                )
+            )
+        )
     }
 
     @Test
@@ -1661,7 +1685,7 @@ internal class ProfilingFeatureTest {
 
         // Then
         assertThat(testedFeature.continuousProfilingScheduler?.lastQuotaResult).isNull()
-        assertThat(fakeProfilingContext).doesNotContainKey(FeatureContextKeys.PROFILING_QUOTA_REASON)
+        assertThat(fakeProfilingContext.publishedProfilingContext().quotaDeniedReason).isNull()
     }
 
     @Test
@@ -1940,10 +1964,9 @@ internal class ProfilingFeatureTest {
         testedFeature.simulateQuotaResult(QuotaResult.QUOTA_EXCEEDED)
 
         // Then
-        assertThat(fakeProfilingContext[FeatureContextKeys.PROFILING_QUOTA_REASON])
-            .isEqualTo(QuotaResult.QUOTA_EXCEEDED.reason)
-        assertThat(fakeProfilingContext[FeatureContextKeys.PROFILING_QUOTA_SESSION_ID])
-            .isEqualTo(fakeQuotaSessionId)
+        val publishedContext = fakeProfilingContext.publishedProfilingContext()
+        assertThat(publishedContext.quotaDeniedReason).isEqualTo(QuotaResult.QUOTA_EXCEEDED.reason)
+        assertThat(publishedContext.quotaDeniedSessionId).isEqualTo(fakeQuotaSessionId)
         assertThat(testedFeature.continuousProfilingScheduler?.lastQuotaResult)
             .isEqualTo(QuotaResult.QUOTA_EXCEEDED)
     }
@@ -1953,10 +1976,7 @@ internal class ProfilingFeatureTest {
         @StringForgery fakeQuotaSessionId: String
     ) {
         // Given
-        val fakeProfilingContext = mutableMapOf<String, Any?>(
-            FeatureContextKeys.PROFILING_QUOTA_REASON to QuotaReason.QUOTA_EXCEEDED,
-            FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to "stale-session"
-        )
+        val fakeProfilingContext = mutableMapOf<String, Any?>()
         whenever(
             mockSdkCore.updateFeatureContext(eq(Feature.PROFILING_FEATURE_NAME), any(), any())
         ) doAnswer {
@@ -1964,13 +1984,18 @@ internal class ProfilingFeatureTest {
         }
         testedFeature.onInitialize(mockContext)
         testedFeature.dispatchRumSession(fakeQuotaSessionId, 100f)
+        testedFeature.simulateQuotaResult(QuotaResult.QUOTA_EXCEEDED)
+        val deniedContext = fakeProfilingContext.publishedProfilingContext()
+        assertThat(deniedContext.quotaDeniedReason).isEqualTo(QuotaResult.QUOTA_EXCEEDED.reason)
+        assertThat(deniedContext.quotaDeniedSessionId).isEqualTo(fakeQuotaSessionId)
 
         // When
         testedFeature.simulateQuotaResult(QuotaResult.FAIL_OPEN)
 
         // Then
-        assertThat(fakeProfilingContext).doesNotContainKey(FeatureContextKeys.PROFILING_QUOTA_REASON)
-        assertThat(fakeProfilingContext).doesNotContainKey(FeatureContextKeys.PROFILING_QUOTA_SESSION_ID)
+        val allowedContext = fakeProfilingContext.publishedProfilingContext()
+        assertThat(allowedContext.quotaDeniedReason).isNull()
+        assertThat(allowedContext.quotaDeniedSessionId).isNull()
     }
 
     @Test
@@ -2294,6 +2319,10 @@ internal class ProfilingFeatureTest {
     }
 
     // Delivers a quota decision for the current RUM session.
+    private fun Map<String, Any?>.publishedProfilingContext(): ProfilingContext {
+        return checkNotNull(profilingContext()) { "Expected a published ProfilingContext" }
+    }
+
     private fun ProfilingFeature.simulateQuotaResult(result: QuotaResult) {
         propagateQuotaResult(checkNotNull(lastSeenRumSessionId), result)
     }

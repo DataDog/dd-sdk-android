@@ -140,8 +140,9 @@ internal class DatadogLateCrashReporter(
                     return@withWriteContext
                 }
 
+                // The exit reason alone is enough to know a fatal ANR happened, so it is reported
+                // even if the trace is missing or could not be parsed, just without threads.
                 val threadDumps = readThreadsDump(anrExitInfo)
-                if (threadDumps.isEmpty()) return@withWriteContext
 
                 val toSendErrorEvent = resolveErrorEventFromViewEvent(
                     datadogContext,
@@ -153,7 +154,7 @@ internal class DatadogLateCrashReporter(
                     null,
                     threadDumps.mainThread?.stack.orEmpty(),
                     ANRException::class.java.canonicalName.orEmpty(),
-                    threadDumps,
+                    threadDumps.ifEmpty { null },
                     lastViewEvent
                 )
                 writeScope {
@@ -355,7 +356,7 @@ internal class DatadogLateCrashReporter(
         }
 
     private val List<ThreadDump>.mainThread: ThreadDump?
-        get() = firstOrNull { it.name == "main" }
+        get() = firstOrNull { it.crashed } ?: firstOrNull { it.name == "main" }
 
     private fun ErrorEvent.SourceType.Companion.tryFromSource(
         sourceType: String?

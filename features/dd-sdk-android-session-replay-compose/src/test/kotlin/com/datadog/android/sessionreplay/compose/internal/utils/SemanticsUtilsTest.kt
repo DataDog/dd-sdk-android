@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.utils
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.view.View
 import androidx.compose.animation.core.AnimationState
@@ -25,14 +26,18 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.semantics.AccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.MultiParagraph
@@ -42,10 +47,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils.Companion.COLOR_UNSPECIFIED
@@ -53,14 +61,17 @@ import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayCompose
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
@@ -76,9 +87,11 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.stream.Stream
+import kotlin.math.ceil
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -94,6 +107,13 @@ internal class SemanticsUtilsTest {
     private lateinit var mockReflectionUtils: ReflectionUtils
 
     @Mock
+    private lateinit var mockPainterSnapshotResolver: PainterSnapshotResolver
+
+    private lateinit var fakeAlpha8ContentScale: ContentScale
+
+    private lateinit var fakeAlpha8Alignment: Alignment
+
+    @Mock
     private lateinit var mockInternalLogger: InternalLogger
 
     @Mock
@@ -107,6 +127,12 @@ internal class SemanticsUtilsTest {
 
     @Mock
     private lateinit var mockModifierInfo: ModifierInfo
+
+    @Mock
+    private lateinit var mockCoordinates: LayoutCoordinates
+
+    @Mock
+    private lateinit var mockApplicationContext: Context
 
     @Mock
     private lateinit var mockOnDraw: Any
@@ -128,7 +154,8 @@ internal class SemanticsUtilsTest {
     @BeforeEach
     fun `set up`(forge: Forge) {
         testedSemanticsUtils = SemanticsUtils(
-            reflectionUtils = mockReflectionUtils
+            reflectionUtils = mockReflectionUtils,
+            painterSnapshotResolver = mockPainterSnapshotResolver
         )
         whenever(mockSemanticsNode.layoutInfo) doReturn mockLayoutInfo
         whenever(mockLayoutInfo.getModifierInfo()) doReturn listOf(mockModifierInfo)
@@ -339,6 +366,69 @@ internal class SemanticsUtilsTest {
 
         // Then
         assertThat(result).isEqualTo(fakeColor.value.toLong())
+    }
+
+    @Test
+    fun `M register memory callbacks of the painter snapshot resolver W registerMemoryCallbacks()`() {
+        // When
+        testedSemanticsUtils.registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
+
+        // Then
+        verify(mockPainterSnapshotResolver).registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
+    }
+
+    @Test
+    fun `M return painter node bounds W resolvePainterBounds`(
+        @Forgery fakeWindowOffset: ComposeWindowOffset,
+        @FloatForgery(min = 0f, max = 1000f) fakeX: Float,
+        @FloatForgery(min = 0f, max = 1000f) fakeY: Float,
+        @IntForgery(min = 1, max = 500) fakeWidth: Int,
+        @IntForgery(min = 1, max = 500) fakeHeight: Int
+    ) {
+        // Given
+        whenever(mockReflectionUtils.getPainterCoordinates(mockSemanticsNode)) doReturn mockCoordinates
+        whenever(mockCoordinates.localToRoot(Offset.Zero)) doReturn Offset(fakeX, fakeY)
+        whenever(mockCoordinates.size) doReturn IntSize(fakeWidth, fakeHeight)
+
+        // When
+        val result = testedSemanticsUtils.resolvePainterBounds(mockSemanticsNode, fakeWindowOffset)
+
+        // Then
+        assertThat(result).isEqualTo(
+            GlobalBounds(
+                x = (fakeX / fakeDensity).toLong() + fakeWindowOffset.xDp,
+                y = (fakeY / fakeDensity).toLong() + fakeWindowOffset.yDp,
+                width = (fakeWidth / fakeDensity).toLong(),
+                height = (fakeHeight / fakeDensity).toLong()
+            )
+        )
+    }
+
+    @Test
+    fun `M return null W resolvePainterBounds { no painter coordinates }`() {
+        // Given
+        whenever(mockReflectionUtils.getPainterCoordinates(mockSemanticsNode)) doReturn null
+
+        // When
+        val result = testedSemanticsUtils.resolvePainterBounds(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M return null W resolvePainterBounds { coordinates cannot be resolved }`(
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        whenever(mockReflectionUtils.getPainterCoordinates(mockSemanticsNode)) doReturn mockCoordinates
+        whenever(mockCoordinates.localToRoot(Offset.Zero)).thenThrow(IllegalStateException(fakeMessage))
+
+        // When
+        val result = testedSemanticsUtils.resolvePainterBounds(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isNull()
     }
 
     @Test
@@ -1476,7 +1566,7 @@ internal class SemanticsUtilsTest {
     }
 
     @Test
-    fun `M return local bitmap W resolveSemanticsPainter { local image }`() {
+    fun `M return the bitmap without copying W resolveSemanticsPainter { local image }`(forge: Forge) {
         // Given
         val mockVectorPainter = mock<VectorPainter>()
         val mockBitmap = mock<Bitmap>()
@@ -1486,9 +1576,19 @@ internal class SemanticsUtilsTest {
         whenever(mockReflectionUtils.getBitmapInVectorPainter(mockVectorPainter)) doReturn mockBitmap
         whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn fakeContentScale
         whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn fakeAlignment
+        whenever(mockBitmap.config) doReturn forge.anElementFrom(
+            Bitmap.Config.ARGB_8888,
+            Bitmap.Config.RGB_565,
+            Bitmap.Config.ALPHA_8,
+            Bitmap.Config.HARDWARE
+        )
 
         // When
-        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, mockInternalLogger)
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_NONE,
+            mockInternalLogger
+        )
 
         // Then
         assertThat(result).isEqualTo(
@@ -1503,10 +1603,15 @@ internal class SemanticsUtilsTest {
     }
 
     @Test
-    fun `M return async bitmap W resolveSemanticsPainter { async image }`() {
+    fun `M return async bitmap W resolveSemanticsPainter { async image }`(
+        @IntForgery(min = 1000, max = 5000) fakeSizePx: Int
+    ) {
         // Given
         val mockBitmapPainter = mock<BitmapPainter>()
-        val mockBitmap = mock<Bitmap>()
+        val mockBitmap = mock<Bitmap> {
+            on { width } doReturn fakeSizePx
+            on { height } doReturn fakeSizePx
+        }
         val fakeContentScale = ContentScale.FillWidth
         val fakeAlignment = Alignment.BottomEnd
         whenever(mockReflectionUtils.getAsyncImagePainter(mockSemanticsNode)) doReturn mockBitmapPainter
@@ -1516,7 +1621,11 @@ internal class SemanticsUtilsTest {
         whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn fakeAlignment
 
         // When
-        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, mockInternalLogger)
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_NONE,
+            mockInternalLogger
+        )
 
         // Then
         assertThat(result).isEqualTo(
@@ -1530,59 +1639,408 @@ internal class SemanticsUtilsTest {
         verify(mockBitmap, never()).copy(any(), any())
     }
 
-    @Test
-    fun `M return raw ALPHA_8 bitmap with contentScale W resolveSemanticsPainter { ALPHA_8 bitmap }`() {
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M mark contextual W resolveSemanticsPainter { image of 100dp or more }`(
+        forge: Forge,
+        @BoolForgery fakeIsWidthLarge: Boolean
+    ) {
         // Given
-        val mockVectorPainter = mock<VectorPainter>()
-        val mockBitmap = mock<Bitmap>()
-        val fakeContentScale = ContentScale.Inside
-        val fakeAlignment = Alignment.CenterStart
-        whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn mockVectorPainter
-        whenever(mockReflectionUtils.getBitmapInVectorPainter(mockVectorPainter)) doReturn mockBitmap
-        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn fakeContentScale
-        whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn fakeAlignment
-        whenever(mockBitmap.config) doReturn Bitmap.Config.ALPHA_8
+        val fakeThresholdPx = ceil(IMAGE_DIMEN_CONSIDERED_PII_IN_DP * fakeDensity).toInt()
+        val fakeSmallPx = forge.anInt(min = 1, max = fakeThresholdPx)
+        val fakeLargePx = fakeThresholdPx + forge.anInt(min = 0, max = 1000)
+        val fakeBitmap = stubImagePainter(
+            forge.aValueFrom(PainterKind::class.java),
+            if (fakeIsWidthLarge) fakeLargePx else fakeSmallPx,
+            if (fakeIsWidthLarge) fakeSmallPx else fakeLargePx
+        )
 
         // When
-        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, mockInternalLogger)
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_NONE,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isEqualTo(BitmapInfo(bitmap = fakeBitmap, isContextualImage = true))
+    }
+
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M not mark contextual W resolveSemanticsPainter { image under 100dp }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeMaxPx = ceil(IMAGE_DIMEN_CONSIDERED_PII_IN_DP * fakeDensity).toInt()
+        val fakeBitmap = stubImagePainter(
+            forge.aValueFrom(PainterKind::class.java),
+            forge.anInt(min = 1, max = fakeMaxPx),
+            forge.anInt(min = 1, max = fakeMaxPx)
+        )
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_NONE,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isEqualTo(BitmapInfo(bitmap = fakeBitmap, isContextualImage = false))
+    }
+
+    @Test
+    fun `M return painter snapshot W resolveSemanticsPainter { ALPHA_8 bitmap }`(forge: Forge) {
+        // Given
+        val mockSnapshot = mock<Bitmap>()
+        val (stubPainter, stubMask) = stubAlpha8Painter(forge)
+        whenever(
+            mockPainterSnapshotResolver.resolveSnapshot(
+                stubMask,
+                stubPainter,
+                mockSemanticsNode,
+                fakeAlpha8ContentScale,
+                mockInternalLogger
+            )
+        ) doReturn mockSnapshot
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_NONE,
+            mockInternalLogger
+        )
 
         // Then
         assertThat(result).isEqualTo(
             BitmapInfo(
-                bitmap = mockBitmap,
+                bitmap = mockSnapshot,
                 isContextualImage = false,
-                contentScale = fakeContentScale,
-                alignment = fakeAlignment
+                contentScale = fakeAlpha8ContentScale,
+                alignment = fakeAlpha8Alignment
             )
         )
     }
 
     @Test
-    fun `M return the bitmap without copying W resolveSemanticsPainter { HARDWARE bitmap }`() {
+    fun `M fall back to untinted mask W resolveSemanticsPainter { no ALPHA_8 snapshot }`(forge: Forge) {
         // Given
-        val mockVectorPainter = mock<VectorPainter>()
-        val mockBitmap = mock<Bitmap>()
-        val fakeContentScale = ContentScale.Fit
-        val fakeAlignment = Alignment.Center
-        whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn mockVectorPainter
-        whenever(mockReflectionUtils.getBitmapInVectorPainter(mockVectorPainter)) doReturn mockBitmap
-        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn fakeContentScale
-        whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn fakeAlignment
-        whenever(mockBitmap.config) doReturn Bitmap.Config.HARDWARE
+        val (stubPainter, stubMask) = stubAlpha8Painter(forge)
+        whenever(
+            mockPainterSnapshotResolver.resolveSnapshot(
+                stubMask,
+                stubPainter,
+                mockSemanticsNode,
+                fakeAlpha8ContentScale,
+                mockInternalLogger
+            )
+        ) doReturn null
 
         // When
-        val result = testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, mockInternalLogger)
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_NONE,
+            mockInternalLogger
+        )
 
         // Then
         assertThat(result).isEqualTo(
             BitmapInfo(
-                bitmap = mockBitmap,
+                bitmap = stubMask,
                 isContextualImage = false,
-                contentScale = fakeContentScale,
-                alignment = fakeAlignment
+                contentScale = fakeAlpha8ContentScale,
+                alignment = fakeAlpha8Alignment
             )
         )
-        verify(mockBitmap, never()).copy(any(), any())
+    }
+
+    @Test
+    fun `M skip painter snapshot W resolveSemanticsPainter { MASK_ALL, ALPHA_8 content }`(forge: Forge) {
+        // Given
+        val (_, stubMask) = stubAlpha8Painter(forge)
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_ALL,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result?.bitmap).isSameAs(stubMask)
+        verifyNoInteractions(mockPainterSnapshotResolver)
+    }
+
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M skip painter snapshot W resolveSemanticsPainter { MASK_LARGE_ONLY, contextual ALPHA_8 content }`(
+        forge: Forge
+    ) {
+        // Given
+        val (_, stubMask) = stubAlpha8Painter(forge, aLargeSidePx(forge), aSmallSidePx(forge))
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_LARGE_ONLY,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result)
+            .isEqualTo(
+                BitmapInfo(
+                    bitmap = stubMask,
+                    isContextualImage = true,
+                    contentScale = fakeAlpha8ContentScale,
+                    alignment = fakeAlpha8Alignment
+                )
+            )
+        verifyNoInteractions(mockPainterSnapshotResolver)
+    }
+
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M return painter snapshot W resolveSemanticsPainter { MASK_LARGE_ONLY, small ALPHA_8 content }`(
+        forge: Forge
+    ) {
+        // Given
+        val mockSnapshot = mock<Bitmap>()
+        val (stubPainter, stubMask) = stubAlpha8Painter(forge, aSmallSidePx(forge), aSmallSidePx(forge))
+        whenever(
+            mockPainterSnapshotResolver.resolveSnapshot(
+                stubMask,
+                stubPainter,
+                mockSemanticsNode,
+                fakeAlpha8ContentScale,
+                mockInternalLogger
+            )
+        ) doReturn mockSnapshot
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_LARGE_ONLY,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result?.bitmap).isSameAs(mockSnapshot)
+        assertThat(result?.isContextualImage).isFalse()
+    }
+
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M return painter snapshot W resolveSemanticsPainter { MASK_NONE, contextual ALPHA_8 content }`(
+        forge: Forge
+    ) {
+        // Given
+        val mockSnapshot = mock<Bitmap>()
+        val (stubPainter, stubMask) = stubAlpha8Painter(forge, aLargeSidePx(forge), aSmallSidePx(forge))
+        whenever(
+            mockPainterSnapshotResolver.resolveSnapshot(
+                stubMask,
+                stubPainter,
+                mockSemanticsNode,
+                fakeAlpha8ContentScale,
+                mockInternalLogger
+            )
+        ) doReturn mockSnapshot
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_NONE,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result?.bitmap).isSameAs(mockSnapshot)
+        assertThat(result?.isContextualImage).isTrue()
+    }
+
+    private fun aLargeSidePx(forge: Forge): Int =
+        ceil(IMAGE_DIMEN_CONSIDERED_PII_IN_DP * fakeDensity).toInt() + forge.anInt(min = 0, max = 1000)
+
+    private fun aSmallSidePx(forge: Forge): Int =
+        forge.anInt(min = 1, max = ceil(IMAGE_DIMEN_CONSIDERED_PII_IN_DP * fakeDensity).toInt())
+
+    private fun stubAlpha8Painter(
+        forge: Forge,
+        fakeWidthPx: Int = 0,
+        fakeHeightPx: Int = 0
+    ): Pair<VectorPainter, Bitmap> {
+        val stubPainter = mock<VectorPainter>()
+        val stubMask = mock<Bitmap> {
+            on { config } doReturn Bitmap.Config.ALPHA_8
+            on { width } doReturn fakeWidthPx
+            on { height } doReturn fakeHeightPx
+        }
+        fakeAlpha8ContentScale = forge.anElementFrom(ContentScale.Crop, ContentScale.Fit, ContentScale.Inside)
+        fakeAlpha8Alignment = forge.anElementFrom(Alignment.CenterStart, Alignment.TopCenter, Alignment.BottomEnd)
+        whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn stubPainter
+        whenever(mockReflectionUtils.getBitmapInVectorPainter(stubPainter)) doReturn stubMask
+        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn fakeAlpha8ContentScale
+        whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn fakeAlpha8Alignment
+        return stubPainter to stubMask
+    }
+
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M check layout availability W isNodePositionUnavailable { leaf at origin }`(
+        @BoolForgery fakeIsAttached: Boolean,
+        @BoolForgery fakeIsPlaced: Boolean,
+        @IntForgery(min = 1, max = 1000) fakeWidth: Int,
+        @IntForgery(min = 1, max = 1000) fakeHeight: Int
+    ) {
+        // Given
+        val fakeBounds = rectOf(fakeWidth, fakeHeight)
+        stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds))
+        whenever(mockLayoutInfo.isAttached) doReturn fakeIsAttached
+        whenever(mockLayoutInfo.isPlaced) doReturn fakeIsPlaced
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isEqualTo(!(fakeIsAttached && fakeIsPlaced))
+    }
+
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M keep leaf at origin unavailable W isNodePositionUnavailable { not a root-filling image }`(
+        forge: Forge,
+        @IntForgery(min = 1, max = 1000) fakeWidth: Int,
+        @IntForgery(min = 1, max = 1000) fakeHeight: Int
+    ) {
+        // Given
+        val fakeMismatch = forge.aValueFrom(RootImageMismatch::class.java)
+        val fakeBounds = if (fakeMismatch == RootImageMismatch.EMPTY_BOUNDS) {
+            Rect.Zero
+        } else {
+            rectOf(fakeWidth, fakeHeight)
+        }
+        stubImageLeafAtOrigin(
+            fakeBounds,
+            if (fakeMismatch == RootImageMismatch.NO_PARENT) null else stubAncestor(fakeBounds)
+        )
+        if (fakeMismatch == RootImageMismatch.OTHER_ROLE) {
+            whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn
+                forge.anElementFrom(Role.Button, Role.Checkbox, Role.Switch, Role.RadioButton, Role.Tab)
+        }
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isTrue()
+    }
+
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M skip full root image inside scroll container W isNodePositionUnavailable`(
+        @BoolForgery fakeIsVertical: Boolean,
+        @BoolForgery fakeIsActionOnly: Boolean,
+        @IntForgery(min = 1, max = 100) fakeDimension: Int
+    ) {
+        // Given
+        val fakeBounds = rectOf(fakeDimension, fakeDimension)
+        val fakeScrollConfig = SemanticsConfiguration()
+        if (fakeIsActionOnly) {
+            fakeScrollConfig[SemanticsActions.ScrollBy] = AccessibilityAction(
+                label = null,
+                action = { _: Float, _: Float -> true }
+            )
+        } else {
+            val fakeScrollKey = if (fakeIsVertical) {
+                SemanticsProperties.VerticalScrollAxisRange
+            } else {
+                SemanticsProperties.HorizontalScrollAxisRange
+            }
+            fakeScrollConfig[fakeScrollKey] = ScrollAxisRange({ 0f }, { 1f }, false)
+        }
+        stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds, fakeConfig = fakeScrollConfig))
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isTrue()
+    }
+
+    @Test
+    fun `M keep leaf at origin unavailable W isNodePositionUnavailable { fills its parent not the root }`(
+        @IntForgery(min = 1, max = 1000) fakeWidth: Int,
+        @IntForgery(min = 1, max = 1000) fakeHeight: Int
+    ) {
+        // Given
+        val fakeBounds = rectOf(fakeWidth, fakeHeight)
+        val fakeRoot = stubAncestor(rectOf(fakeWidth * 2, fakeHeight))
+        stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds, fakeRoot))
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isTrue()
+    }
+
+    @Test
+    fun `M skip full root image W isNodePositionUnavailable { scroll container above the parent }`(
+        @IntForgery(min = 1, max = 100) fakeDimension: Int
+    ) {
+        // Given
+        val fakeBounds = rectOf(fakeDimension, fakeDimension)
+        val fakeScrollConfig = SemanticsConfiguration()
+        fakeScrollConfig[SemanticsProperties.VerticalScrollAxisRange] = ScrollAxisRange({ 0f }, { 1f }, false)
+        val fakeScrollContainer = stubAncestor(fakeBounds, fakeConfig = fakeScrollConfig)
+        stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds, fakeScrollContainer))
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isTrue()
+    }
+
+    @Test
+    fun `M skip full root image W isNodePositionUnavailable { image is a scroll container itself }`(
+        @IntForgery(min = 1, max = 100) fakeDimension: Int
+    ) {
+        // Given
+        val fakeBounds = rectOf(fakeDimension, fakeDimension)
+        stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds))
+        whenever(mockConfig.contains(SemanticsProperties.VerticalScrollAxisRange)) doReturn true
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isTrue()
+    }
+
+    @Test
+    fun `M not resolve bounds W isNodePositionUnavailable { leaf at origin is not an image }`() {
+        // Given
+        whenever(mockSemanticsNode.children) doReturn emptyList()
+        whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isTrue()
+        verify(mockSemanticsNode, never()).boundsInRoot
+    }
+
+    @RepeatedTest(REPEAT_COUNT)
+    fun `M preserve nodes outside origin leaf guard W isNodePositionUnavailable`(
+        @BoolForgery fakeIsLeaf: Boolean,
+        @FloatForgery(min = 1f, max = 1000f) fakeX: Float,
+        @FloatForgery(min = 1f, max = 1000f) fakeY: Float
+    ) {
+        // Given
+        whenever(mockSemanticsNode.children) doReturn if (fakeIsLeaf) emptyList() else listOf(mock())
+        whenever(mockSemanticsNode.positionInRoot) doReturn if (fakeIsLeaf) Offset(fakeX, fakeY) else Offset.Zero
+
+        // When
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isFalse()
     }
 
     @ParameterizedTest(name = "{index} (overflowValue: {0}, expectedMode: {1})")
@@ -1606,6 +2064,67 @@ internal class SemanticsUtilsTest {
         assertThat(result.textOverflow).isEqualTo(expectedMode)
     }
 
+    private fun rectOf(width: Int, height: Int) = Rect(0f, 0f, width.toFloat(), height.toFloat())
+
+    private fun stubImageLeafAtOrigin(fakeBounds: Rect, fakeParent: SemanticsNode?) {
+        whenever(mockSemanticsNode.children) doReturn emptyList()
+        whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
+        whenever(mockSemanticsNode.boundsInRoot) doReturn fakeBounds
+        whenever(mockSemanticsNode.parent) doReturn fakeParent
+        whenever(mockLayoutInfo.isAttached) doReturn true
+        whenever(mockLayoutInfo.isPlaced) doReturn true
+        whenever(mockConfig.getOrNull(SemanticsProperties.Role)) doReturn Role.Image
+    }
+
+    private fun stubAncestor(
+        fakeBounds: Rect,
+        fakeParent: SemanticsNode? = null,
+        fakeConfig: SemanticsConfiguration = SemanticsConfiguration()
+    ): SemanticsNode = mock {
+        on { boundsInRoot } doReturn fakeBounds
+        on { config } doReturn fakeConfig
+        on { parent } doReturn fakeParent
+    }
+
+    private fun stubImagePainter(kind: PainterKind, fakeWidth: Int, fakeHeight: Int): Bitmap {
+        val mockBitmap = mock<Bitmap> {
+            on { width } doReturn fakeWidth
+            on { height } doReturn fakeHeight
+        }
+        when (kind) {
+            PainterKind.LOCAL_BITMAP -> {
+                val mockPainter = mock<BitmapPainter>()
+                whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn mockPainter
+                whenever(mockReflectionUtils.getBitmapInBitmapPainter(mockPainter)) doReturn mockBitmap
+            }
+
+            PainterKind.LOCAL_VECTOR -> {
+                val mockPainter = mock<VectorPainter>()
+                whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn mockPainter
+                whenever(mockReflectionUtils.getBitmapInVectorPainter(mockPainter)) doReturn mockBitmap
+            }
+
+            PainterKind.ASYNC -> {
+                val mockPainter = mock<BitmapPainter>()
+                whenever(mockReflectionUtils.getAsyncImagePainter(mockSemanticsNode)) doReturn mockPainter
+                whenever(mockReflectionUtils.getBitmapInBitmapPainter(mockPainter)) doReturn mockBitmap
+            }
+        }
+        return mockBitmap
+    }
+
+    internal enum class PainterKind {
+        LOCAL_BITMAP,
+        LOCAL_VECTOR,
+        ASYNC
+    }
+
+    internal enum class RootImageMismatch {
+        OTHER_ROLE,
+        EMPTY_BOUNDS,
+        NO_PARENT
+    }
+
     companion object {
         /**
          * Minimum rect span (in pixels) that guarantees a non-zero GlobalBounds dimension after
@@ -1616,6 +2135,9 @@ internal class SemanticsUtilsTest {
          * 11px / 10f = 1.1 → toLong() = 1 > 0, so 11 is the minimum safe span.
          */
         private const val MIN_VISIBLE_PX = 11
+
+        /** Repetitions that make forged booleans and enums reach each branch of a guard in practice. */
+        private const val REPEAT_COUNT = 32
 
         /**
          * Constant representing an unknown/unsupported TextOverflow Int value.

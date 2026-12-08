@@ -12,6 +12,9 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableContainer
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
 import android.util.DisplayMetrics
 import android.view.View
 import androidx.annotation.MainThread
@@ -23,6 +26,7 @@ import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
 import com.datadog.android.sessionreplay.internal.utils.DrawableUtils
 import com.datadog.android.sessionreplay.internal.utils.PathUtils
 import com.datadog.android.sessionreplay.recorder.resources.DrawableCopier
+import com.datadog.android.sessionreplay.recorder.wrappers.BitmapWrapper
 import java.lang.ref.WeakReference
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingDeque
@@ -50,7 +54,11 @@ internal class ResourceResolver(
     ),
     private val pendingImageRequests: PendingImageRequests = PendingImageRequests(logger),
     private val drawableReferenceFactory: (Drawable) -> WeakReference<Drawable> = { WeakReference(it) },
-    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
+    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
+    private val reservationEstimator: ImageReservationEstimator =
+        ImageReservationEstimator(buildSdkVersionProvider, pendingImageRequests.maxPendingBytes),
+    private val bitmapCopier: BitmapCopier =
+        BitmapCopier(logger, drawableUtils, BitmapWrapper(logger), reservationEstimator, buildSdkVersionProvider)
 ) {
 
     internal fun registerCallbacks() {
@@ -84,59 +92,37 @@ internal class ResourceResolver(
         }
 
         val isAlpha8 = bitmap.config == Bitmap.Config.ALPHA_8
-        val pixelCount = bitmap.width.toLong() * bitmap.height
-        val argbByteCount = pixelCount * ARGB_8888_PIXEL_SIZE_BYTES
-        // Every bitmap is processed as ARGB_8888. An ALPHA_8 one is copied in its own format and converted on the
-        // worker, which holds both, so until then the capture holds only its copy.
-        val copyByteCount = if (isAlpha8) pixelCount else argbByteCount
-        val processedByteCount = if (isAlpha8) copyByteCount + argbByteCount else copyByteCount
-        // A capture with nothing else pending is admitted whatever its size, but one whose copy and conversion alone
-        // would exceed the budget is not attempted, so that it cannot run the application out of memory.
-        if (processedByteCount > pendingImageRequests.maxPendingBytes) {
+        val isHardware = reservationEstimator.isHardwareBitmap(bitmap)
+        // Every bitmap is processed as ARGB_8888, whether copied here or converted from ALPHA_8 on the worker.
+        val argbByteCount = reservationEstimator.argbBytes(bitmap)
+        if (reservationEstimator.isTooLargeToCapture(bitmap)) {
             resourceResolverCallback.onFailure()
             return
         }
         val request = pendingImageRequests.start(
             key = CaptureKey.OfBitmap(resourceKey),
-            byteCount = copyByteCount,
-            callback = resourceResolverCallback
+            reservedBytes = reservationEstimator.estimateBitmapBytes(
+                bitmap,
+                argbByteCount,
+                isAlpha8 = isAlpha8,
+                isHardware = isHardware
+            ),
+            bitmaps = emptySet(),
+            callback = resourceResolverCallback,
+            findPublishedResource = { bitmapCachesManager.getFromResourceCache(resourceKey) }
         ) ?: return
-        // The application can change or recycle its bitmap once this returns, compressing a hardware bitmap fails,
-        // and a queued task must not keep the application's bitmap alive, so the worker always gets a copy.
-        var copy: Bitmap? = null
+        var captured: CapturedBitmap? = null
         try {
-            copy = copyBitmap(bitmap, if (isAlpha8) Bitmap.Config.ALPHA_8 else Bitmap.Config.ARGB_8888)
+            captured = bitmapCopier.captureBitmap(bitmap, argbByteCount, isAlpha8 = isAlpha8, isHardware = isHardware)
         } finally {
             // A copy that fails or throws must not leave the captures waiting forever; a throwable still propagates.
-            if (copy == null) request.onFailure()
+            if (captured == null) request.onFailure()
         }
-        val capturedBitmap = copy ?: return
+        val capturedBitmap = captured ?: return
 
-        executeImageTask(request) {
-            // The copy is recycled before the request completes, so its pixels stay reserved until they are freed.
-            var resolvedResourceId: String? = null
-            try {
-                @Suppress("ThreadSafety") // This task runs on the resource executor.
-                getResourceIdFromBitmap(
-                    capturedBitmap,
-                    object : ResourceResolverCallback {
-                        override fun onSuccess(resourceId: String) {
-                            resolvedResourceId = resourceId
-                        }
-
-                        override fun onFailure() {}
-                    }
-                )
-            } finally {
-                capturedBitmap.recycle()
-            }
-            val resourceId = resolvedResourceId
-            if (resourceId == null) {
-                request.onFailure()
-            } else {
-                bitmapCachesManager.putInResourceCache(resourceKey, resourceId)
-                request.onSuccess(resourceId)
-            }
+        executeImageTask(request, onNotScheduled = { capturedBitmap.release() }) {
+            @Suppress("ThreadSafety") // This task runs on the resource executor.
+            processCapturedBitmap(capturedBitmap, resourceKey, request)
         }
     }
 
@@ -223,9 +209,9 @@ internal class ResourceResolver(
         }
 
         // Queued work holds a drawable attached to a view weakly, so work for a drawable the application has since
-        // replaced is skipped, unless the copier itself holds the drawable or its view. A detached drawable, such as one
-        // a custom mapper creates for the capture, or the child of one, has nothing else holding it, so it is held
-        // strongly, and the number of those held is limited.
+        // replaced is skipped, unless the copier itself holds the drawable or its view, and it reserves nothing. A
+        // detached drawable, such as one a custom mapper creates for the capture, or the child of one, has nothing else
+        // holding it, so it is held strongly and reserves the bitmaps it holds, and the number of those held is limited.
         val isAttached = isAttachedToView(originalDrawable)
         // The worker reads the drawable when it starts, so a capture joins queued work only until then, and only when
         // the work holds and copies the same drawable the same way, at the same size.
@@ -240,8 +226,10 @@ internal class ResourceResolver(
                 customResourceIdCacheKey = customResourceIdCacheKey,
                 holdsDrawableStrongly = !isAttached
             ),
-            byteCount = 0L,
-            callback = resourceResolverCallback
+            reservedBytes = 0L,
+            bitmaps = if (isAttached) emptySet() else heldBitmapsOf(originalDrawable),
+            callback = resourceResolverCallback,
+            findPublishedResource = { bitmapCachesManager.getFromResourceCache(resourceKey) }
         ) ?: return
         val drawableReference = if (isAttached) {
             drawableReferenceFactory(originalDrawable)
@@ -268,6 +256,8 @@ internal class ResourceResolver(
                 return@executeImageTask
             }
 
+            val bitmapFromDrawable = capturableDrawableBitmap(copiedDrawable)
+
             @Suppress("ThreadSafety") // This task runs on the resource executor.
             createBitmapFromDrawable(
                 drawable = capturedDrawable,
@@ -275,7 +265,7 @@ internal class ResourceResolver(
                 drawableWidth = drawableWidth,
                 drawableHeight = drawableHeight,
                 displayMetrics = displayMetrics,
-                bitmapFromDrawable = usableBitmapOf(copiedDrawable),
+                bitmapFromDrawable = bitmapFromDrawable,
                 customResourceIdCacheKey = customResourceIdCacheKey,
                 resolveResourceCallback = object : ResolveResourceCallback {
                     override fun onResolved(resourceId: String, resourceData: ByteArray) {
@@ -306,7 +296,7 @@ internal class ResourceResolver(
         customResourceIdCacheKey: String?,
         resolveResourceCallback: ResolveResourceCallback
     ) {
-        val handledBitmap = if (bitmapFromDrawable != null) {
+        val isHandled = if (bitmapFromDrawable != null) {
             tryToGetBitmapFromBitmapDrawable(
                 drawable = drawable,
                 bitmapFromDrawable = bitmapFromDrawable,
@@ -314,10 +304,13 @@ internal class ResourceResolver(
                 resolveResourceCallback = resolveResourceCallback
             )
         } else {
-            null
+            false
         }
+        if (isHandled) return
 
-        if (handledBitmap == null) {
+        if (cannotDrawIntoRaster(copiedDrawable)) {
+            resolveResourceCallback.onFailed()
+        } else {
             tryToDrawNewBitmap(
                 originalDrawable = drawable,
                 copiedDrawable = copiedDrawable,
@@ -363,6 +356,12 @@ internal class ResourceResolver(
         customResourceIdCacheKey: String?,
         resolveResourceCallback: ResolveResourceCallback
     ) {
+        // A bitmap the pool can reuse goes back to it whether or not the resource resolves, before the capture
+        // completes and returns its budget.
+        if (shouldCacheBitmap) {
+            bitmapCachesManager.putInBitmapPool(bitmap)
+        }
+
         // failed to get image data
         if (compressedBitmapBytes.isEmpty()) {
             // we are already logging the failure in webpImageCompression
@@ -379,9 +378,7 @@ internal class ResourceResolver(
             return
         }
 
-        cacheIfNecessary(
-            shouldCacheBitmap = shouldCacheBitmap,
-            bitmap = bitmap,
+        cacheResourceId(
             resourceId = resourceId,
             customResourceIdCacheKey = customResourceIdCacheKey,
             drawable = drawable
@@ -390,17 +387,11 @@ internal class ResourceResolver(
         resolveResourceCallback.onResolved(resourceId, compressedBitmapBytes)
     }
 
-    private fun cacheIfNecessary(
-        shouldCacheBitmap: Boolean,
-        bitmap: Bitmap,
+    private fun cacheResourceId(
         resourceId: String,
         customResourceIdCacheKey: String?,
         drawable: Drawable?
     ) {
-        if (shouldCacheBitmap) {
-            bitmapCachesManager.putInBitmapPool(bitmap)
-        }
-
         val key = customResourceIdCacheKey
             ?: generateKey(drawable)
             ?: return
@@ -449,18 +440,10 @@ internal class ResourceResolver(
         customResourceIdCacheKey: String?,
         resolveResourceCallback: ResolveResourceCallback
     ) {
-        val compressedBitmapBytes = webPImageCompression.compressBitmap(bitmap)
-
-        // failed to compress bitmap
-        if (compressedBitmapBytes.isEmpty()) {
-            resolveResourceCallback.onFailed()
-            return
-        }
-
         resolveResourceHash(
             drawable = drawable,
             bitmap = bitmap,
-            compressedBitmapBytes = compressedBitmapBytes,
+            compressedBitmapBytes = webPImageCompression.compressBitmap(bitmap),
             shouldCacheBitmap = true,
             customResourceIdCacheKey = customResourceIdCacheKey,
             resolveResourceCallback = resolveResourceCallback
@@ -559,39 +542,61 @@ internal class ResourceResolver(
         bitmapFromDrawable: Bitmap,
         customResourceIdCacheKey: String?,
         resolveResourceCallback: ResolveResourceCallback
-    ): Bitmap? {
-        val scaledBitmap = drawableUtils.createScaledBitmap(bitmapFromDrawable)
-            ?: return null
+    ): Boolean {
+        val isScaledHardware = reservationEstimator.isHardwareBitmap(bitmapFromDrawable) &&
+            reservationEstimator.isScaledDown(bitmapFromDrawable, reservationEstimator.argbBytes(bitmapFromDrawable))
+        val isOwnedCopy = isScaledHardware ||
+            reservationEstimator.isUnpremultiplied(bitmapFromDrawable) ||
+            bitmapCopier.isRgbaF16Bitmap(bitmapFromDrawable)
+        val scaledBitmap = bitmapCopier.scaleDrawableBitmap(bitmapFromDrawable, isScaledHardware) ?: return false
 
         val compressedBitmapBytes = webPImageCompression.compressBitmap(scaledBitmap)
 
         // failed to get byteArray potentially because the bitmap was recycled before imageCompression
         if (compressedBitmapBytes.isEmpty()) {
-            return null
+            if (scaledBitmap !== bitmapFromDrawable) scaledBitmap.recycle()
+            return false
         }
 
         /**
          * Check whether the scaled bitmap is the same as the original.
-         * Since Bitmap.createScaledBitmap will return the original bitmap if the
+         * Since Bitmap.createScaledBitmap returns an immutable original bitmap itself if the
          * requested dimensions match the dimensions of the original
          * Add a specific check for isRecycled, because getting width/height from a recycled bitmap
-         * is undefined behavior
+         * is undefined behavior. A copy read back, drawn on the GPU or converted to ARGB_8888 is released instead.
          */
-        val shouldCacheBitmap = !bitmapFromDrawable.isRecycled && (
+        val shouldCacheBitmap = !isOwnedCopy && !bitmapFromDrawable.isRecycled && (
             scaledBitmap.width < bitmapFromDrawable.width ||
                 scaledBitmap.height < bitmapFromDrawable.height
             )
 
-        resolveResourceHash(
-            drawable = drawable,
-            bitmap = scaledBitmap,
-            compressedBitmapBytes = compressedBitmapBytes,
-            shouldCacheBitmap = shouldCacheBitmap,
-            customResourceIdCacheKey = customResourceIdCacheKey,
-            resolveResourceCallback = resolveResourceCallback
-        )
+        // A copy made here and not kept by the pool is released before the capture completes and returns its budget.
+        var resolvedResource: Pair<String, ByteArray>? = null
+        try {
+            resolveResourceHash(
+                drawable = drawable,
+                bitmap = scaledBitmap,
+                compressedBitmapBytes = compressedBitmapBytes,
+                shouldCacheBitmap = shouldCacheBitmap,
+                customResourceIdCacheKey = customResourceIdCacheKey,
+                resolveResourceCallback = object : ResolveResourceCallback {
+                    override fun onResolved(resourceId: String, resourceData: ByteArray) {
+                        resolvedResource = resourceId to resourceData
+                    }
 
-        return scaledBitmap
+                    override fun onFailed() {}
+                }
+            )
+        } finally {
+            if (scaledBitmap !== bitmapFromDrawable && !shouldCacheBitmap) scaledBitmap.recycle()
+        }
+        val resource = resolvedResource
+        if (resource == null) {
+            resolveResourceCallback.onFailed()
+        } else {
+            resolveResourceCallback.onResolved(resource.first, resource.second)
+        }
+        return true
     }
 
     private fun tryToGetResourceFromCache(
@@ -613,7 +618,13 @@ internal class ResourceResolver(
         }
     }
 
-    private fun executeImageTask(request: ResourceResolverCallback, action: () -> Unit) {
+    // A task the executor does not take, because it rejects it or throws, releases what the caller holds and fails the
+    // capture, so that it does not wait forever; a throwable other than a rejection still propagates.
+    private fun executeImageTask(
+        request: ResourceResolverCallback,
+        onNotScheduled: () -> Unit = {},
+        action: () -> Unit
+    ) {
         val task = Runnable {
             var isHandedOff = false
             try {
@@ -624,10 +635,12 @@ internal class ResourceResolver(
                 if (!isHandedOff) request.onFailure()
             }
         }
-        // What executeSafe does for this plain executor, whose tasks it does not name, and the rejected capture fails.
+        // What executeSafe does for this plain executor, whose tasks it does not name.
+        var isScheduled = false
         try {
             @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here; rejection is handled below.
             threadPoolExecutor.execute(task)
+            isScheduled = true
         } catch (e: RejectedExecutionException) {
             logger.log(
                 InternalLogger.Level.ERROR,
@@ -635,7 +648,11 @@ internal class ResourceResolver(
                 { RESOURCE_TASK_REJECTED },
                 e
             )
-            request.onFailure()
+        } finally {
+            if (!isScheduled) {
+                onNotScheduled()
+                request.onFailure()
+            }
         }
     }
 
@@ -656,31 +673,43 @@ internal class ResourceResolver(
         }
     }
 
-    private fun copyBitmap(bitmap: Bitmap, config: Bitmap.Config): Bitmap? {
-        return try {
-            bitmap.copy(config, false)
-        } catch (e: IllegalArgumentException) {
-            logCopyFailure(e)
-            null
-        } catch (e: IllegalStateException) {
-            // The application can recycle its bitmap from another thread.
-            logCopyFailure(e)
-            null
+    // Every bitmap the SDK owns for the capture is released before the request completes and returns its budget.
+    @WorkerThread
+    private fun processCapturedBitmap(
+        capturedBitmap: CapturedBitmap,
+        resourceKey: String,
+        request: ResourceResolverCallback
+    ) {
+        var resolvedResourceId: String? = null
+        val preparedBitmap = capturedBitmap.prepare()
+        try {
+            preparedBitmap?.let { bitmap ->
+                getResourceIdFromBitmap(
+                    bitmap,
+                    object : ResourceResolverCallback {
+                        override fun onSuccess(resourceId: String) {
+                            resolvedResourceId = resourceId
+                        }
+
+                        override fun onFailure() {}
+                    }
+                )
+            }
+        } finally {
+            preparedBitmap?.recycle()
+        }
+        val resourceId = resolvedResourceId
+        if (resourceId == null) {
+            request.onFailure()
+        } else {
+            bitmapCachesManager.putInResourceCache(resourceKey, resourceId)
+            request.onSuccess(resourceId)
         }
     }
 
-    private fun logCopyFailure(error: RuntimeException) {
-        logger.log(
-            InternalLogger.Level.ERROR,
-            InternalLogger.Target.MAINTAINER,
-            { BITMAP_COPY_FAILED },
-            error,
-            onlyOnce = true
-        )
-    }
-
     // Changing the pixels of a bitmap changes its generation, but changing its alpha flags or color space, which affect
-    // how it is drawn and encoded, does not, so the key holds them too to identify this exact image.
+    // how it is drawn and encoded, does not, so the key holds them too to identify this exact image. A hardware bitmap
+    // whose buffer the application draws into again keeps its generation, so it is captured once.
     private fun generateBitmapKey(bitmap: Bitmap): String =
         "$BITMAP_KEY_PREFIX${System.identityHashCode(bitmap)}-${bitmap.generationId}-" +
             "${bitmap.width}x${bitmap.height}-${bitmap.config}-${bitmap.hasAlpha()}-${bitmap.isPremultiplied}-" +
@@ -698,15 +727,66 @@ internal class ResourceResolver(
         }
     }
 
-    // The bitmap of a bitmap drawable that has pixels to use.
-    private fun usableBitmapOf(drawable: Drawable): Bitmap? =
-        if (drawable is BitmapDrawable && shouldUseDrawableBitmap(drawable)) drawable.bitmap else null
+    // A bitmap drawable's bitmap, including one a custom copier returns, is captured directly unless a full-size
+    // operation on it alone would exceed the budget, and then takes the raster fallback.
+    private fun capturableDrawableBitmap(copiedDrawable: Drawable): Bitmap? {
+        if (copiedDrawable !is BitmapDrawable || !shouldUseDrawableBitmap(copiedDrawable)) return null
+        val bitmap = copiedDrawable.bitmap // cannot be null - we already checked in shouldUseDrawableBitmap
+        return if (reservationEstimator.isDrawableBitmapTooLargeToCapture(bitmap)) null else bitmap
+    }
+
+    // A software Canvas cannot draw a recycled bitmap or a hardware one, nor, outside a tiling shader, one with
+    // unpremultiplied alpha, so a bitmap drawable with such a bitmap would fail to draw into a raster too.
+    private fun cannotDrawIntoRaster(drawable: Drawable): Boolean {
+        val bitmapDrawable = drawable as? BitmapDrawable
+        val bitmap = bitmapDrawable?.bitmap
+        val isTiled = bitmapDrawable?.tileModeX != null || bitmapDrawable?.tileModeY != null
+        return bitmap != null && (
+            bitmap.isRecycled ||
+                reservationEstimator.isHardwareBitmap(bitmap) ||
+                (!isTiled && reservationEstimator.isUnpremultiplied(bitmap))
+            )
+    }
 
     private fun shouldUseDrawableBitmap(drawable: BitmapDrawable): Boolean {
         return drawable.bitmap != null &&
             !drawable.bitmap.isRecycled &&
             drawable.bitmap.width > 0 &&
             drawable.bitmap.height > 0
+    }
+
+    // The bitmaps a detached drawable holds when its capture is admitted, which its capture keeps alive while it waits:
+    // its own when it is a bitmap drawable, and those of the wrappers and layers in it and of the state a container has
+    // selected, nearest first. Other drawables, such as the other states of a container, a nine-patch or a custom
+    // drawable, are not walked, nor are those past the first [MAX_WALKED_DRAWABLES] entered, so the bitmaps they hold
+    // are limited only by the number of detached drawables held.
+    private fun heldBitmapsOf(drawable: Drawable): Set<Bitmap> {
+        val bitmaps = mutableSetOf<Bitmap>()
+        val pending = ArrayDeque<Drawable>()
+        pending.add(drawable)
+        var remainingDrawables = MAX_WALKED_DRAWABLES
+        while (remainingDrawables > 0) {
+            val current = pending.removeFirstOrNull() ?: break
+            remainingDrawables--
+            when (current) {
+                is BitmapDrawable -> {
+                    val bitmap = current.bitmap
+                    if (bitmap != null && !bitmap.isRecycled) bitmaps.add(bitmap)
+                }
+                is DrawableContainer -> enqueue(pending, current.current)
+                is DrawableWrapper -> enqueue(pending, current.drawable)
+                is LayerDrawable -> repeat(current.numberOfLayers) { index ->
+                    @Suppress("UnsafeThirdPartyFunctionCall") // The index is within the layers.
+                    enqueue(pending, current.getDrawable(index))
+                }
+            }
+        }
+        return bitmaps
+    }
+
+    // No more drawables are queued than the walk can still enter.
+    private fun enqueue(pending: ArrayDeque<Drawable>, drawable: Drawable?) {
+        if (drawable != null && pending.size < MAX_WALKED_DRAWABLES) pending.add(drawable)
     }
 
     // A wrapper such as a LayerDrawable or an InsetDrawable is the callback of the drawables it holds, and the drawable
@@ -735,20 +815,23 @@ internal class ResourceResolver(
 
     // endregion
 
-    private companion object {
+    internal companion object {
+        // The walk for the bitmaps a detached drawable holds enters at most this many drawables, so that one that holds
+        // itself, or shares drawables between its layers, which are entered again for each of them, ends the walk.
+        internal const val MAX_WALKED_DRAWABLES = 256
+
         private const val THREAD_POOL_MAX_KEEP_ALIVE_MS = 5000L
         private const val CORE_DEFAULT_POOL_SIZE = 1
         private const val MAX_THREAD_COUNT = 10
         private const val RESOURCE_RESOLVER_ALIAS = "resolveResourceId"
         private const val RESOURCE_TASK_REJECTED = "Unable to schedule $RESOURCE_RESOLVER_ALIAS task on the executor"
-        private const val ARGB_8888_PIXEL_SIZE_BYTES = 4
-        private const val BITMAP_COPY_FAILED = "Unable to copy a bitmap for Session Replay"
         private const val DRAWABLE_COPY_FAILED = "Unable to copy a drawable for Session Replay"
 
         // Deeper wrapper chains, or a cycle of callbacks, are treated as detached, which holds the drawable strongly.
         private const val MAX_WRAPPER_DEPTH = 16
 
-        // Drawable keys hold only digits, dashes and drawable states, so they never start with this prefix.
+        // Built-in drawable keys hold only digits, dashes and drawable states, so they never start with this prefix,
+        // and only a custom key made to imitate a bitmap key could.
         private const val BITMAP_KEY_PREFIX = "bitmap-"
 
         // With an unbounded queue only the core thread ever runs, so captures are processed one at a time, which the

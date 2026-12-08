@@ -8,6 +8,7 @@ package com.datadog.android.flags.integration
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
+import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.core.stub.StubSDKCore
 import com.datadog.android.flags.Flags
@@ -21,6 +22,7 @@ import com.datadog.android.flags.integration.tests.utils.targetingKey
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
+import com.datadog.android.privacy.TrackingConsent
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -232,7 +234,11 @@ class FlagsClientTest {
             }
             return StubSDKCore(
                 forge = forge,
-                mockContext = mockApplication
+                mockContext = mockApplication,
+                datadogContext = forge.getForgery<DatadogContext>().copy(
+                    source = "android",
+                    trackingConsent = TrackingConsent.GRANTED
+                )
             )
         }
     }

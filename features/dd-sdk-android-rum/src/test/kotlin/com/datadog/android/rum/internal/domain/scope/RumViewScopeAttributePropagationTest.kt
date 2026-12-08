@@ -835,6 +835,44 @@ internal class RumViewScopeAttributePropagationTest {
 
     // endregion
 
+    // region View changed
+
+    @Test
+    fun `M notify attribute snapshots W handleEvent(AddViewAttributes) + handleEvent(RemoveViewAttributes)`(
+        forge: Forge
+    ) {
+        // Given
+        testedScope = newRumViewScope(initialAttributes = fakeViewAttributes)
+        val fakeAddedAttributes = forge.exhaustiveAttributes(excludedKeys = fakeViewAttributes.keys)
+        val fakeRemovedKeys = setOf(forge.anElementFrom(fakeViewAttributes.keys.toList()))
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.AddViewAttributes(fakeAddedAttributes, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            RumRawEvent.RemoveViewAttributes(fakeRemovedKeys, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        argumentCaptor<RumViewInfo> {
+            verify(mockViewChangedListener, times(2)).onViewChanged(capture())
+            assertThat(firstValue.key).isEqualTo(fakeKey)
+            assertThat(firstValue.isActive).isTrue()
+            assertThat(firstValue.attributes).isEqualTo(fakeViewAttributes + fakeAddedAttributes)
+            assertThat(secondValue.attributes)
+                .isEqualTo((fakeViewAttributes + fakeAddedAttributes) - fakeRemovedKeys)
+        }
+    }
+
+    // endregion
+
     // region Helper
 
     private fun givenStoppedViewWithPendingResource(initialAttributes: Map<String, Any?>) {

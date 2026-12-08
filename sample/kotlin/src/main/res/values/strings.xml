@@ -58,6 +58,7 @@
     <string name="button_send">Send</string>
     <string name="button_anr_cpu">Simulate ANR by CPU activity</string>
     <string name="button_anr_lock">Simulate ANR by lock contention</string>
+    <string name="button_anr_native_only">Simulate native-only ANR</string>
     <string name="button_oom">Simulate OOM</string>
     <string name="button_crash">Crash</string>
     <string name="button_async_operation">Async Operation</string>
