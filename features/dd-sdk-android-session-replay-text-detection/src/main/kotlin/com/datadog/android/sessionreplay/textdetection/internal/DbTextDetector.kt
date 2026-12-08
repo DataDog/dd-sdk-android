@@ -23,15 +23,14 @@ import java.util.concurrent.TimeUnit
  * Finds text on-device with LiteRT and returns bounding boxes. [executor] must run tasks serially.
  * [finderFactory] loads the model on the first detection. Loading failure disables detection for this instance.
  *
- * [maxPixels] limits inference work and [maxInFlight] bounds the bitmaps held by queued requests.
+ * [canDetect] lets callers skip drawing captures over [maxPixels]; [maxInFlight] bounds queued bitmaps.
  * Requests rejected by these limits or by a stopped executor report [TextDetectionOutcome.Unavailable]
  * on the caller's thread. The detector checks [timeoutMs] between tiles across all backgrounds and readings.
  * It also checks whether the capture still needs a result before loading the model and between tiles.
  *
- * Inversion helps the model find small light text. An empty result below the trusted size fails closed
- * because both readings can miss tiny text. Faint pixels outside the detected masks also fail closed,
- * since the model can miss readable translucent text even on a contrasting background.
- * A uniform remainder can skip inversion on the default background.
+ * Inversion helps the model find small light text.
+ * If both readings miss tiny text, [TextDetectionOutcome.Unverifiable] lets the pipeline remember the placeholder.
+ * Faint pixels outside detected masks fail closed. A uniform remainder can skip inversion on the default background.
  *
  * [TextDetectionExtensionSupport] binds its detector per core so each core logs failures once.
  *
@@ -67,10 +66,12 @@ internal class DbTextDetector(
     private var idleCheckQueued = false
 
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
-        if (bitmap.exceedsPixelLimit() || !enqueueDetection(bitmap, onComplete)) {
+        if (!canDetect(bitmap.width, bitmap.height) || !enqueueDetection(bitmap, onComplete)) {
             onComplete(TextDetectionOutcome.Unavailable)
         }
     }
+
+    override fun canDetect(widthPx: Int, heightPx: Int): Boolean = fitsPixelLimit(widthPx, heightPx, maxPixels)
 
     override fun release() {
         synchronized(admissionLock) {
@@ -164,11 +165,10 @@ internal class DbTextDetector(
         shouldStop: () -> Boolean
     ): TextDetectionOutcome {
         val faintPixelsMasked = finder.areFaintPixelsMasked(bitmap, found, shouldStop)
-        val trustedSize = found.isNotEmpty() || !bitmap.isTooSmallToTrust()
-        return if (shouldStop() || !faintPixelsMasked || !trustedSize) {
-            TextDetectionOutcome.Unavailable
-        } else {
-            TextDetectionOutcome.Detected(found)
+        return when {
+            shouldStop() || !faintPixelsMasked -> TextDetectionOutcome.Unavailable
+            found.isEmpty() && bitmap.isTooSmallToTrust() -> TextDetectionOutcome.Unverifiable()
+            else -> TextDetectionOutcome.Detected(found)
         }
     }
 
@@ -255,9 +255,6 @@ internal class DbTextDetector(
     // nothing there does not show that the capture has no text.
     private fun Bitmap.isTooSmallToTrust(): Boolean = minOf(width, height) < MIN_TRUSTED_SIDE_PX
 
-    // Multiplied as Long, because the pixel count of a large bitmap does not fit an Int.
-    private fun Bitmap.exceedsPixelLimit(): Boolean = width.toLong() * height > maxPixels
-
     internal companion object {
         internal const val DETECTION_FAILED_MESSAGE =
             "On-device text detection failed, so text presence can't be verified"
@@ -284,5 +281,9 @@ internal class DbTextDetector(
         // Cost grows with pixels: about where one detection of a text-heavy capture stays near the 45 ms that
         // detection is given at most, and where a text-heavy one is slow, but still done in a fraction of a second.
         internal const val DEFAULT_MAX_PIXELS = 150_000L
+
+        // Multiplied as Long, because the pixel count of a large bitmap does not fit an Int.
+        internal fun fitsPixelLimit(width: Int, height: Int, maxPixels: Long): Boolean =
+            width.toLong() * height <= maxPixels
     }
 }

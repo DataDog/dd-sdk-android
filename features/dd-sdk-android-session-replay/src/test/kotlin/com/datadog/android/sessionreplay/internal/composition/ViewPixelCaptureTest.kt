@@ -122,6 +122,67 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
+    fun `M emit a terminal placeholder without drawing W capture() { the detector cannot take the raster size }`() {
+        // Given
+        val sizesAsked = mutableListOf<Pair<Int, Int>>()
+        val testedCapture = ViewPixelCapture(mock(), rasterizer = mockRasterizer, canMaskText = true) { width, height ->
+            sizesAsked += width to height
+            false
+        }
+
+        // When
+        val result = testedCapture.capture(view(), fakeContext) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.isTerminal).isTrue()
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        assertThat(sizesAsked).containsExactly(100 to 50)
+        verifyNoInteractions(mockRasterizer)
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
+    fun `M emit a terminal placeholder without drawing W captureTransformed() { the detector cannot take the size }`() {
+        // Given
+        val sizesAsked = mutableListOf<Pair<Int, Int>>()
+        val testedCapture = ViewPixelCapture(mock(), rasterizer = mockRasterizer, canMaskText = true) { width, height ->
+            sizesAsked += width to height
+            false
+        }
+
+        // When
+        val result = testedCapture.captureTransformed(view(), fakeContext, fakeTransform, true)
+            as CapturedViewMapperResult.Wireframes
+
+        // Then
+        assertThat(result.isTerminal).isTrue()
+        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        assertThat(sizesAsked).containsExactly(200 to 100)
+        verifyNoInteractions(mockRasterizer)
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
+    fun `M omit the decoration without drawing W captureDecoration() { the detector cannot take the size }`() {
+        // Given
+        var draws = 0
+        val testedCapture = ViewPixelCapture(mock(), rasterizer = mockRasterizer, canMaskText = true) { _, _ ->
+            false
+        }
+
+        // When
+        val result = testedCapture.captureDecoration(view(), mock(), fakeContext, paintsViewContent = false) {
+            draws++
+            mock()
+        }
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(draws).isEqualTo(0)
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
     fun `M emit a terminal placeholder without drawing W captureTransformed() { text cannot be masked }`() {
         // When
         val result = ViewPixelCapture(mock(), rasterizer = mockRasterizer)

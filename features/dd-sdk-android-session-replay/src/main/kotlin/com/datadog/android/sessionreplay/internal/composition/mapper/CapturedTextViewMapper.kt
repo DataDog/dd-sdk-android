@@ -56,8 +56,9 @@ import java.util.Locale
  * Non-solid backgrounds and compound drawables contribute privacy-gated raster captures during
  * this same copy. A drawable can paint text of its own, so with [canMaskText], that is with a text
  * detector, those rasters go through text detection; without one they are uploaded as images, as the
- * legacy recorder does. Relative alignment follows the rendered paragraph direction for text alignment
- * and the layout direction for view alignment.
+ * legacy recorder does. A raster at a size that [canDetectSize] refuses is not drawn, and gets the
+ * placeholder that its failed detection would. Relative alignment follows the rendered paragraph
+ * direction for text alignment and the layout direction for view alignment.
  */
 internal open class CapturedTextViewMapper<T : TextView>(
     private val viewBoundsResolver: ViewBoundsResolver = DefaultViewBoundsResolver,
@@ -67,7 +68,8 @@ internal open class CapturedTextViewMapper<T : TextView>(
     private val backgroundRasterizer: ViewBackgroundRasterizer = DefaultViewBackgroundRasterizer(internalLogger),
     private val compoundDrawableRasterizer: CompoundDrawableRasterizer =
         DefaultCompoundDrawableRasterizer(internalLogger),
-    private val canMaskText: Boolean = false
+    private val canMaskText: Boolean = false,
+    private val canDetectSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true }
 ) : CapturedViewMapper<T> {
 
     // The mapper belongs to one recording session and is accessed by UI-thread traversal.
@@ -283,6 +285,9 @@ internal open class CapturedTextViewMapper<T : TextView>(
         val screenArea = displayMetrics.widthPixels.toLong() * displayMetrics.heightPixels.toLong()
         val viewArea = view.width.toLong() * view.height.toLong()
         if (PixelCaptureEligibility.isTooLargeToCapture(viewArea, screenArea)) return emptyList()
+        if (isRefusedByDetection(canMaskText, view.width, view.height, canDetectSize)) {
+            return listOf(undetectablePlaceholder(mappingContext, mappingContext.ownerIdentity, capturedBounds))
+        }
 
         val bitmap = backgroundRasterizer.rasterize(view) ?: return emptyList()
         val identity = mappingContext.identityFactory.imageWireframe(mappingContext.ownerIdentity)
@@ -405,6 +410,9 @@ internal open class CapturedTextViewMapper<T : TextView>(
 
         val candidateAreaPx = drawable.boundsWidthPx.toLong() * drawable.boundsHeightPx.toLong()
         if (PixelCaptureEligibility.isTooLargeToCapture(candidateAreaPx, screenAreaPx)) return null
+        if (isRefusedByDetection(canMaskText, drawable.boundsWidthPx, drawable.boundsHeightPx, canDetectSize)) {
+            return undetectablePlaceholder(mappingContext, slotOwner, iconBounds)
+        }
 
         val bitmap = compoundDrawableRasterizer.rasterize(
             drawable,
@@ -494,6 +502,25 @@ internal open class CapturedTextViewMapper<T : TextView>(
         const val MONOSPACE_FAMILY_NAME = "monospace"
     }
 }
+
+// A raster goes through detection only with a detector, which can refuse its size before it is drawn.
+private fun isRefusedByDetection(
+    canMaskText: Boolean,
+    widthPx: Int,
+    heightPx: Int,
+    canDetectSize: (widthPx: Int, heightPx: Int) -> Boolean
+): Boolean = canMaskText && !PixelCaptureEligibility.canDetectRaster(widthPx, heightPx, canDetectSize)
+
+// The placeholder that the snapshot processor gives a capture whose detection failed.
+private fun undetectablePlaceholder(
+    mappingContext: CapturedMappingContext,
+    owner: CapturedIdentity,
+    bounds: CapturedBounds
+) = CapturedWireframe.PrivacyPlaceholder(
+    identity = mappingContext.identityFactory.placeholderWireframe(owner),
+    bounds = bounds,
+    label = PixelCaptureEligibility.MASK_ALL_CONTENT_LABEL
+)
 
 private fun registerHintCapture(
     hint: CapturedHintLayout,
