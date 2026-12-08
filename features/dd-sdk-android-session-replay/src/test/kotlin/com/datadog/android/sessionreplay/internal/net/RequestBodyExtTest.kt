@@ -23,19 +23,68 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.verify
+import org.mockito.quality.Strictness
 import java.io.IOException
 
 @Extensions(
+    ExtendWith(MockitoExtension::class),
     ExtendWith(ForgeExtension::class)
 )
+@MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(ForgeConfigurator::class)
 internal class RequestBodyExtTest {
 
+    @Mock
+    lateinit var mockSink: BufferedSink
+
     private lateinit var fakeBytes: ByteArray
+
+    private lateinit var fakeLargeBytes: ByteArray
 
     @BeforeEach
     fun `set up`(forge: Forge) {
         fakeBytes = forge.anAlphabeticalString(size = forge.anInt(min = 1, max = 32 * 1024)).toByteArray()
+        fakeLargeBytes = forge.anAlphabeticalString(
+            size = forge.anInt(min = 64 * 1024, max = 1024 * 1024)
+        ).toByteArray()
+    }
+
+    @Test
+    fun `M write content in bounded chunks W writeTo() {chunked body}`() {
+        // Given
+        val body = fakeLargeBytes.toChunkedRequestBody(null)
+
+        // When
+        body.writeTo(mockSink)
+
+        // Then
+        val offsetCaptor = argumentCaptor<Int>()
+        val byteCountCaptor = argumentCaptor<Int>()
+        verify(mockSink, atLeastOnce())
+            .write(eq(fakeLargeBytes), offsetCaptor.capture(), byteCountCaptor.capture())
+        val byteCounts = byteCountCaptor.allValues
+        assertThat(byteCounts).allMatch { it <= 8 * 1024 }
+        assertThat(byteCounts.sum()).isEqualTo(fakeLargeBytes.size)
+        assertThat(offsetCaptor.allValues).isEqualTo(byteCounts.runningFold(0) { acc, n -> acc + n }.dropLast(1))
+    }
+
+    @Test
+    fun `M return body bytes W toByteArray() {single large chunked part}`() {
+        // Given
+        val body = fakeLargeBytes.toChunkedRequestBody(null)
+
+        // When
+        val result = body.toByteArray()
+
+        // Then
+        assertThat(result).isEqualTo(fakeLargeBytes)
     }
 
     @Test

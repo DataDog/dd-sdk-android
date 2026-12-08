@@ -177,7 +177,7 @@ internal class ResourceRequestBodyFactory(
         mimeType: String? = null
     ) {
         val body = try {
-            resourceData.toRequestBody(mimeType?.toMediaTypeOrNull() ?: CONTENT_TYPE_IMAGE)
+            resourceData.toChunkedRequestBody(mimeType?.toMediaTypeOrNull() ?: CONTENT_TYPE_IMAGE)
         } catch (e: ArrayIndexOutOfBoundsException) {
             // this should never happen because we aren't specifying an offset
             internalLogger.log(

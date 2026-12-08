@@ -6,8 +6,10 @@
 
 package com.datadog.android.sessionreplay.internal.net
 
+import okhttp3.MediaType
 import okhttp3.RequestBody
 import okio.Buffer
+import okio.BufferedSink
 import okio.buffer
 import okio.sink
 import java.io.IOException
@@ -32,6 +34,40 @@ internal fun RequestBody.toByteArray(): ByteArray {
     @Suppress("UnsafeThirdPartyFunctionCall") // propagated to the caller
     stream.sink().buffer().use { writeTo(it) }
     return stream.toByteArray()
+}
+
+/**
+ * Creates a [RequestBody] that writes this array in segment-sized chunks. A single bulk write of
+ * a large array would be copied whole into the [BufferedSink]'s internal buffer before being
+ * emitted; chunking keeps that buffer bounded to about one segment.
+ */
+internal fun ByteArray.toChunkedRequestBody(contentType: MediaType?): RequestBody {
+    return ChunkedByteArrayRequestBody(this, contentType)
+}
+
+private class ChunkedByteArrayRequestBody(
+    private val content: ByteArray,
+    private val contentType: MediaType?
+) : RequestBody() {
+
+    override fun contentType(): MediaType? = contentType
+
+    override fun contentLength(): Long = content.size.toLong()
+
+    override fun writeTo(sink: BufferedSink) {
+        var offset = 0
+        while (offset < content.size) {
+            val byteCount = minOf(WRITE_CHUNK_SIZE_BYTES, content.size - offset)
+            @Suppress("UnsafeThirdPartyFunctionCall") // propagated to the caller
+            sink.write(content, offset, byteCount)
+            offset += byteCount
+        }
+    }
+
+    private companion object {
+        // Okio segment size
+        const val WRITE_CHUNK_SIZE_BYTES = 8 * 1024
+    }
 }
 
 private class FixedSizeOutputStream(size: Int) : OutputStream() {

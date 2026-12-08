@@ -46,7 +46,7 @@ internal class SegmentRequestBodyFactory(
             multipartBody.addFormDataPart(
                 name = SEGMENT_DATA_FORM_KEY,
                 filename = "${BINARY_FILENAME_PREFIX}$index",
-                body = compressedSegment.data.toRequestBody(CONTENT_TYPE_BINARY_TYPE)
+                body = compressedSegment.data.toChunkedRequestBody(CONTENT_TYPE_BINARY_TYPE)
             )
             metadata.add(segmentAsJson)
         }
