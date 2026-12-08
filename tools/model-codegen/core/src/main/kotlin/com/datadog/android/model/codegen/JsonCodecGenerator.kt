@@ -11,6 +11,7 @@ import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.KModifier
+import com.squareup.kotlinpoet.NameAllocator
 import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.PropertySpec
@@ -107,7 +108,7 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
     private fun objectWriter(model: ModelSpec, models: Map<ClassName, ModelSpec>): FunSpec {
         val function = writer(model, models).addStatement("val json = %T()", jsonObject)
         model.properties.filterNot { it.abstract || it.additionalProperties }.forEach { property ->
-            val value = code("this@%N.%N", model.targetName.simpleName, property.name)
+            val value = propertyReference(model, property)
             when {
                 property.constant != null -> function.addStatement(
                     "json.add(%S, %L)",
@@ -149,7 +150,9 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
         val function = reader("fromJsonObject", model).addParameter("json", jsonObject)
         function.beginControlFlow("try")
         val properties = model.properties.filterNot { it.abstract }
-        properties.filterNot { it.additionalProperties }.forEachIndexed { index, property ->
+        val names = NameAllocator().apply { newName("json") }
+        val propertyNames = properties.associate { it.name to names.newName(it.name) }
+        properties.filterNot { it.additionalProperties }.forEach { property ->
             val getter = code("json.get(%S)", property.jsonName)
             val parsed = when {
                 property.constant != null && isNothing(property.type) -> code("null")
@@ -166,31 +169,35 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
                 )
                 else -> readProperty(property, getter, models)
             }
-            function.addStatement("val property%L = %L", index, parsed)
+            function.addStatement("val %N = %L", propertyNames.getValue(property.name), parsed)
         }
         properties.singleOrNull { it.additionalProperties }?.let { extras ->
             val valueType = mapValue(extras.type)
-            function.addStatement("val additionalValues = mutableMapOf<%T, %T>()", STRING, valueType)
-            function.beginControlFlow("for ((key, element) in json.entrySet())")
-            function.beginControlFlow("if (key !in reservedNames)")
-            function.addStatement("additionalValues[key] = %L", readValue(valueType, code("element"), models))
+            val name = propertyNames.getValue(extras.name)
+            val keyName = names.newName("key")
+            val elementName = names.newName("element")
+            function.addStatement("val %N = mutableMapOf<%T, %T>()", name, STRING, valueType)
+            function.beginControlFlow("for ((%N, %N) in json.entrySet())", keyName, elementName)
+            function.beginControlFlow("if (%N !in %T.reservedNames)", keyName, model.targetName)
+            function.addStatement("%N[%N] = %L", name, keyName, readValue(valueType, code("%N", elementName), models))
             function.endControlFlow().endControlFlow()
         }
-        properties.filterNot { it.additionalProperties }.forEachIndexed { index, property ->
+        properties.filterNot { it.additionalProperties }.forEach { property ->
             property.constant?.let { constant ->
-                if (!constant.required) function.beginControlFlow("if (property%L != null)", index)
+                val name = propertyNames.getValue(property.name)
+                if (!constant.required) function.beginControlFlow("if (%N != null)", name)
                 val expected = constantValue(constant.json, property.type, models)
                 val comparison = when {
                     JsonParser.parseString(constant.json).isJsonNull && !isNothing(property.type) ->
                         if (constant.required) {
-                            code("property%L?.isJsonNull == true", index)
+                            code("%N?.isJsonNull == true", name)
                         } else {
-                            code("property%L.isJsonNull", index)
+                            code("%N.isJsonNull", name)
                         }
                     rawName(property.type) in setOf("kotlin.Number", "kotlin.Float", "kotlin.Double") &&
                         !JsonParser.parseString(constant.json).isJsonNull ->
-                        code("property%L.toDouble() == (%L).toDouble()", index, expected)
-                    else -> code("property%L == %L", index, expected)
+                        code("%N.toDouble() == (%L).toDouble()", name, expected)
+                    else -> code("%N == %L", name, expected)
                 }
                 function.addStatement("check(%L) { %S }", comparison, "Unexpected value for ${property.jsonName}")
                 if (!constant.required) function.endControlFlow()
@@ -199,12 +206,10 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
         function.addStatement(
             "return %L",
             construct(model) { property ->
-                if (property.additionalProperties) {
-                    code("additionalValues")
-                } else if (property.constant != null) {
+                if (property.constant != null) {
                     constantValue(property.constant.json, property.type, models)
                 } else {
-                    code("property%L", properties.filterNot { it.additionalProperties }.indexOf(property))
+                    code("%N", propertyNames.getValue(property.name))
                 }
             }
         )
@@ -216,7 +221,7 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
         writer(model, models)
             .addStatement(
                 "return %L",
-                writeValue(property.type, code("this@%N.%N", model.targetName.simpleName, property.name), models)
+                writeValue(property.type, propertyReference(model, property), models)
             )
             .build()
 
@@ -247,8 +252,10 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
                 )
                 .endControlFlow()
         }
-        function.addStatement("val item = %L", readValue(property.type, code("json"), models))
-        function.addStatement("return %L", construct(model) { code("item") })
+        val names = NameAllocator().apply { newName("json") }
+        val name = names.newName(property.name)
+        function.addStatement("val %N = %L", name, readValue(property.type, code("json"), models))
+        function.addStatement("return %L", construct(model) { code("%N", name) })
         wrapExceptions(function, model, listOf(illegalState, numberFormat, unsupportedOperation, nullPointer))
         return function.build()
     }
@@ -321,6 +328,16 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
             )
         }
         return readValue(property.type, getter, models)
+    }
+
+    private fun propertyReference(model: ModelSpec, property: PropertyModel): CodeBlock {
+        val type = unproject(property.type)
+        // Collection writers access the property inside apply, whose receiver hides the model.
+        return if (!type.isNullable && (rawName(type) in collectionTypes || rawName(type) in mapTypes)) {
+            code("this@%N.%N", model.targetName.simpleName, property.name)
+        } else {
+            code("this.%N", property.name)
+        }
     }
 
     private fun writeValue(

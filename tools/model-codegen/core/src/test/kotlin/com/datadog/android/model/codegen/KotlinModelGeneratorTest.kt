@@ -11,6 +11,7 @@ import com.squareup.kotlinpoet.AnnotationSpec
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.INT
 import com.squareup.kotlinpoet.KModifier
+import com.squareup.kotlinpoet.LIST
 import com.squareup.kotlinpoet.LambdaTypeName
 import com.squareup.kotlinpoet.MAP
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
@@ -102,8 +103,38 @@ internal class KotlinModelGeneratorTest {
         val generatedType = files.single { it.name == "Record" }.members.filterIsInstance<TypeSpec>().single()
         val companion = generatedType.typeSpecs.single { type -> type.funSpecs.any { it.name == "fromJsonObject" } }
         assertThat(companion.funSpecs.single { it.name == "fromJsonObject" }.toString())
-            .contains("json.get(\"name\").asString", "json.get(\"version\").asInt")
-            .doesNotContain("!!")
+            .contains("val name = json.get(\"name\").asString", "val version = json.get(\"version\").asInt")
+            .doesNotContain("!!", "property0", "property1")
+    }
+
+    @Test
+    fun `M qualify model receivers only inside collection writers W generate`() {
+        // Given
+        val fakeProperty = model().properties.single()
+        val fakeModel = model(
+            properties = listOf(
+                fakeProperty,
+                fakeProperty.copy(name = "loadingTime", jsonName = "loading_time", type = INT.copy(nullable = true)),
+                fakeProperty.copy(name = "items", jsonName = "items", type = LIST.parameterizedBy(STRING)),
+                fakeProperty.copy(name = "values", jsonName = "values", type = MAP.parameterizedBy(STRING, INT)),
+                fakeProperty.copy(
+                    name = "optionalItems",
+                    jsonName = "optional_items",
+                    type = LIST.parameterizedBy(STRING).copy(nullable = true)
+                )
+            )
+        )
+
+        // When
+        val files = testedGenerator.generate(mapOf(fakeModel.targetName to fakeModel))
+
+        // Then
+        val generatedType = files.first().members.filterIsInstance<TypeSpec>().single()
+        val writer = generatedType.funSpecs.single { it.name == "toJson" }.toString()
+        assertThat(writer)
+            .contains("this.name", "this.loadingTime?.let", "this.optionalItems?.let")
+            .contains("this@Record.items", "this@Record.values")
+            .doesNotContain("this@Record.name", "this@Record.loadingTime", "this@Record.optionalItems")
     }
 
     @Test
@@ -215,7 +246,7 @@ internal class KotlinModelGeneratorTest {
             assertThat(reader.toString()).contains("public fun " + reader.name)
         }
         assertThat(companion.funSpecs.single { it.name == "fromJsonObject" }.toString())
-            .contains("return example.model.Record(", "name = property0")
+            .contains("return example.model.Record(", "name = name")
         assertThat(generatedType.toString()).doesNotContain("JsonAdapter", "class Builder", "operator fun invoke")
     }
 
