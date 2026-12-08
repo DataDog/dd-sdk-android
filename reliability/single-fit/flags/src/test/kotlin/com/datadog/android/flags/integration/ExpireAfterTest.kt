@@ -632,6 +632,82 @@ internal class ExpireAfterTest {
         assertThat(stateDuringFetch?.isExpiredError()).isTrue()
     }
 
+    @Test
+    fun `M notify Stale once W setEvaluationContext() {timeout fallback, response past staleAfter}`() {
+        // Given
+        create(expireAfterMs = fakeExpireAfterMs * 2, initTimeoutMs = 1_000L, staleAfterMs = fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        states.clear()
+        create(expireAfterMs = fakeExpireAfterMs * 2, initTimeoutMs = 1_000L, staleAfterMs = fakeExpireAfterMs)
+        onRequest = { advanceClock(fakeExpireAfterMs) }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+        assertThat(states.count { it == FlagsClientState.Stale }).isEqualTo(1)
+        assertThat(userMessages.count { it.contains("staleAfter") }).isEqualTo(1)
+    }
+
+    @Test
+    fun `M stay Reconciling W a later request stalls {expiry already published}`() {
+        // Given
+        create(fakeExpireAfterMs, initTimeoutMs = 0L)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        advanceClock(fakeExpireAfterMs)
+        states.clear()
+        var stateDuringFetch: FlagsClientState? = null
+        onRequest = {
+            testedClient.resolveBooleanValue(FLAG_KEY, false)
+            stateDuringFetch = testedClient.state.getCurrentState()
+        }
+        failRequests = true
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(stateDuringFetch).isEqualTo(FlagsClientState.Reconciling)
+    }
+
+    @Test
+    fun `M log the expiry once per episode W setEvaluationContext() {responses arrive past expireAfter}`() {
+        // Given
+        create(fakeExpireAfterMs)
+        onRequest = { nowMs += fakeExpireAfterMs }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        onRequest = {}
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        advanceClock(fakeExpireAfterMs)
+
+        // Then
+        assertThat(userMessages.count { it.startsWith("The flags expired") }).isEqualTo(2)
+    }
+
+    @Test
+    fun `M log staleAfter once W the age passes {Stale after a failed request}`() {
+        // Given
+        create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        failRequests = true
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        states.clear()
+        userMessages.clear()
+
+        // When
+        advanceClock(fakeExpireAfterMs)
+        testedClient.resolveBooleanValue(FLAG_KEY, false)
+
+        // Then
+        assertThat(states).isEmpty()
+        assertThat(userMessages.count { it.contains("staleAfter") }).isEqualTo(1)
+    }
+
     private fun advanceClock(deltaMs: Long) {
         nowMs += deltaMs
         scheduledExecutors.toList().forEach { it.runDueTasks() }
