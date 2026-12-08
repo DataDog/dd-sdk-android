@@ -13,9 +13,7 @@ import com.datadog.android.model.codegen.ModelSpec
 import com.datadog.android.model.codegen.PropertyModel
 import com.datadog.android.model.codegen.SupertypeModel
 import com.google.devtools.ksp.getConstructors
-import com.google.devtools.ksp.getVisibility
 import com.google.devtools.ksp.processing.KSPLogger
-import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
@@ -25,7 +23,6 @@ import com.google.devtools.ksp.symbol.KSName
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Modifier
-import com.google.devtools.ksp.symbol.Visibility
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import com.google.gson.stream.JsonReader
@@ -42,10 +39,10 @@ import com.squareup.kotlinpoet.ksp.toTypeName
 import java.io.IOException
 import java.io.StringReader
 
-internal class ModelGraph(private val resolver: Resolver, private val logger: KSPLogger) {
+internal class ModelGraph(private val logger: KSPLogger) {
     private data class Node(
         val declaration: KSClassDeclaration,
-        var generateClass: Boolean,
+        var builder: Boolean,
         var json: Boolean,
         var constructorVisibility: KModifier
     )
@@ -57,21 +54,21 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
         get() = nodes.mapValues { it.value.declaration }
 
     fun build(roots: List<KSClassDeclaration>): Map<ClassName, ModelSpec>? {
-        roots.forEach { register(it, generateClass = false, json = false) }
+        roots.forEach { register(it, builder = false, json = false) }
         var previous: List<Pair<ClassName, Pair<Boolean, Boolean>>>
         do {
-            previous = nodes.map { it.key to (it.value.generateClass to it.value.json) }
+            previous = nodes.map { it.key to (it.value.builder to it.value.json) }
             nodes.values.toList().filter {
-                it.json && it.declaration.classKind != ClassKind.ENUM_CLASS
+                it.declaration.classKind != ClassKind.ENUM_CLASS
             }.forEach { node ->
                 properties(node.declaration).forEach { property ->
-                    ensureType(property.type.resolve())
+                    ensureType(property.type.resolve(), node)
                 }
-                node.declaration.primaryConstructor?.parameters?.forEach { ensureType(it.type.resolve()) }
+                node.declaration.primaryConstructor?.parameters?.forEach { ensureType(it.type.resolve(), node) }
             }
-        } while (previous != nodes.map { it.key to (it.value.generateClass to it.value.json) })
+        } while (previous != nodes.map { it.key to (it.value.builder to it.value.json) })
 
-        nodes.values.filter { it.generateClass }.forEach { node ->
+        nodes.values.forEach { node ->
             val name = requestedName(node)
             if (name.isNotEmpty() && !isSimpleName(name)) {
                 error(
@@ -86,7 +83,7 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
         if (names.values.distinct().size != names.size) {
             error("Generated model names collide. Rename the conflicting templates.", roots.first())
         }
-        nodes.values.filter { it.generateClass }.forEach { node ->
+        nodes.values.forEach { node ->
             val target = names.getValue(node.declaration.toClassName())
             if (target in nodes) {
                 error(
@@ -97,25 +94,7 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
             }
         }
         if (invalid) return null
-        val result = nodes.values.map { node -> createModel(node, names) }.associateBy { it.targetName }.toMutableMap()
-
-        // Existing JSON-only models keep their actual source property types. A type that also has
-        // a generated builder implementation therefore needs a separate adapter for its original.
-        val pending = java.util.ArrayDeque<ClassName>()
-        result.values.filter { !it.generateClass && it.json }.forEach { pending.add(it.targetName) }
-        val visited = mutableSetOf<ClassName>()
-        while (pending.isNotEmpty()) {
-            val name = pending.removeFirst()
-            if (!visited.add(name)) continue
-            val sourceNode = nodes[name]
-            val model = if (sourceNode?.generateClass == true) {
-                createModel(sourceNode.copy(generateClass = false, json = true), emptyMap()).also { result[name] = it }
-            } else {
-                result[name]?.takeIf { !it.generateClass && it.json }
-            } ?: continue
-            model.properties.forEach { property -> referencedClasses(property.type).forEach { pending.add(it) } }
-            model.variants.forEach { pending.add(it) }
-        }
+        val result = nodes.values.map { node -> createModel(node, names) }.associateBy { it.targetName }
         return result.takeUnless { invalid }
     }
 
@@ -129,43 +108,31 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
         return ModelSpec(
             doc = declaration.docString?.trimIndent()?.takeIf { it.isNotBlank() },
             sourceName = sourceName,
-            targetName = if (node.generateClass) names.getValue(sourceName) else sourceName,
+            targetName = names.getValue(sourceName),
             kind = kind,
-            generateClass = node.generateClass,
             json = node.json,
             visibility = if (Modifier.INTERNAL in declaration.modifiers) KModifier.INTERNAL else KModifier.PUBLIC,
             properties = modelProperties,
             enumEntries = if (kind == ModelKind.ENUM) readEnumEntries(declaration) else emptyList(),
-            supertypes = readSupertypes(node, if (node.generateClass) names else emptyMap()),
-            children = if (node.generateClass) {
-                declaration.declarations.filterIsInstance<KSClassDeclaration>()
-                    .filter { !it.isCompanionObject && it.classKind != ClassKind.ENUM_ENTRY }
-                    .mapNotNull { names[it.toClassName()] }.toList()
-            } else {
-                emptyList()
-            },
+            supertypes = readSupertypes(node, names),
+            children = declaration.declarations.filterIsInstance<KSClassDeclaration>()
+                .filter { !it.isCompanionObject && it.classKind != ClassKind.ENUM_ENTRY }
+                .mapNotNull { names[it.toClassName()] }.toList(),
             variants = if (kind == ModelKind.SEALED_CLASS || kind == ModelKind.SEALED_INTERFACE) {
                 declaration.getSealedSubclasses().mapNotNull {
-                    if (node.generateClass) names[it.toClassName()] else it.toClassName()
+                    names[it.toClassName()]
                 }.toList()
             } else {
                 emptyList()
             },
-            generateBuilder = node.generateClass,
-            constructorVisibility = if (node.generateClass) node.constructorVisibility else KModifier.INTERNAL
+            generateBuilder = node.builder,
+            constructorVisibility = node.constructorVisibility
         )
-    }
-
-    private fun referencedClasses(type: TypeName): List<ClassName> = when (type) {
-        is ClassName -> listOf(type.copy(nullable = false) as ClassName)
-        is ParameterizedTypeName -> listOf(type.rawType) + type.typeArguments.flatMap(::referencedClasses)
-        is WildcardTypeName -> (type.inTypes + type.outTypes).flatMap(::referencedClasses)
-        else -> emptyList()
     }
 
     private fun register(
         declaration: KSClassDeclaration,
-        generateClass: Boolean,
+        builder: Boolean,
         json: Boolean,
         inheritedConstructorVisibility: KModifier = KModifier.PRIVATE
     ) {
@@ -178,29 +145,29 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
         if (configuration != null && !builderEnabled && !jsonEnabled) {
             error("@ModelCodegen requires builder = true or json = true.", declaration)
         }
-        val useBuilder = generateClass || builderEnabled
+        val useBuilder = if (configuration == null) builder else builderEnabled
         val useJson = json || jsonEnabled
         val visibility = if (configuration == null) {
             inheritedConstructorVisibility
         } else {
             constructorVisibility(configuration, declaration)
         }
-        if (existing != null && (!useBuilder || existing.generateClass) && (!useJson || existing.json) &&
-            (!useBuilder || visibility == existing.constructorVisibility)
+        if (existing != null && (!useBuilder || existing.builder) && (!useJson || existing.json) &&
+            visibility == existing.constructorVisibility
         ) {
             return
         }
         val node = existing ?: Node(declaration, useBuilder, useJson, visibility).also { nodes[name] = it }
-        node.generateClass = node.generateClass || useBuilder
+        node.builder = node.builder || useBuilder
         node.json = node.json || useJson
-        if (useBuilder) node.constructorVisibility = visibility
-        // Generated templates own the nested tree; JSON-only roots also process nested declarations.
+        node.constructorVisibility = visibility
+        // Each template owns its nested declarations and sealed variants.
         declaration.declarations.filterIsInstance<KSClassDeclaration>()
             .filter { !it.isCompanionObject && it.classKind != ClassKind.ENUM_ENTRY }
-            .forEach { register(it, node.generateClass, node.json, node.constructorVisibility) }
+            .forEach { register(it, node.builder, node.json, node.constructorVisibility) }
         if (Modifier.SEALED in declaration.modifiers) {
             declaration.getSealedSubclasses().forEach {
-                register(it, node.generateClass, node.json, node.constructorVisibility)
+                register(it, node.builder, node.json, node.constructorVisibility)
             }
         }
     }
@@ -225,8 +192,8 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
         }
     }
 
-    private fun ensureType(type: KSType) {
-        type.arguments.forEach { it.type?.resolve()?.let(::ensureType) }
+    private fun ensureType(type: KSType, owner: Node) {
+        type.arguments.forEach { it.type?.resolve()?.let { argument -> ensureType(argument, owner) } }
         val declaration = type.declaration as? KSClassDeclaration ?: return
         val name = declaration.toClassName()
         if (name.canonicalName in scalarTypes || name.canonicalName in collectionTypes ||
@@ -234,27 +201,27 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
         ) {
             return
         }
-        nodes[name]?.let {
-            register(declaration, it.generateClass, true, it.constructorVisibility)
-            return
-        }
-        if (declaration.classKind == ClassKind.ENUM_CLASS || declaration.containingFile != null) {
-            register(declaration, generateClass = false, json = true)
-        } else {
+        if (declaration.containingFile != null || (owner.json && declaration.classKind == ClassKind.ENUM_CLASS)) {
+            register(
+                declaration,
+                builder = owner.builder,
+                json = owner.json,
+                inheritedConstructorVisibility = nodes[name]?.constructorVisibility ?: owner.constructorVisibility
+            )
+        } else if (owner.json) {
             error(
-                "No JSON codec for ${name.canonicalName}. " +
-                    "Use a source model annotated with @ModelCodegen(json = true).",
+                "No generated JSON model for ${name.canonicalName}. " +
+                    "Use a source template annotated with @ModelCodegen(json = true).",
                 declaration
             )
         }
     }
 
     private fun targetName(node: Node): ClassName {
-        if (!node.generateClass) return node.declaration.toClassName()
         val owner = node.declaration.parentDeclaration as? KSClassDeclaration
         val parent = owner?.let { nodes[it.toClassName()] }
         val requestedName = requestedName(node).takeIf { it.isNotEmpty() }
-        return if (parent?.generateClass == true) {
+        return if (parent != null) {
             targetName(parent).nestedClass(requestedName ?: node.declaration.simpleName.asString())
         } else {
             val sourceName = node.declaration.toClassName()
@@ -309,25 +276,6 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
                 declaration
             )
         }
-        if (!node.generateClass && node.json) {
-            var owner: KSDeclaration? = declaration
-            while (owner is KSClassDeclaration) {
-                if (owner.getVisibility() == Visibility.PRIVATE || owner.getVisibility() == Visibility.PROTECTED) {
-                    error(
-                        "JSON-only models must be accessible to a generated adapter; " +
-                            "use internal instead of private/protected.",
-                        declaration
-                    )
-                    break
-                }
-                owner = owner.parentDeclaration
-            }
-            if (kind == ModelKind.CLASS &&
-                constructor?.getVisibility() in setOf(Visibility.PRIVATE, Visibility.PROTECTED)
-            ) {
-                error("JSON-only model constructors must be accessible to the generated adapter.", declaration)
-            }
-        }
     }
 
     private fun readProperties(node: Node, names: Map<ClassName, ClassName>): List<PropertyModel> {
@@ -339,14 +287,6 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
             val name = parameter.name?.asString() ?: return@mapNotNull null
             val property = declared[name]
             val annotations = parameter.annotations.toList() + property?.annotations.orEmpty().toList()
-            if (!node.generateClass && property != null &&
-                (
-                    property.getVisibility() in setOf(Visibility.PRIVATE, Visibility.PROTECTED) ||
-                        property.getter?.modifiers?.any { it == Modifier.PRIVATE || it == Modifier.PROTECTED } == true
-                    )
-            ) {
-                error("JSON properties must have accessible getters: $name.", property)
-            }
             readProperty(name, parameter.type.resolve(), property, annotations, true, node, names)
         }.toMutableList()
         declared.values.filter { property ->
@@ -387,7 +327,7 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
         return PropertyModel(
             name = name,
             jsonName = annotations.findAnnotation("JsonName")?.argument("value") as? String ?: name,
-            type = if (node.generateClass) rewrite(type.toTypeName(), names) else type.toTypeName(),
+            type = rewrite(type.toTypeName(), names),
             doc = property?.docString?.trimIndent()?.takeIf { it.isNotBlank() },
             mutable = property?.isMutable ?: false,
             additionalProperties = annotations.findAnnotation("AdditionalProperties") != null,
@@ -473,13 +413,13 @@ internal class ModelGraph(private val resolver: Resolver, private val logger: KS
             }
             val sourceName = declaration.toClassName()
             val target = names[sourceName]
-            if (node.generateClass && target == null) {
+            if (target == null) {
                 error(
                     "Generated model supertypes must belong to the generated hierarchy: ${sourceName.canonicalName}.",
                     node.declaration
                 )
             }
-            if (node.generateClass && target != null && Modifier.SEALED !in declaration.modifiers) {
+            if (target != null && Modifier.SEALED !in declaration.modifiers) {
                 error("Generated model inheritance is supported only through sealed roots.", node.declaration)
             }
             SupertypeModel(target ?: sourceName, declaration.classKind == ClassKind.INTERFACE)

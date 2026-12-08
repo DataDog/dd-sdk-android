@@ -23,8 +23,8 @@ internal class JsonGenerationTest {
         val source = event()
 
         // When
-        val json = EventImpl.JsonAdapter.toJson(source).asJsonObject
-        val restored = EventImpl.JsonAdapter.fromJson(json.toString())
+        val json = source.toJson().asJsonObject
+        val restored = EventImpl.fromJson(json.toString())
 
         // Then
         assertThat(json["type"].asString).isEqualTo("event")
@@ -41,7 +41,7 @@ internal class JsonGenerationTest {
         assertThat((restored.paths[2] as EventImpl.Path.ObjectValue).id).isEqualTo("object")
         assertThat(restored.shared.value).isEqualTo("shared")
         assertThat(restored.extras).containsEntry("custom", JsonPrimitive("source"))
-        assertThat(EventImpl.JsonAdapter.toJson(restored)).isEqualTo(json)
+        assertThat(restored.toJson()).isEqualTo(json)
     }
 
     @Test
@@ -59,8 +59,8 @@ internal class JsonGenerationTest {
         )
 
         // When
-        val json = EventImpl.JsonAdapter.toJson(source).asJsonObject
-        val restored = EventImpl.JsonAdapter.fromJsonObject(json)
+        val json = source.toJson().asJsonObject
+        val restored = EventImpl.fromJsonObject(json)
 
         // Then
         assertThat(json.has("build_version")).isFalse()
@@ -79,7 +79,7 @@ internal class JsonGenerationTest {
 
         // Then
         assertThat(result.attributes).isEmpty()
-        assertThat(EventImpl.Payload.JsonAdapter.toJson(result).toString())
+        assertThat(result.toJson().toString())
             .isEqualTo(jsonFixture("payload-empty-extras-01"))
     }
 
@@ -89,10 +89,10 @@ internal class JsonGenerationTest {
         val input = JsonParser.parseString(jsonFixture("typed-extras-01")).asJsonObject
 
         // When
-        val result = TypedExtrasJsonAdapter.fromJsonObject(input)
+        val result = TypedExtras.fromJsonObject(input)
         val originalValues = result.values.toMap()
         result.values["wire_name"] = 123L
-        val serialized = TypedExtrasJsonAdapter.toJson(result)
+        val serialized = result.toJson()
 
         // Then
         assertThat(result.name).isEqualTo("test")
@@ -101,9 +101,9 @@ internal class JsonGenerationTest {
     }
 
     @Test
-    fun `M deserialize existing internal models W fromJson()`() {
+    fun `M deserialize generated models without builders W fromJson()`() {
         // When
-        val result = InternalRecordJsonAdapter.fromJson(jsonFixture("internal-record-01"))
+        val result = InternalRecord.fromJson(jsonFixture("internal-record-01"))
 
         // Then
         assertThat(result.count).isEqualTo(5L)
@@ -112,14 +112,14 @@ internal class JsonGenerationTest {
         assertThat(nested.enabled).isTrue()
         assertThat(result.numbers[1].asBigDecimal()).isEqualTo(BigDecimal("1.25"))
         assertThat(result.other["extra"]).isInstanceOf(JsonObject::class.java)
-        assertThat(InternalRecordJsonAdapter.toJson(result).asJsonObject.has("label")).isFalse()
+        assertThat(result.toJson().asJsonObject.has("label")).isFalse()
     }
 
     @Test
     fun `M reject missing required properties W fromJson() {constructor default}`() {
         // When / Then
         assertThrows(JsonParseException::class.java) {
-            InternalRecordJsonAdapter.fromJson(jsonFixture("missing-required-count-01"))
+            InternalRecord.fromJson(jsonFixture("missing-required-count-01"))
         }
     }
 
@@ -127,7 +127,7 @@ internal class JsonGenerationTest {
     fun `M reject explicit scalar JSON null W fromJson()`() {
         // When / Then
         assertThrows(UnsupportedOperationException::class.java) {
-            InternalRecordJsonAdapter.fromJson(jsonFixture("explicit-scalar-null-01"))
+            InternalRecord.fromJson(jsonFixture("explicit-scalar-null-01"))
         }
     }
 
@@ -137,28 +137,30 @@ internal class JsonGenerationTest {
         val source = WeirdNames("escaped", mapOf("nested" to listOf(mapOf("x" to 1), null)))
 
         // When
-        val json = WeirdNamesJsonAdapter.toJson(source).asJsonObject
-        val restored = WeirdNamesJsonAdapter.fromJsonObject(json)
+        val json = source.toJson().asJsonObject
+        val restored = WeirdNames.fromJsonObject(json)
 
         // Then
         assertThat(json["json\"key"].asString).isEqualTo("escaped")
         assertThat(json["nested"].asJsonArray[0].asJsonObject["x"].asInt).isEqualTo(1)
         assertThat(json["nested"].asJsonArray[1]).isSameAs(JsonNull.INSTANCE)
-        assertThat(WeirdNamesJsonAdapter.toJson(restored)).isEqualTo(json)
+        assertThat(restored.toJson()).isEqualTo(json)
     }
 
     @Test
     fun `M select untagged object alternatives W fromJson()`() {
         // When
-        val named = UntaggedJsonAdapter.fromJson(jsonFixture("untagged-union-01"))
-        val sized = UntaggedJsonAdapter.fromJson(jsonFixture("untagged-union-02"))
+        val named = Untagged.fromJson(jsonFixture("untagged-union-01"))
+        val sized = Untagged.fromJson(jsonFixture("untagged-union-02"))
         val failure = assertThrows(JsonParseException::class.java) {
-            UntaggedJsonAdapter.fromJson(jsonFixture("untagged-union-03"))
+            Untagged.fromJson(jsonFixture("untagged-union-03"))
         }
 
         // Then
-        assertThat(named).isEqualTo(Untagged.Named("Ada"))
-        assertThat(sized).isEqualTo(Untagged.Sized(42L))
+        assertThat(named).isInstanceOf(Untagged.Named::class.java)
+        assertThat((named as Untagged.Named).name).isEqualTo("Ada")
+        assertThat(sized).isInstanceOf(Untagged.Sized::class.java)
+        assertThat((sized as Untagged.Sized).size).isEqualTo(42L)
         assertThat(failure).hasMessageContaining("Untagged")
     }
 
@@ -168,37 +170,39 @@ internal class JsonGenerationTest {
         val json = jsonFixture("ambiguous-union-01")
 
         // When
-        val result = AmbiguousJsonAdapter.fromJson(json)
+        val result = Ambiguous.fromJson(json)
 
         // Then
         assertThat(result).isInstanceOfAny(Ambiguous.First::class.java, Ambiguous.Second::class.java)
-        assertThat(AmbiguousJsonAdapter.toJson(result)).isEqualTo(JsonParser.parseString(json))
+        assertThat(result.toJson()).isEqualTo(JsonParser.parseString(json))
     }
 
     @Test
     fun `M validate tagged variant constants W fromJson()`() {
         // When
-        val named = TaggedJsonAdapter.fromJson(jsonFixture("tagged-union-01"))
-        val sized = TaggedJsonAdapter.fromJson(jsonFixture("tagged-union-02"))
+        val named = Tagged.fromJson(jsonFixture("tagged-union-01"))
+        val sized = Tagged.fromJson(jsonFixture("tagged-union-02"))
         val failure = assertThrows(JsonParseException::class.java) {
-            TaggedJsonAdapter.fromJson(jsonFixture("tagged-union-03"))
+            Tagged.fromJson(jsonFixture("tagged-union-03"))
         }
 
         // Then
-        assertThat(named).isEqualTo(Tagged.Named("Ada"))
-        assertThat(sized).isEqualTo(Tagged.Sized(42L))
+        assertThat(named).isInstanceOf(Tagged.Named::class.java)
+        assertThat((named as Tagged.Named).name).isEqualTo("Ada")
+        assertThat(sized).isInstanceOf(Tagged.Sized::class.java)
+        assertThat((sized as Tagged.Sized).size).isEqualTo(42L)
         assertThat(failure).hasMessageContaining("Tagged")
     }
 
     @Test
     fun `M preserve primitive union JSON kinds W fromJson() and toJson()`() {
         // When
-        val text = EventImpl_PathJsonAdapter.fromJson(jsonFixture("primitive-union-01"))
-        val index = EventImpl_PathJsonAdapter.fromJson(jsonFixture("primitive-union-02"))
-        val textJson = EventImpl_PathJsonAdapter.toJson(text)
-        val indexJson = EventImpl_PathJsonAdapter.toJson(index)
+        val text = EventImpl.Path.fromJson(jsonFixture("primitive-union-01"))
+        val index = EventImpl.Path.fromJson(jsonFixture("primitive-union-02"))
+        val textJson = text.toJson()
+        val indexJson = index.toJson()
         val failure = assertThrows(JsonParseException::class.java) {
-            EventImpl_PathJsonAdapter.fromJson(jsonFixture("primitive-union-03"))
+            EventImpl.Path.fromJson(jsonFixture("primitive-union-03"))
         }
 
         // Then
@@ -210,28 +214,29 @@ internal class JsonGenerationTest {
     }
 
     @Test
-    fun `M supply constant constructor arguments W fromJson()`() {
+    fun `M validate required constants W fromJson()`() {
         // When
-        val result = ConstantArgumentJsonAdapter.fromJson(jsonFixture("constant-argument-01"))
+        val result = ConstantArgument.fromJson(jsonFixture("constant-argument-01"))
         val failure = assertThrows(JsonParseException::class.java) {
-            ConstantArgumentJsonAdapter.fromJson(jsonFixture("constant-argument-02"))
+            ConstantArgument.fromJson(jsonFixture("constant-argument-02"))
         }
 
         // Then
-        assertThat(result).isEqualTo(ConstantArgument("constant", "test"))
+        assertThat(result.type).isEqualTo("constant")
+        assertThat(result.value).isEqualTo("test")
         assertThat(failure).hasMessageContaining("ConstantArgument")
     }
 
     @Test
     fun `M validate an optional constant W fromJsonObject()`() {
         // Given
-        val json = EventImpl.JsonAdapter.toJson(event()).asJsonObject
+        val json = event().toJson().asJsonObject
         json.remove("revision")
 
         // When
-        val result = EventImpl.JsonAdapter.fromJsonObject(json)
+        val result = EventImpl.fromJsonObject(json)
         json.addProperty("revision", 8L)
-        val failure = assertThrows(JsonParseException::class.java) { EventImpl.JsonAdapter.fromJsonObject(json) }
+        val failure = assertThrows(JsonParseException::class.java) { EventImpl.fromJsonObject(json) }
 
         // Then
         assertThat(result.revision).isEqualTo(7L)
@@ -241,11 +246,11 @@ internal class JsonGenerationTest {
     @Test
     fun `M support enum string number and null values W toJson() and fromJson()`() {
         // When
-        val ok = EventImpl.State.JsonAdapter.toJson(EventImpl.State.OK)
-        val retry = EventImpl.State.JsonAdapter.toJson(EventImpl.State.RETRY)
-        val none = EventImpl.State.JsonAdapter.toJson(EventImpl.State.NONE)
-        val restoredNone = EventImpl.State.JsonAdapter.fromJson(jsonFixture("enum-wire-value-01"))
-        val restoredRetry = EventImpl.State.JsonAdapter.fromJson(jsonFixture("enum-wire-value-02"))
+        val ok = EventImpl.State.OK.toJson()
+        val retry = EventImpl.State.RETRY.toJson()
+        val none = EventImpl.State.NONE.toJson()
+        val restoredNone = EventImpl.State.fromJson(jsonFixture("enum-wire-value-01"))
+        val restoredRetry = EventImpl.State.fromJson(jsonFixture("enum-wire-value-02"))
 
         // Then
         assertThat(ok).isEqualTo(JsonPrimitive("wire-ok"))
@@ -263,10 +268,10 @@ internal class JsonGenerationTest {
 
         // When
         val restoredText =
-            LegacyPathImpl.JsonAdapter.fromJson(jsonFixture("legacy-variant-01")) as LegacyPathImpl.String
-        val restoredIndex = LegacyPathImpl.JsonAdapter.fromJson(jsonFixture("legacy-variant-02")) as LegacyPathImpl.Long
-        val textJson = LegacyPathImpl.JsonAdapter.toJson(text)
-        val indexJson = LegacyPathImpl.JsonAdapter.toJson(index)
+            LegacyPathImpl.fromJson(jsonFixture("legacy-variant-01")) as LegacyPathImpl.String
+        val restoredIndex = LegacyPathImpl.fromJson(jsonFixture("legacy-variant-02")) as LegacyPathImpl.Long
+        val textJson = text.toJson()
+        val indexJson = index.toJson()
 
         // Then
         assertThat(restoredText.item).isEqualTo("users")
@@ -278,7 +283,7 @@ internal class JsonGenerationTest {
     @Test
     fun `M compare number constants numerically W fromJson()`() {
         // When
-        val result = NumericConstantJsonAdapter.fromJson(jsonFixture("numeric-constant-01"))
+        val result = NumericConstant.fromJson(jsonFixture("numeric-constant-01"))
 
         // Then
         assertThat(result.fixed.toDouble()).isEqualTo(1.0)
@@ -290,11 +295,11 @@ internal class JsonGenerationTest {
         val json = JsonParser.parseString(jsonFixture("only-extras-01"))
 
         // When
-        val result = OnlyExtrasJsonAdapter.fromJsonElement(json)
+        val result = OnlyExtras.fromJsonElement(json)
 
         // Then
         assertThat(result.anyName.keys).containsExactlyInAnyOrder("anyName", "null")
-        assertThat(OnlyExtrasJsonAdapter.toJson(result)).isEqualTo(json)
+        assertThat(result.toJson()).isEqualTo(json)
     }
 
     @Test
@@ -307,11 +312,13 @@ internal class JsonGenerationTest {
         )
 
         // When
-        val json = ComplexCollectionsJsonAdapter.toJson(source)
-        val restored = ComplexCollectionsJsonAdapter.fromJsonElement(json)
+        val json = source.toJson()
+        val restored = ComplexCollections.fromJsonElement(json)
 
         // Then
-        assertThat(restored).isEqualTo(source)
+        assertThat(restored.matrix).isEqualTo(source.matrix)
+        assertThat(restored.maps).isEqualTo(source.maps)
+        assertThat(restored.flags).isEqualTo(source.flags)
         assertThat(json).isEqualTo(JsonParser.parseString(jsonFixture("nested-collections-01")))
     }
 
@@ -321,41 +328,46 @@ internal class JsonGenerationTest {
         val json = jsonFixture("null-constant-01")
 
         // When
-        val result = NullConstantJsonAdapter.fromJson(json)
+        val result = NullConstant.fromJson(json)
         val missing = assertThrows(JsonParseException::class.java) {
-            NullConstantJsonAdapter.fromJson(jsonFixture("null-constant-02"))
+            NullConstant.fromJson(jsonFixture("null-constant-02"))
         }
         val incorrect = assertThrows(JsonParseException::class.java) {
-            NullConstantJsonAdapter.fromJson(jsonFixture("null-constant-03"))
+            NullConstant.fromJson(jsonFixture("null-constant-03"))
         }
-        val optional = OptionalNullConstantJsonAdapter.fromJson(jsonFixture("null-constant-04"))
+        val optional = OptionalNullConstant.fromJson(jsonFixture("null-constant-04"))
         val incorrectOptional = assertThrows(JsonParseException::class.java) {
-            OptionalNullConstantJsonAdapter.fromJson(jsonFixture("null-constant-05"))
+            OptionalNullConstant.fromJson(jsonFixture("null-constant-05"))
         }
 
         // Then
-        assertThat(result).isEqualTo(NullConstant(null, "test"))
-        assertThat(NullConstantJsonAdapter.toJson(result)).isEqualTo(JsonParser.parseString(json))
+        assertThat(result.fixed).isNull()
+        assertThat(result.value).isEqualTo("test")
+        assertThat(result.toJson()).isEqualTo(JsonParser.parseString(json))
         assertThat(missing).hasMessageContaining("NullConstant")
         assertThat(incorrect).hasMessageContaining("NullConstant")
-        assertThat(optional).isEqualTo(OptionalNullConstant(null, "test"))
+        assertThat(optional.fixed).isNull()
+        assertThat(optional.value).isEqualTo("test")
         assertThat(incorrectOptional).hasMessageContaining("OptionalNullConstant")
     }
 
     @Test
-    fun `M preserve original types in JSON only owners W toJson() and fromJsonElement()`() {
+    fun `M rewrite referenced model types in generated JSON owners W toJson() and fromJsonElement()`() {
         // Given
-        val source = JsonHolder(MixedChild("original"), listOf(MixedChild("list")))
+        val child = MixedChildImpl.Builder("child").build()
+        val source = JsonHolder(child, listOf(child))
         val generated = MixedChildImpl.Builder("generated").build()
 
         // When
-        val json = JsonHolderJsonAdapter.toJson(source)
-        val restored = JsonHolderJsonAdapter.fromJsonElement(json)
-        val generatedJson = MixedChildImpl.JsonAdapter.toJson(generated)
-        val restoredGenerated = MixedChildImpl.JsonAdapter.fromJsonElement(generatedJson)
+        val json = source.toJson()
+        val restored = JsonHolder.fromJsonElement(json)
+        val generatedJson = generated.toJson()
+        val restoredGenerated = MixedChildImpl.fromJsonElement(generatedJson)
 
         // Then
-        assertThat(restored).isEqualTo(source)
+        assertThat(restored.child.value).isEqualTo("child")
+        assertThat(restored.children.single().value).isEqualTo("child")
+        assertThat(restored.toJson()).isEqualTo(json)
         assertThat(restoredGenerated.value).isEqualTo("generated")
     }
 
@@ -366,10 +378,10 @@ internal class JsonGenerationTest {
         val rectangle: TopLevelShapeImpl = RectangleImpl.Builder(height = 4L, width = 2L).build()
 
         // When
-        val circleJson = TopLevelShapeImplJsonAdapter.toJson(circle)
-        val restoredCircle = TopLevelShapeImplJsonAdapter.fromJsonElement(circleJson) as CircleImpl
-        val rectangleJson = TopLevelShapeImplJsonAdapter.toJson(rectangle)
-        val restoredRectangle = TopLevelShapeImplJsonAdapter.fromJsonElement(rectangleJson) as RectangleImpl
+        val circleJson = circle.toJson()
+        val restoredCircle = TopLevelShapeImpl.fromJsonElement(circleJson) as CircleImpl
+        val rectangleJson = rectangle.toJson()
+        val restoredRectangle = TopLevelShapeImpl.fromJsonElement(rectangleJson) as RectangleImpl
 
         // Then
         assertThat(restoredCircle.radius).isEqualTo(3L)
@@ -383,8 +395,8 @@ internal class JsonGenerationTest {
         val json = JsonParser.parseString(jsonFixture("required-trees-valid")).asJsonObject
 
         // When
-        val result = RequiredTreesJsonAdapter.fromJsonObject(json)
-        val serialized = RequiredTreesJsonAdapter.toJson(result)
+        val result = RequiredTrees.fromJsonObject(json)
+        val serialized = result.toJson()
 
         // Then
         assertThat(result.anyValue).isSameAs(json.get("anyValue"))
@@ -398,7 +410,7 @@ internal class JsonGenerationTest {
         val json = JsonParser.parseString(jsonFixture("required-trees-missing-any")).asJsonObject
 
         // When / Then
-        assertThrows(JsonParseException::class.java) { RequiredTreesJsonAdapter.fromJsonObject(json) }
+        assertThrows(JsonParseException::class.java) { RequiredTrees.fromJsonObject(json) }
     }
 
     @Test
@@ -407,7 +419,7 @@ internal class JsonGenerationTest {
         val json = JsonParser.parseString(jsonFixture("required-trees-missing-tree")).asJsonObject
 
         // When / Then
-        assertThrows(JsonParseException::class.java) { RequiredTreesJsonAdapter.fromJsonObject(json) }
+        assertThrows(JsonParseException::class.java) { RequiredTrees.fromJsonObject(json) }
     }
 
     @Test
@@ -416,8 +428,8 @@ internal class JsonGenerationTest {
         val json = JsonParser.parseString(jsonFixture("required-trees-null")).asJsonObject
 
         // When
-        val result = RequiredTreesJsonAdapter.fromJsonObject(json)
-        val serialized = RequiredTreesJsonAdapter.toJson(result)
+        val result = RequiredTrees.fromJsonObject(json)
+        val serialized = result.toJson()
 
         // Then
         assertThat(result.anyValue).isSameAs(JsonNull.INSTANCE)

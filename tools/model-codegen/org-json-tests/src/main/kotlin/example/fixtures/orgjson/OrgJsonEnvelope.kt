@@ -7,10 +7,11 @@
 package example.fixtures.orgjson
 
 import com.datadog.android.model.codegen.annotations.AdditionalProperties
+import com.datadog.android.model.codegen.annotations.ConstructorVisibility
 import com.datadog.android.model.codegen.annotations.ModelCodegen
 
-@ModelCodegen(json = true)
-internal data class OrgJsonEnvelope(
+@ModelCodegen(json = true, name = "OrgJsonEnvelope", constructorVisibility = ConstructorVisibility.PUBLIC)
+private data class OrgJsonEnvelopeSpec(
     val name: String,
     val optional: String?,
     @AdditionalProperties val extras: Map<String, Any?>

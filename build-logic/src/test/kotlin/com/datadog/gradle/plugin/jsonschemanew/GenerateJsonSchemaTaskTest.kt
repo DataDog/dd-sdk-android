@@ -42,14 +42,29 @@ internal class GenerateJsonSchemaTaskTest {
         // Then
         val output = testedTask.destinationGenDirectory.get().asFile.resolve("com/example/model")
         assertThat(output.resolve("First.kt").readText())
-            .contains("class First internal constructor", "object JsonAdapter")
-            .doesNotContain("class Builder")
+            .contains(
+                "class First internal constructor",
+                "public fun toJson(): JsonElement",
+                "public companion object",
+                "@JvmStatic",
+                "public fun fromJson(json: String): First"
+            )
+            .doesNotContain("class Builder", "object JsonAdapter")
         assertThat(output.resolve("Second.kt").readText())
             .contains("class Second private constructor", "class Builder")
-            .doesNotContain("object JsonAdapter")
+            .doesNotContain("fun toJson(", "fun fromJson", "object JsonAdapter")
         assertThat(output.resolve("Plain.kt").readText())
             .contains("class Plain")
-            .doesNotContain("private constructor", "internal constructor", "class Builder", "object JsonAdapter")
+            .doesNotContain(
+                "private constructor",
+                "internal constructor",
+                "class Builder",
+                "fun toJson(",
+                "fun fromJson",
+                "object JsonAdapter"
+            )
+        assertThat(output.walkTopDown().filter { it.isFile && it.name.endsWith("JsonAdapter.kt") }.toList())
+            .isEmpty()
         assertThat(output.resolve("internal/FirstJsonValues.kt")).exists()
     }
 

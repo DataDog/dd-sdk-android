@@ -7,13 +7,13 @@
 package com.datadog.android.model.codegen.annotations
 
 /**
- * Selects JSON adapter generation, a separate model with a builder, or both. Enable at least one option.
+ * Generates a separate model with JSON methods, a builder, or both. Enable at least one option.
  * Unannotated nested models inherit the generation flags and constructor visibility.
  *
- * @param json Generates an internal Gson tree adapter. Used alone, it describes the existing class.
- * @param builder Generates a separate model and fluent builder from this class.
+ * @param json Adds public Gson tree serialization and parsing methods to the generated model.
+ * @param builder Adds a fluent builder to the generated model.
  * @param name Names the generated model; empty appends `Impl` to the source root name.
- * @param constructorVisibility Controls generated primary constructors; existing constructors are unchanged.
+ * @param constructorVisibility Controls the generated model's primary constructor.
  */
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.SOURCE)

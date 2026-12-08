@@ -43,7 +43,7 @@ internal class NewModelSerializationTest {
 
         // When
         val user = NewViewEvent.Usr.Builder().setId(fakeId).setAdditionalProperties(extras).build()
-        val result = NewViewEvent.Usr.JsonAdapter.toJson(user).asJsonObject
+        val result = user.toJson().asJsonObject
 
         // Then
         assertThat(result).isEqualTo(expected)
@@ -77,8 +77,8 @@ internal class NewModelSerializationTest {
         val expected = ViewEvent.Usr.fromJsonObject(json)
 
         // When
-        val result = NewViewEvent.Usr.JsonAdapter.fromJsonObject(json)
-        val reencoded = NewViewEvent.Usr.JsonAdapter.toJson(result)
+        val result = NewViewEvent.Usr.fromJsonObject(json)
+        val reencoded = result.toJson()
 
         // Then
         assertThat(result.id).isEqualTo(fakeId)
@@ -103,10 +103,10 @@ internal class NewModelSerializationTest {
         // When
         val text = NewResourceEvent.Graphql.Error.Path.String.Builder(fakeValue).build()
         val index = NewResourceEvent.Graphql.Error.Path.Long.Builder(fakeIndex).build()
-        val textJson = NewResourceEvent.Graphql.Error.Path.JsonAdapter.toJson(text)
-        val indexJson = NewResourceEvent.Graphql.Error.Path.JsonAdapter.toJson(index)
-        val decodedText = NewResourceEvent.Graphql.Error.Path.JsonAdapter.fromJsonElement(textJson)
-        val decodedIndex = NewResourceEvent.Graphql.Error.Path.JsonAdapter.fromJsonElement(indexJson)
+        val textJson = text.toJson()
+        val indexJson = index.toJson()
+        val decodedText = NewResourceEvent.Graphql.Error.Path.fromJsonElement(textJson)
+        val decodedIndex = NewResourceEvent.Graphql.Error.Path.fromJsonElement(indexJson)
 
         // Then
         assertThat(textJson).isEqualTo(expectedText)

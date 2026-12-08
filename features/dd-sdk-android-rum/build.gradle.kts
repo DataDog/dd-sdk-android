@@ -181,11 +181,16 @@ val generateNewRumModels = tasks.register<GenerateJsonSchemaTask>("generateNewRu
     inputDir.set(layout.projectDirectory.dir("src/main/json/rum"))
     inputFiles.set(
         rumModelNames.map { (file, name) ->
+            val generateBuilder = file != "view_update-schema.json"
             file to ModelCodegenConfig(
                 json = true,
-                builder = true,
+                builder = generateBuilder,
                 name = "New$name",
-                constructorVisibility = ConstructorVisibility.PRIVATE
+                constructorVisibility = if (generateBuilder) {
+                    ConstructorVisibility.PRIVATE
+                } else {
+                    ConstructorVisibility.PUBLIC
+                }
             )
         }
     )

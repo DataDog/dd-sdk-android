@@ -7,6 +7,7 @@
 package example.fixtures
 
 import com.datadog.android.model.codegen.annotations.AdditionalProperties
+import com.datadog.android.model.codegen.annotations.ConstructorVisibility
 import com.datadog.android.model.codegen.annotations.JsonConstant
 import com.datadog.android.model.codegen.annotations.JsonEnumValue
 import com.datadog.android.model.codegen.annotations.JsonName
@@ -59,8 +60,8 @@ private data class Event(
 @ModelCodegen(builder = true)
 private data class Shared(val value: String)
 
-@ModelCodegen(json = true)
-internal data class InternalRecord(
+@ModelCodegen(json = true, name = "InternalRecord")
+private data class InternalRecordSpec(
     @JsonName("item_count") val count: Long = 999,
     val label: String? = "constructor default",
     val numbers: List<Number>,
@@ -70,44 +71,44 @@ internal data class InternalRecord(
     data class Nested(val enabled: Boolean)
 }
 
-@ModelCodegen(json = true)
-internal data class TypedExtras(
+@ModelCodegen(json = true, name = "TypedExtras")
+private data class TypedExtrasSpec(
     @JsonName("wire_name") val name: String?,
     @AdditionalProperties val values: MutableMap<String, Long>
 )
 
-@ModelCodegen(json = true)
-internal sealed interface Untagged {
-    data class Named(val name: String) : Untagged
-    data class Sized(val size: Long) : Untagged
+@ModelCodegen(json = true, name = "Untagged")
+private sealed interface UntaggedSpec {
+    data class Named(val name: String) : UntaggedSpec
+    data class Sized(val size: Long) : UntaggedSpec
 }
 
-@ModelCodegen(json = true)
-internal sealed interface Ambiguous {
-    data class First(val value: String) : Ambiguous
-    data class Second(val value: String) : Ambiguous
+@ModelCodegen(json = true, name = "Ambiguous")
+private sealed interface AmbiguousSpec {
+    data class First(val value: String) : AmbiguousSpec
+    data class Second(val value: String) : AmbiguousSpec
 }
 
-@ModelCodegen(json = true)
-internal sealed class Tagged {
-    data class Named(val name: String) : Tagged() {
+@ModelCodegen(json = true, name = "Tagged")
+private sealed class TaggedSpec {
+    data class Named(val name: String) : TaggedSpec() {
         @JsonConstant("\"named\"")
         val kind: String = "named"
     }
-    data class Sized(val size: Long) : Tagged() {
+    data class Sized(val size: Long) : TaggedSpec() {
         @JsonConstant("\"sized\"")
         val kind: String = "sized"
     }
 }
 
-@ModelCodegen(json = true)
-internal data class WeirdNames(
+@ModelCodegen(json = true, name = "WeirdNames", constructorVisibility = ConstructorVisibility.PUBLIC)
+private data class WeirdNamesSpec(
     @JsonName("json\"key") val `when`: String,
     @AdditionalProperties val extras: Map<String, Any?>
 )
 
-@ModelCodegen(json = true)
-internal data class ConstantArgument(
+@ModelCodegen(json = true, name = "ConstantArgument")
+private data class ConstantArgumentSpec(
     @JsonConstant("\"constant\"") val type: String,
     val value: String
 )
@@ -118,39 +119,39 @@ private sealed class LegacyPath {
     data class Long(@JsonValue val item: kotlin.Long) : LegacyPath()
 }
 
-@ModelCodegen(json = true)
-internal data class NumericConstant(
+@ModelCodegen(json = true, name = "NumericConstant")
+private data class NumericConstantSpec(
     @JsonConstant("1") val fixed: Number,
     val value: String
 )
 
-@ModelCodegen(json = true)
-internal data class OnlyExtras(@AdditionalProperties val anyName: Map<String, Any?>)
+@ModelCodegen(json = true, name = "OnlyExtras")
+private data class OnlyExtrasSpec(@AdditionalProperties val anyName: Map<String, Any?>)
 
-@ModelCodegen(json = true)
-internal data class ComplexCollections(
+@ModelCodegen(json = true, name = "ComplexCollections", constructorVisibility = ConstructorVisibility.PUBLIC)
+private data class ComplexCollectionsSpec(
     val matrix: List<List<Long>>,
     val maps: List<Map<String, List<Long?>>>,
     @AdditionalProperties val flags: Map<String, Boolean>
 )
 
-@ModelCodegen(json = true)
-internal data class NullConstant(
+@ModelCodegen(json = true, name = "NullConstant")
+private data class NullConstantSpec(
     @JsonConstant("null") val fixed: String?,
     val value: String
 )
 
-@ModelCodegen(json = true)
-internal data class OptionalNullConstant(
+@ModelCodegen(json = true, name = "OptionalNullConstant")
+private data class OptionalNullConstantSpec(
     @JsonConstant("null", required = false) val fixed: String?,
     val value: String
 )
 
 @ModelCodegen(builder = true)
-internal data class MixedChild(val value: String)
+private data class MixedChild(val value: String)
 
-@ModelCodegen(json = true)
-internal data class JsonHolder(val child: MixedChild, val children: List<MixedChild>)
+@ModelCodegen(json = true, name = "JsonHolder", constructorVisibility = ConstructorVisibility.PUBLIC)
+private data class JsonHolderSpec(val child: MixedChild, val children: List<MixedChild>)
 
 @ModelCodegen(json = true, builder = true)
 private sealed interface TopLevelShape
@@ -158,5 +159,11 @@ private sealed interface TopLevelShape
 private data class Circle(val radius: Long) : TopLevelShape
 private data class Rectangle(val width: Long, val height: Long) : TopLevelShape
 
-@ModelCodegen(json = true)
-internal data class RequiredTrees(val anyValue: Any, val tree: JsonElement)
+@ModelCodegen(json = true, name = "RequiredTrees")
+private data class RequiredTreesSpec(val anyValue: Any, val tree: JsonElement)
+
+@ModelCodegen(json = true, name = "EmptyEvent")
+private object EmptyEventSpec {
+    @JsonConstant("\"empty\"")
+    val type: String = "empty"
+}

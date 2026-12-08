@@ -17,6 +17,11 @@ The task writes Kotlin sources under
 including `NewViewEvent` and its nested types. These compile alongside the existing
 legacy `ViewEvent` hierarchy.
 
+`view_update-schema.json` uses public constructors for `NewViewUpdateEvent` and
+its nested models, with builder generation disabled. JSON serialization uses public
+instance `toJson()` methods and public companion parsing methods with `@JvmStatic`
+bridges.
+
 Android variants consume the generation task directly. Normal builds run it when
 needed; generated files are not committed:
 
@@ -38,7 +43,7 @@ for options and schema behavior.
 JSON generation stays disabled. After compiling RUM, inspect
 `build/generated/ksp/debug/kotlin/com/datadog/android/rum/configuration/NewSlowFramesConfiguration.kt`.
 The generated class has a private constructor and a nested `Builder` with five
-setters and `build()`. No JSON adapter is generated for it.
+setters and `build()`. No JSON methods are generated for it.
 
 This example keeps the existing configuration class and SDK usages. Constructor
 defaults and companion declarations are not copied by the processor, so all five

@@ -40,7 +40,7 @@ private class ModelProcessor(
         }
         if (roots.any { !it.validate(enableNewFeatures = true) }) return roots
         if (roots.isEmpty()) return emptyList()
-        val graph = ModelGraph(resolver, logger)
+        val graph = ModelGraph(logger)
         val models = graph.build(roots) ?: return emptyList()
         val dependencies = Dependencies(
             aggregating = true,

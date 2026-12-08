@@ -75,19 +75,16 @@ internal class SchemaModelReaderTest {
         val jsonModels = models.values.filter { it.targetName.topLevelClassName().simpleName == "JsonOnly" }
         val plainModels = models.values.filter { it.targetName.topLevelClassName().simpleName == "Plain" }
         assertThat(builderModels).hasSizeGreaterThan(1).allSatisfy {
-            assertThat(it.generateClass).isTrue()
             assertThat(it.generateBuilder).isTrue()
             assertThat(it.json).isFalse()
             assertThat(it.constructorVisibility).isEqualTo(KModifier.PUBLIC)
         }
         assertThat(jsonModels).hasSizeGreaterThan(1).allSatisfy {
-            assertThat(it.generateClass).isTrue()
             assertThat(it.generateBuilder).isFalse()
             assertThat(it.json).isTrue()
             assertThat(it.constructorVisibility).isEqualTo(KModifier.PRIVATE)
         }
         assertThat(plainModels).hasSizeGreaterThan(1).allSatisfy {
-            assertThat(it.generateClass).isTrue()
             assertThat(it.generateBuilder).isFalse()
             assertThat(it.json).isFalse()
             assertThat(it.constructorVisibility).isEqualTo(KModifier.INTERNAL)

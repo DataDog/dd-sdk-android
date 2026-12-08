@@ -15,7 +15,9 @@ Run the shared model generator from the repository root:
 Sources appear under `build/generated/generateNewSessionReplayModels` in this module,
 in the `com.datadog.android.sessionreplay.model` package. The roots are
 `NewMobileSegment`, `NewResourceHashesEntry`, and `NewResourceMetadata`, alongside
-their nested types, builders, Kotlin factories, and internal JSON adapters.
+their nested types, builders, Kotlin factories, and public JSON methods. Serialize
+with instance `toJson()` methods and parse with companion methods such as
+`NewMobileSegment.fromJson(...)`; parsing methods also have `@JvmStatic` bridges.
 Android builds compile these sources automatically. The existing models and their
 generation task remain in use by the SDK.
 

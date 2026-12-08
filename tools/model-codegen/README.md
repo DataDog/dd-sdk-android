@@ -15,7 +15,7 @@ core has no KSP, Gradle or file-writing dependency.
 
 Three fixture modules compile generated sources and exercise their behavior:
 
-- `integration-tests`: generated models and JSON-only adapters, including nested
+- `integration-tests`: generated models with JSON methods, including nested
   models, enums, constants, additional properties and unions.
 - `builder-only-tests`: builder generation without a Gson runtime dependency.
 - `org-json-tests`: additional-property conversion for JSON containers and null sentinels.
@@ -72,23 +72,24 @@ import com.datadog.android.model.codegen.annotations.ModelCodegen
 private class PointSpec(val x: Long)
 ```
 
-This produces `Point`, its private constructor, `Point.Builder` and an internal
-JSON adapter. `builder = true` generates a new model with a nested builder; without
-an explicit `name`, it appends `Impl` to the source class name. `json = true` adds
-JSON support independently. Both options default to `false`; using the annotation
-without enabling either produces a processor error. Annotated input classes remain
-part of the KSP consumer's compilation.
+This produces `Point`, its private constructor, `Point.Builder` and public JSON
+methods. Annotated classes are templates for new models; without an explicit
+`name`, the generated name appends `Impl` to the source class name. `builder = true`
+adds a nested builder, and `json = true` adds JSON methods independently. Both
+options default to `false`; using the annotation without enabling either produces
+a processor error. Annotated input classes remain part of the KSP consumer's
+compilation.
 
-`@ModelCodegen(json = true)` adds an internal adapter for the existing class. This
-supports internal data classes with accessible
-constructors. Generated JSON adapters use Gson and include their conversion support
-code. Consumers provide Gson and `org.json`; Android supplies `org.json` through the
-platform, and JVM fixtures declare it as a dependency.
+`@ModelCodegen(json = true)` generates a new model with JSON methods and no builder.
+It does not add serialization to the original handwritten class. Generated JSON
+methods use Gson and include their conversion support code. Consumers provide Gson
+and `org.json`; Android supplies `org.json` through the platform, and JVM fixtures
+declare it as a dependency.
 
 Generated models have private constructors by default. Set `constructorVisibility`
 to `ConstructorVisibility.INTERNAL` or `ConstructorVisibility.PUBLIC` to allow direct
-construction. Unannotated nested models inherit that setting. JSON-only generation
-leaves the existing class and its constructor unchanged.
+construction. Unannotated nested models inherit that setting. JSON readers can
+invoke the generated private constructor from the model's companion.
 
 Builders take all required properties in alphabetical order in their constructor.
 Required properties keep their non-null types; nullable properties start as `null`,
@@ -117,14 +118,19 @@ are not copied into generated models.
 
 ## Construction and output
 
-`ModelSpec.generateClass` controls whether a model is emitted; `generateBuilder` and
-`json` control builders and adapters independently. IR constructors have no default
-arguments; callers explicitly provide all options. The schema frontend takes
-constructor visibility from each root's `ModelCodegenConfig`; KSP takes it from
-`@ModelCodegen`.
-JSON-only adapters call the existing model's constructor.
+Each `ModelSpec` emits a model; `generateBuilder` and `json` control builders and
+JSON methods independently. IR constructors have no default arguments; callers
+explicitly provide all options. The schema frontend takes constructor visibility
+from each root's `ModelCodegenConfig`; KSP takes it from `@ModelCodegen`.
 
-Generated adapters use explicit Gson tree conversion, including ordered
+Models with JSON enabled expose a public instance `toJson()` method and public
+companion readers with `@JvmStatic` bridges. JSON object models provide `fromJson`,
+`fromJsonObject` and `fromJsonElement`; enums and unions provide `fromJson` and
+`fromJsonElement`. JSON readers and the builder lambda factory share one companion.
+For Kotlin `object` declarations, readers live directly on the object.
+Readers construct models directly rather than going through builders.
+
+Generated JSON methods use explicit Gson tree conversion, including ordered
 first-success union parsing. They do not use Gson reflection. Both frontends
 preserve nested model names and pass wire metadata through the shared graph.
 Readers use direct Gson access for required fields and safe access for optional

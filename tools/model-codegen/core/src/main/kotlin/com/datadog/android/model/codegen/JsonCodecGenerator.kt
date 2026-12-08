@@ -22,28 +22,31 @@ import com.squareup.kotlinpoet.jvm.throws
 
 /** Emits explicit Gson tree codecs; it never asks Gson to reflect over a model. */
 class JsonCodecGenerator(private val jsonSupportName: ClassName) {
-    fun generate(model: ModelSpec, models: Map<ClassName, ModelSpec>): TypeSpec {
+    fun addMembers(
+        generated: TypeSpec.Builder,
+        companion: TypeSpec.Builder,
+        model: ModelSpec,
+        models: Map<ClassName, ModelSpec>
+    ) {
         validate(model)
-        val result = TypeSpec.objectBuilder(adapterName(model).simpleName)
-            .addModifiers(KModifier.INTERNAL)
-            .addFunction(stringReader(model))
+        companion.addFunction(stringReader(model))
         when (model.kind) {
             ModelKind.SEALED_CLASS, ModelKind.SEALED_INTERFACE -> {
-                result.addFunction(unionWriter(model, models))
-                result.addFunction(unionReader(model, models))
+                generated.addFunction(writer(model, models).addModifiers(KModifier.ABSTRACT).build())
+                companion.addFunction(unionReader(model, models))
             }
             ModelKind.ENUM -> {
-                result.addFunction(enumWriter(model))
-                result.addFunction(enumReader(model))
+                generated.addFunction(enumWriter(model, models))
+                companion.addFunction(enumReader(model))
             }
             else -> {
                 val scalar = model.properties.singleOrNull { it.jsonValue }
                 if (scalar != null) {
-                    result.addFunction(valueWriter(model, scalar, models))
-                    result.addFunction(valueReader(model, scalar, models))
+                    generated.addFunction(valueWriter(model, scalar, models))
+                    companion.addFunction(valueReader(model, scalar, models))
                 } else {
                     if (model.properties.any { it.additionalProperties }) {
-                        result.addProperty(
+                        companion.addProperty(
                             PropertySpec.builder(
                                 "reservedNames",
                                 ClassName("kotlin.collections", "Set").parameterizedBy(STRING),
@@ -53,13 +56,12 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
                                 .build()
                         )
                     }
-                    result.addFunction(objectWriter(model, models))
-                    result.addFunction(objectReader(model, models))
-                    result.addFunction(objectElementReader(model))
+                    generated.addFunction(objectWriter(model, models))
+                    companion.addFunction(objectReader(model, models))
+                    companion.addFunction(objectElementReader(model))
                 }
             }
         }
-        return result.build()
     }
 
     private fun validate(model: ModelSpec) {
@@ -103,8 +105,9 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
     }
 
     private fun objectWriter(model: ModelSpec, models: Map<ClassName, ModelSpec>): FunSpec {
-        val function = writer(model).addStatement("val json = %T()", jsonObject)
+        val function = writer(model, models).addStatement("val json = %T()", jsonObject)
         model.properties.filterNot { it.abstract || it.additionalProperties }.forEach { property ->
+            val value = code("this@%N.%N", model.targetName.simpleName, property.name)
             when {
                 property.constant != null -> function.addStatement(
                     "json.add(%S, %L)",
@@ -117,7 +120,7 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
                     jsonNull
                 )
                 property.type.isNullable -> {
-                    function.beginControlFlow("value.%N?.let { propertyValue ->", property.name)
+                    function.beginControlFlow("%L?.let { propertyValue ->", value)
                     function.addStatement(
                         "json.add(%S, %L)",
                         property.jsonName,
@@ -128,14 +131,14 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
                 else -> function.addStatement(
                     "json.add(%S, %L)",
                     property.jsonName,
-                    writeValue(property.type, code("value.%N", property.name), models)
+                    writeValue(property.type, value, models)
                 )
             }
         }
         model.properties.singleOrNull { it.additionalProperties }?.let { extras ->
             val valueType = mapValue(extras.type)
-            function.beginControlFlow("for ((key, extraValue) in value.%N)", extras.name)
-            function.beginControlFlow("if (key !in reservedNames)")
+            function.beginControlFlow("for ((key, extraValue) in this.%N)", extras.name)
+            function.beginControlFlow("if (key !in %T.reservedNames)", model.targetName)
             function.addStatement("json.add(key, %L)", writeValue(valueType, code("extraValue"), models))
             function.endControlFlow().endControlFlow()
         }
@@ -210,8 +213,11 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
     }
 
     private fun valueWriter(model: ModelSpec, property: PropertyModel, models: Map<ClassName, ModelSpec>): FunSpec =
-        writer(model)
-            .addStatement("return %L", writeValue(property.type, code("value.%N", property.name), models))
+        writer(model, models)
+            .addStatement(
+                "return %L",
+                writeValue(property.type, code("this@%N.%N", model.targetName.simpleName, property.name), models)
+            )
             .build()
 
     private fun valueReader(model: ModelSpec, property: PropertyModel, models: Map<ClassName, ModelSpec>): FunSpec {
@@ -247,9 +253,9 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
         return function.build()
     }
 
-    private fun enumWriter(model: ModelSpec): FunSpec {
+    private fun enumWriter(model: ModelSpec, models: Map<ClassName, ModelSpec>): FunSpec {
         require(model.enumEntries.isNotEmpty()) { "${model.sourceName}: an enum must have entries." }
-        val function = writer(model).beginControlFlow("return when (value)")
+        val function = writer(model, models).beginControlFlow("return when (this)")
         model.enumEntries.forEach { entry ->
             function.addStatement("%T.%N -> %L", model.targetName, entry.name, jsonLiteral(entry.json))
         }
@@ -281,22 +287,13 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
         return function.endControlFlow().build()
     }
 
-    private fun unionWriter(model: ModelSpec, models: Map<ClassName, ModelSpec>): FunSpec {
-        require(model.variants.isNotEmpty()) { "${model.sourceName}: a JSON union needs concrete subclasses." }
-        val function = writer(model).beginControlFlow("return when (value)")
-        model.variants.forEach { variant ->
-            val nested = requireModel(variant, models)
-            function.addStatement("is %T -> %T.toJson(value)", variant, adapterName(nested))
-        }
-        return function.endControlFlow().build()
-    }
-
     private fun unionReader(model: ModelSpec, models: Map<ClassName, ModelSpec>): FunSpec {
+        require(model.variants.isNotEmpty()) { "${model.sourceName}: a JSON union needs concrete subclasses." }
         val function = reader("fromJsonElement", model).addParameter("json", jsonElement)
             .addStatement("val errors = mutableListOf<%T>()", jsonParseException)
         model.variants.forEach { variant ->
             function.beginControlFlow("try")
-                .addStatement("return %T.fromJsonElement(json)", adapterName(requireModel(variant, models)))
+                .addStatement("return %T.fromJsonElement(json)", requireModel(variant, models).targetName)
                 .nextControlFlow("catch (error: %T)", jsonParseException)
                 .addStatement("errors.add(error)")
                 .endControlFlow()
@@ -314,7 +311,7 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
         if (isNothing(property.type)) return code("null")
         val enum = modelFor(property.type, models)?.takeIf { it.kind == ModelKind.ENUM }
         if (enum != null && enum.enumEntries.any { JsonParser.parseString(it.json).isJsonNull }) {
-            return code("%T.fromJsonElement(%L ?: %T.INSTANCE)", adapterName(enum), getter, jsonNull)
+            return code("%T.fromJsonElement(%L ?: %T.INSTANCE)", enum.targetName, getter, jsonNull)
         }
         if (property.type.isNullable) {
             return code(
@@ -374,7 +371,10 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
                     writeValue(item, code("%N", itemName), models, depth + 1)
                 )
             }
-            else -> code("%T.toJson(%L)", adapterName(requireModel(resolved, models)), value)
+            else -> {
+                requireModel(resolved, models)
+                code("%L.toJson()", value)
+            }
         }
     }
 
@@ -425,7 +425,7 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
                     readValue(item, code("entry.value"), models)
                 )
             }
-            else -> code("%T.fromJsonElement(%L)", adapterName(requireModel(resolved, models)), json)
+            else -> code("%T.fromJsonElement(%L)", requireModel(resolved, models).targetName, json)
         }
     }
 
@@ -440,8 +440,7 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
         if (model.kind == ModelKind.OBJECT) return code("%T", model.targetName)
         val result = CodeBlock.builder().add("%T(\n", model.targetName).indent()
         model.properties.filter {
-            it.constructorParameter && !it.abstract &&
-                (!model.generateClass || it.constant == null)
+            it.constructorParameter && !it.abstract && it.constant == null
         }
             .forEach { property -> result.add("%N = %L,\n", property.name, value(property)) }
         return result.unindent().add(")").build()
@@ -469,10 +468,13 @@ class JsonCodecGenerator(private val jsonSupportName: ClassName) {
     }
 
     private fun reader(name: String, model: ModelSpec): FunSpec.Builder = FunSpec.builder(name)
+        .addAnnotation(JvmStatic::class)
         .returns(model.targetName).throws(jsonParseException)
 
-    private fun writer(model: ModelSpec): FunSpec.Builder = FunSpec.builder("toJson")
-        .addParameter("value", model.targetName).returns(jsonElement)
+    private fun writer(model: ModelSpec, models: Map<ClassName, ModelSpec>): FunSpec.Builder =
+        FunSpec.builder("toJson").returns(jsonElement).apply {
+            if (model.supertypes.any { models[it.name]?.json == true }) addModifiers(KModifier.OVERRIDE)
+        }
 
     private fun modelFor(type: TypeName, models: Map<ClassName, ModelSpec>): ModelSpec? =
         (unproject(type).copy(nullable = false) as? ClassName)?.let { models[it] }

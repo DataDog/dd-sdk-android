@@ -218,7 +218,6 @@ internal class SchemaModelMapper(
             sourceName = name,
             targetName = name,
             kind = kind,
-            generateClass = true,
             json = config.json,
             visibility = KModifier.PUBLIC,
             properties = properties,

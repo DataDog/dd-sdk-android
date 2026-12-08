@@ -3,7 +3,7 @@
 This package provides the Gradle task for the
 [shared model generator](../../../../../../../../../tools/model-codegen/README.md).
 The schema frontend produces a shared model graph; the KotlinPoet backend emits
-final models, builders and internal Gson tree adapters. It does not emit annotated
+final models, builders and public Gson tree serialization methods. It does not emit annotated
 Kotlin templates or run KSP.
 
 ## RUM experiment
@@ -81,11 +81,14 @@ span multiple folders. Use a dedicated
 failed parsing or emission leaves its previous contents intact. An empty root list
 clears previously generated output.
 
-Every selected schema emits a model. `builder` and `json` enable its builder and JSON
-adapter independently, including nested models. With both disabled, generation
+Every selected schema emits a model. `builder` and `json` enable its builder and
+public JSON methods independently, including nested models. With both disabled, generation
 emits classes only; choose `INTERNAL` or `PUBLIC` constructors for direct construction.
 JSON support code is generated automatically, including `org.json` conversion.
-Generated JSON adapters require Gson and `org.json` in the consuming compilation.
+Generated JSON methods require Gson and `org.json` in the consuming compilation.
+Serialization uses instance `toJson()` methods; parsing uses public companion
+methods with `@JvmStatic` bridges. JSON readers share the companion with any builder
+lambda factory and call the model constructor directly.
 
 ## Schema behavior
 

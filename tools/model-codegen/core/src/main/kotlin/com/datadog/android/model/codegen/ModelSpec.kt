@@ -10,7 +10,7 @@ import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.TypeName
 
-/** Kotlin declaration shape to generate, or to describe when generating only a JSON adapter. */
+/** Kotlin declaration shape to generate. */
 enum class ModelKind { CLASS, SEALED_CLASS, SEALED_INTERFACE, ENUM, OBJECT }
 
 /** A fixed property value that JSON writers emit and readers validate. */
@@ -21,7 +21,7 @@ data class ConstantSpec(
     val required: Boolean
 )
 
-/** A property's Kotlin shape and JSON mapping, shared by model, builder, and adapter generation. */
+/** A property's Kotlin shape and JSON mapping, shared by model, builder, and JSON generation. */
 data class PropertyModel(
     /** Kotlin name used for the property, constructor argument, and builder setter. */
     val name: String,
@@ -41,7 +41,7 @@ data class PropertyModel(
     val constant: ConstantSpec?,
     /** Marks a constructor property; fixed values are omitted from generated constructors. */
     val constructorParameter: Boolean,
-    /** A contract property implemented by subclasses, so this type's adapter skips it. */
+    /** A contract property implemented by subclasses, so this type's JSON methods skip it. */
     val abstract: Boolean,
     /** Adds `override` to satisfy an inherited property declaration. */
     val overrides: Boolean
@@ -69,11 +69,9 @@ data class ModelSpec(
     val sourceName: ClassName,
     /** Name used in emitted Kotlin and as this model's key in the graph. */
     val targetName: ClassName,
-    /** Selects which Kotlin declaration shape to generate or adapt. */
+    /** Selects which Kotlin declaration shape to generate. */
     val kind: ModelKind,
-    /** Whether to emit the model declaration itself or refer to an existing type. */
-    val generateClass: Boolean,
-    /** Whether to generate a JSON adapter for this type. */
+    /** Whether to generate public JSON methods for this type. */
     val json: Boolean,
     /** Visibility of the emitted model declaration, such as public or internal. */
     val visibility: KModifier,
@@ -94,13 +92,3 @@ data class ModelSpec(
     /** Primary constructor visibility, for example private to require use of a builder. */
     val constructorVisibility: KModifier
 )
-
-/** Whether the adapter lives inside the generated model rather than in a separate file. */
-fun hasNestedAdapter(model: ModelSpec): Boolean = model.generateClass && model.kind != ModelKind.SEALED_INTERFACE
-
-/** Adapter name shared by its declaration and references from other adapters. */
-fun adapterName(model: ModelSpec): ClassName = if (hasNestedAdapter(model)) {
-    model.targetName.nestedClass("JsonAdapter")
-} else {
-    ClassName(model.targetName.packageName, model.targetName.simpleNames.joinToString("_") + "JsonAdapter")
-}

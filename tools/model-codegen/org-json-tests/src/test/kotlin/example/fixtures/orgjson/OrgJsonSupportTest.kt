@@ -40,7 +40,7 @@ internal class OrgJsonSupportTest {
         val expected = JsonParser.parseString(jsonFixture("org-json-containers-01"))
 
         // When
-        val result = OrgJsonEnvelopeJsonAdapter.toJson(source).asJsonObject
+        val result = source.toJson().asJsonObject
 
         // Then
         assertThat(result).isEqualTo(expected)
@@ -54,8 +54,8 @@ internal class OrgJsonSupportTest {
         val json = JsonParser.parseString(jsonFixture("raw-gson-extras-01")).asJsonObject
 
         // When
-        val restored = OrgJsonEnvelopeJsonAdapter.fromJsonObject(json)
-        val serialized = OrgJsonEnvelopeJsonAdapter.toJson(restored)
+        val restored = OrgJsonEnvelope.fromJsonObject(json)
+        val serialized = restored.toJson()
 
         // Then
         assertThat(restored.extras.keys).containsExactlyInAnyOrder("obj", "list", "nil")

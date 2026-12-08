@@ -40,8 +40,8 @@ internal class StableNamesTest {
         ).build()
 
         // When
-        val json = StableEvent.JsonAdapter.toJson(source)
-        val restored: StableEvent = StableEvent.JsonAdapter.fromJsonElement(json)
+        val json = source.toJson()
+        val restored: StableEvent = StableEvent.fromJsonElement(json)
 
         // Then
         assertThat(restored.child.value).isEqualTo("child")

@@ -29,6 +29,7 @@ internal class BuilderGenerator(private val jsonGenerator: JsonCodecGenerator) {
             ModelKind.OBJECT -> TypeSpec.objectBuilder(model.targetName)
             ModelKind.CLASS -> TypeSpec.classBuilder(model.targetName)
         }.addModifiers(model.visibility)
+        val companion = TypeSpec.companionObjectBuilder()
         model.doc?.trimIndent()?.takeIf { it.isNotBlank() }?.let { generated.addKdoc("%L\n", it) }
         model.supertypes.forEach { parent ->
             if (parent.isInterface) {
@@ -37,29 +38,47 @@ internal class BuilderGenerator(private val jsonGenerator: JsonCodecGenerator) {
                 generated.superclass(parent.name)
             }
         }
-        when (model.kind) {
-            ModelKind.ENUM -> model.enumEntries.forEach { generated.addEnumConstant(it.name) }
-            ModelKind.CLASS -> addConcreteMembers(generated, model)
-            ModelKind.SEALED_CLASS, ModelKind.SEALED_INTERFACE -> model.properties.forEach { property ->
-                val modifiers = mutableListOf(KModifier.ABSTRACT)
-                if (property.overrides) modifiers += KModifier.OVERRIDE
-                generated.addProperty(
-                    PropertySpec.builder(property.name, property.type, *modifiers.toTypedArray())
-                        .mutable(property.mutable).build()
-                )
+        val builder = when (model.kind) {
+            ModelKind.ENUM -> {
+                model.enumEntries.forEach { generated.addEnumConstant(it.name) }
+                null
             }
-            ModelKind.OBJECT -> model.properties.filter { it.constant != null }.forEach { property ->
-                generated.addProperty(constantProperty(property))
+            ModelKind.CLASS -> addConcreteMembers(generated, companion, model)
+            ModelKind.SEALED_CLASS, ModelKind.SEALED_INTERFACE -> {
+                model.properties.forEach { property ->
+                    val modifiers = mutableListOf(KModifier.ABSTRACT)
+                    if (property.overrides) modifiers += KModifier.OVERRIDE
+                    generated.addProperty(
+                        PropertySpec.builder(property.name, property.type, *modifiers.toTypedArray())
+                            .mutable(property.mutable).build()
+                    )
+                }
+                null
+            }
+            ModelKind.OBJECT -> {
+                model.properties.filter { it.constant != null }.forEach { property ->
+                    generated.addProperty(constantProperty(property))
+                }
+                null
             }
         }
         model.children.forEach { name ->
-            models[name]?.takeIf { it.generateClass }?.let { generated.addType(generate(it, models)) }
+            models[name]?.let { generated.addType(generate(it, models)) }
         }
-        if (model.json && hasNestedAdapter(model)) generated.addType(jsonGenerator.generate(model, models))
+        if (model.json) {
+            val readers = if (model.kind == ModelKind.OBJECT) generated else companion
+            jsonGenerator.addMembers(generated, readers, model, models)
+        }
+        if ((model.json && model.kind != ModelKind.OBJECT) || builder != null) generated.addType(companion.build())
+        builder?.let { generated.addType(it) }
         return generated.build()
     }
 
-    private fun addConcreteMembers(generated: TypeSpec.Builder, model: ModelSpec) {
+    private fun addConcreteMembers(
+        generated: TypeSpec.Builder,
+        companion: TypeSpec.Builder,
+        model: ModelSpec
+    ): TypeSpec? {
         val constructorProperties = model.properties.filter { it.constant == null && it.constructorParameter }
         val constructor = FunSpec.constructorBuilder().addModifiers(model.constructorVisibility)
         constructorProperties.forEach { property ->
@@ -76,7 +95,7 @@ internal class BuilderGenerator(private val jsonGenerator: JsonCodecGenerator) {
         generated.primaryConstructor(constructor.build())
         model.properties.filter { it.constant != null }.forEach { generated.addProperty(constantProperty(it)) }
 
-        if (!model.generateBuilder) return
+        if (!model.generateBuilder) return null
 
         val builderName = model.targetName.nestedClass("Builder")
         val builder = TypeSpec.classBuilder(builderName)
@@ -122,12 +141,8 @@ internal class BuilderGenerator(private val jsonGenerator: JsonCodecGenerator) {
             FunSpec.builder("build").returns(model.targetName)
                 .addCode(buildBody.unindent().add(")\n").build()).build()
         )
-        generated.addType(
-            TypeSpec.companionObjectBuilder()
-                .addFunction(factory(model, builderName, requiredProperties))
-                .build()
-        )
-        generated.addType(builder.build())
+        companion.addFunction(factory(model, builderName, requiredProperties))
+        return builder.build()
     }
 
     private fun factory(model: ModelSpec, builderName: ClassName, requiredProperties: List<PropertyModel>): FunSpec {
