@@ -13,7 +13,6 @@ import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.sessionreplay.internal.exception.InvalidPayloadFormatException
 import okhttp3.RequestBody
-import okio.Buffer
 import java.util.UUID
 
 internal class SegmentRequestFactory(
@@ -71,11 +70,8 @@ internal class SegmentRequestFactory(
     }
 
     private fun extractByteArrayFromBody(body: RequestBody): ByteArray {
-        val buffer = Buffer()
         @Suppress("UnsafeThirdPartyFunctionCall")
-        body.writeTo(buffer)
-        @Suppress("UnsafeThirdPartyFunctionCall")
-        return buffer.readByteArray()
+        return body.toByteArray()
     }
 
     // endregion
