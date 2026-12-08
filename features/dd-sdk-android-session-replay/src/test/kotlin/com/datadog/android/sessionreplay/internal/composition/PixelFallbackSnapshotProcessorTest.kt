@@ -54,6 +54,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.lang.ref.WeakReference
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -857,6 +858,25 @@ internal class PixelFallbackSnapshotProcessorTest {
             PixelFallbackSnapshotProcessor.IGNORED_DETECTION_MESSAGE,
             onlyOnce = true
         )
+    }
+
+    @Test
+    fun `M not keep the snapshot reachable W process { the detection goes on after the timeout }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        var runningDetection: ((TextDetectionOutcome) -> Unit)? = null
+        val testedProcessor = createProcessor(textDetector { _, onComplete -> runningDetection = onComplete })
+        val callbackOwner = processWithCallbackOwner(fixture, testedProcessor)
+
+        // When
+        fakeScheduler.scheduled.last().second()
+        repeat(GC_ROUNDS) { System.gc() }
+
+        // Then
+        assertThat(runningDetection).isNotNull()
+        assertThat(callbackOwner.get()).isNull()
     }
 
     @Test
@@ -2006,6 +2026,24 @@ internal class PixelFallbackSnapshotProcessorTest {
         return Processed(work, results)
     }
 
+    // The owner is only reachable through the processing callback, which the snapshot's captures hold.
+    private fun processWithCallbackOwner(
+        fixture: Fixture,
+        testedProcessor: PixelFallbackSnapshotProcessor
+    ): WeakReference<Any> {
+        val owner = Any()
+        testedProcessor.process(
+            SnapshotProcessingRequest(
+                generationContext(FAKE_DEADLINE_NS),
+                fixture.snapshot,
+                listOf(fixture.pending),
+                fixture.identityFactory
+            ),
+            SnapshotProcessingCallback { owner.hashCode() }
+        )
+        return WeakReference(owner)
+    }
+
     private fun textDetector(
         detect: (Bitmap, (TextDetectionOutcome) -> Unit) -> Unit
     ): TextDetector = object : TextDetector {
@@ -2039,5 +2077,6 @@ internal class PixelFallbackSnapshotProcessorTest {
     private companion object {
         const val FAKE_DEADLINE_NS = 1_000_000_000L
         const val FAKE_NOW_NS = 400_000_000L
+        const val GC_ROUNDS = 5
     }
 }

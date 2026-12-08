@@ -285,12 +285,17 @@ internal class PixelFallbackSnapshotProcessor(
         private val capture: PendingPixelCapture,
         private val identityFactory: CompositionIdentityFactory,
         private val token: CaptureWorkToken,
-        private val onOutcome: (PixelOutcome) -> Unit
+        onOutcome: (PixelOutcome) -> Unit
     ) : InFlightDetections.Follower {
         // A capture that skips detection has none to wait for, so the timeout never applies to it.
         @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
         private val stage = AtomicReference(if (capture.skipsTextDetection) Stage.RESOLVING else Stage.PENDING)
         private val detectionReported = AtomicBoolean(false)
+
+        // Reaches the whole snapshot, so it is dropped once delivered: a detection that goes on after this capture
+        // has its outcome, only to remember the result, then keeps no more than this capture reachable. Only the
+        // thread that moves the stage to DONE touches it.
+        private var onOutcome: ((PixelOutcome) -> Unit)? = onOutcome
 
         // The detection that this capture started, which only it may end.
         @Volatile
@@ -315,7 +320,7 @@ internal class PixelFallbackSnapshotProcessor(
         fun failClosedIfUndetected() {
             if (advance(Stage.PENDING, Stage.DONE) || advance(Stage.DETECTING, Stage.DONE)) {
                 waitingFor?.unfollow(this)
-                onOutcome(failedOutcome())
+                deliver(failedOutcome())
             }
         }
 
@@ -473,7 +478,13 @@ internal class PixelFallbackSnapshotProcessor(
         private fun resolve(outcome: PixelOutcome) {
             @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
             val previous = stage.getAndSet(Stage.DONE)
-            if (previous != Stage.DONE) onOutcome(outcome)
+            if (previous != Stage.DONE) deliver(outcome)
+        }
+
+        private fun deliver(outcome: PixelOutcome) {
+            val receiver = onOutcome ?: return
+            onOutcome = null
+            receiver(outcome)
         }
 
         @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts these non-null stages.
