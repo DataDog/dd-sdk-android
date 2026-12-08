@@ -13,23 +13,6 @@ including a retry built from the same stored batch. No emulator or live backend 
   :reliability:single-fit:flags:testReleaseUnitTest
 ```
 
-## Run against exact release AARs
-
-Build both modules, copy their artifacts to one directory, and select that directory for the
-integration test dependencies. This replaces the two Flags project dependencies with the supplied
-AARs; the core and RUM test dependencies remain local projects.
-
-```sh
-./gradlew :features:dd-sdk-android-flags:assembleRelease \
-  :features:dd-sdk-android-flags-openfeature:assembleRelease
-mkdir -p /tmp/flags-artifacts
-cp features/dd-sdk-android-flags/build/outputs/aar/dd-sdk-android-flags-release.aar /tmp/flags-artifacts/
-cp features/dd-sdk-android-flags-openfeature/build/outputs/aar/dd-sdk-android-flags-openfeature-release.aar /tmp/flags-artifacts/
-sha256sum /tmp/flags-artifacts/*.aar
-./gradlew :reliability:single-fit:flags:testReleaseUnitTest \
-  -PflagsArtifactDirectory=/tmp/flags-artifacts
-```
-
 `FlagsPrivacyTest` covers direct SDK and OpenFeature evaluation, the five consent states, mixed
 consent before shutdown flush, stable error/default counts, context omission, original assignment
 inputs, offline cache restoration, failed refresh, retry payloads, missing/empty/malformed targeting
@@ -48,7 +31,7 @@ rules-based evaluator, live backend acceptance, or transport retry scheduling co
 
 ## Run on an Android device or emulator
 
-`FlagsPrivacyInstrumentedTest` runs the release SDK and provider on ART with the real SDK core,
+`FlagsPrivacyInstrumentedTest` runs the SDK and provider on ART with the real SDK core,
 file persistence, scheduled aggregation, upload scheduling and a loopback HTTP server. It covers
 five-state consent parsing, protected/full buckets across refresh, stable errors, context omission,
 malformed/empty keys and valid Unicode in both consent modes, tracking opt-out, periodic upload
@@ -61,28 +44,23 @@ existing test drain hook; the retry cases use normal scheduled uploads.
 With a booted emulator or connected device:
 
 ```sh
-ANDROID_SERIAL=emulator-5554 ./gradlew :reliability:single-fit:flags:connectedReleaseAndroidTest
+ANDROID_SERIAL=emulator-5554 ./gradlew :reliability:single-fit:flags:connectedDebugAndroidTest
 ```
 
-CI builds the native/provider release AARs once on Linux in `test:build-instrumented-apks`,
-then builds the privacy test APK using those copied AARs through `-PflagsArtifactDirectory`.
-The job retains both AARs and the APK as artifacts, with their SHA-256 hashes recorded in
-`build/flags-device-artifacts/SHA256SUMS`.
-The macOS `test-pyramid:core-it-and-ndk` job verifies those hashes and uses
+CI builds the privacy test APK on Linux in `test:build-instrumented-apks` and retains it as an
+artifact. The macOS `test-pyramid:core-it-and-ndk` job uses
 `ci/scripts/run_core_it_and_ndk_apks.py` to run the prebuilt APK on Android API 23, 28 and 37.
 The three emulators run concurrently; each runs core integration and Flags privacy tests, and
 API 37 also runs NDK tests. No Gradle build runs on the emulator host.
 The runner uploads `instrumentation-results-api-{23,28,37}-flags-privacy.xml` and retains the
 corresponding `instrumentation-output-api-{23,28,37}-flags-privacy.txt` logs.
 
-To run just the prebuilt privacy APK on an already booted device, first build and copy the AARs
-as above, then:
+To run just the prebuilt privacy APK on an already booted device:
 
 ```sh
-./gradlew :reliability:single-fit:flags:assembleReleaseAndroidTest \
-  -PflagsArtifactDirectory=/tmp/flags-artifacts
+./gradlew :reliability:single-fit:flags:assembleDebugAndroidTest
 adb -s emulator-5554 install -r -t \
-  reliability/single-fit/flags/build/outputs/apk/androidTest/release/flags-release-androidTest.apk
+  reliability/single-fit/flags/build/outputs/apk/androidTest/debug/flags-debug-androidTest.apk
 adb -s emulator-5554 shell am instrument -w -r \
   com.datadog.android.flags.integration.test/androidx.test.runner.AndroidJUnitRunner
 ```

@@ -63,6 +63,7 @@ import java.util.UUID
 @ForgeConfiguration(OkHttpConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class RumContextPropagationTest {
+    @AutoClose
     private lateinit var mockServer: MockWebServer
     private lateinit var testedClient: OkHttpClient
 
@@ -81,7 +82,6 @@ class RumContextPropagationTest {
     fun `tear down`() {
         unregisterGlobalRumMonitor(stubSdkCore)
         Datadog.stopInstance(stubSdkCore.name)
-        mockServer.shutdown()
     }
 
     @Test

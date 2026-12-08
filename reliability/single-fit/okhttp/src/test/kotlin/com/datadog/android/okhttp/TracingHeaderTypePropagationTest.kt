@@ -42,6 +42,8 @@ class TracingHeaderTypePropagationTest {
 
     @AutoClose
     private lateinit var stubSdkCore: StubSDKCore
+
+    @AutoClose
     private lateinit var mockServer: MockWebServer
 
     @BeforeEach
@@ -60,7 +62,6 @@ class TracingHeaderTypePropagationTest {
     fun `tear down`() {
         GlobalDatadogTracer.clear()
         Datadog.stopInstance(stubSdkCore.name)
-        mockServer.shutdown()
     }
 
     @Test
