@@ -237,6 +237,8 @@ datadog:
       - "java.util.concurrent.ScheduledThreadPoolExecutor.shutdown()"
       - "java.util.concurrent.ScheduledThreadPoolExecutor.shutdownNow()"
       - "java.util.concurrent.SynchronousQueue.constructor()"
+      - "java.util.concurrent.ThreadLocalRandom.current()"
+      - "java.util.concurrent.ThreadLocalRandom.nextFloat()"
       - "java.util.concurrent.ThreadPoolExecutor.afterExecute(java.lang.Runnable?, kotlin.Throwable?)"
       - "java.util.concurrent.ThreadPoolExecutor.newTaskFor(java.lang.Runnable?, kotlin.Any?)"
       - "java.util.concurrent.ThreadPoolExecutor.newTaskFor(java.util.concurrent.Callable?)"
