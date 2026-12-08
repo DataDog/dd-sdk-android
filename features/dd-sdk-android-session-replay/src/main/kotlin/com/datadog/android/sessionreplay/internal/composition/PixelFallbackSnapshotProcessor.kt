@@ -30,7 +30,6 @@ import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -59,16 +58,20 @@ import java.util.concurrent.atomic.AtomicReference
  * the pixels it came from, so that a later capture of the same pixels takes it without detecting
  * again. The signature must cover every pixel, as a hit stands in for the capture: it never encodes
  * the pixels it replaces, so a change that the signature missed shows the earlier masked pixels
- * instead of exposing text. When a result is remembered too late for its own capture, one recapture
- * is requested through [recaptureTrigger] so that the next capture uses it. Further ones wait for a
- * snapshot in which every capture resolved or more captures resolved than in the snapshot before, so
- * that content which changes with every capture cannot keep the processor capturing, while content
- * that needs several rounds of detection gets them. A recapture asked for in the meantime goes out then,
- * and so does one asked for after entries were remembered while the snapshot ran, as it may have missed
- * them. A detection that reports no result after the detector returned may have freed a slot of the
- * detector: its recognition ended, unless the detector timed out while it still runs. So while the last
- * snapshot had placeholders it asks for a recapture too: the captures that the detector turned away for
- * want of a slot get another turn, and are turned away again if that slot is still held.
+ * instead of exposing text. When a result is remembered too late for its own capture, a recapture is
+ * requested through [recaptureTrigger] so that the next capture uses it, and the results remembered
+ * before that capture starts share it. These recaptures cannot keep the processor capturing: a result
+ * is remembered only for pixels that an earlier capture had, and the next capture of them takes it
+ * without detecting.
+ *
+ * A detection that reports no result after the detector returned may have freed a slot of the detector:
+ * its recognition ended, unless the detector timed out while it still runs. So while the last snapshot
+ * had placeholders it asks for a recapture too: the captures that the detector turned away for want of a
+ * slot get another turn, and are turned away again if that slot is still held. Such a recapture is
+ * requested once, and further ones wait for a snapshot in which every capture resolved or more captures
+ * resolved than in the snapshot before, so that a detector that keeps failing cannot keep the processor
+ * capturing, while content that needs several rounds of detection gets them. A recapture asked for in the
+ * meantime goes out then.
  *
  * Captures of the same pixels share a detection. While one runs, another capture of those pixels
  * waits for its result instead of starting a new one, even if the detection began for an earlier
@@ -108,27 +111,30 @@ internal class PixelFallbackSnapshotProcessor(
     // The pixels that the detector reported as unverifiable, which keep their placeholder without detecting again.
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
     private val unverifiableContent = LruCache<Long, Boolean>(MAX_REMEMBERED_CONTENT_SIZE)
-    private val lateRecaptureRequested = AtomicBoolean(false)
+
+    // A recapture for the captures that the detector turned away, which waits for progress before the next.
+    private val retryRecaptureRequested = AtomicBoolean(false)
 
     // A recapture that was asked for while another one was awaited, and goes out when that one is over.
-    private val recaptureMissed = AtomicBoolean(false)
+    private val retryRecaptureMissed = AtomicBoolean(false)
     private val lastResolvedCount = AtomicInteger(0)
     private val placeholdersRemain = AtomicBoolean(false)
 
-    // Counts the entries that were remembered, so that a snapshot can tell whether any arrived while it ran.
-    private val rememberedCount = AtomicLong(0)
+    // A recapture for remembered results that no snapshot has started for yet, which later results share.
+    private val rememberedRecapturePending = AtomicBoolean(false)
 
     override fun process(
         request: SnapshotProcessingRequest,
         callback: SnapshotProcessingCallback
     ): CancellableCaptureWork {
         detectionAdmission.snapshotStarted()
+        rememberedRecapturePending.set(false)
         val pending = request.capturesInSnapshot()
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
             if (pending.isEmpty()) {
-                lateRecaptureRequested.set(false)
-                recaptureMissed.set(false)
+                retryRecaptureRequested.set(false)
+                retryRecaptureMissed.set(false)
                 lastResolvedCount.set(0)
                 placeholdersRemain.set(false)
             }
@@ -140,9 +146,8 @@ internal class PixelFallbackSnapshotProcessor(
 
         val outcomes = ConcurrentHashMap<Long, PixelOutcome>()
         val remaining = AtomicInteger(pending.size)
-        val rememberedAtStart = rememberedCount.get()
         val onCaptureDone: () -> Unit = {
-            if (remaining.decrementAndGet() == 0) finish(request, outcomes, callback, rememberedAtStart)
+            if (remaining.decrementAndGet() == 0) finish(request, outcomes, callback)
         }
 
         val resolutions = pending.mapNotNull { capture ->
@@ -180,34 +185,31 @@ internal class PixelFallbackSnapshotProcessor(
         }
     }
 
-    private fun requestRecaptureOnce() {
-        if (lateRecaptureRequested.compareAndSet(false, true)) {
+    private fun requestRetryRecapture() {
+        if (retryRecaptureRequested.compareAndSet(false, true)) {
             recaptureTrigger.requestRecapture()
         } else {
-            recaptureMissed.set(true)
+            retryRecaptureMissed.set(true)
         }
     }
 
-    private fun allowRecapture() {
-        lateRecaptureRequested.set(false)
-        if (recaptureMissed.getAndSet(false)) requestRecaptureOnce()
+    private fun allowRetryRecapture() {
+        retryRecaptureRequested.set(false)
+        if (retryRecaptureMissed.getAndSet(false)) requestRetryRecapture()
     }
 
     private fun finish(
         request: SnapshotProcessingRequest,
         outcomes: Map<Long, PixelOutcome>,
-        callback: SnapshotProcessingCallback,
-        rememberedAtStart: Long
+        callback: SnapshotProcessingCallback
     ) {
         if (request.generation.isActive()) {
             var resolved = 0
             var placeholders = 0
             outcomes.values.forEach { if (it is PixelOutcome.Resolved) resolved++ else placeholders++ }
             placeholdersRemain.set(placeholders > 0)
-            // A snapshot that ran while entries were remembered may have missed them, so it counts as progress.
-            val progressed =
-                resolved > lastResolvedCount.getAndSet(resolved) || rememberedCount.get() > rememberedAtStart
-            if (progressed || placeholders == 0) allowRecapture()
+            val progressed = resolved > lastResolvedCount.getAndSet(resolved)
+            if (progressed || placeholders == 0) allowRetryRecapture()
         }
         val resolvedSnapshot = applyOutcomes(request.snapshot as CapturedFullSnapshot, outcomes)
         callback.onProcessed(SnapshotProcessingResult.Completed(request.generation.id, resolvedSnapshot))
@@ -430,7 +432,7 @@ internal class PixelFallbackSnapshotProcessor(
             // The captures that the detector turned away for want of a slot get another turn. A recognition that
             // ends with a result asks for the recapture itself, once it is remembered.
             if (ranToTheEnd && detection !is TextDetectionOutcome.Detected && placeholdersRemain.get()) {
-                requestRecaptureOnce()
+                requestRetryRecapture()
             }
         }
 
@@ -468,10 +470,13 @@ internal class PixelFallbackSnapshotProcessor(
                         if (signature != null) {
                             @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
                             resolvedContent.put(signature, resourceId)
-                            rememberedCount.incrementAndGet()
                         }
                         started?.end(resourceId)
-                        if (forThisCapture) resolve(PixelOutcome.Resolved(resourceId)) else requestRecaptureOnce()
+                        if (forThisCapture) {
+                            resolve(PixelOutcome.Resolved(resourceId))
+                        } else if (rememberedRecapturePending.compareAndSet(false, true)) {
+                            recaptureTrigger.requestRecapture()
+                        }
                     }
 
                     override fun onFailure() {
