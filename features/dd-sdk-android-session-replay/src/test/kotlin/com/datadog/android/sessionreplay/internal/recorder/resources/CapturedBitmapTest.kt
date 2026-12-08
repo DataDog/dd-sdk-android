@@ -18,6 +18,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
+import org.mockito.Mockito.mockingDetails
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.inOrder
@@ -83,6 +84,20 @@ internal class CapturedBitmapTest {
     }
 
     @Test
+    fun `M return the copy and not recycle it W prepare() { Copy, scale returns the copy }`() {
+        // Given
+        whenever(mockScale.invoke(mockCopy)).thenReturn(mockCopy)
+        val testedCapture = CapturedBitmap.Copy(mockCopy, mockScale)
+
+        // When
+        val result = testedCapture.prepare()
+
+        // Then
+        assertThat(result).isSameAs(mockCopy)
+        verifyNoInteractions(mockCopy)
+    }
+
+    @Test
     fun `M recycle the copy W prepare() { Copy, scale returns null }`() {
         // Given
         whenever(mockScale.invoke(mockCopy)).thenReturn(null)
@@ -123,6 +138,56 @@ internal class CapturedBitmapTest {
         testedCapture.release()
 
         // Then
+        verify(mockCopy).recycle()
+        verifyNoInteractions(mockScale)
+    }
+
+    @Test
+    fun `M not recycle the returned copy W prepare() + release() { Copy without scale }`() {
+        // Given
+        val testedCapture = CapturedBitmap.Copy(mockCopy, scale = null)
+
+        // When
+        val result = testedCapture.prepare()
+        testedCapture.release()
+
+        // Then
+        assertThat(result).isSameAs(mockCopy)
+        verifyNoInteractions(mockCopy)
+    }
+
+    @Test
+    fun `M recycle the copy once scaled W prepare() { Copy, released while scaling }`() {
+        // Given
+        val testedCapture = CapturedBitmap.Copy(mockCopy, mockScale)
+        var recyclesWhileScaling = 0
+        whenever(mockScale.invoke(mockCopy)).thenAnswer {
+            testedCapture.release()
+            recyclesWhileScaling = mockingDetails(mockCopy).invocations.size
+            mockBitmap
+        }
+
+        // When
+        val result = testedCapture.prepare()
+
+        // Then
+        assertThat(result).isSameAs(mockBitmap)
+        assertThat(recyclesWhileScaling).isZero()
+        verify(mockCopy).recycle()
+    }
+
+    @Test
+    fun `M return null and recycle the copy once W release() + prepare() + release() { Copy }`(forge: Forge) {
+        // Given
+        val testedCapture = CapturedBitmap.Copy(mockCopy, forge.aNullable { mockScale })
+
+        // When
+        testedCapture.release()
+        val result = testedCapture.prepare()
+        testedCapture.release()
+
+        // Then
+        assertThat(result).isNull()
         verify(mockCopy).recycle()
         verifyNoInteractions(mockScale)
     }
@@ -194,6 +259,26 @@ internal class CapturedBitmapTest {
         // Then
         verify(mockDiscard).invoke()
         verifyNoInteractions(mockDraw)
+    }
+
+    @Test
+    fun `M discard the recording once drawn W prepare() { Recording, released while drawing }`() {
+        // Given
+        val testedCapture = CapturedBitmap.Recording(mockDraw, mockDiscard)
+        var discardsWhileDrawing = 0
+        whenever(mockDraw.invoke()).thenAnswer {
+            testedCapture.release()
+            discardsWhileDrawing = mockingDetails(mockDiscard).invocations.size
+            mockBitmap
+        }
+
+        // When
+        val result = testedCapture.prepare()
+
+        // Then
+        assertThat(result).isSameAs(mockBitmap)
+        assertThat(discardsWhileDrawing).isZero()
+        verify(mockDiscard).invoke()
     }
 
     // endregion
