@@ -122,6 +122,40 @@ internal class AgeLimitTest {
     }
 
     @Test
+    fun `M be past every limit W receivedAt() {stored time not valid, limit Long MAX_VALUE}`(
+        @LongForgery(min = 1_000_000L, max = 2_000_000_000_000L) fakeNowMs: Long,
+        @LongForgery(max = 1L) fakeStoredAtMs: Long,
+        @LongForgery(min = 1L, max = 1_000L) fakeAdvanceMs: Long
+    ) {
+        // Given
+        val expireAfter = AgeLimit(Long.MAX_VALUE) { fakeElapsedMs }
+        val receivedElapsedMs = expireAfter.receivedAt(fakeStoredAtMs, fakeNowMs)
+
+        // When
+        fakeElapsedMs += fakeAdvanceMs
+
+        // Then
+        assertThat(expireAfter.isPast(receivedElapsedMs)).isTrue()
+        assertThat(expireAfter.remainingMs(receivedElapsedMs)).isZero()
+    }
+
+    @Test
+    fun `M saturate the age W isPast() {age overflows}`(
+        @LongForgery(min = 1L, max = 1_000L) fakeAdvanceMs: Long
+    ) {
+        // Given
+        val expireAfter = AgeLimit(fakeLimitMs) { fakeElapsedMs }
+        val receivedElapsedMs = fakeElapsedMs - Long.MAX_VALUE
+
+        // When
+        fakeElapsedMs += fakeAdvanceMs
+
+        // Then
+        assertThat(expireAfter.isPast(receivedElapsedMs)).isTrue()
+        assertThat(expireAfter.remainingMs(receivedElapsedMs)).isZero()
+    }
+
+    @Test
     fun `M never be past W isPast() {no limit}`(
         @LongForgery(min = 0L) fakeReceivedElapsedMs: Long
     ) {

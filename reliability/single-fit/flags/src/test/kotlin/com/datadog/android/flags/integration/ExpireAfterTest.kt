@@ -537,6 +537,24 @@ internal class ExpireAfterTest {
     private fun FlagsClientState.isExpiredError(): Boolean =
         (this as? FlagsClientState.Error)?.error is FlagsExpiredException
 
+    @Test
+    fun `M not serve cached flags W resolve() {stored request time not valid, staleAfter only}`() {
+        // Given
+        create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
+        wallOffsetMs = -nowMs
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        wallOffsetMs = 0L
+        create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
+
+        // When
+        val details = testedClient.resolve(FLAG_KEY, false)
+
+        // Then
+        assertThat(details.value).isFalse()
+        assertThat(details.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
+    }
+
     private fun advanceClock(deltaMs: Long) {
         nowMs += deltaMs
         scheduledExecutors.toList().forEach { it.runDueTasks() }

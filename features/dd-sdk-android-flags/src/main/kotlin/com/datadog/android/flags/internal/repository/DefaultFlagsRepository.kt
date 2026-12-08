@@ -91,8 +91,12 @@ internal class DefaultFlagsRepository(
         internalLogger = internalLogger,
         experimentationOptOutMode = experimentationOptOutMode
     ) { loadedState ->
-        // State fetched with a different selection holds a different set of flags.
-        val persistedState = loadedState?.takeIf { it.flagSelection == flagSelection }
+        // State fetched with a different selection holds a different set of flags. With an age limit, flags without a
+        // valid request time are not loaded.
+        val persistedState = loadedState?.takeIf {
+            it.flagSelection == flagSelection &&
+                (it.lastUpdateTimestamp > 0L || !(expireAfter.hasLimit || staleAfter.hasLimit))
+        }
         // Flags retired by expireAfter keep the slot closed, so a late load cannot serve the old cache.
         val cachedState = try {
             persistedState?.let {
