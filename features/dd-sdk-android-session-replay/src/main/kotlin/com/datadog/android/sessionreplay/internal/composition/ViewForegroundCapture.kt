@@ -79,16 +79,8 @@ internal class ViewForegroundCapture(
 
     // The raster draws onDrawForeground, which a subclass can override to paint anything, such as its own text.
     @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned map accepts a non-null class.
-    private fun View.overridesOnDrawForeground(): Boolean =
-        onDrawForegroundOverrides.getOrPut(javaClass) { declaresOnDrawForeground(javaClass) }
-
-    @Suppress("UnsafeThirdPartyFunctionCall") // A failed lookup reads as an override, which fails closed.
-    private fun declaresOnDrawForeground(viewClass: Class<out View>): Boolean = try {
-        viewClass.getMethod(ON_DRAW_FOREGROUND, Canvas::class.java).declaringClass != View::class.java
-    } catch (_: ReflectiveOperationException) {
-        true
-    } catch (_: SecurityException) {
-        true
+    private fun View.overridesOnDrawForeground(): Boolean = onDrawForegroundOverrides.getOrPut(javaClass) {
+        javaClass.declaresBeyondView(ON_DRAW_FOREGROUND, Canvas::class.java)
     }
 
     private companion object {
@@ -97,15 +89,30 @@ internal class ViewForegroundCapture(
     }
 }
 
+// A failed lookup reads as a declaration, which fails closed.
+@Suppress("UnsafeThirdPartyFunctionCall") // The failures of the lookup are caught.
+private fun Class<out View>.declaresBeyondView(name: String, vararg parameterTypes: Class<*>): Boolean = try {
+    getMethod(name, *parameterTypes).declaringClass != View::class.java
+} catch (_: ReflectiveOperationException) {
+    true
+} catch (_: SecurityException) {
+    true
+}
+
 internal fun interface ViewForegroundRasterizer {
     fun rasterize(view: View): Bitmap?
 }
 
 /**
  * Android resolves foreground gravity, padding, layout direction and current drawable state here.
- * A foreground that paints nothing, such as a ripple at rest, yields no bitmap.
+ * A foreground that paints nothing, such as a ripple at rest, yields no bitmap. A view that keeps its foreground
+ * itself and paints it in `draw()`, as Material's `ForegroundLinearLayout` does, has the drawable drawn over the
+ * bounds that the view gave it, since `onDrawForeground` only paints the foreground that `View` stores.
  */
 internal class DefaultViewForegroundRasterizer(private val internalLogger: InternalLogger) : ViewForegroundRasterizer {
+    // The answer follows from the class alone, and a lookup per view and capture would cost more than it is worth.
+    private val keptForegrounds = WeakHashMap<Class<*>, Boolean>()
+
     @UiThread
     @Suppress("TooGenericExceptionCaught") // Draw failures caught below.
     override fun rasterize(view: View): Bitmap? {
@@ -119,8 +126,7 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
             val canvas = Canvas(captured)
             canvas.scale(width / view.width.toFloat(), height / view.height.toFloat())
             canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
-            @Suppress("UnsafeThirdPartyFunctionCall") // The view's own drawing is caught below.
-            view.onDrawForeground(canvas)
+            view.drawForeground(canvas)
             if (captured.isTransparent(width, height)) {
                 captured.recycle()
                 null
@@ -175,13 +181,29 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
             val canvas = Canvas(thumbnail)
             canvas.scale(width / view.width.toFloat(), height / view.height.toFloat())
             canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
-            @Suppress("UnsafeThirdPartyFunctionCall") // The caller catches the view's own drawing.
-            view.onDrawForeground(canvas)
+            view.drawForeground(canvas)
             thumbnail.isTransparent(width, height)
         } finally {
             thumbnail.recycle()
         }
     }
+
+    // The drawable of a view that keeps it already has the bounds that the view's own drawing resolved, so it is
+    // drawn as it is, without its children, and the bounds are left alone since setting them invalidates the view.
+    @UiThread
+    private fun View.drawForeground(canvas: Canvas) {
+        @Suppress("UnsafeThirdPartyFunctionCall") // The callers catch the view's own drawing.
+        onDrawForeground(canvas)
+        if (keepsForeground()) {
+            @Suppress("UnsafeThirdPartyFunctionCall") // The callers catch the drawable's own drawing.
+            foreground?.draw(canvas)
+        }
+    }
+
+    // A class that declares getForeground() keeps the drawable itself, since View's own would not be what it returns.
+    @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned map accepts a non-null class.
+    private fun View.keepsForeground(): Boolean =
+        keptForegrounds.getOrPut(javaClass) { javaClass.declaresBeyondView(GET_FOREGROUND) }
 
     // Read in strips, since copying a full-size raster into one array would double its memory.
     private fun Bitmap.isTransparent(width: Int, height: Int): Boolean {
@@ -202,6 +224,7 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
     private companion object {
         const val THUMBNAIL_SIDE_PX = 64
         const val SCAN_STRIP_ROWS = 32
+        const val GET_FOREGROUND = "getForeground"
     }
 }
 
