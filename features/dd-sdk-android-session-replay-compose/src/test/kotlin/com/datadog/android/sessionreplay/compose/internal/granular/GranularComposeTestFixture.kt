@@ -62,7 +62,8 @@ internal abstract class GranularComposeTestFixture {
     protected fun node(
         children: List<SemanticsNode> = emptyList(),
         bounds: GlobalBounds = GlobalBounds(10, 20, 30, 40),
-        input: Boolean = false
+        input: Boolean = false,
+        boundsInRoot: Rect = Rect(10f, 20f, 40f, 60f)
     ): SemanticsNode {
         val config = SemanticsConfiguration()
         if (input) config[SemanticsProperties.EditableText] = AnnotatedString(forge.anAlphabeticalString())
@@ -77,7 +78,7 @@ internal abstract class GranularComposeTestFixture {
             on { this.children } doReturn children
             on { layoutInfo } doReturn stubLayout
             on { this.config } doReturn config
-            on { boundsInRoot } doReturn Rect(10f, 20f, 40f, 60f)
+            on { this.boundsInRoot } doReturn boundsInRoot
         }
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(node), any())).thenReturn(bounds)
         whenever(mockSemanticsUtils.resolveBackgroundColor(node)).thenReturn(null)
