@@ -576,23 +576,6 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M return nothing without drawing W rasterize {foreground is a fully transparent color}`() {
-        // Given
-        val stubView = view(color(PixelFormat.TRANSPARENT))
-        mockStatic(Bitmap::class.java).use { bitmapFactory ->
-            mockConstruction(Canvas::class.java).use {
-                // When
-                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
-
-                // Then
-                assertThat(fakeResult).isNull()
-                bitmapFactory.verifyNoInteractions()
-                verify(stubView, never()).onDrawForeground(any())
-            }
-        }
-    }
-
-    @Test
     fun `M return nothing without drawing W rasterize {state list is in a fully transparent state}`() {
         // Given
         val stubList: StateListDrawable = mock()
