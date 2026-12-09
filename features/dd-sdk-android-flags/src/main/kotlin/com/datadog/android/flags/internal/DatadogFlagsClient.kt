@@ -30,7 +30,6 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientEvent
 import com.datadog.android.flags.model.FlagsClientEventType
 import com.datadog.android.flags.model.ResolutionDetails
-import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.model.UnparsedFlag
 import com.datadog.android.flags.model.UnparsedFlagWithConsent
 import org.json.JSONObject
@@ -260,7 +259,12 @@ internal class DatadogFlagsClient(
         return when (resolution) {
             is InternalResolution.Success -> {
                 trackResolution(resolution)
-                createSuccessResolution(resolution.flag, resolution.value, resolution.observeFullEvaluationData)
+                PrecomputedFlagResolution.success(
+                    resolution.flag,
+                    resolution.value,
+                    resolution.observeFullEvaluationData,
+                    featureSdkCore.internalLogger
+                )
             }
 
             is InternalResolution.Error -> errorResolution(resolution)
@@ -296,7 +300,12 @@ internal class DatadogFlagsClient(
             context.targetingKey,
             resolution.telemetryTargetingKey
         )
-        val details = createSuccessResolution(flag, resolution.value, resolution.observeFullEvaluationData)
+        val details = PrecomputedFlagResolution.success(
+            flag,
+            resolution.value,
+            resolution.observeFullEvaluationData,
+            featureSdkCore.internalLogger
+        )
         val isExposure = flag.doLog && flag.variationKey.isNotBlank() && flag.allocationKey.isNotBlank()
         return if (isExposure && isCurrentResolutionContext(context)) {
             _FlagsInternalProxy.DeferredExposureResolution(details, context) {
@@ -310,7 +319,7 @@ internal class DatadogFlagsClient(
 
     private fun <T : Any> errorResolution(resolution: InternalResolution.Error<T>): ResolutionDetails<T> {
         trackErrorResolution(resolution)
-        return createErrorResolution(
+        return PrecomputedFlagResolution.error(
             flagKey = resolution.flagKey,
             defaultValue = resolution.defaultValue,
             errorCode = resolution.errorCode,
@@ -529,33 +538,18 @@ internal class DatadogFlagsClient(
         snapshot: EvaluationSnapshot,
         exception: Throwable
     ): InternalResolution.Error<T> {
-        val errorCode: ErrorCode
-        val errorMessage: String
-
-        when (exception) {
-            is TypeMismatchException -> {
-                errorCode = ErrorCode.TYPE_MISMATCH
-                errorMessage = exception.message ?: "Type mismatch"
-            }
-
-            else -> {
-                errorCode = ErrorCode.PARSE_ERROR
-                val typeName = FlagValueConverter.getTypeName(defaultValue::class)
-                errorMessage = "Failed to parse value '$variationValue' as $typeName"
-
-                featureSdkCore.internalLogger.log(
-                    InternalLogger.Level.WARN,
-                    InternalLogger.Target.USER,
-                    { "Flag '$flagKey': $errorMessage - ${exception.message}" }
-                )
-            }
-        }
-
+        val error = PrecomputedFlagResolution.readError(
+            flagKey,
+            defaultValue,
+            variationValue,
+            exception,
+            featureSdkCore.internalLogger
+        )
         return InternalResolution.Error(
             flagKey = flagKey,
             defaultValue = defaultValue,
-            errorCode = errorCode,
-            errorMessage = errorMessage,
+            errorCode = error.errorCode,
+            errorMessage = error.errorMessage,
             context = snapshot.context,
             observeFullEvaluationData = snapshot.observeFullEvaluationData,
             telemetryTargetingKey = snapshot.telemetryTargetingKey,
@@ -607,73 +601,6 @@ internal class DatadogFlagsClient(
     // endregion
 
     // region Helper Methods
-
-    private fun <T : Any> createSuccessResolution(
-        precomputedFlag: PrecomputedFlag,
-        value: T,
-        observeFullEvaluationData: Boolean
-    ): ResolutionDetails<T> =
-        ResolutionDetails(
-            value = value,
-            variant = precomputedFlag.variationKey.takeIf { it.isNotBlank() },
-            reason = parseReason(precomputedFlag.reason),
-            errorCode = null,
-            errorMessage = null,
-            flagMetadata = buildMetadata(precomputedFlag, observeFullEvaluationData)
-        )
-
-    private fun buildMetadata(precomputedFlag: PrecomputedFlag, observeFullEvaluationData: Boolean): Map<String, Any> {
-        val metadata = mutableMapOf<String, Any>()
-        precomputedFlag.extraLogging.keys().forEach { key ->
-            val value = precomputedFlag.extraLogging.opt(key)
-            when (value) {
-                is String, is Number, is Boolean -> if (!key.startsWith(RESERVED_METADATA_PREFIX)) metadata[key] = value
-            }
-        }
-        if (precomputedFlag.allocationKey.isNotBlank()) {
-            metadata["allocationKey"] = precomputedFlag.allocationKey
-        }
-        metadata[OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY] = observeFullEvaluationData
-        precomputedFlag.features.forEach { feature ->
-            if (SplitFeature.DESTINATION_HOOK in feature.destinations) {
-                metadata[HOOK_FEATURE_METADATA_PREFIX + feature.key] = feature.value
-            }
-        }
-        return metadata
-    }
-
-    private fun <T : Any> createErrorResolution(
-        flagKey: String,
-        defaultValue: T,
-        errorCode: ErrorCode,
-        errorMessage: String,
-        observeFullEvaluationData: Boolean
-    ): ResolutionDetails<T> = ResolutionDetails(
-        value = defaultValue,
-        variant = null,
-        reason = ResolutionReason.ERROR,
-        errorCode = errorCode,
-        errorMessage = "Flag '$flagKey': $errorMessage",
-        flagMetadata = mapOf(OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY to observeFullEvaluationData)
-    )
-
-    private fun parseReason(reasonString: String): ResolutionReason? {
-        if (reasonString.isBlank()) {
-            return null
-        }
-
-        return try {
-            ResolutionReason.valueOf(reasonString)
-        } catch (e: IllegalArgumentException) {
-            featureSdkCore.internalLogger.log(
-                InternalLogger.Level.WARN,
-                InternalLogger.Target.TELEMETRY,
-                { "Unknown resolution reason: $reasonString - ${e.message}" }
-            )
-            // Unknown reason string - return null
-            null
-        }
-    }
 
     private fun <T : Any> trackResolution(resolution: InternalResolution.Success<T>) {
         trackResolution(
@@ -778,6 +705,7 @@ internal class DatadogFlagsClient(
             flagsRepository.getAssignmentsSnapshot()
                 ?.takeIf { it.context == targetingContext && resolutionContext(it.context).errorCode == null }
                 ?.flags
+                ?.let { FlagValueConverter.exportable(it) }
         }
     }
 
@@ -793,7 +721,7 @@ internal class DatadogFlagsClient(
         return synchronized(telemetryLock) {
             val snapshot = flagsRepository.getAssignmentsSnapshot()
             if (snapshot != null && resolutionContext(snapshot.context).errorCode == null) {
-                snapshot.flags
+                FlagValueConverter.exportable(snapshot.flags)
             } else {
                 emptyMap()
             }
@@ -891,11 +819,5 @@ internal class DatadogFlagsClient(
 
             else -> optOut
         }
-    }
-
-    private companion object {
-        const val OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY = "__dd_observe_full_evaluation_data"
-        const val RESERVED_METADATA_PREFIX = "__dd_"
-        const val HOOK_FEATURE_METADATA_PREFIX = "__dd_feature."
     }
 }
