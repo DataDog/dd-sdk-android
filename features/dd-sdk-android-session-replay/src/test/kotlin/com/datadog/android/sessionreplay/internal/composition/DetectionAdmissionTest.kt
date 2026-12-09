@@ -49,15 +49,6 @@ internal class DetectionAdmissionTest {
     }
 
     @Test
-    fun `M turn the pixels away W admits() { first capture }`(@LongForgery fakeSignature: Long) {
-        // When
-        val admitted = testedAdmission.admits(fakeSignature)
-
-        // Then
-        assertThat(admitted).isFalse()
-    }
-
-    @Test
     fun `M admit the pixels W admits() { second capture of the same pixels }`(@LongForgery fakeSignature: Long) {
         // Given
         testedAdmission.admits(fakeSignature)

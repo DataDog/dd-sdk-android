@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -48,15 +49,6 @@ internal class InFlightDetectionsTest {
     }
 
     @Test
-    fun `M lead W join() { nothing runs }`(@LongForgery fakeSignature: Long) {
-        // When
-        val joined = testedDetections.join(fakeSignature, mockLeader)
-
-        // Then
-        assertThat(joined).isInstanceOf(InFlightDetections.Joined.Leads::class.java)
-    }
-
-    @Test
     fun `M follow the running detection W join() { same signature }`(@LongForgery fakeSignature: Long) {
         // Given
         val leading = testedDetections.join(fakeSignature, mockLeader) as InFlightDetections.Joined.Leads
@@ -82,11 +74,12 @@ internal class InFlightDetectionsTest {
     }
 
     @Test
-    fun `M tell the followers the resource and not the leader W end(resourceId)`(
+    fun `M tell the followers the resource or its absence and not the leader W end()`(
         @LongForgery fakeSignature: Long,
-        @StringForgery fakeResourceId: String
+        forge: Forge
     ) {
         // Given
+        val fakeResourceId = forge.aNullable { anAlphabeticalString() }
         val leading = testedDetections.join(fakeSignature, mockLeader) as InFlightDetections.Joined.Leads
         testedDetections.join(fakeSignature, mockFollower)
         testedDetections.join(fakeSignature, mockOtherFollower)
@@ -98,19 +91,6 @@ internal class InFlightDetectionsTest {
         verify(mockFollower).onEnded(fakeResourceId)
         verify(mockOtherFollower).onEnded(fakeResourceId)
         verifyNoInteractions(mockLeader)
-    }
-
-    @Test
-    fun `M tell the followers there is no resource W end(null)`(@LongForgery fakeSignature: Long) {
-        // Given
-        val leading = testedDetections.join(fakeSignature, mockLeader) as InFlightDetections.Joined.Leads
-        testedDetections.join(fakeSignature, mockFollower)
-
-        // When
-        leading.detection.end(resourceId = null)
-
-        // Then
-        verify(mockFollower).onEnded(null)
     }
 
     @Test
