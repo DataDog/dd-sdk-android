@@ -16,6 +16,7 @@ import com.datadog.android.api.storage.datastore.DataStoreHandler
 import com.datadog.android.api.storage.datastore.DataStoreReadCallback
 import com.datadog.android.flags.utils.InMemoryDataStoreHandler
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import com.google.gson.JsonParseException
 import fr.xgouchet.elmyr.Forge
@@ -94,6 +95,8 @@ internal class ExposureCacheTest {
 
     @BeforeEach
     fun `set up`() {
+        // The cache writes only under granted consent.
+        fakeDatadogContext = fakeDatadogContext.copy(trackingConsent = TrackingConsent.GRANTED)
         fakeDataStore = InMemoryDataStoreHandler()
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
         whenever(mockSdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)) doReturn mockFlagsFeatureScope
@@ -576,6 +579,117 @@ internal class ExposureCacheTest {
         assertThat(second).isTrue()
         assertThat(fakeDataStore.writeCount).isZero()
         verify(mockSdkCore, never()).createScheduledExecutorService(any())
+    }
+
+    // endregion
+
+    // region Tracking consent
+
+    @Test
+    fun `M write only under granted consent W record() {consent pending, then granted}`() {
+        // Given
+        fakeDatadogContext = fakeDatadogContext.copy(trackingConsent = TrackingConsent.PENDING)
+        testedCache = createCache()
+        val entry = ExposureCacheEntry(fakeKey, fakeValue)
+        testedCache.record(entry)
+        runScheduledWrites()
+        testedCache.stop()
+        val writesWhilePending = fakeDataStore.writeCount
+        testedCache = createCache()
+        testedCache.record(entry)
+
+        // When
+        testedCache.onConsentUpdated(TrackingConsent.PENDING, TrackingConsent.GRANTED)
+        runScheduledWrites()
+
+        // Then
+        // The SDK can still delete the events of pending consent.
+        assertThat(writesWhilePending).isZero()
+        assertThat(storedEntries()).containsExactly(entry)
+    }
+
+    @Test
+    fun `M keep the changes unwritten W delayed write runs {consent no longer granted}`() {
+        // Given
+        val entry = ExposureCacheEntry(fakeKey, fakeValue)
+        testedCache.record(entry)
+        testedCache.onConsentUpdated(TrackingConsent.GRANTED, TrackingConsent.PENDING)
+        runScheduledWrites()
+        val writesWhilePending = fakeDataStore.writeCount
+
+        // When
+        testedCache.onConsentUpdated(TrackingConsent.PENDING, TrackingConsent.GRANTED)
+        runScheduledWrites()
+
+        // Then
+        assertThat(writesWhilePending).isZero()
+        assertThat(storedEntries()).containsExactly(entry)
+    }
+
+    @Test
+    fun `M report a new exposure W record() {consent changes from NOT_GRANTED}`(forge: Forge) {
+        // Given
+        val sent = ExposureCacheEntry(fakeKey, fakeValue)
+        val dropped = ExposureCacheEntry(fakeKey + 1, fakeValue)
+        testedCache.record(sent)
+        testedCache.onConsentUpdated(TrackingConsent.GRANTED, TrackingConsent.NOT_GRANTED)
+        val isRepeatWhileDenied = testedCache.record(sent)
+        testedCache.record(dropped)
+
+        // When
+        testedCache.onConsentUpdated(
+            TrackingConsent.NOT_GRANTED,
+            forge.anElementFrom(TrackingConsent.PENDING, TrackingConsent.GRANTED)
+        )
+
+        // Then
+        // Like the client's cache, it checks exposures under every consent.
+        assertThat(isRepeatWhileDenied).isTrue()
+        assertThat(testedCache.record(sent)).isFalse()
+        // The SDK dropped the exposure event of this one.
+        assertThat(testedCache.record(dropped)).isFalse()
+        assertThat(testedCache.record(dropped)).isTrue()
+    }
+
+    @Test
+    fun `M forget the exposures of a denial W record() {after a restart}`() {
+        // Given
+        val sent = ExposureCacheEntry(fakeKey, fakeValue)
+        val dropped = ExposureCacheEntry(fakeKey + 1, fakeValue)
+        testedCache.record(sent)
+        runScheduledWrites()
+        testedCache.onConsentUpdated(TrackingConsent.GRANTED, TrackingConsent.NOT_GRANTED)
+        testedCache.record(dropped)
+        runScheduledWrites()
+        testedCache.stop()
+        val storedBeforeRestart = storedEntries()
+        val restartedCache = createCache()
+
+        // When
+        val isSentRepeat = restartedCache.record(sent)
+        val isDroppedRepeat = restartedCache.record(dropped)
+
+        // Then
+        assertThat(storedBeforeRestart).containsExactly(sent)
+        assertThat(isSentRepeat).isTrue()
+        assertThat(isDroppedRepeat).isFalse()
+    }
+
+    @Test
+    fun `M keep the reported consent W load completes {consent changed during the load}`() {
+        // Given
+        fakeDataStore.deferOperations = true
+        testedCache.record(ExposureCacheEntry(fakeKey, fakeValue))
+        testedCache.onConsentUpdated(TrackingConsent.GRANTED, TrackingConsent.NOT_GRANTED)
+
+        // When
+        fakeDataStore.runPendingOperations()
+        runScheduledWrites()
+        testedCache.stop()
+        fakeDataStore.runPendingOperations()
+
+        // Then
+        assertThat(fakeDataStore.writeCount).isZero()
     }
 
     // endregion

@@ -8,6 +8,7 @@ package com.datadog.android.flags.integration
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
+import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.core.stub.StubSDKCore
 import com.datadog.android.flags.Flags
@@ -21,6 +22,7 @@ import com.datadog.android.flags.integration.tests.utils.targetingKey
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
+import com.datadog.android.privacy.TrackingConsent
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -224,15 +226,17 @@ class FlagsClientTest {
     // endregion
 
     companion object {
-        internal fun createStubSdkCore(forge: Forge): StubSDKCore {
+        internal fun createStubSdkCore(forge: Forge, trackingConsent: TrackingConsent? = null): StubSDKCore {
             // FlagsFeature reads the debuggable flag from the ApplicationInfo; a mock reports a release build.
             val mockApplicationInfo = mock<ApplicationInfo>()
             val mockApplication = mock<Application> {
                 on { applicationInfo } doReturn mockApplicationInfo
             }
+            val datadogContext = forge.getForgery<DatadogContext>().copy(source = "android")
             return StubSDKCore(
                 forge = forge,
-                mockContext = mockApplication
+                mockContext = mockApplication,
+                datadogContext = trackingConsent?.let { datadogContext.copy(trackingConsent = it) } ?: datadogContext
             )
         }
     }

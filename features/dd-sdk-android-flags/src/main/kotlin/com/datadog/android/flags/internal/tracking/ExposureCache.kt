@@ -16,6 +16,7 @@ import com.datadog.android.api.storage.datastore.DataStoreWriteCallback
 import com.datadog.android.core.internal.utils.scheduleSafe
 import com.datadog.android.core.persistence.Serializer
 import com.datadog.android.core.persistence.datastore.DataStoreContent
+import com.datadog.android.privacy.TrackingConsent
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -35,6 +36,11 @@ import java.util.concurrent.TimeUnit
  * A write replaces the whole persisted snapshot. Like the iOS SDK's cache, it runs [WRITE_DELAY_MS] after the first
  * unwritten change, so every change in that delay shares one write. The delay runs on an executor that the first
  * write creates. Writes wait for the entries to load. [stop] writes at once.
+ *
+ * It writes only under [TrackingConsent.GRANTED]. Under [TrackingConsent.PENDING], the SDK can still delete the
+ * exposure events, and under [TrackingConsent.NOT_GRANTED] it drops them. So a restart never keeps an exposure that
+ * the SDK did not send. Like the client's cache, it checks exposures under every consent, and drops its entries when
+ * the consent changes from [TrackingConsent.NOT_GRANTED]. See [onConsentUpdated].
  *
  * Thread safety: all methods are thread-safe.
  *
@@ -65,6 +71,9 @@ internal class ExposureCache(
     private var isLoadStarted = false
     private var isLoaded = false
     private var isStopped = false
+
+    // Null until the load reads the context, or the SDK reports a change first.
+    private var trackingConsent: TrackingConsent? = null
     private var scope: String? = null
     private var hasUnwrittenChanges = false
     private var isWriteScheduled = false
@@ -122,6 +131,25 @@ internal class ExposureCache(
     }
 
     /**
+     * Applies a change of the tracking consent. A change from [TrackingConsent.NOT_GRANTED] drops the entries, so the
+     * next evaluation sends each exposure again. Without it, an exposure checked under [TrackingConsent.NOT_GRANTED],
+     * whose event the SDK dropped, would stay a repeat after the consent is granted. Persisted entries that are still
+     * loading are kept: the cache wrote them under [TrackingConsent.GRANTED], so their exposures were sent.
+     */
+    fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
+        synchronized(lock) {
+            if ((trackingConsent ?: previousConsent) == TrackingConsent.NOT_GRANTED &&
+                newConsent != TrackingConsent.NOT_GRANTED
+            ) {
+                entries.clear()
+                hasUnwrittenChanges = true
+            }
+            trackingConsent = newConsent
+            scheduleWrite()
+        }
+    }
+
+    /**
      * Writes the unwritten changes at once and shuts the write executor down. Call it when the Flags feature stops:
      * the delayed write does not run after the SDK stops. The SDK core can still drop this write when it stops its
      * persistence worker. After it, the cache still answers, but writes nothing.
@@ -156,7 +184,7 @@ internal class ExposureCache(
                     key = STORAGE_KEY,
                     callback = object : DataStoreReadCallback<ExposureCacheSnapshot> {
                         override fun onSuccess(dataStoreContent: DataStoreContent<ExposureCacheSnapshot>?) {
-                            onLoaded(currentScope, dataStoreContent?.data)
+                            onLoaded(currentScope, dataStoreContent?.data, datadogContext.trackingConsent)
                         }
 
                         override fun onFailure() {
@@ -165,7 +193,7 @@ internal class ExposureCache(
                                 InternalLogger.Target.MAINTAINER,
                                 { ExposureCacheCodec.READ_FAILED_MESSAGE }
                             )
-                            onLoaded(currentScope, null)
+                            onLoaded(currentScope, null, datadogContext.trackingConsent)
                         }
                     },
                     deserializer = codec
@@ -174,9 +202,14 @@ internal class ExposureCache(
         }
     }
 
-    private fun onLoaded(currentScope: String?, snapshot: ExposureCacheSnapshot?) {
+    private fun onLoaded(
+        currentScope: String?,
+        snapshot: ExposureCacheSnapshot?,
+        consentAtLoad: TrackingConsent? = null
+    ) {
         synchronized(lock) {
             scope = currentScope
+            if (trackingConsent == null) trackingConsent = consentAtLoad
             if (snapshot != null && snapshot.scope == currentScope) {
                 val recordedWhileLoading = entries.map { it.key to it.value }
                 entries.clear()
@@ -192,10 +225,11 @@ internal class ExposureCache(
     }
 
     /**
-     * Must hold [lock]. Whether the cache can write: the entries loaded, for a scope, and the cache did not stop. A
-     * write before the load would replace the persisted entries.
+     * Must hold [lock]. Whether the cache can write: the entries loaded, for a scope, the consent is granted and the
+     * cache did not stop. A write before the load would replace the persisted entries.
      */
-    private fun canWrite(): Boolean = isLoaded && scope != null && !isStopped
+    private fun canWrite(): Boolean =
+        isLoaded && scope != null && !isStopped && trackingConsent == TrackingConsent.GRANTED
 
     /** Must hold [lock]. Schedules a write [WRITE_DELAY_MS] from now, unless one is scheduled or nothing is unwritten. */
     private fun scheduleWrite() {
@@ -210,7 +244,11 @@ internal class ExposureCache(
             delay = WRITE_DELAY_MS,
             unit = TimeUnit.MILLISECONDS,
             internalLogger = sdkCore.internalLogger,
-            runnable = { write() }
+            runnable = {
+                // If the consent changed since the write was scheduled, the changes stay unwritten.
+                val isAllowed = synchronized(lock) { canWrite().also { if (!it) isWriteScheduled = false } }
+                if (isAllowed) write()
+            }
         )
         if (scheduledWrite == null) isWriteScheduled = false
     }
