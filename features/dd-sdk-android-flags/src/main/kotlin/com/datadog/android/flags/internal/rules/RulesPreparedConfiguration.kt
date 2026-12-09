@@ -119,6 +119,7 @@ internal class RulesPreparedConfiguration(val configuration: RulesConfiguration)
         const val MAX_UINT32 = 0xFFFF_FFFFL
         val SUPPORTED_VARIATION_TYPES = 1..5
 
+        @Suppress("UnsafeThirdPartyFunctionCall") // Safe: Gson has a built-in adapter for JsonElement.
         val JSON_ELEMENT_ADAPTER: TypeAdapter<JsonElement> by lazy { Gson().getAdapter(JsonElement::class.java) }
 
         /** Whether an optional bound is absent, or fits an unsigned 32-bit integer. */
@@ -126,6 +127,7 @@ internal class RulesPreparedConfiguration(val configuration: RulesConfiguration)
 
         /** Whether [text] is one strict JSON document: no comments, single quotes, special numbers or extra text. */
         fun isStrictJson(text: String): Boolean = try {
+            @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the reader is never null.
             val reader = JsonReader(StringReader(text))
             JSON_ELEMENT_ADAPTER.read(reader)
             reader.peek() == JsonToken.END_DOCUMENT
