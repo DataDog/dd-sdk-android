@@ -8,6 +8,8 @@ package com.datadog.android.okhttp
 
 import com.datadog.android.lint.InternalApi
 
+// TODO RUM-13454 Remove with SDK v4 release.
+
 /**
  * Deprecated. Use [com.datadog.android.trace.internal.net.TraceContext] instead.
  * The context of a trace to be propagated through the OkHttp requests for Datadog tracing.
@@ -20,7 +22,6 @@ import com.datadog.android.lint.InternalApi
         imports = ["com.datadog.android.trace.internal.net.TraceContext"]
     )
 )
-// TODO RUM-13454 Remove with SDK v4 release.
 data class TraceContext(
     /**
      * The trace id.

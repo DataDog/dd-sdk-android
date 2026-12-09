@@ -10,6 +10,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.view.View
 import androidx.annotation.UiThread
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -38,7 +39,6 @@ import com.datadog.android.sessionreplay.compose.TextInputSemanticsPropertyKey
 import com.datadog.android.sessionreplay.compose.TouchSemanticsPropertyKey
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
 import com.datadog.android.sessionreplay.compose.internal.isImageFillingNonScrollableRoot
-import com.datadog.android.sessionreplay.compose.internal.isLeafNode
 import com.datadog.android.sessionreplay.compose.internal.isPositionedAtOrigin
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.model.MobileSegment
@@ -195,7 +195,8 @@ internal class SemanticsUtils(
         imagePrivacy: ImagePrivacy,
         internalLogger: InternalLogger
     ): BitmapInfo? {
-        val painter = resolvePainter(semanticsNode) ?: return null
+        val painterModifier = reflectionUtils.getPainterModifierInfo(semanticsNode)?.modifier
+        val painter = resolvePainter(semanticsNode, painterModifier) ?: return null
 
         val bitmap = resolveBitmapFromPainter(painter, internalLogger)
         // Compose cannot tell a bundled image from user content, so, as for an ImageView, size is the
@@ -206,8 +207,8 @@ internal class SemanticsUtils(
             sendBitmapInfoTelemetry(it, isContextualImage, internalLogger)
         }
 
-        val contentScale = reflectionUtils.getContentScale(semanticsNode)
-        val alignment = reflectionUtils.getAlignment(semanticsNode)
+        val contentScale = painterModifier?.let { reflectionUtils.getContentScale(it) }
+        val alignment = painterModifier?.let { reflectionUtils.getAlignment(it) }
 
         // Masked content is replaced by a placeholder, which only needs the bitmap size.
         val isContentMasked = when (imagePrivacy) {
@@ -237,8 +238,8 @@ internal class SemanticsUtils(
         }
     }
 
-    private fun resolvePainter(semanticsNode: SemanticsNode): Painter? {
-        var painter = reflectionUtils.getLocalImagePainter(semanticsNode)
+    private fun resolvePainter(semanticsNode: SemanticsNode, painterModifier: Modifier?): Painter? {
+        var painter = painterModifier?.let { reflectionUtils.getLocalImagePainter(it) }
 
         // Try to resolve Coil AsyncImagePainter.
         if (painter == null) {
@@ -458,8 +459,8 @@ internal class SemanticsUtils(
         return semanticsNode.config.getOrNull(SessionReplayHidePropertyKey) ?: false
     }
 
-    internal fun isNodePositionUnavailable(semanticsNode: SemanticsNode): Boolean {
-        return semanticsNode.isLeafNode() && semanticsNode.isPositionedAtOrigin() &&
+    internal fun isNodePositionUnavailable(semanticsNode: SemanticsNode, isLeafNode: Boolean): Boolean {
+        return isLeafNode && semanticsNode.isPositionedAtOrigin() &&
             !semanticsNode.isImageFillingNonScrollableRoot()
     }
 

@@ -8,7 +8,7 @@ package com.datadog.android.core.sampling
 
 import androidx.annotation.FloatRange
 import com.datadog.android.api.InternalLogger
-import java.security.SecureRandom
+import java.util.concurrent.ThreadLocalRandom
 
 /**
  * [Sampler] with the given sample rate which can be fixed or dynamic.
@@ -33,15 +33,13 @@ open class RateBasedSampler<T : Any>(private val sampleRateProvider: () -> Float
      */
     constructor(@FloatRange(from = 0.0, to = 100.0) sampleRate: Double) : this(sampleRate.toFloat())
 
-    private val random by lazy { SecureRandom() }
-
     /** @inheritDoc */
     @Suppress("MagicNumber")
     override fun sample(item: T): Boolean {
         return when (val sampleRate = getSampleRate()) {
             0f -> false
             SAMPLE_ALL_RATE -> true
-            else -> random.nextFloat() * 100 <= sampleRate
+            else -> ThreadLocalRandom.current().nextFloat() * 100 <= sampleRate
         }
     }
 

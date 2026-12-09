@@ -9,15 +9,13 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     alias(libs.plugins.composeCompilerPlugin)
     id("datadogBuildConfig")
 
     // Analysis tools
+    id("ktlint")
     id("test-pyramid-api-usage")
 }
 
