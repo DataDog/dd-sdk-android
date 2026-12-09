@@ -11,6 +11,12 @@ import com.google.gson.JsonParseException
 import java.security.MessageDigest
 import java.util.Locale
 
+/**
+ * Returns the key that [flagKey] is stored under: [flagKey] itself without an encoding, its hash with one, or null
+ * when the key cannot be encoded.
+ */
+internal fun FlagKeyObfuscation?.lookupKey(flagKey: String): String? = if (this == null) flagKey else encode(flagKey)
+
 /** Salt validated before lookup hashes are computed. */
 // Keep copy() private so callers cannot bypass salt validation.
 @ConsistentCopyVisibility
