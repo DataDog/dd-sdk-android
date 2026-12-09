@@ -39,7 +39,12 @@ internal class CapturedEditTextMapper(
     canMaskText = canMaskText
 ) {
 
-    override fun resolveCapturedText(view: EditText, textAndInputPrivacy: TextAndInputPrivacy): CapturedText {
+    // Entered text is already masked under every level that masks options, as in the legacy EditTextMapper.
+    override fun resolveCapturedText(
+        view: EditText,
+        textAndInputPrivacy: TextAndInputPrivacy,
+        isOption: Boolean
+    ): CapturedText {
         val text = view.text?.toString().orEmpty()
         val hint = view.hint?.toString().orEmpty()
         return if (text.isNotEmpty()) {

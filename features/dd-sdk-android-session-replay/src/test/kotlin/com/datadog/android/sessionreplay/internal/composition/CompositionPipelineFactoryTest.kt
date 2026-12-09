@@ -15,10 +15,12 @@ import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.widget.AutoCompleteTextView
 import android.widget.EditText
+import androidx.appcompat.widget.AppCompatSpinner
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
@@ -40,6 +42,7 @@ import com.datadog.android.sessionreplay.internal.resources.ResourceDataStoreMan
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.storage.ResourcesWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
+import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -367,6 +370,30 @@ internal class CompositionPipelineFactoryTest {
             onlyOnce = true
         )
         verify(mockTextDetectionExecutor).shutdown()
+    }
+
+    @Test
+    fun `M detect what a custom detector detects W optionSelectorDetector()`() {
+        // Given
+        val stubViewGroup: ViewGroup = mock()
+        val stubCustomDetector: OptionSelectorDetector = mock {
+            on { isOptionSelector(stubViewGroup) } doReturn true
+        }
+        val testedDetector = DefaultCompositionPipelineFactory.optionSelectorDetector(listOf(stubCustomDetector))
+
+        // When / Then
+        assertThat(testedDetector.isOptionSelector(stubViewGroup)).isTrue()
+    }
+
+    @Test
+    fun `M detect a spinner W optionSelectorDetector() { custom detectors refuse it }`() {
+        // Given
+        val stubSpinner: AppCompatSpinner = mock()
+        val stubCustomDetector: OptionSelectorDetector = mock()
+        val testedDetector = DefaultCompositionPipelineFactory.optionSelectorDetector(listOf(stubCustomDetector))
+
+        // When / Then
+        assertThat(testedDetector.isOptionSelector(stubSpinner)).isTrue()
     }
 
     private fun DefaultCompositionPipelineFactory.createPipeline() = create(
