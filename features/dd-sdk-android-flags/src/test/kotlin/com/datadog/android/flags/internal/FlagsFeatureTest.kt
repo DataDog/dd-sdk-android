@@ -22,6 +22,7 @@ import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.internal.tracking.StandaloneTracker
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -345,6 +346,35 @@ internal class FlagsFeatureTest {
         // The tracker writes its exposure cache at once: the delayed write would not run after the SDK stops.
         verify(mockStandaloneTracker).stop()
         assertThat(testedFeature.standaloneTracker).isNull()
+    }
+
+    @Test
+    fun `M pass the consent change to the standalone tracker W onConsentUpdated()`(
+        @Mock mockStandaloneTracker: StandaloneTracker,
+        forge: Forge
+    ) {
+        // Given
+        val previousConsent = forge.aValueFrom(TrackingConsent::class.java)
+        val newConsent = forge.aValueFrom(TrackingConsent::class.java)
+        testedFeature.onInitialize(mockContext)
+        testedFeature.standaloneTracker = mockStandaloneTracker
+
+        // When
+        testedFeature.onConsentUpdated(previousConsent, newConsent)
+
+        // Then
+        verify(mockStandaloneTracker).onConsentUpdated(previousConsent, newConsent)
+    }
+
+    @Test
+    fun `M not throw W onConsentUpdated() {not initialized}`(forge: Forge) {
+        // When / Then
+        assertDoesNotThrow {
+            testedFeature.onConsentUpdated(
+                forge.aValueFrom(TrackingConsent::class.java),
+                forge.aValueFrom(TrackingConsent::class.java)
+            )
+        }
     }
 
     @Test
