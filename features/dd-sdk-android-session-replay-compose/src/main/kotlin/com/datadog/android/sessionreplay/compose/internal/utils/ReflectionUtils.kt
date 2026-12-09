@@ -209,8 +209,8 @@ internal class ReflectionUtils {
         return coil3PainterResolver?.resolveStatePainter(PainterFieldOfPainterNode?.getSafe(painterNode))
     }
 
-    fun getLocalImagePainter(semanticsNode: SemanticsNode): Painter? {
-        return getPainterModifierInfo(semanticsNode)?.modifier?.let { PainterField?.getSafe(it) as? Painter }
+    fun getLocalImagePainter(painterModifier: Modifier): Painter? {
+        return PainterField?.getSafe(painterModifier) as? Painter
     }
 
     fun getPainterModifierInfo(semanticsNode: SemanticsNode): ModifierInfo? {
@@ -225,18 +225,12 @@ internal class ReflectionUtils {
         return if (coordinates?.isAttached == true) coordinates else null
     }
 
-    fun getContentScale(semanticsNode: SemanticsNode): ContentScale? {
-        val modifier = semanticsNode.layoutInfo.getModifierInfo().firstOrNull {
-            PainterElementClass?.isInstance(it.modifier) == true
-        }?.modifier
-        return modifier?.let { ContentScaleField?.getSafe(it) as? ContentScale }
+    fun getContentScale(painterModifier: Modifier): ContentScale? {
+        return ContentScaleField?.getSafe(painterModifier) as? ContentScale
     }
 
-    fun getAlignment(semanticsNode: SemanticsNode): Alignment? {
-        val modifier = semanticsNode.layoutInfo.getModifierInfo().firstOrNull {
-            PainterElementClass?.isInstance(it.modifier) == true
-        }?.modifier
-        return modifier?.let { AlignmentField?.getSafe(it) as? Alignment }
+    fun getAlignment(painterModifier: Modifier): Alignment? {
+        return AlignmentField?.getSafe(painterModifier) as? Alignment
     }
 
     fun getAsyncImagePainter(semanticsNode: SemanticsNode): Painter? {
