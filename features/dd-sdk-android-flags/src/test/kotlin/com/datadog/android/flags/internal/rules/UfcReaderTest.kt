@@ -302,13 +302,13 @@ internal class UfcReaderTest {
     }
 
     @Test
-    fun `M read both encodings of a repeated uint32 W decode() {unpacked then packed}`() {
+    fun `M read both encodings of a repeated uint32 W merge() {unpacked then packed}`() {
         // Given
         // `condition_indexes` as one unpacked varint (3), then as a packed run of 7 and 150.
         val testedReader = UfcReader(bytesOf(0x08, 0x03, 0x0A, 0x03, 0x07, 0x96, 0x01))
 
         // When
-        val operands = UfcConditionOperands.decode(testedReader, base = null)
+        val operands = UfcConditionOperands.Builder().apply { merge(testedReader) }.build()
 
         // Then
         assertThat(operands.conditionIndexes).isEqualTo(listOf(3, 7, 150))

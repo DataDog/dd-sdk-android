@@ -19,16 +19,25 @@ internal data class UfcAttributeReference(val kind: Kind?) {
 
         fun decode(reader: UfcReader): UfcAttributeReference {
             var kind: Kind? = null
+            // While `attribute_path` is the current case, its occurrences merge into one builder (see `UfcBuilder`),
+            // and `kind` is null until the end.
+            var path: UfcAttributePath.Builder? = null
             reader.forEachField { tag ->
+                // The same oneof case again is merged into the previous value; another case replaces it.
                 when (tag) {
-                    TARGETING_KEY -> kind = reader.message { UfcEmpty.decode(it) }.let { Kind.TargetingKey }
-                    ATTRIBUTE_PATH -> kind = Kind.AttributePath(
-                        reader.message { UfcAttributePath.decode(it, (kind as? Kind.AttributePath)?.path) }
-                    )
+                    TARGETING_KEY -> {
+                        kind = reader.message { UfcEmpty.decode(it) }.let { Kind.TargetingKey }
+                        path = null
+                    }
+                    ATTRIBUTE_PATH -> {
+                        val builder = path ?: UfcAttributePath.Builder().also { path = it }
+                        kind = null
+                        reader.message { builder.merge(it) }
+                    }
                     else -> reader.skipField(tag)
                 }
             }
-            return UfcAttributeReference(kind)
+            return UfcAttributeReference(path?.let { Kind.AttributePath(it.build()) } ?: kind)
         }
     }
 }
@@ -37,17 +46,22 @@ internal data class UfcAttributeReference(val kind: Kind?) {
 internal data class UfcAttributePath(val segments: List<UfcAttributePathSegment>) {
     internal companion object {
         private const val SEGMENTS = (1 shl FIELD_SHIFT) or WIRE_LEN
+    }
 
-        fun decode(reader: UfcReader, base: UfcAttributePath?): UfcAttributePath {
-            val segments = base?.segments.orEmpty().toMutableList()
+    /** Merges the occurrences of an `AttributePath` field (see [UfcBuilder]). It starts from a copy of [base]. */
+    internal class Builder(base: UfcAttributePath? = null) : UfcBuilder<UfcAttributePath> {
+        private val segments = base?.segments.orEmpty().toMutableList()
+
+        override fun merge(reader: UfcReader) {
             reader.forEachField { tag ->
                 when (tag) {
                     SEGMENTS -> segments.add(reader.message { UfcAttributePathSegment.decode(it) })
                     else -> reader.skipField(tag)
                 }
             }
-            return UfcAttributePath(segments)
         }
+
+        override fun build(): UfcAttributePath = UfcAttributePath(segments.toList())
     }
 }
 

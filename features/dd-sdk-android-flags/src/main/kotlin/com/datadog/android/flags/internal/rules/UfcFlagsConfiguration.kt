@@ -8,8 +8,10 @@ package com.datadog.android.flags.internal.rules
 
 // Decode-only types for `ufc.proto`. Each type maps the tags of its schema message in its companion object, and
 // `decode` reads the fields in any order. Any other tag goes to `UfcReader.skipField`: an unknown field, or a known
-// field with another wire type. A message field that appears more than once is merged into the previous value (the
-// `base` argument), as protobuf requires: later scalars win, repeated fields append and message fields merge again.
+// field with another wire type. A message field that appears more than once is merged into the previous value, as
+// protobuf requires: later scalars win, repeated fields append and message fields merge again. A message without a
+// list decodes each occurrence from the previous value (the `base` argument). A message with a list merges each
+// occurrence into one `Builder` instead, so that its list is not copied at each occurrence (see `UfcBuilder`).
 
 /** `FlagsConfiguration`: the body of the client rules endpoint. */
 internal data class UfcFlagsConfiguration(
@@ -92,18 +94,24 @@ internal data class UfcFlagsConfiguration(
             )
         }
 
-        /** Reads one map entry. A missing key is `""`, a missing value is an empty flag, and a later key wins. */
+        /**
+         * Reads one map entry. A missing key is `""`, a missing value is an empty flag, and a later key wins. A value
+         * that appears more than once in the entry merges into one builder.
+         */
         private fun decodeFlagEntry(reader: UfcReader, flags: MutableMap<String, UfcFlag>) {
             var key = ""
-            var value: UfcFlag? = null
+            var value: UfcFlag.Builder? = null
             reader.mapEntry { tag ->
                 when (tag) {
                     ENTRY_KEY -> key = reader.string()
-                    ENTRY_VALUE -> value = reader.message { UfcFlag.decode(it, value) }
+                    ENTRY_VALUE -> {
+                        val builder = value ?: UfcFlag.Builder().also { value = it }
+                        reader.message { builder.merge(it) }
+                    }
                     else -> reader.skipField(tag)
                 }
             }
-            flags[key] = value ?: UfcFlag.EMPTY
+            flags[key] = value?.build() ?: UfcFlag.EMPTY
         }
     }
 }
