@@ -1219,6 +1219,7 @@ datadog:
       - "okhttp3.ResponseBody.contentLength()"
       - "okhttp3.ResponseBody.contentType()"
       - "okio.Buffer.constructor()"
+      - "okio.Sink.buffer()"
       # endregion
       # region org.json
       - "org.json.JSONArray.constructor()"
