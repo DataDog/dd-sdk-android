@@ -553,7 +553,7 @@ The Flags module uses the JSON contract from [ffe-system-test-data](https://gith
 This keeps response behavior consistent across mobile SDKs. The snapshot is test data only.
 It adds no runtime dependency and requires no Git submodule.
 
-`ci/feature-flags-precomputed-fixtures.json` lists the upstream sources. Each source has its own path, destination, format and pinned commit, so later fixture sets reuse the same pipeline. The `precomputed-assignments` source is read from the git-ignored `reliability/single-fit/flags/src/test/resources/precomputed` folder. `SOURCE.json` in each destination records the source commit, the source path and file map, and the file digests. If the path or file map changes, the next run imports the source again.
+`ci/feature-flags-precomputed-fixtures.json` lists the upstream sources. Each source has its own path, destination, format and pinned commit, so later fixture sets reuse the same pipeline. The `precomputed-assignments` source is read from the git-ignored `reliability/single-fit/flags/src/test/resources/precomputed` folder. `SOURCE.json` in each destination records the repository, the source commit, the source path, file map and field, and the file digests. If the path, file map or field changes, the next run imports the source again.
 The runner discovers all nested JSON cases through the generated index.
 Adding a case requires an upstream fixture change and a pin update. It requires no runner or filename-list change.
 Missing or empty fixtures fail the suite. Shared `_include` and `_skip` fields describe API applicability.
@@ -594,6 +594,12 @@ The importer copies committed bytes, regenerates the index, and removes deleted 
 It preserves Unity asset GUIDs where applicable. Do not edit fetched JSON or its checksums.
 Use `--update --source <local-checkout> --ref <commit>` to test an upstream fixture branch before publication.
 `--verify` checks that the local snapshot matches the pin without networking.
+
+A source can name another repository with `repository` (default: ffe-system-test-data).
+The `browser-rules` source imports the browser SDK rules fixture of openfeature-js-client, `packages/browser/test/data/rules-v1-wire.json`.
+Its `base64-field` format writes the bytes of the base64 `rules.response` field to `browser-rules.binpb`, which `RulesConfigurationDecoderTest` decodes.
+`--update`, `--ref` and `--source` apply only to the ffe-system-test-data sources: one `--ref` names a commit of one repository.
+To move the `browser-rules` pin, set its `commit` to a reviewed openfeature-js-client commit, then run the script.
 
 The weekly `Feature flags precomputed fixtures` workflow opens a draft update PR that moves the pin when fixture content changes.
 It runs only in `DataDog/dd-sdk-android`, not in forks.
