@@ -72,20 +72,19 @@ Sample app requires a flavor name:
 ./gradlew :sample:kotlin:assembleUs1Debug   # us1 is the default flavor
 ```
 
-Code formatting:
-```bash
-./gradlew <module_name>:ktlintFormat
+Kotlin style checks and formatting
 
-# or for all modules, with included build
-./gradlew ktlintFormatAll
+```bash
+./gradlew ktlintCheckAll          # check all modules and included builds
+./gradlew ktlintFormatAll         # format all modules and included builds
+./gradlew :<module>:ktlintFormat  # format one module
 ```
 
-Detekt checks:
-```bash
-./gradlew <module_name>:detekt
+Detekt checks
 
-# or for all modules
-./gradlew detekt
+```bash
+./gradlew detekt --continue  # check all modules with Detekt configured
+./gradlew :<module>:detekt   # check one module
 ```
 
 # Before You Finish
