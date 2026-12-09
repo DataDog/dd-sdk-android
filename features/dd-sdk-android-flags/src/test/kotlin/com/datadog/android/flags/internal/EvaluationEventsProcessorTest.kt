@@ -120,6 +120,37 @@ internal class EvaluationEventsProcessorTest {
     }
 
     @Test
+    fun `M use the evaluation times W processEvaluation() {evaluation timestamps given}`(
+        @LongForgery(min = 0L, max = 1_000_000L) fakeFirstTimestamp: Long,
+        @LongForgery(min = 1_000_001L, max = 2_000_000L) fakeLastTimestamp: Long
+    ) {
+        // Given
+        val timestamps = listOf(fakeLastTimestamp, fakeFirstTimestamp)
+
+        // When
+        timestamps.forEach {
+            testedProcessor.processEvaluation(
+                flagKey = fakeFlagKey,
+                context = fakeContext,
+                rumApplicationId = fakeApplicationId,
+                rumViewName = fakeViewName,
+                variantKey = fakeVariantKey,
+                allocationKey = fakeAllocationKey,
+                errorCode = null,
+                errorMessage = null,
+                evaluationTimestampMs = it
+            )
+        }
+        testedProcessor.flush()
+
+        // Then
+        val event = captureWrittenEvents().single()
+        assertThat(event.count).isEqualTo(2)
+        assertThat(event.firstEvaluation).isEqualTo(fakeFirstTimestamp)
+        assertThat(event.lastEvaluation).isEqualTo(fakeLastTimestamp)
+    }
+
+    @Test
     fun `M trigger auto-flush W processEvaluation() { max aggregations reached }`() {
         val maxAggregations = 5
         val aggregator = EvaluationAggregator(maxAggregations)

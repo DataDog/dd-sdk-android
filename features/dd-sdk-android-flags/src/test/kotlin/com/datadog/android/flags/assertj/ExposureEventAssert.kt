@@ -14,6 +14,49 @@ import org.assertj.core.api.Assertions.assertThat
 internal class ExposureEventAssert(actual: ExposureEvent) :
     AbstractObjectAssert<ExposureEventAssert, ExposureEvent>(actual, ExposureEventAssert::class.java) {
 
+    fun hasTimestamp(expected: Long): ExposureEventAssert {
+        assertThat(actual.timestamp)
+            .overridingErrorMessage("Expected timestamp to be $expected but was ${actual.timestamp}")
+            .isEqualTo(expected)
+        return this
+    }
+
+    fun hasFlagKey(expected: String): ExposureEventAssert {
+        assertThat(actual.flag.key)
+            .overridingErrorMessage("Expected flag key to be $expected but was ${actual.flag.key}")
+            .isEqualTo(expected)
+        return this
+    }
+
+    fun hasAllocationKey(expected: String): ExposureEventAssert {
+        assertThat(actual.allocation.key)
+            .overridingErrorMessage("Expected allocation key to be $expected but was ${actual.allocation.key}")
+            .isEqualTo(expected)
+        return this
+    }
+
+    fun hasVariantKey(expected: String): ExposureEventAssert {
+        assertThat(actual.variant.key)
+            .overridingErrorMessage("Expected variant key to be $expected but was ${actual.variant.key}")
+            .isEqualTo(expected)
+        return this
+    }
+
+    fun hasSubjectId(expected: String): ExposureEventAssert {
+        assertThat(actual.subject.id)
+            .overridingErrorMessage("Expected subject id to be $expected but was ${actual.subject.id}")
+            .isEqualTo(expected)
+        return this
+    }
+
+    fun hasSubjectAttributes(expected: Map<String, String>): ExposureEventAssert {
+        val attributes = actual.subject.attributes.additionalProperties
+        assertThat(attributes)
+            .overridingErrorMessage("Expected subject attributes to be $expected but was $attributes")
+            .isEqualTo(expected)
+        return this
+    }
+
     fun hasFeatures(expected: Map<String, Any>): ExposureEventAssert {
         val features = actual.features?.additionalProperties
         assertThat(features)

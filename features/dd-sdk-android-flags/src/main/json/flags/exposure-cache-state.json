@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema",
+  "$id": "flags/exposure-cache-state.json",
+  "title": "ExposureCacheState",
+  "type": "object",
+  "description": "Exposures that the standalone tracking path recorded, persisted across application restarts",
+  "properties": {
+    "scope": {
+      "type": "string",
+      "description": "Hash of the Datadog configuration that the exposures were sent for"
+    },
+    "entries": {
+      "type": "array",
+      "description": "Recorded exposures, least recently used first. Each entry is the key hash then the value hash, as 16 lowercase hexadecimal digits each",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": ["scope", "entries"]
+}
