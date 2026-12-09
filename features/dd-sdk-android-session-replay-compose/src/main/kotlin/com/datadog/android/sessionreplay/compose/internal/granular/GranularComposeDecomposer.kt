@@ -43,6 +43,7 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.OPAQUE_ALPHA_VALUE
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
+import androidx.compose.ui.geometry.Rect as ComposeRect
 
 /**
  * Real implementation of [CompositionHostDecomposer], walking a Compose host's *unmerged* semantics
@@ -154,7 +155,8 @@ internal class GranularComposeDecomposer(
     private class PendingCapture(
         val nodeIdentity: CapturedIdentity,
         val bounds: CapturedBounds,
-        val hostBoundsPx: Rect
+        val hostBoundsPx: Rect,
+        val boundsInRoot: ComposeRect
     )
 
     /** One [decompose] call's state - a fresh instance per call, so this class itself stays stateless. */
@@ -171,6 +173,10 @@ internal class GranularComposeDecomposer(
         private val textMapper = GranularComposeTextMapper { convertColor(it) }
         private var hasCulledLeaf = false
         private val pendingCaptures = mutableListOf<PendingCapture>()
+
+        // The host is drawn once and cropped, so a crop also holds whatever overlaps it: hidden, input and
+        // interop nodes, which the walk masks or hands off, would be uploaded as drawn.
+        private val restrictedRegions = mutableListOf<ComposeRect>()
 
         @Suppress("ReturnCount")
         fun run(): CompositionHostDecomposeResult? {
@@ -205,12 +211,14 @@ internal class GranularComposeDecomposer(
             val bounds = innerBoundsOf(node)
 
             if (semanticsUtils.isNodeHidden(node)) {
+                restrictedRegions += node.boundsInRoot
                 if (!touchPrivacy.captureSubtree(node)) return null
                 return captureHiddenNode(nodeIdentity, bounds)
             }
 
             val interopView = reflectionUtils.getInteropView(node)
             if (interopView != null) {
+                restrictedRegions += node.boundsInRoot
                 if (!request.nativeViewHandoff(interopView, nodeIdentity)) return null
                 return CapturedChild.Layer(nodeIdentity)
             }
@@ -258,6 +266,7 @@ internal class GranularComposeDecomposer(
             textPrivacy: TextAndInputPrivacy,
             children: MutableList<CapturedChild>
         ): CapturedChild? {
+            if (node.isInput()) restrictedRegions += node.boundsInRoot
             val shapeWireframe = resolveBackgroundWireframe(node, nodeIdentity, bounds)
             shapeWireframe?.let { shape ->
                 wireframes += shape
@@ -276,9 +285,7 @@ internal class GranularComposeDecomposer(
         ): Boolean {
             val textLayoutInfo = semanticsUtils.resolveTextLayoutInfo(node, request.internalLogger) ?: return false
             val textIdentity = request.identityFactory.textWireframe(nodeIdentity)
-            val isInput = node.config.contains(SemanticsActions.SetText) ||
-                node.config.contains(SemanticsProperties.EditableText)
-            wireframes += textMapper.map(textIdentity, bounds, textLayoutInfo, textPrivacy, isInput)
+            wireframes += textMapper.map(textIdentity, bounds, textLayoutInfo, textPrivacy, node.isInput())
             children += CapturedChild.Wireframe(textIdentity)
             return true
         }
@@ -299,8 +306,8 @@ internal class GranularComposeDecomposer(
          * queued node never recurses into its own children (see the call site in [walkNode]).
          * Returns the layer child standing in for the queued node, or null when [node] isn't
          * queued (it already has a shape wireframe, the per-host cap is reached, it isn't a capture
-         * candidate, or its bounds can't be resolved) - [walkNode] then falls through to its normal
-         * child-recursion path.
+         * candidate, a descendant is restricted, or its bounds can't be resolved) - [walkNode] then
+         * falls through to its normal child-recursion path.
          */
         @Suppress("ReturnCount")
         private fun tryQueuePixelCapture(
@@ -315,10 +322,28 @@ internal class GranularComposeDecomposer(
             ) {
                 return null
             }
+            if (hasRestrictedContent(node)) return null
             val hostBoundsPx = hostRelativeBoundsPx(node) ?: return null
-            pendingCaptures += PendingCapture(nodeIdentity, bounds, hostBoundsPx)
+            pendingCaptures += PendingCapture(nodeIdentity, bounds, hostBoundsPx, node.boundsInRoot)
             return CapturedChild.Layer(nodeIdentity)
         }
+
+        // A queued node's descendants are never walked, so the walk could not mask or hand off the restricted ones.
+        private fun hasRestrictedContent(node: SemanticsNode): Boolean {
+            if (node.isInput()) return true
+            val pending = node.children.toMutableList()
+            var isRestricted = false
+            while (!isRestricted && pending.isNotEmpty()) {
+                val current = pending.removeAt(pending.lastIndex)
+                // An unfinished check counts as restricted; the walk then stops at its own deadline check.
+                isRestricted = !request.shouldContinue() || current.isRestricted()
+                pending.addAll(current.children)
+            }
+            return isRestricted
+        }
+
+        private fun SemanticsNode.isRestricted(): Boolean =
+            isInput() || semanticsUtils.isNodeHidden(this) || reflectionUtils.getInteropView(this) != null
 
         /**
          * Privacy is checked *before* asking [hostRasterizer] to draw anything, same as the native
@@ -330,7 +355,10 @@ internal class GranularComposeDecomposer(
          */
         private fun resolvePendingCaptures() {
             if (pendingCaptures.isEmpty()) return
-            val eligible = pendingCaptures.filter { request.pixelCapturePlaceholderLabelFor(it.bounds) == null }
+            val eligible = pendingCaptures.filter { pending ->
+                request.pixelCapturePlaceholderLabelFor(pending.bounds) == null &&
+                    restrictedRegions.none { it.overlaps(pending.boundsInRoot) }
+            }
             val crops = if (eligible.isEmpty()) {
                 emptyMap()
             } else {
@@ -485,6 +513,9 @@ private fun isPixelCaptureCandidate(node: SemanticsNode): Boolean {
     val hasDrawingEffect = node.layoutInfo.getModifierInfo().any { it.modifier is DrawModifierNode }
     return hasDrawingEffect || node.children.isEmpty()
 }
+
+private fun SemanticsNode.isInput(): Boolean =
+    config.contains(SemanticsActions.SetText) || config.contains(SemanticsProperties.EditableText)
 
 /**
  * [node]'s bounds in raw pixels relative to its Compose host's own origin - the same coordinate

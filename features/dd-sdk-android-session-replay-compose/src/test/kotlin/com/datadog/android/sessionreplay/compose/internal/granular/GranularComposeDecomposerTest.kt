@@ -10,6 +10,7 @@ import android.view.View
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.platform.AbstractComposeView
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
@@ -415,6 +416,7 @@ internal class GranularComposeDecomposerTest {
         whenever(stubLayout.isAttached).thenReturn(true)
         whenever(stubLayout.isPlaced).thenReturn(true)
         whenever(stubNode.children).thenReturn(children)
+        whenever(stubNode.config).thenReturn(SemanticsConfiguration())
         whenever(stubNode.boundsInRoot).thenReturn(
             Rect(
                 bounds.x.toFloat(),

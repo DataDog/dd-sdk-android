@@ -32,6 +32,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import androidx.compose.ui.geometry.Rect as ComposeRect
 
 @Extensions(ExtendWith(MockitoExtension::class), ExtendWith(ForgeExtension::class))
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -182,12 +183,80 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         assertThat(fakeRasterizer.callCount).isEqualTo(1)
     }
 
+    @Test
+    fun `M walk the children instead of capturing W decompose() { drawing-effect node holds a restricted node }`() {
+        // Given
+        val fakeRestricted = restrictedNode(forge.aValueFrom(RestrictedKind::class.java))
+        scene(drawingEffectNode(child = fakeRestricted))
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, request())
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(fakeRasterizer.callCount).isEqualTo(0)
+        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
+    }
+
+    @Test
+    fun `M emit a placeholder without drawing W decompose() { capture overlaps a restricted node }`() {
+        // Given
+        val fakeCandidate = node(boundsInRoot = ComposeRect(0f, 0f, 100f, 100f))
+        val fakeRestricted = restrictedNode(
+            forge.aValueFrom(RestrictedKind::class.java),
+            boundsInRoot = ComposeRect(50f, 50f, 150f, 150f)
+        )
+        scene(fakeCandidate, fakeRestricted)
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, request())
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(fakeRasterizer.callCount).isEqualTo(0)
+        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>())
+            .anyMatch { it.label == CAPTURE_UNAVAILABLE_LABEL }
+    }
+
+    @Test
+    fun `M capture the node W decompose() { restricted node elsewhere }`() {
+        // Given
+        val fakeCandidate = node(boundsInRoot = ComposeRect(0f, 0f, 100f, 100f))
+        val fakeRestricted = restrictedNode(
+            forge.aValueFrom(RestrictedKind::class.java),
+            boundsInRoot = ComposeRect(200f, 200f, 300f, 300f)
+        )
+        scene(fakeCandidate, fakeRestricted)
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, request())
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
+        assertThat(fakeRasterizer.lastRegions).hasSize(1)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+    }
+
+    private fun restrictedNode(
+        kind: RestrictedKind,
+        boundsInRoot: ComposeRect = ComposeRect(10f, 20f, 40f, 60f)
+    ): SemanticsNode {
+        val fakeNode = node(input = kind == RestrictedKind.INPUT, boundsInRoot = boundsInRoot)
+        when (kind) {
+            RestrictedKind.HIDDEN -> whenever(mockSemanticsUtils.isNodeHidden(fakeNode)).thenReturn(true)
+            RestrictedKind.INPUT -> Unit
+            RestrictedKind.INTEROP -> whenever(mockReflectionUtils.getInteropView(fakeNode)).thenReturn(mock())
+        }
+        return fakeNode
+    }
+
     /** A node with a real drawing effect - a [DrawModifierNode] in its modifier chain - and a child. */
-    private fun drawingEffectNode(): SemanticsNode {
+    private fun drawingEffectNode(child: SemanticsNode = node()): SemanticsNode {
         // A node with its own drawing effect commonly has children too (e.g. a Card wrapping
         // content) - non-empty here specifically to prove capture doesn't depend on childlessness.
-        val fakeChild = node()
-        val fakeNode = node(children = listOf(fakeChild))
+        val fakeNode = node(children = listOf(child))
         val mockDrawModifier = mock<Modifier>(extraInterfaces = arrayOf(DrawModifierNode::class))
         val stubModifierInfo: ModifierInfo = mock()
         whenever(stubModifierInfo.modifier).thenReturn(mockDrawModifier)
@@ -212,7 +281,14 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         }
     }
 
+    enum class RestrictedKind {
+        HIDDEN,
+        INPUT,
+        INTEROP
+    }
+
     private companion object {
         const val MIN_CULLING_SIBLINGS = 32
+        const val CAPTURE_UNAVAILABLE_LABEL = "Content"
     }
 }

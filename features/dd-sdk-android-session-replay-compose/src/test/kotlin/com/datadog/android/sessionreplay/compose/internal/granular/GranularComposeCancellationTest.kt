@@ -10,6 +10,7 @@ import android.view.View
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.platform.AbstractComposeView
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
@@ -143,6 +144,7 @@ internal class GranularComposeCancellationTest {
             on { id } doReturn fakeId
             on { this.children } doReturn children
             on { layoutInfo } doReturn stubLayoutInfo
+            on { config } doReturn SemanticsConfiguration()
             on { boundsInRoot } doReturn Rect(
                 bounds.x.toFloat(),
                 bounds.y.toFloat(),
