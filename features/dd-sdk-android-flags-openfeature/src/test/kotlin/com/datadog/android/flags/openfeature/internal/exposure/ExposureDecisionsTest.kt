@@ -58,6 +58,35 @@ internal class ExposureDecisionsTest {
     }
 
     @Test
+    fun `M record the prerequisites first, once W complete() twice {decision with prerequisites}`() {
+        // Given
+        // Like the browser, the prerequisites that the served allocation selected expose before the flag, also when
+        // the flag itself is not an exposure.
+        val recorded = mutableListOf<String>()
+        val dependencies = listOf("first", "second").map { key ->
+            ExposureDecisions.Dependency(
+                key,
+                fakeVariant,
+                "$key-allocation",
+                ExposureDecisions.Decision(emptyMap(), null) { false.also { recorded += key } }
+            )
+        }
+        val metadata = newMetadata()
+        testedDecisions.register(metadata, emptyMap(), null, dependencies) { false.also { recorded += fakeFlagKey } }
+        val withoutExposure = newMetadata()
+        testedDecisions.register(withoutExposure, emptyMap(), null, dependencies.take(1), null)
+
+        // When
+        testedDecisions.complete(details(metadata))
+        testedDecisions.complete(details(metadata))
+        testedDecisions.complete(details(withoutExposure))
+
+        // Then
+        assertThat(recorded).containsExactly("first", "second", fakeFlagKey)
+        assertThat(testedDecisions.find(details(withoutExposure))?.isExposure).isFalse()
+    }
+
+    @Test
     fun `M record nothing W complete() {failed evaluation}`() {
         // Given
         val metadata = newMetadata()

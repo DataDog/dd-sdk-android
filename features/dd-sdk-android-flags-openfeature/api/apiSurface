@@ -1,3 +1,22 @@
+class com.datadog.android.flags.openfeature.DatadogCoreProvider : dev.openfeature.kotlin.sdk.FeatureProvider
+  override val metadata: dev.openfeature.kotlin.sdk.ProviderMetadata
+  override val hooks: List<dev.openfeature.kotlin.sdk.Hook<*>>
+  fun getConfiguration(): PortableFlagsConfiguration?
+  fun setConfiguration(configuration: PortableFlagsConfiguration)
+  override fun initialize(initialContext: dev.openfeature.kotlin.sdk.EvaluationContext?)
+  override fun onContextSet(oldContext: dev.openfeature.kotlin.sdk.EvaluationContext?, newContext: dev.openfeature.kotlin.sdk.EvaluationContext)
+  override fun getBooleanEvaluation(key: String, defaultValue: Boolean, context: dev.openfeature.kotlin.sdk.EvaluationContext?): dev.openfeature.kotlin.sdk.ProviderEvaluation<Boolean>
+  override fun getStringEvaluation(key: String, defaultValue: String, context: dev.openfeature.kotlin.sdk.EvaluationContext?): dev.openfeature.kotlin.sdk.ProviderEvaluation<String>
+  override fun getIntegerEvaluation(key: String, defaultValue: Int, context: dev.openfeature.kotlin.sdk.EvaluationContext?): dev.openfeature.kotlin.sdk.ProviderEvaluation<Int>
+  override fun getDoubleEvaluation(key: String, defaultValue: Double, context: dev.openfeature.kotlin.sdk.EvaluationContext?): dev.openfeature.kotlin.sdk.ProviderEvaluation<Double>
+  override fun getObjectEvaluation(key: String, defaultValue: dev.openfeature.kotlin.sdk.Value, context: dev.openfeature.kotlin.sdk.EvaluationContext?): dev.openfeature.kotlin.sdk.ProviderEvaluation<dev.openfeature.kotlin.sdk.Value>
+  override fun shutdown()
+  override fun observe(): kotlinx.coroutines.flow.Flow<dev.openfeature.kotlin.sdk.events.OpenFeatureProviderEvents>
+  class Builder
+    constructor(sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
+    fun enableEvaluationTelemetryOptOutParameter(enabled: Boolean): Builder
+    fun experimentationOptOutMode(mode: com.datadog.android.flags.ExperimentationOptOutMode): Builder
+    fun build(): DatadogCoreProvider
 class com.datadog.android.flags.openfeature.DatadogFlagsProvider : dev.openfeature.kotlin.sdk.FeatureProvider
   override val metadata: dev.openfeature.kotlin.sdk.ProviderMetadata
   override val hooks: List<dev.openfeature.kotlin.sdk.Hook<*>>
@@ -20,3 +39,9 @@ class com.datadog.android.flags.openfeature.ExposureHook : dev.openfeature.kotli
   constructor(callback: ExposureCallback)
   override fun finallyAfter(ctx: dev.openfeature.kotlin.sdk.HookContext<Any>, details: dev.openfeature.kotlin.sdk.FlagEvaluationDetails<Any>, hints: Map<String, Any>)
 fun com.datadog.android.flags.FlagsClient.asOpenFeatureProvider(): dev.openfeature.kotlin.sdk.FeatureProvider
+class com.datadog.android.flags.openfeature.PortableFlagsConfiguration
+  override fun toString(): String
+  companion object 
+    fun fromString(string: String): PortableFlagsConfiguration
+    fun fetchPrecomputed(context: dev.openfeature.kotlin.sdk.EvaluationContext, experimentationOptOutMode: com.datadog.android.flags.ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance()): PortableFlagsConfiguration
+    fun fetchRules(tags: List<String>? = null, keyPatterns: List<String>? = null, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance()): PortableFlagsConfiguration

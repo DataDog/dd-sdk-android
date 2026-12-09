@@ -28,14 +28,23 @@ internal class ExposureDecisions(
     /**
      * @param features the `HOOK` features of the selected split. The decision keeps its own copy.
      * @param context the context of the assignment that was evaluated.
+     * @param dependencies the decisions of the prerequisite flags that the served allocation selected. Like the
+     * browser, they complete before this decision, in order.
      * @param recordExposure records the exposure and returns whether it was already recorded, or null when the
      * evaluation turned stale. It is null for a non-exposure.
      */
     internal class Decision(
         features: Map<String, Any>,
         val context: EvaluationContext?,
+        val dependencies: List<Dependency>,
         private val recordExposure: (() -> Boolean?)?
     ) {
+        constructor(
+            features: Map<String, Any>,
+            context: EvaluationContext?,
+            recordExposure: (() -> Boolean?)?
+        ) : this(features, context, emptyList(), recordExposure)
+
         val hookFeatures: Map<String, Any> = features.toMap()
 
         private var isCompleted = false
@@ -50,6 +59,7 @@ internal class ExposureDecisions(
          */
         @Synchronized
         fun complete(): Boolean? {
+            dependencies.forEach { it.decision.complete() }
             val record = recordExposure ?: return null
             if (!isCompleted) {
                 isRecorded = record()
@@ -59,14 +69,33 @@ internal class ExposureDecisions(
         }
     }
 
+    /** The exposure decision of one prerequisite flag, with what an `ExposureHook` reports for it. */
+    internal class Dependency(
+        val flagKey: String,
+        val variant: String,
+        val allocationKey: String,
+        val decision: Decision
+    )
+
     fun register(
         metadata: EvaluationMetadata,
         hookFeatures: Map<String, Any>,
         context: EvaluationContext?,
         recordExposure: (() -> Boolean?)?
     ) {
-        if (hookFeatures.isEmpty() && recordExposure == null) return
-        val decision = Decision(hookFeatures, context, recordExposure)
+        register(metadata, hookFeatures, context, emptyList(), recordExposure)
+    }
+
+    /** Registers a decision that also completes the decisions of the selected prerequisites, first. */
+    fun register(
+        metadata: EvaluationMetadata,
+        hookFeatures: Map<String, Any>,
+        context: EvaluationContext?,
+        dependencies: List<Dependency>,
+        recordExposure: (() -> Boolean?)?
+    ) {
+        if (hookFeatures.isEmpty() && recordExposure == null && dependencies.isEmpty()) return
+        val decision = Decision(hookFeatures, context, dependencies, recordExposure)
         synchronized(decisions) { decisions[metadata] = decision }
     }
 

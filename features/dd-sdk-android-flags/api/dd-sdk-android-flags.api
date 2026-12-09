@@ -113,6 +113,78 @@ public abstract interface class com/datadog/android/flags/StateObservable {
 	public abstract fun removeListener (Lcom/datadog/android/flags/FlagsStateListener;)V
 }
 
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy {
+	public static final field Companion Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Companion;
+	public fun <init> (Lcom/datadog/android/flags/ExperimentationOptOutMode;Lkotlin/jvm/functions/Function1;)V
+	public static final fun configurationFromString (Ljava/lang/String;)Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Configuration;
+	public static final fun configurationToString (Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Configuration;)Ljava/lang/String;
+	public final fun evaluate (Ljava/lang/String;Ljava/lang/Object;Ljava/util/Map;)Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Evaluation;
+	public static final fun fetchPrecomputedConfiguration (Lcom/datadog/android/api/SdkCore;Ljava/util/Map;Lcom/datadog/android/flags/ExperimentationOptOutMode;)Lcom/datadog/android/flags/_FlagsCoreInternalProxy$FetchResult;
+	public static final fun fetchRulesConfiguration (Lcom/datadog/android/api/SdkCore;Ljava/util/List;Ljava/util/List;)Lcom/datadog/android/flags/_FlagsCoreInternalProxy$FetchResult;
+	public final fun getConfiguration ()Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Configuration;
+	public final fun setConfiguration (Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Configuration;)V
+	public final fun setContext (Ljava/util/Map;)Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Failure;
+}
+
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$Companion {
+	public final fun configurationFromString (Ljava/lang/String;)Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Configuration;
+	public final fun configurationToString (Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Configuration;)Ljava/lang/String;
+	public final fun fetchPrecomputedConfiguration (Lcom/datadog/android/api/SdkCore;Ljava/util/Map;Lcom/datadog/android/flags/ExperimentationOptOutMode;)Lcom/datadog/android/flags/_FlagsCoreInternalProxy$FetchResult;
+	public final fun fetchRulesConfiguration (Lcom/datadog/android/api/SdkCore;Ljava/util/List;Ljava/util/List;)Lcom/datadog/android/flags/_FlagsCoreInternalProxy$FetchResult;
+}
+
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$Configuration {
+}
+
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$DependencyEvaluation {
+	public final fun getErrorCode ()Ljava/lang/String;
+	public final fun getFlag ()Lcom/datadog/android/flags/model/UnparsedFlagWithConsent;
+	public final fun getFlagKey ()Ljava/lang/String;
+	public final fun getHookFeatures ()Ljava/util/Map;
+	public final fun isSelected ()Z
+}
+
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$Evaluation {
+	public final fun getConfigurationId ()Ljava/lang/String;
+	public final fun getContext ()Lcom/datadog/android/flags/model/EvaluationContext;
+	public final fun getDependencies ()Ljava/util/List;
+	public final fun getDetails ()Lcom/datadog/android/flags/model/ResolutionDetails;
+	public final fun getErrorCode ()Ljava/lang/String;
+	public final fun getFlag ()Lcom/datadog/android/flags/model/UnparsedFlagWithConsent;
+	public final fun getReason ()Ljava/lang/String;
+}
+
+public abstract interface class com/datadog/android/flags/_FlagsCoreInternalProxy$Event {
+}
+
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$Event$ConfigurationChanged : com/datadog/android/flags/_FlagsCoreInternalProxy$Event {
+	public static final field INSTANCE Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Event$ConfigurationChanged;
+}
+
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$Event$Error : com/datadog/android/flags/_FlagsCoreInternalProxy$Event {
+	public final fun getFailure ()Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Failure;
+}
+
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$Event$Ready : com/datadog/android/flags/_FlagsCoreInternalProxy$Event {
+	public static final field INSTANCE Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Event$Ready;
+}
+
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$Failure {
+	public final fun getErrorCode ()Lcom/datadog/android/flags/model/ErrorCode;
+	public final fun getErrorMessage ()Ljava/lang/String;
+}
+
+public abstract interface class com/datadog/android/flags/_FlagsCoreInternalProxy$FetchResult {
+}
+
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$FetchResult$Error : com/datadog/android/flags/_FlagsCoreInternalProxy$FetchResult {
+	public final fun getFailure ()Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Failure;
+}
+
+public final class com/datadog/android/flags/_FlagsCoreInternalProxy$FetchResult$Success : com/datadog/android/flags/_FlagsCoreInternalProxy$FetchResult {
+	public final fun getConfiguration ()Lcom/datadog/android/flags/_FlagsCoreInternalProxy$Configuration;
+}
+
 public final class com/datadog/android/flags/_FlagsInternalProxy {
 	public fun <init> (Lcom/datadog/android/flags/FlagsClient;)V
 	public final fun getFlagAssignmentsSnapshot ()Ljava/util/Map;

@@ -10,6 +10,7 @@ import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.internal.FlagValueConverter
 import com.datadog.android.flags.internal.PrecomputedFlagResolution
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.SplitFeature
 import com.datadog.android.flags.internal.model.lookupKey
 import com.datadog.android.flags.internal.rules.RulesAssignment
 import com.datadog.android.flags.internal.rules.RulesErrorCode
@@ -80,13 +81,25 @@ internal class FlagsCoreEvaluator(
      * [Event.ConfigurationChanged].
      */
     fun setConfiguration(wire: String) {
-        val decoded = codec.decode(wire)
-        val digest = codec.identity(decoded)?.let { RulesHashes.md5Hex(it) }
+        setConfiguration(codec.decode(wire))
+    }
+
+    /**
+     * Installs [configuration], like the browser's `setConfiguration`, which takes a decoded configuration. A fetch
+     * gives one, and so does [PortableFlagsConfigurationCodec.decode]. It works as [setConfiguration] does for a
+     * string, with the same ID and events.
+     */
+    fun setConfiguration(configuration: PortableFlagsConfiguration) {
+        val digest = codec.identity(configuration)?.let { RulesHashes.md5Hex(it) }
         synchronized(lock) {
             val configurationId = digest ?: "core-configuration-${++fallbackIdCount}"
-            install(Installed(decoded, configurationId))
+            install(Installed(configuration, configurationId))
         }
     }
+
+    /** The installed configuration, like the browser's `getConfiguration`, or null before the first one. */
+    val configuration: PortableFlagsConfiguration?
+        get() = synchronized(lock) { installed?.configuration }
 
     /**
      * Sets the evaluation context, for the OpenFeature `initialize` and `onContextChange` calls. It emits no event.
@@ -117,9 +130,28 @@ internal class FlagsCoreEvaluator(
     fun <T : Any> evaluate(flagKey: String, defaultValue: T): Evaluation<T> {
         val (current, currentContext) = synchronized(lock) { installed to context }
         if (currentContext == null) return failure(flagKey, defaultValue, NO_CONTEXT)
-        val evaluation = when (val selection = select(current, currentContext)) {
+        return evaluate(current, flagKey, defaultValue, currentContext)
+    }
+
+    /**
+     * Evaluates [flagKey] for [context], like [evaluate] for the context of [setContext]. The browser's `resolve`
+     * evaluates the context that OpenFeature passes, so an OpenFeature provider calls this function. Like the browser,
+     * it removes `dd_assignment_token` from [context] first.
+     */
+    fun <T : Any> evaluate(flagKey: String, defaultValue: T, context: JsonObject): Evaluation<T> {
+        val current = synchronized(lock) { installed }
+        return evaluate(current, flagKey, defaultValue, PortableContext.withoutAssignmentToken(context))
+    }
+
+    private fun <T : Any> evaluate(
+        current: Installed?,
+        flagKey: String,
+        defaultValue: T,
+        context: JsonObject
+    ): Evaluation<T> {
+        val evaluation = when (val selection = select(current, context)) {
             is Selection.Precomputed -> evaluatePrecomputed(selection.precomputed, flagKey, defaultValue)
-            is Selection.Rules -> evaluateRules(selection.rules, flagKey, defaultValue, currentContext)
+            is Selection.Rules -> evaluateRules(selection.rules, flagKey, defaultValue, context)
             is Selection.Unavailable -> failure(flagKey, defaultValue, selection.error)
         }
         return withConfigurationId(evaluation, current?.configurationId)
@@ -131,7 +163,7 @@ internal class FlagsCoreEvaluator(
         val currentContext = context ?: return
         val couldEvaluate = select(previous, currentContext) !is Selection.Unavailable
         when (val selection = select(next, currentContext)) {
-            is Selection.Unavailable -> onEvent(Event.Error(selection.error.errorCode))
+            is Selection.Unavailable -> onEvent(Event.Error(selection.error.errorCode, selection.error.errorMessage))
             else -> {
                 if (!couldEvaluate) onEvent(Event.Ready)
                 onEvent(Event.ConfigurationChanged)
@@ -241,7 +273,7 @@ internal class FlagsCoreEvaluator(
         val evaluation = rules.evaluator.evaluate(flagKey, defaultValue, subject, evaluationTimeMs, optOut)
         val errorCode = evaluation.errorCode
         val assignment = evaluation.assignment
-        return when {
+        val result = when {
             errorCode != null -> failure(
                 flagKey,
                 defaultValue,
@@ -264,6 +296,16 @@ internal class FlagsCoreEvaluator(
 
             else -> served(flagKey, defaultValue, assignment.toFlag(consent), consent)
         }
+        // Like the browser, every prerequisite that the evaluation reached comes with the result, failed ones too.
+        val dependencies = evaluation.dependencies.map { dependency ->
+            DependencyEvaluation(
+                flagKey = dependency.flagKey,
+                flag = dependency.assignment?.toFlag(consent),
+                errorCode = dependency.errorCode?.name,
+                isSelected = assignment?.dependencyKeys?.contains(dependency.flagKey) == true
+            )
+        }
+        return result.copy(dependencies = dependencies)
     }
 
     // endregion
@@ -281,7 +323,8 @@ internal class FlagsCoreEvaluator(
         consent: Boolean
     ): Evaluation<T> = FlagValueConverter.convert(flag.variationValue, flag.variationType, defaultValue::class).fold(
         onSuccess = {
-            Evaluation(PrecomputedFlagResolution.success(flag, it, consent, internalLogger = null), flag, null)
+            val details = PrecomputedFlagResolution.success(flag, it, consent, internalLogger = null)
+            Evaluation(details, flag, null, reason = flag.reason.ifBlank { details.reason?.name })
         },
         onFailure = { exception ->
             val error = PrecomputedFlagResolution.readError(
@@ -323,11 +366,12 @@ internal class FlagsCoreEvaluator(
      */
     private fun <T : Any> withConfigurationId(evaluation: Evaluation<T>, configurationId: String?): Evaluation<T> {
         val logsExposure = evaluation.flag?.doLog == true && evaluation.details.variant != null
+        val identified = evaluation.copy(configurationId = configurationId)
         return if (configurationId == null || !logsExposure) {
-            evaluation
+            identified
         } else {
             val metadata = evaluation.details.flagMetadata + (CONFIGURATION_ID_METADATA_KEY to configurationId)
-            evaluation.copy(details = evaluation.details.copy(flagMetadata = metadata))
+            identified.copy(details = evaluation.details.copy(flagMetadata = metadata))
         }
     }
 
@@ -343,12 +387,43 @@ internal class FlagsCoreEvaluator(
      * entry, it holds the selected allocation, split and variation, and the configuration's consent.
      * @param errorCode the OpenFeature error code of a failed evaluation, or null. [ErrorCode] has no
      * `TARGETING_KEY_MISSING`, so for that code [details] has [ErrorCode.INVALID_CONTEXT], the closest code.
+     * @param reason the exact reason, as the browser reports it. [ResolutionReason] has no case for an unknown or
+     * future reason, such as the `UNKNOWN` of a rules split without a known reason, so [details] has none then.
+     * @param dependencies the prerequisite flags that the rules evaluation reached, in the order their evaluation
+     * completed. Empty for the precomputed entry.
+     * @param configurationId the ID of the installed configuration, also when [details] does not carry it: a
+     * prerequisite that logs exposures needs it when the requested flag does not.
      */
     data class Evaluation<T : Any>(
         val details: ResolutionDetails<T>,
         val flag: PrecomputedFlag?,
-        val errorCode: String?
+        val errorCode: String?,
+        val reason: String? = details.reason?.name,
+        val dependencies: List<DependencyEvaluation> = emptyList(),
+        val configurationId: String? = null
     )
+
+    /**
+     * One prerequisite flag of a rules evaluation, as the browser's dependency evaluations describe it.
+     *
+     * @param flagKey the key of the prerequisite flag.
+     * @param flag its assignment, or null when it failed or no allocation served it.
+     * @param errorCode the exact error code when it failed, or null.
+     * @param isSelected whether the served allocation of the requested flag selected it: its exposure then belongs
+     * to that assignment, as the browser's `isPresentInAssignment`.
+     */
+    data class DependencyEvaluation(
+        val flagKey: String,
+        val flag: PrecomputedFlag?,
+        val errorCode: String?,
+        val isSelected: Boolean
+    ) {
+        /** The `HOOK` features of the prerequisite's split, as the requested flag's metadata holds its own. */
+        val hookFeatures: Map<String, Any>
+            get() = flag?.features.orEmpty()
+                .filter { SplitFeature.DESTINATION_HOOK in it.destinations }
+                .associate { it.key to it.value }
+    }
 
     /** An event that a configuration installation causes. */
     sealed class Event {
@@ -358,15 +433,18 @@ internal class FlagsCoreEvaluator(
         /** A configuration that can evaluate the current context was installed. */
         data object ConfigurationChanged : Event()
 
-        /** The installed configuration cannot evaluate the current context, for the reason in [errorCode]. */
-        data class Error(val errorCode: ErrorCode) : Event()
+        /**
+         * The installed configuration cannot evaluate the current context, for the reason in [errorCode]. Like the
+         * browser's error event, it has the message that [setContext] returns for that context.
+         */
+        data class Error(val errorCode: ErrorCode, val errorMessage: String) : Event()
     }
 
     /** Why the evaluator cannot evaluate the current context. */
     data class ConfigurationError(val errorCode: ErrorCode, val errorMessage: String)
 
     /** An installed configuration and its ID. */
-    private class Installed(configuration: PortableFlagsConfiguration, val configurationId: String) {
+    private class Installed(val configuration: PortableFlagsConfiguration, val configurationId: String) {
         val precomputed: Precomputed? = configuration.precomputed
         val rules: Rules? = configuration.rules
 

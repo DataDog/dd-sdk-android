@@ -307,7 +307,7 @@ class DatadogFlagsProvider private constructor(
             evaluation.metadata,
             resolution.details.hookFeatures(),
             resolution.context,
-            resolution.recordExposure
+            recordExposure = resolution.recordExposure
         )
     }
 

@@ -54,6 +54,28 @@ interface com.datadog.android.flags.StateObservable
   fun getCurrentState(): com.datadog.android.flags.model.FlagsClientState
   fun addListener(listener: FlagsStateListener)
   fun removeListener(listener: FlagsStateListener)
+class com.datadog.android.flags._FlagsCoreInternalProxy
+  constructor(experimentationOptOutMode: ExperimentationOptOutMode, onEvent: (Event) -> Unit)
+  fun setConfiguration(configuration: Configuration)
+  fun getConfiguration(): Configuration?
+  fun setContext(context: Map<String, Any?>): Failure?
+  fun <T: Any> evaluate(flagKey: String, defaultValue: T, context: Map<String, Any?>): Evaluation<T>
+  class Configuration
+  class Evaluation<T: Any>
+  class DependencyEvaluation
+  class Failure
+  sealed interface Event
+    object Ready : Event
+    object ConfigurationChanged : Event
+    class Error : Event
+  sealed interface FetchResult
+    class Success : FetchResult
+    class Error : FetchResult
+  companion object 
+    fun configurationFromString(string: String): Configuration
+    fun configurationToString(configuration: Configuration): String
+    fun fetchPrecomputedConfiguration(sdkCore: com.datadog.android.api.SdkCore, context: Map<String, Any?>, experimentationOptOutMode: ExperimentationOptOutMode): FetchResult
+    fun fetchRulesConfiguration(sdkCore: com.datadog.android.api.SdkCore, tags: List<String>?, keyPatterns: List<String>?): FetchResult
 class com.datadog.android.flags._FlagsInternalProxy
   constructor(client: FlagsClient)
   fun getInternalLogger(): com.datadog.android.api.InternalLogger
