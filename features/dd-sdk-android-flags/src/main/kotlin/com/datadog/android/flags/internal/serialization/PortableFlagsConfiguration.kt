@@ -7,15 +7,75 @@
 package com.datadog.android.flags.internal.serialization
 
 import com.datadog.android.flags.internal.model.PrecomputedAssignments
+import com.datadog.android.flags.internal.rules.RulesConfiguration
+import com.datadog.android.flags.internal.rules.RulesEvaluator
 import com.google.gson.JsonObject
 
-/** Detached precomputed data; decoding does not initialize Flags or perform I/O. */
+/**
+ * A detached configuration, like the browser's `FlagsConfiguration`: a precomputed entry, a rules entry, or both.
+ * Decoding does not initialize Flags or perform I/O.
+ *
+ * Like the browser, each entry has its own error. An entry that cannot be read keeps its error, and the other entry
+ * stays usable.
+ *
+ * @param precomputed the precomputed entry, or null.
+ * @param rules the rules entry, or null.
+ * @param configurationError the browser's `configurationError`: the string could not be read, so the configuration
+ * has no entry.
+ * @param precomputedError the browser's `precomputedError`: the precomputed entry could not be read.
+ * @param rulesError the browser's `rulesError`: the rules entry could not be read.
+ */
 internal class PortableFlagsConfiguration(
-    val precomputed: Precomputed?,
-    val failure: Failure?
+    val precomputed: Precomputed? = null,
+    val rules: Rules? = null,
+    val configurationError: Failure? = null,
+    val precomputedError: Failure? = null,
+    val rulesError: Failure? = null
 ) {
-    /** [UNSUPPORTED_RULES]: the configuration has only a rules entry, which this codec does not decode yet. */
-    enum class Failure { INVALID_ENVELOPE, INVALID_PRECOMPUTED, UNSUPPORTED_RULES }
+    /**
+     * Why a string, or one of its entries, could not be read, with the browser's message. The browser has a message
+     * for each kind of invalid precomputed entry. This codec has one, the message of an invalid entry.
+     */
+    enum class Failure(val message: String) {
+        /** The string is not a JSON object with `version` 1 or 2. */
+        INVALID_ENVELOPE("Invalid flags configuration wire format"),
+
+        /** The precomputed entry, or its response, is not valid. */
+        INVALID_PRECOMPUTED("Invalid precomputed configuration wire entry"),
+
+        /**
+         * The rules entry is not an object with a string `response`, or its `fetchedAt` is not a finite number, or
+         * its `etag` is not a string.
+         */
+        INVALID_RULES("Invalid rules configuration wire entry"),
+
+        /** The rules `response` is not the base64 form of a configuration that the protobuf decoder reads. */
+        UNDECODABLE_RULES("Rules configuration response could not be decoded")
+    }
+
+    /**
+     * The rules entry: a rules-based configuration, which the device evaluates for any context.
+     *
+     * @param response the protobuf body of the client rules endpoint, in base64, as the string or the fetch gave it.
+     * [PortableFlagsConfigurationCodec.encode] writes it back unchanged. The browser encodes the decoded configuration
+     * again instead, but this SDK has no protobuf encoder.
+     * @param fetchedAt when the response was fetched, in milliseconds since the epoch.
+     * @param etag the entity tag of the response.
+     * @param configuration the decoded body.
+     */
+    class Rules(
+        val response: String,
+        val fetchedAt: Double?,
+        val etag: String?,
+        val configuration: RulesConfiguration
+    ) {
+        /**
+         * The evaluator of [configuration]. The entry creates it once, as the browser prepares a decoded response
+         * once: it checks every flag, with its activations, conditions and regular expressions, and every evaluation
+         * reuses the result.
+         */
+        val evaluator: RulesEvaluator = RulesEvaluator(configuration)
+    }
 
     /**
      * The precomputed entry.

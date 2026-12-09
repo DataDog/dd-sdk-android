@@ -167,7 +167,8 @@ internal class PrecomputedConfigurationFetcherTest {
         // When
         val result = testedFetcher.fetch(context("age" to "30")) as PrecomputedConfigurationFetchResult.Success
         val fetched = result.configuration
-        val decoded = checkNotNull(codec.decode(codec.encode(PortableFlagsConfiguration(fetched, null))).precomputed)
+        val saved = codec.encode(PortableFlagsConfiguration(precomputed = fetched))
+        val decoded = checkNotNull(codec.decode(saved).precomputed)
 
         // Then
         assertThat(fetched.assignments.flags.keys).containsExactly(FLAG_KEY)

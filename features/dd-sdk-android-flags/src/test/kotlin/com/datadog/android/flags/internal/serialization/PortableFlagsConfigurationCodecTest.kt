@@ -60,7 +60,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val restored = testedCodec.decode(encoded)
 
         // Then
-        assertThat(decoded.failure).isNull()
+        assertThat(decoded.errors).isEmpty()
         val precomputed = checkNotNull(decoded.precomputed)
         val flag = checkNotNull(precomputed.assignments.flags["flag"])
         assertThat(flag.variationValue).isEqualTo(expectedValue)
@@ -152,7 +152,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val decoded = assertDoesNotThrow<PortableFlagsConfiguration> { testedCodec.decode(wire) }
 
         // Then
-        assertThat(decoded.failure).isEqualTo(Failure.INVALID_ENVELOPE)
+        assertThat(decoded.configurationError).isEqualTo(Failure.INVALID_ENVELOPE)
         assertThat(decoded.precomputed).isNull()
     }
 
@@ -163,7 +163,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val decoded = testedCodec.decode("""{"version":$version}""")
 
         // Then
-        assertThat(decoded.failure).isNull()
+        assertThat(decoded.errors).isEmpty()
         assertThat(decoded.precomputed).isNull()
     }
 
@@ -185,7 +185,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val decoded = testedCodec.decode(fakeWire.toString())
 
         // Then
-        assertThat(decoded.failure).isEqualTo(Failure.INVALID_PRECOMPUTED)
+        assertThat(decoded.precomputedError).isEqualTo(Failure.INVALID_PRECOMPUTED)
         assertThat(decoded.precomputed).isNull()
         assertThat(json(testedCodec.encode(decoded))).isEqualTo(json("""{"version":1}"""))
     }
@@ -200,7 +200,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val decoded = testedCodec.decode(fakeWire.toString())
 
         // Then
-        assertThat(decoded.failure).isEqualTo(Failure.INVALID_PRECOMPUTED)
+        assertThat(decoded.precomputedError).isEqualTo(Failure.INVALID_PRECOMPUTED)
     }
 
     @ParameterizedTest
@@ -218,21 +218,6 @@ internal class PortableFlagsConfigurationCodecTest {
         val precomputed = checkNotNull(decoded.precomputed)
         assertThat(precomputed.assignments.flags).isEmpty()
         assertThat(precomputed.flagErrors).containsKey("flag")
-    }
-
-    @Test
-    fun `M ignore rules sibling W decode() and encode()`() {
-        // Given
-        val fakeWire = wire().apply { add("rules", json("""{"response":"invalid protobuf"}""")) }
-
-        // When
-        val decoded = testedCodec.decode(fakeWire.toString())
-        val encoded = json(testedCodec.encode(decoded))
-
-        // Then
-        assertThat(decoded.failure).isNull()
-        assertThat(decoded.precomputed).isNotNull()
-        assertThat(encoded.has("rules")).isFalse()
     }
 
     @Test
@@ -266,7 +251,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val decoded = testedCodec.decode(wire(key = DIGEST, metadata = metadata).toString())
 
         // Then
-        assertThat(decoded.failure).isEqualTo(Failure.INVALID_PRECOMPUTED)
+        assertThat(decoded.precomputedError).isEqualTo(Failure.INVALID_PRECOMPUTED)
         assertThat(decoded.precomputed).isNull()
     }
 
@@ -279,7 +264,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val decoded = testedCodec.decode(fakeWire.toString())
 
         // Then
-        assertThat(decoded.failure).isEqualTo(Failure.INVALID_PRECOMPUTED)
+        assertThat(decoded.precomputedError).isEqualTo(Failure.INVALID_PRECOMPUTED)
     }
 
     @ParameterizedTest
@@ -373,7 +358,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val decoded = assertDoesNotThrow<PortableFlagsConfiguration> { testedCodec.decode(fakeWire) }
 
         // Then
-        assertThat(decoded.failure).isEqualTo(if (accepted) null else Failure.INVALID_PRECOMPUTED)
+        assertThat(decoded.precomputedError).isEqualTo(if (accepted) null else Failure.INVALID_PRECOMPUTED)
         assertThat(decoded.precomputed != null).isEqualTo(accepted)
         if (accepted) assertDoesNotThrow { testedCodec.encode(decoded) }
     }
@@ -423,15 +408,14 @@ internal class PortableFlagsConfigurationCodecTest {
         // Given
         val source = checkNotNull(testedCodec.decode(wire().toString()).precomputed)
         val configuration = PortableFlagsConfiguration(
-            PortableFlagsConfiguration.Precomputed(
+            precomputed = PortableFlagsConfiguration.Precomputed(
                 source.response,
                 null,
                 fetchedAt,
                 null,
                 source.assignments,
                 emptyMap()
-            ),
-            null
+            )
         )
 
         // When
@@ -440,7 +424,7 @@ internal class PortableFlagsConfigurationCodecTest {
 
         // Then
         assertThat(json(encoded).getAsJsonObject("precomputed").has("fetchedAt")).isFalse()
-        assertThat(restored.failure).isNull()
+        assertThat(restored.errors).isEmpty()
         assertThat(restored.precomputed?.fetchedAt).isNull()
     }
 
@@ -461,8 +445,7 @@ internal class PortableFlagsConfigurationCodecTest {
             add("nested", JsonObject().apply { addProperty("value", Double.NEGATIVE_INFINITY) })
         }
         val configuration = PortableFlagsConfiguration(
-            Precomputed(source.response, fakeContext, null, null, source.assignments, emptyMap()),
-            null
+            precomputed = Precomputed(source.response, fakeContext, null, null, source.assignments, emptyMap())
         )
 
         // When
@@ -473,7 +456,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val expectedContext = json("""{"targetingKey":"subject","nan":null,"list":[null,1],"nested":{"value":null}}""")
         assertThat(strictJson(encoded).asJsonObject.getAsJsonObject("precomputed").get("context"))
             .isEqualTo(expectedContext)
-        assertThat(restored.failure).isNull()
+        assertThat(restored.errors).isEmpty()
         assertThat(restored.precomputed?.context).isEqualTo(expectedContext)
         assertThat(configuration.precomputed?.context?.get("nan")?.asDouble).isNaN()
     }
@@ -493,7 +476,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val encoded = testedCodec.encode(decoded)
 
         // Then
-        assertThat(decoded.failure).isNull()
+        assertThat(decoded.errors).isEmpty()
         assertThat(decoded.precomputed?.context).isEqualTo(json("""{"targetingKey":"subject","plan":"pro"}"""))
         assertThat(encoded).doesNotContain("dd_assignment_token").doesNotContain("secret")
     }
@@ -617,7 +600,7 @@ internal class PortableFlagsConfigurationCodecTest {
 
         // Then
         for (configuration in listOf(decoded, restored)) {
-            assertThat(configuration.failure).isNull()
+            assertThat(configuration.errors).isEmpty()
             val precomputed = checkNotNull(configuration.precomputed)
             assertThat(precomputed.flagErrors).isEmpty()
             assertThat(precomputed.assignments.flags.keys).containsExactlyInAnyOrderElementsOf(expectedFlags.keySet())
@@ -651,7 +634,7 @@ internal class PortableFlagsConfigurationCodecTest {
 
         // Then
         for (configuration in listOf(decoded, restored)) {
-            assertThat(configuration.failure).isNull()
+            assertThat(configuration.errors).isEmpty()
             val precomputed = checkNotNull(configuration.precomputed)
             assertThat(precomputed.assignments.flags.keys).containsExactly("flag")
             assertThat(precomputed.flagErrors).isEmpty()
@@ -701,7 +684,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val decoded = testedCodec.decode(wire(metadata = """{"flagEvaluationErrors":$errors}""").toString())
 
         // Then
-        assertThat(decoded.failure).isEqualTo(Failure.INVALID_PRECOMPUTED)
+        assertThat(decoded.precomputedError).isEqualTo(Failure.INVALID_PRECOMPUTED)
         assertThat(decoded.precomputed).isNull()
     }
 
@@ -714,7 +697,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val decoded = testedCodec.decode(fakeWire.toString())
 
         // Then
-        assertThat(decoded.failure).isEqualTo(Failure.INVALID_PRECOMPUTED)
+        assertThat(decoded.precomputedError).isEqualTo(Failure.INVALID_PRECOMPUTED)
         assertThat(decoded.precomputed).isNull()
     }
 
@@ -728,7 +711,7 @@ internal class PortableFlagsConfigurationCodecTest {
         val decoded = testedCodec.decode(wire(key = DIGEST, metadata = fakeMetadata.toString()).toString())
 
         // Then
-        assertThat(decoded.failure).isEqualTo(if (accepted) null else Failure.INVALID_PRECOMPUTED)
+        assertThat(decoded.precomputedError).isEqualTo(if (accepted) null else Failure.INVALID_PRECOMPUTED)
         if (accepted) {
             assertThat(decoded.precomputed?.flagErrors).isEmpty()
             assertThat(decoded.precomputed?.evaluationErrors?.keys).containsExactly(key)
@@ -890,6 +873,9 @@ internal class PortableFlagsConfigurationCodecTest {
         JsonReader(StringReader(value)).use { Gson().getAdapter(JsonElement::class.java).read(it) }
 
     private fun jsonValue(value: String) = JsonParser.parseString(value)
+
+    private val PortableFlagsConfiguration.errors: List<Failure>
+        get() = listOfNotNull(configurationError, rulesError, precomputedError)
 
     private companion object {
         const val DIGEST = "9817872c144b018abd77e3915bd77e2c27f4f534dccff8ffaca27361e3a5e1ee"

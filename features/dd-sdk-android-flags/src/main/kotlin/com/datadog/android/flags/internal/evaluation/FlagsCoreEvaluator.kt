@@ -12,7 +12,6 @@ import com.datadog.android.flags.internal.PrecomputedFlagResolution
 import com.datadog.android.flags.internal.model.lookupKey
 import com.datadog.android.flags.internal.serialization.PortableContext
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.EvaluationError
-import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Failure
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
 import com.datadog.android.flags.model.ErrorCode
@@ -57,8 +56,9 @@ internal class FlagsCoreEvaluator(
      */
     fun setConfiguration(wire: String) {
         val decoded = codec.decode(wire)
-        val parseError = decoded.failure?.let { ConfigurationError(ErrorCode.PARSE_ERROR, parseErrorMessage(it)) }
-        install(Installed(decoded.precomputed, parseError))
+        // The browser's order: the string, then the rules entry, then the precomputed entry.
+        val failure = decoded.configurationError ?: decoded.rulesError ?: decoded.precomputedError
+        install(Installed(decoded.precomputed, failure?.let { ConfigurationError(ErrorCode.PARSE_ERROR, it.message) }))
     }
 
     /**
@@ -185,13 +185,6 @@ internal class FlagsCoreEvaluator(
         PrecomputedFlagResolution.error(flagKey, defaultValue, ErrorCode.GENERAL, message, consent)
     } else {
         PrecomputedFlagResolution.error(flagKey, defaultValue, ErrorCode.PARSE_ERROR, INVALID_SERVER_ERROR, consent)
-    }
-
-    // The first message is the browser's. For an invalid precomputed entry, the browser has a message for each check.
-    private fun parseErrorMessage(failure: Failure): String = when (failure) {
-        Failure.INVALID_ENVELOPE -> "Invalid flags configuration wire format"
-        Failure.INVALID_PRECOMPUTED -> "Invalid precomputed flags configuration"
-        Failure.UNSUPPORTED_RULES -> "Rules flags configurations are not supported"
     }
 
     /** An event that a configuration installation causes. */
