@@ -124,6 +124,34 @@ internal class ResourceCacheDeliveryTest {
     }
 
     @Test
+    fun `M ignore delivery type W fromAttributes() { non-string delivery type }`(
+        @LongForgery(min = 0) fakeTransferSize: Long
+    ) {
+        // Given
+        val stubDeliveryType = object {
+            override fun toString(): String = error("toString() must not be called")
+        }
+        val fakeAttributes = mapOf(
+            RumAttributes.INTERNAL_RESOURCE_DELIVERY_TYPE to stubDeliveryType,
+            RumAttributes.INTERNAL_RESOURCE_TRANSFER_SIZE to fakeTransferSize
+        )
+
+        // When
+        val result = ResourceCacheDelivery.fromAttributes(fakeAttributes, mockInternalLogger)
+
+        // Then
+        checkNotNull(result) { "Expected a cache delivery" }
+        assertThat(result.deliveryType).isNull()
+        assertThat(result.transferSize).isEqualTo(fakeTransferSize)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.TELEMETRY,
+            ResourceCacheDelivery.INVALID_DELIVERY_TYPE_MESSAGE,
+            onlyOnce = true
+        )
+    }
+
+    @Test
     fun `M ignore transfer size W fromAttributes() { invalid transfer size }`(forge: Forge) {
         // Given
         val fakeDeliveryType = forge.aValueFrom(ResourceEvent.DeliveryType::class.java)

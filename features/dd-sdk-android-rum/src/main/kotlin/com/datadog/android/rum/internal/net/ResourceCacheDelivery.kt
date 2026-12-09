@@ -57,18 +57,27 @@ internal class ResourceCacheDelivery(
 
         private fun resolveDeliveryType(value: Any?, internalLogger: InternalLogger): ResourceEvent.DeliveryType? {
             if (value == null) return null
-            return try {
-                ResourceEvent.DeliveryType.fromJson(value.toString())
-            } catch (e: NoSuchElementException) {
+            var parsingError: NoSuchElementException? = null
+            // only a String is parsed: calling toString() on an arbitrary attribute value runs
+            // code that may throw on the thread calling stopResource
+            val deliveryType = (value as? String)?.let {
+                try {
+                    ResourceEvent.DeliveryType.fromJson(it)
+                } catch (e: NoSuchElementException) {
+                    parsingError = e
+                    null
+                }
+            }
+            if (deliveryType == null) {
                 internalLogger.log(
                     InternalLogger.Level.WARN,
                     InternalLogger.Target.TELEMETRY,
                     { INVALID_DELIVERY_TYPE_MESSAGE },
-                    e,
+                    parsingError,
                     onlyOnce = true
                 )
-                null
             }
+            return deliveryType
         }
 
         private fun resolveTransferSize(value: Any?, internalLogger: InternalLogger): Long? {
