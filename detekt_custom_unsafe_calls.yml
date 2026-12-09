@@ -89,6 +89,7 @@ datadog:
       - "java.io.File.readBytes():java.io.FileNotFoundException,java.lang.SecurityException"
       - "java.io.File.readLines(java.nio.charset.Charset):java.io.FileNotFoundException,java.io.IOException,java.lang.SecurityException"
       - "java.io.File.readText(java.nio.charset.Charset):java.io.FileNotFoundException,java.io.IOException,java.lang.SecurityException"
+      - "java.io.FileInputStream.constructor(kotlin.String?):java.io.FileNotFoundException,java.lang.SecurityException"
       - "java.io.FileInputStream.read(kotlin.ByteArray, kotlin.Int, kotlin.Int):java.io.IOException"
       - "java.io.FileInputStream.use(kotlin.Function1):java.io.IOException"
       - "java.io.FileOutputStream.use(kotlin.Function1):java.io.IOException"
@@ -110,8 +111,12 @@ datadog:
       - "java.nio.ByteBuffer.put(kotlin.ByteArray):java.nio.BufferOverflowException,java.nio.ReadOnlyBufferException"
       - "java.nio.ByteBuffer.putInt(kotlin.Int):java.nio.BufferOverflowException,java.nio.ReadOnlyBufferException"
       - "java.nio.ByteBuffer.putShort(kotlin.Short):java.nio.BufferOverflowException,java.nio.ReadOnlyBufferException"
+      - "java.nio.ByteBuffer.wrap(kotlin.ByteArray?, kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException"
+      - "java.nio.CharBuffer.allocate(kotlin.Int):java.lang.IllegalArgumentException"
       - "java.nio.channels.FileChannel.lock():java.io.IOException,java.lang.IllegalStateException"
       - "java.nio.channels.FileLock.release():java.io.IOException"
+      - "java.nio.charset.CharsetDecoder.decode(java.nio.ByteBuffer?, java.nio.CharBuffer?, kotlin.Boolean):java.lang.IllegalStateException,java.nio.charset.CoderMalfunctionError"
+      - "java.nio.charset.CharsetDecoder.flush(java.nio.CharBuffer?):java.lang.IllegalStateException"
       - "java.nio.charset.CharsetEncoder.encode(java.nio.CharBuffer?, java.nio.ByteBuffer?, kotlin.Boolean):java.lang.IllegalStateException,java.nio.charset.CoderMalfunctionError,java.lang.NullPointerException"
       # endregion
       # region Java Concurrency
@@ -169,6 +174,7 @@ datadog:
       - "java.lang.System.loadLibrary(kotlin.String?):java.lang.SecurityException,java.lang.UnsatisfiedLinkError,java.lang.NullPointerException"
       - "java.lang.reflect.Field.get(kotlin.Any):java.lang.IllegalAccessException,java.lang.IllegalArgumentException,java.lang.NullPointerException,java.lang.ExceptionInInitializerError"
       - "java.lang.reflect.Field.get(kotlin.Any?):java.lang.IllegalAccessException,java.lang.IllegalArgumentException,java.lang.NullPointerException,java.lang.ExceptionInInitializerError"
+      - "java.math.BigDecimal.constructor(kotlin.Double):java.lang.NumberFormatException"
       - "java.math.BigDecimal.stripTrailingZeros():java.lang.ArithmeticException"
       - "java.math.BigInteger.and(java.math.BigInteger?):java.lang.NumberFormatException,java.lang.ArithmeticException"
       - "java.math.BigInteger.constructor(kotlin.String?, kotlin.Int):java.lang.NumberFormatException,java.lang.ArithmeticException"
@@ -182,6 +188,7 @@ datadog:
       - "java.text.SimpleDateFormat.parse(kotlin.String):java.text.ParseException,java.lang.NullPointerException"
       - "java.text.SimpleDateFormat.parse(kotlin.String?, java.text.ParsePosition?):java.lang.NullPointerException"
       - "java.util.TimeZone.getTimeZone(kotlin.String?):java.lang.NullPointerException"
+      - "java.util.regex.Pattern.compile(kotlin.String?, kotlin.Int):java.util.regex.PatternSyntaxException,java.lang.IllegalArgumentException"
       # endregion
       # region Java Collections
       - "java.util.Collections.newSetFromMap(kotlin.collections.MutableMap?):java.lang.IllegalArgumentException"
@@ -220,6 +227,7 @@ datadog:
       - "kotlin.String.toLong():java.lang.NumberFormatException"
       - "kotlin.collections.MutableSet.first():java.util.NoSuchElementException"
       - "kotlin.String.format(kotlin.Array):java.util.IllegalFormatException"
+      - "kotlin.text.Regex.matchAt(kotlin.CharSequence, kotlin.Int):java.lang.IndexOutOfBoundsException"
       # endregion
       # region Kotlin Collections
       - "kotlin.Array.first(kotlin.Function1):java.util.NoSuchElementException"
@@ -267,10 +275,15 @@ datadog:
       - "okhttp3.OkHttpClient.Builder.addNetworkInterceptor(okhttp3.Interceptor):java.lang.IllegalArgumentException"
       - "okhttp3.OkHttpClient.Builder.dns(okhttp3.Dns):java.lang.IllegalArgumentException"
       - "okhttp3.OkHttpClient.Builder.eventListenerFactory(okhttp3.EventListener.Factory):java.lang.NullPointerException"
-      - "okio.BufferedSink.close():java.io.IOException"
-      - "okio.Okio.buffer(okio.Sink):java.lang.NullPointerException"
-      - "okio.Buffer.readString(java.nio.charset.Charset):java.lang.IllegalArgumentException,java.io.IOException"
       - "okio.Buffer.readByteArray():java.io.EOFException"
+      - "okio.Buffer.readString(java.nio.charset.Charset):java.lang.IllegalArgumentException,java.io.IOException"
+      - "okio.BufferedSink.close():java.io.IOException"
+      - "okio.BufferedSink.use(kotlin.Function1):java.io.IOException"
+      - "okio.BufferedSink.writeAll(okio.Source):java.io.IOException"
+      - "okio.ForwardingSink.write(okio.Buffer, kotlin.Long):java.io.IOException"
+      - "okio.GzipSink.buffer():java.lang.NullPointerException"
+      - "okio.GzipSink.constructor(okio.Sink):java.lang.NullPointerException"
+      - "okio.Okio.buffer(okio.Sink):java.lang.NullPointerException"
       # endregion
       # region org.json
       - "org.json.JSONArray.get(kotlin.Int):org.json.JSONException"
@@ -290,7 +303,7 @@ datadog:
       - "com.google.gson.JsonElement.getAsString():java.lang.IllegalStateException"
       - "com.google.gson.JsonElement.getAsLong():java.lang.IllegalStateException,java.lang.NumberFormatException"
       - "com.google.gson.JsonElement.getAsJsonObject():java.lang.IllegalStateException"
-      - "com.google.gson.TypeAdapter.read(com.google.gson.stream.JsonReader?):java.io.IOException"
+      - "com.google.gson.TypeAdapter.read(com.google.gson.stream.JsonReader?):java.io.IOException,com.google.gson.JsonParseException"
       - "com.google.gson.stream.JsonReader.constructor(java.io.Reader?):java.lang.NullPointerException"
       - "com.google.gson.stream.JsonReader.peek():java.io.IOException"
       - "com.google.gson.stream.JsonReader.use(kotlin.Function1):java.io.IOException"

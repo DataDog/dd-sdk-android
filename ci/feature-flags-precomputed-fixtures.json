@@ -1,0 +1,36 @@
+{
+  "sources": [
+    {
+      "name": "precomputed-assignments",
+      "format": "precomputed-assignments",
+      "path": "precomputed-assignments/",
+      "destination": "reliability/single-fit/flags/src/test/resources/precomputed",
+      "commit": "f8765f73e41eff57429dbb60289147e7d9c52b2b",
+      "files": {
+        "schemas/precomputed-assignment.schema.json": "schema.json",
+        "precomputed-assignments/README.md": "README.md",
+        "LICENSE": "LICENSE",
+        "NOTICE": "NOTICE"
+      }
+    },
+    {
+      "name": "ufc-protobuf-decoding",
+      "format": "tree",
+      "path": "ufc-protobuf-decoding/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/ufc-protobuf-decoding",
+      "commit": "ec4c94a275d7a80fb103b495e9fc2e9032221050"
+    },
+    {
+      "name": "browser-rules",
+      "repository": "https://github.com/DataDog/openfeature-js-client.git",
+      "format": "base64-field",
+      "path": "packages/browser/test/data/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/browser-rules",
+      "commit": "006a8b42b1968c1576e379cb7d528d1c05bf44cf",
+      "files": {
+        "packages/browser/test/data/rules-v1-wire.json": "browser-rules.binpb"
+      },
+      "field": "rules.response"
+    }
+  ]
+}
