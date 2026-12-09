@@ -155,8 +155,8 @@ internal class EmbeddedContentViewMapper(
             entries[slotId] = Entry(wireframeId, currentSnapshot)
         }
 
-        @UiThread
         // Iterator is locally guarded by hasNext; this mutable map supports iterator removal.
+        @UiThread
         @Suppress("UnsafeThirdPartyFunctionCall")
         fun hiddenWireframes(): List<MobileSegment.Wireframe> {
             val hiddenWireframes = mutableListOf<MobileSegment.Wireframe>()

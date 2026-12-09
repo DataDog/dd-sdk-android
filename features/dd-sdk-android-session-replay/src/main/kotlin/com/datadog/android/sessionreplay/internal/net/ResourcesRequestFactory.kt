@@ -13,8 +13,6 @@ import com.datadog.android.api.net.RequestExecutionContext
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.RawBatchEvent
 import okhttp3.RequestBody
-import okio.Buffer
-import java.io.EOFException
 import java.io.IOException
 import java.util.UUID
 
@@ -54,11 +52,8 @@ internal class ResourcesRequestFactory(
     }
 
     private fun convertBodyToByteArray(body: RequestBody): ByteArray? {
-        var result: ByteArray? = null
-        val buffer = Buffer()
-
-        try {
-            body.writeTo(buffer)
+        return try {
+            body.toByteArray()
         } catch (e: IOException) {
             internalLogger.log(
                 level = InternalLogger.Level.ERROR,
@@ -66,20 +61,8 @@ internal class ResourcesRequestFactory(
                 messageBuilder = { ERROR_CONVERTING_BODY_TO_BYTEARRAY },
                 throwable = e
             )
+            null
         }
-
-        try {
-            result = buffer.readByteArray()
-        } catch (e: EOFException) {
-            internalLogger.log(
-                level = InternalLogger.Level.ERROR,
-                target = InternalLogger.Target.MAINTAINER,
-                messageBuilder = { ERROR_CONVERTING_BODY_TO_BYTEARRAY },
-                throwable = e
-            )
-        }
-
-        return result
     }
 
     private fun resolveHeaders(datadogContext: DatadogContext, requestId: String): Map<String, String> {

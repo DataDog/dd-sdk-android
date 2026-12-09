@@ -6,7 +6,6 @@
 package com.datadog.android.rum.internal.metric.slowframes
 
 import androidx.metrics.performance.FrameData
-import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.rum.configuration.SlowFramesConfiguration
 import com.datadog.android.rum.internal.domain.FrameMetricsData
 import com.datadog.android.rum.internal.domain.state.SlowFrameRecord
@@ -24,22 +23,23 @@ internal interface SlowFramesListener : FrameStateListener {
 internal class DefaultSlowFramesListener(
     internal val configuration: SlowFramesConfiguration,
     internal val metricDispatcher: UISlownessMetricDispatcher,
-    internal val insightsCollector: InsightsCollector,
-    timeProvider: TimeProvider
+    internal val insightsCollector: InsightsCollector
 ) : SlowFramesListener {
 
     @Volatile
-    private var currentViewId: String? = null
-
-    @Volatile
-    private var currentViewStartedTimestampNs: Long = timeProvider.getDeviceElapsedTimeNanos()
+    private var activeView: ActiveView? = null
 
     private val slowFramesRecords = ConcurrentHashMap<String, ViewUIPerformanceReport>()
 
     // Called from the RUM thread
     override fun onViewCreated(viewId: String, startedTimestampNs: Long) {
-        currentViewId = viewId
-        currentViewStartedTimestampNs = startedTimestampNs
+        val report = ViewUIPerformanceReport(
+            startedTimestampNs,
+            configuration.maxSlowFramesAmount,
+            configuration.minViewLifetimeThresholdNs
+        )
+        slowFramesRecords[viewId] = report
+        activeView = ActiveView(viewId, report)
         metricDispatcher.onViewCreated(viewId)
     }
 
@@ -52,23 +52,32 @@ internal class DefaultSlowFramesListener(
         @Suppress("UnsafeThirdPartyFunctionCall") // can't have NPE here
         val report = if (isViewCompleted) slowFramesRecords.remove(viewId) else slowFramesRecords[viewId]
 
-        if (report == null) return null
+        if (isViewCompleted && activeView?.viewId == viewId) activeView = null
+
+        if (report == null) {
+            if (isViewCompleted) metricDispatcher.discardMetric(viewId)
+            return null
+        }
 
         // making sure that report is not partially updated
         return synchronized(report) {
-            if (isViewCompleted) metricDispatcher.sendMetric(viewId, viewDurationNs)
-            report.snapshot()
+            if (isViewCompleted) {
+                if (report.hasData) {
+                    metricDispatcher.sendMetric(viewId, viewDurationNs)
+                } else {
+                    metricDispatcher.discardMetric(viewId)
+                }
+            }
+            if (report.hasData) report.snapshot() else null
         }
     }
 
     // Called from the background thread
     override fun onFrame(volatileFrameData: FrameData) {
-        val viewId = currentViewId
-        // currentViewStartedTimestampNs can be set by RUM thread in onViewCreated after we read currentViewId,
-        // there is no consistency guarantee here
-        if (viewId == null || volatileFrameData.frameStartNanos < currentViewStartedTimestampNs) {
-            if (viewId != null) {
-                metricDispatcher.incrementMissedFrameCount(viewId)
+        val view = activeView
+        if (view == null || volatileFrameData.frameStartNanos < view.report.viewStartedTimeStamp) {
+            if (view != null) {
+                metricDispatcher.incrementMissedFrameCount(view.viewId)
             }
             // Due to the asynchronous nature of collecting jank frames data, there is a possible situation where
             // androidx.performance.metrics started detecting jank frames on a previous view, but reported them after the new view
@@ -77,16 +86,17 @@ internal class DefaultSlowFramesListener(
             // current view, would be also wrong, so we just drop such frame data.
             return
         }
+        val viewId = view.viewId
+        val report = view.report
         val frameDurationNs = volatileFrameData.frameDurationUiNanos
         val frameStartedTimestampNs = volatileFrameData.frameStartNanos
-        val report = getViewPerformanceReport(viewId)
 
         // We have to synchronize here because it's the only way to update
         // all fields of ViewUIPerformanceReport atomically. onFrame is a "hot" method
         // so we can't make ViewUIPerformanceReport immutable because that will force us to
         // create tons of copies on each call which will lead to a lot of gc calls
         synchronized(report) {
-            // Updating frames statistics
+            report.hasData = true
             report.totalFramesDurationNs += frameDurationNs
 
             if (frameDurationNs > configuration.maxSlowFrameThresholdNs || !volatileFrameData.isJank) {
@@ -131,10 +141,11 @@ internal class DefaultSlowFramesListener(
 
     // Called from the RUM thread
     override fun onAddLongTask(durationNs: Long) {
-        val viewId = currentViewId
-        if (durationNs >= configuration.freezeDurationThresholdNs && viewId != null) {
-            val report = getViewPerformanceReport(viewId)
+        val view = activeView
+        if (durationNs >= configuration.freezeDurationThresholdNs && view != null) {
+            val report = view.report
             synchronized(report) {
+                report.hasData = true
                 report.freezeFramesDuration += durationNs
             }
         }
@@ -145,16 +156,5 @@ internal class DefaultSlowFramesListener(
         // do nothing
     }
 
-    private fun getViewPerformanceReport(viewId: String): ViewUIPerformanceReport {
-        val createLambda = {
-            ViewUIPerformanceReport(
-                currentViewStartedTimestampNs,
-                configuration.maxSlowFramesAmount,
-                minimumViewLifetimeThresholdNs = configuration.minViewLifetimeThresholdNs
-            )
-        }
-
-        @Suppress("UnsafeThirdPartyFunctionCall") // all args are safe
-        return slowFramesRecords.computeIfAbsent(viewId) { createLambda.invoke() }
-    }
+    private class ActiveView(val viewId: String, val report: ViewUIPerformanceReport)
 }

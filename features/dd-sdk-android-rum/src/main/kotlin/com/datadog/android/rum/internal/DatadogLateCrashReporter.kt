@@ -114,57 +114,59 @@ internal class DatadogLateCrashReporter(
         val lastViewEvent =
             rumEventDeserializer.deserialize(lastRumViewEventJson) as? ViewEvent ?: return
 
-        val lastKnownViewStartedAt = lastViewEvent.date
-        if (anrExitInfo.timestamp > lastKnownViewStartedAt) {
-            val rumFeature = sdkCore.getFeature(Feature.RUM_FEATURE_NAME)
+        val rumFeature = sdkCore.getFeature(Feature.RUM_FEATURE_NAME)
 
-            if (rumFeature == null) {
-                sdkCore.internalLogger.log(
-                    InternalLogger.Level.WARN,
-                    InternalLogger.Target.USER,
-                    { INFO_RUM_FEATURE_NOT_REGISTERED }
-                )
-                return
+        if (rumFeature == null) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { INFO_RUM_FEATURE_NOT_REGISTERED }
+            )
+            return
+        }
+
+        rumFeature.withWriteContext(
+            withFeatureContexts = setOf(Feature.RUM_FEATURE_NAME)
+        ) { datadogContext, writeScope ->
+            val lastKnownViewStartedAtServerMs = lastViewEvent.date
+            val anrServerTimestampMs = anrExitInfo.timestamp + datadogContext.time.serverTimeOffsetMs
+            if (anrServerTimestampMs <= lastKnownViewStartedAtServerMs) return@withWriteContext
+
+            // means we are too late, last view event belongs to the ongoing session
+            if (lastViewEvent.session.id == datadogContext.rumSessionId) return@withWriteContext
+
+            val lastFatalAnrSent = sdkCore.lastFatalAnrSent
+            if (lastFatalAnrSent != null &&
+                abs(anrExitInfo.timestamp - lastFatalAnrSent) <= FATAL_ANR_DEDUP_TOLERANCE_MS
+            ) {
+                return@withWriteContext
             }
 
-            rumFeature.withWriteContext(
-                withFeatureContexts = setOf(Feature.RUM_FEATURE_NAME)
-            ) { datadogContext, writeScope ->
-                // means we are too late, last view event belongs to the ongoing session
-                if (lastViewEvent.session.id == datadogContext.rumSessionId) return@withWriteContext
+            // The exit reason alone is enough to know a fatal ANR happened, so it is reported
+            // even if the trace is missing or could not be parsed, just without threads.
+            val threadDumps = readThreadsDump(anrExitInfo)
 
-                val lastFatalAnrSent = sdkCore.lastFatalAnrSent
-                if (lastFatalAnrSent != null &&
-                    abs(anrExitInfo.timestamp - lastFatalAnrSent) <= FATAL_ANR_DEDUP_TOLERANCE_MS
-                ) {
-                    return@withWriteContext
-                }
-
-                val threadDumps = readThreadsDump(anrExitInfo)
-                if (threadDumps.isEmpty()) return@withWriteContext
-
-                val toSendErrorEvent = resolveErrorEventFromViewEvent(
-                    datadogContext,
-                    ErrorEvent.SourceType.ANDROID,
-                    ErrorEvent.Category.ANR,
-                    ANRDetectorRunnable.ANR_MESSAGE,
-                    anrExitInfo.timestamp,
-                    // TODO RUM-3780 support reporting `error.time_since_app_start` for fatal ANRs
-                    null,
-                    threadDumps.mainThread?.stack.orEmpty(),
-                    ANRException::class.java.canonicalName.orEmpty(),
-                    threadDumps,
-                    lastViewEvent
-                )
-                writeScope {
-                    // mark it before creating RUM events, so that we don't handle it again if code crashed after
-                    // RUM events are written
-                    sdkCore.writeLastFatalAnrSent(anrExitInfo.timestamp)
-                    rumWriter.write(it, toSendErrorEvent, EventType.CRASH)
-                    if (lastViewEvent.isWithinSessionAvailability) {
-                        val updatedViewEvent = updateViewEvent(lastViewEvent)
-                        rumWriter.write(it, updatedViewEvent, EventType.CRASH)
-                    }
+            val toSendErrorEvent = resolveErrorEventFromViewEvent(
+                datadogContext,
+                ErrorEvent.SourceType.ANDROID,
+                ErrorEvent.Category.ANR,
+                ANRDetectorRunnable.ANR_MESSAGE,
+                anrExitInfo.timestamp,
+                // TODO RUM-3780 support reporting `error.time_since_app_start` for fatal ANRs
+                null,
+                threadDumps.mainThread?.stack.orEmpty(),
+                ANRException::class.java.canonicalName.orEmpty(),
+                threadDumps.ifEmpty { null },
+                lastViewEvent
+            )
+            writeScope {
+                // mark it before creating RUM events, so that we don't handle it again if code crashed after
+                // RUM events are written
+                sdkCore.writeLastFatalAnrSent(anrExitInfo.timestamp)
+                rumWriter.write(it, toSendErrorEvent, EventType.CRASH)
+                if (lastViewEvent.isWithinSessionAvailability) {
+                    val updatedViewEvent = updateViewEvent(lastViewEvent)
+                    rumWriter.write(it, updatedViewEvent, EventType.CRASH)
                 }
             }
         }
@@ -349,13 +351,13 @@ internal class DatadogLateCrashReporter(
 
     private val ViewEvent.isWithinSessionAvailability: Boolean
         get() {
-            val now = sdkCore.timeProvider.getDeviceTimestampMillis()
-            val sessionsTimeDifference = now - this.date
-            return sessionsTimeDifference < VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD
+            val nowServerTimestampMs = sdkCore.timeProvider.getServerTimestampMillis()
+            val sessionsTimeDifferenceMs = nowServerTimestampMs - this.date
+            return sessionsTimeDifferenceMs < VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD
         }
 
     private val List<ThreadDump>.mainThread: ThreadDump?
-        get() = firstOrNull { it.name == "main" }
+        get() = firstOrNull { it.crashed } ?: firstOrNull { it.name == "main" }
 
     private fun ErrorEvent.SourceType.Companion.tryFromSource(
         sourceType: String?

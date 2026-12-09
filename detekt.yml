@@ -457,8 +457,10 @@ potential-bugs:
       - 'java.util.LinkedHashMap'
       - 'java.util.HashMap'
   ElseCaseInsteadOfExhaustiveWhen:
-    active: false
-    ignoredSubjectTypes: []
+    active: true
+    ignoredSubjectTypes:
+      # RUM dispatch uses fallback handling for new event types.
+      - 'com.datadog.android.rum.internal.domain.scope.RumRawEvent'
   EqualsAlwaysReturnsTrueOrFalse:
     active: true
   EqualsWithHashCodeExist:

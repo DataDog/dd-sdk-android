@@ -7,12 +7,16 @@
 package com.datadog.android.sessionreplay.internal.net
 
 import com.datadog.android.sessionreplay.model.MobileSegment
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.BufferedWriter
+import java.io.OutputStreamWriter
 
 internal class SegmentRequestBodyFactory(
     private val compressor: BytesCompressor = BytesCompressor()
@@ -26,16 +30,23 @@ internal class SegmentRequestBodyFactory(
             // because of the way the compressed segments are concatenated in order to be
             // decompressed when retrieved by the player,
             // we need to add a new line at the end of each segment
-            val segmentAsByteArray = (segment.second.toString() + "\n").toByteArray()
-            val compressedData = compressor.compressBytes(segmentAsByteArray)
+            val compressedSegment = compressor.compressStream { outputStream ->
+                val writer = BufferedWriter(
+                    OutputStreamWriter(outputStream, Charsets.UTF_8),
+                    WRITER_BUFFER_SIZE_BYTES
+                )
+                SEGMENT_JSON_GSON.toJson(segment.second, writer)
+                writer.write('\n'.code)
+                writer.flush()
+            }
             val segmentAsJson = segment.first.toJson().asJsonObject.apply {
-                addProperty(COMPRESSED_SEGMENT_SIZE_FORM_KEY, compressedData.size)
-                addProperty(RAW_SEGMENT_SIZE_FORM_KEY, segmentAsByteArray.size)
+                addProperty(COMPRESSED_SEGMENT_SIZE_FORM_KEY, compressedSegment.data.size)
+                addProperty(RAW_SEGMENT_SIZE_FORM_KEY, compressedSegment.rawSize)
             }
             multipartBody.addFormDataPart(
                 name = SEGMENT_DATA_FORM_KEY,
                 filename = "${BINARY_FILENAME_PREFIX}$index",
-                body = compressedData.toRequestBody(CONTENT_TYPE_BINARY_TYPE)
+                body = compressedSegment.data.toRequestBodyWithBoundedWrites(CONTENT_TYPE_BINARY_TYPE)
             )
             metadata.add(segmentAsJson)
         }
@@ -50,6 +61,17 @@ internal class SegmentRequestBodyFactory(
     }
 
     companion object {
+        // Matches JsonElement.toString() formatting: htmlSafe = false, serializeNulls = true,
+        // and lenient = true (applied by Gson.toJson(JsonElement, JsonWriter)).
+        private val SEGMENT_JSON_GSON: Gson by lazy(LazyThreadSafetyMode.PUBLICATION) {
+            GsonBuilder()
+                .disableHtmlEscaping()
+                .serializeNulls()
+                .create()
+        }
+
+        private const val WRITER_BUFFER_SIZE_BYTES = 8 * 1024
+
         internal const val BINARY_FILENAME_PREFIX = "file"
         internal const val BLOB_FILENAME = "blob"
         internal const val EVENT_NAME_FORM_KEY = "event"

@@ -8,13 +8,13 @@ import com.datadog.gradle.config.AndroidConfig
 import com.datadog.gradle.config.java17
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.application")
     kotlin("plugin.serialization")
     id("datadogBuildConfig")
+
+    // Analysis tools
+    id("ktlint")
 }
 
 android {

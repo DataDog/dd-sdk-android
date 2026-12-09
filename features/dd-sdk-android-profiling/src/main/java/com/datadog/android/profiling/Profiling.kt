@@ -107,9 +107,12 @@ object Profiling {
         startReason: ProfilingStartReason,
         additionalAttributes: Map<String, String>
     ) {
-        initializeProfiler()
-        profiler.start(context, startReason, additionalAttributes)
-        ProfilingStorage.removeProfilingFlag(context)
+        try {
+            initializeProfiler()
+            profiler.start(context, startReason, additionalAttributes)
+        } finally {
+            ProfilingStorage.removeProfilingFlag(context)
+        }
     }
 
     /**

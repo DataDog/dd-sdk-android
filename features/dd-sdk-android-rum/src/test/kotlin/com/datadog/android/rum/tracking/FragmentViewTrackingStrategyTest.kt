@@ -49,9 +49,11 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.isA
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.ScheduledExecutorService
@@ -96,12 +98,20 @@ internal class FragmentViewTrackingStrategyTest : ObjectTest<FragmentViewTrackin
     @Mock
     lateinit var mockScheduledExecutorService: ScheduledExecutorService
 
+    private val registeredCallbacks = mutableListOf<FragmentManager.FragmentLifecycleCallbacks>()
+
     // region Strategy tests
 
     @BeforeEach
     fun `set up`() {
         whenever(mockAndroidxActivity.supportFragmentManager)
             .thenReturn(mockAndroidxFragmentManager)
+        doAnswer { invocation ->
+            registeredCallbacks.add(invocation.arguments[0] as FragmentManager.FragmentLifecycleCallbacks)
+        }.whenever(mockAndroidxFragmentManager).registerFragmentLifecycleCallbacks(any(), any())
+        doAnswer { invocation ->
+            registeredCallbacks.remove(invocation.arguments[0] as FragmentManager.FragmentLifecycleCallbacks)
+        }.whenever(mockAndroidxFragmentManager).unregisterFragmentLifecycleCallbacks(any())
         whenever(mockActivity.fragmentManager)
             .thenReturn(mockDefaultFragmentManager)
 
@@ -329,6 +339,89 @@ internal class FragmentViewTrackingStrategyTest : ObjectTest<FragmentViewTrackin
         verify(mockAndroidxFragmentManager)
             .unregisterFragmentLifecycleCallbacks(argumentCaptor.firstValue)
         verifyNoInteractions(mockDefaultFragmentManager)
+    }
+
+    @Test
+    fun `M stop fragment RUM View W onActivityStopped() + onFragmentStopped() {FragmentActivity real order}`(
+        forge: Forge
+    ) {
+        // Given
+        testedStrategy.register(rumMonitor.mockSdkCore, mockAppContext)
+        val mockFragment: Fragment = mockFragmentWithArguments(forge)
+        val expectedAttrs = checkNotNull(mockFragment.arguments) { "Expected fragment arguments" }
+            .toRumAttributes()
+            .enrichWithConstantAttribute(ViewScopeInstrumentationType.Native.FRAGMENT)
+        testedStrategy.onActivityStarted(mockAndroidxActivity)
+        registeredCallbacks.toList().forEach {
+            it.onFragmentResumed(mockAndroidxFragmentManager, mockFragment)
+        }
+
+        // When
+        testedStrategy.onActivityStopped(mockAndroidxActivity)
+        registeredCallbacks.toList().forEach {
+            it.onFragmentStopped(mockAndroidxFragmentManager, mockFragment)
+        }
+
+        // Then
+        inOrder(rumMonitor.mockInstance) {
+            verify(rumMonitor.mockInstance).startView(
+                eq(mockFragment),
+                eq(mockFragment.resolveViewUrl()),
+                eq(expectedAttrs)
+            )
+            verify(rumMonitor.mockInstance).stopView(mockFragment)
+        }
+        verifyNoMoreInteractions(rumMonitor.mockInstance)
+    }
+
+    @Test
+    fun `M not stop fragment RUM View W onActivityStopped() {configuration change}`(
+        forge: Forge
+    ) {
+        // Given
+        testedStrategy.register(rumMonitor.mockSdkCore, mockAppContext)
+        val mockFragment: Fragment = mockFragmentWithArguments(forge)
+        testedStrategy.onActivityStarted(mockAndroidxActivity)
+        registeredCallbacks.toList().forEach {
+            it.onFragmentResumed(mockAndroidxFragmentManager, mockFragment)
+        }
+        whenever(mockAndroidxActivity.isChangingConfigurations) doReturn true
+
+        // When
+        testedStrategy.onActivityStopped(mockAndroidxActivity)
+
+        // Then
+        verify(rumMonitor.mockInstance).startView(eq(mockFragment), any(), any())
+        verify(rumMonitor.mockInstance, never()).stopView(any(), any())
+        assertThat(registeredCallbacks).isEmpty()
+    }
+
+    @Test
+    fun `M stop fragment RUM View each time W onActivityStarted() + onActivityStopped() {two cycles}`(
+        forge: Forge
+    ) {
+        // Given
+        testedStrategy.register(rumMonitor.mockSdkCore, mockAppContext)
+        val mockFragment: Fragment = mockFragmentWithArguments(forge)
+
+        // When
+        repeat(2) {
+            testedStrategy.onActivityStarted(mockAndroidxActivity)
+            registeredCallbacks.toList().forEach { callback ->
+                callback.onFragmentResumed(mockAndroidxFragmentManager, mockFragment)
+            }
+            testedStrategy.onActivityStopped(mockAndroidxActivity)
+        }
+
+        // Then
+        inOrder(rumMonitor.mockInstance) {
+            verify(rumMonitor.mockInstance).startView(eq(mockFragment), any(), any())
+            verify(rumMonitor.mockInstance).stopView(mockFragment)
+            verify(rumMonitor.mockInstance).startView(eq(mockFragment), any(), any())
+            verify(rumMonitor.mockInstance).stopView(mockFragment)
+        }
+        verifyNoMoreInteractions(rumMonitor.mockInstance)
+        assertThat(registeredCallbacks).isEmpty()
     }
 
     @Test
@@ -635,6 +728,7 @@ internal class FragmentViewTrackingStrategyTest : ObjectTest<FragmentViewTrackin
         val arguments = forgeFragmentArguments(forge)
         val fragment: Fragment = mock()
         whenever(fragment.arguments).thenReturn(arguments)
+        whenever(fragment.activity) doReturn mockAndroidxActivity
         return fragment
     }
 

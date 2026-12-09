@@ -11,13 +11,13 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.application")
     alias(libs.plugins.composeCompilerPlugin)
     id("datadogBuildConfig")
+
+    // Analysis tools
+    id("ktlint")
 }
 
 android {
