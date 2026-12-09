@@ -54,7 +54,7 @@ internal class SegmentRequestFactory(
 
     @Suppress("ReturnCount")
     private fun resolveRequest(context: DatadogContext, body: RequestBody): Request {
-        val bodyAsByteArray = extractByteArrayFromBody(body)
+        val bodyAsByteArray = body.toByteArray()
         val requestId = UUID.randomUUID().toString()
         val description = "Session Replay Segment Upload Request"
         val headers = resolveHeaders(context, requestId)
@@ -67,11 +67,6 @@ internal class SegmentRequestFactory(
             body = bodyAsByteArray,
             contentType = body.contentType().toString()
         )
-    }
-
-    private fun extractByteArrayFromBody(body: RequestBody): ByteArray {
-        @Suppress("UnsafeThirdPartyFunctionCall")
-        return body.toByteArray()
     }
 
     // endregion
