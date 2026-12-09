@@ -20,6 +20,7 @@ import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.storage.RecordWriter
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.UnparsedFlag
+import com.datadog.android.privacy.TrackingConsent
 
 /**
  * Sends the flag events of evaluations that no [com.datadog.android.flags.FlagsClient] made, such as the evaluations
@@ -45,6 +46,10 @@ internal class StandaloneTracker(
 
     /** Writes the recorded exposures at once, when the Flags feature stops. See [ExposureCache.stop]. */
     fun stop() = exposureCache.stop()
+
+    /** @see ExposureCache.onConsentUpdated */
+    fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) =
+        exposureCache.onConsentUpdated(previousConsent, newConsent)
 
     /**
      * @return true when this exposure repeats a recorded one, false when it is new, or null when [flag] is not an

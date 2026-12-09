@@ -20,6 +20,7 @@ import com.datadog.android.flags.internal.storage.RecordWriter
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.flags.RumFlagEvaluationMessage
+import com.datadog.android.privacy.TrackingConsent
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
@@ -459,6 +460,20 @@ internal class StandaloneTrackerTest {
 
         // Then
         verify(mockExposureCache).stop()
+        verifyNoInteractions(mockWriter)
+    }
+
+    @Test
+    fun `M pass the consent change to the exposure cache W onConsentUpdated()`(forge: Forge) {
+        // Given
+        val fakePreviousConsent = forge.aValueFrom(TrackingConsent::class.java)
+        val fakeNewConsent = forge.aValueFrom(TrackingConsent::class.java)
+
+        // When
+        createTracker().onConsentUpdated(fakePreviousConsent, fakeNewConsent)
+
+        // Then
+        verify(mockExposureCache).onConsentUpdated(fakePreviousConsent, fakeNewConsent)
         verifyNoInteractions(mockWriter)
     }
 

@@ -12,6 +12,7 @@ import com.datadog.android.core.stub.StubExecutorService
 import com.datadog.android.flags.Flags
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.integration.FlagsClientTest.Companion.createStubSdkCore
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.Rum
 import com.datadog.android.rum.RumConfiguration
@@ -23,7 +24,8 @@ import java.util.concurrent.ExecutorService
 
 /** Real Flags and RUM features using the shared single-FIT transport, storage, and event fixtures. */
 internal class FlagsTelemetryTestFixture(forge: Forge, private val trackExposures: Boolean = true) : AutoCloseable {
-    val stubCore = createStubSdkCore(forge)
+    // The exposure cache of the standalone tracking path writes only under granted consent.
+    val stubCore = createStubSdkCore(forge, TrackingConsent.GRANTED)
     var pauseAssignments = false
     private val pendingAssignments = ArrayDeque<Runnable>()
     val core = object : InternalSdkCore by stubCore {
