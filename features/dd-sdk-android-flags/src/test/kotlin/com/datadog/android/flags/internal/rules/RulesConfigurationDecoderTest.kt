@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import java.util.concurrent.TimeUnit
 
 @ExtendWith(ForgeExtension::class)
 @ForgeConfiguration(ForgeConfigurator::class)
@@ -251,7 +252,7 @@ internal class RulesConfigurationDecoderTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("decodingCases")
-    fun `M accept and reject the same bytes as the iOS decoder W decode() {decoding-cases tsv}`(
+    fun `M give the expected outcome W decode() {shared decoding vectors}`(
         case: DecodingCases.Case
     ) {
         // When
@@ -309,6 +310,133 @@ internal class RulesConfigurationDecoderTest {
         assertThat(configuration.conditions).isEqualTo(
             listOf(UfcCondition(Kind.Regex(UfcRegexCondition(0, regexIndex = 3, negate = false))))
         )
+    }
+
+    @Test
+    fun `M merge the occurrences of a list case W decode() {unknown and wrong-wire-type fields between them}`() {
+        // Given
+        // Each message comes in two occurrences. Between them come an unknown field and fields with the wrong wire
+        // type: the same field and, in the condition, another oneof case. The decoder skips these fields, so the two
+        // occurrences still merge.
+        val skipped = varintField(UNKNOWN_FIELD, 9)
+        val condition = field(
+            9,
+            field(1, varintField(1, 1)),
+            skipped,
+            varintField(1, 7),
+            varintField(2, 8),
+            field(1, varintField(1, 2))
+        )
+        val attribute = field(
+            4,
+            field(2, field(1, varintField(1, 4))),
+            skipped,
+            varintField(2, 7),
+            field(2, field(1, varintField(2, 5)))
+        )
+        val entry = field(
+            3,
+            field(1, "f".toByteArray()),
+            field(2, field(3, varintField(1, 1))),
+            skipped,
+            varintField(2, 7),
+            field(2, field(3, varintField(1, 2)))
+        )
+
+        // When
+        val configuration = checkNotNull(RulesConfigurationDecoder.decode(condition + attribute + entry)) {
+            "Expected a configuration"
+        }
+
+        // Then
+        assertThat(configuration.conditions)
+            .isEqualTo(listOf(UfcCondition(Kind.AllOf(UfcConditionOperands(listOf(1, 2))))))
+        assertThat(configuration.attributes).isEqualTo(
+            listOf(
+                UfcAttributeReference(
+                    UfcAttributeReference.Kind.AttributePath(
+                        UfcAttributePath(
+                            listOf(
+                                UfcAttributePathSegment(UfcAttributePathSegment.Kind.ObjectKeyStringIndex(4)),
+                                UfcAttributePathSegment(UfcAttributePathSegment.Kind.ArrayIndex(5))
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        assertThat(configuration.flags.getValue("f").variations.map { it.keyStringIndex }).isEqualTo(listOf(1, 2))
+    }
+
+    @Test
+    fun `M start from an empty value W decode() {list case, another case, then the list case again}`() {
+        // Given
+        // Three conditions: `all { 1 }`, `any { 2 }`, `all { 3 }`; then `all { 1 }`, `numeric`, `all { 3 }`; then
+        // `numeric { attribute_index: 1 }`, `all { 3 }`, `numeric { comparand: 2.5 }`. Then one attribute: the path
+        // [4], the targeting key, then the path [5]. A case after another case starts from an empty value.
+        val all = { index: Int -> field(1, varintField(1, index)) }
+        val numericAttribute = field(3, varintField(1, 1))
+        val numericComparand = field(3, bytesOf(0x19, 0, 0, 0, 0, 0, 0, 0x04, 0x40))
+        val path = { index: Int -> field(2, field(1, varintField(1, index))) }
+        val bytes = field(9, all(1), field(2, varintField(1, 2)), all(3)) +
+            field(9, all(1), numericAttribute, all(3)) +
+            field(9, numericAttribute, all(3), numericComparand) +
+            field(4, path(4), field(1), path(5))
+
+        // When
+        val configuration = checkNotNull(RulesConfigurationDecoder.decode(bytes)) { "Expected a configuration" }
+
+        // Then
+        assertThat(configuration.conditions).isEqualTo(
+            listOf(
+                UfcCondition(Kind.AllOf(UfcConditionOperands(listOf(3)))),
+                UfcCondition(Kind.AllOf(UfcConditionOperands(listOf(3)))),
+                UfcCondition(Kind.Numeric(UfcNumericCondition(0, UfcNumericComparator.UNSPECIFIED, 2.5)))
+            )
+        )
+        assertThat(configuration.attributes).isEqualTo(
+            listOf(
+                UfcAttributeReference(
+                    UfcAttributeReference.Kind.AttributePath(
+                        UfcAttributePath(
+                            listOf(UfcAttributePathSegment(UfcAttributePathSegment.Kind.ObjectKeyStringIndex(5)))
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `M replace the earlier entry W decode() {two map entries with the same key}`() {
+        // Given
+        // Two entries for "f", each with one variation, then one entry for "g" with its value twice.
+        val value = { key: Int -> field(2, field(3, varintField(1, key))) }
+        val bytes = field(3, field(1, "f".toByteArray()), value(1)) +
+            field(3, field(1, "f".toByteArray()), value(2)) +
+            field(3, field(1, "g".toByteArray()), value(3), value(4))
+
+        // When
+        val configuration = checkNotNull(RulesConfigurationDecoder.decode(bytes)) { "Expected a configuration" }
+
+        // Then
+        assertThat(configuration.flags.mapValues { (_, flag) -> flag.variations.map { it.keyStringIndex } })
+            .isEqualTo(mapOf("f" to listOf(2), "g" to listOf(3, 4)))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("splitMessages")
+    fun `M decode in linear time W decode() {message split over many occurrences}`(message: SplitMessage) {
+        // When
+        val start = System.nanoTime()
+        val configuration = RulesConfigurationDecoder.decode(message.bytes)
+        val duration = System.nanoTime() - start
+
+        // Then
+        assertThat(configuration?.let(message.count)).isEqualTo(OCCURRENCES)
+        assertThat(TimeUnit.NANOSECONDS.toMillis(duration))
+            .describedAs("Decode time in milliseconds")
+            .isLessThan(MAX_DECODE_MILLIS)
     }
 
     @Test
@@ -381,8 +509,9 @@ internal class RulesConfigurationDecoderTest {
     private fun bytesOf(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
 
     companion object {
-        // The rules response of the browser SDK fixture `rules-v1-wire.json`, so both SDKs decode the same bytes.
-        private const val BROWSER_RULES_FIXTURE = "rules/browser-rules.binpb"
+        // The rules response of the browser SDK fixture `rules-v1-wire.json`, so both SDKs decode the same bytes. It is
+        // fetched from openfeature-js-client at the commit pinned in `ci/feature-flags-precomputed-fixtures.json`.
+        private const val BROWSER_RULES_FIXTURE = "browser-rules/browser-rules.binpb"
 
         // `rules/all-fields.txtpb`, encoded by protoc. It uses every message, field, oneof case and enum.
         private const val ALL_FIELDS_FIXTURE = "rules/all-fields.binpb"
@@ -392,7 +521,81 @@ internal class RulesConfigurationDecoderTest {
 
         private val ALL_FIELDS_STRINGS = listOf("on", "off", "country", "US", "plan", "ünïcödé-旗")
 
+        // A field number that `ufc.proto` does not use in any message.
+        private const val UNKNOWN_FIELD = 15
+
+        // Each split message has this many occurrences of its field, each with one item of its list. A merge that
+        // copies the list at each occurrence makes the decode time quadratic: 26 to 74 seconds for each message on a
+        // laptop with JDK 17, instead of some milliseconds.
+        private const val OCCURRENCES = 200_000
+        private const val MAX_DECODE_MILLIS = 1_000L
+
+        private const val SHA256_SIZE = 32
+
         @JvmStatic
         fun decodingCases(): List<DecodingCases.Case> = DecodingCases.all
+
+        @JvmStatic
+        fun splitMessages(): List<SplitMessage> {
+            val condition = { case: Int, item: ByteArray -> field(9, repeated(field(case, item), OCCURRENCES)) }
+            val flag = { item: ByteArray ->
+                field(3, field(1, "f".toByteArray()), repeated(field(2, item), OCCURRENCES))
+            }
+            return listOf(
+                SplitMessage("all", condition(1, varintField(1, 1))) {
+                    (it.conditions.single().kind as? Kind.AllOf)?.operands?.conditionIndexes?.size
+                },
+                SplitMessage("string_membership", condition(5, varintField(2, 1))) {
+                    (it.conditions.single().kind as? Kind.StringMembership)?.condition?.stringIndexes?.size
+                },
+                SplitMessage("sha256_membership", condition(6, field(3, ByteArray(SHA256_SIZE)))) {
+                    (it.conditions.single().kind as? Kind.Sha256Membership)?.condition?.sha256?.size
+                },
+                SplitMessage("flag_evaluation_string_membership", condition(11, varintField(2, 1))) {
+                    val kind = it.conditions.single().kind as? Kind.FlagEvaluationStringMembership
+                    kind?.condition?.variantKeyStringIndexes?.size
+                },
+                SplitMessage("attribute_path", field(4, repeated(field(2, field(1)), OCCURRENCES))) {
+                    (it.attributes.single().kind as? UfcAttributeReference.Kind.AttributePath)?.path?.segments?.size
+                },
+                SplitMessage("flag variations", flag(field(3))) { it.flags["f"]?.variations?.size },
+                SplitMessage("flag allocations", flag(field(4))) { it.flags["f"]?.allocations?.size }
+            )
+        }
+
+        /** A length-delimited field: its tag, then the length and the bytes of [values], one after the other. */
+        private fun field(number: Int, vararg values: ByteArray): ByteArray {
+            val value = values.fold(ByteArray(0), ByteArray::plus)
+            return varint((number shl FIELD_SHIFT) or WIRE_LEN) + varint(value.size) + value
+        }
+
+        private fun varintField(number: Int, value: Int): ByteArray {
+            return varint((number shl FIELD_SHIFT) or WIRE_VARINT) + varint(value)
+        }
+
+        private fun varint(value: Int): ByteArray {
+            val bytes = mutableListOf<Byte>()
+            var rest = value
+            while (rest ushr 7 != 0) {
+                bytes += ((rest and 0x7F) or 0x80).toByte()
+                rest = rest ushr 7
+            }
+            bytes += rest.toByte()
+            return bytes.toByteArray()
+        }
+
+        /** [count] copies of [bytes], one after the other. */
+        private fun repeated(bytes: ByteArray, count: Int): ByteArray {
+            return ByteArray(bytes.size * count) { bytes[it % bytes.size] }
+        }
+    }
+
+    /** A message that the bytes split over [OCCURRENCES] occurrences of its field. [count] reads its list size. */
+    class SplitMessage(
+        private val name: String,
+        val bytes: ByteArray,
+        val count: (RulesConfiguration) -> Int?
+    ) {
+        override fun toString(): String = name
     }
 }

@@ -40,30 +40,24 @@ internal data class UfcCondition(val kind: Kind?) {
 
         fun decode(reader: UfcReader): UfcCondition {
             var kind: Kind? = null
+            // While the current case has a list, its occurrences merge into one builder (see `UfcBuilder`), and
+            // `kind` is null until the end.
+            var listCase: ListCase<*>? = null
             reader.forEachField { tag ->
                 // The same oneof case again is merged into the previous value; another case replaces it.
+                val case = listCase?.takeIf { it.tag == tag } ?: newListCase(tag)
+                if (case != null) {
+                    listCase = case
+                    kind = null
+                    reader.message { case.merge(it) }
+                    return@forEachField
+                }
                 kind = when (tag) {
-                    ALL -> Kind.AllOf(
-                        reader.message { UfcConditionOperands.decode(it, (kind as? Kind.AllOf)?.operands) }
-                    )
-                    ANY -> Kind.AnyOf(
-                        reader.message { UfcConditionOperands.decode(it, (kind as? Kind.AnyOf)?.operands) }
-                    )
                     NUMERIC -> Kind.Numeric(
                         reader.message { UfcNumericCondition.decode(it, (kind as? Kind.Numeric)?.condition) }
                     )
                     REGEX -> Kind.Regex(
                         reader.message { UfcRegexCondition.decode(it, (kind as? Kind.Regex)?.condition) }
-                    )
-                    STRING_MEMBERSHIP -> Kind.StringMembership(
-                        reader.message {
-                            UfcStringMembershipCondition.decode(it, (kind as? Kind.StringMembership)?.condition)
-                        }
-                    )
-                    SHA256_MEMBERSHIP -> Kind.Sha256Membership(
-                        reader.message {
-                            UfcSha256MembershipCondition.decode(it, (kind as? Kind.Sha256Membership)?.condition)
-                        }
                     )
                     ATTRIBUTE_PRESENCE -> Kind.AttributePresence(
                         reader.message {
@@ -86,19 +80,34 @@ internal data class UfcCondition(val kind: Kind?) {
                             )
                         }
                     )
-                    FLAG_EVALUATION_STRING_MEMBERSHIP -> Kind.FlagEvaluationStringMembership(
-                        reader.message {
-                            UfcFlagEvaluationStringMembershipCondition.decode(
-                                it,
-                                (kind as? Kind.FlagEvaluationStringMembership)?.condition
-                            )
-                        }
-                    )
                     else -> kind.also { reader.skipField(tag) }
                 }
+                // A case without a list replaces a case with a list.
+                if (kind != null) listCase = null
             }
-            return UfcCondition(kind)
+            return UfcCondition(listCase?.build() ?: kind)
         }
+
+        /** Returns a new builder for [tag] if it is a case with a list, or null. */
+        private fun newListCase(tag: Int): ListCase<*>? = when (tag) {
+            ALL -> ListCase(tag, UfcConditionOperands.Builder(), Kind::AllOf)
+            ANY -> ListCase(tag, UfcConditionOperands.Builder(), Kind::AnyOf)
+            STRING_MEMBERSHIP -> ListCase(tag, UfcStringMembershipCondition.Builder(), Kind::StringMembership)
+            SHA256_MEMBERSHIP -> ListCase(tag, UfcSha256MembershipCondition.Builder(), Kind::Sha256Membership)
+            FLAG_EVALUATION_STRING_MEMBERSHIP -> ListCase(
+                tag,
+                UfcFlagEvaluationStringMembershipCondition.Builder(),
+                Kind::FlagEvaluationStringMembership
+            )
+            else -> null
+        }
+    }
+
+    /** A case with a list, while its occurrences merge into [builder]. */
+    private class ListCase<T>(val tag: Int, private val builder: UfcBuilder<T>, private val toKind: (T) -> Kind) {
+        fun merge(reader: UfcReader) = builder.merge(reader)
+
+        fun build(): Kind = toKind(builder.build())
     }
 }
 
@@ -107,9 +116,13 @@ internal data class UfcConditionOperands(val conditionIndexes: List<Int>) {
     internal companion object {
         private const val CONDITION_INDEXES = (1 shl FIELD_SHIFT) or WIRE_VARINT
         private const val CONDITION_INDEXES_PACKED = (1 shl FIELD_SHIFT) or WIRE_LEN
+    }
 
-        fun decode(reader: UfcReader, base: UfcConditionOperands?): UfcConditionOperands {
-            val conditionIndexes = base?.conditionIndexes.orEmpty().toMutableList()
+    /** Merges the occurrences of a `ConditionOperands` field (see [UfcBuilder]). It starts from a copy of [base]. */
+    internal class Builder(base: UfcConditionOperands? = null) : UfcBuilder<UfcConditionOperands> {
+        private val conditionIndexes = base?.conditionIndexes.orEmpty().toMutableList()
+
+        override fun merge(reader: UfcReader) {
             reader.forEachField { tag ->
                 when (tag) {
                     CONDITION_INDEXES -> conditionIndexes.add(reader.int32())
@@ -117,8 +130,9 @@ internal data class UfcConditionOperands(val conditionIndexes: List<Int>) {
                     else -> reader.skipField(tag)
                 }
             }
-            return UfcConditionOperands(conditionIndexes)
         }
+
+        override fun build(): UfcConditionOperands = UfcConditionOperands(conditionIndexes.toList())
     }
 }
 
@@ -133,14 +147,20 @@ internal data class UfcFlagEvaluationStringMembershipCondition(
         private const val VARIANT_KEY_STRING_INDEXES = (2 shl FIELD_SHIFT) or WIRE_VARINT
         private const val VARIANT_KEY_STRING_INDEXES_PACKED = (2 shl FIELD_SHIFT) or WIRE_LEN
         private const val NEGATE = (3 shl FIELD_SHIFT) or WIRE_VARINT
+    }
 
-        fun decode(
-            reader: UfcReader,
-            base: UfcFlagEvaluationStringMembershipCondition?
-        ): UfcFlagEvaluationStringMembershipCondition {
-            var flagKeyStringIndex = base?.flagKeyStringIndex ?: 0
-            val variantKeyStringIndexes = base?.variantKeyStringIndexes.orEmpty().toMutableList()
-            var negate = base?.negate ?: false
+    /**
+     * Merges the occurrences of a `FlagEvaluationStringMembershipCondition` field (see [UfcBuilder]). It starts from a
+     * copy of [base].
+     */
+    internal class Builder(
+        base: UfcFlagEvaluationStringMembershipCondition? = null
+    ) : UfcBuilder<UfcFlagEvaluationStringMembershipCondition> {
+        private var flagKeyStringIndex = base?.flagKeyStringIndex ?: 0
+        private val variantKeyStringIndexes = base?.variantKeyStringIndexes.orEmpty().toMutableList()
+        private var negate = base?.negate ?: false
+
+        override fun merge(reader: UfcReader) {
             reader.forEachField { tag ->
                 when (tag) {
                     FLAG_KEY_STRING_INDEX -> flagKeyStringIndex = reader.int32()
@@ -150,7 +170,14 @@ internal data class UfcFlagEvaluationStringMembershipCondition(
                     else -> reader.skipField(tag)
                 }
             }
-            return UfcFlagEvaluationStringMembershipCondition(flagKeyStringIndex, variantKeyStringIndexes, negate)
+        }
+
+        override fun build(): UfcFlagEvaluationStringMembershipCondition {
+            return UfcFlagEvaluationStringMembershipCondition(
+                flagKeyStringIndex,
+                variantKeyStringIndexes.toList(),
+                negate
+            )
         }
     }
 }
@@ -218,11 +245,18 @@ internal data class UfcStringMembershipCondition(
         private const val STRING_INDEXES = (2 shl FIELD_SHIFT) or WIRE_VARINT
         private const val STRING_INDEXES_PACKED = (2 shl FIELD_SHIFT) or WIRE_LEN
         private const val NEGATE = (3 shl FIELD_SHIFT) or WIRE_VARINT
+    }
 
-        fun decode(reader: UfcReader, base: UfcStringMembershipCondition?): UfcStringMembershipCondition {
-            var attributeIndex = base?.attributeIndex ?: 0
-            val stringIndexes = base?.stringIndexes.orEmpty().toMutableList()
-            var negate = base?.negate ?: false
+    /**
+     * Merges the occurrences of a `StringMembershipCondition` field (see [UfcBuilder]). It starts from a copy of
+     * [base].
+     */
+    internal class Builder(base: UfcStringMembershipCondition? = null) : UfcBuilder<UfcStringMembershipCondition> {
+        private var attributeIndex = base?.attributeIndex ?: 0
+        private val stringIndexes = base?.stringIndexes.orEmpty().toMutableList()
+        private var negate = base?.negate ?: false
+
+        override fun merge(reader: UfcReader) {
             reader.forEachField { tag ->
                 when (tag) {
                     ATTRIBUTE_INDEX -> attributeIndex = reader.int32()
@@ -232,7 +266,10 @@ internal data class UfcStringMembershipCondition(
                     else -> reader.skipField(tag)
                 }
             }
-            return UfcStringMembershipCondition(attributeIndex, stringIndexes, negate)
+        }
+
+        override fun build(): UfcStringMembershipCondition {
+            return UfcStringMembershipCondition(attributeIndex, stringIndexes.toList(), negate)
         }
     }
 }
@@ -327,12 +364,19 @@ internal class UfcSha256MembershipCondition(
         private const val SALT = (2 shl FIELD_SHIFT) or WIRE_LEN
         private const val SHA256 = (3 shl FIELD_SHIFT) or WIRE_LEN
         private const val NEGATE = (4 shl FIELD_SHIFT) or WIRE_VARINT
+    }
 
-        fun decode(reader: UfcReader, base: UfcSha256MembershipCondition?): UfcSha256MembershipCondition {
-            var attributeIndex = base?.attributeIndex ?: 0
-            var salt = base?.salt ?: ByteArray(0)
-            val sha256 = base?.sha256.orEmpty().toMutableList()
-            var negate = base?.negate ?: false
+    /**
+     * Merges the occurrences of a `Sha256MembershipCondition` field (see [UfcBuilder]). It starts from a copy of
+     * [base].
+     */
+    internal class Builder(base: UfcSha256MembershipCondition? = null) : UfcBuilder<UfcSha256MembershipCondition> {
+        private var attributeIndex = base?.attributeIndex ?: 0
+        private var salt = base?.salt ?: ByteArray(0)
+        private val sha256 = base?.sha256.orEmpty().toMutableList()
+        private var negate = base?.negate ?: false
+
+        override fun merge(reader: UfcReader) {
             reader.forEachField { tag ->
                 when (tag) {
                     ATTRIBUTE_INDEX -> attributeIndex = reader.int32()
@@ -342,7 +386,10 @@ internal class UfcSha256MembershipCondition(
                     else -> reader.skipField(tag)
                 }
             }
-            return UfcSha256MembershipCondition(attributeIndex, salt, sha256, negate)
+        }
+
+        override fun build(): UfcSha256MembershipCondition {
+            return UfcSha256MembershipCondition(attributeIndex, salt, sha256.toList(), negate)
         }
     }
 }

@@ -111,7 +111,7 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
         private fun buildCorpus(): List<ByteArray> {
             val seeds = listOf(
                 readFixture("rules/all-fields.binpb"),
-                readFixture("rules/browser-rules.binpb"),
+                readFixture("browser-rules/browser-rules.binpb"),
                 readFixture("rules/merge-update.binpb"),
                 readFixture("rules/all-fields.binpb") + readFixture("rules/merge-update.binpb")
             ) + mergeSeeds()

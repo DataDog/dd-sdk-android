@@ -12,11 +12,12 @@ import com.datadog.android.DatadogSite
  * Gets the complete flags endpoint URL.
  * @param customerDomain The customer-specific subdomain prefix for the flags CDN.
  * This is used to construct the full host in the format: `<customerDomain>.ff-cdn.<site>.<tld>`
+ * @param path The path of the endpoint on that host. The default is the precomputed assignments endpoint.
  * @return Complete flags endpoint URL or null if site not supported
  */
-internal fun DatadogSite.getFlagsEndpoint(customerDomain: String): String? {
+internal fun DatadogSite.getFlagsEndpoint(customerDomain: String, path: String = FLAGS_PATH): String? {
     val host = flagsHost(customerDomain) ?: return null
-    return "https://$host$FLAGS_PATH"
+    return "https://$host$path"
 }
 
 /**
