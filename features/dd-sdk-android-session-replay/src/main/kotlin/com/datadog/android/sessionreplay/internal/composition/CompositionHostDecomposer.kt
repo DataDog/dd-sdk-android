@@ -16,6 +16,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
 import com.datadog.android.lint.InternalApi
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
 
@@ -77,16 +78,17 @@ interface CompositionHostDecomposer {
  * native children.
  * Null means that guarantee is unavailable and the decomposer must not cull against host bounds.
  * @param textAndInputPrivacy Effective host policy, inherited by Compose nodes unless overridden.
+ * @param imagePrivacy Effective host image policy, inherited by Compose nodes unless overridden.
  * @param internalLogger Logger bound to the SDK core performing this capture.
  * @param shouldContinue Cooperative deadline/cancellation check. Stop between nodes and return null
  * when it returns false; partial output must not be returned or treated as a compatibility failure.
  * @param pixelCapturePlaceholderLabelFor For a decomposer that pixel-captures content it can't
  * otherwise describe (a real custom draw effect, an image, a shadow): given that content's own
- * bounds, returns null if pixel capture is permitted, or a placeholder label if the caller's image
- * privacy policy disqualifies it (`MASK_ALL`, or `MASK_LARGE_ONLY` for a large-enough region) - the
- * same decision the native View pixel-fallback path applies before drawing anything. Bounds-based
- * rather than a raw privacy enum so the label text and size threshold stay single-sourced with the
- * native path rather than duplicated across the module boundary.
+ * bounds and its effective image privacy, returns null if pixel capture is permitted, or a
+ * placeholder label if that privacy disqualifies it (`MASK_ALL`, or `MASK_LARGE_ONLY` for a
+ * large-enough region) - the same decision the native View pixel-fallback path applies before
+ * drawing anything. Asked of the caller so the label text and size threshold stay single-sourced
+ * with the native path rather than duplicated across the module boundary.
  * @param pendingPixelCaptureSink Where a decomposer deposits a raster capture of content it can't
  * describe structurally, once [pixelCapturePlaceholderLabelFor] has permitted it - mirrors the
  * native path's own `CapturedMappingContext.pendingPixelCaptureSink`. Captures are kept only if the
@@ -104,9 +106,10 @@ class CompositionHostDecomposeRequest(
     val screenDensity: Float,
     val hostBounds: CapturedBounds?,
     val textAndInputPrivacy: TextAndInputPrivacy,
+    val imagePrivacy: ImagePrivacy,
     val internalLogger: InternalLogger,
     val shouldContinue: () -> Boolean,
-    val pixelCapturePlaceholderLabelFor: (bounds: CapturedBounds) -> String?,
+    val pixelCapturePlaceholderLabelFor: (bounds: CapturedBounds, imagePrivacy: ImagePrivacy) -> String?,
     val pendingPixelCaptureSink: PendingPixelCaptureSink,
     val nativeViewHandoff: (view: View, childIdentity: CapturedIdentity) -> Boolean
 )
