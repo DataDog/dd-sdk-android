@@ -52,7 +52,7 @@ internal class PrecomputeMapper(
             }
         }
         val options = metadata.get("evaluation_options")?.takeIf { it.isJsonObject }?.asJsonObject
-        if (acknowledgesOptOut(options, experimentationOptOut)) {
+        if (ExperimentationOptOut.acknowledges(options, experimentationOptOut)) {
             val obfuscation = FlagsJson.readObfuscation(metadata)
             val observeFullEvaluationData = FlagsJson.readConsent(metadata)
             val flags = attributes.flags.additionalProperties
@@ -153,29 +153,6 @@ internal class PrecomputeMapper(
             { "Ignoring unknown feature destinations" },
             onlyOnce = true
         )
-    }
-
-    private fun acknowledgesOptOut(options: JsonObject?, request: ExperimentationOptOut.Request?): Boolean {
-        val mode = options?.get("experimentation_opt_out_mode")
-        val acknowledgedMode = mode?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
-        val legacy = options?.get("experimentation_opt_out")
-        val acknowledged = legacy?.isJsonPrimitive == true && legacy.asJsonPrimitive.isBoolean && legacy.asBoolean
-        return when (request?.mode) {
-            null, ExperimentationOptOutMode.DISABLED ->
-                !acknowledged &&
-                    acknowledgedMode != ExperimentationOptOutMode.IMMEDIATE.wireValue &&
-                    acknowledgedMode != ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY.wireValue
-            ExperimentationOptOutMode.IMMEDIATE ->
-                acknowledged &&
-                    (mode == null || acknowledgedMode == request.mode.wireValue)
-            ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY -> {
-                val cutoff = options?.get(ExperimentationOptOut.ATTRIBUTE)
-                acknowledgedMode == request.mode.wireValue && ExperimentationOptOut.timestampsMatch(
-                    request.context.attributes[ExperimentationOptOut.ATTRIBUTE],
-                    cutoff?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
-                )
-            }
-        }
     }
 
     private companion object {

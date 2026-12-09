@@ -111,8 +111,12 @@ datadog:
       - "java.nio.ByteBuffer.put(kotlin.ByteArray):java.nio.BufferOverflowException,java.nio.ReadOnlyBufferException"
       - "java.nio.ByteBuffer.putInt(kotlin.Int):java.nio.BufferOverflowException,java.nio.ReadOnlyBufferException"
       - "java.nio.ByteBuffer.putShort(kotlin.Short):java.nio.BufferOverflowException,java.nio.ReadOnlyBufferException"
+      - "java.nio.ByteBuffer.wrap(kotlin.ByteArray?, kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException"
+      - "java.nio.CharBuffer.allocate(kotlin.Int):java.lang.IllegalArgumentException"
       - "java.nio.channels.FileChannel.lock():java.io.IOException,java.lang.IllegalStateException"
       - "java.nio.channels.FileLock.release():java.io.IOException"
+      - "java.nio.charset.CharsetDecoder.decode(java.nio.ByteBuffer?, java.nio.CharBuffer?, kotlin.Boolean):java.lang.IllegalStateException,java.nio.charset.CoderMalfunctionError"
+      - "java.nio.charset.CharsetDecoder.flush(java.nio.CharBuffer?):java.lang.IllegalStateException"
       - "java.nio.charset.CharsetEncoder.encode(java.nio.CharBuffer?, java.nio.ByteBuffer?, kotlin.Boolean):java.lang.IllegalStateException,java.nio.charset.CoderMalfunctionError,java.lang.NullPointerException"
       # endregion
       # region Java Concurrency
@@ -184,6 +188,7 @@ datadog:
       - "java.text.SimpleDateFormat.parse(kotlin.String):java.text.ParseException,java.lang.NullPointerException"
       - "java.text.SimpleDateFormat.parse(kotlin.String?, java.text.ParsePosition?):java.lang.NullPointerException"
       - "java.util.TimeZone.getTimeZone(kotlin.String?):java.lang.NullPointerException"
+      - "java.util.regex.Pattern.compile(kotlin.String?, kotlin.Int):java.util.regex.PatternSyntaxException,java.lang.IllegalArgumentException"
       # endregion
       # region Java Collections
       - "java.util.Collections.newSetFromMap(kotlin.collections.MutableMap?):java.lang.IllegalArgumentException"
@@ -222,6 +227,7 @@ datadog:
       - "kotlin.String.toLong():java.lang.NumberFormatException"
       - "kotlin.collections.MutableSet.first():java.util.NoSuchElementException"
       - "kotlin.String.format(kotlin.Array):java.util.IllegalFormatException"
+      - "kotlin.text.Regex.matchAt(kotlin.CharSequence, kotlin.Int):java.lang.IndexOutOfBoundsException"
       # endregion
       # region Kotlin Collections
       - "kotlin.Array.first(kotlin.Function1):java.util.NoSuchElementException"
@@ -292,10 +298,15 @@ datadog:
       - "org.json.JSONObject.put(kotlin.String?, kotlin.Long):org.json.JSONException"
       # endregion
       # region Gson
+      - "com.google.gson.Gson.getAdapter(java.lang.Class?):java.lang.IllegalArgumentException"
       - "com.google.gson.JsonParser.parseString(kotlin.String?):com.google.gson.JsonParseException"
       - "com.google.gson.JsonElement.getAsString():java.lang.IllegalStateException"
       - "com.google.gson.JsonElement.getAsLong():java.lang.IllegalStateException,java.lang.NumberFormatException"
       - "com.google.gson.JsonElement.getAsJsonObject():java.lang.IllegalStateException"
+      - "com.google.gson.TypeAdapter.read(com.google.gson.stream.JsonReader?):java.io.IOException,com.google.gson.JsonParseException"
+      - "com.google.gson.stream.JsonReader.constructor(java.io.Reader?):java.lang.NullPointerException"
+      - "com.google.gson.stream.JsonReader.peek():java.io.IOException"
+      - "com.google.gson.stream.JsonReader.use(kotlin.Function1):java.io.IOException"
       # endregion
       # region Kronos
       - "com.lyft.kronos.KronosClock.syncInBackground():java.lang.IllegalStateException"

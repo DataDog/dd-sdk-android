@@ -1,6 +1,6 @@
 ### What does this PR do?
 
-Refresh the shared feature flags fixtures to `SOURCE_COMMIT` (one pin for each source).
+Refresh the shared feature flags fixtures to `SOURCE_COMMIT` (one pin for each source). Sources outside ffe-system-test-data keep their pin.
 
 ### Motivation
 

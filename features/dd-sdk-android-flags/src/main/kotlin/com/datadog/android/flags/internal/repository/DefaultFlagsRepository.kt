@@ -16,6 +16,7 @@ import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.lookupKey
 import com.datadog.android.flags.internal.persistence.FlagsPersistenceManager
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.model.EvaluationContext
@@ -42,8 +43,7 @@ internal class DefaultFlagsRepository(
     ) {
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
 
-        operator fun get(key: String): PrecomputedFlag? =
-            if (obfuscation == null) flags[key] else obfuscation.encode(key)?.let { flags[it] }
+        operator fun get(key: String): PrecomputedFlag? = obfuscation.lookupKey(key)?.let { flags[it] }
     }
     private val atomicState = AtomicReference<FlagsState?>(null)
     private val obfuscationSupported = (featureSdkCore as? InternalSdkCore)?.source == "android"

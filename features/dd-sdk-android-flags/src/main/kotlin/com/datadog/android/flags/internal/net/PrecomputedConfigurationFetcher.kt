@@ -1,0 +1,236 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.flags.internal.net
+
+import androidx.annotation.WorkerThread
+import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.feature.Feature
+import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.core.InternalSdkCore
+import com.datadog.android.flags.ExperimentationOptOutMode
+import com.datadog.android.flags.internal.diagnostics.UUIDv7Generator
+import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
+import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
+import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
+import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Fetch
+import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Sdk
+import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Trigger
+import com.datadog.android.flags.internal.serialization.JavaScriptJson
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
+import com.datadog.android.flags.model.EvaluationContext
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Fetches precomputed assignments for one context and returns them as the precomputed entry of a portable
+ * configuration.
+ *
+ * It reuses the request and download code of [com.datadog.android.flags.FlagsClient], but it does not read or change
+ * any client state, repository, cache or listener. The caller decides what to do with the result.
+ *
+ * @param sdkCore supplies the [com.datadog.android.api.context.DatadogContext] (site, client token, RUM context).
+ * @param assignmentsReader executes the precomputed assignments request. Its request factory must use the same
+ * [experimentationOptOutMode], so that an opted-out context sends `evaluation_options` as in the browser.
+ * @param experimentationOptOutMode validates and acknowledges the experimentation opt-out attribute.
+ * @param codec reads the response body, with the same rules as for a saved configuration.
+ */
+internal class PrecomputedConfigurationFetcher(
+    private val sdkCore: FeatureSdkCore,
+    private val assignmentsReader: PrecomputedAssignmentsReader,
+    private val experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
+    private val codec: PortableFlagsConfigurationCodec = PortableFlagsConfigurationCodec()
+) {
+    private val instanceId = UUIDv7Generator.generate(sdkCore.timeProvider.getDeviceTimestampMillis()).toString()
+    private val fetchSequence = AtomicLong(0)
+
+    /**
+     * Fetches the configuration for [context]. Blocks until the request completes.
+     *
+     * @param context the targeting key and the typed attributes at the top level, like the context of a saved
+     * configuration and of the evaluation-only core. Its `dd_assignment_token` member is the assignment token: the
+     * request sends it in a header, and the configuration never keeps it.
+     */
+    @WorkerThread
+    @Suppress("ReturnCount") // Each failure has its own early exit.
+    fun fetch(context: JsonObject): PrecomputedConfigurationFetchResult {
+        // The request needs a string targeting key, and a saved configuration with another one cannot be read back.
+        val targetingKey = context.get(TARGETING_KEY)
+        if ((targetingKey != null && !isString(targetingKey)) || hasInvalidOptOut(context)) {
+            return failure(PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT)
+        }
+        // Fresh instances: the fetch must not share request state with any client.
+        val authorization = AssignmentAuthorization(sdkCore.internalLogger, Any()).prepare(requestContext(context))
+        val request = ExperimentationOptOut(experimentationOptOutMode).prepare(authorization.context, authorization)
+
+        val datadogContext = if (sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME) != null) {
+            (sdkCore as? InternalSdkCore)?.getDatadogContext(setOf(Feature.RUM_FEATURE_NAME))
+        } else {
+            null
+        } ?: return failure(PrecomputedConfigurationFetchResult.Reason.UNAVAILABLE)
+
+        val sequence = fetchSequence.incrementAndGet()
+        val diagnostics = Diagnostics(
+            Sdk(instanceId),
+            Fetch(sequence, if (sequence == 1L) Trigger.INITIALIZATION else Trigger.CONTEXT_CHANGE)
+        )
+        // Taken before the request, like the browser SDK, so the value never overstates freshness.
+        val fetchedAt = sdkCore.timeProvider.getDeviceTimestampMillis()
+        val token = authorization.token
+        val result = if (token == null) {
+            assignmentsReader.readPrecomputedFlags(request.context, datadogContext, diagnostics)
+        } else {
+            assignmentsReader.readPrecomputedFlags(request.context, datadogContext, diagnostics, token)
+        }
+
+        return when (result) {
+            is PrecomputedAssignmentsResponse -> {
+                // The codec reads the body as it reads a saved configuration, so the flag errors, the server error
+                // records and their dependency evaluations are the same after configurationToString and back.
+                // The configuration removes the assignment token from the context.
+                val precomputed = codec.readPrecomputed(result.body, context, fetchedAt.toDouble(), result.etag)
+                // The React Native bridge requires original flag names, which encoded data omits.
+                val supportsObfuscation = datadogContext.source == SOURCE_ANDROID
+                val optedOutRequest = request.takeIf { it.optedOut }
+                when {
+                    precomputed == null || (precomputed.assignments.obfuscation != null && !supportsObfuscation) ->
+                        failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE)
+
+                    !ExperimentationOptOut.acknowledges(evaluationOptions(result.body), optedOutRequest) -> {
+                        sdkCore.internalLogger.log(
+                            InternalLogger.Level.WARN,
+                            InternalLogger.Target.USER,
+                            { OPT_OUT_NOT_ACKNOWLEDGED }
+                        )
+                        failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE)
+                    }
+
+                    else -> PrecomputedConfigurationFetchResult.Success(
+                        configuration = precomputed,
+                        flagSelectionIgnoredReason = result.flagSelectionIgnoredReason
+                    )
+                }
+            }
+
+            PrecomputedAssignmentsResult.AuthorizationRejected ->
+                failure(PrecomputedConfigurationFetchResult.Reason.AUTHORIZATION_REJECTED)
+
+            null -> failure(PrecomputedConfigurationFetchResult.Reason.NETWORK_ERROR)
+        }
+    }
+
+    /**
+     * Returns the context for the request factory, which sends string attributes. Like the browser, every member of
+     * the context but the assignment token is an attribute, `targetingKey` included. A string is sent as is, and
+     * another value as `JSON.stringify` writes it, so `30.0` is `30`.
+     */
+    private fun requestContext(context: JsonObject): EvaluationContext {
+        val attributes = mutableMapOf<String, String>()
+        context.entrySet().forEach { (key, value) ->
+            if (key == AssignmentAuthorization.ATTRIBUTE) {
+                assignmentToken(value)?.let { attributes[key] = it }
+            } else {
+                attributes[key] = if (isString(value)) value.asString else JavaScriptJson.stringify(value)
+            }
+        }
+        return EvaluationContext(context.get(TARGETING_KEY)?.asString.orEmpty(), attributes)
+    }
+
+    /**
+     * Like the browser, only a string can be an assignment token. A null token is no token, and another value is
+     * dropped with the warning of [AssignmentAuthorization], which checks the string.
+     */
+    private fun assignmentToken(value: JsonElement): String? = when {
+        isString(value) -> value.asString
+        value.isJsonNull -> null
+        else -> {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { AssignmentAuthorization.INVALID_TOKEN_MESSAGE },
+                onlyOnce = true
+            )
+            null
+        }
+    }
+
+    /** Returns the `evaluation_options` of a response that the codec already read, so it is a JSON object. */
+    private fun evaluationOptions(response: String): JsonObject? = try {
+        val attributes = (JsonParser.parseString(response) as? JsonObject)
+            ?.let { it.get("data") as? JsonObject }
+            ?.let { it.get("attributes") as? JsonObject }
+        attributes?.get("evaluation_options") as? JsonObject
+    } catch (_: JsonParseException) {
+        null
+    }
+
+    /**
+     * Like the core and the browser's `experimentationOptOutPolicy`: when the opt-out is enabled, the opt-out member
+     * of the context, if present, must be a string with a valid timestamp.
+     */
+    private fun hasInvalidOptOut(context: JsonObject): Boolean {
+        val optOut = context.get(ExperimentationOptOut.ATTRIBUTE)
+        return experimentationOptOutMode != ExperimentationOptOutMode.DISABLED && optOut != null &&
+            !(isString(optOut) && ExperimentationOptOut.isValidTimestamp(optOut.asString))
+    }
+
+    private fun isString(value: JsonElement): Boolean = value.isJsonPrimitive && value.asJsonPrimitive.isString
+
+    private fun failure(reason: PrecomputedConfigurationFetchResult.Reason) =
+        PrecomputedConfigurationFetchResult.Failure(reason)
+
+    private companion object {
+        const val SOURCE_ANDROID = "android"
+        const val TARGETING_KEY = "targetingKey"
+        const val OPT_OUT_NOT_ACKNOWLEDGED = "The response does not match the requested experimentation opt-out policy."
+    }
+}
+
+/**
+ * The outcome of [PrecomputedConfigurationFetcher.fetch].
+ */
+internal sealed interface PrecomputedConfigurationFetchResult {
+
+    /**
+     * [configuration] is the `precomputed` entry of a portable configuration. Its context keeps the typed values that
+     * the caller gave, without the assignment token, so it is safe to store. Its `fetchedAt` is in milliseconds since
+     * the epoch, taken before the request.
+     * [flagSelectionIgnoredReason] is the sanitized `DD-Flag-Selection-Ignored` reason, or null when absent.
+     */
+    data class Success(
+        val configuration: Precomputed,
+        val flagSelectionIgnoredReason: String?
+    ) : PrecomputedConfigurationFetchResult
+
+    data class Failure(val reason: Reason) : PrecomputedConfigurationFetchResult
+
+    enum class Reason {
+        /**
+         * The targeting key is not a string, or the experimentation opt-out attribute is not a valid timestamp. No
+         * request was sent.
+         */
+        INVALID_CONTEXT,
+
+        /** Flags is not enabled, or the SDK context is not available. No request was sent. */
+        UNAVAILABLE,
+
+        /** The request could not be built or did not get a successful response. */
+        NETWORK_ERROR,
+
+        /** The server rejected the assignment authorization token. */
+        AUTHORIZATION_REJECTED,
+
+        /**
+         * The response body is not a valid precomputed response, it is encoded in a way this caller cannot read, or it
+         * does not acknowledge the experimentation opt-out policy of the request.
+         */
+        INVALID_RESPONSE
+    }
+}
