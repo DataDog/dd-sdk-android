@@ -32,6 +32,7 @@ import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.toCaptured
 import com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
+import com.datadog.android.sessionreplay.recorder.mapper.TextViewMapper.Companion.FIXED_INPUT_MASK
 import com.datadog.android.sessionreplay.utils.ColorStringFormatter
 import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
 import com.datadog.android.sessionreplay.utils.DefaultViewBoundsResolver
@@ -69,7 +70,11 @@ internal open class CapturedTextViewMapper<T : TextView>(
         val bounds = mappingContext.bounds
             ?: viewBoundsResolver.resolveViewGlobalBounds(view, mappingContext.screenDensity).toCaptured()
         val background = backgroundShapeStyleResolver.capture(view)
-        val capturedText = resolveCapturedText(view, mappingContext.textAndInputPrivacy)
+        val capturedText = resolveCapturedText(
+            view,
+            mappingContext.textAndInputPrivacy,
+            isOption = mappingContext.hasOptionSelectorParent
+        )
         val isLayoutRtl = view.layoutDirection == TextView.LAYOUT_DIRECTION_RTL
         return CapturedTextViewData(
             bounds = bounds,
@@ -298,15 +303,25 @@ internal open class CapturedTextViewMapper<T : TextView>(
         )
     }
 
-    protected open fun resolveCapturedText(view: T, textAndInputPrivacy: TextAndInputPrivacy): CapturedText {
+    // As in the legacy TextViewMapper, the text of an option is a choice the user makes, so it is masked as an input.
+    protected open fun resolveCapturedText(
+        view: T,
+        textAndInputPrivacy: TextAndInputPrivacy,
+        isOption: Boolean
+    ): CapturedText {
         val text = resolveLayoutText(view)
         return when (textAndInputPrivacy) {
-            TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
-            TextAndInputPrivacy.MASK_ALL_INPUTS -> CapturedText(text, isMasked = false)
-            TextAndInputPrivacy.MASK_ALL -> CapturedText(
-                StringObfuscator.getStringObfuscator().obfuscate(text),
-                isMasked = true
-            )
+            TextAndInputPrivacy.MASK_SENSITIVE_INPUTS -> CapturedText(text, isMasked = false)
+            TextAndInputPrivacy.MASK_ALL_INPUTS -> if (isOption) {
+                CapturedText(FIXED_INPUT_MASK, isMasked = true)
+            } else {
+                CapturedText(text, isMasked = false)
+            }
+            TextAndInputPrivacy.MASK_ALL -> if (isOption) {
+                CapturedText(FIXED_INPUT_MASK, isMasked = true)
+            } else {
+                CapturedText(StringObfuscator.getStringObfuscator().obfuscate(text), isMasked = true)
+            }
         }
     }
 
