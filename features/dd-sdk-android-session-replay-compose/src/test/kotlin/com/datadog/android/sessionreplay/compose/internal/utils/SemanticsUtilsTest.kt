@@ -165,6 +165,7 @@ internal class SemanticsUtilsTest {
         whenever(mockReflectionUtils.isDrawBehindElementClass(mockModifier)) doReturn true
         whenever(mockReflectionUtils.getOnDraw(mockModifier)) doReturn mockOnDraw
         whenever(mockReflectionUtils.getCheckCache(mockOnDraw)) doReturn mockCheckCache
+        whenever(mockReflectionUtils.getPainterModifierInfo(mockSemanticsNode)) doReturn mockModifierInfo
         fakeOffset = Offset(x = forge.aFloat(), y = forge.aFloat())
     }
 
@@ -863,6 +864,25 @@ internal class SemanticsUtilsTest {
             )
         )
         assertThat(result).containsExactly(expected)
+    }
+
+    @Test
+    fun `M read modifier info once W resolveBackgroundInfo`(
+        forge: Forge,
+        @LongForgery(min = 17L) fakeColorValue: Long
+    ) {
+        // Given
+        val (fakeRect, _) = forgeBackgroundBounds(forge)
+        val backgroundModifierInfo = backgroundModifierStub(color = fakeColorValue, brush = null)
+        whenever(mockLayoutInfo.getModifierInfo()) doReturn listOf(backgroundModifierInfo)
+        whenever(mockSemanticsNode.boundsInRoot) doReturn fakeRect
+        whenever(mockSemanticsNode.positionInRoot) doReturn Offset(fakeRect.left, fakeRect.top)
+
+        // When
+        testedSemanticsUtils.resolveBackgroundInfo(mockSemanticsNode)
+
+        // Then
+        verify(mockLayoutInfo).getModifierInfo()
     }
 
     @Test
@@ -1572,10 +1592,10 @@ internal class SemanticsUtilsTest {
         val mockBitmap = mock<Bitmap>()
         val fakeContentScale = ContentScale.Crop
         val fakeAlignment = Alignment.TopStart
-        whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn mockVectorPainter
+        whenever(mockReflectionUtils.getLocalImagePainter(mockModifier)) doReturn mockVectorPainter
         whenever(mockReflectionUtils.getBitmapInVectorPainter(mockVectorPainter)) doReturn mockBitmap
-        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn fakeContentScale
-        whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn fakeAlignment
+        whenever(mockReflectionUtils.getContentScale(mockModifier)) doReturn fakeContentScale
+        whenever(mockReflectionUtils.getAlignment(mockModifier)) doReturn fakeAlignment
         whenever(mockBitmap.config) doReturn forge.anElementFrom(
             Bitmap.Config.ARGB_8888,
             Bitmap.Config.RGB_565,
@@ -1603,6 +1623,43 @@ internal class SemanticsUtilsTest {
     }
 
     @Test
+    fun `M look up painter modifier once W resolveSemanticsPainter { local image }`() {
+        // Given
+        val mockVectorPainter = mock<VectorPainter>()
+        whenever(mockReflectionUtils.getLocalImagePainter(mockModifier)) doReturn mockVectorPainter
+        whenever(mockReflectionUtils.getBitmapInVectorPainter(mockVectorPainter)) doReturn mock()
+
+        // When
+        testedSemanticsUtils.resolveSemanticsPainter(mockSemanticsNode, ImagePrivacy.MASK_NONE, mockInternalLogger)
+
+        // Then
+        verify(mockReflectionUtils).getPainterModifierInfo(mockSemanticsNode)
+        verify(mockLayoutInfo, never()).getModifierInfo()
+    }
+
+    @Test
+    fun `M return null content scale and alignment W resolveSemanticsPainter { no painter modifier }`() {
+        // Given
+        val mockBitmapPainter = mock<BitmapPainter>()
+        whenever(mockReflectionUtils.getPainterModifierInfo(mockSemanticsNode)) doReturn null
+        whenever(mockReflectionUtils.getAsyncImagePainter(mockSemanticsNode)) doReturn mockBitmapPainter
+        whenever(mockReflectionUtils.getBitmapInBitmapPainter(mockBitmapPainter)) doReturn mock()
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_NONE,
+            mockInternalLogger
+        )
+
+        // Then
+        val bitmapInfo = checkNotNull(result) { "Expected the async painter bitmap" }
+        assertThat(bitmapInfo.contentScale).isNull()
+        assertThat(bitmapInfo.alignment).isNull()
+        verify(mockReflectionUtils, never()).getLocalImagePainter(any())
+    }
+
+    @Test
     fun `M return async bitmap W resolveSemanticsPainter { async image }`(
         @IntForgery(min = 1000, max = 5000) fakeSizePx: Int
     ) {
@@ -1617,8 +1674,8 @@ internal class SemanticsUtilsTest {
         whenever(mockReflectionUtils.getAsyncImagePainter(mockSemanticsNode)) doReturn mockBitmapPainter
         whenever(mockReflectionUtils.getBitmapInBitmapPainter(mockBitmapPainter)) doReturn mockBitmap
         whenever(mockReflectionUtils.isAsyncImagePainter(mockBitmapPainter)) doReturn false
-        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn fakeContentScale
-        whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn fakeAlignment
+        whenever(mockReflectionUtils.getContentScale(mockModifier)) doReturn fakeContentScale
+        whenever(mockReflectionUtils.getAlignment(mockModifier)) doReturn fakeAlignment
 
         // When
         val result = testedSemanticsUtils.resolveSemanticsPainter(
@@ -1874,10 +1931,10 @@ internal class SemanticsUtilsTest {
         }
         fakeAlpha8ContentScale = forge.anElementFrom(ContentScale.Crop, ContentScale.Fit, ContentScale.Inside)
         fakeAlpha8Alignment = forge.anElementFrom(Alignment.CenterStart, Alignment.TopCenter, Alignment.BottomEnd)
-        whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn stubPainter
+        whenever(mockReflectionUtils.getLocalImagePainter(mockModifier)) doReturn stubPainter
         whenever(mockReflectionUtils.getBitmapInVectorPainter(stubPainter)) doReturn stubMask
-        whenever(mockReflectionUtils.getContentScale(mockSemanticsNode)) doReturn fakeAlpha8ContentScale
-        whenever(mockReflectionUtils.getAlignment(mockSemanticsNode)) doReturn fakeAlpha8Alignment
+        whenever(mockReflectionUtils.getContentScale(mockModifier)) doReturn fakeAlpha8ContentScale
+        whenever(mockReflectionUtils.getAlignment(mockModifier)) doReturn fakeAlpha8Alignment
         return stubPainter to stubMask
     }
 
@@ -2091,13 +2148,13 @@ internal class SemanticsUtilsTest {
         when (kind) {
             PainterKind.LOCAL_BITMAP -> {
                 val mockPainter = mock<BitmapPainter>()
-                whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn mockPainter
+                whenever(mockReflectionUtils.getLocalImagePainter(mockModifier)) doReturn mockPainter
                 whenever(mockReflectionUtils.getBitmapInBitmapPainter(mockPainter)) doReturn mockBitmap
             }
 
             PainterKind.LOCAL_VECTOR -> {
                 val mockPainter = mock<VectorPainter>()
-                whenever(mockReflectionUtils.getLocalImagePainter(mockSemanticsNode)) doReturn mockPainter
+                whenever(mockReflectionUtils.getLocalImagePainter(mockModifier)) doReturn mockPainter
                 whenever(mockReflectionUtils.getBitmapInVectorPainter(mockPainter)) doReturn mockBitmap
             }
 
