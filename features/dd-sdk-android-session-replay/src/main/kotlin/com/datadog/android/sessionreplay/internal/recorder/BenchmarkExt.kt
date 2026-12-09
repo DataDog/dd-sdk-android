@@ -11,6 +11,10 @@ import com.datadog.android.internal.profiler.withinBenchmarkSpan
 
 private const val ATTRIBUTE_CONTAINER = "attribute.container"
 
+// Precomputed to avoid allocating a map for every recorded view.
+internal val CONTAINER_SPAN_ATTRIBUTES: Map<String, String> = mapOf(ATTRIBUTE_CONTAINER to "true")
+internal val NON_CONTAINER_SPAN_ATTRIBUTES: Map<String, String> = mapOf(ATTRIBUTE_CONTAINER to "false")
+
 /**
  * A wrap function of [withinSRBenchmarkSpan] dedicated to session replay span recording.
  */
@@ -21,7 +25,7 @@ internal inline fun <T> withinSRBenchmarkSpan(
 ): T {
     return withinBenchmarkSpan(
         spanName,
-        mapOf(ATTRIBUTE_CONTAINER to isContainer.toString()),
+        if (isContainer) CONTAINER_SPAN_ATTRIBUTES else NON_CONTAINER_SPAN_ATTRIBUTES,
         block
     )
 }

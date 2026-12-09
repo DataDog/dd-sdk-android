@@ -278,16 +278,19 @@ The same features are in the flag metadata as `__dd_feature.<feature key>`, so o
 
 To stop sending exposures to Datadog and keep only your own, use `FlagsConfiguration.Builder().trackExposures(false)`. The hook still reports the same decisions.
 
+Turning off exposures for a single client works differently. A client built with `FlagsClient.Builder(name).trackExposures(false)` has evaluations that are not exposures. The hook reports `isExposure = false`, and the SDK records nothing for deduplication. A later evaluation through a client that tracks exposures still sends its exposure.
+
 Keep in mind:
 
 - The provider records the exposure in the final hook stage, after the provider and every `before` and `after` hook succeed. A failure in those stages prevents the exposure. Provider hooks run first in the final stage. If a later `finallyAfter` hook throws, the exposure stays recorded, OpenFeature rethrows the exception to the caller, and it skips the `finallyAfter` hooks after the failing one. An `ExposureHook` registered with `OpenFeatureAPI.addHooks` runs last in that stage, so OpenFeature skips its callback for that evaluation.
-- `FlagsClient` evaluations record exposures directly, in the same exposure cache as the provider, and reach Datadog without `ExposureHook`. A later OpenFeature evaluation of the same flag for the same subject is then a repeat while the same allocation, variant and split stay cached.
+- Unless the client was built with `trackExposures(false)`, `FlagsClient` evaluations record exposures directly, in the same exposure cache as the provider, and reach Datadog without `ExposureHook`. A later OpenFeature evaluation of the same flag for the same subject is then a repeat while the same allocation, variant and split stay cached.
 - With experimentation opt-out enabled, the provider checks the evaluation context again when it records the exposure. An evaluation whose context a newer context replaced is a non-exposure for both Datadog and `ExposureHook`.
 - The provider records exposures in its own hook. Evaluate flags through an OpenFeature client: a direct call to a provider `get...Evaluation` method records no exposure.
 - The callback runs on the evaluating thread. Do not do I/O in it: hand the data to a background queue.
 - An exception from the callback does not affect the evaluation. The SDK logs the first one as a warning, and later ones at debug level. An `Error` from the callback reaches the caller of the evaluation, with the exposure already recorded.
 - Exposures need the `DatadogFlagsProvider` as the OpenFeature provider, or a provider that wraps it and returns its `hooks` and its `metadata`. The provider records exposures in its `hooks`, and `ExposureHook` finds each decision through its `metadata`. A wrapper that returns the `metadata` and drops the `hooks` records an exposure when an `ExposureHook` callback runs. Earlier SDK versions recorded exposures inside the `get...Evaluation` calls, so this applies to existing wrappers too. A composed provider such as `MultiProvider` skips provider hooks, so the SDK records no exposures under it.
-- Repeats are detected for recent subjects and flags in the current process only. After a restart, the first evaluation of each flag is a new exposure.
+- Repeats are detected for recent subjects and flags in the current process only. The cache resets after a restart or when Flags observes tracking consent change from `NOT_GRANTED` to `PENDING` or `GRANTED`. The next eligible evaluation for each subject and flag reports `isCacheHit = false` and `shouldSend() = true`, even for assignments delivered before denial. This also applies when `FlagsConfiguration.Builder().trackExposures(false)` turns off Datadog delivery.
+- An evaluation immediately after a grant request can race the cache reset. It can produce one duplicate exposure, or miss one if the assignment was cached during denial and is never evaluated again.
 
 ## Integration with RUM
 

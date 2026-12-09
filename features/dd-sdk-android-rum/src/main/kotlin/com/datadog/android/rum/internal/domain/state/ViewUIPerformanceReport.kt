@@ -37,6 +37,8 @@ internal class ViewUIPerformanceReport private constructor(
         minViewLifetimeThresholdNs = minimumViewLifetimeThresholdNs
     )
 
+    var hasData: Boolean = false
+
     val lastSlowFrameRecord: SlowFrameRecord?
         // lastOrNull here is a function of EvictingQueue, because generally for the queue it is O(N)
         get() = slowFramesRecords.lastOrNull()

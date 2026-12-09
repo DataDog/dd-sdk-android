@@ -395,8 +395,7 @@ internal class RumFeature(
                     slowFramesConfiguration,
                     sdkCore.internalLogger
                 ),
-                insightsCollector = insightsCollector,
-                timeProvider = sdkCore.timeProvider
+                insightsCollector = insightsCollector
             )
         } else {
             sdkCore.internalLogger.log(

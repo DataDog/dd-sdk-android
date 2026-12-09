@@ -177,9 +177,9 @@ internal class PlainBatchFileReaderWriter(
         }
     }
 
+    // Called within a try/catch block
     @Throws(IOException::class)
     @Suppress("UnsafeThirdPartyFunctionCall", "CyclomaticComplexMethod", "LoopWithTooManyJumpStatements")
-    // Called within a try/catch block
     private fun readFileData(
         file: File,
         inputLength: Int,
@@ -335,13 +335,13 @@ internal class PlainBatchFileReaderWriter(
         }
     }
 
-    @Suppress("UnsafeThirdPartyFunctionCall")
     // all calls here are safe: buffer is writable, and it has a proper size calculated before
     // Encoding specification is as following:
     // +-  2 bytes -+-   4 bytes   -+- n bytes -|
     // | block type | data size (n) |    data   |
     // +------------+---------------+-----------+
     // where block type is 0x00 for event, 0x01 for data
+    @Suppress("UnsafeThirdPartyFunctionCall")
     private fun ByteBuffer.putAsTlv(blockType: BlockType, data: ByteArray): ByteBuffer {
         return this
             .putShort(blockType.identifier)

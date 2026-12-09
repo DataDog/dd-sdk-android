@@ -13,7 +13,6 @@ import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.sessionreplay.internal.exception.InvalidPayloadFormatException
 import okhttp3.RequestBody
-import okio.Buffer
 import java.util.UUID
 
 internal class SegmentRequestFactory(
@@ -55,7 +54,7 @@ internal class SegmentRequestFactory(
 
     @Suppress("ReturnCount")
     private fun resolveRequest(context: DatadogContext, body: RequestBody): Request {
-        val bodyAsByteArray = extractByteArrayFromBody(body)
+        val bodyAsByteArray = body.toByteArray()
         val requestId = UUID.randomUUID().toString()
         val description = "Session Replay Segment Upload Request"
         val headers = resolveHeaders(context, requestId)
@@ -68,14 +67,6 @@ internal class SegmentRequestFactory(
             body = bodyAsByteArray,
             contentType = body.contentType().toString()
         )
-    }
-
-    private fun extractByteArrayFromBody(body: RequestBody): ByteArray {
-        val buffer = Buffer()
-        @Suppress("UnsafeThirdPartyFunctionCall")
-        body.writeTo(buffer)
-        @Suppress("UnsafeThirdPartyFunctionCall")
-        return buffer.readByteArray()
     }
 
     // endregion

@@ -84,6 +84,20 @@ val flagsConfig = FlagsConfiguration.Builder()
 
 With `trackExposures(false)`, the SDK sends no exposure events to Datadog. It still records which exposures it has seen, so that the OpenFeature `ExposureHook` reports correct exposure decisions. See [Exposures in your own data store](../dd-sdk-android-flags-openfeature/README.md#exposures-in-your-own-data-store).
 
+To stop tracking for one client only, for example a client that previews flag values, set the options on its builder:
+
+```kotlin
+val previewClient = FlagsClient.Builder("preview")
+    .trackExposures(false)
+    .trackEvaluations(false)
+    .build()
+```
+
+- `trackExposures(false)`: Evaluations through this client are not exposures. The SDK sends no exposure events for them and records nothing for deduplication, so a later evaluation through another client still sends its exposure.
+- `trackEvaluations(false)`: The client sends no evaluation telemetry and adds no RUM feature flag evaluations.
+
+These options can turn off tracking that `FlagsConfiguration` turns on, but they never turn on tracking that `FlagsConfiguration` turns off. Set them before you build the client. A client name that is already registered keeps its original options, so use a separate client name for each set of options.
+
 #### Configure custom endpoints
 
 For testing or proxy purposes, you can configure custom endpoints:
@@ -114,6 +128,48 @@ val flagsConfig = FlagsConfiguration.Builder()
 - The flag selection is fixed when the Flags feature is enabled and applies to every `FlagsClient`. Flags cached under a different selection are not loaded at startup; until the next successful fetch, a client starts without cached flags.
 - If the server ignores a selection, the SDK loads the full flag configuration and logs an error with the reason. A reason that the SDK does not know is reported as `unknown`.
 - With a custom flag endpoint, the proxy must forward the `DD-Flag-Selection-Ignored` response header. Otherwise, the SDK cannot report a selection that the server ignored.
+
+#### Limit the age of served flags
+
+Two optional limits control how long the client serves flags without a fresh response. Both are in milliseconds, and both count from the time the SDK sent the request for the flags:
+
+- `staleAfter`: After the flags reach this age, the client continues to serve them. Evaluations return the flag value with `ResolutionReason.STALE`, and the state changes from `FlagsClientState.Ready` to `FlagsClientState.Stale`.
+- `expireAfter`: After the flags reach this age, the client stops serving them, and evaluations return the default values. This limit prevents an attacker or a proxy from keeping old flags in use by blocking flag refreshes.
+
+```kotlin
+val flagsConfig = FlagsConfiguration.Builder()
+    .staleAfter(60 * 60 * 1000L)        // 1 hour: serve with reason STALE
+    .expireAfter(24 * 60 * 60 * 1000L)  // 24 hours: serve defaults
+    .build()
+```
+
+`staleAfter` rules:
+
+- By default, there is no limit. The SDK treats a negative value as 0. With a value of 0, every served value has the reason `STALE`.
+- Only a `FlagsClientState.Ready` client changes to `FlagsClientState.Stale` because of the age. The OpenFeature provider then sends one `ProviderStale` event. A client that is already `Stale` after a failed request stays `Stale`, and its served values get the reason `STALE`.
+- While a request for a new context, or a refresh for the same context, is in progress, the state stays `FlagsClientState.Reconciling`. Evaluations of the served flags can still return the reason `STALE`.
+- `STALE` replaces both the server-provided reason and `CACHED`. The SDK still records exposures and evaluations for these values.
+- If a response arrives when its request is already past `staleAfter` but not past `expireAfter`, the client serves and caches it. The state is `Stale`, and the `setEvaluationContext` callback receives `onSuccess`.
+- A new response that is younger than `staleAfter` returns the client to `Ready`.
+- When the flags become stale, the client does not request new flags. Only `setEvaluationContext` starts a request.
+- If `staleAfter` is greater than or equal to `expireAfter`, the SDK logs a warning, and the flags expire without a stale period.
+
+`expireAfter` rules:
+
+- By default, there is no limit.
+- The SDK treats a negative value as 0. With a value of 0, every response is already past the limit, so the SDK does not cache it, and evaluations always return the default values.
+- If the request for a response is already past the limit when the response arrives, the client does not serve the response, and the SDK does not write it to the local cache. The state changes to `FlagsClientState.Error` with a `FlagsExpiredException`, and the `setEvaluationContext` callback receives `onFailure` with the same exception.
+- Flags past the limit do not trigger `onFirstFlags`. This applies to cached flags and to a response that arrives past the limit.
+- For flags in memory, the SDK measures the age with the elapsed-time clock (`SystemClock.elapsedRealtime()`). Changing the device clock does not extend the limit.
+- For flags loaded from the local cache, the SDK uses the device clock and the request time that it stored with the flags. A `FlagsClientState.Stale` client serves cached flags only for the rest of the limit. When either limit is set, the SDK does not load cached flags that have no valid request time. If the device clock is set back, cached flags appear newer, and the client can serve them longer than the limit.
+- When the age reaches the limit, the client stops serving the flags. Its state changes to `FlagsClientState.Error` with a `FlagsExpiredException`. Evaluations return the default value with `ErrorCode.GENERAL`, because the client was previously ready. `ErrorCode.PROVIDER_NOT_READY` applies before the client receives flags for the first context. This includes cached flags that expired before the client served them.
+- If a later request for the same context fails, or the first request for the context of expired cached flags reaches the initialization timeout, the state error is `FlagsExpiredException`. An authorization rejection (`FlagsAssignmentAuthorizationException`) and a failure for a different context report their own error.
+- After the client reports the expiry, a new request stays `FlagsClientState.Reconciling` while it is in progress.
+- Flags past the limit are not served for any context. After a context change, the client does not use them as a fallback, and evaluations return the default values until the client receives new flags.
+- The SDK applies the limit with a timer and with a check on each flag evaluation. While the device sleeps, the timer can fire late, so state listeners can receive the `Error` state after a delay. Evaluations still return the default values, because each evaluation checks the limit.
+- Each change to the `Error` state is a separate state notification, and the OpenFeature provider sends one `ProviderError` event for each. Reaching the limit can produce more than one `ProviderError` event.
+
+The client requests new flags only when you call `setEvaluationContext`. It does not poll. After the flags reach the limit, evaluations return the default values until you call `setEvaluationContext` again and the request succeeds. A response whose request is younger than both limits returns the client to `FlagsClientState.Ready`. A response whose request is past `staleAfter` makes the client `FlagsClientState.Stale`. A response whose request is past `expireAfter` fails with `FlagsExpiredException`. To keep the flags in use, call `setEvaluationContext` at intervals shorter than the limit, for example, when the app returns to the foreground.
 
 ## Use the Feature Flags SDK
 

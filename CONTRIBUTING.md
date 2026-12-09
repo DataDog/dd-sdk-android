@@ -13,11 +13,7 @@ To set up your environment, make sure you installed [Android Studio](https://dev
 
 **Note**: you can also compile and develop using only the Android SDK and your IDE of choice, e.g.: IntelliJ IDEA, Vim, etc.
 
-In addition, to be able to run the static analysis tools locally, you should run the `local-ci.sh` script locally as follows.
-
-```shell
-./local_ci.sh --setup
-```
+Use `./local_ci.sh --analysis` to run ktlint, Detekt, and Android Lint through Gradle.
 
 ### Modules
 
@@ -243,11 +239,7 @@ Our code uses [Detekt](https://detekt.dev/) static analysis with a shared config
 stricter than the default one. A Detekt check is ran on every PR to ensure that all new code
 follow this rule.
 
-To execute Detekt check, run:
-
-```shell
-./gradlew detekt
-```
+CI and `./local_ci.sh --analysis` run `./gradlew detekt --continue` to check all modules with Detekt configured.
 
 Both Detekt convention plugins load the shared `detekt.yml` rules. SDK modules opt in to
 the additional `detekt-sdk.yml` rules with `detekt-conventions`. Sample apps and benchmark
@@ -259,11 +251,8 @@ Our coding style is ensured by [KtLint](https://ktlint.github.io/), with the
 settings described in `.editorconfig`. A KtLint check is ran on every PR to ensure that all new code
 follow this rule.
 
-To format code, run:
-
-```shell
-./gradlew ktlintFormatAll
-```
+CI and `./local_ci.sh --analysis` run `./gradlew ktlintCheckAll` to check all modules and included builds.
+To apply formatting fixes, run `./gradlew ktlintFormatAll`.
 
 Classes should group their methods in folding regions named after the declaring
 class. Private methods should be grouped in an `Internal` named folding region. 

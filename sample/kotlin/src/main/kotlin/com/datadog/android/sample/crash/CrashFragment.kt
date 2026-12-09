@@ -49,6 +49,7 @@ internal class CrashFragment :
         rootView.findViewById<View>(R.id.action_ndk_crash).setOnClickListener(this)
         rootView.findViewById<View>(R.id.action_anr_cpu).setOnClickListener(this)
         rootView.findViewById<View>(R.id.action_anr_lock).setOnClickListener(this)
+        rootView.findViewById<View>(R.id.action_anr_native_only).setOnClickListener(this)
         rootView.findViewById<View>(R.id.action_oom).setOnClickListener(this)
 
         spinner = rootView.findViewById(R.id.signal_type_spinner)
@@ -78,6 +79,7 @@ internal class CrashFragment :
             R.id.action_ndk_crash -> triggerNdkCrash()
             R.id.action_anr_cpu -> triggerANRByCpuActivity()
             R.id.action_anr_lock -> triggerANRByLockContention()
+            R.id.action_anr_native_only -> triggerNativeOnlyANR()
             R.id.action_oom -> triggerOOM()
         }
     }
@@ -128,6 +130,13 @@ internal class CrashFragment :
         }
     }
 
+    private fun triggerNativeOnlyANR() {
+        Timber.i("Triggering native-only ANR on the main thread")
+        if (!simulateNativeOnlyAnr()) {
+            Timber.e("Failed to configure native-only ANR SIGQUIT absorption")
+        }
+    }
+
     private fun triggerOOM() {
         Thread {
             repeat(128) {
@@ -143,6 +152,8 @@ internal class CrashFragment :
     // region Native
 
     private external fun simulateNdkCrash(signal: Int)
+
+    private external fun simulateNativeOnlyAnr(): Boolean
 
     // endregion
 
