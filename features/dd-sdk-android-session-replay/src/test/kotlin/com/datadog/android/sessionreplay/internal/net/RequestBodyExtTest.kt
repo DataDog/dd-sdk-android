@@ -57,9 +57,9 @@ internal class RequestBodyExtTest {
     }
 
     @Test
-    fun `M write content in bounded chunks W writeTo() {chunked body}`() {
+    fun `M write content in bounded pieces W writeTo() {body with bounded writes}`() {
         // Given
-        val body = fakeLargeBytes.toChunkedRequestBody(null)
+        val body = fakeLargeBytes.toRequestBodyWithBoundedWrites(null)
 
         // When
         body.writeTo(mockSink)
@@ -76,9 +76,9 @@ internal class RequestBodyExtTest {
     }
 
     @Test
-    fun `M return body bytes W toByteArray() {single large chunked part}`() {
+    fun `M return body bytes W toByteArray() {single large part with bounded writes}`() {
         // Given
-        val body = fakeLargeBytes.toChunkedRequestBody(null)
+        val body = fakeLargeBytes.toRequestBodyWithBoundedWrites(null)
 
         // When
         val result = body.toByteArray()

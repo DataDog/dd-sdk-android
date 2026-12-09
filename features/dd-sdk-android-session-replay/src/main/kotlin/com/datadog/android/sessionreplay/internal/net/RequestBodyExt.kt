@@ -37,15 +37,16 @@ internal fun RequestBody.toByteArray(): ByteArray {
 }
 
 /**
- * Creates a [RequestBody] that writes this array in segment-sized chunks. A single bulk write of
- * a large array would be copied whole into the [BufferedSink]'s internal buffer before being
- * emitted; chunking keeps that buffer bounded to about one segment.
+ * Creates a [RequestBody] that writes this array to the sink in segment-sized pieces. The body
+ * itself is unchanged (same bytes, known content length); only the writes are bounded. A single
+ * bulk write of a large array would be copied whole into the [BufferedSink]'s internal buffer
+ * before being emitted; bounded writes keep that buffer to about one segment.
  */
-internal fun ByteArray.toChunkedRequestBody(contentType: MediaType?): RequestBody {
-    return ChunkedByteArrayRequestBody(this, contentType)
+internal fun ByteArray.toRequestBodyWithBoundedWrites(contentType: MediaType?): RequestBody {
+    return BoundedWriteByteArrayRequestBody(this, contentType)
 }
 
-private class ChunkedByteArrayRequestBody(
+private class BoundedWriteByteArrayRequestBody(
     private val content: ByteArray,
     private val contentType: MediaType?
 ) : RequestBody() {
@@ -57,7 +58,7 @@ private class ChunkedByteArrayRequestBody(
     override fun writeTo(sink: BufferedSink) {
         var offset = 0
         while (offset < content.size) {
-            val byteCount = minOf(WRITE_CHUNK_SIZE_BYTES, content.size - offset)
+            val byteCount = minOf(MAX_WRITE_SIZE_BYTES, content.size - offset)
             @Suppress("UnsafeThirdPartyFunctionCall") // propagated to the caller
             sink.write(content, offset, byteCount)
             offset += byteCount
@@ -66,7 +67,7 @@ private class ChunkedByteArrayRequestBody(
 
     private companion object {
         // Okio segment size
-        const val WRITE_CHUNK_SIZE_BYTES = 8 * 1024
+        const val MAX_WRITE_SIZE_BYTES = 8 * 1024
     }
 }
 
