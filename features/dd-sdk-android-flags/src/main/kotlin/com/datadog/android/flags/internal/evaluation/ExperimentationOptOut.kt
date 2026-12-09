@@ -9,6 +9,7 @@ package com.datadog.android.flags.internal.evaluation
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
+import com.google.gson.JsonObject
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,6 +93,33 @@ internal class ExperimentationOptOut(val mode: ExperimentationOptOutMode = Exper
         fun timestampsMatch(expected: String?, actual: String?): Boolean {
             val timestamp = parseTimestamp(expected) ?: return false
             return timestamp == parseTimestamp(actual)
+        }
+
+        /**
+         * True when the `evaluation_options` of a precomputed response acknowledge the opt-out policy of [request]. A
+         * null [request] is a request that does not opt out.
+         */
+        fun acknowledges(evaluationOptions: JsonObject?, request: Request?): Boolean {
+            val mode = evaluationOptions?.get("experimentation_opt_out_mode")
+            val acknowledgedMode = mode?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+            val legacy = evaluationOptions?.get("experimentation_opt_out")
+            val acknowledged = legacy?.isJsonPrimitive == true && legacy.asJsonPrimitive.isBoolean && legacy.asBoolean
+            return when (request?.mode) {
+                null, ExperimentationOptOutMode.DISABLED ->
+                    !acknowledged &&
+                        acknowledgedMode != ExperimentationOptOutMode.IMMEDIATE.wireValue &&
+                        acknowledgedMode != ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY.wireValue
+                ExperimentationOptOutMode.IMMEDIATE ->
+                    acknowledged &&
+                        (mode == null || acknowledgedMode == request.mode.wireValue)
+                ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY -> {
+                    val cutoff = evaluationOptions?.get(ATTRIBUTE)
+                    acknowledgedMode == request.mode.wireValue && timestampsMatch(
+                        request.context.attributes[ATTRIBUTE],
+                        cutoff?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                    )
+                }
+            }
         }
 
         /** Parses a timestamp with the browser SDK's rules, or returns null: see [isValidTimestamp]. */
