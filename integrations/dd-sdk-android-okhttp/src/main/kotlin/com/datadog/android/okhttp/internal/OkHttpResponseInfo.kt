@@ -88,7 +88,8 @@ internal class OkHttpResponseInfo(
     //
     // Known limitation: neither Response nor EventListener gives the size of a 304 validation
     // exchange, so an accurate value isn't available. A validated hit is reported with the
-    // placeholder transfer size of createCacheDeliveryAttributes (300 bytes) instead of the real
+    // placeholder transfer size of createCacheDeliveryAttributes (300 bytes, the value browsers
+    // report for a validated hit, for consistency with Browser RUM data) instead of the real
     // header bytes that iOS and Cronet report. The cache status is the same, since the backend
     // only checks that the transfer size is positive; Headers.byteCount() would only be an
     // estimate (HPACK, framing), not a measured value.

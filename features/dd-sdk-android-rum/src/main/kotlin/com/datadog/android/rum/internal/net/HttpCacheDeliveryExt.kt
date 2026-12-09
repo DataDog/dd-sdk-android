@@ -14,6 +14,9 @@ import com.datadog.android.rum.model.ResourceEvent
 // The backend only checks whether the transfer size is zero or positive, so when the size of a
 // server validation exchange isn't measured (or measured as zero), a positive placeholder is
 // enough to report it. A zero would make the backend report a local cache hit instead.
+// 300 is the value browsers report for a validated cache hit (W3C Resource Timing), chosen so
+// that these resources carry the same transfer size as Browser RUM data, as the mobile cache
+// status contract allows.
 internal const val VALIDATED_HIT_TRANSFER_SIZE_FALLBACK: Long = 300L
 
 // derived from the schema, so that a change of the values there can't silently break them
