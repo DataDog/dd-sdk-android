@@ -20,6 +20,7 @@ import com.datadog.android.internal.rum.rumContext
 import com.datadog.android.internal.utils.loggableMessage
 import com.datadog.android.internal.utils.loggableStackTrace
 import com.datadog.android.log.LogAttributes
+import com.datadog.android.log.Logger
 import com.datadog.android.log.internal.utils.buildLogDateFormat
 import com.datadog.android.log.model.LogEvent
 import java.util.Date
@@ -394,6 +395,7 @@ internal class DatadogLogGenerator(
             Log.ASSERT -> LogEvent.Status.CRITICAL
             Log.ERROR -> LogEvent.Status.ERROR
             Log.WARN -> LogEvent.Status.WARN
+            Logger.NOTICE -> LogEvent.Status.NOTICE
             Log.INFO -> LogEvent.Status.INFO
             Log.DEBUG -> LogEvent.Status.DEBUG
             Log.VERBOSE -> LogEvent.Status.TRACE

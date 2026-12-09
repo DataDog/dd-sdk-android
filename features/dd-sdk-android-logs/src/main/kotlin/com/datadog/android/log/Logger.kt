@@ -94,6 +94,22 @@ internal constructor(internal var handler: LogHandler) {
     }
 
     /**
+     * Sends a Notice log message.
+     * @param message the message to be logged
+     * @param throwable a (nullable) throwable to be logged with the message
+     * @param attributes a map of attributes to include only for this message. If an attribute with
+     * the same key already exist in this logger, it will be overridden (just for this message)
+     */
+    @JvmOverloads
+    fun notice(
+        message: String,
+        throwable: Throwable? = null,
+        attributes: Map<String, Any?> = emptyMap()
+    ) {
+        internalLog(NOTICE, message, throwable, attributes)
+    }
+
+    /**
      * Sends a Warning log message.
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
@@ -147,7 +163,7 @@ internal constructor(internal var handler: LogHandler) {
     /**
      * Sends a log message.
      *
-     * @param priority the priority level (must be one of the Android Log.* constants)
+     * @param priority an Android Log.* priority or [NOTICE]
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
      * @param attributes a map of attributes to include only for this message. If an attribute with
@@ -170,7 +186,7 @@ internal constructor(internal var handler: LogHandler) {
      * Flutter) to send error information to Datadog. Although it can be used directly, it is
      * recommended to use other methods declared on `Logger`.
      *
-     * @param priority the priority level (must be one of the Android Log.* constants)
+     * @param priority an Android Log.* priority or [NOTICE]
      * @param message the message to be logged
      * @param errorKind the kind of error to be logged with the message
      * @param errorMessage the message from the error to be logged with this message
@@ -251,7 +267,8 @@ internal constructor(internal var handler: LogHandler) {
         /**
          * Sets a minimum threshold (priority) for the log to be sent to the Datadog servers. If log priority
          * is below this one, then it won't be sent. Default value is -1 (allow all).
-         * @param minLogThreshold Minimum log threshold to be sent to the Datadog servers.
+         * @param minLogThreshold an Android Log.* priority or [Logger.NOTICE]. Notice falls
+         * between Info and Warn.
          */
         fun setRemoteLogThreshold(minLogThreshold: Int): Builder {
             minDatadogLogsPriority = minLogThreshold
@@ -514,7 +531,14 @@ internal constructor(internal var handler: LogHandler) {
 
     // endregion
 
-    internal companion object {
+    companion object {
+        /**
+         * Datadog Notice priority for [Logger.log] and [Builder.setRemoteLogThreshold].
+         * Its numeric value identifies the level. The SDK ranks it between Info and Warn
+         * and writes it to Logcat as Info.
+         */
+        const val NOTICE: Int = 0x100
+
         internal const val DEFAULT_SAMPLE_RATE = 100f
         internal const val SDK_NOT_INITIALIZED_WARNING_MESSAGE =
             "You're trying to create a Logger instance, but the SDK was not yet initialized. " +

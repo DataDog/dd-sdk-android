@@ -14,6 +14,7 @@ import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.core.sampling.RateBasedSampler
 import com.datadog.android.core.sampling.Sampler
+import com.datadog.android.log.Logger
 import com.datadog.android.log.internal.LogsFeature
 import com.datadog.android.log.internal.domain.LogGenerator
 import com.datadog.android.log.model.LogEvent
@@ -31,6 +32,8 @@ internal class DatadogLogHandler(
     internal val minLogPriority: Int = -1
 ) : LogHandler {
 
+    private val minLogPriorityOrder = minLogPriority.toPriorityOrder()
+
     // region LogHandler
 
     override fun handleLog(
@@ -41,7 +44,8 @@ internal class DatadogLogHandler(
         tags: Set<String>,
         timestamp: Long?
     ) {
-        if (level < minLogPriority) {
+        val priorityOrder = level.toPriorityOrder()
+        if (priorityOrder < minLogPriorityOrder) {
             return
         }
 
@@ -80,7 +84,7 @@ internal class DatadogLogHandler(
             }
         }
 
-        if (level >= AndroidLog.ERROR) {
+        if (priorityOrder >= AndroidLog.ERROR.toPriorityOrder()) {
             val rumFeature = sdkCore.getFeature(Feature.RUM_FEATURE_NAME)
             if (rumFeature != null) {
                 rumFeature.sendEvent(
@@ -108,7 +112,8 @@ internal class DatadogLogHandler(
         tags: Set<String>,
         timestamp: Long?
     ) {
-        if (level < minLogPriority) {
+        val priorityOrder = level.toPriorityOrder()
+        if (priorityOrder < minLogPriorityOrder) {
             return
         }
 
@@ -150,7 +155,7 @@ internal class DatadogLogHandler(
             }
         }
 
-        if (level >= AndroidLog.ERROR) {
+        if (priorityOrder >= AndroidLog.ERROR.toPriorityOrder()) {
             val rumFeature = sdkCore.getFeature(Feature.RUM_FEATURE_NAME)
             if (rumFeature != null) {
                 rumFeature.sendEvent(
@@ -170,6 +175,11 @@ internal class DatadogLogHandler(
     // endregion
 
     // region Internal
+
+    private fun Int.toPriorityOrder(): Long {
+        // Scale Android priorities to leave a slot between Info and Warn.
+        return if (this == Logger.NOTICE) AndroidLog.INFO * 2L + 1 else this * 2L
+    }
 
     @Suppress("LongParameterList")
     private fun createLog(

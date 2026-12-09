@@ -28,10 +28,11 @@ internal class LogcatLogHandler(
         val stackElement = getCallerStackElement()
         val tag = resolveTag(stackElement)
         val suffix = resolveSuffix(stackElement)
-        Log.println(level, tag, message + suffix)
+        val logcatPriority = if (level == Logger.NOTICE) Log.INFO else level
+        Log.println(logcatPriority, tag, message + suffix)
         if (throwable != null) {
             Log.println(
-                level,
+                logcatPriority,
                 tag,
                 Log.getStackTraceString(throwable)
             )
@@ -51,10 +52,11 @@ internal class LogcatLogHandler(
         val stackElement = getCallerStackElement()
         val tag = resolveTag(stackElement)
         val suffix = resolveSuffix(stackElement)
-        Log.println(level, tag, message + suffix)
+        val logcatPriority = if (level == Logger.NOTICE) Log.INFO else level
+        Log.println(logcatPriority, tag, message + suffix)
         if (errorStacktrace != null) {
             Log.println(
-                level,
+                logcatPriority,
                 tag,
                 errorStacktrace
             )

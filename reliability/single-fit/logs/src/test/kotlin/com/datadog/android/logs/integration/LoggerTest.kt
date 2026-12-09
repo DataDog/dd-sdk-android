@@ -180,6 +180,79 @@ class LoggerTest {
     }
 
     @Test
+    fun `M send Notice and Warn W the remote threshold is Notice`(
+        @StringForgery infoMessage: String,
+        @StringForgery noticeMessage: String,
+        @StringForgery warnMessage: String
+    ) {
+        // Given
+        val logger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(Logger.NOTICE).build()
+
+        // When
+        logger.i(infoMessage)
+        logger.notice(noticeMessage)
+        logger.w(warnMessage)
+
+        // Then
+        val eventsWritten = stubSdkCore.eventsWritten(Feature.LOGS_FEATURE_NAME)
+        val statuses = eventsWritten.map {
+            val event = JsonParser.parseString(it.eventData) as JsonObject
+            event.getString("message") to event.getString("status")
+        }
+        assertThat(statuses).containsExactly(noticeMessage to "notice", warnMessage to "warn")
+    }
+
+    @Test
+    fun `M drop Notice W the remote threshold is Warn`(
+        @StringForgery noticeMessage: String,
+        @StringForgery warnMessage: String
+    ) {
+        // Given
+        val logger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(Log.WARN).build()
+
+        // When
+        logger.notice(noticeMessage)
+        logger.w(warnMessage)
+
+        // Then
+        val eventsWritten = stubSdkCore.eventsWritten(Feature.LOGS_FEATURE_NAME)
+        assertThat(eventsWritten).hasSize(1)
+        val event = JsonParser.parseString(eventsWritten[0].eventData) as JsonObject
+        assertThat(event.getString("status")).isEqualTo("warn")
+        assertThat(event.getString("message")).isEqualTo(warnMessage)
+    }
+
+    @Test
+    fun `M preserve error details W logging Notice with error strings`(
+        @StringForgery message: String,
+        @StringForgery errorKind: String,
+        @StringForgery errorMessage: String,
+        @StringForgery errorStack: String
+    ) {
+        // Given
+        val logger = Logger.Builder(stubSdkCore).build()
+
+        // When
+        logger.log(
+            Logger.NOTICE,
+            message,
+            errorKind = errorKind,
+            errorMessage = errorMessage,
+            errorStacktrace = errorStack
+        )
+
+        // Then
+        val eventsWritten = stubSdkCore.eventsWritten(Feature.LOGS_FEATURE_NAME)
+        assertThat(eventsWritten).hasSize(1)
+        val event = JsonParser.parseString(eventsWritten[0].eventData) as JsonObject
+        assertThat(event.getString("status")).isEqualTo("notice")
+        assertThat(event.getString("message")).isEqualTo(message)
+        assertThat(event.getString("error.kind")).isEqualTo(errorKind)
+        assertThat(event.getString("error.message")).isEqualTo(errorMessage)
+        assertThat(event.getString("error.stack")).isEqualTo(errorStack)
+    }
+
+    @Test
     fun `M send verbose log with defaults W Logger#v()`(
         @StringForgery fakeMessage: String
     ) {

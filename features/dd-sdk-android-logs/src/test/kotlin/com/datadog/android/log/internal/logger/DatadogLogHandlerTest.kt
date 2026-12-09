@@ -20,6 +20,7 @@ import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.log.LogAttributes
+import com.datadog.android.log.Logger
 import com.datadog.android.log.assertj.LogEventAssert.Companion.assertThat
 import com.datadog.android.log.internal.LogsFeature
 import com.datadog.android.log.internal.domain.DatadogLogGenerator
@@ -48,6 +49,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -388,6 +390,33 @@ internal class DatadogLogHandlerTest {
         )
 
         // Then
+        verifyNoInteractions(mockRumFeature)
+    }
+
+    @Test
+    fun `M skip RUM error forwarding W logging Notice with error details`(
+        @StringForgery errorKind: String,
+        @StringForgery errorMessage: String,
+        @StringForgery errorStack: String
+    ) {
+        // When
+        testedHandler.handleLog(Logger.NOTICE, fakeMessage, fakeThrowable, fakeAttributes, fakeTags)
+        testedHandler.handleLog(
+            Logger.NOTICE,
+            fakeMessage,
+            errorKind,
+            errorMessage,
+            errorStack,
+            fakeAttributes,
+            fakeTags
+        )
+
+        // Then
+        argumentCaptor<LogEvent> {
+            verify(mockWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue).hasStatus(LogEvent.Status.NOTICE)
+            assertThat(secondValue).hasStatus(LogEvent.Status.NOTICE)
+        }
         verifyNoInteractions(mockRumFeature)
     }
 

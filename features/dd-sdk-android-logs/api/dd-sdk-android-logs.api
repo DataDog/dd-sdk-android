@@ -1,4 +1,6 @@
 public final class com/datadog/android/log/Logger {
+	public static final field Companion Lcom/datadog/android/log/Logger$Companion;
+	public static final field NOTICE I
 	public final fun addAttribute (Ljava/lang/String;Ljava/lang/Object;)V
 	public final fun addTag (Ljava/lang/String;)V
 	public final fun addTag (Ljava/lang/String;Ljava/lang/String;)V
@@ -21,6 +23,10 @@ public final class com/datadog/android/log/Logger {
 	public final fun log (ILjava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;)V
 	public static synthetic fun log$default (Lcom/datadog/android/log/Logger;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;ILjava/lang/Object;)V
 	public static synthetic fun log$default (Lcom/datadog/android/log/Logger;ILjava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;ILjava/lang/Object;)V
+	public final fun notice (Ljava/lang/String;)V
+	public final fun notice (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public final fun notice (Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;)V
+	public static synthetic fun notice$default (Lcom/datadog/android/log/Logger;Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;ILjava/lang/Object;)V
 	public final fun removeAttribute (Ljava/lang/String;)V
 	public final fun removeTag (Ljava/lang/String;)V
 	public final fun removeTagsWithKey (Ljava/lang/String;)V
@@ -51,6 +57,9 @@ public final class com/datadog/android/log/Logger$Builder {
 	public final fun setRemoteLogThreshold (I)Lcom/datadog/android/log/Logger$Builder;
 	public final fun setRemoteSampleRate (F)Lcom/datadog/android/log/Logger$Builder;
 	public final fun setService (Ljava/lang/String;)Lcom/datadog/android/log/Logger$Builder;
+}
+
+public final class com/datadog/android/log/Logger$Companion {
 }
 
 public final class com/datadog/android/log/Logs {
@@ -422,6 +431,7 @@ public final class com/datadog/android/log/model/LogEvent$Status : java/lang/Enu
 	public static final field EMERGENCY Lcom/datadog/android/log/model/LogEvent$Status;
 	public static final field ERROR Lcom/datadog/android/log/model/LogEvent$Status;
 	public static final field INFO Lcom/datadog/android/log/model/LogEvent$Status;
+	public static final field NOTICE Lcom/datadog/android/log/model/LogEvent$Status;
 	public static final field TRACE Lcom/datadog/android/log/model/LogEvent$Status;
 	public static final field WARN Lcom/datadog/android/log/model/LogEvent$Status;
 	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/log/model/LogEvent$Status;

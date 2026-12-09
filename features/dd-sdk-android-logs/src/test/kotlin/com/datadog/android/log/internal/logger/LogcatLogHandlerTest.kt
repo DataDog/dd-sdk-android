@@ -6,6 +6,8 @@
 
 package com.datadog.android.log.internal.logger
 
+import android.util.Log
+import com.datadog.android.log.Logger
 import fr.xgouchet.elmyr.Case
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mockito.mockStatic
 import java.util.Locale
 
 @ExtendWith(ForgeExtension::class)
@@ -28,6 +31,37 @@ internal class LogcatLogHandlerTest {
     @BeforeEach
     fun `set up`() {
         testedHandler = LogcatLogHandler(fakeServiceName, true)
+    }
+
+    @Test
+    fun `M write Notice at Info priority W forwarding to Logcat`(
+        @StringForgery nativeMessage: String,
+        @StringForgery bridgeMessage: String,
+        @StringForgery bridgeStack: String
+    ) {
+        // Given
+        val tag = "Notice"
+
+        mockStatic(Log::class.java).use { log ->
+            testedHandler = LogcatLogHandler(tag, useClassnameAsTag = false)
+
+            // When
+            testedHandler.handleLog(Logger.NOTICE, nativeMessage, null, emptyMap(), emptySet())
+            testedHandler.handleLog(
+                Logger.NOTICE,
+                bridgeMessage,
+                errorKind = null,
+                errorMessage = null,
+                errorStacktrace = bridgeStack,
+                attributes = emptyMap(),
+                tags = emptySet()
+            )
+
+            // Then
+            log.verify { Log.println(Log.INFO, tag, nativeMessage) }
+            log.verify { Log.println(Log.INFO, tag, bridgeMessage) }
+            log.verify { Log.println(Log.INFO, tag, bridgeStack) }
+        }
     }
 
     @Test

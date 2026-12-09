@@ -21,7 +21,8 @@
         "info",
         "debug",
         "trace",
-        "emergency"
+        "emergency",
+        "notice"
       ],
       "readOnly": false
     },
