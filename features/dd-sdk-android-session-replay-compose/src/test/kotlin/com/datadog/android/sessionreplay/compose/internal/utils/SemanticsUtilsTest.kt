@@ -1895,7 +1895,7 @@ internal class SemanticsUtilsTest {
         whenever(mockLayoutInfo.isPlaced) doReturn fakeIsPlaced
 
         // When
-        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode, isLeafNode = true)
 
         // Then
         assertThat(result).isEqualTo(!(fakeIsAttached && fakeIsPlaced))
@@ -1924,7 +1924,7 @@ internal class SemanticsUtilsTest {
         }
 
         // When
-        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode, isLeafNode = true)
 
         // Then
         assertThat(result).isTrue()
@@ -1955,7 +1955,7 @@ internal class SemanticsUtilsTest {
         stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds, fakeConfig = fakeScrollConfig))
 
         // When
-        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode, isLeafNode = true)
 
         // Then
         assertThat(result).isTrue()
@@ -1972,7 +1972,7 @@ internal class SemanticsUtilsTest {
         stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds, fakeRoot))
 
         // When
-        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode, isLeafNode = true)
 
         // Then
         assertThat(result).isTrue()
@@ -1990,7 +1990,7 @@ internal class SemanticsUtilsTest {
         stubImageLeafAtOrigin(fakeBounds, stubAncestor(fakeBounds, fakeScrollContainer))
 
         // When
-        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode, isLeafNode = true)
 
         // Then
         assertThat(result).isTrue()
@@ -2006,7 +2006,7 @@ internal class SemanticsUtilsTest {
         whenever(mockConfig.contains(SemanticsProperties.VerticalScrollAxisRange)) doReturn true
 
         // When
-        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode, isLeafNode = true)
 
         // Then
         assertThat(result).isTrue()
@@ -2015,11 +2015,10 @@ internal class SemanticsUtilsTest {
     @Test
     fun `M not resolve bounds W isNodePositionUnavailable { leaf at origin is not an image }`() {
         // Given
-        whenever(mockSemanticsNode.children) doReturn emptyList()
         whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
 
         // When
-        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode, isLeafNode = true)
 
         // Then
         assertThat(result).isTrue()
@@ -2033,11 +2032,10 @@ internal class SemanticsUtilsTest {
         @FloatForgery(min = 1f, max = 1000f) fakeY: Float
     ) {
         // Given
-        whenever(mockSemanticsNode.children) doReturn if (fakeIsLeaf) emptyList() else listOf(mock())
         whenever(mockSemanticsNode.positionInRoot) doReturn if (fakeIsLeaf) Offset(fakeX, fakeY) else Offset.Zero
 
         // When
-        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode)
+        val result = testedSemanticsUtils.isNodePositionUnavailable(mockSemanticsNode, isLeafNode = fakeIsLeaf)
 
         // Then
         assertThat(result).isFalse()
@@ -2067,7 +2065,6 @@ internal class SemanticsUtilsTest {
     private fun rectOf(width: Int, height: Int) = Rect(0f, 0f, width.toFloat(), height.toFloat())
 
     private fun stubImageLeafAtOrigin(fakeBounds: Rect, fakeParent: SemanticsNode?) {
-        whenever(mockSemanticsNode.children) doReturn emptyList()
         whenever(mockSemanticsNode.positionInRoot) doReturn Offset.Zero
         whenever(mockSemanticsNode.boundsInRoot) doReturn fakeBounds
         whenever(mockSemanticsNode.parent) doReturn fakeParent

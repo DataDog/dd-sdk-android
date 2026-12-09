@@ -15,13 +15,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 
 /**
- * Checks if the [SemanticsNode] is a leaf node, meaning it has no children.
- */
-internal fun SemanticsNode.isLeafNode(): Boolean {
-    return this.children.isEmpty()
-}
-
-/**
  * Checks if the [SemanticsNode] is positioned at the origin (0, 0) in the root coordinate space.
  */
 internal fun SemanticsNode.isPositionedAtOrigin(): Boolean {

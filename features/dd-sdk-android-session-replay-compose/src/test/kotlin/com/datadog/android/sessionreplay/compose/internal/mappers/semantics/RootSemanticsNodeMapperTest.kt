@@ -29,6 +29,7 @@ import com.datadog.android.sessionreplay.recorder.MappingContext
 import com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback
 import com.datadog.android.sessionreplay.utils.ColorStringFormatter
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -396,7 +397,7 @@ class RootSemanticsNodeMapperTest {
         rolesToMappers.forEach { (role, mapper) ->
             val node = mockSemanticsNode(role)
 
-            whenever(mockSemanticsUtils.isNodePositionUnavailable(node)).thenReturn(true)
+            whenever(mockSemanticsUtils.isNodePositionUnavailable(node, isLeafNode = true)).thenReturn(true)
 
             // When
             testedRootSemanticsNodeMapper.createComposeWireframes(
@@ -410,6 +411,29 @@ class RootSemanticsNodeMapperTest {
             // Then
             verifyNoInteractions(mapper)
         }
+    }
+
+    @Test
+    fun `M read children once W createComposeWireframes`(
+        @BoolForgery fakeHasChildren: Boolean
+    ) {
+        // Given
+        val mockSemanticsNode = mockSemanticsNode(null)
+        val fakeChildren = if (fakeHasChildren) listOf(mockSemanticsNode(null)) else emptyList()
+        whenever(mockSemanticsNode.children) doReturn fakeChildren
+
+        // When
+        testedRootSemanticsNodeMapper.createComposeWireframes(
+            mockSemanticsNode,
+            fakeMappingContext.systemInformation.screenDensity,
+            fakeMappingContext,
+            mockAsyncJobStatusCallback,
+            mockInternalLogger
+        )
+
+        // Then
+        verify(mockSemanticsNode).children
+        verify(mockSemanticsUtils).isNodePositionUnavailable(mockSemanticsNode, isLeafNode = !fakeHasChildren)
     }
 
     @Test

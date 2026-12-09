@@ -112,7 +112,8 @@ internal class RootSemanticsNodeMapper(
         mappingContext: MappingContext,
         internalLogger: InternalLogger
     ) {
-        if (semanticsUtils.isNodePositionUnavailable(semanticsNode)) {
+        val children = semanticsNode.children
+        if (semanticsUtils.isNodePositionUnavailable(semanticsNode, isLeafNode = children.isEmpty())) {
             // If we cant get the real position, we skip the node.
             // This is to prevent visual artifacts of leaf nodes at 0,0 in the replays.
             return
@@ -144,7 +145,7 @@ internal class RootSemanticsNodeMapper(
             )
             val currentUiContext = semanticsWireframe?.uiContext ?: parentUiContext
             semanticsWireframe?.let { wireframes.addAll(it.wireframes) }
-            semanticsNode.children.forEach {
+            children.forEach {
                 createComposerWireframes(
                     semanticsNode = it,
                     touchPrivacyManager = touchPrivacyManager,
