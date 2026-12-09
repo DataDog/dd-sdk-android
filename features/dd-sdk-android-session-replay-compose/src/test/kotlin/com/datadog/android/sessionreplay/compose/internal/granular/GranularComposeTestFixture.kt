@@ -18,6 +18,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
@@ -94,7 +95,8 @@ internal abstract class GranularComposeTestFixture {
     protected fun request(
         privacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
         shouldContinue: () -> Boolean = { true },
-        pixelCapturePlaceholderLabelFor: (CapturedBounds) -> String? = { null },
+        imagePrivacy: ImagePrivacy = ImagePrivacy.MASK_NONE,
+        pixelCapturePlaceholderLabelFor: (CapturedBounds, ImagePrivacy) -> String? = { _, _ -> null },
         pendingPixelCaptureSink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp
     ) =
         CompositionHostDecomposeRequest(
@@ -103,6 +105,7 @@ internal abstract class GranularComposeTestFixture {
             screenDensity = 2f,
             hostBounds = CapturedBounds(0, 0, 1000, 1000),
             textAndInputPrivacy = privacy,
+            imagePrivacy = imagePrivacy,
             internalLogger = mockLogger,
             shouldContinue = shouldContinue,
             pixelCapturePlaceholderLabelFor = pixelCapturePlaceholderLabelFor,

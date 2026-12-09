@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
@@ -130,7 +131,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         val result = testedPixelDecomposer.decompose(
             mockHost,
             request(
-                pixelCapturePlaceholderLabelFor = { fakeLabel },
+                pixelCapturePlaceholderLabelFor = { _, _ -> fakeLabel },
                 pendingPixelCaptureSink = PendingPixelCaptureSink { fakeRegistered += it }
             )
         )
@@ -236,6 +237,113 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         val captured = checkNotNull(result)
         assertThat(fakeRasterizer.callCount).isEqualTo(1)
         assertThat(fakeRasterizer.lastRegions).hasSize(1)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+    }
+
+    @Test
+    fun `M judge a capture by the nearest image privacy override W decompose() { override on an ancestor }`() {
+        // Given
+        val fakeHostPrivacy = forge.aValueFrom(ImagePrivacy::class.java)
+        val fakeOverride = forge.aValueFrom(ImagePrivacy::class.java, exclude = listOf(fakeHostPrivacy))
+        val fakeContainer = node(children = listOf(node()))
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeContainer)).thenReturn(fakeOverride)
+        scene(fakeContainer)
+        val fakeJudgedPrivacies = mutableListOf<ImagePrivacy>()
+
+        // When
+        testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = fakeHostPrivacy,
+                pixelCapturePlaceholderLabelFor = { _, privacy ->
+                    fakeJudgedPrivacies += privacy
+                    null
+                }
+            )
+        )
+
+        // Then
+        assertThat(fakeJudgedPrivacies).containsExactly(fakeOverride)
+    }
+
+    @Test
+    fun `M walk the children W decompose() { drawing-effect node holds another image override }`() {
+        // Given
+        val fakeHostPrivacy = forge.aValueFrom(ImagePrivacy::class.java)
+        val fakeOverride = forge.aValueFrom(ImagePrivacy::class.java, exclude = listOf(fakeHostPrivacy))
+        val fakeChild = node()
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeChild)).thenReturn(fakeOverride)
+        scene(drawingEffectNode(child = fakeChild))
+        val fakeJudgedPrivacies = mutableListOf<ImagePrivacy>()
+
+        // When
+        testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = fakeHostPrivacy,
+                pixelCapturePlaceholderLabelFor = { _, privacy ->
+                    fakeJudgedPrivacies += privacy
+                    null
+                }
+            )
+        )
+
+        // Then
+        assertThat(fakeJudgedPrivacies).containsExactly(fakeOverride)
+    }
+
+    @Test
+    fun `M emit a placeholder without drawing W decompose() { capture overlaps a stricter image override }`(
+        @StringForgery fakeLabel: String
+    ) {
+        // Given
+        val fakeCandidate = node(boundsInRoot = ComposeRect(0f, 0f, 100f, 100f))
+        val fakeStricter = node(boundsInRoot = ComposeRect(50f, 50f, 150f, 150f))
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeStricter)).thenReturn(ImagePrivacy.MASK_ALL)
+        scene(fakeCandidate, fakeStricter)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = ImagePrivacy.MASK_NONE,
+                pixelCapturePlaceholderLabelFor = { _, privacy ->
+                    fakeLabel.takeIf { privacy == ImagePrivacy.MASK_ALL }
+                }
+            )
+        )
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(fakeRasterizer.callCount).isEqualTo(0)
+        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
+    }
+
+    @Test
+    fun `M capture the node W decompose() { looser image override nested in a stricter one }`(
+        @StringForgery fakeLabel: String
+    ) {
+        // Given
+        val fakeLeaf = node(boundsInRoot = ComposeRect(10f, 10f, 50f, 50f))
+        val fakeContainer = node(children = listOf(fakeLeaf), boundsInRoot = ComposeRect(0f, 0f, 100f, 100f))
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeContainer)).thenReturn(ImagePrivacy.MASK_ALL)
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeLeaf)).thenReturn(ImagePrivacy.MASK_NONE)
+        scene(fakeContainer)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = ImagePrivacy.MASK_NONE,
+                pixelCapturePlaceholderLabelFor = { _, privacy ->
+                    fakeLabel.takeIf { privacy == ImagePrivacy.MASK_ALL }
+                }
+            )
+        )
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
         assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
     }
 

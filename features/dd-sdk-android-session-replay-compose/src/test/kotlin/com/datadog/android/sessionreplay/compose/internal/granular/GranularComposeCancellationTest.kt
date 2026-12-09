@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
@@ -99,9 +100,10 @@ internal class GranularComposeCancellationTest {
             screenDensity = 1f,
             hostBounds = CapturedBounds(0, 0, 100, 100),
             textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
+            imagePrivacy = ImagePrivacy.MASK_ALL,
             internalLogger = mock(),
             shouldContinue = { fakeShouldContinue },
-            pixelCapturePlaceholderLabelFor = { null },
+            pixelCapturePlaceholderLabelFor = { _, _ -> null },
             pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
             nativeViewHandoff = { _, _ -> false }
         )

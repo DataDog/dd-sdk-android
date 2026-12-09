@@ -50,11 +50,12 @@ internal class CompositionHostCapture(
             screenDensity = mappingContext.screenDensity,
             hostBounds = mappingContext.bounds,
             textAndInputPrivacy = mappingContext.textAndInputPrivacy,
+            imagePrivacy = mappingContext.imagePrivacy,
             internalLogger = internalLogger,
             shouldContinue = shouldContinue,
-            pixelCapturePlaceholderLabelFor = { bounds ->
+            pixelCapturePlaceholderLabelFor = { bounds, imagePrivacy ->
                 PixelCaptureEligibility.placeholderLabelFor(
-                    mappingContext.imagePrivacy,
+                    imagePrivacy,
                     GlobalBounds(bounds.x, bounds.y, bounds.width, bounds.height)
                 )
             },

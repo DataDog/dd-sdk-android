@@ -116,32 +116,32 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
     }
 
     @Test
-    fun `M apply host image privacy to Compose captures W traverseWindow() { view override }`(
+    fun `M give Compose captures the host image privacy W traverseWindow() { view override }`(
         @Forgery fakeImagePrivacy: ImagePrivacy
     ) {
-        // Given
-        val mockRoot = mockViewGroup(GlobalBounds(0, 0, 300, 300))
-        val mockComposeHost = mockView(GlobalBounds(0, 0, 300, 300))
-        mockRoot.withChildren(mockComposeHost)
-        whenever(mockComposeHost.getTag(R.id.datadog_image_privacy)).thenReturn(fakeImagePrivacy.name)
-        var fakeRequest: CompositionHostDecomposeRequest? = null
-        val mockDecomposer: CompositionHostDecomposer = mock()
-        whenever(mockDecomposer.canDecompose(mockComposeHost)).thenReturn(true)
-        whenever(mockDecomposer.decompose(eq(mockComposeHost), any())).thenAnswer {
-            fakeRequest = it.getArgument(1)
-            null
-        }
-
         // When
-        traversal(compositionHostDecomposer = mockDecomposer)
-            .traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext)
+        val request = captureComposeRequest(fakeImagePrivacy)
 
         // Then
-        val request = checkNotNull(fakeRequest)
-        assertThat(request.pixelCapturePlaceholderLabelFor(CapturedBounds(0, 0, 50, 50)) != null)
-            .isEqualTo(fakeImagePrivacy == ImagePrivacy.MASK_ALL)
-        assertThat(request.pixelCapturePlaceholderLabelFor(CapturedBounds(0, 0, 200, 200)) != null)
-            .isEqualTo(fakeImagePrivacy != ImagePrivacy.MASK_NONE)
+        assertThat(request.imagePrivacy).isEqualTo(fakeImagePrivacy)
+    }
+
+    @Test
+    fun `M judge a Compose capture by the privacy it is given W pixelCapturePlaceholderLabelFor()`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeHostPrivacy = forge.aValueFrom(ImagePrivacy::class.java)
+        val fakeGivenPrivacy = forge.aValueFrom(ImagePrivacy::class.java, exclude = listOf(fakeHostPrivacy))
+        val request = captureComposeRequest(fakeHostPrivacy)
+
+        // When
+        val smallLabel = request.pixelCapturePlaceholderLabelFor(CapturedBounds(0, 0, 50, 50), fakeGivenPrivacy)
+        val largeLabel = request.pixelCapturePlaceholderLabelFor(CapturedBounds(0, 0, 200, 200), fakeGivenPrivacy)
+
+        // Then
+        assertThat(smallLabel != null).isEqualTo(fakeGivenPrivacy == ImagePrivacy.MASK_ALL)
+        assertThat(largeLabel != null).isEqualTo(fakeGivenPrivacy != ImagePrivacy.MASK_NONE)
     }
 
     @ParameterizedTest
@@ -923,5 +923,22 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         // Then
         val captured = result as WindowCopyResult.Present
         assertThat(captured.touchOverrideAreas).containsEntry(Rect(0, 0, 100, 100), fakeExpected)
+    }
+
+    private fun captureComposeRequest(hostImagePrivacy: ImagePrivacy): CompositionHostDecomposeRequest {
+        val mockRoot = mockViewGroup(GlobalBounds(0, 0, 300, 300))
+        val mockComposeHost = mockView(GlobalBounds(0, 0, 300, 300))
+        mockRoot.withChildren(mockComposeHost)
+        whenever(mockComposeHost.getTag(R.id.datadog_image_privacy)).thenReturn(hostImagePrivacy.name)
+        var fakeRequest: CompositionHostDecomposeRequest? = null
+        val mockDecomposer: CompositionHostDecomposer = mock()
+        whenever(mockDecomposer.canDecompose(mockComposeHost)).thenReturn(true)
+        whenever(mockDecomposer.decompose(eq(mockComposeHost), any())).thenAnswer {
+            fakeRequest = it.getArgument(1)
+            null
+        }
+        traversal(compositionHostDecomposer = mockDecomposer)
+            .traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext)
+        return checkNotNull(fakeRequest)
     }
 }

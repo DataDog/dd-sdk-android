@@ -16,6 +16,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
@@ -463,9 +464,10 @@ internal class GranularComposeDecomposerTest {
             screenDensity = 1f,
             hostBounds = hostBounds,
             textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
+            imagePrivacy = ImagePrivacy.MASK_ALL,
             internalLogger = mock(),
             shouldContinue = { true },
-            pixelCapturePlaceholderLabelFor = { null },
+            pixelCapturePlaceholderLabelFor = { _, _ -> null },
             pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
             nativeViewHandoff = nativeHandoff
         )
