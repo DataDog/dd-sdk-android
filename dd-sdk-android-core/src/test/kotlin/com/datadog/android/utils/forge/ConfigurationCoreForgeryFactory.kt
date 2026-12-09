@@ -64,7 +64,10 @@ internal class ConfigurationCoreForgeryFactory :
             // Intentionally null: a forged non-null ID would cause DatadogCore to schedule
             // a real CDN fetch on the upload executor, turning unrelated unit tests into
             // network tests. Tests that exercise RC behaviour set the ID explicitly.
-            remoteConfigurationId = null
+            remoteConfigurationId = null,
+            // Fixed: tests that exercise store-only behaviour set these explicitly.
+            remoteConfigurationStoreOnly = false,
+            remoteConfigurationApplied = false
         )
     }
 }

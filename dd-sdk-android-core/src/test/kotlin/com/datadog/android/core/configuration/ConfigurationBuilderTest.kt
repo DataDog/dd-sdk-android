@@ -78,6 +78,8 @@ internal class ConfigurationBuilderTest {
             .isEqualTo(BackPressureMitigation.IGNORE_NEWEST)
         assertThat(config.coreConfig.backpressureStrategy.capacity).isEqualTo(1024)
         assertThat(config.coreConfig.remoteConfigurationId).isNull()
+        assertThat(config.coreConfig.remoteConfigurationStoreOnly).isFalse()
+        assertThat(config.coreConfig.remoteConfigurationApplied).isFalse()
         assertThat(config.crashReportsEnabled).isTrue
         assertThat(config.additionalConfig).isEmpty()
     }
@@ -550,6 +552,42 @@ internal class ConfigurationBuilderTest {
         assertThat(config.coreConfig).isEqualTo(
             Configuration.DEFAULT_CORE_CONFIG.copy(
                 needsClearTextHttp = true
+            )
+        )
+    }
+
+    @Test
+    fun `M build config with store-only W setRemoteConfigurationStoreOnly() and build()`() {
+        // When
+        val config = testedBuilder
+            .setRemoteConfigurationStoreOnly()
+            .build()
+
+        // Then
+        assertThat(config.coreConfig).isEqualTo(
+            Configuration.DEFAULT_CORE_CONFIG.copy(
+                remoteConfigurationStoreOnly = true
+            )
+        )
+    }
+
+    @Test
+    fun `M build config with applied flag W setRemoteConfigurationApplied() and build()`(
+        @BoolForgery fakeApplied: Boolean
+    ) {
+        // When
+        val config = testedBuilder.setRemoteConfigurationApplied(fakeApplied).build()
+        val toggledConfig = testedBuilder.setRemoteConfigurationApplied(!fakeApplied).build()
+
+        // Then
+        assertThat(config.coreConfig).isEqualTo(
+            Configuration.DEFAULT_CORE_CONFIG.copy(
+                remoteConfigurationApplied = fakeApplied
+            )
+        )
+        assertThat(toggledConfig.coreConfig).isEqualTo(
+            Configuration.DEFAULT_CORE_CONFIG.copy(
+                remoteConfigurationApplied = !fakeApplied
             )
         )
     }

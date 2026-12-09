@@ -80,10 +80,14 @@ public final class com/datadog/android/_InternalProxy {
 	public final fun get_telemetry ()Lcom/datadog/android/_InternalProxy$_TelemetryProxy;
 	public final fun setCustomAppVersion (Ljava/lang/String;)V
 	public final fun setMetricTelemetrySampleRateBypass (F)V
+	public static final fun setRemoteConfigurationApplied (Lcom/datadog/android/core/configuration/Configuration$Builder;Z)Lcom/datadog/android/core/configuration/Configuration$Builder;
+	public static final fun setRemoteConfigurationStoreOnly (Lcom/datadog/android/core/configuration/Configuration$Builder;)Lcom/datadog/android/core/configuration/Configuration$Builder;
 }
 
 public final class com/datadog/android/_InternalProxy$Companion {
 	public final fun allowClearTextHttp (Lcom/datadog/android/core/configuration/Configuration$Builder;)Lcom/datadog/android/core/configuration/Configuration$Builder;
+	public final fun setRemoteConfigurationApplied (Lcom/datadog/android/core/configuration/Configuration$Builder;Z)Lcom/datadog/android/core/configuration/Configuration$Builder;
+	public final fun setRemoteConfigurationStoreOnly (Lcom/datadog/android/core/configuration/Configuration$Builder;)Lcom/datadog/android/core/configuration/Configuration$Builder;
 }
 
 public final class com/datadog/android/_InternalProxy$_TelemetryProxy {
