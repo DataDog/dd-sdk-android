@@ -121,10 +121,16 @@ internal class EvaluationsManagerTest {
         val caller = Thread.currentThread()
         val calls = AtomicInteger()
         val callback = object : EvaluationContextCallback {
-            override fun onSuccess() { callbackThread.set(Thread.currentThread()); completed.countDown() }
+            override fun onSuccess() {
+                callbackThread.set(Thread.currentThread())
+                completed.countDown()
+            }
             override fun onFailure(
                 error: Throwable
-            ) { callbackThread.set(Thread.currentThread()); completed.countDown() }
+            ) {
+                callbackThread.set(Thread.currentThread())
+                completed.countDown()
+            }
         }
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), any())).thenAnswer {
             readerEntered.countDown()
@@ -182,11 +188,17 @@ internal class EvaluationsManagerTest {
         val manager = EvaluationsManager(
             mockSdkCore, fetchExecutor, mockInternalLogger, mockFlagsRepository,
             mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
-            100, { _, action -> timeout = action; {} }, ExperimentationOptOut(mode), callbackExecutor
+            100, { _, action ->
+                timeout = action;
+                {}
+            }, ExperimentationOptOut(mode), callbackExecutor
         )
         val callback = object : EvaluationContextCallback {
             override fun onSuccess() = Unit
-            override fun onFailure(error: Throwable) { failure.set(error); completed.countDown() }
+            override fun onFailure(error: Throwable) {
+                failure.set(error)
+                completed.countDown()
+            }
         }
 
         try {

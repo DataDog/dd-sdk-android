@@ -159,7 +159,7 @@ analysis:ktlint:
   extends: .verification-gradle-job
   timeout: 30m
   script:
-    - ./gradlew ktlintCheck :build-logic:ktlintCheck :build-logic-settings:ktlintCheck
+    - ./gradlew ktlintCheckAll
 
 analysis:detekt:
   extends: .verification-gradle-job

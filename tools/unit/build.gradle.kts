@@ -9,13 +9,13 @@ import com.datadog.gradle.config.java11
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     id("de.mobilej.unmock")
     id("datadogBuildConfig")
+
+    // Analysis tools
+    id("ktlint")
 }
 
 android {
