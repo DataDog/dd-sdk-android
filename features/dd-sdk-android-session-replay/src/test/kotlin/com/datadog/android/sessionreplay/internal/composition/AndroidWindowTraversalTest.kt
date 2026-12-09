@@ -38,6 +38,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedWebViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.ViewRasterizer
 import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
+import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.utils.DefaultViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.utils.verifyLog
@@ -460,6 +461,41 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
         assertThat(checkNotNull(fakeContexts[mockGroup]).imagePrivacy).isEqualTo(ImagePrivacy.MASK_NONE)
         assertThat(checkNotNull(fakeContexts[mockChild]).imagePrivacy).isEqualTo(ImagePrivacy.MASK_LARGE_ONLY)
         assertThat(checkNotNull(fakeContexts[mockSibling]).imagePrivacy).isEqualTo(ImagePrivacy.MASK_ALL)
+    }
+
+    @Test
+    fun `M mark every descendant of an option selector W traverseWindow()`(
+        @Forgery fakeRootBounds: GlobalBounds,
+        @Forgery fakeSelectorBounds: GlobalBounds,
+        @Forgery fakeRowBounds: GlobalBounds,
+        @Forgery fakeOptionBounds: GlobalBounds,
+        @Forgery fakeSiblingBounds: GlobalBounds
+    ) {
+        // Given
+        val mockRoot = mockViewGroup(fakeRootBounds)
+        val mockSelector = mockViewGroup(fakeSelectorBounds)
+        val mockRow = mockViewGroup(fakeRowBounds)
+        val mockOption = mockView(fakeOptionBounds)
+        val mockSibling = mockView(fakeSiblingBounds)
+        mockRow.withChildren(mockOption)
+        mockSelector.withChildren(mockRow)
+        mockRoot.withChildren(mockSelector, mockSibling)
+        val stubOptionSelectorDetector: OptionSelectorDetector = mock {
+            on { isOptionSelector(mockSelector) } doReturn true
+        }
+        val fakeContexts = IdentityHashMap<View, CapturedMappingContext>()
+
+        // When
+        traversal(fallback = recordingMapper(fakeContexts), optionSelectorDetector = stubOptionSelectorDetector)
+            .traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext)
+
+        // Then
+        listOf(mockRoot, mockSelector, mockSibling).forEach { view ->
+            assertThat(checkNotNull(fakeContexts[view]).hasOptionSelectorParent).isFalse()
+        }
+        listOf(mockRow, mockOption).forEach { view ->
+            assertThat(checkNotNull(fakeContexts[view]).hasOptionSelectorParent).isTrue()
+        }
     }
 
     @Test

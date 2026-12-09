@@ -90,7 +90,8 @@ constructor(
         compositionHostDecomposer = compositionHostDecomposer,
         textDetector = textDetector,
         dynamicOptimizationEnabled = dynamicOptimizationEnabled,
-        customDrawableMappers = customDrawableMappers
+        customDrawableMappers = customDrawableMappers,
+        customOptionSelectorDetectors = customOptionSelectorDetectors
     )
 ) : RecorderProvider {
 

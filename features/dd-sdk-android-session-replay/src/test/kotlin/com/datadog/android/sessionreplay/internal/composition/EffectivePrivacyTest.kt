@@ -109,6 +109,23 @@ internal class EffectivePrivacyTest {
     }
 
     @Test
+    fun `M keep the option selector mark W resolveEffectivePrivacy() { text and input privacy tag }`(forge: Forge) {
+        // Given
+        val fakeOptionInherited = fakeInherited.copy(hasOptionSelectorParent = true)
+        val fakeOverride = forge.aValueFrom(
+            TextAndInputPrivacy::class.java,
+            exclude = listOf(fakeInherited.textAndInputPrivacy)
+        )
+        whenever(mockView.getTag(R.id.datadog_text_and_input_privacy)).thenReturn(fakeOverride.toString())
+
+        // When
+        val result = resolveEffectivePrivacy(mockView, fakeOptionInherited, mockInternalLogger)
+
+        // Then
+        assertThat(result).isEqualTo(EffectivePrivacy(fakeInherited.imagePrivacy, fakeOverride, true))
+    }
+
+    @Test
     fun `M keep the inherited privacy W resolveEffectivePrivacy() { non-string tags }`(
         @IntForgery fakeImageTag: Int,
         @IntForgery fakeTextTag: Int
