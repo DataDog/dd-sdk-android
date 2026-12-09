@@ -11,7 +11,7 @@ network. The SDK sets `resource.delivery_type` and `resource.transfer_size`, and
 | Response | `delivery_type` | `transfer_size` |
 | --- | --- | --- |
 | Served from the cache, no network request | `cache` | `0` |
-| Served from the cache after a `304 Not Modified` validation | `cache` | `300` (placeholder: OkHttp does not expose the validation byte count) |
+| Served from the cache after a `304 Not Modified` validation | `cache` | `300` (this value is a placeholder; OkHttp does not expose the validation byte count) |
 | Served from the cache after a redirect that went over the network | `cache` | `0` (the redirect does not validate the cached entry) |
 | Downloaded from the network | `other` | not set (OkHttp does not expose the received header byte count) |
 
