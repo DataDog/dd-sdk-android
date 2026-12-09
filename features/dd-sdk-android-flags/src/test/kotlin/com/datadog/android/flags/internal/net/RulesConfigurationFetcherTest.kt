@@ -662,10 +662,12 @@ internal class RulesConfigurationFetcherTest {
         /**
          * The rules response of the browser's `rules-v1-wire.json` test data: the environment "prod", and one boolean
          * flag, `test-flag`. It serves "on" to every subject, with the reason TARGETING_MATCH where `country` is
-         * "US", and SPLIT elsewhere.
+         * "US", and SPLIT elsewhere. It is fetched from openfeature-js-client at the commit pinned in
+         * `ci/feature-flags-precomputed-fixtures.json`.
          */
         private val BROWSER_RULES: ByteArray = checkNotNull(
-            RulesConfigurationFetcherTest::class.java.classLoader?.getResourceAsStream("rules/browser-rules.binpb")
+            RulesConfigurationFetcherTest::class.java.classLoader
+                ?.getResourceAsStream("browser-rules/browser-rules.binpb")
         ).use { it.readBytes() }
 
         private const val JSON_API_ERROR = """{"errors":[{"status":"404","detail":"Environment not found"}]}"""

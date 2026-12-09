@@ -11,7 +11,8 @@ The Flags feature decodes it with the hand-written decoder in `com.datadog.andro
 
 1. Copy the new `ufc.proto` here.
 2. Update the matching `Ufc*` type: each message has a Kotlin type, and each field a tag constant
-   (`field number shl FIELD_SHIFT or wire type`) and a branch in its `decode` function.
+   (`field number shl FIELD_SHIFT or wire type`) and a branch in its `decode` function. A message with a list has a
+   `Builder` instead, with the branches in `merge` (see `UfcBuilder.kt`).
 3. Add the new fields to `src/test/resources/rules/all-fields.txtpb`, encode it again with `protoc` (see the command
    in the file), and check the new fields in `RulesConfigurationDecoderTest`.
 4. Build the schema for `RulesConfigurationDecoderProtobufJavaTest` again. This test compares the decoder with
@@ -40,9 +41,11 @@ The decoder follows proto3. It accepts and rejects the same bytes as the iOS dec
   messages and groups nested more than 100 levels deep (the top-level message is the first level, and a map entry is
   not a level), and a string that is not valid UTF-8.
 
-`src/test/resources/rules/decoding-cases.tsv` lists cases of these rules, with the results of the iOS decoder.
-`RulesConfigurationDecoderTest` checks that this decoder gives the same results. A change to these rules needs the
-same change in both SDKs and in this file.
+The shared decoding vectors of ffe-system-test-data (`ufc-protobuf-decoding/decoding-vectors.json`) list cases of
+these rules, with the outcomes of SwiftProtobuf 1.41.0. The unit tests fetch them at the commit pinned in
+`ci/feature-flags-precomputed-fixtures.json`, and `RulesConfigurationDecoderTest` checks that this decoder gives the
+expected outcome of each one. The iOS SDK checks the same vectors. A change to these rules needs a change to the
+vectors in ffe-system-test-data first, then in both SDKs.
 
 protobuf-java is less strict in four cases: it keeps the low 32 bits of a tag or a length, it reads a tag of up to 10
 bytes in a message, and it does not count the top-level message as a nesting level.
