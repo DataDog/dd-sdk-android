@@ -95,6 +95,30 @@ internal data class UfcFlagsConfiguration(
         }
 
         /**
+         * Returns [body] without its `created_at` field, or null when its fields cannot be read. Every other field keeps
+         * its exact bytes, in order. The backend sets a new `created_at` each time it builds the same rules, so the
+         * core's configuration ID leaves it out, as the browser's does. This SDK cannot encode a configuration, so it
+         * copies the bytes of the other fields.
+         */
+        fun withoutCreatedAt(body: ByteArray): ByteArray? {
+            val reader = UfcReader(body)
+            val copy = ByteArray(body.size)
+            var size = 0
+            var start = 0
+            reader.forEachField { tag ->
+                reader.skipField(tag)
+                val end = reader.input.position
+                if (tag != CREATED_AT) {
+                    for (index in start until end) copy[size++] = body[index]
+                }
+                start = end
+            }
+            @Suppress("UnsafeThirdPartyFunctionCall") // Safe: size is never negative.
+            val result = copy.copyOf(size)
+            return if (reader.isMalformed) null else result
+        }
+
+        /**
          * Reads one map entry. A missing key is `""`, a missing value is an empty flag, and a later key wins. A value
          * that appears more than once in the entry merges into one builder.
          */

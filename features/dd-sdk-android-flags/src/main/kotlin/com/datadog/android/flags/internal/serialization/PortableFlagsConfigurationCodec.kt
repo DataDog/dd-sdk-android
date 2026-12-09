@@ -9,6 +9,7 @@ package com.datadog.android.flags.internal.serialization
 import com.datadog.android.flags.internal.model.PrecomputedAssignments
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.rules.RulesConfigurationDecoder
+import com.datadog.android.flags.internal.rules.UfcFlagsConfiguration
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Failure
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Rules
@@ -88,7 +89,30 @@ internal class PortableFlagsConfigurationCodec {
      * Writes the entries as a string that [decode] reads, like the browser's `configurationToString`. Errors are not
      * written, so an entry that could not be read is left out.
      */
-    fun encode(configuration: PortableFlagsConfiguration): String = JsonObject().apply {
+    fun encode(configuration: PortableFlagsConfiguration): String =
+        write(configuration, configuration.rules?.response, withRetrievalMetadata = true).toString()
+
+    /**
+     * Returns the string that identifies what [configuration] serves, for the core's configuration ID. Like the string
+     * that the browser's `computeConfigurationId` hashes, it is [encode] without the `fetchedAt` and `etag` of each
+     * entry, which change with each fetch, and without the `created_at` field of the rules response, which changes with
+     * each build of the same rules. The browser encodes the decoded rules again. This SDK has no protobuf encoder, so
+     * the rules response is the body without that field, in standard base64.
+     *
+     * @return the string, or null when the rules response cannot be read again.
+     */
+    fun identity(configuration: PortableFlagsConfiguration): String? {
+        val rules = configuration.rules ?: return write(configuration, null, withRetrievalMetadata = false).toString()
+        return ProtobufBase64.decode(rules.response)
+            ?.let { UfcFlagsConfiguration.withoutCreatedAt(it) }
+            ?.let { write(configuration, ProtobufBase64.encode(it), withRetrievalMetadata = false).toString() }
+    }
+
+    private fun write(
+        configuration: PortableFlagsConfiguration,
+        rulesResponse: String?,
+        withRetrievalMetadata: Boolean
+    ): JsonObject = JsonObject().apply {
         val precomputed = configuration.precomputed
         // Older readers reject version 2 instead of reading hashed keys as plain keys. Rules do not change the version.
         addProperty("version", if (precomputed?.assignments?.obfuscation == null) 1 else 2)
@@ -98,22 +122,21 @@ internal class PortableFlagsConfigurationCodec {
                 JsonObject().apply {
                     addProperty(RESPONSE, precomputed.response)
                     precomputed.context?.let { add(CONTEXT, PortableContext.withJsonNumbers(it)) }
-                    addFetchedAt(precomputed.fetchedAt)
-                    precomputed.etag?.let { addProperty(ETAG, it) }
+                    if (withRetrievalMetadata) addRetrievalMetadata(precomputed.fetchedAt, precomputed.etag)
                 }
             )
         }
-        configuration.rules?.let { rules ->
+        val rules = configuration.rules
+        if (rules != null && rulesResponse != null) {
             add(
                 RULES,
                 JsonObject().apply {
-                    addProperty(RESPONSE, rules.response)
-                    addFetchedAt(rules.fetchedAt)
-                    rules.etag?.let { addProperty(ETAG, it) }
+                    addProperty(RESPONSE, rulesResponse)
+                    if (withRetrievalMetadata) addRetrievalMetadata(rules.fetchedAt, rules.etag)
                 }
             )
         }
-    }.toString()
+    }
 
     /**
      * Reads the server's precomputed [response] text with the rules that [decode] uses for a saved entry. So a fetched
@@ -206,12 +229,13 @@ internal class PortableFlagsConfigurationCodec {
             (etag == null || isString(etag))
     }
 
-    private fun JsonObject.addFetchedAt(fetchedAt: Double?) {
+    private fun JsonObject.addRetrievalMetadata(fetchedAt: Double?, etag: String?) {
         fetchedAt?.let {
             // Write whole milliseconds as an integer, as the browser does, not as `1.7E12`.
             val whole = it % 1.0 == 0.0 && it >= -MAX_SAFE_INTEGER && it <= MAX_SAFE_INTEGER
             if (it.isFinite()) addProperty(FETCHED_AT, if (whole) it.toLong() else it)
         }
+        etag?.let { addProperty(ETAG, it) }
     }
 
     private fun readFlag(value: JsonElement, dependentFlags: DependentFlagsJson): PrecomputedFlag? {
