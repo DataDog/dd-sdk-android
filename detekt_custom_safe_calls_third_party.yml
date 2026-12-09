@@ -79,6 +79,8 @@ datadog:
       - "com.bumptech.glide.load.engine.executor.GlideExecutor.newSourceBuilder()"
       # endregion
       # region Gson
+      - "com.google.gson.Gson.constructor()"
+      - "com.google.gson.Gson.getAdapter(java.lang.Class?)"
       - "com.google.gson.JsonArray.add(com.google.gson.JsonElement?)"
       - "com.google.gson.JsonArray.add(kotlin.Number?)"
       - "com.google.gson.JsonArray.add(kotlin.String?)"
@@ -113,6 +115,7 @@ datadog:
       - "com.google.gson.JsonPrimitive.constructor(kotlin.Boolean?)"
       - "com.google.gson.JsonPrimitive.constructor(kotlin.Number?)"
       - "com.google.gson.JsonPrimitive.constructor(kotlin.String?)"
+      - "com.google.gson.stream.JsonReader.constructor(java.io.Reader?)"
       # endregion
       # region Java Collections
       - "java.util.ArrayList.add(com.datadog.android.rum.internal.timeseries.DataPoint)"
@@ -296,6 +299,7 @@ datadog:
       - "java.util.concurrent.atomic.AtomicReference.set(kotlin.collections.Set?)"
       - "java.util.concurrent.atomic.AtomicReference.set(java.util.concurrent.Future?)"
       - "java.util.concurrent.atomic.AtomicReference.set(UNKNOWN)"
+      - "java.util.concurrent.atomic.AtomicReferenceArray.constructor(kotlin.Int)"
       - "java.util.concurrent.locks.ReadWriteLock.readLock()"
       - "java.util.concurrent.locks.ReadWriteLock.writeLock()"
       - "java.util.concurrent.locks.ReentrantLock.constructor()"
@@ -324,6 +328,7 @@ datadog:
       - "java.io.InputStream.markSupported()"
       - "java.io.InputStream.reader(java.nio.charset.Charset)"
       - "java.io.IOException.constructor(kotlin.String?)"
+      - "java.io.StringReader.constructor(kotlin.String?)"
       - "java.io.StringWriter.constructor()"
       - "java.io.close()"
       # endregion
@@ -372,7 +377,11 @@ datadog:
       - "java.math.BigDecimal.constructor(kotlin.Int)"
       - "java.math.BigDecimal.scale()"
       - "java.math.BigDecimal.signum()"
+      - "java.math.BigDecimal.subtract(java.math.BigDecimal?)"
       - "java.math.BigDecimal.toInt()"
+      - "java.math.BigDecimal.toPlainString()"
+      - "java.math.BigDecimal.unscaledValue()"
+      - "java.math.BigInteger.testBit(kotlin.Int)"
       - "java.math.BigInteger.toHexString()"
       - "java.math.BigInteger.toLong()"
       - "java.nio.ByteBuffer.duplicate()"
@@ -425,6 +434,8 @@ datadog:
       - "java.util.WeakHashMap.remove(android.view.View?)"
       - "java.util.WeakHashMap.remove(android.view.Window?)"
       - "java.util.concurrent.ExecutionException.constructor(kotlin.String?, kotlin.Throwable?)"
+      - "java.util.regex.Matcher.find()"
+      - "java.util.regex.Pattern.matcher(kotlin.CharSequence?)"
       # endregion
       # region Java Zip
       - "java.util.zip.Deflater.constructor(kotlin.Int)"
@@ -462,6 +473,7 @@ datadog:
       - "kotlin.Array.firstOrNull(kotlin.Function1)"
       - "kotlin.Array.forEach(kotlin.Function1)"
       - "kotlin.Array.forEachIndexed(kotlin.Function2)"
+      - "kotlin.Array.getOrNull(kotlin.Int)"
       - "kotlin.Array.isEmpty()"
       - "kotlin.Array.isNotEmpty()"
       - "kotlin.Array.joinToString(kotlin.CharSequence, kotlin.CharSequence, kotlin.CharSequence, kotlin.Int, kotlin.CharSequence, kotlin.Function1?)"
@@ -481,6 +493,7 @@ datadog:
       - "kotlin.ByteArray.isNotEmpty()"
       - "kotlin.ByteArray.joinToString(kotlin.CharSequence, kotlin.CharSequence, kotlin.CharSequence, kotlin.Int, kotlin.CharSequence, kotlin.Function1?)"
       - "kotlin.arrayOf(kotlin.Array)"
+      - "kotlin.collections.Map.get(kotlin.Any?)"
       - "kotlin.collections.arrayListOf()"
       - "kotlin.collections.ArrayDeque.addLast(java.lang.Runnable)"
       - "kotlin.collections.ArrayDeque.addLast(kotlin.Function0)"
@@ -842,6 +855,7 @@ datadog:
       - "kotlin.collections.listOf(java.io.File)"
       - "kotlin.collections.listOf(kotlin.Array)"
       - "kotlin.collections.listOf(kotlin.String)"
+      - "kotlin.collections.listOf(kotlin.collections.List)"
       - "kotlin.collections.listOf(okhttp3.ConnectionSpec)"
       - "kotlin.collections.listOfNotNull(com.datadog.android.sessionreplay.model.MobileSegment.Wireframe?)"
       - "kotlin.collections.listOfNotNull(com.datadog.android.profiling.model.RumMetadataEvent?)"
@@ -902,6 +916,7 @@ datadog:
       - "kotlin.Boolean.hashCode()"
       - "kotlin.Boolean.not()"
       - "kotlin.Boolean.takeIf(kotlin.Function1)"
+      - "kotlin.BooleanArray.constructor(kotlin.Int)"
       - "kotlin.Byte.toInt()"
       - "kotlin.ByteArray.constructor(kotlin.Int)"
       - "kotlin.ByteArray.copyTo(kotlin.Int, kotlin.ByteArray, kotlin.Int, kotlin.Int, com.datadog.android.api.InternalLogger)"
@@ -1063,6 +1078,7 @@ datadog:
       - "kotlin.String.split(kotlin.CharArray, kotlin.Boolean, kotlin.Int)"
       - "kotlin.String.split(kotlin.text.Regex, kotlin.Int)"
       - "kotlin.String.startsWith(kotlin.String, kotlin.Boolean)"
+      - "kotlin.String.startsWith(kotlin.String, kotlin.Int, kotlin.Boolean)"
       - "kotlin.String.substringAfter(kotlin.Char, kotlin.String)"
       - "kotlin.String.substringAfterLast(kotlin.Char, kotlin.String)"
       - "kotlin.String.substringBefore(kotlin.Char, kotlin.String)"
@@ -1111,6 +1127,7 @@ datadog:
       - "kotlin.text.Regex.constructor(kotlin.String, kotlin.text.RegexOption)"
       - "kotlin.text.Regex.containsMatchIn(kotlin.CharSequence)"
       - "kotlin.text.Regex.matchEntire(kotlin.CharSequence)"
+      - "kotlin.text.Regex.matches(kotlin.CharSequence)"
       # endregion
       # region Kotlin Coroutines
       - "kotlinx.coroutines.CoroutineScope.async(kotlin.coroutines.CoroutineContext, kotlinx.coroutines.CoroutineStart, kotlin.coroutines.SuspendFunction1)"

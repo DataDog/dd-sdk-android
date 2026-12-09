@@ -74,7 +74,11 @@ internal class ExperimentationOptOut(val mode: ExperimentationOptOutMode = Exper
         val assignmentAuthorization: AssignmentAuthorization.Request? = null
     )
 
-    private data class Timestamp(val wholeSecondMillis: Long, val fraction: String)
+    /**
+     * A parsed opt-out timestamp: the whole seconds in UTC, as milliseconds, and the fraction digits after them, at
+     * most nine and without trailing zeros.
+     */
+    internal data class Timestamp(val wholeSecondMillis: Long, val fraction: String)
 
     companion object {
         const val ATTRIBUTE = "dd_experimentation_opt_out_at"
@@ -90,8 +94,9 @@ internal class ExperimentationOptOut(val mode: ExperimentationOptOutMode = Exper
             return timestamp == parseTimestamp(actual)
         }
 
+        /** Parses a timestamp with the browser SDK's rules, or returns null: see [isValidTimestamp]. */
         @Suppress("ComplexCondition") // Admission requires a complete parse and both UTC bounds.
-        private fun parseTimestamp(value: String?): Timestamp? {
+        internal fun parseTimestamp(value: String?): Timestamp? {
             val match = value?.let { TIMESTAMP.matchEntire(it.uppercase(Locale.US)) } ?: return null
             val offsetMinutes = parseOffsetMinutes(match.groupValues[TIMEZONE_GROUP])
             val dateTime = match.groupValues[1]
