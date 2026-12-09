@@ -38,7 +38,6 @@ import com.datadog.android.sessionreplay.compose.TextInputSemanticsPropertyKey
 import com.datadog.android.sessionreplay.compose.TouchSemanticsPropertyKey
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
 import com.datadog.android.sessionreplay.compose.internal.isImageFillingNonScrollableRoot
-import com.datadog.android.sessionreplay.compose.internal.isLeafNode
 import com.datadog.android.sessionreplay.compose.internal.isPositionedAtOrigin
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.model.MobileSegment
@@ -458,8 +457,8 @@ internal class SemanticsUtils(
         return semanticsNode.config.getOrNull(SessionReplayHidePropertyKey) ?: false
     }
 
-    internal fun isNodePositionUnavailable(semanticsNode: SemanticsNode): Boolean {
-        return semanticsNode.isLeafNode() && semanticsNode.isPositionedAtOrigin() &&
+    internal fun isNodePositionUnavailable(semanticsNode: SemanticsNode, isLeafNode: Boolean): Boolean {
+        return isLeafNode && semanticsNode.isPositionedAtOrigin() &&
             !semanticsNode.isImageFillingNonScrollableRoot()
     }
 
