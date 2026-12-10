@@ -71,7 +71,8 @@ internal class RulesConditionMatcher(
         is Kind.Sha256StringComparison -> RulesValues.toConditionString(value)?.let {
             matchesSha256Comparison(kind.condition, it)
         } ?: false
-        else -> false
+        // `matches` handles attribute presence. The other kinds have no attribute value.
+        is Kind.AttributePresence, is Kind.AllOf, is Kind.AnyOf, is Kind.FlagEvaluationStringMembership -> false
     }
 
     private fun matchesNumber(condition: UfcNumericCondition, actual: Double): Boolean {
@@ -160,7 +161,7 @@ internal fun Kind.leafAttributeIndex(): Int = when (this) {
     is Kind.Version -> condition.attributeIndex
     is Kind.StringComparison -> condition.attributeIndex
     is Kind.Sha256StringComparison -> condition.attributeIndex
-    else -> -1
+    is Kind.AllOf, is Kind.AnyOf, is Kind.FlagEvaluationStringMembership -> -1
 }
 
 private const val UTF8_CONTINUATION_MASK = 0xC0

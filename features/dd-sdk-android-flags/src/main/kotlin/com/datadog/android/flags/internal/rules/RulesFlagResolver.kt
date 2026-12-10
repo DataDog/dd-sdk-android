@@ -99,7 +99,9 @@ internal class RulesFlagResolver(
                     is Kind.AnyOf -> anyOf(kind.operands.conditionIndexes)
                     is Kind.FlagEvaluationStringMembership -> flagEvaluation(kind.condition)
                     null -> ConditionOutcome.NO_MATCH
-                    else -> ConditionOutcome.of(session.matcher.matches(kind))
+                    is Kind.Numeric, is Kind.Regex, is Kind.StringMembership, is Kind.Sha256Membership,
+                    is Kind.AttributePresence, is Kind.Version, is Kind.StringComparison,
+                    is Kind.Sha256StringComparison -> ConditionOutcome.of(session.matcher.matches(kind))
                 }
                 if (!outcome.matches) frame.rollback(checkpoint)
                 // A failure ends the evaluation of the flag, so its outcome is never read again.
@@ -229,7 +231,8 @@ internal class RulesPartitionCoordinates(
 
     private fun compute(dimension: Int): Long? = when (val kind = allocation.partitionKey[dimension].kind) {
         is UfcPartitionKey.Kind.ShardMd5 -> shard(kind.key)
-        else -> session.evaluationTimeMs
+        // Preparation rejects a partition key without a kind.
+        is UfcPartitionKey.Kind.Time, null -> session.evaluationTimeMs
     }
 
     private fun shard(key: UfcMd5ShardPartitionKey): Long? {
