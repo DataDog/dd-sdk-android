@@ -50,6 +50,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * [TextDetectionOutcome.Unavailable]. [TextDetectionExtensionSupport] is built before any SDK core exists, so
  * this is [InternalLogger.UNBOUND] unless the caller passes another.
  *
+ * A capture with transparent pixels is read over the backgrounds that [backgroundsOf] gives, which is two passes
+ * for text of both light and dark colors, with the regions of both reported. The timeout covers all of them, a
+ * small capture's two readings included.
+ *
  * The network is also closed once [idleReleaseMs] have passed without a detection, so that its memory is held
  * only while captures need it. The time starts when the last detection ends, and a later one restarts it. The
  * check is never cancelled, as cancelling a task on [executor] is reported as an uncaught exception to the user
@@ -71,6 +75,7 @@ internal class DbTextDetector(
     private val maxPixels: Long = DEFAULT_MAX_PIXELS,
     private val idleReleaseMs: Long = DEFAULT_IDLE_RELEASE_MS,
     private val finderFactory: () -> DbRegionFinder = { DbRegionFinder(LiteRtTileInference.load()) },
+    private val backgroundsOf: (Bitmap) -> List<Int?> = { TransparencyProfile.of(it).backgrounds() },
     private val internalLogger: InternalLogger = InternalLogger.UNBOUND,
     private val nanoClock: () -> Long = System::nanoTime
 ) : TextDetector {
@@ -130,7 +135,7 @@ internal class DbTextDetector(
         if (released || cannotLoad) return TextDetectionOutcome.Unavailable
         return try {
             val deadlineNs = nanoClock() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-            detectReadings(bitmap) { nanoClock() > deadlineNs }
+            detectOverBackgrounds(bitmap) { nanoClock() > deadlineNs }
         } catch (e: LinkageError) {
             cannotLoad = true
             logFailure(NATIVE_LIBRARY_FAILED_MESSAGE, e)
@@ -144,12 +149,15 @@ internal class DbTextDetector(
         }
     }
 
-    // The capture as it is and, when it is small, with its colors inverted too, with the regions of both.
-    private fun detectReadings(bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome {
+    // One pass for each background that the transparency of the capture calls for, each in both colors when the
+    // capture is small, with the regions of all of them.
+    private fun detectOverBackgrounds(bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome {
         val finder = obtainFinder()
         val readings = if (bitmap.isSmall()) AS_IS_AND_INVERTED else AS_IS
-        val regions = readings.map { inverted ->
-            finder.find(bitmap, inverted, shouldStop) ?: return TextDetectionOutcome.Unavailable
+        val regions = backgroundsOf(bitmap).flatMap { background ->
+            readings.map { inverted ->
+                finder.find(bitmap, background, inverted, shouldStop) ?: return TextDetectionOutcome.Unavailable
+            }
         }
         val found = regions.flatten()
         return if (found.isEmpty() && bitmap.isTooSmallToTrust()) {

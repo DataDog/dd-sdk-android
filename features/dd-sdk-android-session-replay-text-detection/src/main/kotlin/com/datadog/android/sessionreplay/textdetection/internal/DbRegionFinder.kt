@@ -18,10 +18,12 @@ import kotlin.math.floor
  * of likely pixels become boxes, grown a little as the network was trained to expect. A bitmap is covered by
  * overlapping tiles, so any size is read at the size it has.
  *
- * Pixels that are not opaque are composited over white when the opaque ones are dark and over black when they are
- * light, so that text without a background of its own contrasts with what it is drawn on. What a tile reaches
- * beyond the bitmap is that color too, so that a small bitmap stands out from it. Holds buffers for one tile, so it
- * serves one detection at a time, and none of what it reads from the bitmap leaves it but the boxes.
+ * Pixels that are not opaque are composited over the background that the caller gives, so that text without a
+ * background of its own contrasts with what it is drawn on. What a tile reaches beyond the bitmap is the opposite
+ * color, black for a white background and white for a black one, so that a small bitmap stands out from it. Without
+ * a background, the opaque pixels of the bitmap decide: white when they are dark and black when they are light, for
+ * its transparent pixels and for what is beyond it. Holds buffers for one tile, so it serves one detection at a
+ * time, and none of what it reads from the bitmap leaves it but the boxes.
  */
 internal class DbRegionFinder(private val inference: TileInference) {
 
@@ -35,20 +37,21 @@ internal class DbRegionFinder(private val inference: TileInference) {
     private val component = Component()
 
     /**
-     * The text regions of [bitmap], or null when [shouldStop] asked for the work to end between two tiles. With
-     * [inverted] the network is shown the colors inverted, which it reads as dark text on a light background when
-     * the bitmap shows light text on a dark one.
+     * The text regions of [bitmap] with its transparent pixels over [background], an opaque color, or the one that
+     * the bitmap itself calls for when it is null, or null when [shouldStop] asked for the work to end between two
+     * tiles. With [inverted] the network is shown the colors inverted, which it reads as dark text on a light
+     * background when the bitmap shows light text on a dark one.
      */
-    fun find(bitmap: Bitmap, inverted: Boolean, shouldStop: () -> Boolean): List<Rect>? =
-        findBoxes(bitmap, inverted, shouldStop)?.map { Rect(it.left, it.top, it.right, it.bottom) }
+    fun find(bitmap: Bitmap, background: Int?, inverted: Boolean, shouldStop: () -> Boolean): List<Rect>? =
+        findBoxes(bitmap, background, inverted, shouldStop)?.map { Rect(it.left, it.top, it.right, it.bottom) }
 
-    internal fun findBoxes(bitmap: Bitmap, inverted: Boolean, shouldStop: () -> Boolean): List<Box>? {
-        val background = backgroundOf(bitmap)
+    internal fun findBoxes(bitmap: Bitmap, background: Int?, inverted: Boolean, shouldStop: () -> Boolean): List<Box>? {
+        val reading = readingOf(bitmap, background, inverted)
         val regions = ArrayList<Box>()
         for (top in tileStarts(bitmap.height, TILE_H, STEP_Y)) {
             for (left in tileStarts(bitmap.width, TILE_W, STEP_X)) {
                 if (shouldStop()) return null
-                fillInput(bitmap, left, top, background, inverted)
+                fillInput(bitmap, left, top, reading)
                 readProbabilities()
                 collectRegions(left, top, bitmap.width, bitmap.height, regions)
             }
@@ -60,37 +63,38 @@ internal class DbRegionFinder(private val inference: TileInference) {
         inference.close()
     }
 
-    // What a tile does not cover of the bitmap is background.
+    // What a tile does not cover of the bitmap is the pad.
     @Suppress("UnsafeThirdPartyFunctionCall") // The tile lies inside the bitmap.
-    private fun fillInput(bitmap: Bitmap, left: Int, top: Int, background: Int, inverted: Boolean) {
+    private fun fillInput(bitmap: Bitmap, left: Int, top: Int, reading: Reading) {
         val width = minOf(TILE_W, bitmap.width - left)
         val height = minOf(TILE_H, bitmap.height - top)
         bitmap.getPixels(pixels, 0, TILE_W, left, top, width, height)
-        val outside = OPAQUE_BLACK or (background shl RED_SHIFT) or (background shl GREEN_SHIFT) or background
+        val pad = reading.pad
+        val outside = OPAQUE_BLACK or (pad shl RED_SHIFT) or (pad shl GREEN_SHIFT) or pad
         var offset = 0
         for (y in 0 until TILE_H) {
             for (x in 0 until TILE_W) {
-                putPixel(offset, if (x < width && y < height) pixels[y * TILE_W + x] else outside, background, inverted)
+                putPixel(offset, if (x < width && y < height) pixels[y * TILE_W + x] else outside, reading)
                 offset += CHANNELS
             }
         }
     }
 
     @Suppress("UnsafeThirdPartyFunctionCall") // The offsets lie inside the input buffer.
-    private fun putPixel(offset: Int, pixel: Int, background: Int, inverted: Boolean) {
+    private fun putPixel(offset: Int, pixel: Int, reading: Reading) {
         val alpha = (pixel ushr ALPHA_SHIFT) / MAX_CHANNEL
         val red = (pixel shr RED_SHIFT) and CHANNEL_MASK
         val green = (pixel shr GREEN_SHIFT) and CHANNEL_MASK
         val blue = pixel and CHANNEL_MASK
-        inputFloats.put(offset, normalized(shown(red, alpha, background, inverted), MEAN_R, STD_R))
-        inputFloats.put(offset + 1, normalized(shown(green, alpha, background, inverted), MEAN_G, STD_G))
-        inputFloats.put(offset + 2, normalized(shown(blue, alpha, background, inverted), MEAN_B, STD_B))
+        inputFloats.put(offset, normalized(shown(red, alpha, reading), MEAN_R, STD_R))
+        inputFloats.put(offset + 1, normalized(shown(green, alpha, reading), MEAN_G, STD_G))
+        inputFloats.put(offset + 2, normalized(shown(blue, alpha, reading), MEAN_B, STD_B))
     }
 
     // A channel over the background by its alpha, inverted when asked: what the network is shown of it.
-    private fun shown(channel: Int, alpha: Float, background: Int, inverted: Boolean): Float {
-        val value = channel * alpha + background * (1f - alpha)
-        return if (inverted) MAX_CHANNEL - value else value
+    private fun shown(channel: Int, alpha: Float, reading: Reading): Float {
+        val value = channel * alpha + reading.background * (1f - alpha)
+        return if (reading.inverted) MAX_CHANNEL - value else value
     }
 
     // As the network expects it: scaled to 0..1, then standardized.
@@ -186,6 +190,10 @@ internal class DbRegionFinder(private val inference: TileInference) {
         }
     }
 
+    // How one detection reads a bitmap: the gray that its transparent pixels are composited over, the gray that a tile
+    // is filled with beyond it, and whether the network is shown the colors inverted.
+    private class Reading(val background: Int, val pad: Int, val inverted: Boolean)
+
     /** A region of the bitmap, in its pixels. */
     internal data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
@@ -221,6 +229,16 @@ internal class DbRegionFinder(private val inference: TileInference) {
             if (size <= tile) return listOf(0)
             val count = (size - tile + step - 1) / step + 1
             return (0 until count).map { minOf(it * step, size - tile) }.distinct()
+        }
+
+        // The pad is the opposite of the background, or, without one, the background that the bitmap calls for.
+        private fun readingOf(bitmap: Bitmap, background: Int?, inverted: Boolean): Reading {
+            if (background == null) {
+                val gray = backgroundOf(bitmap)
+                return Reading(background = gray, pad = gray, inverted = inverted)
+            }
+            val gray = background and CHANNEL_MASK
+            return Reading(background = gray, pad = CHANNEL_MASK - gray, inverted = inverted)
         }
 
         // White when the opaque pixels that a sample of the bitmap finds are dark, or there are none, black otherwise.

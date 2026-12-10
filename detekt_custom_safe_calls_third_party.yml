@@ -852,6 +852,7 @@ datadog:
       - "kotlin.collections.listOf(kotlin.Array)"
       - "kotlin.collections.listOf(kotlin.Boolean)"
       - "kotlin.collections.listOf(kotlin.Int)"
+      - "kotlin.collections.listOf(kotlin.Int?)"
       - "kotlin.collections.listOf(kotlin.String)"
       - "kotlin.collections.listOf(okhttp3.ConnectionSpec)"
       - "kotlin.collections.listOfNotNull(com.datadog.android.sessionreplay.model.MobileSegment.Wireframe?)"
