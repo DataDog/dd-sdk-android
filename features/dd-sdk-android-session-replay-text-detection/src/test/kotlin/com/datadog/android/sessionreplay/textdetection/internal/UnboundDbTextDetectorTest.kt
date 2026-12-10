@@ -14,8 +14,13 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.concurrent.ScheduledExecutorService
 
 @ExtendWith(MockitoExtension::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -23,6 +28,12 @@ internal class UnboundDbTextDetectorTest {
 
     @Mock
     lateinit var mockBitmap: Bitmap
+
+    @Mock
+    lateinit var mockExecutor: ScheduledExecutorService
+
+    @Mock
+    lateinit var mockOtherExecutor: ScheduledExecutorService
 
     private val testedDetector = UnboundDbTextDetector()
 
@@ -37,5 +48,41 @@ internal class UnboundDbTextDetectorTest {
         // Then
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
         verifyNoInteractions(mockBitmap)
+    }
+
+    @Test
+    fun `M return a detector that runs on the executor W withExecutor()`() {
+        // Given
+        whenever(mockBitmap.width) doReturn BITMAP_SIZE_PX
+        whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
+
+        // When
+        val result = testedDetector.withExecutor(mockExecutor)
+        result.detectTextRegions(mockBitmap) {}
+
+        // Then
+        assertThat(result).isInstanceOf(DbTextDetector::class.java)
+        verify(mockExecutor).execute(any())
+    }
+
+    @Test
+    fun `M return a detector of its own each time W withExecutor() {called twice}`() {
+        // Given
+        whenever(mockBitmap.width) doReturn BITMAP_SIZE_PX
+        whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
+
+        // When
+        val first = testedDetector.withExecutor(mockExecutor)
+        val second = testedDetector.withExecutor(mockOtherExecutor)
+        second.detectTextRegions(mockBitmap) {}
+
+        // Then
+        assertThat(first).isNotSameAs(second)
+        verify(mockOtherExecutor).execute(any())
+        verifyNoInteractions(mockExecutor)
+    }
+
+    private companion object {
+        const val BITMAP_SIZE_PX = 100
     }
 }
