@@ -302,7 +302,7 @@ datadog:
       - "com.google.gson.JsonElement.getAsString():java.lang.IllegalStateException"
       - "com.google.gson.JsonElement.getAsLong():java.lang.IllegalStateException,java.lang.NumberFormatException"
       - "com.google.gson.JsonElement.getAsJsonObject():java.lang.IllegalStateException"
-      - "com.google.gson.TypeAdapter.read(com.google.gson.stream.JsonReader?):java.io.IOException,com.google.gson.JsonParseException"
+      - "com.google.gson.TypeAdapter.read(com.google.gson.stream.JsonReader?):java.io.IOException,com.google.gson.JsonParseException,java.lang.NumberFormatException"
       - "com.google.gson.stream.JsonReader.peek():java.io.IOException"
       # endregion
       # region Kronos

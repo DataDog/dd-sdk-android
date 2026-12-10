@@ -343,7 +343,15 @@ internal class RulesEvaluatorAllocationsTest {
     }
 
     @ParameterizedTest(name = "document [{0}]")
-    @ValueSource(strings = ["{a:1}", "{'a':1}", "{} {}", "{\"a\":NaN}", "{\"a\":1,}", "/* c */ {}", ""])
+    @ValueSource(
+        strings = [
+            "{a:1}", "{'a':1}", "{} {}", "{\"a\":NaN}", "{\"a\":1,}", "/* c */ {}", "",
+            // Gson's non-lenient reader accepts these: keywords in another case and control characters in a string.
+            "{\"a\":TRUE}", "{\"a\":\"line\nbreak\"}",
+            // Gson throws NumberFormatException for this escape.
+            "{\"a\":\"\\u00zz\"}"
+        ]
+    )
     fun `M fail with parse error W evaluate() {invalid JSON variation}`(document: String) {
         // When
         val evaluation = jsonFlag(document).evaluator().evaluate(FLAG, JSONObject(), context(), NOW_MS)

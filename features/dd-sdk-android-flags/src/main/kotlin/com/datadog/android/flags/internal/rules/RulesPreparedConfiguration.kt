@@ -6,14 +6,7 @@
 
 package com.datadog.android.flags.internal.rules
 
-import com.google.gson.Gson
-import com.google.gson.JsonElement
-import com.google.gson.JsonParseException
-import com.google.gson.TypeAdapter
-import com.google.gson.stream.JsonReader
-import com.google.gson.stream.JsonToken
-import java.io.IOException
-import java.io.StringReader
+import com.datadog.android.flags.internal.serialization.StrictJson
 import java.util.concurrent.atomic.AtomicReferenceArray
 
 /**
@@ -60,11 +53,11 @@ internal class RulesPreparedConfiguration(val configuration: RulesConfiguration)
         else -> null
     }
 
-    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: a JSON string exists at index, so jsonValidity has the index
     private fun jsonText(index: Int): String? {
-        val text = configuration.jsonStrings.getOrNull(index)
-        val isValid =
-            text != null && (jsonValidity.get(index) ?: isStrictJson(text).also { jsonValidity.set(index, it) })
+        val text = configuration.jsonStrings.getOrNull(index) ?: return null
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // Safe: a JSON string exists at index, so jsonValidity has the index
+        val isValid = jsonValidity.get(index) ?: (StrictJson.parse(text) != null).also { jsonValidity.set(index, it) }
         return if (isValid) text else null
     }
 
@@ -119,23 +112,8 @@ internal class RulesPreparedConfiguration(val configuration: RulesConfiguration)
         const val MAX_UINT32 = 0xFFFF_FFFFL
         val SUPPORTED_VARIATION_TYPES = 1..5
 
-        val JSON_ELEMENT_ADAPTER: TypeAdapter<JsonElement> by lazy { Gson().getAdapter(JsonElement::class.java) }
-
         /** Whether an optional bound is absent, or fits an unsigned 32-bit integer. */
         fun isUint32(bound: Long?): Boolean = bound == null || bound in 0L..MAX_UINT32
-
-        /** Whether [text] is one strict JSON document: no comments, single quotes, special numbers or extra text. */
-        fun isStrictJson(text: String): Boolean = try {
-            val reader = JsonReader(StringReader(text))
-            JSON_ELEMENT_ADAPTER.read(reader)
-            reader.peek() == JsonToken.END_DOCUMENT
-        } catch (_: IOException) {
-            false
-        } catch (_: JsonParseException) {
-            false
-        } catch (_: IllegalStateException) {
-            false
-        }
     }
 }
 
