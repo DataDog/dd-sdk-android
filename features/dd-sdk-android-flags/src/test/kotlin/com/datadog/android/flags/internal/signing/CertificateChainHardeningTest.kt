@@ -274,7 +274,7 @@ internal class CertificateChainHardeningTest {
     private class AcceptAllProvider : Provider(NAME, 1.0, "Test provider that accepts every signature") {
         init {
             put("Signature.${SigningAlgorithm.SIGNATURE}", AcceptAll::class.java.name)
-            put("KeyFactory.EC", SunEcKeyFactory::class.java.name)
+            put("KeyFactory.${SigningAlgorithm.KEY}", SunEcKeyFactory::class.java.name)
         }
 
         class SunEcKeyFactory : KeyFactorySpi() {
@@ -310,7 +310,7 @@ internal class CertificateChainHardeningTest {
     private class BrokenProvider : Provider(NAME, 1.0, "Test provider whose signature check has a bug") {
         init {
             put("Signature.${SigningAlgorithm.SIGNATURE}", Broken::class.java.name)
-            put("KeyFactory.EC", AcceptAllProvider.SunEcKeyFactory::class.java.name)
+            put("KeyFactory.${SigningAlgorithm.KEY}", AcceptAllProvider.SunEcKeyFactory::class.java.name)
         }
 
         class Broken : SignatureSpi() {
