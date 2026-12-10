@@ -3052,6 +3052,73 @@ internal class EvaluationsManagerTest {
         verify(firstCallback).onFailure(isA<FlagsInitializationTimeoutException>())
     }
 
+    @ParameterizedTest
+    @EnumSource(ExperimentationOptOutMode::class, names = ["IMMEDIATE", "FUTURE_EXPERIMENTS_ONLY"])
+    fun `M time out current request W updateEvaluationsForContext() {current request fetched first}`(
+        mode: ExperimentationOptOutMode
+    ) {
+        // Given
+        val tasks = mutableListOf<Runnable>()
+        val timeouts = mutableListOf<() -> Unit>()
+        val testedManager = queuedManager(mode, tasks, timeouts)
+        val older = testedManager.prepare(EvaluationContext(fakeTargetingKey))
+        val current = testedManager.prepare(EvaluationContext(fakeAttributeKey))
+        val callback = mock<EvaluationContextCallback>()
+        testedManager.updatePreparedEvaluations(current, callback) {}
+        testedManager.updatePreparedEvaluations(older, null) {}
+
+        // When
+        timeouts.single().invoke()
+
+        // Then
+        verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
+        verify(callback).onFailure(isA<FlagsInitializationTimeoutException>())
+    }
+
+    @Test
+    fun `M publish current failure W updateEvaluationsForContext() {protected request fetched first}`() {
+        // Given
+        val tasks = mutableListOf<Runnable>()
+        val testedManager = queuedManager(ExperimentationOptOutMode.DISABLED, tasks)
+        val older = testedManager.prepare(protectedContext(fakeTargetingKey))
+        val current = testedManager.prepare(protectedContext(fakeAttributeKey))
+        val callback = mock<EvaluationContextCallback>()
+        testedManager.updatePreparedEvaluations(current, callback) {}
+        testedManager.updatePreparedEvaluations(older, null) {}
+
+        // When
+        tasks.first().run()
+
+        // Then
+        verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
+        verify(callback).onFailure(any())
+    }
+
+    @Test
+    fun `M keep current recovery W updateEvaluationsForContext() {superseded protected fetch starts later}`() {
+        // Given
+        val tasks = mutableListOf<Runnable>()
+        val testedManager = queuedManager(ExperimentationOptOutMode.DISABLED, tasks)
+        val older = testedManager.prepare(protectedContext(fakeTargetingKey))
+        val current = testedManager.prepare(protectedContext(fakeAttributeKey))
+        testedManager.updatePreparedEvaluations(current, null) {}
+        tasks.single().run()
+        assertThat(testedManager.cacheRecovery?.second).isSameAs(current)
+
+        // When
+        testedManager.updatePreparedEvaluations(older, null) {}
+
+        // Then
+        assertThat(testedManager.cacheRecovery?.second).isSameAs(current)
+        // prepare() retargets once; the superseded fetch setup must not retarget again.
+        verify(mockFlagsRepository, times(1)).retargetInvalidatedContext(older.context)
+    }
+
+    private fun protectedContext(targetingKey: String) = EvaluationContext(
+        targetingKey,
+        mapOf(AssignmentAuthorization.ATTRIBUTE to "header.payload.signature")
+    )
+
     private fun queuedManager(
         mode: ExperimentationOptOutMode,
         tasks: MutableList<Runnable>,

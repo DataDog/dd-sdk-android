@@ -176,7 +176,7 @@ internal class EvaluationsManager(
                 if (recovery == null) return@synchronized
                 val error = currentState as? FlagsClientState.Error ?: return@synchronized
                 val matches = flagsRepository.hasConfigurationForContext(recovery.second.context)
-                val authoritative = experimentationOptOut.enabled || recovery.first == fetchSequence.get()
+                val authoritative = checksRequestIdentity() || recovery.first == fetchSequence.get()
                 if (matches && authoritative && currentState === error) {
                     ifCurrent(recovery.second) {
                         val authorization = recovery.second.assignmentAuthorization
@@ -340,7 +340,8 @@ internal class EvaluationsManager(
         val context = request.context
         val sequence = synchronized(initializationTerminalLock) {
             fetchSequence.incrementAndGet().also {
-                experimentationOptOut.ifCurrent(request) {
+                // A superseded request must not clear the recovery or retarget the invalidation of a newer request.
+                ifCurrent(request) {
                     cacheRecovery = null
                     flagsRepository.retargetInvalidatedContext(context)
                 }
@@ -497,7 +498,7 @@ internal class EvaluationsManager(
                     assignmentAuthorization.onAuthorizationRejected(request.assignmentAuthorization)
                 }
                 // In default mode, a superseded failure must not change the newer request's isolation target.
-                if (experimentationOptOut.enabled || sequence == fetchSequence.get()) {
+                if (checksRequestIdentity() || sequence == fetchSequence.get()) {
                     applyRequestFailure(
                         request,
                         sequence,
@@ -667,16 +668,12 @@ internal class EvaluationsManager(
                 synchronized(initializationTerminalLock) {
                     val claimedResult = completion.take(shouldCancelTimeout = false)
                         ?: return@synchronized null
-                    val target = if (
-                        experimentationOptOut.enabled || assignmentAuthorization.isStaleResponseProtectionEnabled()
-                    ) {
-                        experimentationOptOut.currentValidRequest()
-                    } else {
-                        request
-                    }
+                    val identityChecked = checksRequestIdentity()
+                    val target = if (identityChecked) experimentationOptOut.currentValidRequest() else request
                     val newerFailed = target !== request && currentState is FlagsClientState.Error
                     // In default mode, a newer fetch owns the lifecycle state and isolation target.
-                    val superseded = target === request && sequence != fetchSequence.get()
+                    // Other modes select the current request by identity, whatever its fetch order.
+                    val superseded = !identityChecked && sequence != fetchSequence.get()
                     if (target != null && !newerFailed && !superseded) {
                         if (currentState != FlagsClientState.Ready && currentState != FlagsClientState.Stale) {
                             timeoutState(target, request, sequence, cachedContext.get(), error)?.let(::enqueueState)
@@ -727,7 +724,7 @@ internal class EvaluationsManager(
             usable -> FlagsClientState.Stale
             else -> {
                 val targetSequence = if (target === request) sequence else fetchSequence.get()
-                if (!cacheReadCompleted && (experimentationOptOut.enabled || targetSequence == fetchSequence.get())) {
+                if (!cacheReadCompleted && (checksRequestIdentity() || targetSequence == fetchSequence.get())) {
                     cacheRecovery = targetSequence to target
                 }
                 FlagsClientState.Error(error)
@@ -748,6 +745,10 @@ internal class EvaluationsManager(
             else -> null
         }
     }
+
+    // Opt-out and stale-response protection track the current request by identity. Default mode orders by fetch.
+    private fun checksRequestIdentity(): Boolean =
+        experimentationOptOut.enabled || assignmentAuthorization.isStaleResponseProtectionEnabled()
 
     // Called under the policy lock. State delivery must not acquire the state-holder lock here.
     private fun enqueueState(state: FlagsClientState) {
