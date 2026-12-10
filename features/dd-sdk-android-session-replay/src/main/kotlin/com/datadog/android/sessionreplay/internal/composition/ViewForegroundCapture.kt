@@ -1,0 +1,229 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.sessionreplay.internal.composition
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.Gravity
+import android.view.View
+import androidx.annotation.UiThread
+import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.sessionreplay.composition.CapturedShapeStyle
+import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
+import com.datadog.android.sessionreplay.internal.composition.mapper.PixelCaptureEligibility
+import com.datadog.android.sessionreplay.utils.ALPHA_SHIFT_ANDROID
+import com.datadog.android.sessionreplay.utils.ColorStringFormatter
+import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
+import java.util.WeakHashMap
+
+/** Copies foreground decorations independently of the content that paints beneath them. */
+internal class ViewForegroundCapture(
+    private val internalLogger: InternalLogger,
+    private val rasterizer: ViewForegroundRasterizer = DefaultViewForegroundRasterizer(internalLogger),
+    private val colorResolver: ForegroundColorResolver = DefaultForegroundColorResolver(internalLogger),
+    private val colorStringFormatter: ColorStringFormatter = DefaultColorStringFormatter,
+    private val pixelCapture: ViewPixelCapture = ViewPixelCapture(internalLogger)
+) {
+    // The answer follows from the class alone, and a lookup per view and capture would cost more than it is worth.
+    private val onDrawForegroundOverrides = WeakHashMap<Class<*>, Boolean>()
+
+    @UiThread
+    @Suppress("ReturnCount") // Missing, transparent and privacy-restricted decorations contribute nothing.
+    fun capture(view: View, context: CapturedMappingContext): CapturedForeground? {
+        val foreground = view.foreground ?: return null
+        val bounds = context.bounds ?: return null
+        if (view.width <= 0 || view.height <= 0) return null
+        // A separate owner prevents collisions with the view's background shape or image identity.
+        val identity = context.identityFactory.layer(context.ownerIdentity, FOREGROUND_LAYER_ID)
+        val paintsViewContent = view.overridesOnDrawForeground()
+        // The view's own painting can sit over the color, and a solid shape would hide it from text detection.
+        // Without a detector that painting is dropped with the raster, which would lose the color as well.
+        val detectsViewContent = paintsViewContent && pixelCapture.canMaskText
+        val isSolidColor = foreground.javaClass == ColorDrawable::class.java && view.hasFullBoundsForeground()
+        if (isSolidColor && !detectsViewContent) {
+            val color = colorResolver.resolve(foreground as ColorDrawable) ?: return null
+            if (color ushr ALPHA_SHIFT_ANDROID == 0) return null
+            return CapturedForeground(
+                identity,
+                CapturedWireframe.Shape(
+                    context.identityFactory.shapeWireframe(identity),
+                    bounds,
+                    style = CapturedShapeStyle(backgroundColor = colorStringFormatter.formatColorAsHexString(color))
+                )
+            )
+        }
+
+        val wireframe = pixelCapture.captureDecoration(
+            view,
+            foreground,
+            context.copy(ownerIdentity = identity),
+            paintsViewContent = paintsViewContent
+        ) {
+            rasterizer.rasterize(view)
+        } ?: return null
+        return CapturedForeground(identity, wireframe)
+    }
+
+    private fun View.hasFullBoundsForeground(): Boolean =
+        foregroundGravity == Gravity.FILL && paddingLeft == 0 && paddingTop == 0 &&
+            paddingRight == 0 && paddingBottom == 0 && scrollX == 0 && scrollY == 0
+
+    // The raster draws onDrawForeground, which a subclass can override to paint anything, such as its own text.
+    @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned map accepts a non-null class.
+    private fun View.overridesOnDrawForeground(): Boolean =
+        onDrawForegroundOverrides.getOrPut(javaClass) { declaresOnDrawForeground(javaClass) }
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // A failed lookup reads as an override, which fails closed.
+    private fun declaresOnDrawForeground(viewClass: Class<out View>): Boolean = try {
+        viewClass.getMethod(ON_DRAW_FOREGROUND, Canvas::class.java).declaringClass != View::class.java
+    } catch (_: ReflectiveOperationException) {
+        true
+    } catch (_: SecurityException) {
+        true
+    }
+
+    private companion object {
+        const val FOREGROUND_LAYER_ID = "foreground"
+        const val ON_DRAW_FOREGROUND = "onDrawForeground"
+    }
+}
+
+internal fun interface ViewForegroundRasterizer {
+    fun rasterize(view: View): Bitmap?
+}
+
+/**
+ * Android resolves foreground gravity, padding, layout direction and current drawable state here.
+ * A foreground that paints nothing, such as a ripple at rest, yields no bitmap.
+ */
+internal class DefaultViewForegroundRasterizer(private val internalLogger: InternalLogger) : ViewForegroundRasterizer {
+    @UiThread
+    @Suppress("TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall") // Draw failures caught below.
+    override fun rasterize(view: View): Bitmap? {
+        var bitmap: Bitmap? = null
+        return try {
+            // Only a ripple without content is judged by a thumbnail: it paints across the whole view or not at all,
+            // and one at rest is the common foreground. Any other drawable, and any content layer of a ripple, can
+            // paint something a thumbnail skips, such as a nine-patch frame or a bitmap line, so it is judged on its
+            // own raster.
+            val ripple = view.foreground?.current as? RippleDrawable
+            if (ripple != null && !ripple.hasContentLayer() && paintsNothing(view)) return null
+            // A view over the raster budget is drawn smaller rather than allocated at full resolution.
+            val (width, height) = PixelCaptureEligibility.rasterSize(view.width, view.height)
+            val captured = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap = captured
+            val canvas = Canvas(captured)
+            canvas.scale(width / view.width.toFloat(), height / view.height.toFloat())
+            canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+            view.onDrawForeground(canvas)
+            if (captured.isTransparent(width, height)) {
+                captured.recycle()
+                null
+            } else {
+                captured
+            }
+        } catch (e: Exception) {
+            bitmap?.recycle()
+            internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.TELEMETRY,
+                { "Failed to rasterize view foreground" },
+                e,
+                onlyOnce = true
+            )
+            null
+        }
+    }
+
+    // The mask only shapes the ripple and is never drawn, so every other layer is content.
+    private fun RippleDrawable.hasContentLayer(): Boolean {
+        val maskLayers = if (findDrawableByLayerId(android.R.id.mask) != null) 1 else 0
+        return numberOfLayers > maskLayers
+    }
+
+    // A thumbnail tells whether a ripple paints anything, and spares a full-size bitmap that would stay transparent.
+    @UiThread
+    @Suppress("UnsafeThirdPartyFunctionCall") // Owned thumbnail bitmap and canvas.
+    private fun paintsNothing(view: View): Boolean {
+        val longSide = maxOf(view.width, view.height, THUMBNAIL_SIDE_PX)
+        val width = maxOf(1, view.width * THUMBNAIL_SIDE_PX / longSide)
+        val height = maxOf(1, view.height * THUMBNAIL_SIDE_PX / longSide)
+        val thumbnail = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas = Canvas(thumbnail)
+            canvas.scale(width / view.width.toFloat(), height / view.height.toFloat())
+            canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+            view.onDrawForeground(canvas)
+            thumbnail.isTransparent(width, height)
+        } finally {
+            thumbnail.recycle()
+        }
+    }
+
+    // Read in strips, since copying a full-size raster into one array would double its memory.
+    @Suppress("UnsafeThirdPartyFunctionCall") // Owned bitmap and array.
+    private fun Bitmap.isTransparent(width: Int, height: Int): Boolean {
+        val strip = IntArray(width * minOf(height, SCAN_STRIP_ROWS))
+        var top = 0
+        while (top < height) {
+            val rows = minOf(SCAN_STRIP_ROWS, height - top)
+            getPixels(strip, 0, width, 0, top, width, rows)
+            for (i in 0 until width * rows) {
+                if (strip[i] ushr ALPHA_SHIFT_ANDROID != 0) return false
+            }
+            top += rows
+        }
+        return true
+    }
+
+    private companion object {
+        const val THUMBNAIL_SIDE_PX = 64
+        const val SCAN_STRIP_ROWS = 32
+    }
+}
+
+internal fun interface ForegroundColorResolver {
+    fun resolve(drawable: ColorDrawable): Int?
+}
+
+/**
+ * Sampling a uniform drawable preserves tint and drawable alpha without multiplying the view alpha.
+ * It samples a copy, since resizing the live drawable invalidates its view and every capture
+ * would then request the next one. The copy keeps a color filter only where the platform lets it be
+ * read, which API 24 and below do not.
+ */
+internal class DefaultForegroundColorResolver(private val internalLogger: InternalLogger) : ForegroundColorResolver {
+    @UiThread
+    @Suppress("TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall") // Draw failures caught below.
+    override fun resolve(drawable: ColorDrawable): Int? {
+        var bitmap: Bitmap? = null
+        return try {
+            val sample = drawable.constantState?.newDrawable()?.mutate() ?: return null
+            sample.setState(drawable.state)
+            sample.colorFilter = drawable.colorFilter
+            sample.setBounds(0, 0, 1, 1)
+            val captured = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            bitmap = captured
+            sample.draw(Canvas(captured))
+            captured.getPixel(0, 0)
+        } catch (e: Exception) {
+            internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.TELEMETRY,
+                { "Failed to resolve foreground color" },
+                e,
+                onlyOnce = true
+            )
+            null
+        } finally {
+            bitmap?.recycle()
+        }
+    }
+}
