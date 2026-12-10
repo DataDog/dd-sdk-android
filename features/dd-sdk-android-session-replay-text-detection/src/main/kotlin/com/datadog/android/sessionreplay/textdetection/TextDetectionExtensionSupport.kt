@@ -25,7 +25,8 @@ import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
  * closed to a placeholder. The artifact bundles the network, 3.5 MB, and LiteRT's native library, which together
  * add about 10 MB to the app per architecture.
  *
- * Session Replay releases the network when it stops, for example on `Datadog.stop()`.
+ * Session Replay releases the network when it stops, for example on `Datadog.stop()`, and the detector
+ * releases it after ten seconds without a detection, loading it again when the next capture needs it.
  */
 class TextDetectionExtensionSupport : TextDetectorProvider {
 

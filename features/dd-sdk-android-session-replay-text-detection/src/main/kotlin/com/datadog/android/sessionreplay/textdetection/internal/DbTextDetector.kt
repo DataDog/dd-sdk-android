@@ -15,6 +15,7 @@ import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
 import com.datadog.android.sessionreplay.textdetection.internal.DbRegionFinder.FindResult
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
@@ -54,15 +55,23 @@ import java.util.concurrent.TimeUnit
  * [TextDetectionOutcome.Unavailable]. That is the logger of the SDK core that owns the pipeline, so that the
  * cores which share the extension each keep their own "once".
  *
+ * The network is also closed once [idleReleaseMs] have passed without a detection, which frees its memory inside the
+ * app. The process keeps most of it, so its footprint falls by only a few MiB. The time starts when the last
+ * detection ends, and a later one restarts it. The check is never cancelled, as cancelling a task on [executor] is
+ * reported as an uncaught exception to the user and to telemetry: one check is queued at a time, and one that finds
+ * a later detection queues the next, so the close comes between [idleReleaseMs] and twice that after the last
+ * detection. Unlike a [release], this close is not final: a detection that arrives after it loads the network again.
+ *
  * [release] stops accepting work immediately and closes the network on [executor] after previously admitted tasks
  * have drained. A queued detection that has yet to start resolves to [TextDetectionOutcome.Unavailable].
  */
-@Suppress("TooManyFunctions") // Small steps of one detector: its lifecycle and its failures.
+@Suppress("TooManyFunctions") // Small steps of one detector: its lifecycle, its idle release and its failures.
 internal class DbTextDetector(
     private val executor: ScheduledExecutorService,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
     private val maxInFlight: Int = DEFAULT_MAX_IN_FLIGHT,
     private val maxPixels: Long = DEFAULT_MAX_PIXELS,
+    private val idleReleaseMs: Long = DEFAULT_IDLE_RELEASE_MS,
     private val finderFactory: () -> DbRegionFinder = { DbRegionFinder(LiteRtTileInference.load()) },
     private val internalLogger: InternalLogger,
     private val timeProvider: TimeProvider
@@ -77,6 +86,10 @@ internal class DbTextDetector(
     // Touched only by tasks on executor, which run one at a time.
     private var finder: DbRegionFinder? = null
     private var cannotLoad = false
+
+    // The detections that have ended, so that an idle check can tell whether one ended after it was queued.
+    private var detectionsEnded = 0L
+    private var idleCheckQueued = false
 
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
         if (bitmap.exceedsPixelLimit() || !enqueueDetection(bitmap, onComplete)) {
@@ -110,6 +123,7 @@ internal class DbTextDetector(
             outcomeOf(bitmap, onComplete as? CancellationAwareCallback<*>)
         } finally {
             synchronized(admissionLock) { inFlight-- }
+            armIdleRelease()
         }
         onComplete(outcome)
     }
@@ -182,6 +196,37 @@ internal class DbTextDetector(
         null
     }
 
+    // A detection that ends restarts the time, and only the last one to end leaves the network idle.
+    private fun armIdleRelease() {
+        detectionsEnded++
+        if (!idleCheckQueued && finder != null && !hasInFlightRequests()) queueIdleCheck()
+    }
+
+    private fun hasInFlightRequests(): Boolean = synchronized(admissionLock) { inFlight > 0 }
+
+    // Idle work shares the submission guard so it cannot race the pipeline's shutdown.
+    @Suppress("UnsafeThirdPartyFunctionCall") // The task is never null; rejection is handled here.
+    private fun queueIdleCheck() {
+        synchronized(admissionLock) {
+            if (released || executor.isShutdown) return
+            val endedWhenQueued = detectionsEnded
+            idleCheckQueued = try {
+                executor.schedule({ releaseIfIdle(endedWhenQueued) }, idleReleaseMs, TimeUnit.MILLISECONDS)
+                true
+            } catch (@Suppress("SwallowedException") e: RejectedExecutionException) {
+                false
+            }
+        }
+    }
+
+    // A request that is queued or running holds a slot, so the network is never closed under one, and arms the next
+    // check when it ends. A detection that ended after this check was queued starts the time again.
+    private fun releaseIfIdle(endedWhenQueued: Long) {
+        idleCheckQueued = false
+        if (finder == null || hasInFlightRequests()) return
+        if (detectionsEnded == endedWhenQueued) closeFinder() else queueIdleCheck()
+    }
+
     private fun closeFinder() {
         val closing = finder ?: return
         finder = null
@@ -238,6 +283,9 @@ internal class DbTextDetector(
 
         private val AS_IS = listOf(false)
         private val AS_IS_AND_INVERTED = listOf(false, true)
+
+        // Long enough that a screen's captures, which arrive together, share one load of the network.
+        internal const val DEFAULT_IDLE_RELEASE_MS = 10_000L
 
         // Cost grows with pixels: about where one detection of a text-heavy capture stays near the 45 ms that
         // detection is given at most, and where a text-heavy one is slow, but still done in a fraction of a second.
