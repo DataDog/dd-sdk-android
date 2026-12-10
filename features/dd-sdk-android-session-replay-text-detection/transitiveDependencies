@@ -1,0 +1,10 @@
+Dependencies List
+
+Dependency                                                                           |     Size | Classpath
+com.google.ai.edge.litert:litert-api:2.4.1                                           |   601 Kb | both
+com.google.ai.edge.litert:litert:2.4.1                                               |     7 Mb | both
+org.jetbrains.kotlin:kotlin-stdlib:2.0.21                                            |  1706 Kb | both
+org.jetbrains:annotations:13.0                                                       |    17 Kb | both
+
+Total compile dependency artifact size: 10 Mb
+Total runtime dependency artifact size: 10 Mb

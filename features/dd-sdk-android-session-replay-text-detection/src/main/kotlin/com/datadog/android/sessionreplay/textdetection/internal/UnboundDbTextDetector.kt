@@ -1,0 +1,25 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.sessionreplay.textdetection.internal
+
+import android.graphics.Bitmap
+import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
+import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
+
+/**
+ * The [TextDetector] that
+ * [com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport] hands to a Session
+ * Replay configuration. A configuration is built before any SDK core exists and can be used by
+ * several, so this holds no thread, no network and no counter. Used without an executor of its own, it finds
+ * no text, which resolves to [TextDetectionOutcome.Unavailable].
+ */
+internal class UnboundDbTextDetector : TextDetector {
+
+    override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
+        onComplete(TextDetectionOutcome.Unavailable)
+    }
+}
