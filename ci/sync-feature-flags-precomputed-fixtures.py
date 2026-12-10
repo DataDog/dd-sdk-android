@@ -8,6 +8,7 @@ ci/feature-flags-precomputed-fixtures.json lists sources. Each source has a repo
 its own upstream commit SHA, a format, and an optional file map. The repository commits only those pins.
 The default mode materializes every pin; --update moves each pin, except a source with "update": false. That
 source keeps its pin until someone repins it by hand (for example a pin to an unmerged upstream branch).
+--only selects one source, so that each Gradle module fetches only the source that its tests read.
 """
 import argparse
 import hashlib
@@ -356,6 +357,7 @@ def main():
     parser.add_argument('--ref', help='Revision to pin with --update (default: main)')
     parser.add_argument('--source', type=Path, help='Read a local Git checkout instead of fetching')
     parser.add_argument('--verify', action='store_true', help='Verify the fetched snapshots against the pins without network access')
+    parser.add_argument('--only', metavar='NAME', help='Sync or verify only the source with this name')
     args = parser.parse_args()
     if args.ref is not None and not args.update:
         parser.error('--ref requires --update; the default run fetches the pins')
@@ -367,7 +369,12 @@ def main():
     changed = []
     summary = []
     counts = []
-    for spec in sources(config):
+    selected = sources(config)
+    if args.only is not None:
+        selected = [spec for spec in selected if spec['name'] == args.only]
+        if not selected:
+            parser.error('--only names no source: ' + args.only)
+    for spec in selected:
         commit, count = sync_source(root, spec, args)
         if args.verify:
             continue

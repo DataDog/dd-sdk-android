@@ -82,9 +82,14 @@ val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixture
     group = "verification"
     description = "Fetches shared feature flags fixtures at the pinned commit."
     workingDir = rootDir
-    commandLine("python3", "ci/sync-feature-flags-precomputed-fixtures.py")
+    commandLine("python3", "ci/sync-feature-flags-precomputed-fixtures.py", "--only", "precomputed-assignments")
     // The script also bounds each fetch attempt; this bounds the whole task, including retries.
     timeout.set(Duration.ofMinutes(10))
+    // The pin and the script decide the files, so Gradle skips the task or restores it from the build cache.
+    inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
+    inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
+    outputs.dir(layout.projectDirectory.dir("src/test/resources/precomputed"))
+    outputs.cacheIf { true }
 }
 
 tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
