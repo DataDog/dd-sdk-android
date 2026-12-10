@@ -11,12 +11,14 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.configuration.HostsSanitizer
+import com.datadog.android.core.internal.utils.executeSafe
 import com.datadog.android.core.sampling.DeterministicSampler
 import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.internal.sampling.DeterministicSampling
 import com.datadog.android.internal.sampling.SessionSamplingIdProvider
 import com.datadog.android.webview.internal.rum.WebViewRumFeature
 import com.google.gson.JsonArray
+import java.util.concurrent.Executor
 
 /**
  * This [JavascriptInterface] is used to intercept all the Datadog events produced by
@@ -27,11 +29,12 @@ import com.google.gson.JsonArray
  */
 internal class DatadogEventBridge(
     internal val webViewEventConsumer: WebViewEventConsumer<String>,
+    internal val consumeExecutor: Executor,
     private val allowedHosts: List<String>,
     private val privacyLevel: String,
     private val webViewRumFeature: WebViewRumFeature?,
     private val sdkCore: FeatureSdkCore,
-    internalLogger: InternalLogger
+    private val internalLogger: InternalLogger
 ) {
 
     private val hostsSanitizer = HostsSanitizer(internalLogger)
@@ -41,11 +44,14 @@ internal class DatadogEventBridge(
     /**
      * Called from the browser-sdk side whenever there is a new RUM/LOG event
      * available related with the tracked WebView.
+     * The JavaScript caller waits for this call to return, so the event is consumed on [consumeExecutor].
      * @param event as the bundled web event as a JSON string
      */
     @JavascriptInterface
     fun send(event: String) {
-        webViewEventConsumer.consume(event)
+        consumeExecutor.executeSafe(CONSUME_OPERATION_NAME, internalLogger) {
+            webViewEventConsumer.consume(event)
+        }
     }
 
     /**
@@ -119,6 +125,7 @@ internal class DatadogEventBridge(
 
     companion object {
         internal const val WEB_VIEW_TRACKING_FEATURE_NAME = "WebView"
+        internal const val CONSUME_OPERATION_NAME = "Consume WebView event"
 
         private const val TRACE_SAMPLE_RATE_KEY = "okhttp_interceptor_sample_rate"
 

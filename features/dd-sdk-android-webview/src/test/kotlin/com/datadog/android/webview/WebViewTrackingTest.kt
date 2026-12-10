@@ -15,13 +15,13 @@ import com.datadog.android.api.context.UserInfo
 import com.datadog.android.api.feature.EventWriteScope
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
-import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.NoOpDataWriter
 import com.datadog.android.api.storage.RawBatchEvent
+import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionState
@@ -63,6 +63,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.net.URL
+import java.util.concurrent.ExecutorService
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -73,7 +74,10 @@ import java.net.URL
 internal class WebViewTrackingTest {
 
     @Mock
-    lateinit var mockCore: FeatureSdkCore
+    lateinit var mockCore: InternalSdkCore
+
+    @Mock
+    lateinit var mockPersistenceExecutor: ExecutorService
 
     @Mock
     lateinit var mockInternalLogger: InternalLogger
@@ -148,6 +152,7 @@ internal class WebViewTrackingTest {
         ) doReturn mockReplayFeature
         whenever(mockCore.internalLogger) doReturn mockInternalLogger
         whenever(mockCore.timeProvider) doReturn mock()
+        whenever(mockCore.getPersistenceExecutorService()) doReturn mockPersistenceExecutor
 
         whenever(mockRumFeature.requestFactory) doReturn mockRumRequestFactory
         whenever(mockLogsFeature.requestFactory) doReturn mockLogsRequestFactory
@@ -185,6 +190,18 @@ internal class WebViewTrackingTest {
                 eq(WebViewTracking.DATADOG_EVENT_BRIDGE_NAME)
             )
             assertThat(firstValue).isInstanceOf(DatadogEventBridge::class.java)
+        }
+    }
+
+    @Test
+    fun `M consume bridge events on persistence executor W enable`(@Forgery fakeUrls: List<URL>) {
+        // When
+        WebViewTracking.enable(mockWebView, fakeUrls.map { it.host }, sdkCore = mockCore)
+
+        // Then
+        argumentCaptor<DatadogEventBridge> {
+            verify(mockWebView).addJavascriptInterface(capture(), eq(WebViewTracking.DATADOG_EVENT_BRIDGE_NAME))
+            assertThat(firstValue.consumeExecutor).isSameAs(mockPersistenceExecutor)
         }
     }
 
