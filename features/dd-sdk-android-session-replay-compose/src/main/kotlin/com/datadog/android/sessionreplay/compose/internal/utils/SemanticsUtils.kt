@@ -216,7 +216,7 @@ internal class SemanticsUtils(
             ImagePrivacy.MASK_NONE -> false
         }
 
-        // A painter whose bitmap lacks the color the user sees is snapshotted to keep it; without a snapshot, an
+        // A painter whose bitmap lacks the effects the user sees is snapshotted to keep them; without a snapshot, an
         // untinted ALPHA_8 mask is converted downstream via Alpha8BitmapConverter.
         // The resource resolver copies the bitmap, or records it when it is a hardware bitmap from API 28, only once
         // the capture is admitted, so unchanged or refused images are never copied.

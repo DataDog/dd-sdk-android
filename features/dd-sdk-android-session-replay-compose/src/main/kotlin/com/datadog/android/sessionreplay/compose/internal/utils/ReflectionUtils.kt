@@ -216,10 +216,8 @@ internal class ReflectionUtils {
         }
     }
 
-    // The coordinates of the painter's own layout node, which leave out the padding applied before the painter.
     fun getPainterCoordinates(semanticsNode: SemanticsNode): LayoutCoordinates? {
-        val coordinates = getPainterModifierInfo(semanticsNode)?.coordinates
-        return if (coordinates?.isAttached == true) coordinates else null
+        return getPainterModifierInfo(semanticsNode)?.attachedCoordinates
     }
 
     fun getContentScale(semanticsNode: SemanticsNode): ContentScale? {
@@ -302,3 +300,7 @@ internal class ReflectionUtils {
         return ComposeReflection.CheckPathField?.getSafe(checkCache) as? Path
     }
 }
+
+// The coordinates of the painter's own layout node, which leave out the padding applied before the painter.
+internal val ModifierInfo.attachedCoordinates: LayoutCoordinates?
+    get() = if (coordinates.isAttached) coordinates else null
