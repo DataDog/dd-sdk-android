@@ -110,7 +110,8 @@ internal class DatadogCoreInitializationTest {
         }
 
         mockExecutorServiceFactory = FlushableExecutorService.Factory { _, _, _, _ -> mockPersistenceExecutorService }
-        mockRemoteConfigServiceFactory = RemoteConfigService.Factory { _, _, _, _, _, _, _ -> mockRemoteConfigService }
+        mockRemoteConfigServiceFactory =
+            RemoteConfigService.Factory { _, _, _, _, _, _, _, _ -> mockRemoteConfigService }
     }
 
     @AfterEach
@@ -727,6 +728,45 @@ internal class DatadogCoreInitializationTest {
     }
 
     @Test
+    fun `M pass remote configuration mode to factory W initialize() { remoteConfigurationId set }`(
+        @StringForgery fakeRemoteConfigurationId: String
+    ) {
+        listOf(
+            Configuration.RemoteConfigurationMode.FetchAndApply,
+            Configuration.RemoteConfigurationMode.StoreOnly(applied = false),
+            Configuration.RemoteConfigurationMode.StoreOnly(applied = true)
+        ).forEach { fakeMode ->
+            // Given
+            var capturedMode: Configuration.RemoteConfigurationMode? = null
+
+            // When
+            testedCore = DatadogCore(
+                appContext.mockInstance,
+                fakeInstanceId,
+                fakeInstanceName,
+                executorServiceFactory = mockExecutorServiceFactory,
+                remoteConfigServiceFactory = { _, _, _, _, _, _, _, mode ->
+                    capturedMode = mode
+                    mockRemoteConfigService
+                }
+            ).apply {
+                initialize(
+                    fakeConfiguration.copy(
+                        coreConfig = fakeConfiguration.coreConfig.copy(
+                            remoteConfigurationId = fakeRemoteConfigurationId,
+                            remoteConfigurationMode = fakeMode
+                        )
+                    )
+                )
+            }
+            testedCore.stop()
+
+            // Then
+            assertThat(capturedMode).isEqualTo(fakeMode)
+        }
+    }
+
+    @Test
     fun `M not create RemoteConfigService W initialize() { remoteConfigurationId null }`() {
         // When
         testedCore = DatadogCore(
@@ -827,7 +867,7 @@ internal class DatadogCoreInitializationTest {
             fakeInstanceId,
             fakeInstanceName,
             executorServiceFactory = mockExecutorServiceFactory,
-            remoteConfigServiceFactory = { _, _, fetcher, _, _, _, _ ->
+            remoteConfigServiceFactory = { _, _, fetcher, _, _, _, _, _ ->
                 capturedFetcher = fetcher
                 mockRemoteConfigService
             }

@@ -549,7 +549,8 @@ internal class DatadogCore(
             storageDir = coreFeature.storageDir,
             executor = coreFeature.uploadExecutorService,
             internalLogger = internalLogger,
-            timeProvider = coreFeature.timeProvider
+            timeProvider = coreFeature.timeProvider,
+            mode = configuration.coreConfig.remoteConfigurationMode
         )
         remoteConfigService?.syncWithRemote()
 
@@ -782,7 +783,16 @@ internal class DatadogCore(
         internal val CONFIGURATION_TELEMETRY_DELAY_MS = TimeUnit.SECONDS.toMillis(5)
 
         internal val DEFAULT_REMOTE_CONFIG_SERVICE_FACTORY =
-            RemoteConfigService.Factory { id, endpoint, fetcher, storageDir, executor, logger, timeProvider ->
+            RemoteConfigService.Factory {
+                    id,
+                    endpoint,
+                    fetcher,
+                    storageDir,
+                    executor,
+                    logger,
+                    timeProvider,
+                    mode
+                ->
                 RemoteConfigServiceImpl(
                     remoteConfigurationId = id,
                     remoteConfigurationEndpoint = endpoint,
@@ -790,7 +800,8 @@ internal class DatadogCore(
                     storageDir = storageDir,
                     executor = executor,
                     internalLogger = logger,
-                    timeProvider = timeProvider
+                    timeProvider = timeProvider,
+                    mode = mode
                 )
             }
     }
