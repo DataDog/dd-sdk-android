@@ -279,6 +279,32 @@ internal class ResponseSigningV1Test {
     }
 
     @Test
+    fun `M reject W checkResponse() {canonical leaf of twice the size limit plus one byte}`() {
+        // Given: 8,193 bytes have the same encoded length as 8,192 bytes.
+        fakeLeaf = ByteArray(2 * ResponseSigningV1.MAX_CERTIFICATE_BYTES + 1)
+        val request = V1TestSigner.request()
+
+        // When
+        val result = verify(request, sign(request))
+
+        // Then
+        assertRejected(result, ResponseSigningReason.INVALID_PROOF, ResponseSigningV1.CERTIFICATE_SIZE)
+    }
+
+    @Test
+    fun `M reject W checkResponse() {canonical chain entry of twice the size limit plus one byte}`() {
+        // Given
+        fakeChain = listOf(ByteArray(2 * ResponseSigningV1.MAX_CERTIFICATE_BYTES + 1))
+        val request = V1TestSigner.request()
+
+        // When
+        val result = verify(request, sign(request))
+
+        // Then
+        assertRejected(result, ResponseSigningReason.INVALID_PROOF, ResponseSigningV1.CERTIFICATE_SIZE)
+    }
+
+    @Test
     fun `M reject with the first rule W checkResponse() {one chain entry over the size limit}`() {
         // Given
         val request = V1TestSigner.request()
