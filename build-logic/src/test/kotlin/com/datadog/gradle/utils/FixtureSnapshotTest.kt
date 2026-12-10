@@ -119,9 +119,22 @@ internal class FixtureSnapshotTest {
     }
 
     @Test
-    fun `M return true W fixtureSnapshotMatches() {no record}`() {
+    fun `M return false W fixtureSnapshotMatches() {no record, populated folder}`() {
         // Given
         fakeFolder.resolve("SOURCE.json").delete()
+
+        // When
+        val result = fixtureSnapshotMatches(fakeFolder)
+
+        // Then
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    fun `M return true W fixtureSnapshotMatches() {no record, empty folder}`() {
+        // Given
+        fakeFolder.deleteRecursively()
+        fakeFolder.resolve("cases").mkdirs()
 
         // When
         val result = fixtureSnapshotMatches(fakeFolder)

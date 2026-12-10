@@ -22,13 +22,14 @@ private const val IGNORED_SUFFIX = ".meta"
  * write. A fetch task uses this check in `outputs.upToDateWhen`, so it runs again after any such change, and the
  * fixture sync script then rejects or replaces the folder.
  *
- * Also true when [folder] has no `SOURCE.json`, for example on a clean checkout. A false result would make Gradle
- * skip the build cache, so Gradle's own output tracking decides in that case.
+ * Also true when [folder] is absent or holds no files, for example on a clean checkout. A false result would make
+ * Gradle skip the build cache, so Gradle's own output tracking decides in that case. A folder that holds files but
+ * no `SOURCE.json` gives false: a cache restore clears the folder first and would delete those files.
  */
 @Suppress("TooGenericExceptionCaught", "SwallowedException") // Any read or parse failure means "run the task".
 fun fixtureSnapshotMatches(folder: File): Boolean {
     val recordFile = folder.resolve(SNAPSHOT_RECORD)
-    if (!recordFile.exists()) return true
+    if (!recordFile.exists()) return folder.walkTopDown().none { it.isFile }
     return try {
         val record = JsonParser.parseString(recordFile.readText()).asJsonObject
         val expected = record.getAsJsonObject("files").entrySet().associate { (path, hash) -> path to hash.asString }
