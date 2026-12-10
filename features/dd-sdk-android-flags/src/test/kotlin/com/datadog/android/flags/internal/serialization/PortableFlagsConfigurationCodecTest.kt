@@ -144,7 +144,9 @@ internal class PortableFlagsConfigurationCodecTest {
     @ValueSource(
         strings = [
             "not JSON", "null", "[]", "{}", "{\"version\":999}", "{\"version\":\"1\"}",
-            "{version:1}", "{'version':1}", "{\"version\":1} trailing"
+            "{version:1}", "{'version':1}", "{\"version\":1} trailing",
+            // Gson's non-lenient reader accepts these: a keyword in another case and a control character in a string.
+            "{\"version\":1,\"x\":TRUE}", "{\"version\":1,\"x\":\"line\nbreak\"}"
         ]
     )
     fun `M reject invalid envelope without throwing W decode()`(wire: String) {
