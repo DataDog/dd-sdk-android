@@ -185,9 +185,16 @@ internal class RulesValuesTest {
         @JvmStatic
         fun variationTexts(): List<Arguments> = listOf(
             Arguments.of(3.0, "3"),
+            Arguments.of(30.0, "30"),
             Arguments.of(2.5, "2.5"),
             Arguments.of(3.1415926, "3.1415926"),
             Arguments.of(-0.0, "-0.0"),
+            // A whole value keeps its exact digits, up to 64 characters with the sign, so FlagValueConverter reads it.
+            Arguments.of(1_152_921_504_606_846_976.0, "1152921504606846976"),
+            Arguments.of(-1_152_921_504_606_846_976.0, "-1152921504606846976"),
+            Arguments.of(1e20, "100000000000000000000"),
+            Arguments.of(1e63, "1000000000000000057857959942726969827393378689175040438172647424"),
+            Arguments.of(-1e63, "-1E+63"),
             Arguments.of(1e300, "1E+300"),
             Arguments.of(1e-7, "1E-7")
         )
