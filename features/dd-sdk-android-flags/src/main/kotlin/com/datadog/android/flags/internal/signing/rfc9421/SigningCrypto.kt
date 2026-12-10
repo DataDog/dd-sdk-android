@@ -11,9 +11,9 @@ import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.toByteString
 import java.security.GeneralSecurityException
 import java.security.NoSuchAlgorithmException
+import java.security.Provider
 import java.security.ProviderException
 import java.security.PublicKey
-import java.security.Security
 import java.security.Signature
 
 /**
@@ -52,31 +52,31 @@ internal fun ByteArray.toBase64(): String = toByteString().base64()
 @Suppress("UnsafeThirdPartyFunctionCall") // Offset 0 and the full length are always in range.
 internal fun ByteArray.sha256(): ByteArray = toByteString().sha256().toByteArray()
 
-@Suppress("UnsafeThirdPartyFunctionCall") // Offset 0 and the full length are always in range.
-internal fun ByteArray.hex(): String = toByteString().hex()
+/** The padded standard base64 length of [bytes] bytes. */
+@Suppress("MagicNumber") // Base64 encodes 3 bytes in 4 characters.
+internal fun base64Length(bytes: Int): Int = ((bytes + 2) / 3) * 4
 
 /** Canonical standard base64 with padding, of at most [max] decoded bytes; else [rule]. */
-@Suppress("MagicNumber") // Base64 encodes 3 bytes in 4 characters.
 internal fun canonicalBase64(value: String, max: Int, rule: String): ByteArray {
-    v1Check(value.isNotEmpty() && value.length <= ((max + 2) / 3) * 4, rule)
+    v1Check(value.isNotEmpty() && value.length <= base64Length(max), rule)
     val decoded = value.decodeBase64() ?: v1Failure(rule)
     v1Check(decoded.size <= max && decoded.base64() == value, rule)
     return decoded.toByteArray()
 }
 
 /**
- * ECDSA P-256 SHA-256 over [message], with a DER [signature]. A missing provider or algorithm is
+ * ECDSA P-256 SHA-256 over [message], with a DER [signature]. A missing [provider] or algorithm is
  * [ResponseSigningV1.CRYPTO_PROVIDER].
  */
 internal fun verifySignature(
-    providerName: String,
+    provider: Provider?,
     key: PublicKey,
     message: ByteArray,
     signature: ByteArray
 ): Boolean {
-    val provider = Security.getProvider(providerName) ?: v1Failure(ResponseSigningV1.CRYPTO_PROVIDER)
+    // A Signature object is not thread-safe, so each check gets its own.
     val verifier = try {
-        Signature.getInstance("SHA256withECDSA", provider)
+        Signature.getInstance("SHA256withECDSA", provider ?: v1Failure(ResponseSigningV1.CRYPTO_PROVIDER))
     } catch (exception: NoSuchAlgorithmException) {
         v1Failure(ResponseSigningV1.CRYPTO_PROVIDER, exception)
     }

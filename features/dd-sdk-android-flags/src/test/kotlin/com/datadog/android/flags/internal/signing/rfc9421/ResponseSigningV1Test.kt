@@ -340,6 +340,32 @@ internal class ResponseSigningV1Test {
     }
 
     @Test
+    fun `M reject W checkResponse() {request body of unknown length}`() {
+        // Given
+        val valid = V1TestSigner.request()
+        val request = valid.newBuilder().post(ThrowingLengthBody(-1)).build()
+
+        // When
+        val result = testedVerifier.checkResponse(request, 200, sign(valid), BODY, fakeNow)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.UNSUPPORTED_REQUEST, ResponseSigningV1.REQUEST_SHAPE)
+    }
+
+    @Test
+    fun `M reject W checkResponse() {request body length over 1 MiB, before the body is read}`() {
+        // Given
+        val valid = V1TestSigner.request()
+        val request = valid.newBuilder().post(ThrowingLengthBody(ResponseSigningV1.MAX_REQUEST_BYTES + 1L)).build()
+
+        // When
+        val result = testedVerifier.checkResponse(request, 200, sign(valid), BODY, fakeNow)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.UNSUPPORTED_REQUEST, ResponseSigningV1.REQUEST_SHAPE)
+    }
+
+    @Test
     fun `M reject W verifySignature() {RSA leaf key}`() {
         // Given
         val request = V1TestSigner.request()
@@ -423,6 +449,14 @@ internal class ResponseSigningV1Test {
         val base = (result as ResponseResult.Accepted).value.signatureBase
         assertThat(base).contains("\"@path\";req: /a/precompute-assignments\n")
         assertThat(base).contains("\"@query\";req: ?q=%27x%27\n")
+    }
+
+    private class ThrowingLengthBody(private val length: Long) : RequestBody() {
+        override fun contentType(): MediaType? = null
+        override fun contentLength(): Long = length
+        override fun writeTo(sink: BufferedSink) {
+            error("the body must not be read")
+        }
     }
 
     private object ThrowingOneShotBody : RequestBody() {
