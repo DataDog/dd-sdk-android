@@ -55,7 +55,9 @@ internal class CertificateChainVerifierTest {
         ProfileCase("leaf EKU absent", null, leafEku = null),
         ProfileCase("leaf EKU empty", RULE_LEAF_EKU, leafEku = emptyList()),
         ProfileCase("leaf keyUsage nonminimal named bits", "leaf-key-usage", leafKeyUsage = "0303008000"),
-        ProfileCase("leaf lifetime 259,501 s", "leaf-lifetime", leafNotAfter = "260602000501Z"),
+        ProfileCase("leaf lifetime 72 h + 5 min + 1 s, now allowed", null, leafNotAfter = "260602000501Z"),
+        ProfileCase("leaf lifetime 120 days + 5 min", null, leafNotAfter = "260927000500Z"),
+        ProfileCase("leaf lifetime 120 days + 5 min + 1 s", "leaf-lifetime", leafNotAfter = "260927000501Z"),
         ProfileCase(
             "intermediate EKU with sample OID only",
             RULE_INTERMEDIATE_EKU,
@@ -96,7 +98,14 @@ internal class CertificateChainVerifierTest {
         ProfileCase("root EKU with anyExtendedKeyUsage", null, rootEku = listOf(ANY)),
         ProfileCase("root EKU codeSigning only", null, rootEku = listOf(CODE)),
         ProfileCase("root EKU other product only", "root-eku", rootEku = listOf(OTHER_PRODUCT)),
-        ProfileCase("four intermediates", "chain-count", pathLengths = listOf(0, 1, 2, 3), rootPathLength = 4),
+        ProfileCase("four intermediates", null, pathLengths = listOf(0, 1, 2, 3), rootPathLength = 4),
+        ProfileCase("six intermediates", null, pathLengths = listOf(0, 1, 2, 3, 4, 5), rootPathLength = 6),
+        ProfileCase(
+            "seven intermediates",
+            "chain-count",
+            pathLengths = listOf(0, 1, 2, 3, 4, 5, 6),
+            rootPathLength = 7
+        ),
         ProfileCase("leaf SAN entry with a space", "leaf-san", leafSan = listOf(LEAF_HOST, "a b.datad0g.com")),
         ProfileCase("nameConstraints control", null, nameConstraints = listOf("datad0g.com")),
         ProfileCase(
@@ -219,7 +228,7 @@ internal class CertificateChainVerifierTest {
     }
 
     @Test
-    fun `M reject with chain-root W verifyChain() {chain under an unrelated root}`() {
+    fun `M reject with key-identifier W verifyChain() {chain under an unrelated root}`() {
         // Given
         val chain = ProfileCase("control", null).mint()
         val other = ProfileCase("other root", null).mint()
@@ -229,7 +238,7 @@ internal class CertificateChainVerifierTest {
 
         // Then
         check(result is ChainResult.Rejected) { "Expected a rejected chain" }
-        assertThat(result.rule).isEqualTo("chain-root")
+        assertThat(result.rule).isEqualTo("key-identifier")
         assertThat(result.reason).isEqualTo(SigningFailureReason.INVALID_CERTIFICATE)
     }
 
@@ -327,7 +336,7 @@ internal class CertificateChainVerifierTest {
         )
 
         // Then
-        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo("chain-root")
+        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo("key-identifier")
     }
 
     @Test

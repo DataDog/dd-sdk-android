@@ -51,9 +51,10 @@ internal class CertificateChainVerifier(
 ) {
 
     /**
-     * Verifies [leaf] and [intermediates] (DER; index 0 issued the leaf) under the pinned roots of the flags
-     * [endpoint]. [now] is the device clock, and [created] and [expires] are the proof window of the signature,
-     * all in unix seconds. Each certificate validity must contain both.
+     * Verifies [leaf] and 1 to [MAX_INTERMEDIATES] [intermediates] (DER, in any order: the path follows each AKI to
+     * the certificate with that SKI) under the pinned roots of the flags [endpoint]. [now] is the device clock, and
+     * [created] and [expires] are the proof window of the signature, all in unix seconds. Each certificate validity
+     * must contain both.
      */
     fun verifyChain(
         leaf: ByteArray,
@@ -84,19 +85,9 @@ internal class CertificateChainVerifier(
         signingCheck(roots.isNotEmpty(), MISSING_ANCHOR)
         val window = Window(now, created, expires)
         val host = environment.leafHost.lowercase(Locale.US)
-        // A backup root can follow the current one. The first root that verifies the chain wins. Else report the
-        // first failure that is not chain-root, and chain-root only when every root gives it. With one root, this
-        // is that root's failure. With several roots, the reported failure can come from a root that did not issue
-        // the chain (for example its own profile rule): replace this choice before a second root is added.
-        val failures = mutableListOf<SigningCheckException>()
-        roots.firstNotNullOfOrNull { root ->
-            try {
-                validate(leaf, intermediates, root, host, window, provider)
-            } catch (exception: SigningCheckException) {
-                failures += exception
-                null
-            }
-        } ?: signingFailure(failures.firstOrNull { it.rule != CHAIN_ROOT }?.rule ?: CHAIN_ROOT)
+        // One path against all pinned roots, as libdd-rc: it ends at the first root whose SKI is the next AKI, so a
+        // failure always comes from the root that issued the chain.
+        validate(leaf, intermediates, roots, host, window, provider)
     } catch (exception: SigningCheckException) {
         ChainResult.Rejected(reason(exception.rule), exception.rule)
     }
@@ -129,20 +120,16 @@ internal class CertificateChainVerifier(
     private fun validate(
         leafBytes: ByteArray,
         chainBytes: List<ByteArray>,
-        rootBytes: ByteArray,
+        rootBytes: List<ByteArray>,
         host: String,
         window: Window,
         provider: Provider
     ): ChainResult.Verified {
         val leaf = certificate(leafBytes)
-        val intermediates = chainBytes.map { certificate(it) }
-        val root = certificate(rootBytes)
         profile(leaf, Role.LEAF)
-        intermediates.forEachIndexed { index, intermediate -> profile(intermediate, Role.INTERMEDIATE, index) }
+        val (intermediates, root) = buildPath(leaf, chainBytes, anchors(rootBytes))
         profile(root, Role.ROOT, intermediates.size)
         val path = listOf(leaf) + intermediates + root
-        // libdd-rc finds the leaf by its SKI, so no other certificate can have it.
-        signingCheck(path.drop(1).none { it.subjectKeyId.contentEquals(leaf.subjectKeyId) }, KEY_IDENTIFIER)
         path.zipWithNext().forEach { (child, parent) -> link(child, parent, parent === root, provider) }
         intermediates.forEach { intermediate ->
             intermediate.permitted?.let { permitted ->
@@ -171,6 +158,95 @@ internal class CertificateChainVerifier(
         }
         val leafKey = signingPublicKey(leaf.spki, provider) ?: signingFailure(CERTIFICATE_ENCODING)
         return ChainResult.Verified(leafKey, signingAnchor(root.spki))
+    }
+
+    /**
+     * The intermediates of the path from [leaf] to one of the [anchors], and that root, built as libdd-rc builds it.
+     *
+     * libdd-rc caches each sent certificate by its SKI; a later one replaces an earlier one with the same SKI. From
+     * the leaf, it follows each AKI to the cached certificate with that SKI, until an AKI is the SKI of the pinned
+     * root. So the sent order does not matter, a copy of the root in the chain is not used, and a certificate that is
+     * not on the path is not checked. A sent certificate that does not decode fails only when the path needs it.
+     */
+    private fun buildPath(
+        leaf: Certificate,
+        chainBytes: List<ByteArray>,
+        anchors: List<Pair<Certificate, ByteArray?>>
+    ): Pair<List<Certificate>, Certificate> {
+        val cache = mutableMapOf<String, Certificate>()
+        var undecoded: SigningCheckException? = null
+        chainBytes.forEach { bytes ->
+            try {
+                val certificate = certificate(bytes)
+                cacheKeyId(certificate)?.let { cache[it.signingBytes().hex()] = certificate }
+            } catch (exception: SigningCheckException) {
+                if (undecoded == null) undecoded = exception
+            }
+        }
+        val leafKeyId = leaf.subjectKeyId ?: signingFailure(KEY_IDENTIFIER)
+        // libdd-rc selects the leaf by its SKI, so no cached certificate can have it.
+        signingCheck(leafKeyId.signingBytes().hex() !in cache, KEY_IDENTIFIER)
+        val intermediates = mutableListOf<Certificate>()
+        var current = leaf
+        // profile() requires an AKI on the leaf and on each intermediate.
+        var root = anchorFor(current, anchors)
+        while (root == null) {
+            signingCheck(intermediates.size < MAX_INTERMEDIATES, CHAIN_COUNT)
+            val authorityKeyId = current.authorityKeyId ?: signingFailure(KEY_IDENTIFIER)
+            val issuer = cache[authorityKeyId.signingBytes().hex()]
+            undecoded?.let { if (issuer == null) signingFailure(it.rule) }
+            current = issuer ?: signingFailure(KEY_IDENTIFIER)
+            profile(current, Role.INTERMEDIATE, intermediates.size)
+            intermediates += current
+            root = anchorFor(current, anchors)
+        }
+        return intermediates to root
+    }
+
+    /**
+     * Each pinned root that decodes, with its SKI. A root that does not decode is skipped; when none decodes, the
+     * first one's failure is the result, as in the reference verifier.
+     */
+    private fun anchors(rootBytes: List<ByteArray>): List<Pair<Certificate, ByteArray?>> {
+        var failure: SigningCheckException? = null
+        val anchors = rootBytes.mapNotNull { bytes ->
+            try {
+                certificate(bytes).let { it to subjectKeyIdOrNull(it) }
+            } catch (exception: SigningCheckException) {
+                if (failure == null) failure = exception
+                null
+            }
+        }
+        failure?.let { if (anchors.isEmpty()) signingFailure(it.rule) }
+        return anchors
+    }
+
+    /** The first of the [anchors] whose SKI is the AKI of [certificate], or null. */
+    private fun anchorFor(certificate: Certificate, anchors: List<Pair<Certificate, ByteArray?>>): Certificate? =
+        anchors.firstOrNull { (_, keyId) -> keyId != null && certificate.authorityKeyId.contentEquals(keyId) }?.first
+
+    /** The SKI of [certificate] as libdd-rc reads it, or null when it has none or it does not parse. */
+    private fun subjectKeyIdOrNull(certificate: Certificate): ByteArray? =
+        certificate.extensions.lastOrNull { it.oid == SUBJECT_KEY_ID }?.let { extension ->
+            try {
+                val node = SigningDer.read(extension.value)
+                if (node.tag == DerTag.OCTET_STRING) node.value else null
+            } catch (_: SigningCheckException) {
+                null
+            }
+        }
+
+    /**
+     * The SKI under which libdd-rc caches a sent certificate, or null. libdd-rc caches a certificate only when it has
+     * an SKI and an AKI keyIdentifier of 16 to 64 bytes; it ignores the others.
+     */
+    private fun cacheKeyId(certificate: Certificate): ByteArray? {
+        val authority = certificate.extensions.lastOrNull { it.oid == AUTHORITY_KEY_ID }
+            ?.let { authorityKeyId(it.value) }
+        val subject = subjectKeyIdOrNull(certificate)
+        val cached = authority != null && authority.size in KEY_ID_BYTES &&
+            subject != null && subject.size in KEY_ID_BYTES
+        return if (cached) subject else null
     }
 
     private fun link(child: Certificate, parent: Certificate, toRoot: Boolean, provider: Provider) {
@@ -253,7 +329,8 @@ internal class CertificateChainVerifier(
         val values = linkedMapOf<String, Extension>()
         certificate.extensions.forEach { extension ->
             encoding(extension.oid !in values)
-            SigningDer.read(extension.value)
+            // libdd-rc reads only the start of the AKI (see authorityKeyId), so its other bytes have no DER rule.
+            if (extension.oid != AUTHORITY_KEY_ID) SigningDer.read(extension.value)
             signingCheck(extension.oid !in FORBIDDEN_EXTENSIONS, UNSUPPORTED_CONSTRAINT)
             signingCheck(extension.oid in KNOWN_EXTENSIONS || !extension.critical, CRITICAL_EXTENSION)
             values[extension.oid] = extension
@@ -264,13 +341,9 @@ internal class CertificateChainVerifier(
             certificate.subjectKeyId = node.value
         }
         values[AUTHORITY_KEY_ID]?.let {
-            val node = SigningDer.read(it.value)
-            signingCheck(
-                node.tag == DerTag.SEQUENCE && node.children.size == 1 && node.children[0].tag == KEY_ID_TAG &&
-                    node.children[0].value.size in KEY_ID_BYTES,
-                KEY_IDENTIFIER
-            )
-            certificate.authorityKeyId = node.children[0].value
+            val keyId = authorityKeyId(it.value)
+            signingCheck(keyId != null && keyId.size in KEY_ID_BYTES, KEY_IDENTIFIER)
+            certificate.authorityKeyId = keyId
         }
         values[NAME_CONSTRAINTS_OID]?.let {
             signingCheck(role == Role.INTERMEDIATE, NAME_CONSTRAINTS)
@@ -379,9 +452,14 @@ internal class CertificateChainVerifier(
     }
 
     companion object {
-        /** Longest leaf validity (`notAfter - notBefore`): 72 h plus a 5 min backdate, as the edge and issuance. */
-        const val MAX_LEAF_LIFETIME_SECONDS: Long = 259500L
-        const val MAX_INTERMEDIATES: Int = 3
+        /**
+         * Longest leaf validity (`notAfter - notBefore`): 120 days plus a 5 min backdate. It was 72 h; it is 120 days
+         * until the leaf rotator ships.
+         */
+        const val MAX_LEAF_LIFETIME_SECONDS: Long = 120L * 86_400L + 300L
+
+        /** The most intermediates in the chain header and in a built path (libdd-rc `MAX_INTERMEDIATES`). */
+        const val MAX_INTERMEDIATES: Int = 6
         const val MAX_CERTIFICATE_BYTES: Int = 4096
 
         // region Rule codes (ffe-system-test-data `response-signing/rc-detached/feature-flags-v1/README.md`).
@@ -437,6 +515,7 @@ internal class CertificateChainVerifier(
             Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
         }
         private const val BYTE_MASK = 0xff
+        private const val LENIENT_LENGTH_OCTETS = 3
 
         // Context-specific tags of the profile (X.690 §8.1.2.2, class bits 0x80), as RFC 5280 defines them.
         private const val KEY_ID_TAG = 0x80
@@ -516,6 +595,45 @@ internal class CertificateChainVerifier(
             val name = value.toString(Charsets.US_ASCII).lowercase(Locale.US)
             signingCheck(value.size in DNS_NAME_LENGTH && name.matches(DNS_NAME), rule)
             return name
+        }
+
+        /**
+         * The keyIdentifier of an AKI [value], as libdd-rc reads it (x509-parser): a SEQUENCE that starts with [0].
+         * libdd-rc ignores the fields and bytes after [0] (authorityCertIssuer, authorityCertSerialNumber, other data),
+         * so this does not read them. Null when the value is not a SEQUENCE or [0] is not its first item.
+         */
+        private fun authorityKeyId(value: ByteArray): ByteArray? {
+            val isSequence = value.isNotEmpty() && value[0].toInt() and BYTE_MASK == DerTag.SEQUENCE
+            val sequence = if (isSequence) lenientContent(value, 0, value.size) else null
+            val startsWithKeyId = sequence != null && sequence.first < value.size &&
+                value[sequence.first].toInt() and BYTE_MASK == KEY_ID_TAG
+            val identifier = if (startsWithKeyId && sequence != null) {
+                lenientContent(value, sequence.first, sequence.last + 1)
+            } else {
+                null
+            }
+            return identifier?.let { signingSlice(value, it.first, it.last + 1) }
+        }
+
+        /**
+         * The content range of the TLV at [offset] inside [limit], as x509-parser reads a header: a length of up to 3
+         * octets with no zero first octet, or null. It does not apply the other DER rules of [SigningDer].
+         */
+        private fun lenientContent(bytes: ByteArray, offset: Int, limit: Int): IntRange? {
+            if (offset + 2 > limit) return null
+            var length = bytes[offset + 1].toInt() and BYTE_MASK
+            var start = offset + 2
+            var valid = true
+            if (length and DerTag.LONG_FORM_BIT != 0) {
+                val count = length and DerTag.LENGTH_COUNT_MASK
+                valid = count in 1..LENIENT_LENGTH_OCTETS && start + count <= limit && bytes[start] != 0.toByte()
+                if (valid) {
+                    length = 0
+                    repeat(count) { length = (length shl Byte.SIZE_BITS) or (bytes[start++].toInt() and BYTE_MASK) }
+                    valid = length >= DerTag.LONG_FORM_BIT
+                }
+            }
+            return if (valid && start + length <= limit) start until start + length else null
         }
 
         /** A DER `ECDSA-Sig-Value` with 1 <= r, s < n. The check does not depend on the provider. */

@@ -91,8 +91,8 @@ internal class CertificateChainFeatureFlagsV1ConformanceTest {
     private companion object {
         const val FOLDER = "response-signing-feature-flags-v1"
         const val GROUP_COUNT = 10
-        const val CASE_COUNT = 1135
-        const val ACCEPT_COUNT = 190
+        const val CASE_COUNT = 1152
+        const val ACCEPT_COUNT = 210
         const val PROFILE = "feature-flags-v1"
         const val SIGNATURE_RULE_PREFIX = "signature-"
     }
