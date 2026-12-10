@@ -12,20 +12,20 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
-class FixtureSnapshotTest {
+internal class FixtureSnapshotTest {
 
     @TempDir
     lateinit var tempDir: File
 
-    private lateinit var folder: File
+    private lateinit var fakeFolder: File
 
     @BeforeEach
-    fun setUp() {
-        folder = tempDir.resolve("fixtures")
-        folder.resolve("cases").mkdirs()
-        folder.resolve("README.md").writeText("readme\n")
-        folder.resolve("cases/a.json").writeText("{}\n")
-        folder.resolve("SOURCE.json").writeText(
+    fun `set up`() {
+        fakeFolder = tempDir.resolve("fixtures")
+        fakeFolder.resolve("cases").mkdirs()
+        fakeFolder.resolve("README.md").writeText("readme\n")
+        fakeFolder.resolve("cases/a.json").writeText("{}\n")
+        fakeFolder.resolve("SOURCE.json").writeText(
             """
             {
               "repository": "https://example.com/repo.git",
@@ -40,55 +40,100 @@ class FixtureSnapshotTest {
     }
 
     @Test
-    fun matchesRecordedSnapshot() {
-        assertThat(fixtureSnapshotMatches(folder)).isTrue()
+    fun `M return true W fixtureSnapshotMatches() {recorded snapshot}`() {
+        // When / Then
+        assertThat(fixtureSnapshotMatches(fakeFolder)).isTrue()
     }
 
     @Test
-    fun ignoresDsStore() {
+    fun `M return true W fixtureSnapshotMatches() {ignored files}`() {
         // Given
-        folder.resolve("cases/.DS_Store").writeText("x")
+        fakeFolder.resolve("cases/.DS_Store").writeText("x")
+        fakeFolder.resolve("cases/a.json.meta").writeText("x")
+
+        // When
+        val result = fixtureSnapshotMatches(fakeFolder)
 
         // Then
-        assertThat(fixtureSnapshotMatches(folder)).isTrue()
+        assertThat(result).isTrue()
     }
 
     @Test
-    fun rejectsAddedFile() {
+    fun `M return false W fixtureSnapshotMatches() {file named only by the ignored suffix}`() {
         // Given
-        folder.resolve("cases/b.json").writeText("{}\n")
+        fakeFolder.resolve(".meta").writeText("x")
+
+        // When
+        val result = fixtureSnapshotMatches(fakeFolder)
 
         // Then
-        assertThat(fixtureSnapshotMatches(folder)).isFalse()
+        assertThat(result).isFalse()
     }
 
     @Test
-    fun rejectsChangedFile() {
+    fun `M return false W fixtureSnapshotMatches() {added file}`() {
         // Given
-        folder.resolve("README.md").appendText("\n")
+        fakeFolder.resolve("cases/b.json").writeText("{}\n")
+
+        // When
+        val result = fixtureSnapshotMatches(fakeFolder)
 
         // Then
-        assertThat(fixtureSnapshotMatches(folder)).isFalse()
+        assertThat(result).isFalse()
     }
 
     @Test
-    fun rejectsDeletedFile() {
+    fun `M return false W fixtureSnapshotMatches() {changed file}`() {
         // Given
-        folder.resolve("cases/a.json").delete()
+        fakeFolder.resolve("README.md").appendText("\n")
+
+        // When
+        val result = fixtureSnapshotMatches(fakeFolder)
 
         // Then
-        assertThat(fixtureSnapshotMatches(folder)).isFalse()
+        assertThat(result).isFalse()
     }
 
     @Test
-    fun rejectsMissingOrInvalidRecord() {
+    fun `M return false W fixtureSnapshotMatches() {deleted file}`() {
         // Given
-        val missing = tempDir.resolve("missing")
-        folder.resolve("SOURCE.json").writeText("not json")
+        fakeFolder.resolve("cases/a.json").delete()
+
+        // When
+        val result = fixtureSnapshotMatches(fakeFolder)
 
         // Then
-        assertThat(fixtureSnapshotMatches(missing)).isFalse()
-        assertThat(fixtureSnapshotMatches(folder)).isFalse()
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    fun `M return false W fixtureSnapshotMatches() {invalid record}`() {
+        // Given
+        fakeFolder.resolve("SOURCE.json").writeText("not json")
+
+        // When
+        val result = fixtureSnapshotMatches(fakeFolder)
+
+        // Then
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    fun `M return true W fixtureSnapshotMatches() {no record}`() {
+        // Given
+        fakeFolder.resolve("SOURCE.json").delete()
+
+        // When
+        val result = fixtureSnapshotMatches(fakeFolder)
+
+        // Then
+        assertThat(result).isTrue()
+    }
+
+    @Test
+    fun `M return true W fixtureSnapshotMatches() {absent folder}`() {
+        // When / Then
+        assertThat(fixtureSnapshotMatches(tempDir.resolve("absent"))).isTrue()
     }
 
     companion object {

@@ -12,28 +12,39 @@ import java.security.MessageDigest
 
 private const val SNAPSHOT_RECORD = "SOURCE.json"
 
-// The fixture sync script ignores these names too.
+// The fixture sync script ignores these files too.
 private val IGNORED_NAMES = setOf(".DS_Store")
+private const val IGNORED_SUFFIX = ".meta"
 
 /**
  * True when [folder] holds exactly the files that its `SOURCE.json` records, with the recorded SHA-256 of each file.
  * Gradle does not see a file that is added to an output folder, and it does not track files that a task did not
  * write. A fetch task uses this check in `outputs.upToDateWhen`, so it runs again after any such change, and the
  * fixture sync script then rejects or replaces the folder.
+ *
+ * Also true when [folder] has no `SOURCE.json`, for example on a clean checkout. A false result would make Gradle
+ * skip the build cache, so Gradle's own output tracking decides in that case.
  */
 @Suppress("TooGenericExceptionCaught", "SwallowedException") // Any read or parse failure means "run the task".
-fun fixtureSnapshotMatches(folder: File): Boolean = try {
-    val record = JsonParser.parseString(folder.resolve(SNAPSHOT_RECORD).readText()).asJsonObject
-    val expected = record.getAsJsonObject("files").entrySet().associate { (path, hash) -> path to hash.asString }
-    val actual = folder.walkTopDown()
-        .filter { it.isFile && it.name !in IGNORED_NAMES }
-        .map { it.relativeTo(folder).invariantSeparatorsPath }
-        .filter { it != SNAPSHOT_RECORD }
-        .toSet()
-    actual == expected.keys && expected.all { (path, hash) -> folder.resolve(path).sha256() == hash }
-} catch (e: Exception) {
-    false
+fun fixtureSnapshotMatches(folder: File): Boolean {
+    val recordFile = folder.resolve(SNAPSHOT_RECORD)
+    if (!recordFile.exists()) return true
+    return try {
+        val record = JsonParser.parseString(recordFile.readText()).asJsonObject
+        val expected = record.getAsJsonObject("files").entrySet().associate { (path, hash) -> path to hash.asString }
+        val actual = folder.walkTopDown()
+            .filter { it.isFile && it.name !in IGNORED_NAMES && !it.hasIgnoredSuffix() }
+            .map { it.relativeTo(folder).invariantSeparatorsPath }
+            .filter { it != SNAPSHOT_RECORD }
+            .toSet()
+        actual == expected.keys && expected.all { (path, hash) -> folder.resolve(path).sha256() == hash }
+    } catch (e: Exception) {
+        false
+    }
 }
+
+// As Python `Path.suffix`: a name that starts with its only dot has no suffix.
+private fun File.hasIgnoredSuffix(): Boolean = name.endsWith(IGNORED_SUFFIX) && name.lastIndexOf('.') > 0
 
 private fun File.sha256(): String = MessageDigest.getInstance("SHA-256").digest(readBytes())
     .joinToString("") { "%02x".format(it) }
