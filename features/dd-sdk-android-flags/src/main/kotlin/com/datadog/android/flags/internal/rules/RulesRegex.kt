@@ -31,6 +31,12 @@ import java.util.regex.PatternSyntaxException
  * - In extended mode (the `x` flag), the translation removes the white space and the `#` comments, also in a
  *   character class, as Rust ignores them, and removes the flag. Java ignores only ASCII white space, and would read
  *   the text of a comment as pattern while the scanner checks it.
+ * - In case-insensitive mode (the `i` flag), a cased letter outside a class becomes a class of one letter, such as
+ *   `[s]`, also when a hexadecimal escape writes it. Android's ICU engine compares literal text with full case
+ *   folding, so `(?i)ss` matches `ß`, and a class with simple case folding, one character at a time, like Rust. ICU
+ *   reads a class that has one character after case folding as literal text, so a letter whose full folding has
+ *   several characters and whose simple folding has no other letter, such as `ﬀ`, becomes a case-sensitive group,
+ *   `(?-i:ﬀ)`: Rust matches only that letter.
  *
  * Syntax that the Rust crate rejects makes the pattern invalid, as on the server: look-around, atomic groups and
  * backreferences.
@@ -90,7 +96,7 @@ private class RustPatternScanner(private val pattern: String) {
             val char = pattern[index]
             isValid = when {
                 char == '\\' -> escape()
-                scopes.isExtended && char == '#' -> skipComment()
+                scopes.isExtended && char == '#' -> replace("", commentLength(pattern, index))
                 // White space is not a token, so a quantifier after it still follows the previous quantifier.
                 scopes.isExtended && char in RUST_WHITE_SPACE -> replace("", 1)
                 classDepth > 0 -> classToken()
@@ -100,16 +106,10 @@ private class RustPatternScanner(private val pattern: String) {
         return if (isValid) output.toString() else null
     }
 
-    /** Skips a `#` comment of extended mode, up to the end of its line. */
-    private fun skipComment(): Boolean {
-        val lineEnd = pattern.indexOf('\n', startIndex = index)
-        return replace("", if (lineEnd < 0) pattern.length - index else lineEnd + 1 - index)
-    }
-
     /** A token outside a character class. */
     private fun token(): Boolean {
         val char = pattern[index]
-        val repetition = matchHere(REPETITION)
+        val repetition = REPETITION.matchAtOrNull(pattern, index)
         val isQuantifier = repetition != null || char == '*' || char == '+' || char == '?'
         val isValid = when {
             char == '+' && afterQuantifier -> false
@@ -124,15 +124,21 @@ private class RustPatternScanner(private val pattern: String) {
             repetition != null -> copy(repetition.value.length)
             // A literal `}`. Android's ICU engine rejects it unescaped.
             char == '}' -> replace("\\}", 1)
-            else -> copy(1)
+            else -> copyCharacter()
         }
         afterQuantifier = isQuantifier
         return isValid
     }
 
+    /** Copies an operator or a literal character, in the case-insensitive form of [caseInsensitiveForm] if any. */
+    private fun copyCharacter(): Boolean {
+        val form = if (scopes.isCaseInsensitive) caseInsensitiveForm(pattern[index]) else null
+        return if (form == null) copy(1) else replace(form, 1)
+    }
+
     /** A token inside a character class. */
     private fun classToken(): Boolean {
-        val asciiClass = matchHere(ASCII_CLASS)
+        val asciiClass = ASCII_CLASS.matchAtOrNull(pattern, index)
         val ranges = asciiClass?.groupValues?.getOrNull(2)?.let { ASCII_CLASSES[it] }
         return when {
             asciiClass != null && ranges != null -> {
@@ -174,17 +180,40 @@ private class RustPatternScanner(private val pattern: String) {
             classDepth == 0 && (next in '1'..'9' || next == 'k') -> false
             next == 'v' -> replace("\\x0B", 2)
             next == 's' || next == 'S' -> replace(whiteSpace(isNegated = next == 'S', isInClass = classDepth > 0), 2)
-            // `\p{...}`, `\P{...}` or `\x{...}` is one token, so the literal-`}` rule does not escape its closing brace.
-            // Without a closing brace, the escape is invalid, as in Rust.
-            next in BRACED_ESCAPES && pattern.getOrNull(index + 2) == '{' ->
-                pattern.indexOf('}', startIndex = index + 3).let { end -> end >= 0 && copy(end + 1 - index) }
+            next in ARGUMENT_ESCAPES -> escapeWithArgument(next)
             else -> copy(2)
+        }
+    }
+
+    /**
+     * Copies `\p`, `\P`, `\x`, `\u` or `\U` with its argument, braced or with as many characters as Rust reads, as one
+     * token: the literal-`}` rule does not escape the closing brace of `\p{L}`, and the digits of `\xDF` are not
+     * letters. Without its closing brace, the escape is invalid, as in Rust. In case-insensitive mode, a hexadecimal
+     * escape outside a class becomes the [caseInsensitiveForm] of its character, if it has one.
+     */
+    private fun escapeWithArgument(letter: Char): Boolean {
+        val isBraced = pattern.getOrNull(index + 2) == '{'
+        val argumentStart = index + 2 + if (isBraced) 1 else 0
+        val end = if (isBraced) {
+            pattern.indexOf('}', startIndex = argumentStart) + 1
+        } else {
+            minOf(argumentStart + argumentLength(letter), pattern.length)
+        }
+        val form = if (letter in HEX_ESCAPES && classDepth == 0 && scopes.isCaseInsensitive) {
+            hexChar(pattern, argumentStart, if (isBraced) end - 1 else end)?.let { caseInsensitiveForm(it) }
+        } else {
+            null
+        }
+        return when {
+            end <= 0 -> false
+            form != null -> replace(form, end - index)
+            else -> copy(end - index)
         }
     }
 
     /** Copies a group opening, and rejects look-around and atomic groups. A flag group goes to [flagGroup]. */
     private fun group(): Boolean {
-        val flags = matchHere(INLINE_FLAGS)
+        val flags = INLINE_FLAGS.matchAtOrNull(pattern, index)
         return when {
             REJECTED_GROUPS.any { pattern.startsWith(it, index) } -> false
             pattern.startsWith(PYTHON_NAMED_GROUP, index) -> {
@@ -201,8 +230,8 @@ private class RustPatternScanner(private val pattern: String) {
 
     /**
      * A flag directive `(?flags)`, which changes the current group, or a flag group `(?flags:`. `(?-u)` and `R` have
-     * no translation, so they are invalid. The `m` flag decides how a later `$` is written, and the `x` flag whether
-     * white space and comments are part of the pattern.
+     * no translation, so they are invalid. The `i` flag decides how a later literal is written, the `m` flag how a
+     * later `$` is written, and the `x` flag whether white space and comments are part of the pattern.
      */
     private fun flagGroup(flags: MatchResult): Boolean {
         val letters = flags.groupValues[1]
@@ -210,9 +239,14 @@ private class RustPatternScanner(private val pattern: String) {
         val disabled = letters.substringAfter('-', "")
         val isValid = !letters.contains('R') && !disabled.contains('u')
         if (isValid) {
+            val isCaseInsensitive = isFlagOn('i', letters, disabled, scopes.isCaseInsensitive)
             val isMultiline = isFlagOn('m', letters, disabled, scopes.isMultiline)
             val isExtended = isFlagOn('x', letters, disabled, scopes.isExtended)
-            if (end == ":") scopes.open(isMultiline, isExtended) else scopes.set(isMultiline, isExtended)
+            if (end == ":") {
+                scopes.open(isCaseInsensitive, isMultiline, isExtended)
+            } else {
+                scopes.set(isCaseInsensitive, isMultiline, isExtended)
+            }
             replace(flagsText(letters, end), flags.value.length)
         }
         return isValid
@@ -231,13 +265,6 @@ private class RustPatternScanner(private val pattern: String) {
             index++
         }
         return true
-    }
-
-    /** Returns the match of [regex] that starts at the current index, or null. */
-    private fun matchHere(regex: Regex): MatchResult? = try {
-        regex.matchAt(pattern, index)
-    } catch (_: IndexOutOfBoundsException) {
-        null
     }
 
     private companion object {
@@ -266,8 +293,21 @@ private class RustPatternScanner(private val pattern: String) {
         // Look-ahead, look-behind and atomic groups, which the Rust regex crate rejects.
         val REJECTED_GROUPS = listOf("(?=", "(?!", "(?<=", "(?<!", "(?>")
 
-        // The escapes that can take a braced argument: a Unicode property, its negation, and a hexadecimal code point.
-        const val BRACED_ESCAPES = "pPx"
+        // The escapes that take an argument: a Unicode property, its negation, and the three hexadecimal escapes.
+        const val ARGUMENT_ESCAPES = "pPxuU"
+        const val HEX_ESCAPES = "xuU"
+        const val HEX_DIGITS = "0123456789abcdef"
+        const val HEX_RADIX = 16
+        const val X_DIGITS = 2
+        const val SHORT_U_DIGITS = 4
+        const val LONG_U_DIGITS = 8
+
+        // The letters whose full case folding has several characters and whose simple case folding, which Rust uses,
+        // has no other letter: the characters of CaseFolding.txt (Unicode 15) with an F mapping and no C or S mapping
+        // to or from them. `ﬀ` folds fully to `ff`, and simply only to itself.
+        const val NO_SIMPLE_CASE_VARIANT = "\u0130\u0149\u01F0\u0587\u1E96\u1E97\u1E98\u1E99\u1E9A\u1F50\u1F52" +
+            "\u1F54\u1F56\u1FB2\u1FB4\u1FB6\u1FB7\u1FC2\u1FC4\u1FC6\u1FC7\u1FD2\u1FD6\u1FD7\u1FE2\u1FE4\u1FE6\u1FE7" +
+            "\u1FF2\u1FF4\u1FF6\u1FF7\uFB00\uFB01\uFB02\uFB03\uFB04\uFB13\uFB14\uFB15\uFB16\uFB17"
 
         // The characters of the Unicode White_Space property, which Rust ignores in extended mode.
         const val RUST_WHITE_SPACE = "\t\n\u000B\u000C\r \u0085        " +
@@ -283,6 +323,43 @@ private class RustPatternScanner(private val pattern: String) {
 
         // The closing `}` is escaped: Android's ICU engine rejects a bare one, so this class would fail to load.
         val REPETITION = Regex("\\{[0-9]+(?:,[0-9]*)?\\}")
+
+        /** The length of the `#` comment of extended mode at [index], up to the end of its line. */
+        fun commentLength(pattern: String, index: Int): Int {
+            val lineEnd = pattern.indexOf('\n', startIndex = index)
+            return if (lineEnd < 0) pattern.length - index else lineEnd + 1 - index
+        }
+
+        /**
+         * How a literal [char] is written in case-insensitive mode, or null when it has no case: a class of one
+         * letter, which ICU folds with simple case folding, or a case-sensitive group for a letter of
+         * [NO_SIMPLE_CASE_VARIANT], as ICU reads its class as literal text.
+         */
+        fun caseInsensitiveForm(char: Char): String? = when {
+            char in NO_SIMPLE_CASE_VARIANT -> "(?-i:$char)"
+            char.isLowerCase() || char.isUpperCase() || char.isTitleCase() -> "[$char]"
+            else -> null
+        }
+
+        /** The number of characters that Rust reads after `\x`, `\u`, `\U`, `\p` or `\P` without a brace. */
+        fun argumentLength(letter: Char): Int = when (letter) {
+            'x' -> X_DIGITS
+            'u' -> SHORT_U_DIGITS
+            'U' -> LONG_U_DIGITS
+            else -> 1
+        }
+
+        /** The character of the hexadecimal digits of [text] from [start] to [end], or null outside the BMP. */
+        fun hexChar(text: String, start: Int, end: Int): Char? {
+            var value = 0
+            var offset = start
+            while (offset < end && value in 0..Char.MAX_VALUE.code) {
+                val digit = HEX_DIGITS.indexOf(text[offset], ignoreCase = true)
+                value = if (digit < 0) -1 else value * HEX_RADIX + digit
+                offset++
+            }
+            return if (end > start && value in 0..Char.MAX_VALUE.code) value.toChar() else null
+        }
 
         /** `\s` or `\S`, outside a class or as part of one. */
         fun whiteSpace(isNegated: Boolean, isInClass: Boolean): String = when {
@@ -311,8 +388,8 @@ private class RustPatternScanner(private val pattern: String) {
 }
 
 /**
- * The multi-line and extended flags of each open group, with the whole pattern at depth 0. A flag directive such as
- * `(?m)` changes the innermost group until it closes, in Rust and in Java.
+ * The case-insensitive, multi-line and extended flags of each open group, with the whole pattern at depth 0. A flag
+ * directive such as `(?m)` changes the innermost group until it closes, in Rust and in Java.
  */
 private class RustFlagScopes(maxDepth: Int) {
 
@@ -320,6 +397,10 @@ private class RustFlagScopes(maxDepth: Int) {
     // so the depth stays within the pattern's length.
     private val flagsAt = IntArray(maxDepth + 1)
     private var depth = 0
+
+    /** Whether case-insensitive mode is on at the current position. */
+    val isCaseInsensitive: Boolean
+        get() = flagsAt[depth] and CASE_INSENSITIVE != 0
 
     /** Whether multi-line mode is on at the current position. */
     val isMultiline: Boolean
@@ -330,9 +411,13 @@ private class RustFlagScopes(maxDepth: Int) {
         get() = flagsAt[depth] and EXTENDED != 0
 
     /** Opens a group, with the flags of the enclosing group unless the arguments say otherwise. */
-    fun open(isMultiline: Boolean = this.isMultiline, isExtended: Boolean = this.isExtended) {
+    fun open(
+        isCaseInsensitive: Boolean = this.isCaseInsensitive,
+        isMultiline: Boolean = this.isMultiline,
+        isExtended: Boolean = this.isExtended
+    ) {
         depth++
-        set(isMultiline, isExtended)
+        set(isCaseInsensitive, isMultiline, isExtended)
     }
 
     /** Closes the innermost group. An unbalanced `)` is left for Java to reject. */
@@ -341,12 +426,22 @@ private class RustFlagScopes(maxDepth: Int) {
     }
 
     /** Sets the flags of the innermost group, for a flag directive. */
-    fun set(isMultiline: Boolean, isExtended: Boolean) {
-        flagsAt[depth] = (if (isMultiline) MULTILINE else 0) or (if (isExtended) EXTENDED else 0)
+    fun set(isCaseInsensitive: Boolean, isMultiline: Boolean, isExtended: Boolean) {
+        flagsAt[depth] = (if (isCaseInsensitive) CASE_INSENSITIVE else 0) or
+            (if (isMultiline) MULTILINE else 0) or
+            (if (isExtended) EXTENDED else 0)
     }
 
     private companion object {
-        const val MULTILINE = 1
-        const val EXTENDED = 2
+        const val CASE_INSENSITIVE = 1
+        const val MULTILINE = 2
+        const val EXTENDED = 4
     }
+}
+
+/** Returns the match of this regex that starts at [index] of [text], or null. */
+private fun Regex.matchAtOrNull(text: String, index: Int): MatchResult? = try {
+    matchAt(text, index)
+} catch (_: IndexOutOfBoundsException) {
+    null
 }

@@ -30,18 +30,18 @@ internal class RulesRegexTest {
             "[:alnum:]|[:alnum:]",
             "[[:unknown:]]|[[:unknown:]]",
             "(?u)\\bmañana\\b|\\bmañana\\b",
-            "(?iu)abc|(?i)abc",
+            "(?iu)abc|(?i)[a][b][c]",
             "(?U)a+|a+",
             "a$|a\\z",
             "(?m)a$|(?m)a$",
             "((?m)a$)b$|((?m)a$)b\\z",
             "(?m:a$)b$|(?m:a$)b\\z",
             "(?m)(?-m)a$|(?m)(?-m)a\\z",
-            "(?im-s:a$)|(?im-s:a$)",
+            "(?im-s:a$)|(?im-s:[a]$)",
             "[$]\\$|[$]\\$",
             "a\\sb|a[" + WHITE_SPACE + "]b",
             "[^\\s]|[^" + WHITE_SPACE + "]",
-            "(?i:abc)|(?i:abc)",
+            "(?i:abc)|(?i:[a][b][c])",
             "(?P<name>x)|(?<name>x)",
             "a\\vb|a\\x0Bb",
             "[]a]|[]a]",
@@ -57,7 +57,29 @@ internal class RulesRegexTest {
             "\\p{L}+|\\p{L}+",
             "\\P{Lu}|\\P{Lu}",
             "\\x{4A}}|\\x{4A}\\}",
-            "[\\p{L}}]|[\\p{L}}]"
+            "[\\p{L}}]|[\\p{L}}]",
+            // In case-insensitive mode, a cased letter becomes a class of one letter: ICU folds the full case of
+            // literal text, and Rust the simple case of each character. A class stays as it is.
+            "(?i)straße|(?i)[s][t][r][a][ß][e]",
+            "(?i)ss|(?i)[s][s]",
+            "ab(?i)c|ab(?i)[c]",
+            "(?i)a(?-i)b|(?i)[a](?-i)b",
+            "(?i:a)b|(?i:[a])b",
+            "(?ix)s s|(?i)[s][s]",
+            "(?i)[ßa-z]+|(?i)[ßa-z]+",
+            "(?i)1-2|(?i)1-2",
+            // Also when a hexadecimal escape writes the letter, but not the argument of an escape.
+            "(?i)\\x{DF}\\xDF\\u00DF|(?i)[ß][ß][ß]",
+            "(?i)\\x2D\\x{1F600}|(?i)\\x2D\\x{1F600}",
+            "(?i)\\pL\\p{Lu}|(?i)\\pL\\p{Lu}",
+            "(?i)[\\x{DF}]|(?i)[\\x{DF}]",
+            // ICU reads a class that has one character after case folding as literal text, and Rust's simple case
+            // folding leaves these letters alone, so they are case-sensitive.
+            "(?i)ﬀ|(?i)(?-i:ﬀ)",
+            "(?i)İ|(?i)(?-i:İ)",
+            "(?i)\\x{FB00}|(?i)(?-i:ﬀ)",
+            // Outside the BMP, the full case folding of a letter is its simple case folding.
+            "(?i)\uD801\uDC00|(?i)\uD801\uDC00"
         ]
     )
     fun `M rewrite the Rust syntax W translate()`(pattern: String, expected: String) {
@@ -114,7 +136,7 @@ internal class RulesRegexTest {
             "(?x)a\\ b\\#c" to "a\\ b\\#c",
             "(?x:a b)c d" to "(?:ab)c d",
             "(?x)a (?-x)b c" to "ab c",
-            "(?ix)a b" to "(?i)ab",
+            "(?ix)a b" to "(?i)[a][b]",
             "(?x)a{2} b" to "a{2}b"
         )
 
@@ -249,6 +271,42 @@ internal class RulesRegexTest {
     )
     fun `M match Unicode classes like the Rust crate W compile()`(pattern: String, input: String, expected: Boolean) {
         // Given
+        val compiled = checkNotNull(RulesRegex.compile(pattern))
+
+        // Then
+        assertThat(compiled.matcher(input).find()).isEqualTo(expected)
+    }
+
+    @ParameterizedTest(name = "{0} matches {1}: {2}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            // Simple case folding, as in Rust: `ß` and `ss` differ, and so do `ﬀ` and `ff`.
+            "(?i)^straße$|STRASSE|false",
+            "(?i)^straße$|STRAßE|true",
+            "(?i)^ss$|ß|false",
+            "(?i)^ss$|SS|true",
+            "(?i)^stra\\x{DF}e$|strasse|false",
+            "(?i)^stra\\x{DF}e$|STRAßE|true",
+            "(?i)^ﬀ$|ff|false",
+            "(?i)^ﬀ$|ﬀ|true",
+            "(?i)^ff$|ﬀ|false",
+            "(?i)^st$|ﬆ|false",
+            "(?i)^ŉ$|ʼn|false",
+            "(?i)^İ$|i\u0307|false",
+            "(?i)^i\u0307$|İ|false",
+            "(?i)^[a-z]+$|ÀB|false",
+            "(?i)^\uD801\uDC00$|\uD801\uDC28|true"
+        ]
+    )
+    fun `M fold case like the Rust crate W compile() {case-insensitive mode}`(
+        pattern: String,
+        input: String,
+        expected: Boolean
+    ) {
+        // Given
+        // The JVM folds case one character at a time, so these rows hold before the translation too. Android's ICU
+        // engine folds literal text fully, so there only the translation keeps them.
         val compiled = checkNotNull(RulesRegex.compile(pattern))
 
         // Then
