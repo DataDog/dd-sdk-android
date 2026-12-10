@@ -123,7 +123,7 @@ internal class DefaultCompositionPipelineFactory(
             executorService = sdkCore.createScheduledExecutorService(EXPIRY_EXECUTOR_NAME),
             internalLogger = internalLogger
         )
-        // Detection blocks while it makes the recognizer, so it cannot share the expiry scheduler. Its
+        // A detection holds its thread while it runs, so it cannot share the expiry scheduler. Its
         // executor belongs to this pipeline, which shuts it down when it stops.
         val textDetectionExecutor = textDetector?.let {
             sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
