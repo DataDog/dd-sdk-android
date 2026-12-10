@@ -106,6 +106,8 @@ internal class DefaultFlagsRepository(
         // Flags retired by expireAfter keep the slot closed, so a late load cannot serve the old cache.
         val cachedState = try {
             persistedState?.let {
+                val timeProvider = featureSdkCore.timeProvider
+                val nowMs = timeProvider.getDeviceTimestampMillis()
                 FlagsState(
                     it.evaluationContext,
                     it.flags.mapValues { (_, flag) ->
@@ -116,11 +118,13 @@ internal class DefaultFlagsRepository(
                     },
                     it.obfuscation,
                     it.observeFullEvaluationData,
-                    expireAfter.receivedAt(
-                        it.lastUpdateTimestamp,
-                        featureSdkCore.timeProvider.getDeviceTimestampMillis()
-                    ),
+                    expireAfter.receivedAt(it.lastUpdateTimestamp, nowMs),
                     requestTimestampMs = it.lastUpdateTimestamp,
+                    // The age at the load continues on the elapsed clock, so a device clock set back after the load
+                    // does not make the cached flags younger.
+                    requestElapsedMs = (nowMs - it.lastUpdateTimestamp)
+                        .takeIf { ageMs -> it.lastUpdateTimestamp > 0L && ageMs >= 0L }
+                        ?.let { ageMs -> timeProvider.getDeviceElapsedRealtimeMillis() - ageMs },
                     // Entries written before the marker can hold flags received with an assignment token.
                     reuseExcluded = it.assignmentAuthorized != false
                 ).let { state ->

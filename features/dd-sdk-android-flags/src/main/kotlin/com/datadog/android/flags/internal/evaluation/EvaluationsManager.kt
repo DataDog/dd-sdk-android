@@ -456,8 +456,6 @@ internal class EvaluationsManager(
                 if (timeoutFallback != null) acceptedTimeoutFallback = null
                 if (authorizationRejected) {
                     assignmentAuthorization.onAuthorizationRejected(request.assignmentAuthorization)
-                    // The server refused these assignments: the next request asks it again.
-                    flagsRepository.excludeFromReuse()
                 }
                 val installedContext = fallbackContext(request, cachedContext)
                 val fallback = assignmentAuthorization.fallback(
@@ -465,6 +463,9 @@ internal class EvaluationsManager(
                     installedContext,
                     experimentationOptOut.enabled
                 )
+                // The server refused these assignments: the next request asks it again. Exclude the flags after the
+                // fallback reads them, so flags that the local cache installs during the failure are excluded too.
+                if (authorizationRejected) flagsRepository.excludeFromReuse()
                 if (fallback.usable) {
                     if (fallback.authorizationProtected) {
                         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)

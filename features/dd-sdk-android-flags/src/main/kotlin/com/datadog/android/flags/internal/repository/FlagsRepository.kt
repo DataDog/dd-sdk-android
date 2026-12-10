@@ -19,6 +19,8 @@ internal interface FlagsRepository {
      * Installs memory only. The caller must complete storage and notifications outside its locks.
      *
      * [requestTime] is when the SDK sent the request for [flags]; null uses the time of the installation.
+     * [assignmentAuthorized] is true when [flags] were received with an assignment token. Such flags never replace a
+     * request, so the default is true.
      */
     fun installFlagsAndContext(
         context: EvaluationContext,
@@ -26,7 +28,7 @@ internal interface FlagsRepository {
         obfuscation: FlagKeyObfuscation? = null,
         observeFullEvaluationData: Boolean = false,
         requestTime: RequestTime? = null,
-        assignmentAuthorized: Boolean = false
+        assignmentAuthorized: Boolean = true
     ): FlagsInstallation
 
     /** Waits for initial persistence loading, up to the repository's timeout. Call without holding locks. */

@@ -165,14 +165,35 @@ internal class FlagsFeatureTest {
     // region refetchAfter
 
     @Test
-    fun `M warn W onInitialize() {refetchAfter not less than staleAfter}`(
-        @LongForgery(min = 1L, max = 86_400_000L) fakeStaleAfterMs: Long,
-        @LongForgery(min = 0L, max = 86_400_000L) fakeExtraMs: Long
+    fun `M warn W onInitialize() {refetchAfter equal to staleAfter}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeStaleAfterMs: Long
     ) {
         // Given
         val configuration = FlagsConfiguration.Builder()
             .staleAfter(fakeStaleAfterMs)
-            .refetchAfter(fakeStaleAfterMs + fakeExtraMs)
+            .refetchAfter(fakeStaleAfterMs)
+            .build()
+
+        // When
+        FlagsFeature(mockSdkCore, configuration).onInitialize(mockContext)
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            FlagsFeature.REFETCH_AFTER_NOT_LESS_THAN_LIMIT_MESSAGE
+        )
+    }
+
+    @Test
+    fun `M warn W onInitialize() {refetchAfter greater than expireAfter, no staleAfter}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeExpireAfterMs: Long,
+        @LongForgery(min = 1L, max = 86_400_000L) fakeExtraMs: Long
+    ) {
+        // Given
+        val configuration = FlagsConfiguration.Builder()
+            .expireAfter(fakeExpireAfterMs)
+            .refetchAfter(fakeExpireAfterMs + fakeExtraMs)
             .build()
 
         // When
@@ -199,6 +220,28 @@ internal class FlagsFeatureTest {
             InternalLogger.Level.WARN,
             InternalLogger.Target.USER,
             FlagsFeature.REFETCH_AFTER_WITHOUT_LIMIT_MESSAGE
+        )
+    }
+
+    @Test
+    fun `M not warn W onInitialize() {refetchAfter Long MAX_VALUE, staleAfter set}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeStaleAfterMs: Long
+    ) {
+        // Given
+        val configuration = FlagsConfiguration.Builder()
+            .staleAfter(fakeStaleAfterMs)
+            .refetchAfter(Long.MAX_VALUE)
+            .build()
+
+        // When
+        FlagsFeature(mockSdkCore, configuration).onInitialize(mockContext)
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            { it.contains("refetchAfter") },
+            mode = never()
         )
     }
 

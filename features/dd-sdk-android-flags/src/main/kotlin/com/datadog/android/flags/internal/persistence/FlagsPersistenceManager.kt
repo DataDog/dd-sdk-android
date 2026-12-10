@@ -49,7 +49,7 @@ internal class FlagsPersistenceManager(
         callback: DataStoreWriteCallback? = null,
         obfuscation: FlagKeyObfuscation? = null,
         observeFullEvaluationData: Boolean = false,
-        assignmentAuthorized: Boolean = false
+        assignmentAuthorized: Boolean = true
     ) {
         val entry = FlagsStateEntry(
             evaluationContext = context,

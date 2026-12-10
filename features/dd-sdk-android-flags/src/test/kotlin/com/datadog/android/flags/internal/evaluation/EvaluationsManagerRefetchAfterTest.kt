@@ -15,6 +15,8 @@ import com.datadog.android.api.storage.datastore.DataStoreReadCallback
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.persistence.datastore.DataStoreContent
 import com.datadog.android.flags.EvaluationContextCallback
+import com.datadog.android.flags.ExperimentationOptOutMode
+import com.datadog.android.flags.FlagsContextSupersededException
 import com.datadog.android.flags.internal.FlagsStateManager
 import com.datadog.android.flags.internal.model.FlagsStateEntry
 import com.datadog.android.flags.internal.model.PrecomputedAssignments
@@ -25,6 +27,8 @@ import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResponse
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResult
 import com.datadog.android.flags.internal.repository.AgeLimit
 import com.datadog.android.flags.internal.repository.DefaultFlagsRepository
+import com.datadog.android.flags.internal.repository.FlagsRepository
+import com.datadog.android.flags.internal.repository.FlagsReuse
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
@@ -315,6 +319,20 @@ internal class EvaluationsManagerRefetchAfterTest {
     }
 
     @Test
+    fun `M send a request W updateEvaluationsForContext() {device clock set back after the persisted load}`() {
+        // Given
+        val testedManager = createManager()
+        loadPersisted(ageMs = 1L)
+        fakeElapsedMs += REFETCH_AFTER_MS
+
+        // When
+        testedManager.updateEvaluationsForContext(fakeContext)
+
+        // Then
+        verifyRequests(1)
+    }
+
+    @Test
     fun `M send a request W updateEvaluationsForContext() {persisted flags past staleAfter}`(
         @LongForgery(min = 1L, max = REFETCH_AFTER_MS - 1L) fakeStaleAfterMs: Long
     ) {
@@ -372,6 +390,99 @@ internal class EvaluationsManagerRefetchAfterTest {
         // Then
         verifyRequests(1)
         mockInternalLogger.verifyReuseMiss("cache_read_timeout", ageMs = null)
+    }
+
+    @Test
+    fun `M count the age from the request W updateEvaluationsForContext() {slow response}`(
+        @LongForgery(min = 1L, max = REFETCH_AFTER_MS - 1L) fakeResponseDurationMs: Long
+    ) {
+        // Given
+        val testedManager = createManager()
+        loadPersisted(entry = null)
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doAnswer {
+            advanceClocks(fakeResponseDurationMs)
+            PrecomputedAssignmentsResponse(RESPONSE_JSON, null)
+        }
+        testedManager.updateEvaluationsForContext(fakeContext)
+        advanceClocks(REFETCH_AFTER_MS - fakeResponseDurationMs)
+
+        // When
+        testedManager.updateEvaluationsForContext(fakeContext)
+
+        // Then
+        verifyRequests(2)
+    }
+
+    @Test
+    fun `M send a request W updateEvaluationsForContext() {flags no longer reusable at the check under the lock}`() {
+        // Given
+        val testedManager = createManager(
+            wrapRepository = { delegate ->
+                var calls = 0
+                object : FlagsRepository by delegate {
+                    override fun reusableFlags(context: EvaluationContext, refetchAfterMs: Long): FlagsReuse =
+                        if (calls++ == 0) FlagsReuse.Hit(0L) else delegate.reusableFlags(context, refetchAfterMs)
+                }
+            }
+        )
+        loadPersisted(entry = null)
+
+        // When
+        testedManager.updateEvaluationsForContext(fakeContext)
+
+        // Then
+        verifyRequests(1)
+    }
+
+    @Test
+    fun `M cancel the initialization timeout W updateEvaluationsForContext() {stored flags reused}`(
+        @LongForgery(min = 1L, max = 60_000L) fakeTimeoutMs: Long
+    ) {
+        // Given
+        var cancelled = false
+        val testedManager = createManager(
+            initializationTimeoutMs = fakeTimeoutMs,
+            initializationTimeoutScheduler = { _, _ -> { cancelled = true } }
+        )
+        loadPersisted(ageMs = 1L)
+
+        // When
+        testedManager.updateEvaluationsForContext(fakeContext, mockCallback)
+
+        // Then
+        verifyRequests(0)
+        assertThat(cancelled).isTrue()
+        verify(mockCallback).onSuccess()
+        verify(mockCallback, never()).onFailure(any())
+    }
+
+    @Test
+    fun `M complete as superseded W updateEvaluationsForContext() {newer request before the check under the lock}`(
+        forge: Forge
+    ) {
+        // Given
+        lateinit var testedManager: EvaluationsManager
+        val newerContext = fakeContext.copy(attributes = fakeContext.attributes + (forge.aString() to forge.aString()))
+        testedManager = createManager(
+            experimentationOptOut = ExperimentationOptOut(ExperimentationOptOutMode.IMMEDIATE),
+            wrapRepository = { delegate ->
+                var calls = 0
+                object : FlagsRepository by delegate {
+                    override fun reusableFlags(context: EvaluationContext, refetchAfterMs: Long): FlagsReuse {
+                        if (calls++ == 0) testedManager.prepare(newerContext)
+                        return delegate.reusableFlags(context, refetchAfterMs)
+                    }
+                }
+            }
+        )
+        loadPersisted(ageMs = 1L)
+
+        // When
+        testedManager.updateEvaluationsForContext(fakeContext, mockCallback)
+
+        // Then
+        verifyRequests(0)
+        verify(mockCallback).onFailure(isA<FlagsContextSupersededException>())
     }
 
     // endregion
@@ -451,6 +562,46 @@ internal class EvaluationsManagerRefetchAfterTest {
         verifyRequests(1)
     }
 
+    @Test
+    fun `M send a request W updateEvaluationsForContext() {persisted flags load after an authorization rejection}`() {
+        // Given
+        val testedManager = createManager()
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), isA<Diagnostics>(), any())) doReturn
+            PrecomputedAssignmentsResult.AuthorizationRejected
+        val tokenContext = fakeContext.copy(attributes = fakeContext.attributes + (TOKEN_ATTRIBUTE to TOKEN))
+        testedManager.updateEvaluationsForContext(tokenContext)
+        loadPersisted(ageMs = 1L)
+
+        // When
+        testedManager.updateEvaluationsForContext(fakeContext)
+
+        // Then
+        verifyRequests(1)
+    }
+
+    @Test
+    fun `M send a request after a restart W updateEvaluationsForContext() {flags received with an assignment token}`() {
+        // Given
+        createManager().apply {
+            loadPersisted(entry = null)
+            updateEvaluationsForContext(
+                fakeContext.copy(attributes = fakeContext.attributes + (TOKEN_ATTRIBUTE to TOKEN))
+            )
+        }
+        val savedEntry = argumentCaptor<FlagsStateEntry> {
+            verify(mockDataStore).setValue(any(), capture(), any(), anyOrNull(), any())
+        }.lastValue
+        val testedManager = createManager()
+        loadPersisted(entry = savedEntry)
+
+        // When
+        testedManager.updateEvaluationsForContext(fakeContext)
+
+        // Then
+        assertThat(savedEntry.assignmentAuthorized).isTrue()
+        verifyRequests(1)
+    }
+
     // endregion
 
     // region logs
@@ -478,7 +629,11 @@ internal class EvaluationsManagerRefetchAfterTest {
     private fun createManager(
         refetchAfterMs: Long = REFETCH_AFTER_MS,
         staleAfterMs: Long? = null,
-        expireAfterMs: Long? = null
+        expireAfterMs: Long? = null,
+        initializationTimeoutMs: Long? = null,
+        initializationTimeoutScheduler: InitializationTimeoutScheduler = InitializationTimeoutScheduler { _, _ -> {} },
+        experimentationOptOut: ExperimentationOptOut = ExperimentationOptOut(),
+        wrapRepository: (FlagsRepository) -> FlagsRepository = { it }
     ): EvaluationsManager {
         repository = DefaultFlagsRepository(
             featureSdkCore = mockSdkCore,
@@ -493,13 +648,13 @@ internal class EvaluationsManagerRefetchAfterTest {
             sdkCore = mockSdkCore,
             executorService = mockExecutorService,
             internalLogger = mockInternalLogger,
-            flagsRepository = repository,
+            flagsRepository = wrapRepository(repository),
             assignmentsReader = mockAssignmentsReader,
             precomputeMapper = mockPrecomputeMapper,
             flagStateManager = mockFlagsStateManager,
-            initializationTimeoutMs = null,
-            initializationTimeoutScheduler = { _, _ -> {} },
-            experimentationOptOut = ExperimentationOptOut(),
+            initializationTimeoutMs = initializationTimeoutMs,
+            initializationTimeoutScheduler = initializationTimeoutScheduler,
+            experimentationOptOut = experimentationOptOut,
             expireAfterMs = expireAfterMs,
             staleAfterMs = staleAfterMs,
             refetchAfterMs = refetchAfterMs
