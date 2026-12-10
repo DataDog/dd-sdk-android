@@ -6,6 +6,7 @@
 
 package com.datadog.android.flags.internal.rules
 
+import com.datadog.android.flags.internal.isWellFormedUnicode
 import com.datadog.android.flags.internal.rules.UfcCondition.Kind
 
 /**
@@ -240,7 +241,7 @@ internal class RulesPartitionCoordinates(
         val text = RulesValues.toConditionString(value)
         val isTargetingKey = session.prepared.configuration.attributes[key.attributeIndex].kind is
             UfcAttributeReference.Kind.TargetingKey
-        val shard = text?.takeIf { RulesHashes.isWellFormed(it) }?.let {
+        val shard = text?.takeIf { it.isWellFormedUnicode() }?.let {
             RulesHashes.md5Shard(key.salt, it, key.totalShards)
         }
         failure = when {
@@ -248,7 +249,7 @@ internal class RulesPartitionCoordinates(
                 RulesErrorCode.TARGETING_KEY_MISSING,
                 "Targeting key is required for split evaluation"
             )
-            text == null || !RulesHashes.isWellFormed(text) -> RulesResolution.Failed(
+            text == null || !text.isWellFormedUnicode() -> RulesResolution.Failed(
                 RulesErrorCode.INVALID_CONTEXT,
                 "Evaluation context is missing a required partition attribute"
             )
