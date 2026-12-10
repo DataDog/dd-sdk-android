@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+  ~ This product includes software developed at Datadog (https://www.datadoghq.com/).
+  ~ Copyright 2016-Present Datadog, Inc.
+  -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- LiteRT needs API 24. Without this, an app that supports API 23 could not add the module at all; on API 23
+         the detector finds LiteRT's native library unloadable and every detection fails closed. -->
+    <uses-sdk tools:overrideLibrary="com.google.ai.edge.litert, com.google.ai.edge.litert.impl" />
+
+</manifest>
