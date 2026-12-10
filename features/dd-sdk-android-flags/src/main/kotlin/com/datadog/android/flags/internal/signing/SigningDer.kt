@@ -8,7 +8,7 @@ package com.datadog.android.flags.internal.signing
 
 /**
  * The DER identifier and length octets that the signing certificate profile uses. DER is the Distinguished Encoding
- * Rules of ITU-T X.690: the one canonical binary encoding of an ASN.1 value, which X.509 certificates use.
+ * Rules of ITU-T X.690: it gives exactly one encoding for each ASN.1 value, and X.509 certificates use it.
  */
 internal object DerTag {
     // Universal tags (X.690 §8.1.2, X.680 §8.4).

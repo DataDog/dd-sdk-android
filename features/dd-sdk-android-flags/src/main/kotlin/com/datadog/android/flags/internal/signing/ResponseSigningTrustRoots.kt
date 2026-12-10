@@ -32,8 +32,8 @@ internal object ResponseSigningTrustRoots {
 
     /**
      * `CN=Datadog Customer Signing Root CA - staging`, padded base64 DER (DER: the X.690 Distinguished Encoding Rules).
-     * A root CA certificate is public data, not a secret: it holds only the public key and the CA name. The SDK pins
-     * it, as TLS pinning pins a public key, so that only a chain to this root gives a leaf key that the SDK uses.
+     * A root CA certificate is public data, not a secret: it holds no private key. The chain verifier pins it outside
+     * the system trust store, so that verifyChain returns a leaf key only for a chain that ends at this root.
      * SHA-256 of the DER: `0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934`.
      * Subject key identifier: `aa5e91e52cdb130d175eed1010a501c0ef45d60d`. Valid from 2026-11-19 to 2036-11-16.
      */
