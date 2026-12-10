@@ -68,7 +68,7 @@ internal class RulesPreparedConfiguration(val configuration: RulesConfiguration)
             else -> flag.allocations.firstNotNullOfOrNull { allocationError(it) }
         }
         return if (error == null) {
-            PreparedFlag.Valid(flag, flag.allocations.map(::PreparedAllocation))
+            PreparedFlag.Valid(flag, flag.allocations.map { PreparedAllocation(it) })
         } else {
             PreparedFlag.Invalid(error)
         }

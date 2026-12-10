@@ -492,7 +492,6 @@ datadog:
       - "kotlin.ByteArray.isNotEmpty()"
       - "kotlin.ByteArray.joinToString(kotlin.CharSequence, kotlin.CharSequence, kotlin.CharSequence, kotlin.Int, kotlin.CharSequence, kotlin.Function1?)"
       - "kotlin.arrayOf(kotlin.Array)"
-      - "kotlin.collections.Map.get(kotlin.Any?)"
       - "kotlin.collections.arrayListOf()"
       - "kotlin.collections.ArrayDeque.addLast(java.lang.Runnable)"
       - "kotlin.collections.ArrayDeque.addLast(kotlin.Function0)"
@@ -601,6 +600,7 @@ datadog:
       - "kotlin.collections.Map.filterValues(kotlin.Function1)"
       - "kotlin.collections.Map.forEach(kotlin.Function1)"
       - "kotlin.collections.Map.forEach(kotlin.Function1)" # one of our usage is with <*, *> which doesn't get captured
+      - "kotlin.collections.Map.get(kotlin.Any?)"
       - "kotlin.collections.Map.get(kotlin.String)"
       - "kotlin.collections.Map.get(kotlin.String?)"
       - "kotlin.collections.Map.ifEmpty(kotlin.Function0)"

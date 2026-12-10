@@ -61,7 +61,7 @@ internal object RulesValues {
      * become infinite or zero. Whitespace, hexadecimal and digit separators are not numbers.
      */
     fun parseNumber(text: String): Double? {
-        val special = text.lowercase(Locale.ROOT)
+        val special = text.lowercase(Locale.US)
         return when {
             DECIMAL_NUMBER.matches(text) -> text.toDoubleOrNull()
             SPECIAL_NUMBER.matches(special) -> when {
