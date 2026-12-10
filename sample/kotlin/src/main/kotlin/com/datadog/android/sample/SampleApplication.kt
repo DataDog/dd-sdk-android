@@ -49,6 +49,7 @@ import com.datadog.android.sample.image.CoilImageLoader
 import com.datadog.android.sample.image.FrescoImageLoader
 import com.datadog.android.sample.image.PicassoImageLoader
 import com.datadog.android.sample.user.UserFragment
+import com.datadog.android.sessionreplay.ExperimentalSessionReplayApi
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplay
 import com.datadog.android.sessionreplay.SessionReplayConfiguration
@@ -57,6 +58,7 @@ import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.compose.ComposeExtensionSupport
 import com.datadog.android.sessionreplay.material.MaterialExtensionSupport
+import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
 import com.datadog.android.timber.DatadogTree
 import com.datadog.android.trace.ApmNetworkInstrumentationConfiguration
 import com.datadog.android.trace.DatadogTracing
@@ -314,6 +316,7 @@ class SampleApplication : Application() {
         Logs.enable(logsConfig)
     }
 
+    @OptIn(ExperimentalSessionReplayApi::class)
     private fun initializeSessionReplay() {
         val shouldReportPrivacyAttributes = SecureRandom().nextInt(100) < PRIVACY_ATTRIBUTE_REPORTING_PCT
         val systemRequirementsConfiguration = SystemRequirementsConfiguration.Builder()
@@ -335,8 +338,12 @@ class SampleApplication : Application() {
             }
             .addExtensionSupport(MaterialExtensionSupport())
             .addExtensionSupport(ComposeExtensionSupport())
+            .addExtensionSupport(TextDetectionExtensionSupport())
             .setSystemRequirements(systemRequirementsConfiguration)
             .setHeatmapsEnabled(true)
+            .setCompositionTreeRecordingEnabled(
+                Preferences.defaultPreferences(this).isCompositionPipelineEnabled()
+            )
             .build()
         SessionReplay.enable(sessionReplayConfig)
     }
