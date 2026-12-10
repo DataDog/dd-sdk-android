@@ -466,6 +466,30 @@ internal class RumSessionScopeTest {
 
         // Then
         assertSessionNotRenewed(stoppedSessionId)
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.TRACKED)
+    }
+
+    @Test
+    fun `M keep stopped session tracked W handleEvent() {interaction, then non-interaction event}`(
+        forge: Forge
+    ) {
+        // Given
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        testedScope.handleEvent(stopSessionEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        advanceTimeByMs(TEST_SLEEP_MS * 2)
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        advanceTimeByMs(TEST_SLEEP_MS * 2)
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.WebViewEvent(currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.TRACKED)
     }
 
     @Test
@@ -756,6 +780,12 @@ internal class RumSessionScopeTest {
         assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.BACKGROUND_LAUNCH)
         assertThat(context.applicationId).isEqualTo(fakeParentContext.applicationId)
         assertThat(context.viewId).isEqualTo(fakeParentContext.viewId)
+        verify(mockSessionEndedMetricDispatcher).startMetric(
+            eq(context.sessionId),
+            eq(RumSessionStartReason.BACKGROUND_LAUNCH),
+            any(),
+            any()
+        )
     }
 
     @Test
@@ -1250,6 +1280,175 @@ internal class RumSessionScopeTest {
             .isNotEqualTo(RumContext.NULL_UUID)
         assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
         assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.INACTIVITY_TIMEOUT)
+    }
+
+    @Test
+    fun `M start session with USER_APP_LAUNCH W handleEvent(AppStartEvent) {no session}`(
+        forge: Forge
+    ) {
+        // When
+        testedScope.handleEvent(appStartEvent(forge), fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        assertSessionStarted(previousSessionId = RumContext.NULL_UUID, reason = RumSessionStartReason.USER_APP_LAUNCH)
+    }
+
+    @Test
+    fun `M renew session with INACTIVITY_TIMEOUT W handleEvent(AppStartEvent) {expired}`(
+        forge: Forge
+    ) {
+        // Given
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val expiredSessionId = testedScope.sessionId
+        advanceTimeByMs(TEST_INACTIVITY_MS)
+
+        // When
+        testedScope.handleEvent(appStartEvent(forge), fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        assertSessionStarted(previousSessionId = expiredSessionId, reason = RumSessionStartReason.INACTIVITY_TIMEOUT)
+        assertSessionKeptAfterNonInteractionEvent()
+    }
+
+    @Test
+    fun `M renew session with INACTIVITY_TIMEOUT W handleEvent(SdkInit) {foreground, expired}`(
+        forge: Forge
+    ) {
+        // Given
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val expiredSessionId = testedScope.sessionId
+        advanceTimeByMs(TEST_INACTIVITY_MS)
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.SdkInit(isAppInForeground = true, eventTime = currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertSessionStarted(previousSessionId = expiredSessionId, reason = RumSessionStartReason.INACTIVITY_TIMEOUT)
+        assertSessionKeptAfterNonInteractionEvent()
+    }
+
+    @Test
+    fun `M renew session with BACKGROUND_LAUNCH W handleEvent(SdkInit) {background, expired, background tracking}`(
+        forge: Forge
+    ) {
+        // Given
+        initializeTestedScope(backgroundTrackingEnabled = true)
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val expiredSessionId = testedScope.sessionId
+        advanceTimeByMs(TEST_INACTIVITY_MS)
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.SdkInit(isAppInForeground = false, eventTime = currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertSessionStarted(previousSessionId = expiredSessionId, reason = RumSessionStartReason.BACKGROUND_LAUNCH)
+    }
+
+    @Test
+    fun `M expire session W handleEvent(SdkInit) {background, expired, no background tracking}`(
+        forge: Forge
+    ) {
+        // Given
+        initializeTestedScope(backgroundTrackingEnabled = false)
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val expiredSessionId = testedScope.sessionId
+        advanceTimeByMs(TEST_INACTIVITY_MS)
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.SdkInit(isAppInForeground = false, eventTime = currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertThat(testedScope.sessionId).isEqualTo(expiredSessionId)
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.EXPIRED)
+    }
+
+    @Test
+    fun `M renew session with INACTIVITY_TIMEOUT W handleEvent(StartView) {expired and timed out}`(
+        forge: Forge
+    ) {
+        // Given
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val expiredSessionId = testedScope.sessionId
+        advanceTimeByMs(TEST_MAX_DURATION_MS)
+
+        // When
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        assertSessionStarted(previousSessionId = expiredSessionId, reason = RumSessionStartReason.INACTIVITY_TIMEOUT)
+    }
+
+    @Test
+    fun `M keep the renewed session W handleEvent() {background launch, then non-interaction event}`(
+        forge: Forge
+    ) {
+        // Given
+        initializeTestedScope(backgroundTrackingEnabled = true)
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        advanceTimeByMs(TEST_INACTIVITY_MS)
+        val fakeBackgroundEvent = forge.anElementFrom(forge.addErrorEvent(), forge.startResourceEvent())
+        testedScope.handleEvent(fakeBackgroundEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val renewedSessionId = testedScope.sessionId
+        advanceTimeByMs(TEST_SLEEP_MS)
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.WebViewEvent(currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertThat(testedScope.sessionId).isEqualTo(renewedSessionId)
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.TRACKED)
+    }
+
+    @Test
+    fun `M expire session W handleEvent() {max duration renewal from a non-interaction event, then inactivity}`(
+        forge: Forge
+    ) {
+        // Given
+        initializeTestedScope(backgroundTrackingEnabled = false)
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val timedOutSessionId = testedScope.sessionId
+        advanceTimeByMs(TEST_SLEEP_MS)
+        testedScope.handleEvent(
+            RumRawEvent.SessionExpiryCheck(currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        assertSessionStarted(previousSessionId = timedOutSessionId, reason = RumSessionStartReason.MAX_DURATION)
+        val renewedSessionId = testedScope.sessionId
+        advanceTimeByMs(TEST_SLEEP_MS * 2)
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.WebViewEvent(currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertThat(testedScope.sessionId).isEqualTo(renewedSessionId)
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.EXPIRED)
     }
 
     // endregion
@@ -2419,6 +2618,32 @@ internal class RumSessionScopeTest {
         stubTimeProvider.elapsedRealtimeNs += TimeUnit.MILLISECONDS.toNanos(ms)
         stubTimeProvider.deviceTimestampMs += ms
         // elapsedTimeNs intentionally NOT advanced — mirrors CLOCK_MONOTONIC during sleep
+    }
+
+    private fun appStartEvent(forge: Forge): RumRawEvent.AppStartEvent {
+        return RumRawEvent.AppStartEvent(scenario = forge.anElementFrom(testScenarios()), eventTime = currentFakeTime())
+    }
+
+    private fun assertSessionStarted(previousSessionId: String, reason: RumSessionStartReason) {
+        val sessionId = testedScope.sessionId
+        assertThat(sessionId).isNotEqualTo(previousSessionId).isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(testedScope.getRumContext().sessionStartReason).isEqualTo(reason)
+        verify(mockSessionEndedMetricDispatcher).startMetric(eq(sessionId), eq(reason), any(), any())
+    }
+
+    // A non-interaction event shortly after keeps the session only if the last interaction time was refreshed
+    private fun assertSessionKeptAfterNonInteractionEvent() {
+        val sessionId = testedScope.sessionId
+        advanceTimeByMs(TEST_SLEEP_MS)
+        testedScope.handleEvent(
+            RumRawEvent.WebViewEvent(currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        assertThat(testedScope.sessionId).isEqualTo(sessionId)
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.TRACKED)
     }
 
     private fun stopSessionEvent(): RumRawEvent.StopSession {
