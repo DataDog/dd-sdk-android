@@ -108,6 +108,12 @@ internal object Preferences {
             }
         }
 
+        fun isCompositionPipelineEnabled(): Boolean {
+            return PreferenceManager
+                .getDefaultSharedPreferences(applicationContext)
+                .getBoolean(PREF_COMPOSITION_PIPELINE, false)
+        }
+
         fun getImageLoader(): ImageLoaderType {
             val source = PreferenceManager
                 .getDefaultSharedPreferences(applicationContext)
@@ -184,6 +190,13 @@ internal object Preferences {
                 }
         }
 
+        fun setCompositionPipelineEnabled(enabled: Boolean) {
+            PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                .edit()
+                .putBoolean(PREF_COMPOSITION_PIPELINE, enabled)
+                .apply()
+        }
+
         private fun resolveConsentFromId(consentId: Int): TrackingConsent {
             return when (consentId) {
                 CONSENT_PENDING -> TrackingConsent.PENDING
@@ -213,6 +226,7 @@ internal object Preferences {
             private const val PREF_TRACKING_CONSENT = "tracking-consent"
             private const val PREF_LOCAL_DATA_SOURCE = "local-data-source"
             private const val PREF_IMAGE_LOADER = "image-loader"
+            private const val PREF_COMPOSITION_PIPELINE = "composition-pipeline"
 
             private const val CONSENT_PENDING = 0
             private const val CONSENT_GRANTED = 1
