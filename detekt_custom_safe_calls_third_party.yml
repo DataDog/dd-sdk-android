@@ -381,7 +381,6 @@ datadog:
       - "java.math.BigDecimal.toInt()"
       - "java.math.BigDecimal.toPlainString()"
       - "java.math.BigDecimal.unscaledValue()"
-      - "java.math.BigInteger.testBit(kotlin.Int)"
       - "java.math.BigInteger.toHexString()"
       - "java.math.BigInteger.toLong()"
       - "java.nio.ByteBuffer.duplicate()"

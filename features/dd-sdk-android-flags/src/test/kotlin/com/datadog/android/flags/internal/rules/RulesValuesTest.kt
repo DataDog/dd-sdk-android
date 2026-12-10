@@ -129,6 +129,10 @@ internal class RulesValuesTest {
             // Java's Double.toString on JDK 17 prints 1.15292150460684698E18 and 9.999999999999999E22.
             Arguments.of(Math.pow(2.0, 60.0), "1152921504606847000"),
             Arguments.of(1e23, "100000000000000000000000"),
+            // Ties between two shortest decimals: Rust goes away from zero, Java and JavaScript to the even digit.
+            Arguments.of(900_000_000_000_000.25, "900000000000000.3"),
+            Arguments.of(-900_000_000_000_000.25, "-900000000000000.3"),
+            Arguments.of(123_456_789_012_345.625, "123456789012345.63"),
             Arguments.of(Double.NaN, "NaN"),
             // JavaScript prints `Infinity` and `-Infinity`.
             Arguments.of(Double.POSITIVE_INFINITY, "inf"),

@@ -107,6 +107,8 @@ internal object RulesValues {
     /**
      * Returns the shortest decimal that reads back as the finite, nonzero [value], and the closest one to [value]
      * when two have that length. A shortest decimal is the nearest decimal below or above [value] at its length.
+     * Like Rust's `Display` for `f64`, which the server's evaluator uses, a tie goes away from zero:
+     * 900000000000000.25 is `900000000000000.3`, where Java and JavaScript give `900000000000000.2`.
      */
     @Suppress("UnsafeThirdPartyFunctionCall") // Safe: value is finite, and the decimals are never empty
     private fun shortestDecimal(value: Double): BigDecimal {
@@ -126,7 +128,7 @@ internal object RulesValues {
             }
             precision++
         }
-        return (shortest ?: exact.round(MathContext(MAX_SIGNIFICANT_DIGITS, RoundingMode.HALF_EVEN)))
+        return (shortest ?: exact.round(MathContext(MAX_SIGNIFICANT_DIGITS, RoundingMode.HALF_UP)))
             .stripTrailingZeros()
     }
 
@@ -137,8 +139,8 @@ internal object RulesValues {
         return when {
             comparison < 0 -> below
             comparison > 0 -> above
-            below.unscaledValue().testBit(0) -> above
-            else -> below
+            exact.signum() < 0 -> below
+            else -> above
         }
     }
 }
