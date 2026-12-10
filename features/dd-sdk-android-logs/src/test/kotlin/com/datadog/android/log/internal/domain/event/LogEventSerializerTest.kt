@@ -7,17 +7,23 @@
 package com.datadog.android.log.internal.domain.event
 
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.log.assertj.containsExtraAttributes
+import com.datadog.android.core.internal.utils.JsonSerializer
+import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.android.log.model.LogEvent
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.tools.unit.assertj.JsonObjectAssert
 import com.datadog.tools.unit.assertj.JsonObjectAssert.Companion.assertThat
 import com.datadog.tools.unit.forge.anException
+import com.google.gson.JsonArray
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
@@ -27,6 +33,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.quality.Strictness
+import java.util.Date
 import java.util.Locale
 
 @Extensions(
@@ -367,7 +374,7 @@ internal class LogEventSerializerTest {
             doesNotHaveField(KEY_USR_EMAIL)
         }
         containsExtraAttributes(
-            userInfo.additionalProperties.minus(LogEvent.Usr.RESERVED_PROPERTIES)
+            userInfo.additionalProperties.minus(LogEvent.Usr.RESERVED_PROPERTIES.toSet())
         )
     }
 
@@ -387,8 +394,27 @@ internal class LogEventSerializerTest {
             doesNotHaveField(KEY_ACCOUNT_NAME)
         }
         containsExtraAttributes(
-            accountInfo.additionalProperties.minus(LogEvent.Account.RESERVED_PROPERTIES)
+            accountInfo.additionalProperties.minus(LogEvent.Account.RESERVED_PROPERTIES.toSet())
         )
+    }
+
+    private fun JsonObjectAssert.containsExtraAttributes(attributes: Map<String, Any?>) {
+        attributes.filterKeys { it.isNotBlank() }.forEach { (key, value) ->
+            when (value) {
+                NULL_MAP_VALUE -> hasNullField(key)
+                null, is JsonNull -> hasNullField(key)
+                is Boolean -> hasField(key, value)
+                is Int -> hasField(key, value)
+                is Long -> hasField(key, value)
+                is Float -> hasField(key, value)
+                is Double -> hasField(key, value)
+                is String -> hasField(key, value)
+                is Date -> hasField(key, value.time)
+                is JsonArray, is JsonObject, is JSONArray, is JSONObject, is Iterable<*>, is Map<*, *> ->
+                    hasField(key, JsonSerializer.toJsonElement(value))
+                else -> hasField(key, value.toString())
+            }
+        }
     }
 
     private fun JsonObjectAssert.hasLoggerInfo(loggerInfo: LogEvent.Logger) {
