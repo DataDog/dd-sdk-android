@@ -79,26 +79,35 @@ internal class RulesFlagResolver(
      * Evaluates the condition at [index], or returns its outcome from an earlier evaluation for this flag. A condition
      * that does not match removes the prerequisites that it selected. Like the browser SDK, an earlier matching outcome
      * selects its prerequisites again: a condition that did not match since then may have removed them. The validator
-     * limited the nesting depth. The caller reads [RulesEvaluationSession.failure] after it.
+     * limited the nesting depth of each flag, and the session limits the conditions in progress across the
+     * prerequisites. The caller reads [RulesEvaluationSession.failure] after it.
      */
     private fun conditionOutcome(index: Int): ConditionOutcome {
         val cached = outcomes[index]
-        if (cached != null) {
-            cached.traces.forEach { frame.select(it) }
-            return cached
+        return when {
+            cached != null -> {
+                cached.traces.forEach { frame.select(it) }
+                cached
+            }
+            // Too many conditions in progress across the prerequisites: the session holds the failure.
+            !session.enterCondition(frame) -> ConditionOutcome.NO_MATCH
+            else -> {
+                // Evaluated here, not in another function, so that each nesting level takes one frame less.
+                val checkpoint = frame.checkpoint()
+                val outcome = when (val kind = configuration.conditions[index].kind) {
+                    is Kind.AllOf -> allOf(kind.operands.conditionIndexes)
+                    is Kind.AnyOf -> anyOf(kind.operands.conditionIndexes)
+                    is Kind.FlagEvaluationStringMembership -> flagEvaluation(kind.condition)
+                    null -> ConditionOutcome.NO_MATCH
+                    else -> ConditionOutcome.of(session.matcher.matches(kind))
+                }
+                if (!outcome.matches) frame.rollback(checkpoint)
+                // A failure ends the evaluation of the flag, so its outcome is never read again.
+                if (session.failure == null) outcomes[index] = outcome
+                session.exitCondition()
+                outcome
+            }
         }
-        val checkpoint = frame.checkpoint()
-        val outcome = when (val kind = configuration.conditions[index].kind) {
-            is Kind.AllOf -> allOf(kind.operands.conditionIndexes)
-            is Kind.AnyOf -> anyOf(kind.operands.conditionIndexes)
-            is Kind.FlagEvaluationStringMembership -> flagEvaluation(kind.condition)
-            null -> ConditionOutcome.NO_MATCH
-            else -> ConditionOutcome.of(session.matcher.matches(kind))
-        }
-        if (!outcome.matches) frame.rollback(checkpoint)
-        // A failure ends the evaluation of the flag, so its outcome is never read again.
-        if (session.failure == null) outcomes[index] = outcome
-        return outcome
     }
 
     /**
