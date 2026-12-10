@@ -101,18 +101,21 @@ internal class RulesFlagResolver(
         return outcome
     }
 
-    /** Matches when every operand matches, with the prerequisites that they all selected. */
+    /**
+     * Matches when every operand matches, with the prerequisites that they all selected. Each trace is kept once:
+     * operands that share a condition would otherwise repeat its traces, and double them at each level of the graph.
+     */
     private fun allOf(indexes: List<Int>): ConditionOutcome {
-        var traces = emptyList<List<String>>()
+        val traces = linkedSetOf<List<String>>()
         val matches = indexes.all { child ->
             val outcome = if (session.failure == null) conditionOutcome(child) else ConditionOutcome.NO_MATCH
-            if (outcome.traces.isNotEmpty()) traces = traces + outcome.traces
+            traces.addAll(outcome.traces)
             outcome.matches && session.failure == null
         }
         return when {
             !matches -> ConditionOutcome.NO_MATCH
             traces.isEmpty() -> ConditionOutcome.MATCH
-            else -> ConditionOutcome(matches = true, traces = traces)
+            else -> ConditionOutcome(matches = true, traces = traces.toList())
         }
     }
 

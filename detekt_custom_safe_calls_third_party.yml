@@ -128,6 +128,8 @@ datadog:
       - "java.util.HashSet.isNotEmpty()"
       - "java.util.HashSet.remove(kotlin.String)"
       - "java.util.HashSet.toList()"
+      - "java.util.LinkedHashSet.addAll(kotlin.collections.Collection)"
+      - "java.util.LinkedHashSet.isEmpty()"
       - "java.util.LinkedList.add(android.view.View)"
       - "java.util.LinkedList.add(com.datadog.android.privacy.TrackingConsentProviderCallback)"
       - "java.util.LinkedList.add(com.datadog.android.sessionreplay.internal.recorder.Node)"
