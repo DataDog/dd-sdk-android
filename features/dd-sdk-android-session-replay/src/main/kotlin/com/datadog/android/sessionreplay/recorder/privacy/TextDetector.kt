@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.annotation.AnyThread
 import com.datadog.android.lint.InternalApi
+import java.util.concurrent.ScheduledExecutorService
 
 /**
  * SDK-internal extension point: finds the bounding boxes of visible text in a rasterized pixel
@@ -38,10 +39,37 @@ fun interface TextDetector {
      * fails closed (placeholder, never uploaded) whenever text presence can't be verified. The caller
      * does not depend on that: it also gives up on a detection that throws before reporting or takes
      * too long, and ignores any result that arrives after the first or after it gave up.
+     *
+     * The caller never recycles [bitmap], whatever [onComplete] reports: after a timeout a detector
+     * may still be reading it, which the caller cannot tell.
      */
     @InternalApi
     @AnyThread
     fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit)
+
+    /**
+     * The detector that one pipeline uses, which runs its work on [executor]. The executor belongs to
+     * that pipeline's SDK core and is shut down after [release] when Session Replay stops, so the
+     * detector creates no thread of its own. A configuration is built before any core exists and can
+     * be used by several, so each pipeline calls this once and keeps the detector that it gets back,
+     * with state of its own. A detector that needs no executor returns itself, as this default does.
+     */
+    @InternalApi
+    fun withExecutor(executor: ScheduledExecutorService): TextDetector = this
+
+    /**
+     * Releases what the detector holds, such as an on-device model's memory. Called when Session
+     * Replay stops, never while it may still record, on the detector that [withExecutor] returned. A
+     * detector that returns itself can outlive that stop, so it must stay usable: a later
+     * [detectTextRegions] call loads again what it needs. A detector that [withExecutor] made for one
+     * pipeline is not used again, but a capture that was still being built when Session Replay stopped
+     * can still ask it for a detection, which it may resolve to [TextDetectionOutcome.Unavailable]
+     * instead of loading again what it released. May be called more than once, must not block, and
+     * must not throw.
+     */
+    @InternalApi
+    @AnyThread
+    fun release() = Unit
 }
 
 /** The result of one [TextDetector.detectTextRegions] call. */

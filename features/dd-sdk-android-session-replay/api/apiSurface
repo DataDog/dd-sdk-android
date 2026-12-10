@@ -142,6 +142,8 @@ interface com.datadog.android.sessionreplay.recorder.mapper.WireframeMapper<T: a
   fun map(view: T, mappingContext: com.datadog.android.sessionreplay.recorder.MappingContext, asyncJobStatusCallback: com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback, internalLogger: com.datadog.android.api.InternalLogger): List<com.datadog.android.sessionreplay.model.MobileSegment.Wireframe>
 interface com.datadog.android.sessionreplay.recorder.privacy.TextDetector
   fun detectTextRegions(bitmap: android.graphics.Bitmap, onComplete: (TextDetectionOutcome) -> Unit)
+  fun withExecutor(executor: java.util.concurrent.ScheduledExecutorService): TextDetector
+  fun release()
 sealed interface com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
   class Detected : TextDetectionOutcome
     constructor(regions: List<android.graphics.Rect>)

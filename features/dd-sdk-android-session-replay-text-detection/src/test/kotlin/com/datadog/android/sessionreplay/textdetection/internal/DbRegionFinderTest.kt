@@ -1,0 +1,315 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.sessionreplay.textdetection.internal
+
+import android.graphics.Bitmap
+import com.datadog.android.sessionreplay.textdetection.internal.DbRegionFinder.Box
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.offset
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
+import java.nio.ByteBuffer
+import java.nio.FloatBuffer
+
+@ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+internal class DbRegionFinderTest {
+
+    @Mock
+    lateinit var mockBitmap: Bitmap
+
+    private val fakeInference = FakeInference()
+    private val testedFinder = DbRegionFinder(fakeInference)
+
+    @BeforeEach
+    fun `set up`() {
+        givenBitmap(width = TILE_W, height = TILE_H, pixel = 0)
+    }
+
+    @Test
+    fun `M find the box grown by the unclip distance W findBoxes() {one likely block}`() {
+        // Given
+        fakeInference.fill { block(100, 50, 140, 70, 0.9f) }
+
+        // When
+        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(result).containsExactly(Box(86, 36, 155, 85))
+    }
+
+    @Test
+    fun `M keep the box inside the bitmap W findBoxes() {block at the corner}`() {
+        // Given
+        fakeInference.fill { block(0, 0, 30, 20, 0.9f) }
+
+        // When
+        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(result).containsExactly(Box(0, 0, 44, 34))
+    }
+
+    @Test
+    fun `M find nothing W findBoxes() {nothing is likely}`() {
+        // Given
+        fakeInference.fill { }
+
+        // When
+        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(result).isEmpty()
+    }
+
+    @Test
+    fun `M ignore the group W findBoxes() {thinner than the minimum side}`() {
+        // Given
+        fakeInference.fill { block(100, 50, 101, 80, 0.9f) }
+
+        // When
+        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(result).isEmpty()
+    }
+
+    @Test
+    fun `M ignore the group W findBoxes() {less likely than the score threshold on average}`() {
+        // Given
+        fakeInference.fill { block(100, 50, 140, 70, 0.4f) }
+
+        // When
+        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(result).isEmpty()
+    }
+
+    @Test
+    fun `M find each group W findBoxes() {two separate blocks}`() {
+        // Given
+        fakeInference.fill {
+            block(20, 10, 60, 30, 0.9f)
+            block(200, 100, 260, 120, 0.9f)
+        }
+
+        // When
+        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(result).hasSize(2)
+        assertThat(result!![0].left).isLessThan(60)
+        assertThat(result[1].left).isGreaterThan(150)
+    }
+
+    @Test
+    fun `M run the network once per tile and offset the boxes by the tile W findBoxes() {wider than a tile}`() {
+        // Given
+        givenBitmap(width = 700, height = TILE_H, pixel = 0)
+        fakeInference.fill { block(100, 50, 140, 70, 0.9f) }
+
+        // When
+        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(fakeInference.runs).isEqualTo(3)
+        assertThat(result!!.map { it.left }).containsExactly(86, 342, 402)
+    }
+
+    @Test
+    fun `M run the network once per tile W findBoxes() {taller than a tile}`() {
+        // Given
+        givenBitmap(width = TILE_W, height = 320, pixel = 0)
+
+        // When
+        testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(fakeInference.runs).isEqualTo(3)
+    }
+
+    @Test
+    fun `M return null without running the network W findBoxes() {asked to stop before the first tile}`() {
+        // When
+        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { true }
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(fakeInference.runs).isEqualTo(0)
+    }
+
+    @Test
+    fun `M return null W findBoxes() {asked to stop between two tiles}`() {
+        // Given
+        givenBitmap(width = 700, height = TILE_H, pixel = 0)
+        var asked = 0
+
+        // When
+        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { ++asked > 1 }
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(fakeInference.runs).isEqualTo(1)
+    }
+
+    @Test
+    fun `M close the network W close()`() {
+        // When
+        testedFinder.close()
+
+        // Then
+        assertThat(fakeInference.closed).isTrue()
+    }
+
+    @Test
+    fun `M start tiles a step apart and the last one against the end W tileStarts() {side over the tile}`() {
+        // When
+        val result = DbRegionFinder.tileStarts(size = 1000, tile = 384, step = 256)
+
+        // Then
+        assertThat(result).containsExactly(0, 256, 512, 616)
+    }
+
+    @Test
+    fun `M use a single tile W tileStarts() {side within the tile}`() {
+        // When / Then
+        assertThat(DbRegionFinder.tileStarts(size = 100, tile = 384, step = 256)).containsExactly(0)
+        assertThat(DbRegionFinder.tileStarts(size = 384, tile = 384, step = 256)).containsExactly(0)
+    }
+
+    @Test
+    fun `M give transparent pixels white W findBoxes() {no opaque pixel}`() {
+        // When
+        testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(fakeInference.firstInput).isCloseTo((1f - 0.485f) / 0.229f, offset(0.001f))
+    }
+
+    @Test
+    fun `M give the area that the bitmap does not cover black W findBoxes() {light bitmap}`() {
+        // Given
+        givenBitmap(width = 100, height = 50, pixel = 0xFFE0E0E0.toInt())
+
+        // When
+        testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(fakeInference.rowEndInput).isCloseTo((0f - 0.485f) / 0.229f, offset(0.001f))
+    }
+
+    @Test
+    fun `M give the area that the bitmap does not cover white W findBoxes() {dark bitmap}`() {
+        // Given
+        givenBitmap(width = 100, height = 50, pixel = 0xFF202020.toInt())
+
+        // When
+        testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(fakeInference.rowEndInput).isCloseTo((1f - 0.485f) / 0.229f, offset(0.001f))
+    }
+
+    @Test
+    fun `M keep an opaque pixel as it is W findBoxes()`() {
+        // Given
+        whenever(mockBitmap.getPixels(any(), any(), any(), any(), any(), any(), any())) doAnswer {
+            (it.arguments[0] as IntArray).fill(0xFF336699.toInt())
+            Unit
+        }
+
+        // When
+        testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+
+        // Then
+        assertThat(fakeInference.firstInput).isCloseTo((0x33 / 255f - 0.485f) / 0.229f, offset(0.001f))
+    }
+
+    @Test
+    fun `M show the network the inverted color W findBoxes() {inverted}`() {
+        // Given
+        whenever(mockBitmap.getPixels(any(), any(), any(), any(), any(), any(), any())) doAnswer {
+            (it.arguments[0] as IntArray).fill(0xFF336699.toInt())
+            Unit
+        }
+
+        // When
+        testedFinder.findBoxes(mockBitmap, inverted = true) { false }
+
+        // Then
+        assertThat(fakeInference.firstInput).isCloseTo(((255 - 0x33) / 255f - 0.485f) / 0.229f, offset(0.001f))
+    }
+
+    @Test
+    fun `M pad with the inverted color W findBoxes() {inverted, light bitmap}`() {
+        // Given
+        givenBitmap(width = 100, height = 50, pixel = 0xFFFFFFFF.toInt())
+
+        // When
+        testedFinder.findBoxes(mockBitmap, inverted = true) { false }
+
+        // Then
+        assertThat(fakeInference.rowEndInput).isCloseTo((1f - 0.485f) / 0.229f, offset(0.001f))
+    }
+
+    private fun givenBitmap(width: Int, height: Int, pixel: Int) {
+        whenever(mockBitmap.width) doReturn width
+        whenever(mockBitmap.height) doReturn height
+        whenever(mockBitmap.getPixel(any(), any())) doReturn pixel
+    }
+
+    // A network that writes what [fill] puts in the tile, and counts what it is asked.
+    private class FakeInference : TileInference {
+        var runs = 0
+        var closed = false
+
+        // The first number that the network was given: the red channel of the top left pixel of the first tile.
+        var firstInput = Float.NaN
+
+        // The red channel of the last pixel of the first row of the first tile.
+        var rowEndInput = Float.NaN
+        private var fill: TileWriter.() -> Unit = {}
+
+        fun fill(block: TileWriter.() -> Unit) {
+            fill = block
+        }
+
+        override fun run(input: ByteBuffer, output: ByteBuffer) {
+            if (runs == 0) {
+                firstInput = input.asFloatBuffer().get(0)
+                rowEndInput = input.asFloatBuffer().get(CHANNELS * (TILE_W - 1))
+            }
+            runs++
+            val probabilities = output.asFloatBuffer()
+            for (i in 0 until TILE_W * TILE_H) probabilities.put(i, 0f)
+            TileWriter(probabilities).fill()
+        }
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    private class TileWriter(private val probabilities: FloatBuffer) {
+
+        fun block(left: Int, top: Int, right: Int, bottom: Int, probability: Float) {
+            for (y in top..bottom) {
+                for (x in left..right) probabilities.put(y * TILE_W + x, probability)
+            }
+        }
+    }
+}
