@@ -47,9 +47,9 @@ internal object ResponseSigningTrustRoots {
             "G3ksGZzZTkfOPxf0Zl1WOqmrgA=="
 
     /**
-     * The staging flags endpoint. [origin] is the origin of `DatadogSite.STAGING.getFlagsEndpoint("preview")`, the
-     * default flags endpoint of the SDK on staging; a unit test keeps the two equal. The origin is a literal on
-     * purpose: a pin must not change when the endpoint code changes. Production has no entry yet.
+     * The FFE staging flags server, which the SDK calls for [com.datadog.android.DatadogSite.STAGING]. [origin] is
+     * the origin of `DatadogSite.STAGING.getFlagsEndpoint("preview")`; a unit test keeps the two equal. The origin is
+     * a literal on purpose: a pin must not change when the endpoint code changes. Production has no entry yet.
      */
     val STAGING: ResponseSigningEnvironment = ResponseSigningEnvironment(
         origin = "https://preview.ff-cdn.datad0g.com",

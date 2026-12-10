@@ -129,6 +129,8 @@ internal class SigningDer private constructor(
         ): List<SigningDer> {
             val children = mutableListOf<SigningDer>()
             var offset = start
+            // The loop ends: each child moves offset forward by at least 2 bytes (tag and length), never past end,
+            // and each child uses one unit of the node budget.
             while (offset < end) {
                 val (child, childEnd) = parse(bytes, offset, end, depth + 1, nodeBudget)
                 children.add(child)
