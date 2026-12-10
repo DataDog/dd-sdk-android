@@ -9,17 +9,21 @@ package com.datadog.android.sessionreplay.textdetection.internal
 import android.graphics.Bitmap
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
+import java.util.concurrent.ScheduledExecutorService
 
 /**
  * The [TextDetector] that
  * [com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport] hands to a Session
  * Replay configuration. A configuration is built before any SDK core exists and can be used by
- * several, so this holds no thread, no network and no counter. Used without an executor of its own, it finds
- * no text, which resolves to [TextDetectionOutcome.Unavailable].
+ * several, so this holds no thread, no network and no counter: each pipeline calls [withExecutor] with
+ * an executor of its own core and gets a [DbTextDetector] with state of its own. Used without that,
+ * it finds no text, which resolves to [TextDetectionOutcome.Unavailable].
  */
 internal class UnboundDbTextDetector : TextDetector {
 
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
         onComplete(TextDetectionOutcome.Unavailable)
     }
+
+    override fun withExecutor(executor: ScheduledExecutorService): TextDetector = DbTextDetector(executor)
 }
