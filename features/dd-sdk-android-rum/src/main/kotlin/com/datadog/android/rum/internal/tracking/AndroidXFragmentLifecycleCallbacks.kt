@@ -9,7 +9,6 @@ package com.datadog.android.rum.internal.tracking
 import android.os.Bundle
 import android.view.View
 import androidx.annotation.MainThread
-import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
@@ -77,11 +76,9 @@ internal open class AndroidXFragmentLifecycleCallbacks(
     }
 
     private fun startGesturesTracking(f: Fragment) {
-        val context = f.context ?: return
-        if (f !is DialogFragment || !this::sdkCore.isInitialized) return
+        if (!this::sdkCore.isInitialized) return
 
-        rumFeature.actionTrackingStrategy.getGesturesTracker()
-            .startTracking(f.dialog?.window, context, sdkCore)
+        rumFeature.startDialogFragmentGesturesTracking(f, sdkCore)
     }
 
     @MainThread
