@@ -181,7 +181,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
     // An oversized entry is `certificate-size` before any decoding work beyond twice the limit.
     private fun certificateBytes(value: String, rule: String): ByteArray {
         v1Check(value.length <= base64Length(2 * MAX_CERTIFICATE_BYTES), CERTIFICATE_SIZE)
-        // The encoded length rounds up to whole 3-byte groups, so a value of that length decodes to up to 2 more bytes.
+        // The encoded length rounds up to whole 3-byte groups, so a value of that length can decode to 8,193 bytes.
         val bytes = canonicalBase64(value, 2 * MAX_CERTIFICATE_BYTES + 2, rule)
         v1Check(bytes.size <= MAX_CERTIFICATE_BYTES, CERTIFICATE_SIZE)
         return bytes
