@@ -53,6 +53,10 @@ import java.util.concurrent.TimeUnit
  * [TextDetectionOutcome.Unavailable]. That is the logger of the SDK core that owns the pipeline, so that the
  * cores which share the extension each keep their own "once".
  *
+ * A capture with transparent pixels is read over the backgrounds that [backgroundsOf] gives, which is two passes
+ * for text of both light and dark colors, with the regions of both reported. The timeout covers all of them, a
+ * small capture's two readings included.
+ *
  * The network is also closed once [idleReleaseMs] have passed without a detection, which frees its memory inside the
  * app. The process keeps most of it, so its footprint falls by only a few MiB. The time starts when the last
  * detection ends, and a later one restarts it. The check is never cancelled, as cancelling a task on [executor] is
@@ -71,6 +75,7 @@ internal class DbTextDetector(
     private val maxPixels: Long = DEFAULT_MAX_PIXELS,
     private val idleReleaseMs: Long = DEFAULT_IDLE_RELEASE_MS,
     private val finderFactory: () -> DbRegionFinder = { DbRegionFinder(LiteRtTileInference.load()) },
+    private val backgroundsOf: (Bitmap) -> List<Int?> = { TransparencyProfile.of(it).backgrounds() },
     private val internalLogger: InternalLogger,
     private val timeProvider: TimeProvider
 ) : TextDetector {
@@ -140,7 +145,7 @@ internal class DbTextDetector(
         if (released || cannotLoad) return TextDetectionOutcome.Unavailable
         return try {
             val deadlineNs = timeProvider.getDeviceElapsedTimeNanos() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-            detectReadings(bitmap) {
+            detectOverBackgrounds(bitmap) {
                 released || callback?.shouldStop() == true ||
                     timeProvider.getDeviceElapsedTimeNanos() - deadlineNs >= 0
             }
@@ -157,21 +162,29 @@ internal class DbTextDetector(
         }
     }
 
-    private fun detectReadings(bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome =
+    private fun detectOverBackgrounds(bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome =
         if (shouldStop()) {
             TextDetectionOutcome.Unavailable
         } else {
-            obtainFinder()?.let { readWith(it, bitmap, shouldStop) } ?: TextDetectionOutcome.Unavailable
+            obtainFinder()?.takeUnless { shouldStop() }?.let { readWith(it, bitmap, shouldStop) }
+                ?: TextDetectionOutcome.Unavailable
         }
 
-    // The capture as it is and, when it is small, with its colors inverted too, with the regions of both.
+    // One pass for each background that the transparency of the capture calls for, each in both colors when the
+    // capture is small, with the regions of all of them.
     private fun readWith(finder: DbRegionFinder, bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome {
         val readings = if (bitmap.isSmall()) AS_IS_AND_INVERTED else AS_IS
-        val found = readings.flatMap { inverted ->
-            val reading = if (shouldStop()) FindResult.Cancelled else finder.findBoxes(bitmap, inverted, shouldStop)
-            when (reading) {
-                is FindResult.Completed -> reading.regions
-                FindResult.Cancelled -> return TextDetectionOutcome.Unavailable
+        val found = backgroundsOf(bitmap).flatMap { background ->
+            readings.flatMap { inverted ->
+                val reading = if (shouldStop()) {
+                    FindResult.Cancelled
+                } else {
+                    finder.findBoxes(bitmap, background, inverted, shouldStop)
+                }
+                when (reading) {
+                    is FindResult.Completed -> reading.regions
+                    FindResult.Cancelled -> return TextDetectionOutcome.Unavailable
+                }
             }
         }
         return if (shouldStop() || (found.isEmpty() && bitmap.isTooSmallToTrust())) {
