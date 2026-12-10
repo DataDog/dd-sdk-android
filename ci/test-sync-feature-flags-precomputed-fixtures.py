@@ -100,6 +100,13 @@ class SnapshotTest(unittest.TestCase):
         snapshot = sync.snapshot(Path(self.temporary.name) / 'upstream', 'HEAD', spec)
         self.assertEqual(sorted(snapshot), ['SOURCE.json', 'generate.sh', 'nested/case.json', 'renamed.json'])
 
+    def test_tree_source_adds_mapped_files_from_outside_its_path(self):
+        # The rules-core source adds the configuration of its suite, which is outside evaluation-cases/.
+        spec = dict(self.tree_spec, files={'LICENSE': 'config/LICENSE'})
+        snapshot = sync.snapshot(Path(self.temporary.name) / 'upstream', 'HEAD', spec)
+        self.assertEqual(sorted(snapshot),
+                         ['SOURCE.json', 'config/LICENSE', 'corpus.json', 'generate.sh', 'nested/case.json'])
+
     def test_tree_source_rejects_symbolic_links(self):
         upstream = Path(self.temporary.name) / 'upstream'
         (upstream / 'response-signing/v1/link.json').symlink_to('corpus.json')
