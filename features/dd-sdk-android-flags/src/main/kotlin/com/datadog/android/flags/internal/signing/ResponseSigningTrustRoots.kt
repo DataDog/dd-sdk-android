@@ -19,13 +19,21 @@ internal data class ResponseSigningEnvironment(
     val origin: String?,
     val roots: List<String>,
     val leafHost: String
-)
+) {
+    /**
+     * The [signingAnchor] of each root that can be read, in pin order. The roots are build constants, so the SDK
+     * parses each one once, on the first request header, and not on each request.
+     */
+    val anchors: List<String> by lazy { roots.mapNotNull { ResponseSigningTrustRoots.anchor(it) } }
+}
 
 /** The pinned trust anchors, per endpoint. Responses never supply or replace them. */
 internal object ResponseSigningTrustRoots {
 
     /**
-     * `CN=Datadog Customer Signing Root CA - staging`, padded base64 DER.
+     * `CN=Datadog Customer Signing Root CA - staging`, padded base64 DER (DER: the X.690 Distinguished Encoding Rules).
+     * A root CA certificate is public data, not a secret: it holds only the public key and the CA name. The SDK pins
+     * it, as TLS pinning pins a public key, so that only a chain to this root gives a leaf key that the SDK uses.
      * SHA-256 of the DER: `0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934`.
      * Subject key identifier: `aa5e91e52cdb130d175eed1010a501c0ef45d60d`. Valid from 2026-11-19 to 2036-11-16.
      */
@@ -38,7 +46,11 @@ internal object ResponseSigningTrustRoots {
             "EBClAcDvRdYNMAoGCCqGSM49BAMCA0cAMEQCIC6R3Cx6TgUbrKOr+jG2wvrbmNLt97tVUqEOne3nKrdtAiAXfSsjQefOVfiEFg+5" +
             "G3ksGZzZTkfOPxf0Zl1WOqmrgA=="
 
-    /** The staging flags endpoint. Production has no entry yet. */
+    /**
+     * The staging flags endpoint. [origin] is the origin of `DatadogSite.STAGING.getFlagsEndpoint("preview")`, the
+     * default flags endpoint of the SDK on staging; a unit test keeps the two equal. The origin is a literal on
+     * purpose: a pin must not change when the endpoint code changes. Production has no entry yet.
+     */
     val STAGING: ResponseSigningEnvironment = ResponseSigningEnvironment(
         origin = "https://preview.ff-cdn.datad0g.com",
         roots = listOf(STAGING_ROOT),
@@ -50,7 +62,11 @@ internal object ResponseSigningTrustRoots {
 
     private const val PROFILE = "feature-flags-v1"
 
-    /** The X.509 position of the SubjectPublicKeyInfo in a v3 TBSCertificate. */
+    /**
+     * The X.509 position of the SubjectPublicKeyInfo in a v3 TBSCertificate. TBSCertificate ("to be signed") is the
+     * part of a certificate that the issuer signs (RFC 5280 §4.1): version, serial, signature algorithm, issuer,
+     * validity, subject, SubjectPublicKeyInfo (index 6), then the extensions.
+     */
     private const val TBS_SPKI_INDEX = 6
 
     private val ENVIRONMENTS = listOf(STAGING)
@@ -65,7 +81,9 @@ internal object ResponseSigningTrustRoots {
     fun environment(endpoint: String?): ResponseSigningEnvironment? {
         val url = endpoint?.toHttpUrlOrNull() ?: return null
         val signable = url.isHttps && url.username.isEmpty() && url.password.isEmpty()
-        return ENVIRONMENTS.firstOrNull { signable && it.origin == origin(url) }
+        // One environment for each pinned flags origin: today one, at most a few. No per-request root work.
+        val origin = if (signable) origin(url) else null
+        return ENVIRONMENTS.firstOrNull { origin != null && it.origin == origin }
     }
 
     /**
@@ -75,9 +93,12 @@ internal object ResponseSigningTrustRoots {
      */
     fun header(endpoint: String?): String? = environment(endpoint)?.let { header(it) }
 
-    /** The [HEADER] value of [environment], or null if none of its roots can be read. */
+    /**
+     * The [HEADER] value of [environment], or null if none of its roots can be read. A unit test checks the anchor
+     * of each shipped root, so a root that cannot be read fails the build, not a request.
+     */
     fun header(environment: ResponseSigningEnvironment): String? {
-        val anchors = environment.roots.mapNotNull { anchor(it) }
+        val anchors = environment.anchors
         if (anchors.isEmpty()) return null
         return "profiles=(\"$PROFILE\"), anchors=(" + anchors.joinToString(" ") { ":$it:" } + ")"
     }
@@ -89,10 +110,14 @@ internal object ResponseSigningTrustRoots {
         return url.scheme + "://" + host + if (url.port == defaultPort) "" else ":${url.port}"
     }
 
-    private fun anchor(root: String): String? = try {
+    /**
+     * The [signingAnchor] of a padded base64 DER [root], or null if it cannot be read. It reads the whole certificate,
+     * not only the first field: the reader checks every length against the whole input before it trusts an inner one.
+     */
+    internal fun anchor(root: String): String? = try {
         val der = root.decodeBase64()?.toByteArray()
-        val tbs = der?.let { SigningDer.read(it).sequence().firstOrNull()?.sequence() }
-        tbs?.getOrNull(TBS_SPKI_INDEX)?.let { signingAnchor(it.encoded) }
+        val tbsCertificate = der?.let { SigningDer.read(it).sequence().firstOrNull()?.sequence() }
+        tbsCertificate?.getOrNull(TBS_SPKI_INDEX)?.let { signingAnchor(it.encoded) }
     } catch (_: SigningCheckException) {
         null
     }

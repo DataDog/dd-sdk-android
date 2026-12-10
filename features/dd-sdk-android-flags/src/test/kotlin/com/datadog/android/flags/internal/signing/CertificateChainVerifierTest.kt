@@ -6,6 +6,9 @@
 
 package com.datadog.android.flags.internal.signing
 
+import com.datadog.android.DatadogSite
+import com.datadog.android.flags.internal.getFlagsEndpoint
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.toByteString
@@ -340,6 +343,30 @@ internal class CertificateChainVerifierTest {
     }
 
     @Test
+    fun `M pin the default staging flags origin W STAGING {DatadogSite STAGING with the preview domain}`() {
+        // Given
+        val endpoint = checkNotNull(DatadogSite.STAGING.getFlagsEndpoint("preview")).toHttpUrl()
+
+        // When
+        val environment = ResponseSigningTrustRoots.environment(endpoint.toString())
+
+        // Then
+        assertThat(ResponseSigningTrustRoots.STAGING.origin).isEqualTo(ResponseSigningTrustRoots.origin(endpoint))
+        assertThat(environment).isEqualTo(ResponseSigningTrustRoots.STAGING)
+    }
+
+    @Test
+    fun `M read the anchor once W header() {repeated calls}`() {
+        // When
+        val first = ResponseSigningTrustRoots.STAGING.anchors
+        repeat(3) { ResponseSigningTrustRoots.header(ResponseSigningTrustRoots.STAGING) }
+
+        // Then
+        assertThat(ResponseSigningTrustRoots.STAGING.anchors).isSameAs(first)
+        assertThat(first).containsExactly("3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc=")
+    }
+
+    @Test
     fun `M return null W header() {endpoint without an entry}`() {
         // When
         val result = ResponseSigningTrustRoots.header("https://preview.ff-cdn.datadoghq.com/precompute-assignments")
@@ -540,7 +567,7 @@ internal class CertificateChainVerifierTest {
                     keyPair.public.encoded,
                     der(0xa3, der(0x30, *all.toTypedArray()))
                 )
-                val signature = Signature.getInstance("SHA256withECDSA").apply {
+                val signature = Signature.getInstance(SigningAlgorithm.SIGNATURE).apply {
                     initSign(signer.keyPair.private)
                     update(tbs)
                 }.sign()
@@ -611,7 +638,7 @@ internal class CertificateChainVerifierTest {
             return byteArrayOf(tag.toByte()) + length + value
         }
 
-        fun keyPair(): KeyPair = KeyPairGenerator.getInstance("EC").apply {
+        fun keyPair(): KeyPair = KeyPairGenerator.getInstance(SigningAlgorithm.KEY).apply {
             initialize(ECGenParameterSpec("secp256r1"))
         }.generateKeyPair()
 

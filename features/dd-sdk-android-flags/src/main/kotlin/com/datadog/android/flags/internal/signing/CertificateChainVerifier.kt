@@ -197,9 +197,9 @@ internal class CertificateChainVerifier(
         val cert = SigningDer.read(bytes).sequence()
         encoding(cert.size == 3)
         val tbs = cert[0].sequence()
-        encoding(tbs.size == 8 && tbs[0].encoded.contentEquals(VERSION_3) && tbs[1].tag == INTEGER_TAG)
+        encoding(tbs.size == 8 && tbs[0].encoded.contentEquals(VERSION_3) && tbs[1].tag == DerTag.INTEGER)
         encoding(cert[1].encoded.contentEquals(ECDSA_SHA256) && tbs[2].encoded.contentEquals(ECDSA_SHA256))
-        encoding(cert[2].tag == BIT_STRING_TAG && cert[2].value[0] == 0.toByte())
+        encoding(cert[2].tag == DerTag.BIT_STRING && cert[2].value[0] == 0.toByte())
         validateName(tbs[3])
         validateName(tbs[5])
         val validity = tbs[4].sequence()
@@ -210,13 +210,16 @@ internal class CertificateChainVerifier(
         val spki = tbs[6].sequence()
         encoding(spki.size == 2 && spki[0].encoded.contentEquals(P256_SPKI_ALGORITHM))
         encoding(
-            spki[1].tag == BIT_STRING_TAG && spki[1].value.size == P256_POINT_BIT_STRING_BYTES &&
+            spki[1].tag == DerTag.BIT_STRING && spki[1].value.size == P256_POINT_BIT_STRING_BYTES &&
                 spki[1].value[0] == 0.toByte() && spki[1].value[1] == UNCOMPRESSED_POINT
         )
         encoding(tbs[7].tag == EXTENSIONS_TAG && tbs[7].children.size == 1)
         val extensions = tbs[7].children[0].sequence().map { extension ->
             val fields = extension.sequence()
-            encoding(fields.size in 2..3 && fields[0].tag == OID_TAG && fields[fields.size - 1].tag == OCTET_STRING_TAG)
+            encoding(
+                fields.size in 2..3 && fields[0].tag == DerTag.OID &&
+                    fields[fields.size - 1].tag == DerTag.OCTET_STRING
+            )
             val critical = fields.size == 3
             if (critical) encoding(fields[1].encoded.contentEquals(TRUE))
             Extension(fields[0].value.signingBytes().hex(), critical, fields[fields.size - 1].value)
@@ -236,10 +239,10 @@ internal class CertificateChainVerifier(
 
     private fun validateName(name: SigningDer) {
         name.sequence().forEach { rdn ->
-            encoding(rdn.tag == SET_TAG && rdn.children.isNotEmpty())
+            encoding(rdn.tag == DerTag.SET && rdn.children.isNotEmpty())
             rdn.children.forEach { attribute ->
                 val pair = attribute.sequence()
-                encoding(pair.size == 2 && pair[0].tag == OID_TAG)
+                encoding(pair.size == 2 && pair[0].tag == DerTag.OID)
             }
         }
     }
@@ -257,13 +260,13 @@ internal class CertificateChainVerifier(
         }
         values[SUBJECT_KEY_ID]?.let {
             val node = SigningDer.read(it.value)
-            signingCheck(node.tag == OCTET_STRING_TAG && node.value.size in KEY_ID_BYTES, KEY_IDENTIFIER)
+            signingCheck(node.tag == DerTag.OCTET_STRING && node.value.size in KEY_ID_BYTES, KEY_IDENTIFIER)
             certificate.subjectKeyId = node.value
         }
         values[AUTHORITY_KEY_ID]?.let {
             val node = SigningDer.read(it.value)
             signingCheck(
-                node.tag == SEQUENCE_TAG && node.children.size == 1 && node.children[0].tag == KEY_ID_TAG &&
+                node.tag == DerTag.SEQUENCE && node.children.size == 1 && node.children[0].tag == KEY_ID_TAG &&
                     node.children[0].value.size in KEY_ID_BYTES,
                 KEY_IDENTIFIER
             )
@@ -322,14 +325,14 @@ internal class CertificateChainVerifier(
     /** cA (DER omits the default FALSE) and the path length, or null without it. */
     private fun basicConstraints(extension: Extension, rule: String): Pair<Boolean, Long?> {
         val node = SigningDer.read(extension.value)
-        signingCheck(node.tag == SEQUENCE_TAG && node.children.size <= 2, rule)
+        signingCheck(node.tag == DerTag.SEQUENCE && node.children.size <= 2, rule)
         val fields = node.children.toMutableList()
-        val isCa = fields.firstOrNull()?.tag == BOOLEAN_TAG
+        val isCa = fields.firstOrNull()?.tag == DerTag.BOOLEAN
         if (isCa) {
             signingCheck(fields.removeAt(0).encoded.contentEquals(TRUE), rule)
         }
         val pathLength = fields.firstOrNull()?.let { length ->
-            signingCheck(fields.size == 1 && length.tag == INTEGER_TAG && length.value[0] >= 0, rule)
+            signingCheck(fields.size == 1 && length.tag == DerTag.INTEGER && length.value[0] >= 0, rule)
             pathLength(length.value)
         }
         return isCa to pathLength
@@ -337,9 +340,9 @@ internal class CertificateChainVerifier(
 
     private fun extendedKeyUsages(extension: Extension, rule: String): Set<String> {
         val node = SigningDer.read(extension.value)
-        signingCheck(node.tag == SEQUENCE_TAG && node.children.isNotEmpty(), rule)
+        signingCheck(node.tag == DerTag.SEQUENCE && node.children.isNotEmpty(), rule)
         return node.children.map {
-            signingCheck(it.tag == OID_TAG, rule)
+            signingCheck(it.tag == DerTag.OID, rule)
             it.value.signingBytes().hex()
         }.toSet()
     }
@@ -347,7 +350,7 @@ internal class CertificateChainVerifier(
     /** The leaf SAN dNSNames, lowercased: at least one, dNSName entries only, each in the RFC 5280 DNS syntax. */
     private fun dnsNames(extension: Extension): List<String> {
         val node = SigningDer.read(extension.value)
-        signingCheck(node.tag == SEQUENCE_TAG && node.children.isNotEmpty(), LEAF_SAN)
+        signingCheck(node.tag == DerTag.SEQUENCE && node.children.isNotEmpty(), LEAF_SAN)
         return node.children.map { name ->
             signingCheck(name.tag == DNS_NAME_TAG && name.value.isNotEmpty(), LEAF_SAN)
             dnsName(name.value, LEAF_SAN)
@@ -362,13 +365,13 @@ internal class CertificateChainVerifier(
         signingCheck(extension.critical, NAME_CONSTRAINTS)
         val node = SigningDer.read(extension.value)
         signingCheck(
-            node.tag == SEQUENCE_TAG && node.children.size == 1 && node.children[0].tag == PERMITTED_SUBTREES_TAG &&
+            node.tag == DerTag.SEQUENCE && node.children.size == 1 && node.children[0].tag == PERMITTED_SUBTREES_TAG &&
                 node.children[0].children.isNotEmpty(),
             NAME_CONSTRAINTS
         )
         return node.children[0].children.map { subtree ->
             signingCheck(
-                subtree.tag == SEQUENCE_TAG && subtree.children.size == 1 && subtree.children[0].tag == DNS_NAME_TAG,
+                subtree.tag == DerTag.SEQUENCE && subtree.children.size == 1 && subtree.children[0].tag == DNS_NAME_TAG,
                 NAME_CONSTRAINTS
             )
             dnsName(subtree.children[0].value, NAME_CONSTRAINTS)
@@ -429,16 +432,13 @@ internal class CertificateChainVerifier(
 
         // RFC 5280 preferred name syntax, lowercased: dot-separated labels of 1 to 63 letters, digits and hyphens,
         // with no hyphen first or last.
-        private val DNS_NAME = Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
+        // Compiled on the first name check, not when the class loads.
+        private val DNS_NAME by lazy {
+            Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
+        }
         private const val BYTE_MASK = 0xff
 
-        private const val BOOLEAN_TAG = 0x01
-        private const val INTEGER_TAG = 0x02
-        private const val BIT_STRING_TAG = 0x03
-        private const val OCTET_STRING_TAG = 0x04
-        private const val OID_TAG = 0x06
-        private const val SEQUENCE_TAG = 0x30
-        private const val SET_TAG = 0x31
+        // Context-specific tags of the profile (X.690 §8.1.2.2, class bits 0x80), as RFC 5280 defines them.
         private const val KEY_ID_TAG = 0x80
         private const val DNS_NAME_TAG = 0x82
         private const val PERMITTED_SUBTREES_TAG = 0xa0
@@ -524,7 +524,7 @@ internal class CertificateChainVerifier(
             values.size == 2 && values.all { integer ->
                 val value = integer.value
                 val start = if (value.isNotEmpty() && value[0] == 0.toByte()) 1 else 0
-                integer.tag == INTEGER_TAG && value.isNotEmpty() && value[0] >= 0 &&
+                integer.tag == DerTag.INTEGER && value.isNotEmpty() && value[0] >= 0 &&
                     value.size - start in 1..P256_N.size && value.any { it != 0.toByte() } &&
                     belowOrder(signingSlice(value, start, value.size))
             }
