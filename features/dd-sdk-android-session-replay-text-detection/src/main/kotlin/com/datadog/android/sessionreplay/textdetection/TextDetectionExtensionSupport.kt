@@ -27,6 +27,22 @@ import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
  *
  * Session Replay releases the network when it stops, for example on `Datadog.stop()`, and the detector
  * releases it after ten seconds without a detection, loading it again when the next capture needs it.
+ *
+ * Once the network is loaded, expect the app's memory footprint to grow by roughly 30 to 50 MiB (measured on one
+ * recent phone, so figures vary by device). Releasing the network frees its memory inside the app, but the
+ * process keeps most of it, so the footprint falls by only a few MiB. A device that cannot afford this can skip
+ * the extension: the captures that may show text then fail closed to a placeholder, and Session Replay keeps
+ * running. Creating the extension is cheap, as the network only loads on the first detection. To switch Session
+ * Replay off on such devices instead, see
+ * [com.datadog.android.sessionreplay.SessionReplayConfiguration.Builder.setSystemRequirements].
+ *
+ * ```
+ * val activityManager = context.getSystemService(ActivityManager::class.java)
+ * val canDetectText = !activityManager.isLowRamDevice // or compare ActivityManager.MemoryInfo.totalMem to your limit
+ * val configuration = SessionReplayConfiguration.Builder(sampleRate)
+ *     .apply { if (canDetectText) addExtensionSupport(TextDetectionExtensionSupport()) }
+ *     .build()
+ * ```
  */
 class TextDetectionExtensionSupport : TextDetectorProvider {
 
