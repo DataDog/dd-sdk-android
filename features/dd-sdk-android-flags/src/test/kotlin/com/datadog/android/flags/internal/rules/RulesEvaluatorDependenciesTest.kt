@@ -42,22 +42,24 @@ internal class RulesEvaluatorDependenciesTest {
 
     @ParameterizedTest(name = "maxDependencyDepth {0}")
     @ValueSource(longs = [256L, Long.MAX_VALUE, -1L])
-    fun `M reject every dependency W evaluate() {maximum depth above 255}`(maxDependencyDepth: Long) {
+    fun `M use the default depth of 10 W evaluate() {maximum depth above 255}`(maxDependencyDepth: Long) {
         // Given
-        val builder = RulesConfigurationBuilder()
+        val builder = chain(length = 11)
         // The decoder keeps the uint64 in a Long: -1 is 2^64 - 1.
         builder.evaluatorParams = UfcEvaluatorParams(maxDependencyDepth)
-        builder.gate(key = "leaf", condition = null)
-        builder.gate(condition = builder.dependsOn("leaf", "on"))
+        val evaluator = builder.evaluator()
 
         // When
-        val evaluation = builder.evaluator().evaluate(RulesConfigurationBuilder.GATE, false, context(), NOW_MS)
+        val withinDepth = evaluator.evaluate("flag-1", false, context(), NOW_MS)
+        val overDepth = evaluator.evaluate("flag-0", false, context(), NOW_MS)
 
         // Then
-        // Like the server's evaluator, a value above 255 is 0. The browser SDK uses the default of 10.
-        assertThat(evaluation.errorCode).isEqualTo(RulesErrorCode.GENERAL)
-        assertThat(evaluation.errorMessage)
-            .isEqualTo("prerequisite flag \"leaf\" failed: maximum flag dependency depth exceeded")
+        // Like the server's evaluator and the browser SDK, a value above 255 is the default, 10.
+        assertThat(withinDepth.value).isTrue()
+        assertThat(withinDepth.dependencies).hasSize(10)
+        assertThat(overDepth.errorCode).isEqualTo(RulesErrorCode.GENERAL)
+        assertThat(overDepth.errorMessage)
+            .isEqualTo("prerequisite flag \"flag-11\" failed: maximum flag dependency depth exceeded")
     }
 
     @ParameterizedTest(name = "with evaluatorParams {0}")
