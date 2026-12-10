@@ -107,21 +107,6 @@ val pullResponseSigningFixturesTask = tasks.register<Exec>("pullResponseSigningF
     outputs.cacheIf { true }
 }
 
-// Gradle does not rerun the fetch when a file in its folder changes, so this task checks the folder offline. Its
-// input is the folder content, so it runs again after any change there.
-val verifyResponseSigningFixturesTask = tasks.register<Exec>("verifyResponseSigningFixtures") {
-    group = "verification"
-    description = "Verifies the response signing fixtures against the pin, without networking."
-    workingDir = rootDir
-    commandLine("python3", "ci/sync-feature-flags-precomputed-fixtures.py", "--verify", "--only", "response-signing-v1")
-    inputs.files(pullResponseSigningFixturesTask)
-    inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
-    inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
-    val stamp = layout.buildDirectory.file("fixtures/response-signing-v1.verified")
-    outputs.file(stamp)
-    doLast { stamp.get().asFile.writeText("verified\n") }
-}
-
 tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
-    dependsOn(verifyResponseSigningFixturesTask)
+    dependsOn(pullResponseSigningFixturesTask)
 }

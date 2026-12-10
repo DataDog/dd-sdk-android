@@ -9,12 +9,15 @@ package com.datadog.android.flags.internal.signing.rfc9421
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.toByteString
+import java.math.BigInteger
 import java.security.GeneralSecurityException
 import java.security.NoSuchAlgorithmException
 import java.security.Provider
 import java.security.ProviderException
 import java.security.PublicKey
 import java.security.Signature
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECFieldFp
 
 /**
  * The JCA provider for the response signature, chosen by name and never by position: an app can insert its own
@@ -36,6 +39,32 @@ internal val P256_N: ByteArray =
 @Suppress("UnsafeThirdPartyFunctionCall") // A constant hex value never throws.
 internal val P256_HALF_N: ByteArray =
     "7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8".decodeHex().toByteArray()
+
+/** The P-256 domain parameters (SEC 2 secp256r1): the prime p, the coefficients a and b, and the base point G. */
+private val P256_P = unsignedHex("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff")
+private val P256_A = unsignedHex("ffffffff00000001000000000000000000000000fffffffffffffffffffffffc")
+private val P256_B = unsignedHex("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b")
+private val P256_GX = unsignedHex("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296")
+private val P256_GY = unsignedHex("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")
+
+@Suppress("UnsafeThirdPartyFunctionCall") // A positive signum with any bytes never throws.
+private val P256_ORDER = BigInteger(1, P256_N)
+
+@Suppress("UnsafeThirdPartyFunctionCall") // A constant hex value never throws.
+private fun unsignedHex(hex: String): BigInteger = BigInteger(1, hex.decodeHex().toByteArray())
+
+/** True when [key] is an EC key on P-256: every domain parameter matches, and the cofactor is 1. */
+private fun isP256(key: PublicKey): Boolean {
+    val params = (key as? ECPublicKey)?.params ?: return false
+    val curve = params.curve
+    return (curve.field as? ECFieldFp)?.p == P256_P &&
+        curve.a == P256_A &&
+        curve.b == P256_B &&
+        params.generator.affineX == P256_GX &&
+        params.generator.affineY == P256_GY &&
+        params.order == P256_ORDER &&
+        params.cofactor == 1
+}
 
 /** Compares unsigned bytes left to right, then the length: the numeric order of big-endian values of one length. */
 internal fun signingCompare(a: ByteArray, b: ByteArray): Int {
@@ -66,7 +95,8 @@ internal fun canonicalBase64(value: String, max: Int, rule: String): ByteArray {
 
 /**
  * ECDSA P-256 SHA-256 over [message], with a DER [signature]. A missing [provider] or algorithm is
- * [ResponseSigningV1.CRYPTO_PROVIDER].
+ * [ResponseSigningV1.CRYPTO_PROVIDER]. A [key] that is not on P-256 gives false: the profile has no rule for the key
+ * type, so a wrong key fails as a signature that does not verify.
  */
 internal fun verifySignature(
     provider: Provider?,
@@ -80,6 +110,7 @@ internal fun verifySignature(
     } catch (exception: NoSuchAlgorithmException) {
         v1Failure(ResponseSigningV1.CRYPTO_PROVIDER, exception)
     }
+    if (!isP256(key)) return false
     return try {
         verifier.initVerify(key)
         verifier.update(message)

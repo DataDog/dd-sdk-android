@@ -26,6 +26,7 @@ import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.PublicKey
+import java.security.spec.ECGenParameterSpec
 import java.util.Locale
 
 /**
@@ -402,6 +403,33 @@ internal class ResponseSigningV1Test {
 
         // Then
         assertRejected(result, ResponseSigningReason.INVALID_SIGNATURE, ResponseSigningV1.SIGNATURE_MISMATCH)
+    }
+
+    @Test
+    fun `M reject W verifySignature() {P-384 leaf key}`() {
+        // Given
+        val request = V1TestSigner.request()
+        val p384Key = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp384r1")) }
+            .generateKeyPair().public
+
+        // When
+        val result = verify(request, sign(request), leafPublicKey = p384Key)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.INVALID_SIGNATURE, ResponseSigningV1.SIGNATURE_MISMATCH)
+    }
+
+    @Test
+    fun `M reject with the first rule W verifySignature() {RSA leaf key and changed body}`() {
+        // Given
+        val request = V1TestSigner.request()
+        val rsaKey = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair().public
+
+        // When
+        val result = verify(request, sign(request), body = BODY + ' '.code.toByte(), leafPublicKey = rsaKey)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.INVALID_SIGNATURE, ResponseSigningV1.RESPONSE_DIGEST)
     }
 
     @Test

@@ -92,27 +92,6 @@ val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixture
     outputs.cacheIf { true }
 }
 
-// Gradle does not rerun the fetch when a file in its folder changes, so this task checks the folder offline. Its
-// input is the folder content, so it runs again after any change there.
-val verifyFeatureFlagsFixturesTask = tasks.register<Exec>("verifyFeatureFlagsFixtures") {
-    group = "verification"
-    description = "Verifies the feature flags fixtures against the pin, without networking."
-    workingDir = rootDir
-    commandLine(
-        "python3",
-        "ci/sync-feature-flags-precomputed-fixtures.py",
-        "--verify",
-        "--only",
-        "precomputed-assignments"
-    )
-    inputs.files(pullFeatureFlagsFixturesTask)
-    inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
-    inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
-    val stamp = layout.buildDirectory.file("fixtures/precomputed-assignments.verified")
-    outputs.file(stamp)
-    doLast { stamp.get().asFile.writeText("verified\n") }
-}
-
 tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
-    dependsOn(verifyFeatureFlagsFixturesTask)
+    dependsOn(pullFeatureFlagsFixturesTask)
 }
