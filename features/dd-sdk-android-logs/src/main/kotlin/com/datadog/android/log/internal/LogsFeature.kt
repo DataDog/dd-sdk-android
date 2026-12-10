@@ -21,7 +21,6 @@ import com.datadog.android.api.storage.FeatureStorageConfiguration
 import com.datadog.android.api.storage.NoOpDataWriter
 import com.datadog.android.event.EventMapper
 import com.datadog.android.event.MapperSerializer
-import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.android.log.internal.domain.DatadogLogGenerator
 import com.datadog.android.log.internal.domain.event.LogEventMapperWrapper
 import com.datadog.android.log.internal.domain.event.LogEventSerializer
@@ -45,7 +44,7 @@ internal class LogsFeature(
     private val initialized = AtomicBoolean(false)
     internal var packageName = ""
     private val logGenerator = DatadogLogGenerator(internalLogger = sdkCore.internalLogger)
-    private val attributes = ConcurrentHashMap<String, Any?>()
+    private val attributes = ConcurrentHashMap<String, Any>()
 
     // region Context Information (attributes)
 
@@ -58,12 +57,8 @@ internal class LogsFeature(
      * @param key the key for this attribute
      * @param value the attribute value
      */
-    internal fun addAttribute(key: String, value: Any?) {
-        if (value == null) {
-            attributes[key] = NULL_MAP_VALUE
-        } else {
-            attributes[key] = value
-        }
+    internal fun addAttribute(key: String, value: Any) {
+        attributes[key] = value
     }
 
     /**

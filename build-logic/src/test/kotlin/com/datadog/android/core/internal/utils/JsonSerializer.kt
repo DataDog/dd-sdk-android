@@ -15,11 +15,8 @@ import org.json.JSONObject
 import java.util.Date
 
 object JsonSerializer {
-    val NULL_MAP_VALUE: Object = Object()
-
     fun toJsonElement(item: Any?): JsonElement {
         return when (item) {
-            NULL_MAP_VALUE -> JsonNull.INSTANCE
             null -> JsonNull.INSTANCE
             JsonNull.INSTANCE -> JsonNull.INSTANCE
             is Boolean -> JsonPrimitive(item)

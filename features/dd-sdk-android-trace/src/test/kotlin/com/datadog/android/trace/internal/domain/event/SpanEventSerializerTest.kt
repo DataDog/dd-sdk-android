@@ -8,7 +8,6 @@ package com.datadog.android.trace.internal.domain.event
 
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.core.constraints.DatadogDataConstraints
-import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.android.trace.model.SpanEvent
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.tools.unit.assertj.JsonObjectAssert
@@ -317,9 +316,7 @@ internal class SpanEventSerializerTest {
     ) {
         attributes.filter { it.key.isNotBlank() }
             .forEach {
-                val value = it.value
-                when (value) {
-                    NULL_MAP_VALUE -> doesNotHaveField(it.key)
+                when (val value = it.value) {
                     null -> doesNotHaveField(it.key)
                     is Date -> hasField(it.key, value.time.toString())
                     is Iterable<*> -> hasField(it.key, value.toString())
@@ -554,7 +551,6 @@ internal class SpanEventSerializerTest {
                 val value = it.value
                 val key = keyNamePrefix + it.key
                 when (value) {
-                    NULL_MAP_VALUE -> doesNotHaveField(key)
                     null -> doesNotHaveField(key)
                     is Date -> hasField(key, value.time.toString())
                     is Iterable<*> -> hasField(key, value.toString())

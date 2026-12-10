@@ -383,7 +383,6 @@ object com.datadog.android.internal.utils.ImageViewUtils
   fun resolveContentRectWithScaling(imageView: android.widget.ImageView, drawable: android.graphics.drawable.Drawable, customScaleType: android.widget.ImageView.ScaleType? = null): android.graphics.Rect
 fun Int.densityNormalized(density: Float): Int
 fun Long.densityNormalized(density: Float): Long
-val NULL_MAP_VALUE: Object
 fun Int.toHexString(): String
 fun Long.toHexString(): String
 fun java.math.BigInteger.toHexString(): String

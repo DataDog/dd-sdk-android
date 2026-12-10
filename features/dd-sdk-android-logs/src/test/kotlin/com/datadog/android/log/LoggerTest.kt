@@ -7,7 +7,6 @@
 package com.datadog.android.log
 
 import android.util.Log
-import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.android.log.internal.logger.LogHandler
 import com.datadog.android.utils.forge.Configurator
 import com.google.gson.JsonArray
@@ -388,27 +387,6 @@ internal class LoggerTest {
             )
     }
 
-    // NULL_MAP_VALUE is typed java.lang.Object (RUM-373); mapOf(...) infers Map<_, Object> here.
-    // Suppress at the use site until RUM-373 removes the constant.
-    @Test
-    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
-    fun `add null String attribute to logger`(forge: Forge) {
-        val key = forge.anAlphabeticalString()
-        val value: String? = null
-
-        testedLogger.addAttribute(key, value)
-        testedLogger.i(fakeMessage)
-
-        verify(mockLogHandler)
-            .handleLog(
-                Log.INFO,
-                fakeMessage,
-                null,
-                mapOf(key to NULL_MAP_VALUE),
-                emptySet()
-            )
-    }
-
     @Test
     fun `add Date attribute to logger`(forge: Forge, @Forgery value: Date) {
         val key = forge.anAlphabeticalString()
@@ -633,14 +611,12 @@ internal class LoggerTest {
     }
 
     @Test
-    fun `remove null String attribute to logger`(forge: Forge) {
-        val key = forge.anAlphabeticalString()
-        val value: String? = null
-
-        testedLogger.addAttribute(key, value)
-        testedLogger.removeAttribute(key)
+    fun `M omit missing attribute W removeAttribute() + wtf()`(@StringForgery fakeKey: String) {
+        // When
+        testedLogger.removeAttribute(fakeKey)
         testedLogger.wtf(fakeMessage)
 
+        // Then
         verify(mockLogHandler)
             .handleLog(
                 Log.ASSERT,

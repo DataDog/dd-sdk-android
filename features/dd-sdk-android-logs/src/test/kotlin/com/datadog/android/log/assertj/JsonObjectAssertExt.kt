@@ -7,7 +7,6 @@
 package com.datadog.android.log.assertj
 
 import com.datadog.android.core.internal.utils.JsonSerializer
-import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.tools.unit.assertj.JsonObjectAssert
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
@@ -25,7 +24,6 @@ fun JsonObjectAssert.containsExtraAttributes(
             val value = it.value
             val key = keyNamePrefix + it.key
             when (value) {
-                NULL_MAP_VALUE -> hasNullField(key)
                 null -> hasNullField(key)
                 is Boolean -> hasField(key, value)
                 is Int -> hasField(key, value)

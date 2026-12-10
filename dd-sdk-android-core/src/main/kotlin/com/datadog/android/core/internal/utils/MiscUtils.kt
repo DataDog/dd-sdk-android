@@ -8,7 +8,6 @@ package com.datadog.android.core.internal.utils
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.internal.thread.sleepSafe
-import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.android.lint.InternalApi
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
@@ -83,7 +82,6 @@ object JsonSerializer {
     @InternalApi
     fun toJsonElement(item: Any?): JsonElement {
         return when (item) {
-            NULL_MAP_VALUE -> JsonNull.INSTANCE
             null -> JsonNull.INSTANCE
             JsonNull.INSTANCE -> JsonNull.INSTANCE
             is Boolean -> JsonPrimitive(item)
