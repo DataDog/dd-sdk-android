@@ -19,7 +19,9 @@ import com.datadog.android.api.net.RequestFactory.Companion.HEADER_EVP_ORIGIN_VE
 import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.net.ResourcesRequestFactory.Companion.APPLICATION_ID
+import com.datadog.android.sessionreplay.internal.net.ResourcesRequestFactory.Companion.ERROR_CONVERTING_BODY_TO_BYTEARRAY
 import com.datadog.android.sessionreplay.internal.net.ResourcesRequestFactory.Companion.UPLOAD_DESCRIPTION
+import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -37,8 +39,11 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.io.IOException
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -155,6 +160,30 @@ internal class ResourcesRequestFactoryTest {
         assertThat(request.id).isEqualTo(request.headers[RequestFactory.HEADER_REQUEST_ID])
         assertThat(request.description).isEqualTo(UPLOAD_DESCRIPTION)
         assertThat(request.body).isEqualTo(mockRequestBody.toByteArray())
+    }
+
+    @Test
+    fun `M return null and log error W create() {body serialization fails}`() {
+        // Given
+        val fakeException = IOException()
+        doThrow(fakeException).whenever(mockRequestBody).writeTo(any())
+
+        // When
+        val request = testedRequestFactory.create(
+            fakeDatadogContext,
+            fakeExecutionContext,
+            fakeRawBatchEvents,
+            null
+        )
+
+        // Then
+        assertThat(request).isNull()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            ERROR_CONVERTING_BODY_TO_BYTEARRAY,
+            throwable = fakeException
+        )
     }
 
     private fun RequestBody.toByteArray(): ByteArray {

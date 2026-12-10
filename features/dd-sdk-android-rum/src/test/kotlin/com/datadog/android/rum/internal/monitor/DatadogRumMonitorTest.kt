@@ -65,6 +65,7 @@ import com.datadog.android.rum.internal.vitals.VitalMonitor
 import com.datadog.android.rum.metric.interactiontonextview.LastInteractionIdentifier
 import com.datadog.android.rum.metric.networksettled.InitialResourceIdentifier
 import com.datadog.android.rum.model.ActionEvent
+import com.datadog.android.rum.model.ResourceEvent
 import com.datadog.android.rum.operations.FailureReason
 import com.datadog.android.rum.operations.OperationOptions
 import com.datadog.android.rum.resource.ResourceId
@@ -883,6 +884,40 @@ internal class DatadogRumMonitorTest {
     }
 
     @Test
+    fun `M pass cache delivery out of attributes W stopResource() {cache delivery attributes}`(
+        @StringForgery key: String,
+        @Forgery kind: RumResourceKind,
+        @LongForgery(min = 0) fakeTransferSize: Long,
+        forge: Forge
+    ) {
+        // Given
+        val fakeDeliveryType = forge.aValueFrom(ResourceEvent.DeliveryType::class.java)
+        val fakeCacheAttributes = mapOf(
+            RumAttributes.INTERNAL_RESOURCE_DELIVERY_TYPE to fakeDeliveryType.toJson().asString,
+            RumAttributes.INTERNAL_RESOURCE_TRANSFER_SIZE to fakeTransferSize
+        )
+
+        // When
+        testedMonitor.stopResource(key, null, null, kind, fakeAttributes + fakeCacheAttributes)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+
+            val event = firstValue as RumRawEvent.StopResource
+            val cacheDelivery = checkNotNull(event.cacheDelivery) { "Expected a cache delivery" }
+            assertThat(cacheDelivery.deliveryType).isEqualTo(fakeDeliveryType)
+            assertThat(cacheDelivery.transferSize).isEqualTo(fakeTransferSize)
+            assertThat(event.attributes).isEqualTo(fakeAttributes)
+        }
+    }
+
+    @Test
     fun `M delegate event to rootScope W stopResourceWithError() {throwable}`(
         @StringForgery key: String,
         @StringForgery message: String,
@@ -1079,6 +1114,40 @@ internal class DatadogRumMonitorTest {
             assertThat(event.eventTime.timestamp).isEqualTo(eventTimeMs)
         }
         verifyNoMoreInteractions(mockWriter)
+    }
+
+    @Test
+    fun `M pass cache delivery out of attributes W stopResource() {cache delivery attributes}`(
+        @Forgery key: ResourceId,
+        @Forgery kind: RumResourceKind,
+        @LongForgery(min = 0) fakeTransferSize: Long,
+        forge: Forge
+    ) {
+        // Given
+        val fakeDeliveryType = forge.aValueFrom(ResourceEvent.DeliveryType::class.java)
+        val fakeCacheAttributes = mapOf(
+            RumAttributes.INTERNAL_RESOURCE_DELIVERY_TYPE to fakeDeliveryType.toJson().asString,
+            RumAttributes.INTERNAL_RESOURCE_TRANSFER_SIZE to fakeTransferSize
+        )
+
+        // When
+        testedMonitor.stopResource(key, null, null, kind, fakeAttributes + fakeCacheAttributes)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+
+            val event = firstValue as RumRawEvent.StopResource
+            val cacheDelivery = checkNotNull(event.cacheDelivery) { "Expected a cache delivery" }
+            assertThat(cacheDelivery.deliveryType).isEqualTo(fakeDeliveryType)
+            assertThat(cacheDelivery.transferSize).isEqualTo(fakeTransferSize)
+            assertThat(event.attributes).isEqualTo(fakeAttributes)
+        }
     }
 
     @Test

@@ -353,21 +353,19 @@ internal class CoreFeature(
     }
 
     fun createOkHttpCallFactory(block: OkHttpClient.Builder.() -> Unit): Call.Factory {
-        return object : Call.Factory {
+        val clearTextHttp = needsClearTextHttp
+        // The client is built on the first call to keep TLS setup off the caller's (often main) thread.
+        return OkHttpCallFactory {
             // Create a new client that shares pools with the base client
-            private val client = lazySharedOkHttpClient.newBuilder()
+            lazySharedOkHttpClient.newBuilder()
                 .apply {
-                    if (needsClearTextHttp) {
+                    if (clearTextHttp) {
                         // Internal test endpoints may use HTTP while other features still need HTTPS.
                         connectionSpecs(lazySharedOkHttpClient.connectionSpecs + ConnectionSpec.CLEARTEXT)
                     }
                 }
                 .apply(block)
                 .build()
-
-            override fun newCall(request: Request): Call {
-                return client.newCall(request)
-            }
         }
     }
 

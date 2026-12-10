@@ -84,6 +84,7 @@ internal fun Forge.stopResourceEvent(): RumRawEvent.StopResource {
         statusCode = aNullable { aLong(100, 600) },
         size = aNullable { aPositiveLong() },
         kind = aValueFrom(RumResourceKind::class.java),
+        cacheDelivery = null,
         attributes = exhaustiveAttributes(),
         eventTime = getForgery()
     )

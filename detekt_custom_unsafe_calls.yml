@@ -36,7 +36,7 @@ datadog:
       - "android.graphics.drawable.LayerDrawable.getDrawable(kotlin.Int):java.lang.IndexOutOfBoundsException"
       - "android.graphics.Paint.measureText(kotlin.String?):java.lang.IllegalArgumentException,java.lang.IndexOutOfBoundsException"
       - "android.graphics.Picture.beginRecording(kotlin.Int, kotlin.Int):java.lang.IllegalStateException"
-      - "android.graphics.Picture.constructor():java.lang.IllegalArgumentException"
+      - "android.graphics.Picture.constructor():java.lang.RuntimeException"
       - "android.graphics.Picture.endRecording():java.lang.IllegalStateException"
       - "android.net.ConnectivityManager.registerDefaultNetworkCallback(android.net.ConnectivityManager.NetworkCallback):java.lang.IllegalArgumentException,java.lang.SecurityException"
       - "android.net.ConnectivityManager.unregisterNetworkCallback(android.net.ConnectivityManager.NetworkCallback):java.lang.SecurityException"
@@ -65,6 +65,14 @@ datadog:
       - "androidx.collection.LruCache.put(java.io.File, kotlin.Unit):java.lang.NullPointerException"
       - "androidx.collection.LruCache.put(kotlin.String, kotlin.Unit):java.lang.NullPointerException"
       - "androidx.collection.LruCache.remove(java.io.File):java.lang.NullPointerException"
+      - "androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver(kotlin.Function2):java.lang.Exception"
+      - "androidx.compose.runtime.snapshots.SnapshotStateObserver.observeReads(com.datadog.android.sessionreplay.compose.internal.utils.PainterBitmapSnapshotter.StateDependencies, kotlin.Function1, kotlin.Function0):java.lang.IllegalArgumentException,java.lang.IllegalStateException"
+      - "androidx.compose.runtime.snapshots.SnapshotStateObserver.start():java.lang.Exception"
+      - "androidx.compose.ui.graphics.Canvas(androidx.compose.ui.graphics.ImageBitmap):java.lang.IllegalArgumentException,java.lang.IllegalStateException,java.lang.RuntimeException"
+      - "androidx.compose.ui.graphics.drawscope.CanvasDrawScope.draw(androidx.compose.ui.unit.Density, androidx.compose.ui.unit.LayoutDirection, androidx.compose.ui.graphics.Canvas, androidx.compose.ui.geometry.Size, kotlin.Function1):java.lang.IllegalArgumentException,java.lang.IllegalStateException"
+      - "androidx.compose.ui.graphics.drawscope.DrawScope.draw(androidx.compose.ui.geometry.Size, kotlin.Float, androidx.compose.ui.graphics.ColorFilter?):java.lang.IllegalArgumentException,java.lang.IllegalStateException"
+      - "androidx.compose.ui.layout.ContentScale.computeScaleFactor(androidx.compose.ui.geometry.Size, androidx.compose.ui.geometry.Size):java.lang.AssertionError,java.lang.Exception,java.lang.LinkageError"
+      - "androidx.compose.ui.layout.LayoutCoordinates.positionInRoot():java.lang.IllegalStateException"
       - "androidx.metrics.performance.JankStats.createAndTrack(android.view.Window, androidx.metrics.performance.JankStats.OnFrameListener):java.lang.IllegalStateException"
       - "androidx.navigation.Navigation.findNavController(android.app.Activity, kotlin.Int):java.lang.IllegalStateException"
       - "androidx.work.WorkManager.enqueueUniqueWork(kotlin.String, androidx.work.ExistingWorkPolicy, androidx.work.OneTimeWorkRequest):java.util.concurrent.RejectedExecutionException,java.lang.NullPointerException"
@@ -110,6 +118,7 @@ datadog:
       - "java.io.InputStream.skip(kotlin.Long):java.io.IOException"
       - "java.io.InputStream.use(kotlin.Function1):java.io.IOException"
       - "java.io.InputStreamReader.readText():java.io.IOException"
+      - "java.io.OutputStream.write(kotlin.ByteArray?):java.io.IOException,java.lang.NullPointerException"
       - "java.nio.ByteBuffer.allocate(kotlin.Int):java.lang.IllegalArgumentException"
       - "java.nio.ByteBuffer.array():java.nio.ReadOnlyBufferException,java.lang.UnsupportedOperationException"
       - "java.nio.ByteBuffer.get(kotlin.ByteArray?):java.nio.BufferUnderflowException"
@@ -165,6 +174,7 @@ datadog:
       - "java.io.PrintWriter.constructor(java.io.Writer):java.lang.NullPointerException"
       - "java.lang.Character.toChars(kotlin.Int):java.lang.IllegalArgumentException"
       - "java.lang.Class.forName(kotlin.String?):java.lang.LinkageError,java.lang.ExceptionInInitializerError,java.lang.ClassNotFoundException"
+      - "java.lang.Class.forName(kotlin.String?, kotlin.Boolean, java.lang.ClassLoader?):java.lang.LinkageError,java.lang.ExceptionInInitializerError,java.lang.ClassNotFoundException"
       - "java.lang.Class.getDeclaredField(kotlin.String?):java.lang.NoSuchFieldException,java.lang.SecurityException,java.lang.NullPointerException"
       - "java.lang.Class.getDeclaredMethod(kotlin.String?, kotlin.Array?):java.lang.NoSuchMethodException,java.lang.SecurityException,java.lang.NullPointerException"
       - "java.lang.Class.getMethod(kotlin.String?, kotlin.Array?):java.lang.NoSuchMethodException,java.lang.SecurityException,java.lang.NullPointerException"
@@ -212,6 +222,7 @@ datadog:
       # endregion
       # region Java Zip
       - "java.util.zip.Deflater.deflate(kotlin.ByteArray, kotlin.Int, kotlin.Int, kotlin.Int):java.lang.IllegalArgumentException"
+      - "java.util.zip.Deflater.setInput(kotlin.ByteArray, kotlin.Int, kotlin.Int):java.lang.ArrayIndexOutOfBoundsException"
       # endregion
       # region Kotlin primitives
       - "kotlin.ByteArray.constructor(kotlin.Int, kotlin.Function1):java.lang.NegativeArraySizeException"

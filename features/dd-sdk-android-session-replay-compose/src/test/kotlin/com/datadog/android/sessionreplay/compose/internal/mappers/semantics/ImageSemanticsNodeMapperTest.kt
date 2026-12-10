@@ -487,7 +487,7 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
         whenever(mockBitmap.width) doReturn 100
         whenever(mockBitmap.height) doReturn 100
         whenever(mockSemanticsUtils.resolveInnerBounds(any(), any())) doReturn containerBounds
-        whenever(mockSemanticsUtils.resolveSemanticsPainter(any(), any())) doReturn bitmapInfo
+        whenever(mockSemanticsUtils.resolveSemanticsPainter(any(), any(), any())) doReturn bitmapInfo
         whenever(mockSemanticsUtils.getImagePrivacyOverride(any())) doReturn null
         whenever(mockSemanticsUtils.resolveBackgroundInfo(any(), any())) doReturn emptyList()
         whenever(
@@ -530,13 +530,65 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
     }
 
     @Test
+    fun `M use painter bounds as container W map { padding before the painter }`() {
+        // Given
+        val mockSemanticsNode = mockSemanticsNodeWithBound()
+        val fakePainterBounds = GlobalBounds(x = 22, y = 33, width = 24, height = 24)
+        val bitmapInfo = BitmapInfo(
+            bitmap = mockBitmap,
+            isContextualImage = false,
+            contentScale = ContentScale.FillBounds,
+            alignment = Alignment.Center
+        )
+        whenever(
+            mockSemanticsUtils.resolvePainterBounds(mockSemanticsNode, fakeUiContext.windowOffset)
+        ) doReturn fakePainterBounds
+        whenever(mockSemanticsUtils.resolveInnerBounds(any(), any())) doReturn
+            GlobalBounds(x = 10, y = 21, width = 48, height = 48)
+        whenever(mockSemanticsUtils.resolveSemanticsPainter(any(), any(), any())) doReturn bitmapInfo
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(any())) doReturn null
+        whenever(mockSemanticsUtils.resolveBackgroundInfo(any(), any())) doReturn emptyList()
+        whenever(
+            mockImageWireframeHelper.createImageWireframeByBitmap(
+                id = any(),
+                globalBounds = any(),
+                bitmap = any(),
+                density = any(),
+                isContextualImage = any(),
+                imagePrivacy = any(),
+                asyncJobStatusCallback = any(),
+                clipping = anyOrNull(),
+                shapeStyle = anyOrNull(),
+                border = anyOrNull()
+            )
+        ) doReturn fakeImageWireframe
+
+        // When
+        testedMapper.map(mockSemanticsNode, fakeUiContext, mockAsyncJobStatusCallback, mockInternalLogger)
+
+        // Then
+        verify(mockImageWireframeHelper).createImageWireframeByBitmap(
+            id = any(),
+            globalBounds = eq(fakePainterBounds),
+            bitmap = any(),
+            density = any(),
+            isContextualImage = any(),
+            imagePrivacy = any(),
+            asyncJobStatusCallback = any(),
+            clipping = anyOrNull(),
+            shapeStyle = anyOrNull(),
+            border = anyOrNull()
+        )
+    }
+
+    @Test
     fun `M return empty wireframes W map { no bitmapInfo }`() {
         // Given
         val mockSemanticsNode = mockSemanticsNodeWithBound()
         val containerBounds = rectToBounds(fakeBounds, fakeDensity)
         whenever(mockSemanticsUtils.resolveInnerBounds(mockSemanticsNode, fakeUiContext.windowOffset)) doReturn
             containerBounds
-        whenever(mockSemanticsUtils.resolveSemanticsPainter(eq(mockSemanticsNode), any())) doReturn null
+        whenever(mockSemanticsUtils.resolveSemanticsPainter(eq(mockSemanticsNode), any(), any())) doReturn null
         whenever(mockSemanticsUtils.resolveBackgroundInfo(mockSemanticsNode, fakeUiContext.windowOffset)) doReturn
             emptyList()
 
@@ -566,7 +618,7 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
         whenever(mockBitmap.width) doReturn 100
         whenever(mockBitmap.height) doReturn 100
         whenever(mockSemanticsUtils.resolveInnerBounds(any(), any())) doReturn containerBounds
-        whenever(mockSemanticsUtils.resolveSemanticsPainter(any(), any())) doReturn bitmapInfo
+        whenever(mockSemanticsUtils.resolveSemanticsPainter(any(), any(), any())) doReturn bitmapInfo
         whenever(mockSemanticsUtils.getImagePrivacyOverride(any())) doReturn ImagePrivacy.MASK_ALL
         whenever(mockSemanticsUtils.resolveBackgroundInfo(any(), any())) doReturn emptyList()
         whenever(
@@ -600,6 +652,21 @@ internal class ImageSemanticsNodeMapperTest : AbstractSemanticsNodeMapperTest() 
             shapeStyle = anyOrNull(),
             border = anyOrNull()
         )
+    }
+
+    @Test
+    fun `M resolve painter with the image privacy W map()`(@Forgery fakeImagePrivacy: ImagePrivacy) {
+        // Given
+        val mockSemanticsNode = mockSemanticsNodeWithBound()
+        whenever(mockSemanticsUtils.resolveInnerBounds(any(), any())) doReturn rectToBounds(fakeBounds, fakeDensity)
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(mockSemanticsNode)) doReturn fakeImagePrivacy
+        whenever(mockSemanticsUtils.resolveBackgroundInfo(any(), any())) doReturn emptyList()
+
+        // When
+        testedMapper.map(mockSemanticsNode, fakeUiContext, mockAsyncJobStatusCallback, mockInternalLogger)
+
+        // Then
+        verify(mockSemanticsUtils).resolveSemanticsPainter(mockSemanticsNode, fakeImagePrivacy, mockInternalLogger)
     }
 
     // endregion
