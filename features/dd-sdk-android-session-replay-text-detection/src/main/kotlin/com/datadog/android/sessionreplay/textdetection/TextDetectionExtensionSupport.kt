@@ -26,11 +26,28 @@ import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
  * 150,000 pixels is not checked and fails closed too. The artifact bundles the network, 3.5 MB, and LiteRT's
  * native library, which together add about 10 MB to the app per architecture.
  *
- * Session Replay releases the network when it stops, for example on `Datadog.stop()`.
+ * Session Replay releases the network when it stops, for example on `Datadog.stop()`, and the detector
+ * releases it after ten seconds without a detection, loading it again when the next capture needs it.
+ *
+ * While captures need it, the network keeps memory resident in the app: expect roughly 10 to 30 MiB (measured
+ * on one recent phone, so figures vary by device). A device that cannot afford this can skip the extension:
+ * the captures that may show text then fail closed to a placeholder, and Session Replay keeps running.
+ * Creating the extension is cheap, as the network only loads on the first detection. To switch Session Replay
+ * off on such devices instead, see
+ * [com.datadog.android.sessionreplay.SessionReplayConfiguration.Builder.setSystemRequirements].
+ *
+ * ```
+ * val activityManager = context.getSystemService(ActivityManager::class.java)
+ * val canDetectText = !activityManager.isLowRamDevice // or compare ActivityManager.MemoryInfo.totalMem to your limit
+ * val configuration = SessionReplayConfiguration.Builder(sampleRate)
+ *     .apply { if (canDetectText) addExtensionSupport(TextDetectionExtensionSupport()) }
+ *     .build()
+ * ```
  */
 class TextDetectionExtensionSupport : TextDetectorProvider {
 
-    // Built before any SDK core exists, so it holds no thread and no network: each pipeline binds it to its own executor.
+    // Built before any SDK core exists, so it holds no thread and no network: each pipeline binds it to its own
+    // executor.
     private val textDetector: TextDetector = UnboundDbTextDetector()
 
     override fun getCustomViewMappers(): List<MapperTypeWrapper<*>> = emptyList()

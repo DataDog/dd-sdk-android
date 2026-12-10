@@ -50,19 +50,32 @@ import java.util.concurrent.atomic.AtomicInteger
  * [TextDetectionOutcome.Unavailable]. [TextDetectionExtensionSupport] is built before any SDK core exists, so
  * this is [InternalLogger.UNBOUND] unless the caller passes another.
  *
+ * A capture with transparent pixels is read over the backgrounds that [backgroundsOf] gives, which is two passes
+ * for text of both light and dark colors, with the regions of both reported. The timeout covers all of them, a
+ * small capture's two readings included.
+ *
+ * The network is also closed once [idleReleaseMs] have passed without a detection, so that its memory is held
+ * only while captures need it. The time starts when the last detection ends, and a later one restarts it. The
+ * check is never cancelled, as cancelling a task on [executor] is reported as an uncaught exception to the user
+ * and to telemetry: one check is queued at a time, and one that finds a later detection queues the next, so the
+ * close comes between [idleReleaseMs] and twice that after the last detection. Unlike a [release], this close is
+ * not final: a detection that arrives after it loads the network again.
+ *
  * [release] closes the network, if one was made, so that its memory is no longer held. It runs on [executor]
  * after the detections already queued. A [release] is final: a detection that was queued after it resolves to
  * [TextDetectionOutcome.Unavailable] without loading the network again, so that a capture which was still being
  * built when Session Replay stopped cannot load what nothing would close. A [release] that the executor rejects
  * does nothing, as an executor that rejects runs no more detections.
  */
-@Suppress("TooManyFunctions") // Small steps of one detector: its lifecycle and its failures.
+@Suppress("TooManyFunctions") // Small steps of one detector: its lifecycle, its idle release and its failures.
 internal class DbTextDetector(
     private val executor: ScheduledExecutorService,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
     private val maxInFlight: Int = DEFAULT_MAX_IN_FLIGHT,
     private val maxPixels: Long = DEFAULT_MAX_PIXELS,
+    private val idleReleaseMs: Long = DEFAULT_IDLE_RELEASE_MS,
     private val finderFactory: () -> DbRegionFinder = { DbRegionFinder(LiteRtTileInference.load()) },
+    private val backgroundsOf: (Bitmap) -> List<Int?> = { TransparencyProfile.of(it).backgrounds() },
     private val internalLogger: InternalLogger = InternalLogger.UNBOUND,
     private val nanoClock: () -> Long = System::nanoTime
 ) : TextDetector {
@@ -74,6 +87,10 @@ internal class DbTextDetector(
     private var finder: DbRegionFinder? = null
     private var released = false
     private var cannotLoad = false
+
+    // The detections that have ended, so that an idle check can tell whether one ended after it was queued.
+    private var detectionsEnded = 0L
+    private var idleCheckQueued = false
 
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
         if (bitmap.exceedsPixelLimit() || !tryAcquireSlot()) {
@@ -107,6 +124,7 @@ internal class DbTextDetector(
     private fun detect(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
         val outcome = outcomeOf(bitmap)
         inFlight.decrementAndGet()
+        armIdleRelease()
         onComplete(outcome)
     }
 
@@ -117,7 +135,7 @@ internal class DbTextDetector(
         if (released || cannotLoad) return TextDetectionOutcome.Unavailable
         return try {
             val deadlineNs = nanoClock() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-            detectReadings(bitmap) { nanoClock() > deadlineNs }
+            detectOverBackgrounds(bitmap) { nanoClock() > deadlineNs }
         } catch (e: LinkageError) {
             cannotLoad = true
             logFailure(NATIVE_LIBRARY_FAILED_MESSAGE, e)
@@ -131,12 +149,15 @@ internal class DbTextDetector(
         }
     }
 
-    // The capture as it is and, when it is small, with its colors inverted too, with the regions of both.
-    private fun detectReadings(bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome {
+    // One pass for each background that the transparency of the capture calls for, each in both colors when the
+    // capture is small, with the regions of all of them.
+    private fun detectOverBackgrounds(bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome {
         val finder = obtainFinder()
         val readings = if (bitmap.isSmall()) AS_IS_AND_INVERTED else AS_IS
-        val regions = readings.map { inverted ->
-            finder.find(bitmap, inverted, shouldStop) ?: return TextDetectionOutcome.Unavailable
+        val regions = backgroundsOf(bitmap).flatMap { background ->
+            readings.map { inverted ->
+                finder.find(bitmap, background, inverted, shouldStop) ?: return TextDetectionOutcome.Unavailable
+            }
         }
         val found = regions.flatten()
         return if (found.isEmpty() && bitmap.isTooSmallToTrust()) {
@@ -147,6 +168,31 @@ internal class DbTextDetector(
     }
 
     private fun obtainFinder(): DbRegionFinder = finder ?: finderFactory().also { finder = it }
+
+    // A detection that ends restarts the time, and only the last one to end leaves the network idle.
+    private fun armIdleRelease() {
+        detectionsEnded++
+        if (!idleCheckQueued && finder != null && inFlight.get() == 0) queueIdleCheck()
+    }
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // The task is never null; rejection is handled here.
+    private fun queueIdleCheck() {
+        val endedWhenQueued = detectionsEnded
+        idleCheckQueued = try {
+            executor.schedule({ releaseIfIdle(endedWhenQueued) }, idleReleaseMs, TimeUnit.MILLISECONDS)
+            true
+        } catch (@Suppress("SwallowedException") e: RejectedExecutionException) {
+            false
+        }
+    }
+
+    // A request that is queued or running holds a slot, so the network is never closed under one, and arms the next
+    // check when it ends. A detection that ended after this check was queued starts the time again.
+    private fun releaseIfIdle(endedWhenQueued: Long) {
+        idleCheckQueued = false
+        if (finder == null || inFlight.get() > 0) return
+        if (detectionsEnded == endedWhenQueued) closeFinder() else queueIdleCheck()
+    }
 
     private fun closeFinder() {
         val closing = finder ?: return
@@ -210,6 +256,9 @@ internal class DbTextDetector(
 
         private val AS_IS = listOf(false)
         private val AS_IS_AND_INVERTED = listOf(false, true)
+
+        // Long enough that a screen's captures, which arrive together, share one load of the network.
+        internal const val DEFAULT_IDLE_RELEASE_MS = 10_000L
 
         // Cost grows with pixels: about where one detection of a text-heavy capture stays near the 45 ms that
         // detection is given at most, and where a text-heavy one is slow, but still done in a fraction of a second.

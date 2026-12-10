@@ -85,6 +85,8 @@ class NavActivity : AppCompatActivity(), TrackingConsentChangeListener {
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         super.onCreateOptionsMenu(menu)
         menuInflater.inflate(R.menu.navigation, menu)
+        menu?.findItem(R.id.composition_pipeline)?.isChecked =
+            Preferences.defaultPreferences(this).isCompositionPipelineEnabled()
         return true
     }
 
@@ -107,12 +109,22 @@ class NavActivity : AppCompatActivity(), TrackingConsentChangeListener {
             R.id.gdpr -> {
                 navController.navigate(R.id.fragment_gdpr)
             }
+            R.id.composition_pipeline -> {
+                toggleCompositionPipeline(item)
+            }
             R.id.clear_all_data -> {
                 promptClearAllData()
             }
             else -> result = super.onOptionsItemSelected(item)
         }
         return result
+    }
+
+    private fun toggleCompositionPipeline(item: MenuItem) {
+        val enabled = !item.isChecked
+        item.isChecked = enabled
+        Preferences.defaultPreferences(this).setCompositionPipelineEnabled(enabled)
+        Toast.makeText(this, R.string.msg_composition_pipeline_on_restart, Toast.LENGTH_SHORT).show()
     }
 
     private fun promptClearAllData() {

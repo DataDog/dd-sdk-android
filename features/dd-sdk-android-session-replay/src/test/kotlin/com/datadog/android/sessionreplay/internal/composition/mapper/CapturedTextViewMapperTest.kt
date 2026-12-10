@@ -33,12 +33,14 @@ import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptur
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.internal.composition.toCaptured
 import com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
+import com.datadog.android.sessionreplay.recorder.mapper.TextViewMapper.Companion.FIXED_INPUT_MASK
 import com.datadog.android.sessionreplay.utils.ColorStringFormatter
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 import com.datadog.android.utils.verifyLog
 import com.datadog.tools.unit.setStaticValue
+import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
@@ -411,6 +413,46 @@ internal class CapturedTextViewMapperTest {
         // Given
         val stubTextView = stubTextViewWithText(fakeText, fakeDensity, fakeBounds)
         val fakeMappingContext = textMappingContext(fakeScope, fakeDensity, TextAndInputPrivacy.MASK_ALL_INPUTS)
+
+        // When
+        val result = testedMapper.map(stubTextView, fakeMappingContext)
+
+        // Then
+        assertThat(result.textWireframe().text).isEqualTo(fakeText)
+    }
+
+    @Test
+    fun `M replace the text with the input mask W map { option selector parent, MASK_ALL_INPUTS or MASK_ALL }`(
+        @StringForgery fakeScope: String,
+        @StringForgery fakeText: String,
+        @FloatForgery(min = 0.1f, max = 4f) fakeDensity: Float,
+        @Forgery fakeBounds: GlobalBounds,
+        forge: Forge
+    ) {
+        // Given
+        val stubTextView = stubTextViewWithText(fakeText, fakeDensity, fakeBounds)
+        val fakePrivacy = forge.anElementFrom(TextAndInputPrivacy.MASK_ALL_INPUTS, TextAndInputPrivacy.MASK_ALL)
+        val fakeMappingContext = textMappingContext(fakeScope, fakeDensity, fakePrivacy)
+            .copy(hasOptionSelectorParent = true)
+
+        // When
+        val result = testedMapper.map(stubTextView, fakeMappingContext)
+
+        // Then
+        assertThat(result.textWireframe().text).isEqualTo(FIXED_INPUT_MASK)
+    }
+
+    @Test
+    fun `M keep the text W map { option selector parent, MASK_SENSITIVE_INPUTS }`(
+        @StringForgery fakeScope: String,
+        @StringForgery fakeText: String,
+        @FloatForgery(min = 0.1f, max = 4f) fakeDensity: Float,
+        @Forgery fakeBounds: GlobalBounds
+    ) {
+        // Given
+        val stubTextView = stubTextViewWithText(fakeText, fakeDensity, fakeBounds)
+        val fakeMappingContext = textMappingContext(fakeScope, fakeDensity, TextAndInputPrivacy.MASK_SENSITIVE_INPUTS)
+            .copy(hasOptionSelectorParent = true)
 
         // When
         val result = testedMapper.map(stubTextView, fakeMappingContext)

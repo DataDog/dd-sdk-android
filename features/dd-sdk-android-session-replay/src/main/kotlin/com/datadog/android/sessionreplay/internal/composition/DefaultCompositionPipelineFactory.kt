@@ -25,6 +25,8 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedWebViewMapper
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistry
+import com.datadog.android.sessionreplay.internal.recorder.ComposedOptionSelectorDetector
+import com.datadog.android.sessionreplay.internal.recorder.DefaultOptionSelectorDetector
 import com.datadog.android.sessionreplay.internal.recorder.Recorder
 import com.datadog.android.sessionreplay.internal.recorder.RecordingTimeBank
 import com.datadog.android.sessionreplay.internal.recorder.TimeBank
@@ -32,6 +34,7 @@ import com.datadog.android.sessionreplay.internal.resources.ResourceDataStoreMan
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.storage.ResourcesWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
+import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
 import java.util.concurrent.ScheduledExecutorService
@@ -51,6 +54,7 @@ internal class DefaultCompositionPipelineFactory(
     private val textDetector: TextDetector? = null,
     private val dynamicOptimizationEnabled: Boolean,
     private val customDrawableMappers: List<DrawableToColorMapper> = emptyList(),
+    private val customOptionSelectorDetectors: List<OptionSelectorDetector> = emptyList(),
     private val snapshotProducerFactory: (ActiveWindowSource, RumContextProvider) -> CapturedSnapshotProducer = {
             windowSource,
             rumContextProvider
@@ -69,7 +73,8 @@ internal class DefaultCompositionPipelineFactory(
                 compositionHostDecomposer = compositionHostDecomposer,
                 textAndInputPrivacy = textAndInputPrivacy,
                 rootImagePrivacy = imagePrivacy,
-                pixelCapture = ViewPixelCapture(sdkCore.internalLogger, canMaskText = textDetector != null)
+                pixelCapture = ViewPixelCapture(sdkCore.internalLogger, canMaskText = textDetector != null),
+                optionSelectorDetector = optionSelectorDetector(customOptionSelectorDetectors)
             ),
             touchPrivacyManager = touchPrivacyManager
         )
@@ -118,7 +123,7 @@ internal class DefaultCompositionPipelineFactory(
             executorService = sdkCore.createScheduledExecutorService(EXPIRY_EXECUTOR_NAME),
             internalLogger = internalLogger
         )
-        // Detection blocks while it makes the recognizer, so it cannot share the expiry scheduler. Its
+        // A detection holds its thread while it runs, so it cannot share the expiry scheduler. Its
         // executor belongs to this pipeline, which shuts it down when it stops.
         val textDetectionExecutor = textDetector?.let {
             sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
@@ -241,6 +246,10 @@ internal class DefaultCompositionPipelineFactory(
         private const val TEXT_DETECTION_EXECUTOR_NAME = "sr-text-detection"
         internal const val TEXT_DETECTOR_BIND_FAILED_MESSAGE =
             "Giving the text detector its executor failed, so captures that need it fall back to a placeholder"
+
+        // Custom detectors come first, as in the legacy recorder.
+        internal fun optionSelectorDetector(customDetectors: List<OptionSelectorDetector>): OptionSelectorDetector =
+            ComposedOptionSelectorDetector(customDetectors + DefaultOptionSelectorDetector())
 
         // Typed mappers resolve in order: EditText must precede its TextView superclass to mask inputs.
         internal fun builtInCapturedMappers(

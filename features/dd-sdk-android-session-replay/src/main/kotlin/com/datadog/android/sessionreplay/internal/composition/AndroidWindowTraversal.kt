@@ -30,7 +30,9 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.putTouchOverrideArea
+import com.datadog.android.sessionreplay.internal.recorder.DefaultOptionSelectorDetector
 import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
+import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.utils.DefaultViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.DefaultViewIdentifierResolver
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
@@ -68,7 +70,8 @@ internal class AndroidWindowTraversal(
     private val rootImagePrivacy: ImagePrivacy = ImagePrivacy.MASK_ALL,
     private val pixelCapture: ViewPixelCapture = ViewPixelCapture(internalLogger),
     private val foregroundCapture: ViewForegroundCapture =
-        ViewForegroundCapture(internalLogger, pixelCapture = pixelCapture)
+        ViewForegroundCapture(internalLogger, pixelCapture = pixelCapture),
+    private val optionSelectorDetector: OptionSelectorDetector = DefaultOptionSelectorDetector()
 ) {
     private val occlusionDetector = ViewOcclusionDetector(drawableToColorMapper, viewUtilsInternal, internalLogger)
     private val compositionHostCapture = compositionHostDecomposer?.let {
@@ -248,7 +251,8 @@ internal class AndroidWindowTraversal(
         textAndInputPrivacy = privacy.textAndInputPrivacy,
         pendingPixelCaptureSink = state.pendingPixelCaptureSink,
         isCompositionHost = isCompositionHost,
-        viewScale = viewScale
+        viewScale = viewScale,
+        hasOptionSelectorParent = privacy.hasOptionSelectorParent
     )
 
     @UiThread
@@ -351,7 +355,11 @@ internal class AndroidWindowTraversal(
                     interopView,
                     childIdentity,
                     state,
-                    EffectivePrivacy(mappingContext.imagePrivacy, mappingContext.textAndInputPrivacy),
+                    EffectivePrivacy(
+                        mappingContext.imagePrivacy,
+                        mappingContext.textAndInputPrivacy,
+                        mappingContext.hasOptionSelectorParent
+                    ),
                     context
                 )
             }
@@ -457,6 +465,13 @@ internal class AndroidWindowTraversal(
     ) {
         val drawingOrder = drawingOrderResolver.resolve(viewGroup)
         state.isDrawingOrderReliable = state.isDrawingOrderReliable && drawingOrder.isReliable
+        val childPrivacy = if (!inheritedPrivacy.hasOptionSelectorParent &&
+            optionSelectorDetector.isOptionSelector(viewGroup)
+        ) {
+            inheritedPrivacy.copy(hasOptionSelectorParent = true)
+        } else {
+            inheritedPrivacy
+        }
         val clipChildren = viewGroup.clipChildren
         val occluded = if (clipChildren) occlusionDetector.occludedChildIndices(drawingOrder) else emptySet()
         for (i in drawingOrder.children.indices.reversed()) {
@@ -468,7 +483,7 @@ internal class AndroidWindowTraversal(
                     clipToBounds = clipChildren,
                     touchOnly = i in occluded,
                     isGeometryReliable = parent.isGeometryReliable,
-                    inheritedPrivacy = inheritedPrivacy,
+                    inheritedPrivacy = childPrivacy,
                     inheritedTransform = parentTransform
                 )
             )
