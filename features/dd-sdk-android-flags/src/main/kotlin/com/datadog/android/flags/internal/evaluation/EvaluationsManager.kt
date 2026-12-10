@@ -30,6 +30,7 @@ import com.datadog.android.flags.internal.net.PrecomputedAssignmentsReader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResponse
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResult
 import com.datadog.android.flags.internal.repository.FlagsRepository
+import com.datadog.android.flags.internal.repository.FlagsReuse
 import com.datadog.android.flags.internal.repository.RequestTime
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.internal.selection.logIgnoredFlagSelection
@@ -111,6 +112,7 @@ private class InitializationCompletion(private var callback: EvaluationContextCa
  * @param expireAfterMs the maximum age of served flags from their request; null is no limit
  * @param ageCheckScheduler schedules the expireAfter and staleAfter checks of the served flags
  * @param staleAfterMs the age of served flags from their request after which they are stale; null is no limit
+ * @param refetchAfterMs the age of stored flags from their request under which they replace a request; 0 always fetches
  */
 @Suppress("TooManyFunctions") // Each step of the fetch, install and completion lifecycle is a separate function.
 internal class EvaluationsManager(
@@ -129,7 +131,8 @@ internal class EvaluationsManager(
         AssignmentAuthorization(internalLogger, experimentationOptOut.stateLock),
     private val expireAfterMs: Long? = null,
     private val ageCheckScheduler: InitializationTimeoutScheduler = initializationTimeoutScheduler,
-    private val staleAfterMs: Long? = null
+    private val staleAfterMs: Long? = null,
+    refetchAfterMs: Long = 0L
 ) {
     private val instanceId = UUIDv7Generator.generate(sdkCore.timeProvider.getDeviceTimestampMillis()).toString()
     private val fetchSequence = AtomicLong(0)
@@ -154,6 +157,9 @@ internal class EvaluationsManager(
 
     // Set when staleAfter is logged, cleared when new flags are installed: one stale episode, one log.
     private var staleLogged = false
+
+    private val storedFlagsReuse =
+        StoredFlagsReuse(refetchAfterMs, flagsRepository, assignmentAuthorization, internalLogger)
 
     init {
         // The persisted flags can load after the state that serves them, so their timer starts at the load too.
@@ -326,6 +332,9 @@ internal class EvaluationsManager(
                 cachedContext.set(
                     if (flagsRepository.hasConfiguration()) flagsRepository.getEvaluationContext() else null
                 )
+                if (datadogContext != null && reuseStoredFlags(request, initializationCompletion, callback)) {
+                    return@executeSafe
+                }
                 // expireAfter counts the age of the flags from the request, not from their installation.
                 val requestTime = RequestTime(
                     sdkCore.timeProvider.getDeviceElapsedRealtimeMillis(),
@@ -447,6 +456,8 @@ internal class EvaluationsManager(
                 if (timeoutFallback != null) acceptedTimeoutFallback = null
                 if (authorizationRejected) {
                     assignmentAuthorization.onAuthorizationRejected(request.assignmentAuthorization)
+                    // The server refused these assignments: the next request asks it again.
+                    flagsRepository.excludeFromReuse()
                 }
                 val installedContext = fallbackContext(request, cachedContext)
                 val fallback = assignmentAuthorization.fallback(
@@ -531,7 +542,8 @@ internal class EvaluationsManager(
             assignments.flags,
             assignments.obfuscation,
             assignments.observeFullEvaluationData,
-            requestTime
+            requestTime,
+            assignmentAuthorized = request.assignmentAuthorization?.token != null
         )
         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
         if (acceptedTimeoutFallback?.request === request) acceptedTimeoutFallback = null
@@ -566,6 +578,46 @@ internal class EvaluationsManager(
         // The timeout fallback does not log, so the installation logs staleAfter even when Stale is repeated.
         if (installedState == FlagsClientState.Stale) effects.enqueue { logStale() }
         effects.enqueue { scheduleAgeCheck() }
+    }
+
+    /**
+     * Uses the stored flags for the request context in place of a request when refetchAfter allows it.
+     *
+     * @return true when the request needs no fetch: the stored flags are served, or a newer request replaced it.
+     */
+    private fun reuseStoredFlags(
+        request: ExperimentationOptOut.Request,
+        initializationCompletion: InitializationCompletion?,
+        callback: EvaluationContextCallback?
+    ): Boolean {
+        if (!storedFlagsReuse.enabled) return false
+        val check = storedFlagsReuse.check(request)
+        var reuse = check
+        val handled = check is FlagsReuse.Hit && synchronized(initializationTerminalLock) {
+            val isCurrent = ifCurrent(request) {
+                // New flags, or an age limit, can arrive between the first check and the lock.
+                reuse = storedFlagsReuse.check(request)
+                if (reuse is FlagsReuse.Hit) {
+                    if (acceptedTimeoutFallback?.request === request) acceptedTimeoutFallback = null
+                    assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
+                    val result = takeCompletion(initializationCompletion, callback)
+                    expiryPublished = false
+                    staleLogged = false
+                    enqueueState(FlagsClientState.Ready)
+                    enqueueCompletion(result, null)
+                }
+            }
+            if (!isCurrent) {
+                enqueueCompletion(
+                    takeCompletion(initializationCompletion, callback),
+                    FlagsContextSupersededException(SUPERSEDED_MESSAGE)
+                )
+            }
+            !isCurrent || reuse is FlagsReuse.Hit
+        }
+        effects.drain()
+        storedFlagsReuse.log(reuse)
+        return handled
     }
 
     // Timeout completion atomically reconciles request, state, and fallback policy.

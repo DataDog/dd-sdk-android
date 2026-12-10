@@ -24,6 +24,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.json.JSONObject
@@ -160,6 +161,71 @@ internal class FlagsFeatureTest {
             assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue()
         }
     }
+
+    // region refetchAfter
+
+    @Test
+    fun `M warn W onInitialize() {refetchAfter not less than staleAfter}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeStaleAfterMs: Long,
+        @LongForgery(min = 0L, max = 86_400_000L) fakeExtraMs: Long
+    ) {
+        // Given
+        val configuration = FlagsConfiguration.Builder()
+            .staleAfter(fakeStaleAfterMs)
+            .refetchAfter(fakeStaleAfterMs + fakeExtraMs)
+            .build()
+
+        // When
+        FlagsFeature(mockSdkCore, configuration).onInitialize(mockContext)
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            FlagsFeature.REFETCH_AFTER_NOT_LESS_THAN_LIMIT_MESSAGE
+        )
+    }
+
+    @Test
+    fun `M warn W onInitialize() {refetchAfter Long MAX_VALUE, no age limit}`() {
+        // Given
+        val configuration = FlagsConfiguration.Builder().refetchAfter(Long.MAX_VALUE).build()
+
+        // When
+        FlagsFeature(mockSdkCore, configuration).onInitialize(mockContext)
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            FlagsFeature.REFETCH_AFTER_WITHOUT_LIMIT_MESSAGE
+        )
+    }
+
+    @Test
+    fun `M not warn W onInitialize() {refetchAfter less than expireAfter}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRefetchAfterMs: Long,
+        @LongForgery(min = 1L, max = 86_400_000L) fakeExtraMs: Long
+    ) {
+        // Given
+        val configuration = FlagsConfiguration.Builder()
+            .expireAfter(fakeRefetchAfterMs + fakeExtraMs)
+            .refetchAfter(fakeRefetchAfterMs)
+            .build()
+
+        // When
+        FlagsFeature(mockSdkCore, configuration).onInitialize(mockContext)
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            { it.contains("refetchAfter") },
+            mode = never()
+        )
+    }
+
+    // endregion
 
     // region Lifecycle Methods
 

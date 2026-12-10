@@ -42,7 +42,13 @@ internal class DefaultFlagsRepository(
         val obfuscation: FlagKeyObfuscation?,
         val observeFullEvaluationData: Boolean,
         val receivedElapsedMs: Long,
-        val retired: Boolean = false
+        val retired: Boolean = false,
+        // The device time of the request for the flags; 0 or less is unknown.
+        val requestTimestampMs: Long = 0L,
+        // The elapsed time of the request, for flags received in this process; null for flags from the local cache.
+        val requestElapsedMs: Long? = null,
+        // Flags received with an assignment token, or kept after an authorization rejection, never replace a request.
+        val reuseExcluded: Boolean = true
     ) {
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
 
@@ -113,7 +119,10 @@ internal class DefaultFlagsRepository(
                     expireAfter.receivedAt(
                         it.lastUpdateTimestamp,
                         featureSdkCore.timeProvider.getDeviceTimestampMillis()
-                    )
+                    ),
+                    requestTimestampMs = it.lastUpdateTimestamp,
+                    // Entries written before the marker can hold flags received with an assignment token.
+                    reuseExcluded = it.assignmentAuthorized != false
                 ).let { state ->
                     // Cached flags already past expireAfter are not installed: the slot is retired instead.
                     val expired = expireAfter.isPast(state.receivedElapsedMs)
@@ -139,10 +148,21 @@ internal class DefaultFlagsRepository(
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
         observeFullEvaluationData: Boolean,
-        requestTime: RequestTime?
+        requestTime: RequestTime?,
+        assignmentAuthorized: Boolean
     ): FlagsInstallation {
         val receivedElapsedMs = requestTime?.elapsedRealtimeMs ?: expireAfter.receivedNow()
-        val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, receivedElapsedMs)
+        val timeProvider = featureSdkCore.timeProvider
+        val newState = FlagsState(
+            context,
+            flags,
+            obfuscation,
+            observeFullEvaluationData,
+            receivedElapsedMs,
+            requestTimestampMs = requestTime?.deviceTimestampMs ?: timeProvider.getDeviceTimestampMillis(),
+            requestElapsedMs = requestTime?.elapsedRealtimeMs ?: timeProvider.getDeviceElapsedRealtimeMillis(),
+            reuseExcluded = assignmentAuthorized
+        )
         // A response whose request is already past expireAfter is neither cached nor announced.
         val expired = expireAfter.isPast(receivedElapsedMs)
 
@@ -154,7 +174,9 @@ internal class DefaultFlagsRepository(
         persistenceLoadedLatch.countDown()
 
         return FlagsInstallation { onInstalled ->
-            if (!expired) persistFlags(context, flags, obfuscation, observeFullEvaluationData, requestTime)
+            if (!expired) {
+                persistFlags(context, flags, obfuscation, observeFullEvaluationData, requestTime, assignmentAuthorized)
+            }
             try {
                 onInstalled()
             } finally {
@@ -168,7 +190,8 @@ internal class DefaultFlagsRepository(
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
         observeFullEvaluationData: Boolean,
-        requestTime: RequestTime?
+        requestTime: RequestTime?,
+        assignmentAuthorized: Boolean
     ) {
         try {
             persistenceManager.saveFlagsState(
@@ -190,7 +213,8 @@ internal class DefaultFlagsRepository(
                     }
                 },
                 obfuscation = obfuscation,
-                observeFullEvaluationData = observeFullEvaluationData
+                observeFullEvaluationData = observeFullEvaluationData,
+                assignmentAuthorized = assignmentAuthorized
             )
         } catch (
             // Storage submission failure must not abort an accepted installation.
@@ -253,6 +277,44 @@ internal class DefaultFlagsRepository(
 
     override fun expireAfterRemainingMs(): Long? =
         atomicState.get()?.takeUnless { it.retired }?.let { expireAfter.remainingMs(it.receivedElapsedMs) }
+
+    override fun reusableFlags(context: EvaluationContext, refetchAfterMs: Long): FlagsReuse {
+        val state = readableState?.takeIf { it.context == context }
+        val ageMs = state?.let { requestAgeMs(it) }
+        val reason = when {
+            persistenceLoadedLatch.count > 0L -> FlagsReuse.Reason.CACHE_READ_TIMEOUT
+            state == null -> FlagsReuse.Reason.NO_ELIGIBLE_CONFIGURATION
+            state.reuseExcluded -> FlagsReuse.Reason.ASSIGNMENT_TOKEN
+            ageMs == null -> FlagsReuse.Reason.NO_FETCH_TIME
+            ageMs >= refetchAfterMs -> FlagsReuse.Reason.TOO_OLD
+            expireAfter.isPast(state.receivedElapsedMs) || staleAfter.isPast(state.receivedElapsedMs) ->
+                FlagsReuse.Reason.AGE_LIMIT
+            else -> null
+        }
+        return if (reason == null && ageMs != null) {
+            FlagsReuse.Hit(ageMs)
+        } else {
+            FlagsReuse.Miss(reason ?: FlagsReuse.Reason.NO_FETCH_TIME, ageMs)
+        }
+    }
+
+    override fun excludeFromReuse() {
+        while (true) {
+            val state = atomicState.get()
+            if (state == null || state.retired || state.reuseExcluded) return
+            if (atomicState.compareAndSet(state, state.copy(reuseExcluded = true))) return
+        }
+    }
+
+    // The age counts on the device clock from the stored request time. A request time that is unknown or in the
+    // future gives no age. For flags received in this process, a device clock set back does not make them younger.
+    private fun requestAgeMs(state: FlagsState): Long? {
+        val timeProvider = featureSdkCore.timeProvider
+        val deviceAgeMs = (timeProvider.getDeviceTimestampMillis() - state.requestTimestampMs)
+            .takeIf { state.requestTimestampMs > 0L && it >= 0L }
+        val elapsedAgeMs = state.requestElapsedMs?.let { timeProvider.getDeviceElapsedRealtimeMillis() - it }
+        return if (deviceAgeMs == null || elapsedAgeMs == null) deviceAgeMs else maxOf(deviceAgeMs, elapsedAgeMs)
+    }
 
     override fun waitForPersistenceLoad() {
         try {

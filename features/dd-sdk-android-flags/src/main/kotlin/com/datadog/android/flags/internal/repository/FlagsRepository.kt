@@ -25,7 +25,8 @@ internal interface FlagsRepository {
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation? = null,
         observeFullEvaluationData: Boolean = false,
-        requestTime: RequestTime? = null
+        requestTime: RequestTime? = null,
+        assignmentAuthorized: Boolean = false
     ): FlagsInstallation
 
     /** Waits for initial persistence loading, up to the repository's timeout. Call without holding locks. */
@@ -55,11 +56,37 @@ internal interface FlagsRepository {
     /** Milliseconds until the served flags reach staleAfter (0 once they did); null without a limit or flags. */
     fun staleAfterRemainingMs(): Long? = null
 
+    /**
+     * Checks whether the served flags can replace a request for [context]: they are for this exact context, younger
+     * than [refetchAfterMs] from their request, under expireAfter and staleAfter, and not tied to an assignment token.
+     */
+    fun reusableFlags(context: EvaluationContext, refetchAfterMs: Long): FlagsReuse =
+        FlagsReuse.Miss(FlagsReuse.Reason.NO_ELIGIBLE_CONFIGURATION)
+
+    /** Keeps the served flags from replacing a request, for example after an authorization rejection. */
+    fun excludeFromReuse() = Unit
+
     /** Sets the action that runs after the persisted flags load, so their expireAfter timer can start. */
     fun setCachedFlagsListener(listener: () -> Unit) = Unit
 }
 
 internal data class FlagsAssignmentsSnapshot(val flags: Map<String, PrecomputedFlag>, val context: EvaluationContext)
+
+/** The result of [FlagsRepository.reusableFlags]. Ages are in milliseconds from the request for the flags. */
+internal sealed class FlagsReuse {
+    data class Hit(val ageMs: Long) : FlagsReuse()
+
+    data class Miss(val reason: Reason, val ageMs: Long? = null) : FlagsReuse()
+
+    enum class Reason(val value: String) {
+        CACHE_READ_TIMEOUT("cache_read_timeout"),
+        NO_ELIGIBLE_CONFIGURATION("no_eligible_configuration"),
+        ASSIGNMENT_TOKEN("assignment_token"),
+        NO_FETCH_TIME("no_fetch_time"),
+        TOO_OLD("too_old"),
+        AGE_LIMIT("age_limit")
+    }
+}
 
 internal fun interface FlagsInstallation {
     fun complete(onInstalled: () -> Unit)
