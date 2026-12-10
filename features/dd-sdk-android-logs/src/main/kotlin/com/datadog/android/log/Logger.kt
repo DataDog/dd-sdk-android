@@ -13,7 +13,6 @@ import com.datadog.android.api.SdkCore
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.sampling.RateBasedSampler
-import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.android.log.internal.LogsFeature
 import com.datadog.android.log.internal.domain.DatadogLogGenerator
 import com.datadog.android.log.internal.logger.CombinedLogHandler
@@ -32,12 +31,13 @@ import android.util.Log as AndroidLog
  * will be embedded in all logs sent through this logger.
  *
  * You can have multiple loggers configured in your application, each with their own settings.
+ * Per-event attribute maps can contain null values, which are serialized as JSON null.
  */
 @Suppress("TooManyFunctions", "MethodOverloading")
 class Logger
 internal constructor(internal var handler: LogHandler) {
 
-    private val attributes = ConcurrentHashMap<String, Any?>()
+    private val attributes = ConcurrentHashMap<String, Any>()
     internal val tags = CopyOnWriteArraySet<String>()
 
     // region Log
@@ -372,19 +372,17 @@ internal constructor(internal var handler: LogHandler) {
      *
      * @param key the key for this attribute
      * @param value the attribute value
+     * @see removeAttribute
      */
-    fun addAttribute(key: String, value: Any?) {
-        if (value == null) {
-            attributes[key] = NULL_MAP_VALUE
-        } else {
-            attributes[key] = value
-        }
+    fun addAttribute(key: String, value: Any) {
+        attributes[key] = value
     }
 
     /**
      * Remove a custom attribute from all future logs sent by this logger.
      * Previous logs won't lose the attribute value associated with this key if they were created
      * prior to this call.
+     * A global attribute with the same key can then apply to future logs.
      * @param key the key of the attribute to remove
      */
     fun removeAttribute(key: String) {
@@ -402,9 +400,10 @@ internal constructor(internal var handler: LogHandler) {
      * Tags must be lowercase, and can be at most 200 characters. If the tag you provide is
      * longer, only the first 200 characters will be used.
      *
+     * See [Datadog tagging documentation](https://docs.datadoghq.com/getting_started/tagging/#define-tags).
+     *
      * @param key the key for this tag
      * @param value the (non-null) value of this tag
-     * @see [documentation](https://docs.datadoghq.com/tagging/#defining-tags)
      */
     fun addTag(key: String, value: String) {
         addTagInternal("$key:$value")
@@ -419,8 +418,9 @@ internal constructor(internal var handler: LogHandler) {
      * Tags must be lowercase, and can be at most 200 characters. If the tag you provide is
      * longer, only the first 200 characters will be used.
      *
+     * See [Datadog tagging documentation](https://docs.datadoghq.com/getting_started/tagging/#define-tags).
+     *
      * @param tag the (non-null) tag
-     * @see [documentation](https://docs.datadoghq.com/tagging/#defining-tags)
      */
     fun addTag(tag: String) {
         addTagInternal(tag)

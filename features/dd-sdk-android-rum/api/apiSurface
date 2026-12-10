@@ -117,7 +117,7 @@ interface com.datadog.android.rum.RumMonitor
   fun addTiming(name: String)
   fun addFeatureFlagEvaluation(name: String, value: Any)
   fun addFeatureFlagEvaluations(featureFlags: Map<String, Any>)
-  fun addAttribute(key: String, value: Any?)
+  fun addAttribute(key: String, value: Any)
   fun removeAttribute(key: String)
   fun getAttributes(): Map<String, Any?>
   fun clearAttributes()

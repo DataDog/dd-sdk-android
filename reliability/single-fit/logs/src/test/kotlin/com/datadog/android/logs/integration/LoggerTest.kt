@@ -24,6 +24,7 @@ import com.datadog.android.log.model.LogEvent
 import com.datadog.android.logs.integration.tests.elmyr.LogsIntegrationForgeConfigurator
 import com.datadog.android.tests.ktx.getString
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
+import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
@@ -706,18 +707,70 @@ class LoggerTest {
 
             // Then
             val serviceName = stubSdkCore.getDatadogContext().service
-            val expectedTag = if (serviceName.length > 23) {
-                serviceName.substring(0, 23)
-            } else {
-                serviceName
-            }
-            it.verify { Log.println(fakeLevel, expectedTag, fakeMessage) }
+            it.verify { Log.println(fakeLevel, serviceName, fakeMessage) }
         }
     }
 
     // endregion
 
     // region Attributes / Tags
+
+    @Test
+    fun `M reveal global attribute W Logger#removeAttribute() + Logger#i()`(
+        @StringForgery(regex = "[a-z]{16}") fakeKey: String,
+        @StringForgery fakeGlobalValue: String,
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        val testedLogger = Logger.Builder(stubSdkCore).build()
+        Logs.addAttribute(fakeKey, fakeGlobalValue, stubSdkCore)
+        testedLogger.addAttribute(fakeKey, "logger_$fakeGlobalValue")
+
+        // When
+        testedLogger.removeAttribute(fakeKey)
+        testedLogger.i(fakeMessage)
+
+        // Then
+        val events = stubSdkCore.eventsWritten(Feature.LOGS_FEATURE_NAME)
+        assertThat(events).hasSize(1)
+        val event = JsonParser.parseString(events[0].eventData).asJsonObject
+        assertThat(event.getString(fakeKey)).isEqualTo(fakeGlobalValue)
+    }
+
+    @Test
+    fun `M preserve null payload values W Logger#addAttribute() + Logger#i()`(
+        @StringForgery(regex = "[a-z]{16}") fakeKey: String,
+        @StringForgery fakeValue: String,
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        val testedLogger = Logger.Builder(stubSdkCore).build()
+        val fakeNestedKey = "nested_$fakeKey"
+        val fakeExplicitNullKey = "explicit_$fakeKey"
+        Logs.addAttribute(fakeKey, fakeValue, stubSdkCore)
+        testedLogger.addAttribute(fakeKey, "logger_$fakeValue")
+
+        // When
+        testedLogger.addAttribute(fakeExplicitNullKey, JsonNull.INSTANCE)
+        testedLogger.i(
+            fakeMessage,
+            attributes = mapOf(
+                fakeKey to null,
+                fakeNestedKey to mapOf("missing" to null, "values" to listOf(null, fakeValue))
+            )
+        )
+
+        // Then
+        val events = stubSdkCore.eventsWritten(Feature.LOGS_FEATURE_NAME)
+        assertThat(events).hasSize(1)
+        val event = JsonParser.parseString(events[0].eventData).asJsonObject
+        assertThat(event.get(fakeKey)).isEqualTo(JsonNull.INSTANCE)
+        assertThat(event.get(fakeExplicitNullKey)).isEqualTo(JsonNull.INSTANCE)
+        val nested = checkNotNull(event.getAsJsonObject(fakeNestedKey))
+        assertThat(nested.get("missing")).isEqualTo(JsonNull.INSTANCE)
+        assertThat(nested.getAsJsonArray("values")[0]).isEqualTo(JsonNull.INSTANCE)
+        assertThat(nested.getAsJsonArray("values")[1].asString).isEqualTo(fakeValue)
+    }
 
     @RepeatedTest(16)
     fun `M send log with custom attributes W Logger#log()`(
