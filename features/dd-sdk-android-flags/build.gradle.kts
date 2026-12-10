@@ -5,6 +5,7 @@
  */
 
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
+import com.datadog.gradle.utils.fixtureSnapshotMatches
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.time.Duration
 
@@ -103,7 +104,10 @@ val pullResponseSigningFixturesTask = tasks.register<Exec>("pullResponseSigningF
     // The pin and the script decide the files, so Gradle skips the task or restores it from the build cache.
     inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
     inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
-    outputs.dir(layout.projectDirectory.dir("src/test/resources/response-signing-v1"))
+    val fixtures = layout.projectDirectory.dir("src/test/resources/response-signing-v1").asFile
+    outputs.dir(fixtures)
+    // Gradle does not see an added file, so the task also runs when the folder differs from its SOURCE.json.
+    outputs.upToDateWhen { fixtureSnapshotMatches(fixtures) }
     outputs.cacheIf { true }
 }
 

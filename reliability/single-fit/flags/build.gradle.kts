@@ -4,6 +4,7 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+import com.datadog.gradle.utils.fixtureSnapshotMatches
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.time.Duration
 
@@ -88,7 +89,10 @@ val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixture
     // The pin and the script decide the files, so Gradle skips the task or restores it from the build cache.
     inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
     inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
-    outputs.dir(layout.projectDirectory.dir("src/test/resources/precomputed"))
+    val fixtures = layout.projectDirectory.dir("src/test/resources/precomputed").asFile
+    outputs.dir(fixtures)
+    // Gradle does not see an added file, so the task also runs when the folder differs from its SOURCE.json.
+    outputs.upToDateWhen { fixtureSnapshotMatches(fixtures) }
     outputs.cacheIf { true }
 }
 
