@@ -19,5 +19,7 @@ internal interface FragmentLifecycleCallbacks<in T : Activity> {
 
     fun unregister(activity: T)
 
+    fun stopViews(activity: T)
+
     // endregion
 }

@@ -23,20 +23,21 @@ fun Request.Builder.addParentSpan(span: Span): Request.Builder = apply {
     // very fragile and assumes that Datadog Tracer is used
     // we need to trigger sampling decision at this point, because we are doing context propagation out of OpenTelemetry
     val builder = OkHttpRequestInfoBuilder(this, InternalLogger.UNBOUND)
+    val spanContext = span.spanContext
     if (span is OtelSpan) {
         _TraceInternalProxy.setTracingSamplingPriorityIfNecessary(span.datadogSpanContext)
         _TraceInternalProxy.propagationHelper.setTraceContext(
             builder,
-            span.spanContext.traceId,
-            span.spanContext.spanId,
+            spanContext.traceId,
+            spanContext.spanId,
             span.datadogSpanContext.samplingPriority
         )
     } else {
         _TraceInternalProxy.propagationHelper.setTraceContext(
             builder,
-            span.spanContext.traceId,
-            span.spanContext.spanId,
-            if (span.spanContext.isSampled) {
+            spanContext.traceId,
+            spanContext.spanId,
+            if (spanContext.isSampled) {
                 DatadogTracingConstants.PrioritySampling.USER_KEEP
             } else {
                 DatadogTracingConstants.PrioritySampling.UNSET

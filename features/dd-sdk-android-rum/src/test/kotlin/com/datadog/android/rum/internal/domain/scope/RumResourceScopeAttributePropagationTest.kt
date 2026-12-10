@@ -236,6 +236,7 @@ internal class RumResourceScopeAttributePropagationTest {
             statusCode,
             size,
             kind,
+            cacheDelivery = null,
             stopResourceAttributes,
             timeWithOffset(RESOURCE_DURATION_MS)
         )

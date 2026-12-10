@@ -8,14 +8,12 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.time.Duration
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     id("datadogBuildConfig")
 
     // Analysis tools
+    id("ktlint")
     id("test-pyramid-api-usage")
 
     // Tests
@@ -24,7 +22,6 @@ plugins {
 
 android {
     namespace = "com.datadog.android.flags.integration"
-    testBuildType = "release"
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -34,14 +31,9 @@ dependencies {
     implementation(project(":dd-sdk-android-core"))
     implementation(project(":dd-sdk-android-internal"))
     implementation(project(":features:dd-sdk-android-rum"))
-    val flagsArtifactDirectory = providers.gradleProperty("flagsArtifactDirectory").orNull
-    if (flagsArtifactDirectory == null) {
-        implementation(project(":features:dd-sdk-android-flags"))
-        implementation(project(":features:dd-sdk-android-flags-openfeature"))
-    } else {
-        implementation(files("$flagsArtifactDirectory/dd-sdk-android-flags-release.aar"))
-        implementation(files("$flagsArtifactDirectory/dd-sdk-android-flags-openfeature-release.aar"))
-    }
+    implementation(project(":features:dd-sdk-android-flags"))
+    implementation(project(":features:dd-sdk-android-flags-openfeature"))
+    androidTestImplementation(libs.elmyrJUnit4)
     androidTestImplementation(libs.openFeatureKotlinSdk)
     androidTestImplementation(libs.coroutinesCore)
     androidTestImplementation(libs.androidXTestCore)

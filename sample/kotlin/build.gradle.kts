@@ -14,14 +14,12 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.util.Locale
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.application")
     alias(libs.plugins.composeCompilerPlugin)
     id("com.google.devtools.ksp")
     id("datadogBuildConfig")
+    id("ktlint")
     id("detekt-common")
     alias(libs.plugins.datadogGradlePlugin)
 }
@@ -197,7 +195,9 @@ dependencies {
     implementation(libs.cronetPlayServices)
     implementation(libs.bundles.androidXNavigation)
     implementation(libs.androidXAppCompat)
+    implementation(platform(libs.androidXComposeSampleBom))
     implementation(libs.bundles.androidXCompose)
+    implementation(libs.androidXComposeMaterialIconsCore)
     implementation(libs.androidXComposeUiToolingPreview)
     debugImplementation(libs.androidXComposeUiTooling)
     implementation(libs.androidXLifecycleCompose)

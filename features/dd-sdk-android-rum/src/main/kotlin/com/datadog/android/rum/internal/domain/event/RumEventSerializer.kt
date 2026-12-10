@@ -95,19 +95,13 @@ internal class RumEventSerializer(
 
     private fun serializeViewUpdateEvent(model: ViewUpdateEvent): String {
         val sanitizedUser = model.usr?.copy(
-            additionalProperties = validateUserAttributes(model.usr.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeUserAttributes(model.usr.additionalProperties)
         )
         val sanitizedAccount = model.account?.copy(
-            additionalProperties = validateAccountAttributes(model.account.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeAccountAttributes(model.account.additionalProperties)
         )
         val sanitizedContext = model.context?.copy(
-            additionalProperties = validateContextAttributes(model.context.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeContextAttributes(model.context.additionalProperties)
         )
         val sanitizedView = model.view.copy(
             customTimings = model.view.customTimings?.copy(
@@ -128,19 +122,13 @@ internal class RumEventSerializer(
 
     private fun serializeViewEvent(model: ViewEvent): String {
         val sanitizedUser = model.usr?.copy(
-            additionalProperties = validateUserAttributes(model.usr.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeUserAttributes(model.usr.additionalProperties)
         )
         val sanitizedAccount = model.account?.copy(
-            additionalProperties = validateAccountAttributes(model.account.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeAccountAttributes(model.account.additionalProperties)
         )
         val sanitizedContext = model.context?.copy(
-            additionalProperties = validateContextAttributes(model.context.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeContextAttributes(model.context.additionalProperties)
         )
         val sanitizedView = model.view.copy(
             customTimings = model.view.customTimings?.copy(
@@ -161,19 +149,13 @@ internal class RumEventSerializer(
 
     private fun serializeErrorEvent(model: ErrorEvent): String {
         val sanitizedUser = model.usr?.copy(
-            additionalProperties = validateUserAttributes(model.usr.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeUserAttributes(model.usr.additionalProperties)
         )
         val sanitizedAccount = model.account?.copy(
-            additionalProperties = validateAccountAttributes(model.account.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeAccountAttributes(model.account.additionalProperties)
         )
         val sanitizedContext = model.context?.copy(
-            additionalProperties = validateContextAttributes(model.context.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeContextAttributes(model.context.additionalProperties)
         )
         val sanitizedModel = model.copy(
             usr = sanitizedUser,
@@ -185,19 +167,13 @@ internal class RumEventSerializer(
 
     private fun serializeResourceEvent(model: ResourceEvent): String {
         val sanitizedUser = model.usr?.copy(
-            additionalProperties = validateUserAttributes(model.usr.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeUserAttributes(model.usr.additionalProperties)
         )
         val sanitizedAccount = model.account?.copy(
-            additionalProperties = validateAccountAttributes(model.account.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeAccountAttributes(model.account.additionalProperties)
         )
         val sanitizedContext = model.context?.copy(
-            additionalProperties = validateContextAttributes(model.context.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeContextAttributes(model.context.additionalProperties)
         )
         val sanitizedModel = model.copy(
             usr = sanitizedUser,
@@ -209,19 +185,13 @@ internal class RumEventSerializer(
 
     private fun serializeActionEvent(model: ActionEvent): String {
         val sanitizedUser = model.usr?.copy(
-            additionalProperties = validateUserAttributes(model.usr.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeUserAttributes(model.usr.additionalProperties)
         )
         val sanitizedAccount = model.account?.copy(
-            additionalProperties = validateAccountAttributes(model.account.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeAccountAttributes(model.account.additionalProperties)
         )
         val sanitizedContext = model.context?.copy(
-            additionalProperties = validateContextAttributes(model.context.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeContextAttributes(model.context.additionalProperties)
         )
         val sanitizedModel = model.copy(
             usr = sanitizedUser,
@@ -233,19 +203,13 @@ internal class RumEventSerializer(
 
     private fun serializeLongTaskEvent(model: LongTaskEvent): String {
         val sanitizedUser = model.usr?.copy(
-            additionalProperties = validateUserAttributes(model.usr.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeUserAttributes(model.usr.additionalProperties)
         )
         val sanitizedAccount = model.account?.copy(
-            additionalProperties = validateAccountAttributes(model.account.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeAccountAttributes(model.account.additionalProperties)
         )
         val sanitizedContext = model.context?.copy(
-            additionalProperties = validateContextAttributes(model.context.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeContextAttributes(model.context.additionalProperties)
         )
         val sanitizedModel = model.copy(
             usr = sanitizedUser,
@@ -257,19 +221,13 @@ internal class RumEventSerializer(
 
     private fun serializeVitalOperationStepEvent(model: VitalOperationStepEvent): String {
         val sanitizedUser = model.usr?.copy(
-            additionalProperties = validateUserAttributes(model.usr.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeUserAttributes(model.usr.additionalProperties)
         )
         val sanitizedAccount = model.account?.copy(
-            additionalProperties = validateAccountAttributes(model.account.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeAccountAttributes(model.account.additionalProperties)
         )
         val sanitizedContext = model.context?.copy(
-            additionalProperties = validateContextAttributes(model.context.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeContextAttributes(model.context.additionalProperties)
         )
         val sanitizedModel = model.copy(
             usr = sanitizedUser,
@@ -281,19 +239,13 @@ internal class RumEventSerializer(
 
     private fun serializeVitalAppLaunchEvent(model: VitalAppLaunchEvent): String {
         val sanitizedUser = model.usr?.copy(
-            additionalProperties = validateUserAttributes(model.usr.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeUserAttributes(model.usr.additionalProperties)
         )
         val sanitizedAccount = model.account?.copy(
-            additionalProperties = validateAccountAttributes(model.account.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeAccountAttributes(model.account.additionalProperties)
         )
         val sanitizedContext = model.context?.copy(
-            additionalProperties = validateContextAttributes(model.context.additionalProperties)
-                .safeMapValuesToJson(internalLogger)
-                .toMutableMap()
+            additionalProperties = serializeContextAttributes(model.context.additionalProperties)
         )
         val sanitizedModel = model.copy(
             usr = sanitizedUser,
@@ -303,7 +255,7 @@ internal class RumEventSerializer(
         return extractKnownAttributes(sanitizedModel.toJson().asJsonObject).toString()
     }
 
-    private fun validateContextAttributes(attributes: Map<String, Any?>): MutableMap<String, Any?> {
+    private fun serializeContextAttributes(attributes: Map<String, Any?>): MutableMap<String, Any?> {
         return dataConstraints.validateAttributes(
             attributes.filterKeys {
                 it !in crossPlatformTransitAttributes
@@ -311,24 +263,30 @@ internal class RumEventSerializer(
             keyPrefix = GLOBAL_ATTRIBUTE_PREFIX,
             reservedKeys = ignoredAttributes
         )
+            .safeMapValuesToJson(internalLogger)
+            .toMutableMap()
     }
 
-    private fun validateAccountAttributes(attributes: Map<String, Any?>): MutableMap<String, Any?> {
+    private fun serializeAccountAttributes(attributes: Map<String, Any?>): MutableMap<String, Any?> {
         return dataConstraints.validateAttributes(
             attributes,
             keyPrefix = ACCOUNT_ATTRIBUTE_PREFIX,
             attributesGroupName = ACCOUNT_EXTRA_GROUP_VERBOSE_NAME,
             reservedKeys = ignoredAttributes
         )
+            .safeMapValuesToJson(internalLogger)
+            .toMutableMap()
     }
 
-    private fun validateUserAttributes(attributes: Map<String, Any?>): MutableMap<String, Any?> {
+    private fun serializeUserAttributes(attributes: Map<String, Any?>): MutableMap<String, Any?> {
         return dataConstraints.validateAttributes(
             attributes,
             keyPrefix = USER_ATTRIBUTE_PREFIX,
             attributesGroupName = USER_EXTRA_GROUP_VERBOSE_NAME,
             reservedKeys = ignoredAttributes
         )
+            .safeMapValuesToJson(internalLogger)
+            .toMutableMap()
     }
 
     private fun extractKnownAttributes(jsonObject: JsonObject): JsonObject {

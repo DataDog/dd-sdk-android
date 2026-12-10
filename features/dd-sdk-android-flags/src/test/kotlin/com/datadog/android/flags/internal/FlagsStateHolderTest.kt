@@ -134,10 +134,9 @@ internal class FlagsStateHolderTest {
         val listenerFailure = RuntimeException("Third is not welcome")
 
         addListener { newState ->
-            when (newState) {
-                fakeError -> worker.releaseAndAwaitUpdateQueued()
-                FlagsClientState.Reconciling -> throw listenerFailure
-                else -> Unit
+            when {
+                newState == fakeError -> worker.releaseAndAwaitUpdateQueued()
+                newState == FlagsClientState.Reconciling -> throw listenerFailure
             }
         }
 
@@ -157,10 +156,9 @@ internal class FlagsStateHolderTest {
         // Given
         val listenerFailure = RuntimeException("Third is not welcome")
         addListener { newState ->
-            when (newState) {
-                fakeError -> testedHolder.updateState(FlagsClientState.Reconciling)
-                FlagsClientState.Reconciling -> throw listenerFailure
-                else -> Unit
+            when {
+                newState == fakeError -> testedHolder.updateState(FlagsClientState.Reconciling)
+                newState == FlagsClientState.Reconciling -> throw listenerFailure
             }
         }
 

@@ -6,27 +6,18 @@
 
 package com.datadog.android.flags.internal.storage
 
-import com.datadog.android.api.feature.Feature
-import com.datadog.android.api.feature.FeatureSdkCore
+import androidx.annotation.WorkerThread
+import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.flags.internal.model.ExposureEvent
 
-internal class ExposureEventRecordWriter(private val sdkCore: FeatureSdkCore) : RecordWriter {
-    override fun write(record: ExposureEvent) {
-        sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)
-            ?.withWriteContext { _, writeScope ->
-                writeScope {
-                    val serializedRecord = record.toJson().toString().toByteArray(Charsets.UTF_8)
-                    val rawBatchEvent = RawBatchEvent(data = serializedRecord)
-                    synchronized(this@ExposureEventRecordWriter) {
-                        it.write(
-                            event = rawBatchEvent,
-                            batchMetadata = null,
-                            eventType = EventType.DEFAULT
-                        )
-                    }
-                }
-            }
+internal class ExposureEventRecordWriter : RecordWriter {
+    @WorkerThread
+    override fun write(record: ExposureEvent, batchWriter: EventBatchWriter) {
+        val rawBatchEvent = RawBatchEvent(data = record.toJson().toString().toByteArray(Charsets.UTF_8))
+        synchronized(this) {
+            batchWriter.write(event = rawBatchEvent, batchMetadata = null, eventType = EventType.DEFAULT)
+        }
     }
 }

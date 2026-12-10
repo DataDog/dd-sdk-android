@@ -1,0 +1,6 @@
+[
+    {"key": "label", "value": "2026", "destinations": ["EXPOSURE"]},
+    {"key": "score", "value": 0.5, "destinations": ["EVALUATION"]},
+    {"key": "enabled", "value": false, "destinations": ["EXPOSURE", "EVALUATION"]},
+    {"key": "hook", "value": "metadata", "destinations": ["HOOK", "FUTURE"]}
+]

@@ -23,6 +23,8 @@ interface com.datadog.android.flags.FlagsClient
     fun experimentationOptOutMode(mode: ExperimentationOptOutMode): Builder
     constructor(name: String = DEFAULT_CLIENT_NAME, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
     fun enableEvaluationTelemetryOptOutParameter(enabled: Boolean): Builder
+    fun trackExposures(enabled: Boolean): Builder
+    fun trackEvaluations(enabled: Boolean): Builder
     fun build(): FlagsClient
   companion object 
     fun get(name: String = DEFAULT_CLIENT_NAME, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance()): FlagsClient
@@ -40,10 +42,13 @@ data class com.datadog.android.flags.FlagsConfiguration
     fun useCustomFlagEndpoint(endpoint: String): Builder
     fun initializationTimeout(timeoutMs: Long): Builder
     fun flagSelection(tags: List<String>?, keyPatterns: List<String>?): Builder
+    fun expireAfter(expireAfterMs: Long): Builder
+    fun staleAfter(staleAfterMs: Long): Builder
     fun rumIntegrationEnabled(enabled: Boolean): Builder
     fun gracefulModeEnabled(enabled: Boolean): Builder
     fun build(): FlagsConfiguration
 class com.datadog.android.flags.FlagsContextSupersededException : IllegalStateException
+class com.datadog.android.flags.FlagsExpiredException : RuntimeException
 class com.datadog.android.flags.FlagsInitializationTimeoutException : RuntimeException
 class com.datadog.android.flags.FlagsInvalidContextException : IllegalArgumentException
 interface com.datadog.android.flags.FlagsStateListener
@@ -105,6 +110,7 @@ enum com.datadog.android.flags.model.ResolutionReason
   - PREREQUISITE_FAILED
   - ERROR
   - CACHED
+  - STALE
 interface com.datadog.android.flags.model.UnparsedFlag
   val variationType: String
   val variationValue: String
@@ -116,3 +122,18 @@ interface com.datadog.android.flags.model.UnparsedFlag
   val serialId: Long?
 interface com.datadog.android.flags.model.UnparsedFlagWithConsent : UnparsedFlag
   val observeFullEvaluationData: Boolean
+interface com.datadog.android.flags.model.UnparsedFlagWithFeatures : UnparsedFlag
+  val features: List<FlagSnapshotFeature>
+data class com.datadog.android.flags.model.FlagSnapshotFeature
+  constructor(key: String, value: Value, destinations: List<String>)
+  sealed class Value
+    constructor(scalar: Any)
+    data class Text : Value
+      constructor(text: String)
+    data class Bool : Value
+      constructor(boolean: Boolean)
+    data class Numeric : Value
+      constructor(number: Double)
+  constructor(key: String, value: String, destinations: List<String>)
+  constructor(key: String, value: Boolean, destinations: List<String>)
+  constructor(key: String, value: Double, destinations: List<String>)

@@ -19,7 +19,8 @@ internal class NoOpFlagsRepository : FlagsRepository {
         context: EvaluationContext,
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
-        observeFullEvaluationData: Boolean
+        observeFullEvaluationData: Boolean,
+        requestTime: RequestTime?
     ) = FlagsInstallation { onInstalled -> onInstalled() }
 
     override fun waitForPersistenceLoad() = Unit

@@ -581,14 +581,18 @@ internal open class RumViewScope(
 
     @WorkerThread
     private fun onAddViewAttributes(event: RumRawEvent.AddViewAttributes) {
+        if (stopped) return
         viewAttributes.putAll(event.attributes)
+        sendViewChanged()
     }
 
     @WorkerThread
     private fun onRemoveViewAttributes(event: RumRawEvent.RemoveViewAttributes) {
+        if (stopped) return
         event.attributes.forEach {
             viewAttributes.remove(it)
         }
+        sendViewChanged()
     }
 
     @WorkerThread
@@ -1719,7 +1723,7 @@ internal open class RumViewScope(
         viewChangedListener?.onViewChanged(
             RumViewInfo(
                 key = key,
-                attributes = viewAttributes,
+                attributes = viewAttributes.toMap(),
                 isActive = isActive()
             )
         )
