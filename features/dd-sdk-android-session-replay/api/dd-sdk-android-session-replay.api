@@ -2200,6 +2200,13 @@ public final class com/datadog/android/sessionreplay/recorder/privacy/TextDetect
 
 public abstract interface class com/datadog/android/sessionreplay/recorder/privacy/TextDetector {
 	public abstract fun detectTextRegions (Landroid/graphics/Bitmap;Lkotlin/jvm/functions/Function1;)V
+	public abstract fun release ()V
+	public abstract fun withExecutor (Ljava/util/concurrent/ScheduledExecutorService;)Lcom/datadog/android/sessionreplay/recorder/privacy/TextDetector;
+}
+
+public final class com/datadog/android/sessionreplay/recorder/privacy/TextDetector$DefaultImpls {
+	public static fun release (Lcom/datadog/android/sessionreplay/recorder/privacy/TextDetector;)V
+	public static fun withExecutor (Lcom/datadog/android/sessionreplay/recorder/privacy/TextDetector;Ljava/util/concurrent/ScheduledExecutorService;)Lcom/datadog/android/sessionreplay/recorder/privacy/TextDetector;
 }
 
 public final class com/datadog/android/sessionreplay/recorder/resources/DefaultDrawableCopier : com/datadog/android/sessionreplay/recorder/resources/DrawableCopier {

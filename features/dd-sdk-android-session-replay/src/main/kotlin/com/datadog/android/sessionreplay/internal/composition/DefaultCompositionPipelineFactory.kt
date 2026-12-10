@@ -34,6 +34,7 @@ import com.datadog.android.sessionreplay.internal.storage.ResourcesWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
+import java.util.concurrent.ScheduledExecutorService
 
 /**
  * Wires every collaborator scoped to one composition recording session: the orchestrator and its
@@ -116,13 +117,19 @@ internal class DefaultCompositionPipelineFactory(
             executorService = sdkCore.createScheduledExecutorService(EXPIRY_EXECUTOR_NAME),
             internalLogger = internalLogger
         )
+        // Detection blocks while it makes the recognizer, so it cannot share the expiry scheduler. Its
+        // executor belongs to this pipeline, which shuts it down when it stops.
+        val textDetectionExecutor = textDetector?.let {
+            sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
+        }
+        val pipelineTextDetector = bindTextDetector(textDetector, textDetectionExecutor, internalLogger)
         val orchestrator = SnapshotCaptureOrchestrator(
             producer = snapshotProducerFactory(windowSource, rumContextProvider),
             processor = ChainedCapturedSnapshotProcessor(
                 ExecutorCapturedSnapshotProcessor(constructionExecutor, internalLogger),
                 PixelFallbackSnapshotProcessor(
                     resourceResolver = resourceResolverBundle.resourceResolver,
-                    textDetector = textDetector,
+                    textDetector = pipelineTextDetector,
                     internalLogger = internalLogger,
                     detectionTimeoutScheduler = expiryScheduler
                 )
@@ -163,8 +170,39 @@ internal class DefaultCompositionPipelineFactory(
             constructionExecutor = constructionExecutor,
             internalLogger = internalLogger,
             resourceResolver = resourceResolverBundle.resourceResolver,
-            resourceDataQueueHandler = resourceResolverBundle.dataQueueHandler
+            resourceDataQueueHandler = resourceResolverBundle.dataQueueHandler,
+            textDetector = pipelineTextDetector,
+            textDetectionExecutor = textDetectionExecutor
         )
+    }
+
+    // The detector is optional third-party code: one that cannot be bound leaves the captures that need it
+    // failing closed, and does not break the pipeline.
+    @Suppress("TooGenericExceptionCaught")
+    private fun bindTextDetector(
+        detector: TextDetector?,
+        executor: ScheduledExecutorService?,
+        internalLogger: InternalLogger
+    ): TextDetector? {
+        if (detector == null || executor == null) return null
+        return try {
+            detector.withExecutor(executor)
+        } catch (e: Exception) {
+            logBindFailure(internalLogger, e)
+        } catch (e: LinkageError) {
+            logBindFailure(internalLogger, e)
+        }
+    }
+
+    private fun logBindFailure(internalLogger: InternalLogger, error: Throwable): TextDetector? {
+        internalLogger.log(
+            level = InternalLogger.Level.WARN,
+            target = InternalLogger.Target.MAINTAINER,
+            messageBuilder = { TEXT_DETECTOR_BIND_FAILED_MESSAGE },
+            throwable = error,
+            onlyOnce = true
+        )
+        return null
     }
 
     private fun createWindowSource(internalLogger: InternalLogger): ActiveWindowSource {
@@ -199,6 +237,9 @@ internal class DefaultCompositionPipelineFactory(
         private const val CONSTRUCTION_EXECUTOR_NAME = "sr-composition-construction"
         private const val COMPLETION_EXECUTOR_NAME = "sr-composition-processing"
         private const val EXPIRY_EXECUTOR_NAME = "sr-composition-expiry"
+        private const val TEXT_DETECTION_EXECUTOR_NAME = "sr-text-detection"
+        internal const val TEXT_DETECTOR_BIND_FAILED_MESSAGE =
+            "Giving the text detector its executor failed, so captures that need it fall back to a placeholder"
 
         // Typed mappers resolve in order: EditText must precede its TextView superclass to mask inputs.
         internal fun builtInCapturedMappers(
