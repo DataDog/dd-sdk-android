@@ -167,6 +167,6 @@ RUN printf 'no\n' | avdmanager create avd --name ci-api-28 --package "$ANDROID_S
 
 FROM emulator-base AS emulator-api37
 
-ARG ANDROID_SYSTEM_IMAGE="system-images;android-37.0;google_apis;x86_64"
+ARG ANDROID_SYSTEM_IMAGE="system-images;android-37.2;google_apis_ps16k;x86_64"
 RUN sdkmanager --install "$ANDROID_SYSTEM_IMAGE"
 RUN printf 'no\n' | avdmanager create avd --name ci-api-37 --package "$ANDROID_SYSTEM_IMAGE"
