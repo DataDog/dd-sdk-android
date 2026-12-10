@@ -20,54 +20,22 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * [TextDetector] backed by an on-device text detection network, run by LiteRT, that finds where text is in any
- * script and never reads it: only the boxes leave [DbRegionFinder], so no recognized text can flow through this
- * class. Any failure, and a detection slower than [timeoutMs], resolves to [TextDetectionOutcome.Unavailable].
+ * Finds text on-device with LiteRT and returns bounding boxes. [executor] must run tasks serially.
+ * [finderFactory] loads the model on the first detection. Loading failure disables detection for this instance.
  *
- * [finderFactory] makes the finder on the first detection, so that a process that never takes a pixel capture
- * never loads the model or LiteRT's native library. It runs on [executor], not on the thread that called
- * [detectTextRegions] and not on the main thread, where [TextDetectionExtensionSupport] is usually built while
- * the app configures the SDK. If LiteRT's native library fails to load or the network cannot be prepared, the
- * detector logs the failure once and returns [TextDetectionOutcome.Unavailable] on later calls without retrying.
- * A failure while reading one capture does not affect the next capture.
+ * [maxPixels] limits inference work and [maxInFlight] bounds the bitmaps held by queued requests.
+ * Requests rejected by these limits or by a stopped executor report [TextDetectionOutcome.Unavailable]
+ * on the caller's thread. The detector checks [timeoutMs] between tiles across all backgrounds and readings.
+ * It also checks whether the capture still needs a result before loading the model and between tiles.
  *
- * Everything after the pixel and in-flight checks runs on [executor], which must run one task at a time. The
- * network runs tile by tile. The detector checks whether the capture still needs a result before loading the model
- * and between tiles, along with its own [timeoutMs] budget. Oversized captures, requests turned away by the
- * in-flight limit, and requests made after release or shutdown report their outcome on the calling thread. The SDK's executors log and silently drop tasks submitted after shutdown. [release] stops admission before
- * the pipeline shuts down its executor, and submission and release share one lock. At most
- * [maxInFlight] detections are unfinished at once, counted on the calling thread before anything is queued, because
- * a queued request holds its capture, and an executor that stalls would otherwise keep an unbounded number of them.
+ * Inversion helps the model find small light text. An empty result below the trusted size fails closed
+ * because both readings can miss tiny text. A uniform remainder can skip inversion on the default background.
  *
- * The cost of a detection grows with the number of pixels, so a capture of more than
- * [maxPixels] resolves to [TextDetectionOutcome.Unavailable] without starting: such a capture takes longer than
- * the time that Session Replay gives detection, and a large capture without text is given up as well, since its
- * size is all that can be checked beforehand.
+ * [TextDetectionExtensionSupport] binds its detector per core so each core logs failures once.
  *
- * The network finds light text on a dark or colored background less well than dark text on a light one when the
- * capture is small, a single character most often, and then finds nothing at all. So a capture with a side under 64
- * pixels is also read with its colors inverted, unless masking a region from the first reading already leaves
- * only a flat background. The regions of the readings are reported. A capture with a side under 24 pixels in which
- * the network finds no region resolves to [TextDetectionOutcome.Unavailable]: even read both ways, it still misses
- * text that small.
- *
- * A failure while loading or running the network is logged to [internalLogger], once, before it resolves to
- * [TextDetectionOutcome.Unavailable]. That is the logger of the SDK core that owns the pipeline, so that the
- * cores which share the extension each keep their own "once".
- *
- * A capture with transparent pixels is read over the backgrounds that [backgroundsOf] gives, which is two passes
- * for text of both light and dark colors, with the regions of both reported. The timeout covers all of them, a
- * small capture's two readings included.
- *
- * The network is also closed once [idleReleaseMs] have passed without a detection, which frees its memory inside the
- * app. The process keeps most of it, so its footprint falls by only a few MiB. The time starts when the last
- * detection ends, and a later one restarts it. The check is never cancelled, as cancelling a task on [executor] is
- * reported as an uncaught exception to the user and to telemetry: one check is queued at a time, and one that finds
- * a later detection queues the next, so the close comes between [idleReleaseMs] and twice that after the last
- * detection. Unlike a [release], this close is not final: a detection that arrives after it loads the network again.
- *
- * [release] stops accepting work immediately and closes the network on [executor] after previously admitted tasks
- * have drained. A queued detection that has yet to start resolves to [TextDetectionOutcome.Unavailable].
+ * After [idleReleaseMs] of inactivity, the finder can close and reload on demand. The detector keeps one
+ * idle check queued and lets it run, since cancelling executor tasks is reported as an error. [release]
+ * stops admission before executor shutdown and queues the final model cleanup.
  */
 @Suppress("TooManyFunctions") // Small steps of one detector: its lifecycle, its idle release and its failures.
 internal class DbTextDetector(
