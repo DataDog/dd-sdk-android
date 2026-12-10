@@ -87,15 +87,16 @@ internal class CoreTracerSpanToSpanEventMapper(
             additionalProperties = userInfo.additionalProperties.toMutableMap()
         )
         val accountMeta = accountInfo?.let { resolveAccountInfo(it) }
+        val spanTags = event.tags
         val dd = SpanEvent.Dd(
             source = datadogContext.source,
-            application = event.tags[LogAttributes.RUM_APPLICATION_ID]?.let { SpanEvent.Application(it as? String) },
-            session = event.tags[LogAttributes.RUM_SESSION_ID]?.let { SpanEvent.Session(it as? String) },
-            view = event.tags[LogAttributes.RUM_VIEW_ID]?.let { SpanEvent.View(it as? String) }
+            application = spanTags[LogAttributes.RUM_APPLICATION_ID]?.let { SpanEvent.Application(it as? String) },
+            session = spanTags[LogAttributes.RUM_SESSION_ID]?.let { SpanEvent.Session(it as? String) },
+            view = spanTags[LogAttributes.RUM_VIEW_ID]?.let { SpanEvent.View(it as? String) }
         )
         val mostSignificantTraceId =
             LongStringUtils.toHexStringPadded(event.traceId.toHighOrderLong(), TRACE_ID_HEXA_SIZE)
-        val tags = event.tags.mapValues { it.value.toString() }
+        val tags = spanTags.mapValues { it.value.toString() }
         val meta = mutableMapOf<String, String>()
         meta.putAll(event.baggage)
         meta.putAll(tags)
