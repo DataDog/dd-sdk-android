@@ -28,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.Random
@@ -86,7 +87,7 @@ internal class HeatmapIdentifierResolverTest {
         // pkg:type/entry is required to disambiguate resources across packages.
         val fakeFullyQualifiedName = "com.example.app:id/${forge.anAlphabeticalString()}"
         val fakeTypeIndex = forge.anInt(min = 0, max = 20)
-        val viewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val viewId = forge.anAppResourceId()
         val mockResources: Resources = mock {
             whenever(it.getResourceName(viewId)).thenReturn(fakeFullyQualifiedName)
         }
@@ -104,7 +105,7 @@ internal class HeatmapIdentifierResolverTest {
     fun `M fall back to class W pathComponentFor() { Resources_NotFoundException }`(
         forge: Forge
     ) {
-        val viewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val viewId = forge.anAppResourceId()
         val mockResources: Resources = mock {
             whenever(it.getResourceName(viewId)).thenThrow(Resources.NotFoundException())
         }
@@ -139,7 +140,7 @@ internal class HeatmapIdentifierResolverTest {
         forge: Forge
     ) {
         val fakeFullyQualifiedName = "com.example.app:id/${forge.anAlphabeticalString()}"
-        val viewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val viewId = forge.anAppResourceId()
         val mockResources: Resources = mock {
             whenever(it.getResourceName(viewId)).thenReturn(fakeFullyQualifiedName)
         }
@@ -158,7 +159,7 @@ internal class HeatmapIdentifierResolverTest {
         forge: Forge
     ) {
         // Given
-        val viewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val viewId = forge.anAppResourceId()
         val mockResources: Resources = mock {
             whenever(it.getResourceName(viewId)).thenThrow(Resources.NotFoundException())
         }
@@ -176,12 +177,32 @@ internal class HeatmapIdentifierResolverTest {
     }
 
     @Test
+    fun `M fall back to class without lookup W pathComponentFor() { generated view id }`(
+        forge: Forge
+    ) {
+        // Given
+        val viewId = forge.aGeneratedViewId()
+        val mockResources: Resources = mock()
+        val mockView: View = mock {
+            whenever(it.id).thenReturn(viewId)
+            whenever(it.resources).thenReturn(mockResources)
+        }
+
+        // When
+        val component = testedResolver.pathComponentFor(mockView, 0)
+
+        // Then
+        verifyNoInteractions(mockResources)
+        assertThat(component).isEqualTo("$LOCAL_KEY_CLASS_PREFIX${mockView.javaClass.name}#0")
+    }
+
+    @Test
     fun `M resolve resource name W pathComponentFor() { view resources null, then available }`(
         forge: Forge
     ) {
         // Given
         val fakeFullyQualifiedName = "com.example.app:id/${forge.anAlphabeticalString()}"
-        val viewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val viewId = forge.anAppResourceId()
         val mockResources: Resources = mock {
             whenever(it.getResourceName(viewId)).thenReturn(fakeFullyQualifiedName)
         }
@@ -213,7 +234,7 @@ internal class HeatmapIdentifierResolverTest {
         // Without the typeIndex suffix, same-resource siblings get identical paths and
         // therefore identical permanentIds — taps on one row would attribute to the wrong one.
         val sharedResourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
-        val viewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val viewId = forge.anAppResourceId()
         val mockResources: Resources = mock {
             whenever(it.getResourceName(viewId)).thenReturn(sharedResourceName)
         }
@@ -315,7 +336,7 @@ internal class HeatmapIdentifierResolverTest {
         val repetitions = 20
         val entriesPerPass = 300
         val errors = CopyOnWriteArrayList<Throwable>()
-        val baseViewId = forge.anInt(min = 1, max = 100_000)
+        val baseViewId = forge.anInt(min = 0x7F000000, max = 0x7F100000)
         val views = (0 until entriesPerPass).map { offset ->
             val viewId = baseViewId + offset
             val resourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
