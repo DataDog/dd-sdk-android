@@ -34,8 +34,9 @@ internal class MixedWebViewEventConsumer(
                         InternalLogger.Target.MAINTAINER,
                         InternalLogger.Target.TELEMETRY
                     ),
-                    { WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE.format(US, webEvent.keySet()) },
-                    onlyOnce = true
+                    { WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE },
+                    onlyOnce = true,
+                    additionalProperties = mapOf(EVENT_KEYS_TELEMETRY_KEY to webEvent.keySet().joinToString())
                 )
                 return
             }
@@ -46,8 +47,9 @@ internal class MixedWebViewEventConsumer(
                         InternalLogger.Target.MAINTAINER,
                         InternalLogger.Target.TELEMETRY
                     ),
-                    { WEB_EVENT_MISSING_WRAPPED_EVENT.format(US, webEvent.keySet()) },
-                    onlyOnce = true
+                    { WEB_EVENT_MISSING_WRAPPED_EVENT },
+                    onlyOnce = true,
+                    additionalProperties = mapOf(EVENT_KEYS_TELEMETRY_KEY to webEvent.keySet().joinToString())
                 )
                 return
             }
@@ -98,10 +100,11 @@ internal class MixedWebViewEventConsumer(
         const val WEB_EVENT_PARSING_ERROR_MESSAGE = "We could not deserialize the" +
             " delegated browser event."
         const val EVENT_SIZE_TELEMETRY_KEY = "event.size"
+        const val EVENT_KEYS_TELEMETRY_KEY = "event.keys"
         const val WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE = "The web event is missing" +
-            " the event type. Received keys: %s."
+            " the event type."
         const val WEB_EVENT_MISSING_WRAPPED_EVENT = "The web event is missing" +
-            " the wrapped event object. Received keys: %s."
+            " the wrapped event object."
         const val WRONG_EVENT_TYPE_ERROR_MESSAGE = "The event type %s for the bundled" +
             " web event is unknown."
     }

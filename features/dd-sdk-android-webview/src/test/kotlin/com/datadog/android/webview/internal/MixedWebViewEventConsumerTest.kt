@@ -197,11 +197,11 @@ internal class MixedWebViewEventConsumerTest {
         mockInternalLogger.verifyLog(
             InternalLogger.Level.ERROR,
             listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
-            MixedWebViewEventConsumer.WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE.format(
-                US,
-                fakeWebEvent.keySet()
-            ),
-            onlyOnce = true
+            MixedWebViewEventConsumer.WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE,
+            onlyOnce = true,
+            additionalProperties = mapOf(
+                MixedWebViewEventConsumer.EVENT_KEYS_TELEMETRY_KEY to fakeWebEvent.keySet().joinToString()
+            )
         )
     }
 
@@ -232,8 +232,11 @@ internal class MixedWebViewEventConsumerTest {
         mockInternalLogger.verifyLog(
             InternalLogger.Level.ERROR,
             targets = listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
-            MixedWebViewEventConsumer.WEB_EVENT_MISSING_WRAPPED_EVENT.format(US, fakeWebEvent.keySet()),
-            onlyOnce = true
+            MixedWebViewEventConsumer.WEB_EVENT_MISSING_WRAPPED_EVENT,
+            onlyOnce = true,
+            additionalProperties = mapOf(
+                MixedWebViewEventConsumer.EVENT_KEYS_TELEMETRY_KEY to fakeWebEvent.keySet().joinToString()
+            )
         )
     }
 
