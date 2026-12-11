@@ -246,6 +246,11 @@ internal class RulesEvaluatorDependenciesTest {
         assertThat(evaluation.errorCode).isEqualTo(RulesErrorCode.GENERAL)
         assertThat(evaluation.errorMessage)
             .isEqualTo("prerequisite flag \"flag-8\" failed: maximum condition nesting exceeded")
+        // The prerequisite where the failure starts keeps its own message, and the flags above it the root message.
+        val records = evaluation.dependencies.associate { it.flagKey to it.errorMessage }
+        assertThat(records["flag-8"]).isEqualTo("maximum condition nesting exceeded")
+        assertThat(records["flag-7"])
+            .isEqualTo("prerequisite flag \"flag-8\" failed: maximum condition nesting exceeded")
     }
 
     @Test
