@@ -45,7 +45,7 @@ internal class WireframeUtilsTest {
     // region Clipping resolver
 
     @Test
-    fun `M correctly resolve the Wireframe clip W resolveWireframeClip(smaller parent)`(
+    fun `M correctly resolve the Wireframe clip W resolveParentsBounds() + resolveWireframeClip(smaller parent)`(
         forge: Forge
     ) {
         // Given
@@ -90,14 +90,15 @@ internal class WireframeUtilsTest {
         }
 
         // When
-        val resultClip = testedWireframeUtils.resolveWireframeClip(fakeWireframe, fakeParents)
+        val parentsBounds = testedWireframeUtils.resolveParentsBounds(fakeParents)
+        val resultClip = testedWireframeUtils.resolveWireframeClip(fakeWireframe, parentsBounds)
 
         // Then
         assertThat(resultClip).isEqualTo(fakeExpectedClip)
     }
 
     @Test
-    fun `M return Wireframe clip W resolveWireframeClip(bigger parent, clip is not empty)`(
+    fun `M return Wireframe clip W resolveParentsBounds() + resolveWireframeClip(bigger parent, clip is not empty)`(
         forge: Forge
     ) {
         // Given
@@ -126,12 +127,13 @@ internal class WireframeUtilsTest {
             }
         }.toMutableList()
         // Then
-        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, fakeRandomParents))
+        val parentsBounds = testedWireframeUtils.resolveParentsBounds(fakeRandomParents)
+        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, parentsBounds))
             .isEqualTo(fakeWireframe.clip())
     }
 
     @Test
-    fun `M return Wireframe clip W resolveWireframeClip(bigger parent, clip left is null)`(
+    fun `M return Wireframe clip W resolveParentsBounds() + resolveWireframeClip(bigger parent, clip left is null)`(
         forge: Forge
     ) {
         // Given
@@ -164,12 +166,13 @@ internal class WireframeUtilsTest {
             }
         }.toMutableList()
         // Then
-        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, fakeRandomParents))
+        val parentsBounds = testedWireframeUtils.resolveParentsBounds(fakeRandomParents)
+        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, parentsBounds))
             .isEqualTo(fakeWireframe.clip())
     }
 
     @Test
-    fun `M return Wireframe clip W resolveWireframeClip(bigger parent, clip right is null)`(
+    fun `M return Wireframe clip W resolveParentsBounds() + resolveWireframeClip(bigger parent, clip right is null)`(
         forge: Forge
     ) {
         // Given
@@ -198,12 +201,13 @@ internal class WireframeUtilsTest {
             }
         }.toMutableList()
         // Then
-        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, fakeRandomParents))
+        val parentsBounds = testedWireframeUtils.resolveParentsBounds(fakeRandomParents)
+        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, parentsBounds))
             .isEqualTo(fakeWireframe.clip())
     }
 
     @Test
-    fun `M return Wireframe clip W resolveWireframeClip(bigger parent, clip top is null)`(
+    fun `M return Wireframe clip W resolveParentsBounds() + resolveWireframeClip(bigger parent, clip top is null)`(
         forge: Forge
     ) {
         // Given
@@ -232,12 +236,13 @@ internal class WireframeUtilsTest {
             }
         }.toMutableList()
         // Then
-        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, fakeRandomParents))
+        val parentsBounds = testedWireframeUtils.resolveParentsBounds(fakeRandomParents)
+        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, parentsBounds))
             .isEqualTo(fakeWireframe.clip())
     }
 
     @Test
-    fun `M return Wireframe clip W resolveWireframeClip(bigger parent, clip bottom is null)`(
+    fun `M return Wireframe clip W resolveParentsBounds() + resolveWireframeClip(bigger parent, clip bottom is null)`(
         forge: Forge
     ) {
         // Given
@@ -266,12 +271,13 @@ internal class WireframeUtilsTest {
             }
         }.toMutableList()
         // Then
-        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, fakeRandomParents))
+        val parentsBounds = testedWireframeUtils.resolveParentsBounds(fakeRandomParents)
+        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, parentsBounds))
             .isEqualTo(fakeWireframe.clip())
     }
 
     @Test
-    fun `M return null W resolveWireframeClip(bigger parent, clip is empty)`(
+    fun `M return null W resolveParentsBounds() + resolveWireframeClip(bigger parent, clip is empty)`(
         forge: Forge
     ) {
         // Given
@@ -301,12 +307,13 @@ internal class WireframeUtilsTest {
             }
         }.toMutableList()
         // Then
-        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, fakeRandomParents))
+        val parentsBounds = testedWireframeUtils.resolveParentsBounds(fakeRandomParents)
+        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, parentsBounds))
             .isNull()
     }
 
     @Test
-    fun `M return null W resolveWireframeClip(bigger parent, clip is null)`(
+    fun `M return null W resolveParentsBounds() + resolveWireframeClip(bigger parent, clip is null)`(
         forge: Forge
     ) {
         // Given
@@ -329,7 +336,8 @@ internal class WireframeUtilsTest {
             }
         }.toMutableList()
         // Then
-        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, fakeRandomParents))
+        val parentsBounds = testedWireframeUtils.resolveParentsBounds(fakeRandomParents)
+        assertThat(testedWireframeUtils.resolveWireframeClip(fakeWireframe, parentsBounds))
             .isNull()
     }
 
@@ -346,7 +354,7 @@ internal class WireframeUtilsTest {
         )
 
         // Then
-        assertThat(testedWireframeUtils.resolveWireframeClip(wireframe, emptyList())).isNull()
+        assertThat(testedWireframeUtils.resolveWireframeClip(wireframe, null)).isNull()
     }
 
     @Test
@@ -357,7 +365,62 @@ internal class WireframeUtilsTest {
         )
 
         // Then
-        assertThat(testedWireframeUtils.resolveWireframeClip(wireframe, emptyList())).isNull()
+        assertThat(testedWireframeUtils.resolveWireframeClip(wireframe, null)).isNull()
+    }
+
+    @Test
+    fun `M return null W resolveParentsBounds() { no parents }`() {
+        // When / Then
+        assertThat(testedWireframeUtils.resolveParentsBounds(emptyList())).isNull()
+    }
+
+    @Test
+    fun `M return intersection of parents bounds W resolveParentsBounds()`(
+        @Forgery fakeOuterParent: MobileSegment.Wireframe,
+        @Forgery fakeInnerParent: MobileSegment.Wireframe,
+        forge: Forge
+    ) {
+        // Given
+        val fakeLeft = forge.aLong(min = 0, max = 1000)
+        val fakeTop = forge.aLong(min = 0, max = 1000)
+        val fakeRight = fakeLeft + forge.aLong(min = 1, max = 1000)
+        val fakeBottom = fakeTop + forge.aLong(min = 1, max = 1000)
+        val fakeOverflow = forge.aLong(min = 1, max = 100)
+        whenever(mockBoundsUtils.resolveBounds(fakeOuterParent)).thenReturn(
+            WireframeBounds(
+                left = fakeLeft - fakeOverflow,
+                right = fakeRight,
+                top = fakeTop,
+                bottom = fakeBottom + fakeOverflow,
+                width = fakeRight - fakeLeft + fakeOverflow,
+                height = fakeBottom - fakeTop + fakeOverflow
+            )
+        )
+        whenever(mockBoundsUtils.resolveBounds(fakeInnerParent)).thenReturn(
+            WireframeBounds(
+                left = fakeLeft,
+                right = fakeRight + fakeOverflow,
+                top = fakeTop - fakeOverflow,
+                bottom = fakeBottom,
+                width = fakeRight - fakeLeft + fakeOverflow,
+                height = fakeBottom - fakeTop + fakeOverflow
+            )
+        )
+
+        // When
+        val result = testedWireframeUtils.resolveParentsBounds(listOf(fakeOuterParent, fakeInnerParent))
+
+        // Then
+        assertThat(result).isEqualTo(
+            WireframeBounds(
+                left = fakeLeft,
+                right = fakeRight,
+                top = fakeTop,
+                bottom = fakeBottom,
+                width = fakeRight - fakeLeft,
+                height = fakeBottom - fakeTop
+            )
+        )
     }
 
     // endregion
@@ -384,7 +447,10 @@ internal class WireframeUtilsTest {
         // When
         val resolvedWireframe = testedWireframeUtils.resolveWireframe(fakeWireframe)
         val resolvedTopWireframes = topWireframes.map { testedWireframeUtils.resolveWireframe(it) }
-        val isCovered = testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, resolvedTopWireframes)
+        val isCovered = testedWireframeUtils.checkWireframeIsCovered(
+            resolvedWireframe,
+            opaqueCoverersOf(resolvedTopWireframes)
+        )
 
         // Then
         assertThat(isCovered).isTrue
@@ -410,7 +476,10 @@ internal class WireframeUtilsTest {
         // When
         val resolvedWireframe = testedWireframeUtils.resolveWireframe(fakeWireframe)
         val resolvedTopWireframes = topWireframes.map { testedWireframeUtils.resolveWireframe(it) }
-        val isCovered = testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, resolvedTopWireframes)
+        val isCovered = testedWireframeUtils.checkWireframeIsCovered(
+            resolvedWireframe,
+            opaqueCoverersOf(resolvedTopWireframes)
+        )
 
         // Then
         assertThat(isCovered).isFalse
@@ -437,7 +506,10 @@ internal class WireframeUtilsTest {
         // When
         val resolvedWireframe = testedWireframeUtils.resolveWireframe(fakeWireframe)
         val resolvedTopWireframes = topWireframes.map { testedWireframeUtils.resolveWireframe(it) }
-        val isCovered = testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, resolvedTopWireframes)
+        val isCovered = testedWireframeUtils.checkWireframeIsCovered(
+            resolvedWireframe,
+            opaqueCoverersOf(resolvedTopWireframes)
+        )
 
         // Then
         assertThat(isCovered).isFalse
@@ -463,7 +535,10 @@ internal class WireframeUtilsTest {
         // When
         val resolvedWireframe = testedWireframeUtils.resolveWireframe(fakeWireframe)
         val resolvedTopWireframes = topWireframes.map { testedWireframeUtils.resolveWireframe(it) }
-        val isCovered = testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, resolvedTopWireframes)
+        val isCovered = testedWireframeUtils.checkWireframeIsCovered(
+            resolvedWireframe,
+            opaqueCoverersOf(resolvedTopWireframes)
+        )
 
         // Then
         assertThat(isCovered).isFalse
@@ -492,7 +567,10 @@ internal class WireframeUtilsTest {
         // When
         val resolvedWireframe = testedWireframeUtils.resolveWireframe(fakeWireframe)
         val resolvedTopWireframes = topWireframes.map { testedWireframeUtils.resolveWireframe(it) }
-        val isCovered = testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, resolvedTopWireframes)
+        val isCovered = testedWireframeUtils.checkWireframeIsCovered(
+            resolvedWireframe,
+            opaqueCoverersOf(resolvedTopWireframes)
+        )
 
         // Then
         assertThat(isCovered).isTrue
@@ -521,7 +599,10 @@ internal class WireframeUtilsTest {
         // When
         val resolvedWireframe = testedWireframeUtils.resolveWireframe(fakeWireframe)
         val resolvedTopWireframes = topWireframes.map { testedWireframeUtils.resolveWireframe(it) }
-        val isCovered = testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, resolvedTopWireframes)
+        val isCovered = testedWireframeUtils.checkWireframeIsCovered(
+            resolvedWireframe,
+            opaqueCoverersOf(resolvedTopWireframes)
+        )
 
         // Then
         assertThat(isCovered).isTrue
@@ -551,7 +632,10 @@ internal class WireframeUtilsTest {
         // When
         val resolvedWireframe = testedWireframeUtils.resolveWireframe(fakeWireframe)
         val resolvedTopWireframes = topWireframes.map { testedWireframeUtils.resolveWireframe(it) }
-        val isCovered = testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, resolvedTopWireframes)
+        val isCovered = testedWireframeUtils.checkWireframeIsCovered(
+            resolvedWireframe,
+            opaqueCoverersOf(resolvedTopWireframes)
+        )
 
         // Then
         assertThat(isCovered).isTrue
@@ -581,7 +665,10 @@ internal class WireframeUtilsTest {
         // When
         val resolvedWireframe = testedWireframeUtils.resolveWireframe(fakeWireframe)
         val resolvedTopWireframes = topWireframes.map { testedWireframeUtils.resolveWireframe(it) }
-        val isCovered = testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, resolvedTopWireframes)
+        val isCovered = testedWireframeUtils.checkWireframeIsCovered(
+            resolvedWireframe,
+            opaqueCoverersOf(resolvedTopWireframes)
+        )
 
         // Then
         assertThat(isCovered).isFalse
@@ -611,7 +698,10 @@ internal class WireframeUtilsTest {
         // When
         val resolvedWireframe = testedWireframeUtils.resolveWireframe(fakeWireframe)
         val resolvedTopWireframes = topWireframes.map { testedWireframeUtils.resolveWireframe(it) }
-        val isCovered = testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, resolvedTopWireframes)
+        val isCovered = testedWireframeUtils.checkWireframeIsCovered(
+            resolvedWireframe,
+            opaqueCoverersOf(resolvedTopWireframes)
+        )
 
         // Then
         assertThat(isCovered).isFalse
@@ -629,10 +719,56 @@ internal class WireframeUtilsTest {
         // When
         val resolvedWireframe = wireframeUtils.resolveWireframe(hiddenWireframe)
         val resolvedTopWireframes = topWireframes.map { wireframeUtils.resolveWireframe(it) }
-        val isCovered = testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, resolvedTopWireframes)
+        val isCovered = testedWireframeUtils.checkWireframeIsCovered(
+            resolvedWireframe,
+            opaqueCoverersOf(resolvedTopWireframes)
+        )
 
         // Then
         assertThat(isCovered).isFalse
+    }
+
+    @Test
+    fun `M add opaque wireframe to coverers W checkWireframeIsCovered()`(
+        @Forgery fakeWireframe: MobileSegment.Wireframe,
+        @Forgery fakeTopBounds: WireframeBounds,
+        @Forgery fakeWireframeBounds: WireframeBounds
+    ) {
+        // Given
+        val fakeTopWireframe =
+            WireframeUtils.ResolvedWireframe(fakeWireframe, fakeTopBounds, hasOpaqueBackground = true)
+        val fakeBottomWireframe = WireframeUtils.ResolvedWireframe(fakeWireframe, fakeWireframeBounds, false)
+        whenever(mockBoundsUtils.isCovering(fakeTopBounds, fakeWireframeBounds)).thenReturn(true)
+        val opaqueCoverers = OpaqueCoverers(mockBoundsUtils)
+
+        // When
+        val isTopCovered = testedWireframeUtils.checkWireframeIsCovered(fakeTopWireframe, opaqueCoverers)
+        val isBottomCovered = testedWireframeUtils.checkWireframeIsCovered(fakeBottomWireframe, opaqueCoverers)
+
+        // Then
+        assertThat(isTopCovered).isFalse
+        assertThat(isBottomCovered).isTrue
+    }
+
+    @Test
+    fun `M not add non-opaque wireframe to coverers W checkWireframeIsCovered()`(
+        @Forgery fakeWireframe: MobileSegment.Wireframe,
+        @Forgery fakeTopBounds: WireframeBounds,
+        @Forgery fakeWireframeBounds: WireframeBounds
+    ) {
+        // Given
+        val fakeTopWireframe =
+            WireframeUtils.ResolvedWireframe(fakeWireframe, fakeTopBounds, hasOpaqueBackground = false)
+        val fakeBottomWireframe = WireframeUtils.ResolvedWireframe(fakeWireframe, fakeWireframeBounds, false)
+        whenever(mockBoundsUtils.isCovering(fakeTopBounds, fakeWireframeBounds)).thenReturn(true)
+        val opaqueCoverers = OpaqueCoverers(mockBoundsUtils)
+
+        // When
+        testedWireframeUtils.checkWireframeIsCovered(fakeTopWireframe, opaqueCoverers)
+        val isBottomCovered = testedWireframeUtils.checkWireframeIsCovered(fakeBottomWireframe, opaqueCoverers)
+
+        // Then
+        assertThat(isBottomCovered).isFalse
     }
 
     // endregion
@@ -791,6 +927,14 @@ internal class WireframeUtilsTest {
     // endregion
 
     // region Internal
+
+    private fun opaqueCoverersOf(topWireframes: List<WireframeUtils.ResolvedWireframe>): OpaqueCoverers {
+        val opaqueCoverers = OpaqueCoverers(mockBoundsUtils)
+        topWireframes.asReversed().forEach {
+            opaqueCoverers.checkCoveredAndAdd(it.bounds, isOpaque = it.hasOpaqueBackground)
+        }
+        return opaqueCoverers
+    }
 
     private fun MobileSegment.Wireframe.clip(): MobileSegment.WireframeClip? {
         return when (this) {
