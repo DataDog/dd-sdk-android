@@ -42,8 +42,8 @@ internal class RulesVersion private constructor(
             val withoutBuild = value.substringBefore('+')
             val prerelease = if (withoutBuild.indexOf('-') >= 0) withoutBuild.substringAfter('-') else null
             val core = withoutBuild.substringBefore('-')
-            val isValidBuild = build == null || build.split('.').all(::isIdentifier)
-            val isValidPrerelease = prerelease == null || prerelease.split('.').all(::isPrereleaseIdentifier)
+            val isValidBuild = build == null || build.split('.').all { isIdentifier(it) }
+            val isValidPrerelease = prerelease == null || prerelease.split('.').all { isPrereleaseIdentifier(it) }
             return if (isValidBuild && isValidPrerelease) {
                 create(core.split('.'), prerelease?.split('.'))
             } else {
@@ -59,8 +59,8 @@ internal class RulesVersion private constructor(
 
         private fun create(core: List<String>, prerelease: List<String>?): RulesVersion? {
             val isValid = core.isNotEmpty() &&
-                core.all(::isCoreComponent) &&
-                (prerelease == null || prerelease.all(::isPrereleaseIdentifier))
+                core.all { isCoreComponent(it) } &&
+                (prerelease == null || prerelease.all { isPrereleaseIdentifier(it) })
             return if (isValid) RulesVersion(core, prerelease) else null
         }
 
