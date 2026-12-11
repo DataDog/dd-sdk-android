@@ -155,25 +155,28 @@ internal class HeatmapIdentifierResolverTest {
     }
 
     @Test
-    fun `M call getResourceName only once W pathComponentFor() { Resources_NotFoundException, same viewId }`(
+    fun `M resolve resource name W pathComponentFor() { Resources_NotFoundException, then resolvable }`(
         forge: Forge
     ) {
         // Given
+        val fakeFullyQualifiedName = "com.example.app:id/${forge.anAlphabeticalString()}"
         val viewId = forge.anAppResourceId()
         val mockResources: Resources = mock {
-            whenever(it.getResourceName(viewId)).thenThrow(Resources.NotFoundException())
+            whenever(it.getResourceName(viewId))
+                .thenThrow(Resources.NotFoundException())
+                .thenReturn(fakeFullyQualifiedName)
         }
         val mockView: View = mock {
             whenever(it.id).thenReturn(viewId)
             whenever(it.resources).thenReturn(mockResources)
         }
+        testedResolver.pathComponentFor(mockView, 0)
 
         // When
-        val components = List(5) { typeIndex -> testedResolver.pathComponentFor(mockView, typeIndex) }
+        val component = testedResolver.pathComponentFor(mockView, 0)
 
         // Then
-        verify(mockResources, times(1)).getResourceName(viewId)
-        assertThat(components).allSatisfy { assertThat(it).startsWith(LOCAL_KEY_CLASS_PREFIX) }
+        assertThat(component).isEqualTo("$fakeFullyQualifiedName#0")
     }
 
     @Test

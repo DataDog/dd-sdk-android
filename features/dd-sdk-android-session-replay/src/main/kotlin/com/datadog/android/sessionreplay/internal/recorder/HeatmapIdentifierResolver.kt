@@ -25,9 +25,6 @@ internal class HeatmapIdentifierResolver(
 
     private var lastPublishedScreenName: String? = null
     private val lastPublishedEntries: MutableMap<Long, CachedHeatmapEntry> = mutableMapOf()
-
-    // An empty name marks an id that failed to resolve, so that Resources.NotFoundException is
-    // thrown only once per id instead of on every snapshot.
     private val resourceNameCache: HashMap<Int, String> = HashMap()
 
     // Each recorded window runs its own traversal on the Looper thread its view hierarchy is
@@ -90,18 +87,16 @@ internal class HeatmapIdentifierResolver(
     }
 
     private fun resolveAndCacheResourceName(viewId: Int, resources: Resources?): String? {
-        // Not cached:
-        // - a detached view has no resources, but another view with the same id may;
-        // - ids without a package byte (e.g. View.generateViewId()) never resolve to a name, and
-        //   caching them would grow the cache with every generated id.
+        // Ids without a package byte (e.g. View.generateViewId()) never resolve to a name: skip
+        // the lookup instead of throwing Resources.NotFoundException on every snapshot.
         if (resources == null || viewId ushr PACKAGE_ID_SHIFT == 0) return null
         val resolved = try {
             @Suppress("UnsafeThirdPartyFunctionCall") // can throw Resources.NotFoundException
             resources.getResourceName(viewId)
         } catch (_: Resources.NotFoundException) {
-            ""
+            null
         }
-        synchronized(lock) { resourceNameCache[viewId] = resolved }
+        if (resolved != null) synchronized(lock) { resourceNameCache[viewId] = resolved }
         return resolved
     }
 
