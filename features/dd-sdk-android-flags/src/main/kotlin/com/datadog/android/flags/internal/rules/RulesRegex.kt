@@ -93,15 +93,17 @@ private class RustPatternScanner(private val pattern: String) {
     private var classDepth = 0
     private var afterQuantifier = false
 
+    private val classCharacters = RustClassCharacters()
+
     fun translate(): String? {
         var isValid = true
         while (isValid && index < pattern.length) {
             val char = pattern[index]
             isValid = when {
                 char == '\\' -> escape()
-                scopes.isExtended && char == '#' -> replace("", commentLength(pattern, index))
+                scopes.isExtended && char == '#' -> replace("", RustLexer.commentLength(pattern, index))
                 // White space is not a token, so a quantifier after it still follows the previous quantifier.
-                scopes.isExtended && char in RUST_WHITE_SPACE -> replace("", 1)
+                scopes.isExtended && char in RustLexer.SPACES -> replace("", 1)
                 classDepth > 0 -> classToken()
                 else -> token()
             }
@@ -143,7 +145,7 @@ private class RustPatternScanner(private val pattern: String) {
     private fun classToken(): Boolean {
         val asciiClass = ASCII_CLASS.matchAtOrNull(pattern, index)
         val ranges = asciiClass?.groupValues?.getOrNull(2)?.let { ASCII_CLASSES[it] }
-        return when {
+        val isValid = when {
             asciiClass != null && ranges != null -> {
                 if (asciiClass.groupValues[1].isEmpty()) {
                     output.append(ranges)
@@ -156,18 +158,38 @@ private class RustPatternScanner(private val pattern: String) {
             pattern[index] == '[' -> openClass()
             pattern[index] == ']' -> {
                 classDepth--
+                classCharacters.closeNested()
+                copy(1)
+                // ICU reads a class that has one character after case folding as literal text, which it folds fully.
+                if (classDepth == 0 && scopes.isCaseInsensitive && classCharacters.isLetterWithoutSimpleVariant()) {
+                    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the class starts at an index of the output
+                    output.insert(classCharacters.start, "(?-i:")
+                    output.append(')')
+                }
+                true
+            }
+            else -> {
+                classCharacters.read(pattern[index], isLast = pattern.getOrNull(index + 1) == ']')
                 copy(1)
             }
-            else -> copy(1)
         }
+        if (asciiClass != null) classCharacters.endList()
+        return isValid
     }
 
     /** Opens a character class. A `]` right after `[` or `[^` is a literal, as in Rust. */
     private fun openClass(): Boolean {
+        classCharacters.open(output.length, isNested = classDepth > 0)
         classDepth++
         copy(1)
-        if (pattern.startsWith("^", index)) copy(1)
-        if (pattern.startsWith("]", index)) copy(1)
+        if (pattern.startsWith("^", index)) {
+            classCharacters.endList()
+            copy(1)
+        }
+        if (pattern.startsWith("]", index)) {
+            classCharacters.add(']'.code)
+            copy(1)
+        }
         return true
     }
 
@@ -178,6 +200,7 @@ private class RustPatternScanner(private val pattern: String) {
     private fun escape(): Boolean {
         val next = pattern.getOrNull(index + 1)
         afterQuantifier = false
+        if (classDepth > 0 && (next == null || next !in HEX_ESCAPES)) classCharacters.endList()
         return when {
             next == null -> copy(1)
             isUndefinedEscape(next, isInClass = classDepth > 0) -> false
@@ -189,29 +212,24 @@ private class RustPatternScanner(private val pattern: String) {
     }
 
     /**
-     * Copies `\p`, `\P`, `\x`, `\u` or `\U` with its argument, braced or with as many characters as Rust reads, as one
-     * token: the literal-`}` rule does not escape the closing brace of `\p{L}`, and the digits of `\xDF` are not
-     * letters. Without its closing brace, the escape is invalid, as in Rust. In case-insensitive mode, a hexadecimal
-     * escape outside a class becomes the [caseInsensitiveForm] of its character, if it has one.
+     * Reads `\p`, `\P`, `\x`, `\u` or `\U` with its argument, as Rust reads it ([RustLexer.readArgument]), and writes
+     * it in the form that Java and ICU read the same way: `\p{L}` and `\x{41}`. A hexadecimal escape must give a
+     * Unicode scalar value, as in Rust. In case-insensitive mode, a hexadecimal escape outside a class becomes the
+     * [caseInsensitiveForm] of its character, if it has one.
      */
     private fun escapeWithArgument(letter: Char): Boolean {
-        val isBraced = pattern.getOrNull(index + 2) == '{'
-        val argumentStart = index + 2 + if (isBraced) 1 else 0
-        val end = if (isBraced) {
-            pattern.indexOf('}', startIndex = argumentStart) + 1
-        } else {
-            minOf(argumentStart + argumentLength(letter), pattern.length)
+        val argument = RustLexer.readArgument(pattern, index + 1, RustLexer.argumentLength(letter), scopes.isExtended)
+        val codePoint = if (letter in HEX_ESCAPES) argument?.let { RustLexer.hexValue(it.first) } else null
+        if (codePoint != null && classDepth > 0) classCharacters.add(codePoint)
+        val form = codePoint?.takeIf { classDepth == 0 && scopes.isCaseInsensitive && it <= MAX_BMP }
+            ?.let { caseInsensitiveForm(it.toChar()) }
+        val text = when {
+            argument == null -> null
+            letter !in HEX_ESCAPES -> "\\$letter{${argument.first}}"
+            codePoint == null -> null
+            else -> form ?: "\\x{${Integer.toHexString(codePoint)}}"
         }
-        val form = if (letter in HEX_ESCAPES && classDepth == 0 && scopes.isCaseInsensitive) {
-            hexChar(pattern, argumentStart, if (isBraced) end - 1 else end)?.let { caseInsensitiveForm(it) }
-        } else {
-            null
-        }
-        return when {
-            end <= 0 -> false
-            form != null -> replace(form, end - index)
-            else -> copy(end - index)
-        }
+        return text != null && argument != null && replace(text, argument.second - index)
     }
 
     /**
@@ -310,22 +328,6 @@ private class RustPatternScanner(private val pattern: String) {
         // are invalid too.
         const val ESCAPE_LETTERS = "aftnrvAzbBxuUpPdswDSW"
         const val CLASS_ESCAPE_LETTERS = "aftnrvxuUpPdswDSW"
-        const val HEX_DIGITS = "0123456789abcdef"
-        const val HEX_RADIX = 16
-        const val X_DIGITS = 2
-        const val SHORT_U_DIGITS = 4
-        const val LONG_U_DIGITS = 8
-
-        // The letters whose full case folding has several characters and whose simple case folding, which Rust uses,
-        // has no other letter: the characters of CaseFolding.txt (Unicode 15) with an F mapping and no C or S mapping
-        // to or from them. `ﬀ` folds fully to `ff`, and simply only to itself.
-        const val NO_SIMPLE_CASE_VARIANT = "\u0130\u0149\u01F0\u0587\u1E96\u1E97\u1E98\u1E99\u1E9A\u1F50\u1F52" +
-            "\u1F54\u1F56\u1FB2\u1FB4\u1FB6\u1FB7\u1FC2\u1FC4\u1FC6\u1FC7\u1FD2\u1FD6\u1FD7\u1FE2\u1FE4\u1FE6\u1FE7" +
-            "\u1FF2\u1FF4\u1FF6\u1FF7\uFB00\uFB01\uFB02\uFB03\uFB04\uFB13\uFB14\uFB15\uFB16\uFB17"
-
-        // The characters of the Unicode White_Space property, which Rust ignores in extended mode.
-        const val RUST_WHITE_SPACE = "\t\n\u000B\u000C\r \u0085        " +
-            "         　"
 
         // `x` is removed because the translation handles extended mode itself.
         const val REMOVED_FLAGS = "uUx"
@@ -347,12 +349,6 @@ private class RustPatternScanner(private val pattern: String) {
         // The closing `}` is escaped: Android's ICU engine rejects a bare one, so this class would fail to load.
         val REPETITION = Regex("\\{[0-9]+(?:,[0-9]*)?\\}")
 
-        /** The length of the `#` comment of extended mode at [index], up to the end of its line. */
-        fun commentLength(pattern: String, index: Int): Int {
-            val lineEnd = pattern.indexOf('\n', startIndex = index)
-            return if (lineEnd < 0) pattern.length - index else lineEnd + 1 - index
-        }
-
         /**
          * How a literal [char] is written in case-insensitive mode, or null when it has no case: a class of one
          * letter, which ICU folds with simple case folding, or a case-sensitive group for a letter of
@@ -362,26 +358,6 @@ private class RustPatternScanner(private val pattern: String) {
             char in NO_SIMPLE_CASE_VARIANT -> "(?-i:$char)"
             char.isLowerCase() || char.isUpperCase() || char.isTitleCase() -> "[$char]"
             else -> null
-        }
-
-        /** The number of characters that Rust reads after `\x`, `\u`, `\U`, `\p` or `\P` without a brace. */
-        fun argumentLength(letter: Char): Int = when (letter) {
-            'x' -> X_DIGITS
-            'u' -> SHORT_U_DIGITS
-            'U' -> LONG_U_DIGITS
-            else -> 1
-        }
-
-        /** The character of the hexadecimal digits of [text] from [start] to [end], or null outside the BMP. */
-        fun hexChar(text: String, start: Int, end: Int): Char? {
-            var value = 0
-            var offset = start
-            while (offset < end && value in 0..Char.MAX_VALUE.code) {
-                val digit = HEX_DIGITS.indexOf(text[offset], ignoreCase = true)
-                value = if (digit < 0) -1 else value * HEX_RADIX + digit
-                offset++
-            }
-            return if (end > start && value in 0..Char.MAX_VALUE.code) value.toChar() else null
         }
 
         /**
@@ -436,6 +412,161 @@ private class RustPatternScanner(private val pattern: String) {
             }
         }
     }
+}
+
+// The letters whose full case folding has several characters and whose simple case folding, which Rust uses,
+// has no other letter: the characters of CaseFolding.txt (Unicode 15) with an F mapping and no C or S mapping
+// to or from them. `ﬀ` folds fully to `ff`, and simply only to itself.
+private const val NO_SIMPLE_CASE_VARIANT = "\u0130\u0149\u01F0\u0587\u1E96\u1E97\u1E98\u1E99\u1E9A\u1F50\u1F52" +
+    "\u1F54\u1F56\u1FB2\u1FB4\u1FB6\u1FB7\u1FC2\u1FC4\u1FC6\u1FC7\u1FD2\u1FD6\u1FD7\u1FE2\u1FE4\u1FE6\u1FE7" +
+    "\u1FF2\u1FF4\u1FF6\u1FF7\uFB00\uFB01\uFB02\uFB03\uFB04\uFB13\uFB14\uFB15\uFB16\uFB17"
+
+private const val MAX_BMP = 0xFFFF
+
+/**
+ * The characters of the outermost class that the scanner reads, while the class is a list of characters, nested lists
+ * and ranges of one character included. A negation, another range, an operator, or an escape other than a hexadecimal
+ * one ends the list: the class then has more than one character, or is not checked.
+ */
+private class RustClassCharacters {
+
+    /** Where the `[` of the outermost class starts in the output. */
+    var start: Int = 0
+        private set
+
+    private val characters = HashSet<Int>()
+    private var isList = false
+    private var last: Int? = null
+    private var rangeStart: Int? = null
+
+    /** Starts the outermost class at [outputIndex], or a nested class when [isNested]. */
+    fun open(outputIndex: Int, isNested: Boolean) {
+        if (!isNested) {
+            start = outputIndex
+            characters.clear()
+            isList = true
+        }
+        last = null
+        rangeStart = null
+    }
+
+    /** Ends a nested class: a `-` after it is not a range. */
+    fun closeNested() {
+        last = null
+    }
+
+    /** The class is not a list of characters. */
+    fun endList() {
+        isList = false
+    }
+
+    /**
+     * Reads a character of the class: a literal, the `-` of a range, or the start of a class operator. A `-` is a
+     * range between two characters, and a literal at the start or the end of the class, as in Rust.
+     */
+    fun read(char: Char, isLast: Boolean) {
+        when {
+            char == '-' && last != null && !isLast -> rangeStart = last
+            char in CLASS_OPERATORS || char.isSurrogate() -> isList = false
+            else -> add(char.code)
+        }
+    }
+
+    /** Adds [codePoint], as a character or as the end of a range. A range of several characters ends the list. */
+    fun add(codePoint: Int) {
+        val from = rangeStart
+        if (from != null && from != codePoint) isList = false
+        characters.add(codePoint)
+        last = if (from == null) codePoint else null
+        rangeStart = null
+    }
+
+    /** Whether the class is a list of one letter of [NO_SIMPLE_CASE_VARIANT], such as `[ﬀ]`. */
+    fun isLetterWithoutSimpleVariant(): Boolean {
+        val only = characters.singleOrNull()?.takeIf { it <= MAX_BMP }?.toChar()
+        return isList && only != null && only in NO_SIMPLE_CASE_VARIANT
+    }
+
+    private companion object {
+        // The characters that start a class operator of Rust: intersection, difference and symmetric difference.
+        const val CLASS_OPERATORS = "-&~"
+    }
+}
+
+/** The lexical rules of the Rust regex crate (`regex-syntax` 0.8): white space, comments and escape arguments. */
+private object RustLexer {
+
+    // The characters of the Unicode White_Space property, which Rust ignores in extended mode.
+    const val SPACES = "\t\n\u000B\u000C\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006" +
+        "\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000"
+
+    private const val HEX_DIGITS = "0123456789abcdef"
+    private const val HEX_RADIX = 16
+    private const val MAX_CODE_POINT = 0x10FFFF
+    private const val X_DIGITS = 2
+    private const val SHORT_U_DIGITS = 4
+    private const val LONG_U_DIGITS = 8
+    private const val MIN_SURROGATE = 0xD800
+    private const val MAX_SURROGATE = 0xDFFF
+
+    /** The length of the `#` comment of extended mode at [index], up to the end of its line. */
+    fun commentLength(pattern: String, index: Int): Int {
+        val lineEnd = pattern.indexOf('\n', startIndex = index)
+        return if (lineEnd < 0) pattern.length - index else lineEnd + 1 - index
+    }
+
+    /** The number of characters that Rust reads after `\x`, `\u`, `\U`, `\p` or `\P` without a brace. */
+    fun argumentLength(letter: Char): Int = when (letter) {
+        'x' -> X_DIGITS
+        'u' -> SHORT_U_DIGITS
+        'U' -> LONG_U_DIGITS
+        else -> 1
+    }
+
+    /**
+     * Reads the argument of the escape whose letter is at [letterIndex], as Rust's `parse_hex` and
+     * `parse_unicode_class` read it: the text between braces, or the next [length] characters. In extended mode,
+     * white space and comments may come before and between those characters, and are not part of the argument.
+     * Returns the argument and the index after it, or null when the pattern ends first.
+     */
+    fun readArgument(pattern: String, letterIndex: Int, length: Int, isExtended: Boolean): Pair<String, Int>? {
+        var offset = skipSpace(pattern, letterIndex + 1, isExtended)
+        val isBraced = pattern.getOrNull(offset) == '{'
+        if (isBraced) offset = skipSpace(pattern, offset + 1, isExtended)
+        val argument = StringBuilder()
+        while (offset < pattern.length && if (isBraced) pattern[offset] != '}' else argument.length < length) {
+            argument.append(pattern[offset])
+            offset = skipSpace(pattern, offset + 1, isExtended)
+        }
+        val isComplete = if (isBraced) offset < pattern.length else argument.length == length
+        return if (isComplete) argument.toString() to (if (isBraced) offset + 1 else offset) else null
+    }
+
+    /**
+     * The Unicode scalar value of the hexadecimal [digits], or null when one is not a hexadecimal digit, there is
+     * none, or the value is a surrogate or above U+10FFFF, as Rust's `char::from_u32` rejects them. Leading zeros
+     * are allowed, as in Rust.
+     */
+    fun hexValue(digits: String): Int? {
+        var value = if (digits.isEmpty()) -1 else 0
+        for (char in digits) {
+            val digit = HEX_DIGITS.indexOf(char, ignoreCase = true)
+            value = if (digit < 0 || value < 0) -1 else value * HEX_RADIX + digit
+            if (value > MAX_CODE_POINT) value = -1
+        }
+        return value.takeIf { it >= 0 && it !in MIN_SURROGATE..MAX_SURROGATE }
+    }
+
+    /** The first index at or after [index] that is not white space or a comment of extended mode. */
+    private fun skipSpace(pattern: String, index: Int, isExtended: Boolean): Int {
+        var offset = index
+        while (isExtended && offset < pattern.length && isSpaceOrComment(pattern[offset])) {
+            offset += if (pattern[offset] == '#') commentLength(pattern, offset) else 1
+        }
+        return offset
+    }
+
+    private fun isSpaceOrComment(char: Char): Boolean = char in SPACES || char == '#'
 }
 
 /**

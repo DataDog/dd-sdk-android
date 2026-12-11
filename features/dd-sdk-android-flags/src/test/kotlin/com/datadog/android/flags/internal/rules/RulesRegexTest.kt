@@ -65,7 +65,7 @@ internal class RulesRegexTest {
             // The closing brace of a braced escape is part of the escape.
             "\\p{L}+|\\p{L}+",
             "\\P{Lu}|\\P{Lu}",
-            "\\x{4A}}|\\x{4A}\\}",
+            "\\x{4A}}|\\x{4a}\\}",
             "[\\p{L}}]|[\\p{L}}]",
             // The escapes that Rust defines, and escapes of other ASCII characters, stay as they are.
             "\\a\\f\\t\\n\\r\\A\\z\\b\\B|\\a\\f\\t\\n\\r\\A\\z\\b\\B",
@@ -83,16 +83,37 @@ internal class RulesRegexTest {
             "(?i)1-2|(?i)1-2",
             // Also when a hexadecimal escape writes the letter, but not the argument of an escape.
             "(?i)\\x{DF}\\xDF\\u00DF|(?i)[ß][ß][ß]",
-            "(?i)\\x2D\\x{1F600}|(?i)\\x2D\\x{1F600}",
-            "(?i)\\pL\\p{Lu}|(?i)\\pL\\p{Lu}",
-            "(?i)[\\x{DF}]|(?i)[\\x{DF}]",
+            "(?i)\\x2D\\x{1F600}|(?i)\\x{2d}\\x{1f600}",
+            "(?i)\\pL\\p{Lu}|(?i)\\p{L}\\p{Lu}",
+            "(?i)[\\x{DF}]|(?i)[\\x{df}]",
             // ICU reads a class that has one character after case folding as literal text, and Rust's simple case
             // folding leaves these letters alone, so they are case-sensitive.
             "(?i)ﬀ|(?i)(?-i:ﬀ)",
             "(?i)İ|(?i)(?-i:İ)",
             "(?i)\\x{FB00}|(?i)(?-i:ﬀ)",
             // Outside the BMP, the full case folding of a letter is its simple case folding.
-            "(?i)\uD801\uDC00|(?i)\uD801\uDC00"
+            "(?i)\uD801\uDC00|(?i)\uD801\uDC00",
+            // So is a class with only one of those letters, which ICU would read as literal text. A class with
+            // another character, a range of several characters or a negation is a set, which ICU folds simply.
+            "(?i)[ﬀ]|(?i)(?-i:[ﬀ])",
+            "(?i)[\\x{FB00}]+|(?i)(?-i:[\\x{fb00}])+",
+            "(?i)[ﬀﬀ]|(?i)(?-i:[ﬀﬀ])",
+            "(?i)[ﬀ-ﬀ]|(?i)(?-i:[ﬀ-ﬀ])",
+            "(?i)[[ﬀ]]|(?i)(?-i:[[ﬀ]])",
+            "(?i)[ﬀa]|(?i)[ﬀa]",
+            "(?i)[ﬀ-ﬁ]|(?i)[ﬀ-ﬁ]",
+            "(?i)[^ﬀ]|(?i)[^ﬀ]",
+            "[ﬀ]|[ﬀ]",
+            // A hexadecimal escape is read as Rust reads it: exactly 2, 4 or 8 digits, or braced, with leading zeros,
+            // and in extended mode with white space and comments between its parts. It is written as `\x{...}`.
+            "\\x41\\u0041\\U00000041|\\x{41}\\x{41}\\x{41}",
+            "\\x{41}\\u{41}\\U{41}\\x{000000041}|\\x{41}\\x{41}\\x{41}\\x{41}",
+            "\\x{10FFFF}|\\x{10ffff}",
+            "(?x)\\x 4 1 \\u 0041 \\x{ 4 1 }|\\x{41}\\x{41}\\x{41}",
+            "[\\x41-\\x5A]|[\\x{41}-\\x{5a}]",
+            // A Unicode class with one letter is written with braces, which ICU needs.
+            "\\pL\\PN|\\p{L}\\P{N}",
+            "(?x)\\p {L} \\p{ L u }|\\p{L}\\p{Lu}"
         ]
     )
     fun `M rewrite the Rust syntax W translate()`(pattern: String, expected: String) {
@@ -162,6 +183,21 @@ internal class RulesRegexTest {
             "(?mR:a$)",
             "\\p{L",
             "\\x{4A",
+            // A hexadecimal escape with too few digits, a digit that is not hexadecimal, no digit, or a value that
+            // is not a Unicode scalar value. Outside extended mode, white space is not part of the escape.
+            "\\x",
+            "\\x4",
+            "\\u041",
+            "\\u041X",
+            "\\U0000041",
+            "\\xG1",
+            "\\x{}",
+            "\\x{G}",
+            "\\x{110000}",
+            "\\x{D800}",
+            "\\uDFFF",
+            "\\x{ 41 }",
+            "\\p",
             // In extended mode, white space is not a token, and a comment does not hide real look-around.
             "(?x)a+ +",
             "(?x)(?=a) # look-ahead"
@@ -187,7 +223,9 @@ internal class RulesRegexTest {
             "(?x:a b)c d" to "(?:ab)c d",
             "(?x)a (?-x)b c" to "ab c",
             "(?ix)a b" to "(?i)[a][b]",
-            "(?x)a{2} b" to "a{2}b"
+            "(?x)a{2} b" to "a{2}b",
+            // Also inside an escape, between its letter and its digits, as Rust's parse_hex skips them.
+            "(?x)\\x#comment\n41" to "\\x{41}"
         )
 
         // When
@@ -244,7 +282,11 @@ internal class RulesRegexTest {
             // Braced escapes, whose closing brace the translation keeps.
             "^\\p{L}+$|mañana",
             "^\\P{L}+$|42",
-            "^\\x{4A}$|J"
+            "^\\x{4A}$|J",
+            // Hexadecimal escapes as Rust reads them.
+            "(?x)^\\u 0041$|A",
+            "^\\x{000000041}\\U0001F600$|A\uD83D\uDE00",
+            "^\\pL\\PL$|a1"
         ]
     )
     fun `M match like the Rust crate W compile()`(pattern: String, input: String) {
