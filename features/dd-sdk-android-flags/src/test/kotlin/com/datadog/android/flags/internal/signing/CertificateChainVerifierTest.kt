@@ -223,6 +223,21 @@ internal class CertificateChainVerifierTest {
     }
 
     @Test
+    fun `M accept W verifyChain() {root issued the leaf, header with an unrelated certificate}`() {
+        // Given
+        val direct = ProfileCase("root issues the leaf", null, pathLengths = emptyList()).mint()
+        val unrelated = ProfileCase("unrelated chain", null).mint().intermediates.first()
+        val chain = direct.copy(intermediates = listOf(unrelated))
+
+        // When
+        val result = verify(chain)
+
+        // Then
+        check(result is ChainResult.Verified) { "Expected a verified chain" }
+        assertThat(result.leafPublicKey.encoded).isEqualTo(chain.leafKey.public.encoded)
+    }
+
+    @Test
     fun `M report the issuing root failure W verifyChain() {chain expired under the second root}`() {
         // Given
         val chain = ProfileCase("control", null).mint()

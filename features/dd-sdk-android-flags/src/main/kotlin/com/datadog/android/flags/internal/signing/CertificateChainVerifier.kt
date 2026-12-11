@@ -50,10 +50,12 @@ internal class CertificateChainVerifier(
 ) {
 
     /**
-     * Verifies [leaf] and 1 to [MAX_INTERMEDIATES] [intermediates] (DER, in any order: the path follows each AKI to
-     * the certificate with that SKI) under the pinned roots of the flags [endpoint]. [now] is the device clock, and
-     * [created] and [expires] are the proof window of the signature, all in unix seconds. Each certificate validity
-     * must contain both.
+     * Verifies [leaf] under the pinned roots of the flags [endpoint]. The chain header carries 1 to
+     * [MAX_INTERMEDIATES] [intermediates] (DER, in any order: the path follows each AKI to the certificate with that
+     * SKI). The built path has 0 to [MAX_INTERMEDIATES] intermediates: it has 0 when a pinned root issued the leaf.
+     * A sent certificate that is not on the path is not checked. [now] is the device clock, and [created] and
+     * [expires] are the proof window of the signature, all in unix seconds. Each certificate validity must contain
+     * both.
      *
      * A profile rule failure is a [ChainResult.Rejected]. An unexpected exception from the [provider] propagates: the
      * verifier is an internal library, and the flags download that calls it catches every exception and reports the
@@ -335,7 +337,8 @@ internal class CertificateChainVerifier(
     companion object {
         /**
          * Longest leaf validity (`notAfter - notBefore`): 120 days plus a 5 min backdate. This is a temporary limit for
-         * the first signing leaf, until the leaf rotator issues short-lived leaves.
+         * the first signing leaf, until the leaf rotator issues short-lived leaves. FFL-3963 tracks the move back to
+         * short-lived leaves.
          */
         const val MAX_LEAF_LIFETIME_SECONDS: Long = 120L * 86_400L + 300L
 
