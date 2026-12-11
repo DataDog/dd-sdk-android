@@ -249,6 +249,8 @@ def main():
     ap.add_argument("--avd", default="flags_e2e_api36")
     ap.add_argument("--boot", action="store_true", help="cold boot the AVD after taking the lock")
     ap.add_argument("--no-lock", action="store_true", help="smoke test only: no lock, no fairness checks")
+    ap.add_argument("--lock-held", action="store_true",
+                    help="the caller holds the lock: do the fairness checks but do not take or release it")
     ap.add_argument("--max-load", type=float, default=4.0)
     args = ap.parse_args()
 
@@ -257,7 +259,10 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     timed = not args.no_lock
 
-    if timed:
+    own_lock = timed and not args.lock_held
+    if args.lock_held and not LOCK_DIR.exists():
+        raise SystemExit("--lock-held, but the lock does not exist")
+    if own_lock:
         acquire_lock(wait=True)
     try:
         if args.boot:
@@ -295,7 +300,7 @@ def main():
                 path.write_text(json.dumps(record, indent=1))
                 print(f"wrote {path}", flush=True)
     finally:
-        if timed:
+        if own_lock:
             release_lock()
 
 
