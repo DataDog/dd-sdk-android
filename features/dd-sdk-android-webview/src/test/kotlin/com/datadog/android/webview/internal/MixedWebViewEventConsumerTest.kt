@@ -200,7 +200,8 @@ internal class MixedWebViewEventConsumerTest {
             MixedWebViewEventConsumer.WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE.format(
                 US,
                 fakeWebEvent.keySet()
-            )
+            ),
+            onlyOnce = true
         )
     }
 
@@ -231,7 +232,8 @@ internal class MixedWebViewEventConsumerTest {
         mockInternalLogger.verifyLog(
             InternalLogger.Level.ERROR,
             targets = listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
-            MixedWebViewEventConsumer.WEB_EVENT_MISSING_WRAPPED_EVENT.format(US, fakeWebEvent.keySet())
+            MixedWebViewEventConsumer.WEB_EVENT_MISSING_WRAPPED_EVENT.format(US, fakeWebEvent.keySet()),
+            onlyOnce = true
         )
     }
 
@@ -272,11 +274,12 @@ internal class MixedWebViewEventConsumerTest {
         mockInternalLogger.verifyLog(
             InternalLogger.Level.ERROR,
             listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
-            MixedWebViewEventConsumer.WEB_EVENT_PARSING_ERROR_MESSAGE.format(
-                US,
-                fakeBadJsonFormatEvent.length
-            ),
-            JsonParseException::class.java
+            MixedWebViewEventConsumer.WEB_EVENT_PARSING_ERROR_MESSAGE,
+            JsonParseException::class.java,
+            onlyOnce = true,
+            additionalProperties = mapOf(
+                MixedWebViewEventConsumer.EVENT_SIZE_TELEMETRY_KEY to fakeBadJsonFormatEvent.length
+            )
         )
     }
 
@@ -341,8 +344,10 @@ internal class MixedWebViewEventConsumerTest {
         mockInternalLogger.verifyLog(
             InternalLogger.Level.ERROR,
             listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
-            MixedWebViewEventConsumer.WEB_EVENT_PARSING_ERROR_MESSAGE.format(US, fakeWebEvent.length),
-            throwableClass
+            MixedWebViewEventConsumer.WEB_EVENT_PARSING_ERROR_MESSAGE,
+            throwableClass,
+            onlyOnce = true,
+            additionalProperties = mapOf(MixedWebViewEventConsumer.EVENT_SIZE_TELEMETRY_KEY to fakeWebEvent.length)
         )
         verifyNoInteractions(mockRumEventConsumer, mockLogsEventConsumer, mockReplayEventConsumer)
     }

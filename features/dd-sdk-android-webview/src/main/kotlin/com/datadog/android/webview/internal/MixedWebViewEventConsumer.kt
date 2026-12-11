@@ -34,7 +34,8 @@ internal class MixedWebViewEventConsumer(
                         InternalLogger.Target.MAINTAINER,
                         InternalLogger.Target.TELEMETRY
                     ),
-                    { WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE.format(US, webEvent.keySet()) }
+                    { WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE.format(US, webEvent.keySet()) },
+                    onlyOnce = true
                 )
                 return
             }
@@ -45,7 +46,8 @@ internal class MixedWebViewEventConsumer(
                         InternalLogger.Target.MAINTAINER,
                         InternalLogger.Target.TELEMETRY
                     ),
-                    { WEB_EVENT_MISSING_WRAPPED_EVENT.format(US, webEvent.keySet()) }
+                    { WEB_EVENT_MISSING_WRAPPED_EVENT.format(US, webEvent.keySet()) },
+                    onlyOnce = true
                 )
                 return
             }
@@ -82,8 +84,10 @@ internal class MixedWebViewEventConsumer(
         internalLogger.log(
             InternalLogger.Level.ERROR,
             listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
-            { WEB_EVENT_PARSING_ERROR_MESSAGE.format(US, event.length) },
-            throwable
+            { WEB_EVENT_PARSING_ERROR_MESSAGE },
+            throwable,
+            onlyOnce = true,
+            additionalProperties = mapOf(EVENT_SIZE_TELEMETRY_KEY to event.length)
         )
     }
 
@@ -92,7 +96,8 @@ internal class MixedWebViewEventConsumer(
         const val EVENT_KEY = "event"
         const val LOG_EVENT_TYPE = "log"
         const val WEB_EVENT_PARSING_ERROR_MESSAGE = "We could not deserialize the" +
-            " delegated browser event (size: %d chars)."
+            " delegated browser event."
+        const val EVENT_SIZE_TELEMETRY_KEY = "event.size"
         const val WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE = "The web event is missing" +
             " the event type. Received keys: %s."
         const val WEB_EVENT_MISSING_WRAPPED_EVENT = "The web event is missing" +
