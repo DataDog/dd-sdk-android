@@ -6,9 +6,6 @@
 
 package com.datadog.android.flags.internal.signing
 
-import okio.ByteString
-import okio.ByteString.Companion.decodeHex
-import okio.ByteString.Companion.toByteString
 import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.NoSuchAlgorithmException
@@ -17,60 +14,6 @@ import java.security.ProviderException
 import java.security.PublicKey
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
-import java.text.ParseException
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
-
-/**
- * A bounded validation failure of [rule]. It is not an [IllegalArgumentException], so a catch of a third-party
- * exception never catches it by accident.
- */
-internal class SigningCheckException(val rule: SigningRule) : RuntimeException("Invalid signing input: ${rule.code}")
-
-internal fun signingCheck(condition: Boolean, rule: SigningRule) {
-    if (!condition) signingFailure(rule)
-}
-
-@Suppress("ThrowingInternalException") // Every signing entry point catches this bounded validation failure.
-internal fun signingFailure(rule: SigningRule): Nothing = throw SigningCheckException(rule)
-
-@Suppress("UnsafeThirdPartyFunctionCall") // Safe: the default bounds are the whole array.
-internal fun ByteArray.signingBytes(): ByteString = toByteString()
-
-internal fun signingHex(value: String): ByteArray = try {
-    value.decodeHex().toByteArray()
-} catch (_: IllegalArgumentException) {
-    signingFailure(SigningRule.CERTIFICATE_ENCODING)
-}
-
-internal fun signingSlice(value: ByteArray, start: Int, end: Int): ByteArray {
-    signingCheck(start >= 0 && end >= start && end <= value.size, SigningRule.CERTIFICATE_ENCODING)
-    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the check above makes end - start non-negative.
-    return ByteArray(end - start) { value[start + it] }
-}
-
-/** The anchor id of a root: the padded base64 SHA-256 of its DER SubjectPublicKeyInfo (the HPKP `pin-sha256`). */
-internal fun signingAnchor(spki: ByteArray): String = spki.signingBytes().sha256().base64()
-
-/**
- * The order n of the P-256 (secp256r1) group, big-endian. Source: SEC 2 v2 §2.4.2 and FIPS 186-4 §D.1.2.3.
- * The ECDSA signature values r and s must be in 1 to n - 1 (SEC 1 v2 §4.1.4).
- */
-internal val P256_N: ByteArray = signingHex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
-
-/**
- * Compares unsigned bytes left to right, then the length. Kotlin `Byte` is signed (0x80 is -128), so each byte
- * is masked to its unsigned value 0 to 255 first. `toByte()` would keep the signed order. This is the DER `SET OF`
- * order, and the numeric order of big-endian values of the same length.
- */
-internal fun signingCompare(a: ByteArray, b: ByteArray): Int {
-    for (i in 0 until minOf(a.size, b.size)) {
-        val difference = (a[i].toInt() and UNSIGNED_BYTE_MASK) - (b[i].toInt() and UNSIGNED_BYTE_MASK)
-        if (difference != 0) return difference
-    }
-    return a.size - b.size
-}
 
 /** The JCA algorithm names of the profile: P-256 keys and ECDSA with SHA-256 signatures. */
 internal object SigningAlgorithm {
@@ -93,85 +36,35 @@ internal object SigningAlgorithm {
 internal object SigningProvider {
     const val ANDROID: String = "AndroidOpenSSL"
 
-    fun unavailable(): Nothing = signingFailure(SigningRule.CRYPTO_PROVIDER)
+    fun unavailable(): Nothing = SigningRule.CRYPTO_PROVIDER.reject()
 }
 
-/** The key of a DER SubjectPublicKeyInfo, or null if [provider] rejects it. */
-internal fun signingPublicKey(spki: ByteArray, provider: Provider): PublicKey? = try {
-    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: spki is not null, so the spec cannot throw.
-    val spec = X509EncodedKeySpec(spki)
-    KeyFactory.getInstance(SigningAlgorithm.KEY, provider).generatePublic(spec)
-} catch (_: NoSuchAlgorithmException) {
-    SigningProvider.unavailable()
-} catch (_: GeneralSecurityException) {
-    null
-} catch (_: ProviderException) {
-    null
-}
+/** The ECDSA P-256 SHA-256 operations of the profile, on one JCA provider. */
+internal object SigningCrypto {
 
-private const val UNSIGNED_BYTE_MASK = 0xff
-private const val MILLIS_PER_SECOND = 1000
-private val TIME_RULE = SigningRule.CERTIFICATE_ENCODING
+    /**
+     * The order n of the P-256 (secp256r1) group, big-endian. Source: SEC 2 v2 §2.4.2 and FIPS 186-4 §D.1.2.3.
+     * The ECDSA signature values r and s must be in 1 to n - 1 (SEC 1 v2 §4.1.4).
+     */
+    private val P256_N: ByteArray = SigningBytes.fromHex(
+        "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+    )
 
-// RFC 5280 §4.1.2.5: UTCTime is YYMMDDHHMMSSZ and GeneralizedTime is YYYYMMDDHHMMSSZ, both in UTC with seconds.
-private const val UTC_TIME_DIGITS = 12
-private const val GENERALIZED_TIME_DIGITS = 14
-private const val UTC_SUFFIX = 'Z'
-
-// RFC 5280 §4.1.2.5.1: a UTCTime year YY of 50 or more is 19YY, and a year below 50 is 20YY.
-private const val UTC_TIME_CENTURY_CUTOFF = 50
-private const val CENTURY_19 = "19"
-private const val CENTURY_20 = "20"
-private const val UTC_TIME_YEAR_DIGITS = 2
-private const val GENERALIZED_TIME_PATTERN = "yyyyMMddHHmmss'Z'"
-private const val UTC_ZONE = "UTC"
-
-/** A DER UTCTime or GeneralizedTime as unix seconds. A date that does not exist or is before 1970 is a failure. */
-internal fun signingTime(value: SigningDer): Long = signingTime(value.tag, value.value)
-
-/**
- * A DER UTCTime ([tag] [DerTag.UTC_TIME]) or GeneralizedTime ([tag] [DerTag.GENERALIZED_TIME]) content as unix
- * seconds. It uses the platform [SimpleDateFormat], not lenient, and checks the round trip, so that a date that does
- * not exist (for example February 30) fails. `java.time` needs API 26 or desugaring; the SDK supports API 23.
- */
-internal fun signingTime(tag: Int, value: ByteArray): Long {
-    signingCheck(tag == DerTag.UTC_TIME || tag == DerTag.GENERALIZED_TIME, TIME_RULE)
-    val encoded = value.toString(Charsets.US_ASCII)
-    val isUtcTime = tag == DerTag.UTC_TIME
-    val digits = if (isUtcTime) UTC_TIME_DIGITS else GENERALIZED_TIME_DIGITS
-    // Exactly [digits] ASCII digits, then `Z`: the length, the last character and the digit count.
-    val isTimeShape = encoded.length == digits + 1 && encoded.endsWith(UTC_SUFFIX) &&
-        encoded.count { it in '0'..'9' } == digits
-    signingCheck(isTimeShape, TIME_RULE)
-    val full = if (isUtcTime) {
-        @Suppress("UnsafeThirdPartyFunctionCall") // Safe: after the shape check, the string has 13 characters.
-        val year = encoded.take(UTC_TIME_YEAR_DIGITS).toIntOrNull() ?: signingFailure(TIME_RULE)
-        (if (year >= UTC_TIME_CENTURY_CUTOFF) CENTURY_19 else CENTURY_20) + encoded
-    } else {
-        encoded
-    }
-
-    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: constant, non-null pattern, locale and zone id.
-    val format = SimpleDateFormat(GENERALIZED_TIME_PATTERN, Locale.US).apply {
-        isLenient = false
-        timeZone = TimeZone.getTimeZone(UTC_ZONE)
-    }
-    val date = try {
-        @Suppress("UnsafeThirdPartyFunctionCall") // Safe: full is not null; ParseException is handled.
-        format.parse(full)
-    } catch (_: ParseException) {
+    /** The key of a DER SubjectPublicKeyInfo, or null if [provider] rejects it. */
+    fun publicKey(spki: ByteArray, provider: Provider): PublicKey? = try {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Safe: spki is not null, so the spec cannot throw.
+        val spec = X509EncodedKeySpec(spki)
+        KeyFactory.getInstance(SigningAlgorithm.KEY, provider).generatePublic(spec)
+    } catch (_: NoSuchAlgorithmException) {
+        SigningProvider.unavailable()
+    } catch (_: GeneralSecurityException) {
         null
-    } ?: signingFailure(TIME_RULE)
+    } catch (_: ProviderException) {
+        null
+    }
 
-    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: date is not null.
-    val formatted = format.format(date)
-    signingCheck(formatted == full && date.time >= 0, TIME_RULE)
-    return date.time / MILLIS_PER_SECOND
-}
-
-/** ECDSA P-256 with SHA-256 over [message]; [signature] is a DER `ECDSA-Sig-Value`. */
-internal fun verifySignature(provider: Provider, key: PublicKey, message: ByteArray, signature: ByteArray): Boolean =
-    try {
+    /** ECDSA P-256 with SHA-256 over [message]; [signature] is a DER `ECDSA-Sig-Value`. */
+    fun verify(provider: Provider, key: PublicKey, message: ByteArray, signature: ByteArray): Boolean = try {
         val verifier = try {
             Signature.getInstance(SigningAlgorithm.SIGNATURE, provider)
         } catch (_: NoSuchAlgorithmException) {
@@ -185,3 +78,23 @@ internal fun verifySignature(provider: Provider, key: PublicKey, message: ByteAr
     } catch (_: ProviderException) {
         false
     }
+
+    /** A DER `ECDSA-Sig-Value` with 1 <= r, s < n. The check does not depend on the provider. */
+    fun isStrictSignature(bytes: ByteArray): Boolean = try {
+        val values = SigningDer.read(bytes).sequence()
+        values.size == 2 && values.all { integer ->
+            val size = integer.valueSize
+            val start = if (size > 0 && integer.valueByte(0) == 0.toByte()) 1 else 0
+            val value = integer.value()
+            integer.tag == DerTag.INTEGER && size > 0 && value[0] >= 0 &&
+                size - start in 1..P256_N.size && value.any { it != 0.toByte() } &&
+                isBelowOrder(SigningBytes.slice(value, start, size))
+        }
+    } catch (_: SigningCheckException) {
+        false
+    }
+
+    /** True if the minimal unsigned big-endian [value] is below the order n of the P-256 group. */
+    private fun isBelowOrder(value: ByteArray): Boolean =
+        value.size < P256_N.size || (value.size == P256_N.size && SigningBytes.compare(value, P256_N) < 0)
+}

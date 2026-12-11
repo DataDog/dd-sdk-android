@@ -241,18 +241,18 @@ internal class CertificateChainHardeningTest {
     }
 
     @Test
-    fun `M fail only with SigningCheckException W signingTime() {short, long and random content}`() {
+    fun `M return null W DerTime {short, long and random content}`() {
         // Given
         val random = Random(SEED)
         val inputs = (0..GENERALIZED_TIME_INPUT_BYTES).map { size -> ByteArray(size) { '9'.code.toByte() } } +
             List(RANDOM_INPUTS) { ByteArray(random.nextInt(GENERALIZED_TIME_INPUT_BYTES)).also(random::nextBytes) }
 
         // When / Then
-        for (tag in listOf(DerTag.UTC_TIME, DerTag.GENERALIZED_TIME)) {
-            inputs.forEachIndexed { i, bytes ->
-                assertThatThrownBy { signingTime(tag, bytes) }.describedAs("tag $tag, input $i")
-                    .isInstanceOf(SigningCheckException::class.java)
-            }
+        // An exception from the parse would fail this test.
+        inputs.forEachIndexed { i, bytes ->
+            val content = bytes.toString(Charsets.US_ASCII)
+            assertThat(DerTime.utcTime(content)).describedAs("UTCTime input $i").isNull()
+            assertThat(DerTime.generalizedTime(content)).describedAs("GeneralizedTime input $i").isNull()
         }
     }
 
@@ -334,7 +334,7 @@ internal class CertificateChainHardeningTest {
         verifier.verifyChain(
             leaf = leaf,
             intermediates = chain,
-            environment = ResponseSigningEnvironment(null, listOf(baseCase["root_b64"].asString), LEAF_HOST),
+            environment = ResponseSigningEnvironment(null, listOf(testRoot(baseCase["root_b64"].asString)), LEAF_HOST),
             now = baseCase["now"].asLong,
             created = baseCase["created"].asLong,
             expires = baseCase["expires"].asLong
@@ -372,7 +372,7 @@ internal class CertificateChainHardeningTest {
         val parts = SigningDer.read(cert).sequence()
         fun int(v: BigInteger) = der(0x02, v.toByteArray())
         val sig = der(0x30, int(r) + int(s))
-        return der(0x30, parts[0].encoded + parts[1].encoded + der(0x03, byteArrayOf(0) + sig))
+        return der(0x30, parts[0].encoded() + parts[1].encoded() + der(0x03, byteArrayOf(0) + sig))
     }
 
     private fun der(tag: Int, body: ByteArray): ByteArray {

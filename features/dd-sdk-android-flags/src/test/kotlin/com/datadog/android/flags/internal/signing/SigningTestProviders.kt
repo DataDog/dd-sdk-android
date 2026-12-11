@@ -11,3 +11,7 @@ import java.security.Security
 
 /** The desktop JVM provider with P-256 ECDSA; the unit tests pass it to the verifier instead of `AndroidOpenSSL`. */
 internal val TEST_PROVIDER: Provider = checkNotNull(Security.getProvider("SunEC")) { "SunEC is not available" }
+
+/** A test root with its anchor, or an empty anchor if the root is not a certificate of the profile. */
+internal fun testRoot(certificate: String): PinnedRoot =
+    PinnedRoot(certificate, ResponseSigningTrustRoots.anchor(certificate).orEmpty())

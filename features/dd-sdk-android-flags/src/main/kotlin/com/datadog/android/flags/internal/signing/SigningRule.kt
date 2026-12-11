@@ -46,5 +46,20 @@ internal enum class SigningRule(val code: String, val reason: SigningFailureReas
     MISSING_ANCHOR("missing-anchor", SigningFailureReason.MISSING_ANCHOR),
 
     /** Android only: the pinned crypto provider is missing. */
-    CRYPTO_PROVIDER("crypto-provider", SigningFailureReason.UNAVAILABLE_CRYPTO)
+    CRYPTO_PROVIDER("crypto-provider", SigningFailureReason.UNAVAILABLE_CRYPTO);
+
+    /** Fails with this rule if [condition] is false. */
+    fun enforce(condition: Boolean) {
+        if (!condition) reject()
+    }
+
+    /** Fails with this rule. [CertificateChainVerifier.verifyChain] converts the failure to [ChainResult.Rejected]. */
+    @Suppress("ThrowingInternalException") // Every signing entry point catches this bounded validation failure.
+    fun reject(): Nothing = throw SigningCheckException(this)
 }
+
+/**
+ * A bounded validation failure of [rule]. It is not an [IllegalArgumentException], so a catch of a third-party
+ * exception never catches it by accident.
+ */
+internal class SigningCheckException(val rule: SigningRule) : RuntimeException("Invalid signing input: ${rule.code}")

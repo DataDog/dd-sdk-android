@@ -64,7 +64,7 @@ internal class CertificateChainFeatureFlagsV1ConformanceTest {
         intermediates = case.getAsJsonArray("intermediates_b64").map { bytes(it.asString) },
         environment = ResponseSigningEnvironment(
             origin = null,
-            roots = listOf(case["root_b64"].asString),
+            roots = listOf(testRoot(case["root_b64"].asString)),
             leafHost = "ff-cdn." + case["site"].asString
         ),
         now = case["now"].asLong,

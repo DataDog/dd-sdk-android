@@ -37,15 +37,22 @@ internal object DerTag {
  * Bounded, canonical DER envelope reader for the restricted signing certificate profile.
  *
  * The reader never trusts a length before it checks it against the remaining input. Each byte read goes through
- * [Cursor.readByte], which checks the bound first. Every failure is a [SigningCheckException] with the rule code
+ * [DerCursor.readByte], which checks the bound first. Every failure is a [SigningCheckException] with the rule code
  * [SigningRule.CERTIFICATE_ENCODING]. [CertificateChainVerifier.verifyChain] converts it to a
  * [ChainResult.Rejected], so no exception from this reader reaches a caller of the verifier.
+ *
+ * A node is a view into the input array: it keeps offsets, not copies. [encoded] and [value] copy on request, so a
+ * parse allocates only the nodes and the values that leave the parser.
  */
 internal class SigningDer private constructor(
+    private val bytes: ByteArray,
     val tag: Int,
-    val encoded: ByteArray,
-    val value: ByteArray,
-    val children: List<SigningDer>
+    private val start: Int,
+    private val valueStart: Int,
+    private val end: Int,
+    val children: List<SigningDer>,
+    /** The unix seconds of a UTCTime or GeneralizedTime node, else null. The reader checks every time value. */
+    val time: Long?
 ) {
     /** The children of this node. It must be a SEQUENCE. */
     fun sequence(): List<SigningDer> {
@@ -53,14 +60,38 @@ internal class SigningDer private constructor(
         return children
     }
 
-    /** A read position in [bytes] that never goes past [limit]. */
-    private class Cursor(private val bytes: ByteArray, var offset: Int, private val limit: Int) {
-        fun readByte(): Int {
-            requireDer(offset < limit)
-            return bytes[offset++].toInt() and UNSIGNED_BYTE_MASK
-        }
+    /** The number of content octets. */
+    val valueSize: Int get() = end - valueStart
 
-        val remaining: Int get() = limit - offset
+    /** The content octet at [index]. */
+    fun valueByte(index: Int): Byte {
+        requireDer(index in 0 until valueSize)
+        return bytes[valueStart + index]
+    }
+
+    /** A copy of the identifier, length and content octets. */
+    fun encoded(): ByteArray = SigningBytes.slice(bytes, start, end)
+
+    /** A copy of the content octets. */
+    fun value(): ByteArray = SigningBytes.slice(bytes, valueStart, end)
+
+    /** The lowercase hex of the content octets. */
+    fun valueHex(): String = SigningBytes.toHex(value())
+
+    /** True if the identifier, length and content octets equal [expected]. */
+    fun encodedEquals(expected: ByteArray): Boolean =
+        SigningBytes.compare(bytes, start, end, expected, 0, expected.size) == 0
+
+    /** The DER order of the encodings of this node and [other]. */
+    private fun compareEncoded(other: SigningDer): Int =
+        SigningBytes.compare(bytes, start, end, other.bytes, other.start, other.end)
+
+    /** The node budget of one input: each node takes one unit. */
+    private class NodeBudget(private var remaining: Int) {
+        fun take() {
+            remaining--
+            requireDer(remaining >= 0)
+        }
     }
 
     companion object {
@@ -77,7 +108,6 @@ internal class SigningDer private constructor(
         private const val MIN_LONG_FORM_LENGTH = 0x80
         private const val MIN_TWO_OCTET_LENGTH = 0x100
 
-        private const val UNSIGNED_BYTE_MASK = 0xFF
         private const val HIGH_BIT = 0x80
         private const val BOOLEAN_FALSE: Byte = 0x00
         private const val BOOLEAN_TRUE: Byte = -1 // 0xFF
@@ -85,23 +115,16 @@ internal class SigningDer private constructor(
 
         /** Reads one DER value that fills all of [bytes]. */
         fun read(bytes: ByteArray): SigningDer {
-            val nodeBudget = intArrayOf(MAX_NODES)
-            val (node, end) = parse(bytes, 0, bytes.size, 0, nodeBudget)
-            requireDer(end == bytes.size)
+            val node = parse(bytes, 0, bytes.size, 0, NodeBudget(MAX_NODES))
+            requireDer(node.end == bytes.size)
             return node
         }
 
-        /** Reads the value that starts at [start] and ends at or before [limit]. Returns it and its end offset. */
-        private fun parse(
-            bytes: ByteArray,
-            start: Int,
-            limit: Int,
-            depth: Int,
-            nodeBudget: IntArray
-        ): Pair<SigningDer, Int> {
+        /** Reads the value that starts at [start] and ends at or before [limit]. */
+        private fun parse(bytes: ByteArray, start: Int, limit: Int, depth: Int, budget: NodeBudget): SigningDer {
             requireDer(depth <= MAX_DEPTH)
-            requireDer(--nodeBudget[0] >= 0)
-            val cursor = Cursor(bytes, start, limit)
+            budget.take()
+            val cursor = DerCursor(bytes, start, limit)
             val tag = cursor.readByte()
             // The profile has no tag number above 30, so the multi-octet tag form is not valid.
             requireDer(tag and DerTag.HIGH_TAG_NUMBER != DerTag.HIGH_TAG_NUMBER)
@@ -109,15 +132,14 @@ internal class SigningDer private constructor(
             requireDer(length <= cursor.remaining)
             val valueStart = cursor.offset
             val end = valueStart + length
-            val value = signingSlice(bytes, valueStart, end)
             val children = if (tag and DerTag.CONSTRUCTED_BIT != 0) {
                 requireAllowedConstructed(tag)
-                parseChildren(bytes, valueStart, end, depth, nodeBudget)
+                parseChildren(bytes, valueStart, end, depth, budget)
             } else {
                 emptyList()
             }
-            requireCanonical(tag, value, children)
-            return SigningDer(tag, signingSlice(bytes, start, end), value, children) to end
+            val time = requireCanonical(tag, bytes, valueStart, end, children)
+            return SigningDer(bytes, tag, start, valueStart, end, children, time)
         }
 
         private fun parseChildren(
@@ -125,16 +147,16 @@ internal class SigningDer private constructor(
             start: Int,
             end: Int,
             depth: Int,
-            nodeBudget: IntArray
+            budget: NodeBudget
         ): List<SigningDer> {
             val children = mutableListOf<SigningDer>()
             var offset = start
             // The loop ends: each child moves offset forward by at least 2 bytes (tag and length), never past end,
             // and each child uses one unit of the node budget.
             while (offset < end) {
-                val (child, childEnd) = parse(bytes, offset, end, depth + 1, nodeBudget)
+                val child = parse(bytes, offset, end, depth + 1, budget)
                 children.add(child)
-                offset = childEnd
+                offset = child.end
             }
             return children
         }
@@ -145,7 +167,7 @@ internal class SigningDer private constructor(
          * - Long form: 0x80 plus a count of 1 or 2, then that many length octets, big-endian. The first length octet
          *   is not zero, and the length is too large for a shorter form. The indefinite form (count 0) is not valid.
          */
-        private fun readLength(cursor: Cursor): Int {
+        private fun readLength(cursor: DerCursor): Int {
             val first = cursor.readByte()
             if (first and DerTag.LONG_FORM_BIT == 0) return first
             val count = first and DerTag.LENGTH_COUNT_MASK
@@ -166,61 +188,94 @@ internal class SigningDer private constructor(
             requireDer(!universal || tag == DerTag.SEQUENCE || tag == DerTag.SET)
         }
 
-        private fun requireCanonical(tag: Int, value: ByteArray, children: List<SigningDer>) {
+        /** Checks the content of `bytes[start until end]`. Returns the unix seconds of a time value, else null. */
+        private fun requireCanonical(
+            tag: Int,
+            bytes: ByteArray,
+            start: Int,
+            end: Int,
+            children: List<SigningDer>
+        ): Long? {
             when (tag) {
                 // X.690 §11.1: one octet, 0x00 for false and 0xFF for true.
                 DerTag.BOOLEAN -> requireDer(
-                    value.size == 1 && (value[0] == BOOLEAN_FALSE || value[0] == BOOLEAN_TRUE)
+                    end - start == 1 && (bytes[start] == BOOLEAN_FALSE || bytes[start] == BOOLEAN_TRUE)
                 )
-                DerTag.INTEGER -> requireCanonicalInteger(value)
-                DerTag.BIT_STRING -> requireCanonicalBitString(value)
-                DerTag.NULL -> requireDer(value.isEmpty())
-                DerTag.OID -> requireCanonicalOid(value)
+                DerTag.INTEGER -> requireCanonicalInteger(bytes, start, end)
+                DerTag.BIT_STRING -> requireCanonicalBitString(bytes, start, end)
+                DerTag.NULL -> requireDer(end == start)
+                DerTag.OID -> requireCanonicalOid(bytes, start, end)
                 // Every time value is a real date, as in the reference, not only the certificate validity.
-                DerTag.UTC_TIME, DerTag.GENERALIZED_TIME -> signingTime(tag, value)
+                DerTag.UTC_TIME, DerTag.GENERALIZED_TIME -> {
+                    val text = SigningBytes.slice(bytes, start, end).toString(Charsets.US_ASCII)
+                    val seconds = if (tag == DerTag.UTC_TIME) DerTime.utcTime(text) else DerTime.generalizedTime(text)
+                    return seconds ?: SigningRule.CERTIFICATE_ENCODING.reject()
+                }
                 DerTag.SET -> requireSortedSet(children)
             }
+            return null
         }
 
         /** X.690 §8.3.2: at least one octet, and the first 9 bits are not all 0 or all 1 (shortest form). */
-        private fun requireCanonicalInteger(value: ByteArray) {
-            requireDer(value.isNotEmpty())
-            if (value.size == 1) return
-            val secondHighBit = value[1].toInt() and HIGH_BIT != 0
-            requireDer(!(value[0] == 0.toByte() && !secondHighBit))
-            requireDer(!(value[0] == (-1).toByte() && secondHighBit))
+        private fun requireCanonicalInteger(bytes: ByteArray, start: Int, end: Int) {
+            requireDer(end > start)
+            if (end - start == 1) return
+            val secondHighBit = bytes[start + 1].toInt() and HIGH_BIT != 0
+            requireDer(!(bytes[start] == 0.toByte() && !secondHighBit))
+            requireDer(!(bytes[start] == (-1).toByte() && secondHighBit))
         }
 
         /**
          * X.690 §8.6.2 and §11.2: the first octet is the count of unused bits (0 to 7) in the last octet. An empty
          * bit string has the count 0. The unused bits are 0.
          */
-        private fun requireCanonicalBitString(value: ByteArray) {
-            requireDer(value.isNotEmpty())
-            val unusedBits = value[0].toInt()
-            requireDer(unusedBits in 0..MAX_UNUSED_BITS && (value.size > 1 || unusedBits == 0))
+        private fun requireCanonicalBitString(bytes: ByteArray, start: Int, end: Int) {
+            requireDer(end > start)
+            val unusedBits = bytes[start].toInt()
+            requireDer(unusedBits in 0..MAX_UNUSED_BITS && (end - start > 1 || unusedBits == 0))
             val unusedMask = (1 shl unusedBits) - 1
-            requireDer(value[value.size - 1].toInt() and unusedMask == 0)
+            requireDer(bytes[end - 1].toInt() and unusedMask == 0)
         }
 
         /**
          * X.690 §8.19.2: each subidentifier is base 128, with the high bit set on every octet except its last. The
          * value ends a subidentifier, and no subidentifier starts with 0x80 (a leading zero digit).
          */
-        private fun requireCanonicalOid(value: ByteArray) {
-            requireDer(value.isNotEmpty() && value[value.size - 1].toInt() and HIGH_BIT == 0)
-            value.forEachIndexed { index, octet ->
-                val startsSubidentifier = index == 0 || value[index - 1].toInt() and HIGH_BIT == 0
-                requireDer(!(startsSubidentifier && octet == HIGH_BIT.toByte()))
+        private fun requireCanonicalOid(bytes: ByteArray, start: Int, end: Int) {
+            requireDer(end > start && bytes[end - 1].toInt() and HIGH_BIT == 0)
+            for (index in start until end) {
+                val startsSubidentifier = index == start || bytes[index - 1].toInt() and HIGH_BIT == 0
+                requireDer(!(startsSubidentifier && bytes[index] == HIGH_BIT.toByte()))
             }
         }
 
         /** X.690 §11.6: the elements of a SET OF are in ascending order of their encodings. */
         private fun requireSortedSet(children: List<SigningDer>) {
-            children.zipWithNext().forEach { (a, b) -> requireDer(signingCompare(a.encoded, b.encoded) <= 0) }
+            children.zipWithNext().forEach { (a, b) -> requireDer(a.compareEncoded(b) <= 0) }
         }
 
-        private fun requireDer(condition: Boolean) =
-            signingCheck(condition, SigningRule.CERTIFICATE_ENCODING)
+        private fun requireDer(condition: Boolean) = SigningRule.CERTIFICATE_ENCODING.enforce(condition)
+    }
+}
+
+/**
+ * A read position in [bytes] that never goes past [limit]. A read past [limit] fails with
+ * [SigningRule.CERTIFICATE_ENCODING].
+ */
+internal class DerCursor(private val bytes: ByteArray, offset: Int, private val limit: Int) {
+    var offset: Int = offset
+        private set
+
+    fun readByte(): Int {
+        SigningRule.CERTIFICATE_ENCODING.enforce(offset in 0 until limit)
+        val octet = bytes[offset].toInt() and UNSIGNED_BYTE_MASK
+        offset += 1
+        return octet
+    }
+
+    val remaining: Int get() = limit - offset
+
+    private companion object {
+        private const val UNSIGNED_BYTE_MASK = 0xFF
     }
 }
