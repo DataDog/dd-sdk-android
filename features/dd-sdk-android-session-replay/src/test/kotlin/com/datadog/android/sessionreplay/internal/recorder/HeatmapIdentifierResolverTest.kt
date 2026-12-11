@@ -153,6 +153,55 @@ internal class HeatmapIdentifierResolverTest {
         verify(mockResources, times(1)).getResourceName(viewId)
     }
 
+    @Test
+    fun `M call getResourceName only once W pathComponentFor() { Resources_NotFoundException, same viewId }`(
+        forge: Forge
+    ) {
+        // Given
+        val viewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val mockResources: Resources = mock {
+            whenever(it.getResourceName(viewId)).thenThrow(Resources.NotFoundException())
+        }
+        val mockView: View = mock {
+            whenever(it.id).thenReturn(viewId)
+            whenever(it.resources).thenReturn(mockResources)
+        }
+
+        // When
+        val components = List(5) { typeIndex -> testedResolver.pathComponentFor(mockView, typeIndex) }
+
+        // Then
+        verify(mockResources, times(1)).getResourceName(viewId)
+        assertThat(components).allSatisfy { assertThat(it).startsWith(LOCAL_KEY_CLASS_PREFIX) }
+    }
+
+    @Test
+    fun `M resolve resource name W pathComponentFor() { view resources null, then available }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeFullyQualifiedName = "com.example.app:id/${forge.anAlphabeticalString()}"
+        val viewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val mockResources: Resources = mock {
+            whenever(it.getResourceName(viewId)).thenReturn(fakeFullyQualifiedName)
+        }
+        val mockDetachedView: View = mock {
+            whenever(it.id).thenReturn(viewId)
+            whenever(it.resources).thenReturn(null)
+        }
+        val mockAttachedView: View = mock {
+            whenever(it.id).thenReturn(viewId)
+            whenever(it.resources).thenReturn(mockResources)
+        }
+        testedResolver.pathComponentFor(mockDetachedView, 0)
+
+        // When
+        val component = testedResolver.pathComponentFor(mockAttachedView, 0)
+
+        // Then
+        assertThat(component).isEqualTo("$fakeFullyQualifiedName#0")
+    }
+
     // endregion
 
     // region same-resource-ID sibling disambiguation
