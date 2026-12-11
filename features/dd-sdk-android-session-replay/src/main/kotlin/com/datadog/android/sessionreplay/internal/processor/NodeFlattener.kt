@@ -8,26 +8,30 @@ package com.datadog.android.sessionreplay.internal.processor
 
 import com.datadog.android.sessionreplay.internal.recorder.Node
 import com.datadog.android.sessionreplay.model.MobileSegment
-import java.util.Stack
+import java.util.ArrayDeque
+import java.util.IdentityHashMap
 
 internal class NodeFlattener(private val wireframeUtils: WireframeUtils = WireframeUtils()) {
 
     internal fun flattenNode(root: Node): List<MobileSegment.Wireframe> {
-        val stack = Stack<Node>()
+        val stack = ArrayDeque<Node>()
         val list = ArrayList<MobileSegment.Wireframe>()
+        // Siblings share one parents list instance, so the parents intersection is resolved once per sibling group.
+        val parentsBoundsCache = IdentityHashMap<List<MobileSegment.Wireframe>, WireframeBounds?>()
         stack.push(root)
         while (stack.isNotEmpty()) {
             val node = stack.pop()
-            node.wireframes.toList()
-                .map { wireframe ->
-                    val clip = wireframeUtils.resolveWireframeClip(wireframe, node.parents)
-                    val withClip = wireframe.copy(clip = clip)
-                    node.heatmapIdentifier?.let { withClip.copyWithPermanentId(it.rawValue) } ?: withClip
-                }
-                .forEach { list.add(it) }
-
-            for (i in node.children.count() - 1 downTo 0) {
-                stack.push(node.children[i])
+            val parentsBounds = parentsBoundsCache.getOrPut(node.parents) {
+                wireframeUtils.resolveParentsBounds(node.parents)
+            }
+            for (wireframe in node.wireframes) {
+                val clip = wireframeUtils.resolveWireframeClip(wireframe, parentsBounds)
+                val withClip = wireframe.copy(clip = clip)
+                list.add(node.heatmapIdentifier?.let { withClip.copyWithPermanentId(it.rawValue) } ?: withClip)
+            }
+            // Children are a LinkedList: iterate a reversed view instead of indexing, which is O(K²).
+            for (child in node.children.asReversed()) {
+                stack.push(child)
             }
         }
         return filterOutInvalidWireframes(list)
@@ -36,12 +40,14 @@ internal class NodeFlattener(private val wireframeUtils: WireframeUtils = Wirefr
     private fun filterOutInvalidWireframes(wireframes: List<MobileSegment.Wireframe>): List<MobileSegment.Wireframe> {
         // Resolve after clipping and keep this cache local to the pass: wireframe IDs are reused between snapshots.
         val resolvedWireframes = wireframes.map { wireframeUtils.resolveWireframe(it) }
-        return resolvedWireframes.filterIndexed { index, wireframe ->
-            wireframeUtils.checkWireframeIsValid(wireframe) &&
-                !wireframeUtils.checkWireframeIsCovered(
-                    wireframe,
-                    resolvedWireframes.subList(index + 1, resolvedWireframes.size)
-                )
-        }.map { it.wireframe }
+        val opaqueCoverers = OpaqueCoverers()
+        val isKept = BooleanArray(resolvedWireframes.size)
+        // Walk from the top-most wireframe down, so each one is checked against the opaque wireframes drawn above it.
+        for (index in resolvedWireframes.indices.reversed()) {
+            val wireframe = resolvedWireframes[index]
+            val isCovered = wireframeUtils.checkWireframeIsCovered(wireframe, opaqueCoverers)
+            isKept[index] = wireframeUtils.checkWireframeIsValid(wireframe) && !isCovered
+        }
+        return resolvedWireframes.filterIndexed { index, _ -> isKept[index] }.map { it.wireframe }
     }
 }
