@@ -386,6 +386,20 @@ internal class RulesEvaluatorAllocationsTest {
     }
 
     @Test
+    fun `M read the JSON object W evaluate() {JSON variation with a number longer than Gson reads}`() {
+        // Given
+        val number = "1." + "1".repeat(1_100)
+
+        // When
+        val evaluation = jsonFlag("{\"a\":$number}").evaluator().evaluate(FLAG, JSONObject(), context(), NOW_MS)
+
+        // Then
+        // Gson 2.10 rejects a number of 1,024 characters or more, which JSON.parse and the server read.
+        assertThat(evaluation.errorCode).isNull()
+        assertThat(evaluation.value.getDouble("a")).isEqualTo(number.toDouble())
+    }
+
+    @Test
     fun `M report the metadata of the browser SDK W evaluate() {assignment}`() {
         // Given
         val builder = RulesConfigurationBuilder()
