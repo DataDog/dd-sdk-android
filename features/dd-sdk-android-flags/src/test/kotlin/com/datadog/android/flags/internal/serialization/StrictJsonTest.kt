@@ -8,6 +8,7 @@ package com.datadog.android.flags.internal.serialization
 
 import com.google.gson.JsonParser
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 
@@ -71,6 +72,37 @@ internal class StrictJsonTest {
         ]
     )
     fun `M return null W parse() {not strict JSON}`(document: String) {
+        // When
+        val value = StrictJson.parse(document)
+        val isValid = StrictJson.isValid(document)
+
+        // Then
+        assertThat(value).isNull()
+        assertThat(isValid).isFalse()
+    }
+
+    @ParameterizedTest(name = "{0} digits")
+    @ValueSource(ints = [1_023, 1_024, 5_000])
+    fun `M accept a long number W isValid() {number longer than Gson reads}`(digits: Int) {
+        // Given
+        val number = "1." + "1".repeat(digits)
+        val documents = listOf(number, "{\"a\":$number}", "[$number,-$number]")
+
+        // When
+        val verdicts = documents.map { StrictJson.isValid(it) }
+        val invalid = StrictJson.isValid("[$number,]")
+
+        // Then
+        // Gson 2.10 rejects a number of 1,024 characters or more, which JSON.parse reads.
+        assertThat(verdicts).containsOnly(true)
+        assertThat(invalid).isFalse()
+    }
+
+    @Test
+    fun `M return null W parse() {number longer than Gson reads}`() {
+        // Given
+        val document = "{\"a\":1." + "1".repeat(2_000) + "}"
+
         // When
         val value = StrictJson.parse(document)
 
