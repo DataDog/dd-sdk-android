@@ -20,12 +20,14 @@ import java.io.File
 import java.math.BigDecimal
 
 /**
- * Reads the shared evaluation cases of `ffe-system-test-data` (see `src/test/resources/rules/ffe-system-test-data`)
- * and checks a [RulesEvaluation] against their expected results.
+ * Reads the shared evaluation cases of `ffe-system-test-data` and checks a [RulesEvaluation] against their expected
+ * results. The `pullFeatureFlagsFixtures` task fetches each suite into a git-ignored resource folder (`rules-core`,
+ * `rules-dependent-flags` and `rules-regex`), at the commit pinned in `ci/feature-flags-precomputed-fixtures.json`.
  */
 internal object RulesSharedCases {
 
-    const val ROOT = "rules/ffe-system-test-data"
+    // The provenance and digests that the fixture importer writes in each folder. It is not a case file.
+    private const val SOURCE_FILE = "SOURCE.json"
 
     // The Android SDK has no canonical platform in the fixtures yet: no `_skip` or `_include` entry names it.
     private const val PLATFORM = "android"
@@ -40,21 +42,25 @@ internal object RulesSharedCases {
         override fun toString(): String = "$file[$index] $flag ${json["targetingKey"]} ${json["attributes"]}"
     }
 
-    fun readText(path: String): String =
-        checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) { "Missing $path" }.use {
-            it.readBytes().toString(Charsets.UTF_8)
-        }
+    fun readText(path: String): String = readBytes(path).toString(Charsets.UTF_8)
 
     fun readBytes(path: String): ByteArray =
-        checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) { "Missing $path" }.use { it.readBytes() }
+        checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) { missing(path) }.use { it.readBytes() }
 
-    /** Lists the JSON files of a resource directory, sorted. Fails when the directory is missing or empty. */
+    /**
+     * Lists the JSON case files of a resource directory, sorted, without the importer's `SOURCE.json`. Fails when the
+     * directory is missing or has no case file.
+     */
     fun listFiles(path: String): List<String> {
-        val url = checkNotNull(javaClass.classLoader?.getResource(path)) { "Missing $path" }
-        val files = File(url.toURI()).list { _, name -> name.endsWith(".json") }?.sorted().orEmpty()
+        val url = checkNotNull(javaClass.classLoader?.getResource(path)) { missing(path) }
+        val files = File(url.toURI()).list { _, name -> name.endsWith(".json") && name != SOURCE_FILE }
+            ?.sorted()
+            .orEmpty()
         check(files.isNotEmpty()) { "No case file in $path" }
         return files
     }
+
+    private fun missing(path: String): String = "Missing $path: run the pullFeatureFlagsFixtures task"
 
     fun readCases(file: String, path: String): List<Case> =
         JsonParser.parseString(readText(path)).asJsonArray.mapIndexed { index, case ->
