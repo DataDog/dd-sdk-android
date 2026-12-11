@@ -70,13 +70,21 @@ internal class MixedWebViewEventConsumer(
                 }
             }
         } catch (e: JsonParseException) {
-            internalLogger.log(
-                InternalLogger.Level.ERROR,
-                listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
-                { WEB_EVENT_PARSING_ERROR_MESSAGE.format(US, event.length) },
-                e
-            )
+            logParsingError(event, e)
+        } catch (e: IllegalStateException) {
+            logParsingError(event, e)
+        } catch (e: UnsupportedOperationException) {
+            logParsingError(event, e)
         }
+    }
+
+    private fun logParsingError(event: String, throwable: Throwable) {
+        internalLogger.log(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            { WEB_EVENT_PARSING_ERROR_MESSAGE.format(US, event.length) },
+            throwable
+        )
     }
 
     companion object {

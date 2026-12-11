@@ -12,6 +12,7 @@ import com.datadog.android.utils.verifyLog
 import com.datadog.android.webview.internal.log.WebViewLogEventConsumer
 import com.datadog.android.webview.internal.replay.WebViewReplayEventConsumer
 import com.datadog.android.webview.internal.rum.WebViewRumEventConsumer
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import fr.xgouchet.elmyr.Forge
@@ -279,6 +280,45 @@ internal class MixedWebViewEventConsumerTest {
         )
     }
 
+    @Test
+    fun `M log internal error W consume() { web event is not an object }`(forge: Forge) {
+        // Given
+        val fakeWebEvent = JsonArray().apply { add(forge.anAlphabeticalString()) }.toString()
+
+        // When
+        testedWebViewEventConsumer.consume(fakeWebEvent)
+
+        // Then
+        verifyParsingErrorLogged(fakeWebEvent, IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `M log internal error W consume() { event type is not a string }`(forge: Forge) {
+        // Given
+        val fakeWebEvent = bundleWebEvent(forge.getForgery<JsonObject>(), null)
+        fakeWebEvent.add(MixedWebViewEventConsumer.EVENT_TYPE_KEY, forge.getForgery<JsonObject>())
+
+        // When
+        testedWebViewEventConsumer.consume(fakeWebEvent.toString())
+
+        // Then
+        verifyParsingErrorLogged(fakeWebEvent.toString(), UnsupportedOperationException::class.java)
+    }
+
+    @Test
+    fun `M log internal error W consume() { wrapped event is not an object }`(forge: Forge) {
+        // Given
+        val fakeEventType = forge.anElementFrom(WebViewRumEventConsumer.RUM_EVENT_TYPES)
+        val fakeWebEvent = bundleWebEvent(null, fakeEventType)
+        fakeWebEvent.add(MixedWebViewEventConsumer.EVENT_KEY, JsonArray().apply { add(forge.anInt()) })
+
+        // When
+        testedWebViewEventConsumer.consume(fakeWebEvent.toString())
+
+        // Then
+        verifyParsingErrorLogged(fakeWebEvent.toString(), IllegalStateException::class.java)
+    }
+
     // endregion
 
     // region Internal
@@ -295,6 +335,16 @@ internal class MixedWebViewEventConsumerTest {
             fakeWebEvent.addProperty(MixedWebViewEventConsumer.EVENT_TYPE_KEY, it)
         }
         return fakeWebEvent
+    }
+
+    private fun verifyParsingErrorLogged(fakeWebEvent: String, throwableClass: Class<out Throwable>) {
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            MixedWebViewEventConsumer.WEB_EVENT_PARSING_ERROR_MESSAGE.format(US, fakeWebEvent.length),
+            throwableClass
+        )
+        verifyNoInteractions(mockRumEventConsumer, mockLogsEventConsumer, mockReplayEventConsumer)
     }
 
     // endregion
