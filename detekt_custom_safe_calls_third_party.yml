@@ -123,6 +123,7 @@ datadog:
       - "java.util.ArrayList.toList()"
       - "java.util.Deque.peekLast()"
       - "java.util.Deque.toList()"
+      - "java.util.HashSet.add(kotlin.Char)"
       - "java.util.HashSet.add(kotlin.Int)"
       - "java.util.HashSet.add(kotlin.String)"
       - "java.util.HashSet.clear()"

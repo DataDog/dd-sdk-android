@@ -93,6 +93,13 @@ private class RustPatternScanner(private val pattern: String) {
     private var classDepth = 0
     private var afterQuantifier = false
 
+    // Whether the last token is a flag directive, such as `(?i)`, which Rust does not repeat.
+    private var afterDirective = false
+
+    // Where the last token starts in the output when it is an assertion, such as `\b` or `$`, else -1. Rust repeats an
+    // assertion and ICU rejects it, so a repeated assertion becomes a group.
+    private var assertionStart = -1
+
     private val classCharacters = RustClassCharacters()
 
     fun translate(): String? {
@@ -108,15 +115,27 @@ private class RustPatternScanner(private val pattern: String) {
                 else -> token()
             }
         }
-        return if (isValid) output.toString() else null
+        return if (isValid && classCharacters.isValid) output.toString() else null
     }
 
-    /** A token outside a character class. */
+    /**
+     * A token outside a character class. A repetition is read as Rust reads it ([RustSyntax.readRepetition]), so a
+     * `{` that does not start one is invalid, and a quantifier after a flag directive is invalid, as in Rust.
+     */
     private fun token(): Boolean {
         val char = pattern[index]
-        val repetition = REPETITION.matchAtOrNull(pattern, index)
+        val start = output.length
+        val isAfterDirective = afterDirective
+        afterDirective = false
+        val repetition = if (char == '{') RustSyntax.readRepetition(pattern, index, scopes.isExtended) else null
         val isQuantifier = repetition != null || char == '*' || char == '+' || char == '?'
+        if (isQuantifier && assertionStart >= 0) {
+            @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the assertion starts at an index of the output
+            output.insert(assertionStart, "(?:")
+            output.append(')')
+        }
         val isValid = when {
+            isQuantifier && isAfterDirective -> false
             char == '+' && afterQuantifier -> false
             char == '(' -> group()
             char == ')' -> {
@@ -126,12 +145,14 @@ private class RustPatternScanner(private val pattern: String) {
             char == '[' -> openClass()
             // Rust's `$` is the end of the text unless multi-line mode is on. Java's also matches before a final `\n`.
             char == '$' -> replace(if (scopes.isMultiline) "$" else "\\z", 1)
-            repetition != null -> copy(repetition.value.length)
+            repetition != null -> replace(repetition.first, repetition.second - index)
+            char == '{' -> false
             // A literal `}`. Android's ICU engine rejects it unescaped.
             char == '}' -> replace("\\}", 1)
             else -> copyCharacter()
         }
         afterQuantifier = isQuantifier
+        assertionStart = if (char == '$' || char == '^') start else -1
         return isValid
     }
 
@@ -158,7 +179,7 @@ private class RustPatternScanner(private val pattern: String) {
             pattern[index] == '[' -> openClass()
             pattern[index] == ']' -> {
                 classDepth--
-                classCharacters.closeNested()
+                if (classDepth > 0) classCharacters.closeNested()
                 copy(1)
                 // ICU reads a class that has one character after case folding as literal text, which it folds fully.
                 if (classDepth == 0 && scopes.isCaseInsensitive && classCharacters.isLetterWithoutSimpleVariant()) {
@@ -173,7 +194,7 @@ private class RustPatternScanner(private val pattern: String) {
                 copy(1)
             }
         }
-        if (asciiClass != null) classCharacters.endList()
+        if (asciiClass != null) classCharacters.addSet(isEscape = false)
         return isValid
     }
 
@@ -182,33 +203,61 @@ private class RustPatternScanner(private val pattern: String) {
         classCharacters.open(output.length, isNested = classDepth > 0)
         classDepth++
         copy(1)
+        // In extended mode, Rust skips white space and comments after `[` and after `^`.
+        index = RustLexer.skipSpace(pattern, index, scopes.isExtended)
         if (pattern.startsWith("^", index)) {
             classCharacters.endList()
             copy(1)
+            index = RustLexer.skipSpace(pattern, index, scopes.isExtended)
         }
-        if (pattern.startsWith("]", index)) {
-            classCharacters.add(']'.code)
-            copy(1)
+        // Rust reads the hyphens at the start of a class as literals, and a `]` after none of them as a literal too.
+        val hyphenStart = index
+        while (pattern.startsWith("-", index)) {
+            classCharacters.add('-'.code)
+            replace("\\-", 1)
+            index = RustLexer.skipSpace(pattern, index, scopes.isExtended)
+        }
+        when {
+            index == hyphenStart && pattern.startsWith("]", index) -> {
+                classCharacters.add(']'.code)
+                copy(1)
+            }
+            // ICU reads `[:` as the start of a POSIX class, which Rust does not have outside `[[:alpha:]]`.
+            pattern.startsWith(":", index) -> replace("\\:", 1).also { classCharacters.add(':'.code) }
         }
         return true
     }
 
     /**
-     * Copies an escape. An escape of an ASCII letter or digit that Rust does not define is invalid, `\v` is the
-     * vertical tab, and `\s` and `\S` are the Unicode `White_Space` property and its complement.
+     * Copies an escape. As in Rust, only an ASCII character can be escaped, and an escape of an ASCII letter or digit
+     * that Rust does not define is invalid. `\v` is the vertical tab, `\s` and `\S` are the Unicode `White_Space`
+     * property and its complement, and the word boundaries `\<`, `\>` and `\b{start}` of Rust become look-around,
+     * which `\w` defines as in Rust.
      */
     private fun escape(): Boolean {
         val next = pattern.getOrNull(index + 1)
+        val start = output.length
+        val isInClass = classDepth > 0
         afterQuantifier = false
-        if (classDepth > 0 && (next == null || next !in HEX_ESCAPES)) classCharacters.endList()
-        return when {
-            next == null -> copy(1)
-            isUndefinedEscape(next, isInClass = classDepth > 0) -> false
-            next == 'v' -> replace("\\x0B", 2)
-            next == 's' || next == 'S' -> replace(whiteSpace(isNegated = next == 'S', isInClass = classDepth > 0), 2)
-            next in ARGUMENT_ESCAPES -> escapeWithArgument(next)
-            else -> copy(2)
+        afterDirective = false
+        when {
+            !isInClass || next == null || next in HEX_ESCAPES -> Unit
+            next in SET_ESCAPES -> classCharacters.addSet(isEscape = true)
+            else -> {
+                classCharacters.add(ESCAPED_CHARACTER)
+                classCharacters.endList()
+            }
         }
+        val isValid = when {
+            next == null -> copy(1)
+            next in ARGUMENT_ESCAPES -> escapeWithArgument(next)
+            next == 'b' && !isInClass -> RustSyntax.specialWordBoundary(pattern, index + 2, scopes.isExtended)
+                ?.let { (text, end) -> text != null && replace(text, end - index) }
+                ?: replace(WORD_BOUNDARY, 2)
+            else -> escapeText(next, isInClass)?.let { replace(it, 2) } ?: false
+        }
+        assertionStart = if (!isInClass && next != null && next in ASSERTION_ESCAPES) start else -1
+        return isValid
     }
 
     /**
@@ -233,47 +282,51 @@ private class RustPatternScanner(private val pattern: String) {
     }
 
     /**
-     * Copies a group opening, and rejects look-around and atomic groups. A named group becomes a non-capturing group,
-     * and is invalid if Rust rejects its name or the pattern already has it. A flag group goes to [flagGroup].
+     * Copies a group opening, and rejects look-around and atomic groups. In extended mode, Rust skips white space and
+     * comments between `(` and `?`, and nowhere else in the opening. A named group becomes a non-capturing group, and
+     * is invalid if Rust rejects its name or the pattern already has it. Flags go to [flagGroup].
      */
     private fun group(): Boolean {
-        val flags = INLINE_FLAGS.matchAtOrNull(pattern, index)
-        val namedGroup = NAMED_GROUP.matchAtOrNull(pattern, index)
+        val start = RustLexer.skipSpace(pattern, index + 1, scopes.isExtended)
+        val namedGroup = NAMED_GROUP.matchAtOrNull(pattern, start)
         return when {
-            REJECTED_GROUPS.any { pattern.startsWith(it, index) } -> false
+            REJECTED_GROUPS.any { pattern.startsWith(it, start) } -> false
             namedGroup != null -> {
                 val name = namedGroup.groupValues[1]
                 scopes.open()
-                isCaptureName(name) && captureNames.add(name) && replace("(?:", namedGroup.value.length)
+                isCaptureName(name) && captureNames.add(name) &&
+                    replace("(?:", start + namedGroup.value.length - index)
             }
-            flags != null && flags.groupValues[1].isNotEmpty() -> flagGroup(flags)
+            pattern.startsWith("?", start) -> flagGroup(start + 1)
             else -> {
                 scopes.open()
-                copy(1)
+                replace("(", start - index)
             }
         }
     }
 
     /**
-     * A flag directive `(?flags)`, which changes the current group, or a flag group `(?flags:`. `(?-u)` and `R` have
-     * no translation, so they are invalid. The `i` flag decides how a later literal is written, the `m` flag how a
-     * later `$` is written, and the `x` flag whether white space and comments are part of the pattern.
+     * A flag directive `(?flags)`, which changes the current group, or a group with flags `(?flags:`, whose flags
+     * start at [flagsStart]. The flags must be valid for Rust ([RustSyntax.readFlags]). `(?-u)` and `R` have no
+     * translation, so they are invalid. The `i` flag decides how a later literal is written, the `m` flag how a later
+     * `$` is written, and the `x` flag whether white space and comments are part of the pattern.
      */
-    private fun flagGroup(flags: MatchResult): Boolean {
-        val letters = flags.groupValues[1]
-        val end = flags.groupValues[2]
-        val disabled = letters.substringAfter('-', "")
-        val isValid = !letters.contains('R') && !disabled.contains('u')
+    private fun flagGroup(flagsStart: Int): Boolean {
+        val letters = RustSyntax.readFlags(pattern, flagsStart)
+        val end = letters?.let { pattern.getOrNull(flagsStart + it.length) }
+        val disabled = letters?.substringAfter('-', "").orEmpty()
+        val isValid = letters != null && end != null && !letters.contains('R') && !disabled.contains('u')
         if (isValid) {
             val isCaseInsensitive = isFlagOn('i', letters, disabled, scopes.isCaseInsensitive)
             val isMultiline = isFlagOn('m', letters, disabled, scopes.isMultiline)
             val isExtended = isFlagOn('x', letters, disabled, scopes.isExtended)
-            if (end == ":") {
+            if (end == ':') {
                 scopes.open(isCaseInsensitive, isMultiline, isExtended)
             } else {
                 scopes.set(isCaseInsensitive, isMultiline, isExtended)
+                afterDirective = true
             }
-            replace(flagsText(letters, end), flags.value.length)
+            replace(flagsText(letters, end.toString()), flagsStart + letters.length + 1 - index)
         }
         return isValid
     }
@@ -316,8 +369,26 @@ private class RustPatternScanner(private val pattern: String) {
         const val WHITE_SPACE = "\\x{9}-\\x{D}\\x{20}\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}" +
             "\\x{202F}\\x{205F}\\x{3000}"
 
-        // Look-ahead, look-behind and atomic groups, which the Rust regex crate rejects.
-        val REJECTED_GROUPS = listOf("(?=", "(?!", "(?<=", "(?<!", "(?>")
+        // Look-ahead, look-behind, atomic groups and comment groups, which the Rust regex crate rejects, after the `(`
+        // of a group.
+        val REJECTED_GROUPS = listOf("?=", "?!", "?<=", "?<!", "?>", "?#")
+
+        // The word boundaries of Rust, as look-around with `\w`. `\<` and `\>` are a word character only after or only
+        // before the position, `\b` either of them, and `\B` neither.
+        const val WORD_START = "(?<!\\w)(?=\\w)"
+        const val WORD_END = "(?<=\\w)(?!\\w)"
+        const val WORD_BOUNDARY = "(?:$WORD_START|$WORD_END)"
+        const val NOT_WORD_BOUNDARY = "(?:(?<=\\w)(?=\\w)|(?<!\\w)(?!\\w))"
+
+        // The escapes that are classes of several characters, which cannot end a range.
+        const val SET_ESCAPES = "dDwWsSpP"
+
+        // Stands for an escaped character in a class, which is not one of the letters that the class reader looks for.
+        const val ESCAPED_CHARACTER = -1
+
+        // The escapes that are assertions outside a class, which Rust can repeat.
+        const val ASSERTION_ESCAPES = "AzbB<>"
+        const val MAX_ASCII = 0x7F
 
         // The escapes that take an argument: a Unicode property, its negation, and the three hexadecimal escapes.
         const val ARGUMENT_ESCAPES = "pPxuU"
@@ -332,10 +403,8 @@ private class RustPatternScanner(private val pattern: String) {
         // `x` is removed because the translation handles extended mode itself.
         const val REMOVED_FLAGS = "uUx"
 
-        val INLINE_FLAGS = Regex("\\(\\?([a-zA-Z-]*)([:)])")
-
-        // A named group, in both spellings of Rust. The name ends at the first `>`, as in Rust.
-        val NAMED_GROUP = Regex("\\(\\?P?<([^>]*)>")
+        // A named group, in both spellings of Rust, after its `(`. The name ends at the first `>`, as in Rust.
+        val NAMED_GROUP = Regex("\\?P?<([^>]*)>")
 
         // The general categories of numbers, which Rust's `char::is_numeric` accepts: Nd, Nl and No.
         val NUMBER_CATEGORIES = setOf(
@@ -345,9 +414,6 @@ private class RustPatternScanner(private val pattern: String) {
         )
 
         val ASCII_CLASS = Regex("\\[:(\\^?)([a-z]+):]")
-
-        // The closing `}` is escaped: Android's ICU engine rejects a bare one, so this class would fail to load.
-        val REPETITION = Regex("\\{[0-9]+(?:,[0-9]*)?\\}")
 
         /**
          * How a literal [char] is written in case-insensitive mode, or null when it has no case: a class of one
@@ -380,6 +446,23 @@ private class RustPatternScanner(private val pattern: String) {
                 offset += Character.charCount(codePoint)
             }
             return isValid
+        }
+
+        /**
+         * The translation of the escape of [char] that takes no argument, or null when Rust rejects it: an escape of a
+         * character that is not ASCII, or of an ASCII letter or digit that Rust does not define ([isUndefinedEscape]).
+         * The word boundaries become look-around with `\w`, which Java and ICU define as Rust does: ICU's own `\b`
+         * skips combining marks.
+         */
+        fun escapeText(char: Char, isInClass: Boolean): String? = when {
+            char.code > MAX_ASCII || isUndefinedEscape(char, isInClass) -> null
+            (char == '<' || char == '>') && isInClass -> null
+            char == '<' -> WORD_START
+            char == '>' -> WORD_END
+            char == 'B' && !isInClass -> NOT_WORD_BOUNDARY
+            char == 'v' -> "\\x0B"
+            char == 's' || char == 'S' -> whiteSpace(isNegated = char == 'S', isInClass = isInClass)
+            else -> "\\$char"
         }
 
         /** Whether `\` and [char] is an escape of an ASCII letter or digit that Rust does not define. */
@@ -434,10 +517,15 @@ private class RustClassCharacters {
     var start: Int = 0
         private set
 
+    /** False once a range has a class as an end, which Rust rejects, as in `[\\d-z]` or `[a-[:alpha:]]`. */
+    var isValid: Boolean = true
+        private set
+
     private val characters = HashSet<Int>()
     private var isList = false
     private var last: Int? = null
     private var rangeStart: Int? = null
+    private var isAfterSet = false
 
     /** Starts the outermost class at [outputIndex], or a nested class when [isNested]. */
     fun open(outputIndex: Int, isNested: Boolean) {
@@ -445,14 +533,30 @@ private class RustClassCharacters {
             start = outputIndex
             characters.clear()
             isList = true
+        } else if (rangeStart != null) {
+            isValid = false
         }
         last = null
         rangeStart = null
+        isAfterSet = false
     }
 
-    /** Ends a nested class: a `-` after it is not a range. */
+    /** Ends a nested class, which cannot end a range: a `-` after it is a literal, as in Rust. */
     fun closeNested() {
         last = null
+    }
+
+    /**
+     * Adds a class of several characters, which cannot end a range. A `-` after an escape such as `\\d` or `\\p{L}`
+     * ([isEscape]) starts an invalid range, and a `-` after an ASCII class such as `[:alpha:]` is a literal, as in
+     * Rust.
+     */
+    fun addSet(isEscape: Boolean) {
+        if (rangeStart != null) isValid = false
+        isList = false
+        last = null
+        rangeStart = null
+        isAfterSet = isEscape
     }
 
     /** The class is not a list of characters. */
@@ -466,10 +570,12 @@ private class RustClassCharacters {
      */
     fun read(char: Char, isLast: Boolean) {
         when {
+            char == '-' && isAfterSet && !isLast -> isValid = false
             char == '-' && last != null && !isLast -> rangeStart = last
             char in CLASS_OPERATORS || char.isSurrogate() -> isList = false
             else -> add(char.code)
         }
+        if (char != '-') isAfterSet = false
     }
 
     /** Adds [codePoint], as a character or as the end of a range. A range of several characters ends the list. */
@@ -479,6 +585,7 @@ private class RustClassCharacters {
         characters.add(codePoint)
         last = if (from == null) codePoint else null
         rangeStart = null
+        isAfterSet = false
     }
 
     /** Whether the class is a list of one letter of [NO_SIMPLE_CASE_VARIANT], such as `[ﬀ]`. */
@@ -558,7 +665,7 @@ private object RustLexer {
     }
 
     /** The first index at or after [index] that is not white space or a comment of extended mode. */
-    private fun skipSpace(pattern: String, index: Int, isExtended: Boolean): Int {
+    fun skipSpace(pattern: String, index: Int, isExtended: Boolean): Int {
         var offset = index
         while (isExtended && offset < pattern.length && isSpaceOrComment(pattern[offset])) {
             offset += if (pattern[offset] == '#') commentLength(pattern, offset) else 1
@@ -567,6 +674,116 @@ private object RustLexer {
     }
 
     private fun isSpaceOrComment(char: Char): Boolean = char in SPACES || char == '#'
+}
+
+/** The parts of the Rust regex syntax (`regex-syntax` 0.8) that the scanner reads before it translates them. */
+private object RustSyntax {
+
+    private const val FLAGS = "imsUuRx"
+    private const val FLAGS_END = ":)"
+    private const val SPECIAL_BOUNDARY_CHARACTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-"
+    private const val MAX_COUNT = Int.MAX_VALUE.toLong()
+    private const val DECIMAL_RADIX = 10
+
+    // The special word boundaries of Rust, as look-around with `\w`, which Java and ICU define as Rust does.
+    private val SPECIAL_BOUNDARIES = mapOf(
+        "start" to "(?<!\\w)(?=\\w)",
+        "end" to "(?<=\\w)(?!\\w)",
+        "start-half" to "(?<!\\w)",
+        "end-half" to "(?!\\w)"
+    )
+
+    /**
+     * Reads the counted repetition at [index], `{n}`, `{n,}` or `{n,m}`, as Rust's `parse_counted_repetition` reads
+     * it: white space may come before and after each number, and in extended mode also between its digits. Returns
+     * the repetition without white space, and the index after it, or null when it is invalid, as Rust then rejects
+     * the pattern.
+     */
+    fun readRepetition(pattern: String, index: Int, isExtended: Boolean): Pair<String, Int>? {
+        val min = readDecimal(pattern, RustLexer.skipSpace(pattern, index + 1, isExtended), isExtended)
+        val afterMin = min?.second ?: pattern.length
+        val hasMax = pattern.getOrNull(afterMin) == ','
+        val maxStart = RustLexer.skipSpace(pattern, afterMin + 1, isExtended)
+        val max = if (hasMax && pattern.getOrNull(maxStart) != '}') readDecimal(pattern, maxStart, isExtended) else null
+        val end = when {
+            !hasMax -> afterMin
+            max == null -> maxStart
+            else -> max.second
+        }
+        val isOrdered = max == null || (min != null && max.first >= min.first)
+        val isValid = min != null && pattern.getOrNull(end) == '}' && isOrdered
+        val text = when {
+            !hasMax -> "{${min?.first}}"
+            max == null -> "{${min?.first},}"
+            else -> "{${min?.first},${max.first}}"
+        }
+        return if (isValid) text to end + 1 else null
+    }
+
+    /**
+     * Reads a decimal number at [index], as Rust's `parse_decimal` reads it: white space before and after it is
+     * skipped, and in extended mode also between its digits. Returns the number and the index after the white space
+     * that follows it, or null when there is no digit or the number is larger than a repetition can be.
+     */
+    private fun readDecimal(pattern: String, index: Int, isExtended: Boolean): Pair<Long, Int>? {
+        var offset = skipWhiteSpace(pattern, index)
+        var value = 0L
+        var digits = 0
+        while (offset < pattern.length && pattern[offset] in '0'..'9' && value <= MAX_COUNT) {
+            value = value * DECIMAL_RADIX + (pattern[offset] - '0')
+            digits++
+            offset = RustLexer.skipSpace(pattern, offset + 1, isExtended)
+        }
+        offset = skipWhiteSpace(pattern, offset)
+        return if (digits > 0 && value <= MAX_COUNT) value to offset else null
+    }
+
+    /** The first index at or after [index] that is not Unicode white space, which Rust skips around a number. */
+    private fun skipWhiteSpace(pattern: String, index: Int): Int {
+        var offset = index
+        while (offset < pattern.length && pattern[offset] in RustLexer.SPACES) offset++
+        return offset
+    }
+
+    /**
+     * Reads the flags at [index], up to the `:` or `)` that ends them, as Rust's `parse_flags` reads them. Returns
+     * the flags, or null when one is unknown or repeated, the negation `-` is repeated or ends them, the pattern ends
+     * first, or a directive `(?)` has none.
+     */
+    fun readFlags(pattern: String, index: Int): String? {
+        var offset = index
+        val seen = HashSet<Char>()
+        var isValid = true
+        while (isValid && offset < pattern.length && pattern[offset] !in FLAGS_END) {
+            val char = pattern[offset]
+            isValid = (char in FLAGS || char == '-') && seen.add(char)
+            offset++
+        }
+        @Suppress("UnsafeThirdPartyFunctionCall") // Safe: index <= offset <= pattern.length
+        val flags = pattern.substring(index, offset)
+        val end = pattern.getOrNull(offset)
+        val isComplete = isValid && end != null && !flags.endsWith('-')
+        return if (isComplete && (flags.isNotEmpty() || end == ':')) flags else null
+    }
+
+    /**
+     * Reads the special word boundary whose `{` is at [index], after `\b`, as Rust's
+     * `maybe_parse_special_word_boundary` reads it. Returns null when it is not one: the brace then starts a
+     * repetition of `\b`. Otherwise returns its look-around, or null when its name is unknown, and the index after it.
+     */
+    fun specialWordBoundary(pattern: String, index: Int, isExtended: Boolean): Pair<String?, Int>? {
+        val nameStart = RustLexer.skipSpace(pattern, index + 1, isExtended)
+        val first = pattern.getOrNull(nameStart)
+        val isSpecial = pattern.getOrNull(index) == '{' && first != null && first in SPECIAL_BOUNDARY_CHARACTERS
+        var offset = nameStart
+        val name = StringBuilder()
+        while (isSpecial && offset < pattern.length && pattern[offset] in SPECIAL_BOUNDARY_CHARACTERS) {
+            name.append(pattern[offset])
+            offset = RustLexer.skipSpace(pattern, offset + 1, isExtended)
+        }
+        val boundary = if (pattern.getOrNull(offset) == '}') SPECIAL_BOUNDARIES[name.toString()] else null
+        return if (isSpecial) boundary to offset + 1 else null
+    }
 }
 
 /**
