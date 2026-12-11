@@ -607,11 +607,8 @@ internal class CertificateChainVerifier(
             val sequence = if (isSequence) lenientContent(value, 0, value.size) else null
             val startsWithKeyId = sequence != null && sequence.first < value.size &&
                 value[sequence.first].toInt() and BYTE_MASK == KEY_ID_TAG
-            val identifier = if (startsWithKeyId && sequence != null) {
-                lenientContent(value, sequence.first, sequence.last + 1)
-            } else {
-                null
-            }
+            // startsWithKeyId implies sequence != null, so the compiler smart-casts it here.
+            val identifier = if (startsWithKeyId) lenientContent(value, sequence.first, sequence.last + 1) else null
             return identifier?.let { signingSlice(value, it.first, it.last + 1) }
         }
 
