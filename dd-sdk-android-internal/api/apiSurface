@@ -45,6 +45,8 @@ class com.datadog.android.internal.collections.EvictingQueue<T> : java.util.Queu
   override fun offer(element: T): Boolean
   override fun addAll(elements: Collection<T>): Boolean
   fun lastOrNull(): T?
+interface com.datadog.android.internal.data.DataClearable
+  fun clearAllData()
 interface com.datadog.android.internal.data.PreferencesStorage
   fun putFloat(key: String, value: Float)
   fun getFloat(key: String, defaultValue: Float = 0f): Float

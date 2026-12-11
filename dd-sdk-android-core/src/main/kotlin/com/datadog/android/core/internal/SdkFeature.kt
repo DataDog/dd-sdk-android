@@ -55,6 +55,7 @@ import com.datadog.android.core.internal.utils.getSafe
 import com.datadog.android.core.internal.utils.safeTryWithLock
 import com.datadog.android.core.internal.utils.submitSafe
 import com.datadog.android.core.persistence.PersistenceStrategy
+import com.datadog.android.internal.data.DataClearable
 import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.internal.profiler.BenchmarkSdkUploads
 import com.datadog.android.internal.profiler.GlobalBenchmark
@@ -152,6 +153,8 @@ internal class SdkFeature(
 
     @AnyThread
     fun clearAllData() {
+        // First, so that the feature cannot write its copy of the cleared data back.
+        (wrappedFeature as? DataClearable)?.clearAllData()
         storage.dropAll()
         dataStore.clearAllData()
     }
