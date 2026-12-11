@@ -92,6 +92,49 @@ internal class FlagsConfigurationTest {
     }
 
     @Test
+    fun `M always fetch W build() {refetchAfter not set}`() {
+        // When / Then
+        assertThat(FlagsConfiguration.Builder().build().refetchAfterMs).isZero()
+    }
+
+    @Test
+    fun `M set the refetchAfter age W refetchAfter() {non-negative value}`(
+        @LongForgery(min = 0L) fakeRefetchAfterMs: Long
+    ) {
+        // When
+        val configuration = FlagsConfiguration.Builder().refetchAfter(fakeRefetchAfterMs).build()
+
+        // Then
+        assertThat(configuration.refetchAfterMs).isEqualTo(fakeRefetchAfterMs)
+    }
+
+    @Test
+    fun `M use 0 W refetchAfter() {negative value}`(
+        @LongForgery(max = 0L) fakeNegativeMs: Long
+    ) {
+        // When
+        val configuration = FlagsConfiguration.Builder().refetchAfter(fakeNegativeMs).build()
+
+        // Then
+        assertThat(configuration.refetchAfterMs).isZero()
+    }
+
+    @Test
+    fun `M keep the refetchAfter age W copy()`(
+        @LongForgery(min = 0L) fakeRefetchAfterMs: Long,
+        @BoolForgery fakeTrackExposures: Boolean
+    ) {
+        // Given
+        val configuration = FlagsConfiguration.Builder().refetchAfter(fakeRefetchAfterMs).build()
+
+        // When
+        val copy = configuration.copy(trackExposures = fakeTrackExposures)
+
+        // Then
+        assertThat(copy.refetchAfterMs).isEqualTo(fakeRefetchAfterMs)
+    }
+
+    @Test
     fun `M keep the expireAfter limit W copy()`(
         @LongForgery(min = 0L, max = 86_400_000L) fakeExpireAfterMs: Long,
         @BoolForgery fakeTrackExposures: Boolean

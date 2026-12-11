@@ -7,12 +7,14 @@
 package com.datadog.android.flags
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.storage.datastore.DataStoreHandler
 import com.datadog.android.api.storage.datastore.DataStoreReadCallback
+import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.persistence.datastore.DataStoreContent
 import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.internal.FlagsFeature
@@ -21,6 +23,8 @@ import com.datadog.android.flags.internal.model.FlagsStateEntry
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.model.FlagsClientState
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -42,6 +46,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -191,6 +196,79 @@ internal class FlagsClientTest {
 
         // Then
         assertThat(client.getFlagAssignmentsSnapshot()).containsOnlyKeys(fakeFlagKey)
+    }
+
+    @Test
+    fun `M use persisted flags without a request W createInternal() + setEvaluationContext() {refetchAfter}`(
+        @StringForgery fakeFlagKey: String,
+        @StringForgery fakeClientName: String,
+        @StringForgery fakeTargetingKey: String
+    ) {
+        // Given
+        val fakeNowMs = 1_800_000_000_000L
+        val fakeContext = EvaluationContext(fakeTargetingKey)
+        val mockCore = mock<InternalSdkCore>()
+        val mockDataStore = mock<DataStoreHandler>()
+        val mockFeatureScope = mock<FeatureScope>()
+        val mockCallFactory = mock<Call.Factory>()
+        val mockTimeProvider = mock<TimeProvider>()
+        val mockExecutorService = mock<ExecutorService>()
+        whenever(mockCore.internalLogger).thenReturn(mockInternalLogger)
+        whenever(mockCore.timeProvider).thenReturn(mockTimeProvider)
+        whenever(mockTimeProvider.getDeviceTimestampMillis()).thenReturn(fakeNowMs)
+        whenever(mockCore.getDatadogContext(any())).thenReturn(mock<DatadogContext>())
+        whenever(mockExecutorService.execute(any())).doAnswer { it.getArgument<Runnable>(0).run() }
+        whenever(mockCore.createSingleThreadExecutorService(any())).thenReturn(mockExecutorService)
+        whenever(mockCore.createOkHttpCallFactory(any())).thenReturn(mockCallFactory)
+        whenever(mockFeatureScope.dataStore).thenReturn(mockDataStore)
+        whenever(mockCore.getFeature(FLAGS_FEATURE_NAME)).thenReturn(mockFeatureScope)
+        lateinit var readCallback: DataStoreReadCallback<FlagsStateEntry>
+        doAnswer {
+            readCallback = it.getArgument(2)
+            null
+        }.whenever(mockDataStore).value<FlagsStateEntry>(any(), anyOrNull(), any(), any())
+        val configuration = FlagsConfiguration.Builder()
+            .trackEvaluations(false)
+            .initializationTimeout(0L)
+            .refetchAfter(60_000L)
+            .build()
+        val client = FlagsClient.createInternal(
+            configuration = configuration,
+            featureSdkCore = mockCore,
+            flagsFeature = FlagsFeature(mockCore, configuration),
+            evaluationsFeature = null,
+            name = fakeClientName,
+            evaluationTelemetryOptOutParameterEnabled = false
+        )
+        readCallback.onSuccess(
+            DataStoreContent(
+                1,
+                FlagsStateEntry(
+                    evaluationContext = fakeContext,
+                    flags = mapOf(
+                        fakeFlagKey to
+                            PrecomputedFlag(
+                                "boolean",
+                                "true",
+                                false,
+                                "allocation",
+                                "on",
+                                JSONObject(),
+                                "TARGETING_MATCH"
+                            )
+                    ),
+                    lastUpdateTimestamp = fakeNowMs - 1L,
+                    assignmentAuthorized = false
+                )
+            )
+        )
+
+        // When
+        client.setEvaluationContext(fakeContext)
+
+        // Then
+        verify(mockCallFactory, never()).newCall(any())
+        assertThat(client.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
     }
 
     // region Static Flag Resolution Methods

@@ -29,11 +29,13 @@ data class FlagsConfiguration internal constructor(
     // The maximum age of served flags from their request; null is no limit.
     internal val expireAfterMs: Long? = null,
     // The age from the request after which served flags have reason STALE; null is no limit.
-    internal val staleAfterMs: Long? = null
+    internal val staleAfterMs: Long? = null,
+    // The age from the request under which stored flags for the same context replace a request; 0 always fetches.
+    internal val refetchAfterMs: Long = 0L
 ) {
     /**
-     * Copies this configuration and preserves the initialization timeout, the flag selection, and the `expireAfter`
-     * and `staleAfter` limits.
+     * Copies this configuration and preserves the initialization timeout, the flag selection, and the `expireAfter`,
+     * `staleAfter` and `refetchAfter` limits.
      *
      * This overload keeps the public JVM signature that existed before the initialization timeout was added.
      */
@@ -58,7 +60,8 @@ data class FlagsConfiguration internal constructor(
         initializationTimeoutMs = initializationTimeoutMs,
         flagSelection = flagSelection,
         expireAfterMs = expireAfterMs,
-        staleAfterMs = staleAfterMs
+        staleAfterMs = staleAfterMs,
+        refetchAfterMs = refetchAfterMs
     )
 
     /**
@@ -78,6 +81,7 @@ data class FlagsConfiguration internal constructor(
         private var flagSelection: FlagSelection? = null
         private var expireAfterMs: Long? = null
         private var staleAfterMs: Long? = null
+        private var refetchAfterMs: Long = 0L
 
         /**
          * Sets whether exposures should be logged to the dedicated exposures intake endpoint.
@@ -268,6 +272,41 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
+         * Sets the age of stored flags under which the client uses them without a request, measured from the time
+         * the SDK sent the request for them.
+         *
+         * By default, the client requests flags at each [FlagsClient.setEvaluationContext] call. With this option,
+         * the client first checks the flags that it has for the same context: the flags in memory, or the flags in
+         * the local cache when the app starts. If they are younger than this age, the client uses them, its state
+         * changes to [com.datadog.android.flags.model.FlagsClientState.Ready], and it sends no request. Otherwise,
+         * it requests flags as usual. Apps that start often, or that set the same context again, send fewer
+         * requests.
+         *
+         * - The client checks the age only when the app calls [FlagsClient.setEvaluationContext]. It does not request
+         *   flags on a timer. Until the stored flags reach this age, a call with the same context does not refresh
+         *   them.
+         * - The context must be equal to the context of the stored flags.
+         * - The client requests flags when the stored flags have no request time, or a request time in the future.
+         * - The client requests flags when the stored flags are past [staleAfter] or [expireAfter]. Set this age less
+         *   than both limits. If it is not less, the SDK logs a warning.
+         * - A context with an assignment token always sends a request. Flags received with an assignment token are
+         *   not used this way. Flags kept after an authorization rejection are not used this way while the client
+         *   keeps them in memory.
+         * - Flags loaded from the local cache keep the reason
+         *   [com.datadog.android.flags.model.ResolutionReason.CACHED].
+         *
+         * Use [Long.MAX_VALUE] to use stored flags until they reach [staleAfter] or [expireAfter]. Without these
+         * limits, the client never requests flags again for the same context, and the SDK logs a warning.
+         *
+         * @param refetchAfterMs the age in milliseconds. A value of 0, or any negative value, always sends a request.
+         * The default is 0.
+         * @return this [Builder] instance for method chaining.
+         */
+        fun refetchAfter(refetchAfterMs: Long): Builder = apply {
+            this.refetchAfterMs = refetchAfterMs.coerceAtLeast(0L)
+        }
+
+        /**
          * Sets whether RUM evaluation logging is enabled.
          * This adds the result of evaluating a feature flag to the view.
          * Enabled by default.
@@ -315,7 +354,8 @@ data class FlagsConfiguration internal constructor(
             initializationTimeoutMs = initializationTimeoutMs,
             flagSelection = flagSelection,
             expireAfterMs = expireAfterMs,
-            staleAfterMs = staleAfterMs
+            staleAfterMs = staleAfterMs,
+            refetchAfterMs = refetchAfterMs
         )
 
         internal companion object {

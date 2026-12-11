@@ -57,6 +57,28 @@ internal class FlagsStateSerializerTest {
         assertThat(restored.evaluationContext.targetingKey).isEqualTo(fakeKey)
     }
 
+    @Test
+    fun `M keep the assignment token marker W serialize() + deserialize()`(forge: Forge) {
+        // Given
+        val fakeMarkers = listOf(null, false, true)
+        val fakeStates = fakeMarkers.map {
+            FlagsStateEntry(
+                EvaluationContext(forge.anAlphabeticalString()),
+                emptyMap(),
+                fakeTimestamp,
+                assignmentAuthorized = it
+            )
+        }
+
+        // When
+        val restored = fakeStates.map {
+            checkNotNull(FlagsStateDeserializer(mockInternalLogger).deserialize(testedSerializer.serialize(it)))
+        }
+
+        // Then
+        assertThat(restored.map { it.assignmentAuthorized }).isEqualTo(fakeMarkers)
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [

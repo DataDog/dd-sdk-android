@@ -175,6 +175,9 @@ internal class FlagsFeature(
                 { STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE }
             )
         }
+        refetchAfterWarning(flagsConfiguration)?.let { message ->
+            sdkCore.internalLogger.log(InternalLogger.Level.WARN, InternalLogger.Target.USER, { message })
+        }
         dataWriter = ExposureEventRecordWriter()
         // With exposure tracking off the cache still records, so evaluations keep correct exposure verdicts.
         processor = ExposureEventsProcessor(
@@ -326,8 +329,27 @@ internal class FlagsFeature(
         private const val INITIALIZATION_TIMEOUT_OPERATION_NAME = "Wait for Flags initialization"
         internal const val STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE =
             "`staleAfter` is not less than `expireAfter`, so flags expire before they become stale."
+        internal const val REFETCH_AFTER_WITHOUT_LIMIT_MESSAGE =
+            "`refetchAfter` is Long.MAX_VALUE and neither `staleAfter` nor `expireAfter` sets a limit, " +
+                "so stored flags for the same context are never requested again."
+        internal const val REFETCH_AFTER_NOT_LESS_THAN_LIMIT_MESSAGE =
+            "`refetchAfter` is not less than `staleAfter` or `expireAfter`, " +
+                "so stored flags past those limits are requested again."
         private const val AGE_CHECK_EXECUTOR_NAME = "flags-age-check"
         private const val AGE_CHECK_OPERATION_NAME = "Check the Flags age limits"
+    }
+}
+
+// Long.MAX_VALUE has no age of its own: stored flags are used until staleAfter or expireAfter.
+private fun refetchAfterWarning(configuration: FlagsConfiguration): String? {
+    val refetchAfterMs = configuration.refetchAfterMs
+    val ageLimitMs = listOfNotNull(configuration.staleAfterMs, configuration.expireAfterMs).minOrNull()
+    return when {
+        refetchAfterMs == 0L -> null
+        refetchAfterMs == Long.MAX_VALUE && ageLimitMs == null -> FlagsFeature.REFETCH_AFTER_WITHOUT_LIMIT_MESSAGE
+        refetchAfterMs != Long.MAX_VALUE && ageLimitMs != null && refetchAfterMs >= ageLimitMs ->
+            FlagsFeature.REFETCH_AFTER_NOT_LESS_THAN_LIMIT_MESSAGE
+        else -> null
     }
 }
 
