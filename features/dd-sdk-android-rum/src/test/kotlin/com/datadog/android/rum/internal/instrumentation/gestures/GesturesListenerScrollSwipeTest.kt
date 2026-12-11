@@ -488,9 +488,10 @@ internal class GesturesListenerScrollSwipeTest : AbstractGesturesListenerTest() 
     }
 
     @Test
-    fun `will do nothing if there was no valid target `(forge: Forge) {
+    fun `M look up scroll target once W onScroll() {no valid target}`(forge: Forge) {
+        // Given
         val startDownEvent: MotionEvent = forge.getForgery()
-        val listSize = forge.anInt(1, 20)
+        val listSize = forge.anInt(2, 20)
         val intermediaryEvents =
             forge.aList(size = listSize) { forge.getForgery(MotionEvent::class.java) }
         val distancesX = forge.aList(listSize) { forge.aFloat() }
@@ -535,8 +536,47 @@ internal class GesturesListenerScrollSwipeTest : AbstractGesturesListenerTest() 
             {
                 it == GesturesListener.MSG_NO_TARGET_ACTION
             },
-            mode = times(intermediaryEvents.size + 2)
+            mode = times(3)
         )
+        verifyNoInteractions(rumMonitor.mockInstance)
+    }
+
+    @Test
+    fun `M not send tap W onScroll() + onFling() + onUp() {no scroll target}`(forge: Forge) {
+        // Given
+        val startDownEvent: MotionEvent = forge.getForgery()
+        val moveEvent: MotionEvent = forge.getForgery()
+        val nonScrollingTarget: Button = mockView(
+            id = forge.anInt(),
+            forEvent = startDownEvent,
+            hitTest = true,
+            clickable = true,
+            forge = forge
+        )
+        mockDecorView = mockDecorView<ViewGroup>(
+            id = forge.anInt(),
+            forEvent = startDownEvent,
+            hitTest = true,
+            forge = forge
+        ) {
+            whenever(it.childCount).thenReturn(1)
+            whenever(it.getChildAt(0)).thenReturn(nonScrollingTarget)
+        }
+        mockResourcesForTarget(nonScrollingTarget, forge.anAlphabeticalString())
+        testedListener = GesturesListener(
+            rumMonitor.mockSdkCore,
+            WeakReference(mockWindow),
+            contextRef = WeakReference(mockAppContext),
+            internalLogger = mockInternalLogger
+        )
+
+        // When
+        testedListener.onDown(startDownEvent)
+        testedListener.onScroll(startDownEvent, moveEvent, forge.aFloat(), forge.aFloat())
+        testedListener.onFling(startDownEvent, startDownEvent, forge.aFloat(), forge.aFloat())
+        testedListener.onUp(startDownEvent)
+
+        // Then
         verifyNoInteractions(rumMonitor.mockInstance)
     }
 
