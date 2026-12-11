@@ -31,6 +31,7 @@ import com.datadog.android.core.internal.lifecycle.ProcessLifecycleCallback
 import com.datadog.android.core.internal.logger.SdkInternalLogger
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.internal.remote.NoOpRemoteConfigFetcher
+import com.datadog.android.core.internal.remote.RemoteConfigCacheReader
 import com.datadog.android.core.internal.remote.RemoteConfigLifecycleCallback
 import com.datadog.android.core.internal.remote.RemoteConfigNetworkFetcher
 import com.datadog.android.core.internal.remote.RemoteConfigService
@@ -521,6 +522,11 @@ internal class DatadogCore(
     }
 
     internal fun setupRemoteConfiguration(configuration: Configuration) {
+        if (configuration.coreConfig.remoteConfigurationMode is Configuration.RemoteConfigurationMode.StoreOnly &&
+            coreFeature.isMainProcess
+        ) {
+            updateLastUsedRemoteConfiguration(configuration.coreConfig)
+        }
         val id = configuration.coreConfig.remoteConfigurationId ?: return
         val fetcher = if (coreFeature.isMainProcess) {
             RemoteConfigNetworkFetcher(
@@ -560,6 +566,28 @@ internal class DatadogCore(
                 RemoteConfigLifecycleCallback(service)
             ).apply {
                 appContext.registerActivityLifecycleCallbacks(this)
+            }
+        }
+    }
+
+    private fun updateLastUsedRemoteConfiguration(coreConfig: Configuration.Core) {
+        val rcId = coreConfig.remoteConfigurationId
+        // Datadog.initialize maps a null instance name to DEFAULT_INSTANCE_NAME; the record key uses the raw name.
+        val instanceName = if (name == SdkCoreRegistry.DEFAULT_INSTANCE_NAME) null else name
+        val storageFolderName = coreFeature.storageDir.name
+        coreFeature.uploadExecutorService.executeSafe(LAST_USED_RC_OPERATION_NAME, internalLogger) {
+            val cacheDir = appContext.cacheDir
+            if (rcId != null) {
+                RemoteConfigCacheReader.writeLastUsed(
+                    cacheDir = cacheDir,
+                    instanceName = instanceName,
+                    rcId = rcId,
+                    site = coreConfig.site,
+                    folderName = storageFolderName,
+                    internalLogger = internalLogger
+                )
+            } else {
+                RemoteConfigCacheReader.deleteLastUsed(cacheDir, instanceName, internalLogger)
             }
         }
     }
@@ -781,6 +809,8 @@ internal class DatadogCore(
             "SDK core already has \"%s\" listener registered."
 
         internal val CONFIGURATION_TELEMETRY_DELAY_MS = TimeUnit.SECONDS.toMillis(5)
+
+        internal const val LAST_USED_RC_OPERATION_NAME = "rc last-used record update"
 
         internal val DEFAULT_REMOTE_CONFIG_SERVICE_FACTORY =
             RemoteConfigService.Factory {
