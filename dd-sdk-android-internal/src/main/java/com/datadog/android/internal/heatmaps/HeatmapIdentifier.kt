@@ -90,6 +90,8 @@ data class HeatmapIdentifier(val rawValue: String) {
         }
 
         private fun sha256Hex(input: String): String {
+            // ThreadLocal.get() is annotated nullable, but never returns null: initialValue() is non-null.
+            @Suppress("TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS")
             val digest: MessageDigest = sha256Digest.get()
             // digest(ByteArray): input is non-null, DigestException not thrown on this overload.
             @Suppress("UnsafeThirdPartyFunctionCall")
