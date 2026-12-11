@@ -272,17 +272,19 @@ internal class RulesConfigurationRequest(val request: Request, val sendsFlagSele
 
 /**
  * The URL with its `dd_env` query parameter set to [environment], as the browser's
- * `url.searchParams.set('dd_env', ...)` does: the first `dd_env` parameter takes the value and the others are
- * removed, or the parameter is added at the end. The value is written as `URLSearchParams` writes it: a space is
- * `+`, and every byte but letters, digits and `*-._` is percent-encoded. The other parameters keep their encoding,
- * where the browser writes them again in its own.
+ * `url.searchParams.set('dd_env', ...)` does: the first parameter whose decoded name is `dd_env` takes the value and
+ * the others are removed, or the parameter is added at the end. So `%64d_env` is a `dd_env` parameter too. The value
+ * is written as `URLSearchParams` writes it: a space is `+`, and every byte but letters, digits and `*-._` is
+ * percent-encoded. The other parameters keep their encoding, where the browser writes them again in its own.
  */
+@Suppress("UnsafeThirdPartyFunctionCall") // Safe: each `&` part of the encoded query is one parameter, in order.
 private fun HttpUrl.withDatadogEnvironment(environment: String): HttpUrl {
     val parameter = "$DD_ENV=" + percentEncoded(environment, spaceAsPlus = true) { it in FORM_UNRESERVED }
     val parameters = mutableListOf<String>()
     var isSet = false
-    encodedQuery.orEmpty().split('&').filter { it.isNotEmpty() }.forEach { existing ->
-        if (existing.substringBefore('=') != DD_ENV) {
+    encodedQuery.orEmpty().split('&').forEachIndexed { index, existing ->
+        if (existing.isEmpty()) return@forEachIndexed
+        if (queryParameterName(index) != DD_ENV) {
             parameters.add(existing)
         } else if (!isSet) {
             parameters.add(parameter)
