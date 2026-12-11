@@ -30,6 +30,7 @@ import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.internal.storage.RecordWriter
 import com.datadog.android.flags.internal.tracking.ExposureCache
 import com.datadog.android.flags.internal.tracking.StandaloneTracker
+import com.datadog.android.internal.data.DataClearable
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.privacy.TrackingConsentProviderCallback
 import java.util.concurrent.ScheduledExecutorService
@@ -46,7 +47,7 @@ internal typealias LogWithPolicy = (String, InternalLogger.Level) -> Unit
 internal class FlagsFeature(
     private val sdkCore: FeatureSdkCore,
     internal val flagsConfiguration: FlagsConfiguration
-) : StorageBackedFeature, TrackingConsentProviderCallback {
+) : StorageBackedFeature, TrackingConsentProviderCallback, DataClearable {
 
     @Volatile
     internal var processor: EventsProcessor = NoOpEventsProcessor()
@@ -162,6 +163,11 @@ internal class FlagsFeature(
 
     override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
         standaloneTracker?.onConsentUpdated(previousConsent, newConsent)
+    }
+
+    // Otherwise the exposure cache writes its entries again after the SDK core deletes the datastore.
+    override fun clearAllData() {
+        standaloneTracker?.clearAllData()
     }
 
     override fun onStop() {

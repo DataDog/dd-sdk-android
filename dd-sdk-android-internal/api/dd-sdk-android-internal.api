@@ -116,6 +116,10 @@ public final class com/datadog/android/internal/collections/EvictingQueue : java
 	public fun toArray ([Ljava/lang/Object;)[Ljava/lang/Object;
 }
 
+public abstract interface class com/datadog/android/internal/data/DataClearable {
+	public abstract fun clearAllData ()V
+}
+
 public abstract interface class com/datadog/android/internal/data/PreferencesStorage {
 	public abstract fun clear ()V
 	public abstract fun getBoolean (Ljava/lang/String;Z)Z

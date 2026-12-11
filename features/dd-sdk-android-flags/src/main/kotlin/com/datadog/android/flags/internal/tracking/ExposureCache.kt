@@ -42,12 +42,15 @@ import java.util.concurrent.TimeUnit
  * the SDK did not send. Like the client's cache, it checks exposures under every consent, and drops its entries when
  * the consent changes from [TrackingConsent.NOT_GRANTED]. See [onConsentUpdated].
  *
+ * `Datadog.clearAllData()` clears it, in memory and in the datastore. See [clearAllData].
+ *
  * Thread safety: all methods are thread-safe.
  *
  * @param sdkCore the SDK instance, whose Flags feature provides the datastore and the scope.
  * @param customExposureEndpoint the custom exposure endpoint, part of the scope.
  * @param maxEntries the most entries kept.
  */
+@Suppress("TooManyFunctions")
 internal class ExposureCache(
     private val sdkCore: FeatureSdkCore,
     private val customExposureEndpoint: String?,
@@ -74,6 +77,9 @@ internal class ExposureCache(
 
     // Null until the load reads the context, or the SDK reports a change first.
     private var trackingConsent: TrackingConsent? = null
+
+    // Set by a clear before the load completes: the load can return the entries persisted before the clear.
+    private var dropsPersistedEntries = false
     private var scope: String? = null
     private var hasUnwrittenChanges = false
     private var isWriteScheduled = false
@@ -150,6 +156,19 @@ internal class ExposureCache(
     }
 
     /**
+     * Drops the entries in memory, when the application clears all data. The SDK core deletes the persisted entries
+     * after this call, so a write cannot save the cleared entries again. A load in progress still completes, but
+     * without the entries persisted before the clear.
+     */
+    fun clearAllData() {
+        synchronized(lock) {
+            entries.clear()
+            hasUnwrittenChanges = false
+            if (!isLoaded) dropsPersistedEntries = true
+        }
+    }
+
+    /**
      * Writes the unwritten changes at once and shuts the write executor down. Call it when the Flags feature stops:
      * the delayed write does not run after the SDK stops. The SDK core can still drop this write when it stops its
      * persistence worker. After it, the cache still answers, but writes nothing.
@@ -210,7 +229,9 @@ internal class ExposureCache(
         synchronized(lock) {
             scope = currentScope
             if (trackingConsent == null) trackingConsent = consentAtLoad
-            if (snapshot != null && snapshot.scope == currentScope) {
+            val isCleared = dropsPersistedEntries
+            dropsPersistedEntries = false
+            if (snapshot != null && snapshot.scope == currentScope && !isCleared) {
                 val recordedWhileLoading = entries.map { it.key to it.value }
                 entries.clear()
                 snapshot.entries.forEach { entries[it.key] = it.value }

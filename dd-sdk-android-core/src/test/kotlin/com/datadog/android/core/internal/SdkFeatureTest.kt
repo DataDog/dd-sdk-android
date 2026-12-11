@@ -41,6 +41,7 @@ import com.datadog.android.core.internal.persistence.file.FilePersistenceConfig
 import com.datadog.android.core.internal.persistence.file.NoOpFileOrchestrator
 import com.datadog.android.core.internal.persistence.file.batch.BatchFileOrchestrator
 import com.datadog.android.core.persistence.PersistenceStrategy
+import com.datadog.android.internal.data.DataClearable
 import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.internal.profiler.BenchmarkMeter
 import com.datadog.android.internal.profiler.BenchmarkSdkUploads
@@ -75,6 +76,7 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -449,6 +451,31 @@ internal class SdkFeatureTest {
     }
 
     @Test
+    fun `M clear the feature's own data first W clearAllData() {feature+DataClearable}`() {
+        // Given
+        val mockFeature = mock<DataClearableFeature>()
+        whenever(mockFeature.name) doReturn fakeFeatureName
+        testedFeature = SdkFeature(
+            coreFeature.mockInstance,
+            mockContextProvider,
+            mockFeature,
+            internalLogger = mockInternalLogger
+        )
+        testedFeature.storage = mockStorage
+        testedFeature.dataStore = mockDataStore
+
+        // When
+        testedFeature.clearAllData()
+
+        // Then
+        inOrder(mockFeature, mockStorage, mockDataStore) {
+            verify(mockFeature).clearAllData()
+            verify(mockStorage).dropAll()
+            verify(mockDataStore).clearAllData()
+        }
+    }
+
+    @Test
     fun `M clear data store W clearAllData()`() {
         // Given
         testedFeature.dataStore = mockDataStore
@@ -782,6 +809,23 @@ internal class SdkFeatureTest {
         }
 
         override fun onStop() {
+            // no-op
+        }
+    }
+
+    class DataClearableFeature(override val name: String) :
+        Feature,
+        DataClearable {
+
+        override fun onInitialize(appContext: Context) {
+            // no-op
+        }
+
+        override fun onStop() {
+            // no-op
+        }
+
+        override fun clearAllData() {
             // no-op
         }
     }
