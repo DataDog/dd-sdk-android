@@ -19,6 +19,9 @@ import org.junit.jupiter.api.TestFactory
  * Runs the `core` suite of `ffe-system-test-data` against [RulesEvaluator], with the protobuf configuration that the
  * production converter generated from the suite's `ufc-config.json` (`rules-resources/generated/canonical-evaluator`).
  * The configuration goes through [RulesConfigurationDecoder], like a response of the client rules endpoint.
+ *
+ * The fetched `rules-core` folder has the cases of `evaluation-cases`, and in `config` the two configurations and the
+ * converter's `manifest.json`.
  */
 internal class RulesSystemTestDataTest {
 
@@ -117,7 +120,7 @@ internal class RulesSystemTestDataTest {
     }
 
     private fun allCases(): List<Case> = CASE_FILES.flatMap { file ->
-        RulesSharedCases.readCases(file, "${RulesSharedCases.ROOT}/evaluation-cases/$file")
+        RulesSharedCases.readCases(file, "$SUITE/$file")
     }
 
     /**
@@ -133,8 +136,12 @@ internal class RulesSystemTestDataTest {
     }
 
     private companion object {
-        const val CANONICAL_CONFIGURATION = "rules-resources/generated/canonical-evaluator/ufc.pb"
-        const val MANIFEST = "rules-resources/generated/manifest.json"
+        const val SUITE = "rules-core"
+        const val CANONICAL_CONFIGURATION = "$SUITE/config/ufc.pb"
+        const val SOURCE_CONFIGURATION = "$SUITE/config/ufc-config.json"
+
+        // The flags that the converter omitted.
+        const val MANIFEST = "$SUITE/config/manifest.json"
 
         // 2026-12-01T00:00:00Z: inside every allocation window of the suite.
         const val EVALUATION_TIME_MS = 1_796_083_200_000L
@@ -158,10 +165,10 @@ internal class RulesSystemTestDataTest {
         // converter writes them as valid splits with REASON_UNSPECIFIED, which the evaluator reports as UNKNOWN.
         val UNANNOTATED_SPLIT_FLAGS = setOf("missing-split-shards-flag", "null-shard-range-flag")
 
-        val CASE_FILES: List<String> = RulesSharedCases.listFiles("${RulesSharedCases.ROOT}/evaluation-cases")
+        val CASE_FILES: List<String> = RulesSharedCases.listFiles(SUITE)
 
         val OMITTED_FLAG_KEYS: Set<String> = JsonParser.parseString(
-            RulesSharedCases.readText("${RulesSharedCases.ROOT}/$MANIFEST")
+            RulesSharedCases.readText(MANIFEST)
         ).asJsonObject["resources"].asJsonArray.single().asJsonObject["omittedFlagKeys"].asJsonArray
             .map { it.asString }
             .toSet()
@@ -171,7 +178,7 @@ internal class RulesSystemTestDataTest {
 
         val canonicalConfiguration: RulesConfiguration = checkNotNull(
             RulesConfigurationDecoder.decode(
-                RulesSharedCases.readBytes("${RulesSharedCases.ROOT}/$CANONICAL_CONFIGURATION")
+                RulesSharedCases.readBytes(CANONICAL_CONFIGURATION)
             )
         ) { "The canonical configuration must decode" }
 
@@ -179,8 +186,7 @@ internal class RulesSystemTestDataTest {
 
         /** The flags of `ufc.pb`, converted from `ufc-config.json` with their randomization activations. */
         val convertedEvaluator: RulesEvaluator = run {
-            val root = JsonParser.parseString(RulesSharedCases.readText("${RulesSharedCases.ROOT}/ufc-config.json"))
-                .asJsonObject
+            val root = JsonParser.parseString(RulesSharedCases.readText(SOURCE_CONFIGURATION)).asJsonObject
             val flags = JsonObject()
             for ((key, flag) in root["flags"].asJsonObject.entrySet()) {
                 if (key in canonicalConfiguration.flags) flags.add(key, flag)

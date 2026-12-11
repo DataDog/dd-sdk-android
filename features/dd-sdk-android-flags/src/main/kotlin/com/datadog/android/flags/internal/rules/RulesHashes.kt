@@ -44,27 +44,6 @@ internal object RulesHashes {
     /** Returns `SHA-256(salt || value)`, or null when the platform has no SHA-256 digest. */
     fun saltedSha256(salt: ByteArray, value: ByteArray): ByteArray? = digest(SHA_256, salt, value)
 
-    /**
-     * Whether [value] has no unpaired surrogate, so UTF-8 encodes it exactly. Kotlin replaces an unpaired surrogate
-     * with `?`, so hashing such a value would give the hash of a different string.
-     */
-    fun isWellFormed(value: String): Boolean {
-        var index = 0
-        var isWellFormed = true
-        while (isWellFormed && index < value.length) {
-            val char = value[index]
-            isWellFormed = when {
-                char.isHighSurrogate() -> {
-                    index++
-                    index < value.length && value[index].isLowSurrogate()
-                }
-                else -> !char.isLowSurrogate()
-            }
-            index++
-        }
-        return isWellFormed
-    }
-
     private fun digest(algorithm: String, first: ByteArray, second: ByteArray): ByteArray? = try {
         MessageDigest.getInstance(algorithm).run {
             update(first)

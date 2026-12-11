@@ -17,6 +17,11 @@ package com.datadog.android.flags.internal.rules
  *
  * The experimentation opt-out ([optOut]) also applies to the prerequisite flags, as in the browser SDK.
  *
+ * The conditions in progress, across the requested flag and its prerequisites, are at most
+ * [MAX_CONDITION_NESTING]. The validator limits the nesting of each flag and the dependency depth separately, so
+ * their product could otherwise overflow the stack of the evaluating thread. Above the limit, the evaluation fails
+ * with [RulesErrorCode.GENERAL]. The server's evaluator and the browser SDK have no such limit.
+ *
  * Not thread-safe: one session serves one evaluation, on one thread.
  */
 internal class RulesEvaluationSession(
@@ -33,6 +38,9 @@ internal class RulesEvaluationSession(
     /** The failure of a prerequisite, which fails the whole evaluation. Null while no prerequisite failed. */
     var failure: DependencyFailure? = null
         private set
+
+    // The conditions in progress, across the requested flag and its prerequisites.
+    private var conditionNesting = 0
 
     private val completed = HashMap<String, CompletedDependency>()
     private val active = HashSet<String>().apply { add(rootFlagKey) }
@@ -69,9 +77,24 @@ internal class RulesEvaluationSession(
         }
     }
 
+    /**
+     * Starts a condition of the flag of [frame], and returns true. Returns false, and fails the evaluation, when
+     * [MAX_CONDITION_NESTING] conditions are already in progress. Each true result needs a call to [exitCondition].
+     */
+    fun enterCondition(frame: RulesFlagFrame): Boolean {
+        val canEnter = conditionNesting < MAX_CONDITION_NESTING
+        if (canEnter) conditionNesting++ else fail(frame.flagKey, RulesErrorCode.GENERAL, NESTING_EXCEEDED)
+        return canEnter
+    }
+
+    /** Ends a condition that [enterCondition] started. */
+    fun exitCondition() {
+        conditionNesting--
+    }
+
     private fun evaluate(flagKey: String, depth: Int, parent: RulesFlagFrame): CompletedDependency? {
         val flag = prepared.flag(flagKey)
-        val frame = RulesFlagFrame(depth)
+        val frame = RulesFlagFrame(flagKey, depth)
         active.add(flagKey)
         val resolution = when (flag) {
             null -> RulesResolution.Failed(RulesErrorCode.FLAG_NOT_FOUND, MISSING)
@@ -123,11 +146,15 @@ internal class RulesEvaluationSession(
         return null
     }
 
-    private companion object {
-        const val DEPTH_EXCEEDED = "maximum flag dependency depth exceeded"
-        const val CYCLE = "flag dependency cycle detected"
-        const val MISSING = "prerequisite flag is missing"
-        const val NO_VARIANT = "prerequisite flag evaluation returned no variant"
+    internal companion object {
+        /** The most conditions in progress at once, across the requested flag and its prerequisites. */
+        const val MAX_CONDITION_NESTING = 512
+
+        private const val NESTING_EXCEEDED = "maximum condition nesting exceeded"
+        private const val DEPTH_EXCEEDED = "maximum flag dependency depth exceeded"
+        private const val CYCLE = "flag dependency cycle detected"
+        private const val MISSING = "prerequisite flag is missing"
+        private const val NO_VARIANT = "prerequisite flag evaluation returned no variant"
     }
 }
 
@@ -160,13 +187,13 @@ internal class DependencyFailure(val flagKey: String, val errorCode: RulesErrorC
 }
 
 /**
- * The evaluation of one flag within a session: its dependency depth, and the prerequisites that its matching
- * conditions selected so far.
+ * The evaluation of the flag [flagKey] within a session: its dependency depth, and the prerequisites that its
+ * matching conditions selected so far.
  *
  * A condition that does not match removes the prerequisites it added ([rollback]), so after an allocation matches,
  * [selected] holds the prerequisites of the conditions that selected it, in order, each once.
  */
-internal class RulesFlagFrame(val depth: Int) {
+internal class RulesFlagFrame(val flagKey: String, val depth: Int) {
 
     private val selectedKeys = HashSet<String>()
 
