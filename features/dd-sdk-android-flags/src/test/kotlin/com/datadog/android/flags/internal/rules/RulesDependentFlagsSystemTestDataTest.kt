@@ -92,7 +92,9 @@ internal class RulesDependentFlagsSystemTestDataTest {
     }
 
     private companion object {
-        const val SUITE = "${RulesSharedCases.ROOT}/evaluation-suites/dependent-flags"
+        // The `dependent-flags` suite (`evaluation-suites/dependent-flags`), fetched by the `rules-dependent-flags`
+        // fixture source.
+        const val SUITE = "rules-dependent-flags"
         const val TOTAL_CASES = 16
         const val EVALUATION_TIME_MS = 1_796_083_200_000L
 

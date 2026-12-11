@@ -6,6 +6,7 @@
 
 package com.datadog.android.flags.internal.rules
 
+import com.datadog.android.flags.internal.isWellFormedUnicode
 import com.datadog.android.flags.internal.rules.UfcCondition.Kind
 
 /**
@@ -71,7 +72,8 @@ internal class RulesConditionMatcher(
         is Kind.Sha256StringComparison -> RulesValues.toConditionString(value)?.let {
             matchesSha256Comparison(kind.condition, it)
         } ?: false
-        else -> false
+        // `matches` handles attribute presence. The other kinds have no attribute value.
+        is Kind.AttributePresence, is Kind.AllOf, is Kind.AnyOf, is Kind.FlagEvaluationStringMembership -> false
     }
 
     private fun matchesNumber(condition: UfcNumericCondition, actual: Double): Boolean {
@@ -110,7 +112,7 @@ internal class RulesConditionMatcher(
 
     /** UTF-8 cannot encode an unpaired surrogate exactly, so such a value is in no hashed set. */
     private fun matchesSha256(condition: UfcSha256MembershipCondition, text: String): Boolean {
-        val digest = if (RulesHashes.isWellFormed(text)) {
+        val digest = if (text.isWellFormedUnicode()) {
             RulesHashes.saltedSha256(condition.salt, text.toByteArray(Charsets.UTF_8))
         } else {
             null
@@ -124,7 +126,7 @@ internal class RulesConditionMatcher(
      * does not match when the text is shorter, or when the bytes would split a code point.
      */
     private fun matchesSha256Comparison(condition: UfcSha256StringComparisonCondition, text: String): Boolean {
-        val bytes = if (RulesHashes.isWellFormed(text)) text.toByteArray(Charsets.UTF_8) else null
+        val bytes = if (text.isWellFormedUnicode()) text.toByteArray(Charsets.UTF_8) else null
         val extracted = bytes?.let { extract(it, condition.comparator, condition.length) }
         val digest = extracted?.let { RulesHashes.saltedSha256(condition.salt, it) }
         val matches = digest != null && digest.contentEquals(condition.sha256)
@@ -160,7 +162,7 @@ internal fun Kind.leafAttributeIndex(): Int = when (this) {
     is Kind.Version -> condition.attributeIndex
     is Kind.StringComparison -> condition.attributeIndex
     is Kind.Sha256StringComparison -> condition.attributeIndex
-    else -> -1
+    is Kind.AllOf, is Kind.AnyOf, is Kind.FlagEvaluationStringMembership -> -1
 }
 
 private const val UTF8_CONTINUATION_MASK = 0xC0
