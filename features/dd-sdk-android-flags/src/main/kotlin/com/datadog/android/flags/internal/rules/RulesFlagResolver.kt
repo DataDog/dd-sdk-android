@@ -6,6 +6,7 @@
 
 package com.datadog.android.flags.internal.rules
 
+import com.datadog.android.flags.internal.isWellFormedUnicode
 import com.datadog.android.flags.internal.rules.UfcCondition.Kind
 
 /**
@@ -79,40 +80,54 @@ internal class RulesFlagResolver(
      * Evaluates the condition at [index], or returns its outcome from an earlier evaluation for this flag. A condition
      * that does not match removes the prerequisites that it selected. Like the browser SDK, an earlier matching outcome
      * selects its prerequisites again: a condition that did not match since then may have removed them. The validator
-     * limited the nesting depth. The caller reads [RulesEvaluationSession.failure] after it.
+     * limited the nesting depth of each flag, and the session limits the conditions in progress across the
+     * prerequisites. The caller reads [RulesEvaluationSession.failure] after it.
      */
     private fun conditionOutcome(index: Int): ConditionOutcome {
         val cached = outcomes[index]
-        if (cached != null) {
-            cached.traces.forEach { frame.select(it) }
-            return cached
+        return when {
+            cached != null -> {
+                cached.traces.forEach { frame.select(it) }
+                cached
+            }
+            // Too many conditions in progress across the prerequisites: the session holds the failure.
+            !session.enterCondition(frame) -> ConditionOutcome.NO_MATCH
+            else -> {
+                // Evaluated here, not in another function, so that each nesting level takes one frame less.
+                val checkpoint = frame.checkpoint()
+                val outcome = when (val kind = configuration.conditions[index].kind) {
+                    is Kind.AllOf -> allOf(kind.operands.conditionIndexes)
+                    is Kind.AnyOf -> anyOf(kind.operands.conditionIndexes)
+                    is Kind.FlagEvaluationStringMembership -> flagEvaluation(kind.condition)
+                    null -> ConditionOutcome.NO_MATCH
+                    is Kind.Numeric, is Kind.Regex, is Kind.StringMembership, is Kind.Sha256Membership,
+                    is Kind.AttributePresence, is Kind.Version, is Kind.StringComparison,
+                    is Kind.Sha256StringComparison -> ConditionOutcome.of(session.matcher.matches(kind))
+                }
+                if (!outcome.matches) frame.rollback(checkpoint)
+                // A failure ends the evaluation of the flag, so its outcome is never read again.
+                if (session.failure == null) outcomes[index] = outcome
+                session.exitCondition()
+                outcome
+            }
         }
-        val checkpoint = frame.checkpoint()
-        val outcome = when (val kind = configuration.conditions[index].kind) {
-            is Kind.AllOf -> allOf(kind.operands.conditionIndexes)
-            is Kind.AnyOf -> anyOf(kind.operands.conditionIndexes)
-            is Kind.FlagEvaluationStringMembership -> flagEvaluation(kind.condition)
-            null -> ConditionOutcome.NO_MATCH
-            else -> ConditionOutcome.of(session.matcher.matches(kind))
-        }
-        if (!outcome.matches) frame.rollback(checkpoint)
-        // A failure ends the evaluation of the flag, so its outcome is never read again.
-        if (session.failure == null) outcomes[index] = outcome
-        return outcome
     }
 
-    /** Matches when every operand matches, with the prerequisites that they all selected. */
+    /**
+     * Matches when every operand matches, with the prerequisites that they all selected. Each trace is kept once:
+     * operands that share a condition would otherwise repeat its traces, and double them at each level of the graph.
+     */
     private fun allOf(indexes: List<Int>): ConditionOutcome {
-        var traces = emptyList<List<String>>()
+        val traces = linkedSetOf<List<String>>()
         val matches = indexes.all { child ->
             val outcome = if (session.failure == null) conditionOutcome(child) else ConditionOutcome.NO_MATCH
-            if (outcome.traces.isNotEmpty()) traces = traces + outcome.traces
+            traces.addAll(outcome.traces)
             outcome.matches && session.failure == null
         }
         return when {
             !matches -> ConditionOutcome.NO_MATCH
             traces.isEmpty() -> ConditionOutcome.MATCH
-            else -> ConditionOutcome(matches = true, traces = traces)
+            else -> ConditionOutcome(matches = true, traces = traces.toList())
         }
     }
 
@@ -217,7 +232,8 @@ internal class RulesPartitionCoordinates(
 
     private fun compute(dimension: Int): Long? = when (val kind = allocation.partitionKey[dimension].kind) {
         is UfcPartitionKey.Kind.ShardMd5 -> shard(kind.key)
-        else -> session.evaluationTimeMs
+        // Preparation rejects a partition key without a kind.
+        is UfcPartitionKey.Kind.Time, null -> session.evaluationTimeMs
     }
 
     private fun shard(key: UfcMd5ShardPartitionKey): Long? {
@@ -225,7 +241,7 @@ internal class RulesPartitionCoordinates(
         val text = RulesValues.toConditionString(value)
         val isTargetingKey = session.prepared.configuration.attributes[key.attributeIndex].kind is
             UfcAttributeReference.Kind.TargetingKey
-        val shard = text?.takeIf { RulesHashes.isWellFormed(it) }?.let {
+        val shard = text?.takeIf { it.isWellFormedUnicode() }?.let {
             RulesHashes.md5Shard(key.salt, it, key.totalShards)
         }
         failure = when {
@@ -233,7 +249,7 @@ internal class RulesPartitionCoordinates(
                 RulesErrorCode.TARGETING_KEY_MISSING,
                 "Targeting key is required for split evaluation"
             )
-            text == null || !RulesHashes.isWellFormed(text) -> RulesResolution.Failed(
+            text == null || !text.isWellFormedUnicode() -> RulesResolution.Failed(
                 RulesErrorCode.INVALID_CONTEXT,
                 "Evaluation context is missing a required partition attribute"
             )

@@ -84,6 +84,29 @@ internal class RulesEvaluatorSharedConditionsTest {
         assertThat(evaluation.assignment?.dependencyKeys).containsExactly("leaf")
     }
 
+    @Test
+    fun `M select the prerequisite once W evaluate() {nested conditions that share a dependent-flag condition}`() {
+        // Given
+        // Each condition is ALL(previous, previous) over one dependent-flag condition. An outcome that repeats the
+        // traces of both operands would hold 2^40 traces of `leaf`.
+        val builder = RulesConfigurationBuilder()
+        builder.gate(key = "leaf", condition = null)
+        var condition = builder.dependsOn("leaf", RulesConfigurationBuilder.ON)
+        repeat(SHARED_LEVELS) { condition = builder.all(condition, condition) }
+        builder.gate(condition = condition)
+        val evaluator = builder.evaluator()
+
+        // When
+        val evaluation = assertTimeoutPreemptively(
+            TIMEOUT,
+            ThrowingSupplier { evaluator.evaluate(RulesConfigurationBuilder.GATE, false, context(), NOW_MS) }
+        )
+
+        // Then
+        assertThat(evaluation.value).isTrue()
+        assertThat(evaluation.assignment?.dependencyKeys).containsExactly("leaf")
+    }
+
     private companion object {
         const val SHARED_LEVELS = 40
         val TIMEOUT: Duration = Duration.ofSeconds(10)

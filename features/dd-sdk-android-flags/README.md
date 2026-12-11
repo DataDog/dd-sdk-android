@@ -595,6 +595,11 @@ It preserves Unity asset GUIDs where applicable. Do not edit fetched JSON or its
 Use `--update --source <local-checkout> --ref <commit>` to test an upstream fixture branch before publication.
 `--verify` checks that the local snapshot matches the pin without networking.
 
+The `rules-core`, `rules-dependent-flags` and `rules-regex` sources import the rules-based evaluation suites of ffe-system-test-data. `RulesSystemTestDataTest`, `RulesDependentFlagsSystemTestDataTest` and `RulesRegexSystemTestDataTest` run them against `RulesEvaluator`.
+`rules-core` is a `tree` source of `evaluation-cases/` with a file map. The map adds three files to `config/`: the suite's `ufc-config.json`, the protobuf that the production converter generated from it (`rules-resources/generated/canonical-evaluator/ufc.pb`), and the converter's `manifest.json`, which lists the flags that it omitted.
+The dependent-flags and regex suites have no generated protobuf, so their tests convert each suite's `ufc-config.json`.
+`RulesRegexSystemTestDataTest` skips `cases/backtracking.json`, as the iOS SDK does: its inputs are made to be slow in a backtracking engine such as `java.util.regex`.
+
 A source can name another repository with `repository` (default: ffe-system-test-data).
 The `browser-rules` source imports the browser SDK rules fixture of openfeature-js-client, `packages/browser/test/data/rules-v1-wire.json`.
 Its `base64-field` format writes the bytes of the base64 `rules.response` field to `browser-rules.binpb`, which `RulesConfigurationDecoderTest` decodes.
