@@ -5,7 +5,9 @@
  */
 
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
+import com.datadog.gradle.utils.fixtureSnapshotMatches
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.time.Duration
 
 plugins {
     // Build
@@ -88,4 +90,27 @@ datadogBuild {
         "The Feature Flags integration feature to use with the Datadog monitoring " +
             "library for Android applications."
     )
+}
+
+// Shared response-signing fixtures are git-ignored. This task fetches only the source of this module, so it never
+// writes the folder of another module's task.
+val pullResponseSigningFixturesTask = tasks.register<Exec>("pullResponseSigningFixtures") {
+    group = "verification"
+    description = "Fetches the response signing fixtures at the pinned commit."
+    workingDir = rootDir
+    commandLine("python3", "ci/sync-feature-flags-precomputed-fixtures.py", "--only", "response-signing-v1")
+    // The script also bounds each fetch attempt; this bounds the whole task, including retries.
+    timeout.set(Duration.ofMinutes(10))
+    // The pin and the script decide the files, so Gradle skips the task or restores it from the build cache.
+    inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
+    inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
+    val fixtures = layout.projectDirectory.dir("src/test/resources/response-signing-v1").asFile
+    outputs.dir(fixtures)
+    // Gradle does not see an added file, so the task also runs when the folder differs from its SOURCE.json.
+    outputs.upToDateWhen { fixtureSnapshotMatches(fixtures) }
+    outputs.cacheIf { true }
+}
+
+tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
+    dependsOn(pullResponseSigningFixturesTask)
 }

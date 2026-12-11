@@ -189,6 +189,19 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual((self.consumer / 'signing' / 'nested' / 'case.json').read_text(), '{}')
         self.assertEqual(json.loads((self.consumer / 'signing' / 'SOURCE.json').read_text())['commit'], changed)
 
+    def test_update_keeps_a_source_without_updates(self):
+        pinned = self._head()
+        config = json.loads(self.config.read_text())
+        config['sources'][1]['update'] = False
+        self.config.write_text(json.dumps(config))
+        self._commit('response-signing/v1/corpus.json', '{"cases": [1]}')
+        changed = self._commit('precomputed-assignments/cases/b.json',
+                               json.dumps({'name': 'b', 'evaluations': [], 'response': {}}))
+        self.assertEqual(self._update(changed), changed)
+        self.assertEqual(json.loads(self.config.read_text())['sources'][1]['commit'], pinned)
+        self.assertFalse(json.loads(self.config.read_text())['sources'][1]['update'])
+        self.assertEqual(json.loads((self.consumer / 'signing' / 'SOURCE.json').read_text())['commit'], pinned)
+
     def test_verify_checks_each_source(self):
         self._update(self._head())
         self.assertEqual(self._run('--verify').returncode, 0)
@@ -209,10 +222,20 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(sorted(sync.read_snapshot(self.consumer / 'signing')), ['SOURCE.json', 'case.json'])
         self.assertEqual(self._run('--verify').returncode, 0)
 
+    def test_only_syncs_the_named_source(self):
+        self._run('--only', 'signing', '--source', str(self.upstream)).check_returncode()
+        self.assertTrue((self.consumer / 'signing' / 'SOURCE.json').is_file())
+        self.assertFalse((self.consumer / 'fixtures').exists())
+        self.assertEqual(self._run('--only', 'signing', '--verify').returncode, 0)
+        result = self._run('--only', 'missing', '--verify')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('names no source', result.stderr)
+
     def test_rejects_invalid_manifest(self):
         for sources in ([], [{'name': 'x', 'format': 'zip', 'path': 'x/', 'destination': 'x', 'commit': '0' * 40}],
                         [dict(sync.PRECOMPUTED, destination='same', commit='0' * 40),
-                         {'name': 'other', 'format': 'tree', 'path': 'x/', 'destination': 'same', 'commit': '0' * 40}]):
+                         {'name': 'other', 'format': 'tree', 'path': 'x/', 'destination': 'same', 'commit': '0' * 40}],
+                        [dict(sync.PRECOMPUTED, destination='x', commit='0' * 40, update='no')]):
             self.config.write_text(json.dumps({'sources': sources}))
             self.assertNotEqual(self._run('--verify').returncode, 0)
 
