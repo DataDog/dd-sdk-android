@@ -164,9 +164,12 @@ private class RustPatternScanner(private val pattern: String) {
 
     /** A token inside a character class. */
     private fun classToken(): Boolean {
+        val char = pattern[index]
         val asciiClass = ASCII_CLASS.matchAtOrNull(pattern, index)
         val ranges = asciiClass?.groupValues?.getOrNull(2)?.let { ASCII_CLASSES[it] }
         val isValid = when {
+            // Rust reads a `[` that ends a range as a literal, not a nested class: `[A-[]` is a range from `A` to `[`.
+            classCharacters.isRangePending && char == '[' -> replace(classCharacters.text(char, isLast = false), 1)
             asciiClass != null && ranges != null -> {
                 if (asciiClass.groupValues[1].isEmpty()) {
                     output.append(ranges)
@@ -189,10 +192,7 @@ private class RustPatternScanner(private val pattern: String) {
                 }
                 true
             }
-            else -> {
-                classCharacters.read(pattern[index], isLast = pattern.getOrNull(index + 1) == ']')
-                copy(1)
-            }
+            else -> replace(classCharacters.text(char, isLast = pattern.getOrNull(index + 1) == ']'), 1)
         }
         if (asciiClass != null) classCharacters.addSet(isEscape = false)
         return isValid
@@ -213,13 +213,13 @@ private class RustPatternScanner(private val pattern: String) {
         // Rust reads the hyphens at the start of a class as literals, and a `]` after none of them as a literal too.
         val hyphenStart = index
         while (pattern.startsWith("-", index)) {
-            classCharacters.add('-'.code)
+            classCharacters.addLeading('-'.code)
             replace("\\-", 1)
             index = RustLexer.skipSpace(pattern, index, scopes.isExtended)
         }
         when {
             index == hyphenStart && pattern.startsWith("]", index) -> {
-                classCharacters.add(']'.code)
+                classCharacters.addLeading(']'.code)
                 copy(1)
             }
             // ICU reads `[:` as the start of a POSIX class, which Rust does not have outside `[[:alpha:]]`.
@@ -564,24 +564,45 @@ private class RustClassCharacters {
         isList = false
     }
 
+    /** Whether a `-` started a range, which the next character ends. */
+    val isRangePending: Boolean
+        get() = rangeStart != null
+
     /**
-     * Reads a character of the class: a literal, the `-` of a range, or the start of a class operator. A `-` is a
-     * range between two characters, and a literal at the start or the end of the class, as in Rust.
+     * Reads a character of the class, a literal, the `-` of a range, or the start of a class operator, and returns how
+     * it is written. A `-` is a range between two characters, and a literal at the start or the end of the class, as
+     * in Rust. A literal `-` and a `[` are escaped: ICU reads a `-` between two sets as a difference, and a `[` as a
+     * nested class.
      */
-    fun read(char: Char, isLast: Boolean) {
+    fun text(char: Char, isLast: Boolean): String {
+        val canStartRange = last != null && !isAfterSet
+        val isRange = char == '-' && canStartRange && !isLast
         when {
             char == '-' && isAfterSet && !isLast -> isValid = false
-            char == '-' && last != null && !isLast -> rangeStart = last
+            isRange -> rangeStart = last
             char in CLASS_OPERATORS || char.isSurrogate() -> isList = false
             else -> add(char.code)
         }
         if (char != '-') isAfterSet = false
+        return when {
+            char == '-' && !isRange -> "\\-"
+            char == '[' -> "\\["
+            else -> char.toString()
+        }
+    }
+
+    /** Adds [codePoint] that starts the class, a `]` or a `-`, which Rust does not read as the start of a range. */
+    fun addLeading(codePoint: Int) {
+        add(codePoint)
+        last = null
     }
 
     /** Adds [codePoint], as a character or as the end of a range. A range of several characters ends the list. */
     fun add(codePoint: Int) {
         val from = rangeStart
         if (from != null && from != codePoint) isList = false
+        // A range must not end before it starts. Java and ICU check the ranges of escaped characters themselves.
+        if (from != null && codePoint >= 0 && from > codePoint) isValid = false
         characters.add(codePoint)
         last = if (from == null) codePoint else null
         rangeStart = null

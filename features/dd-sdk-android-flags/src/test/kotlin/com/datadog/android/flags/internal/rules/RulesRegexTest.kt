@@ -23,7 +23,7 @@ internal class RulesRegexTest {
     @CsvSource(
         delimiter = '|',
         value = [
-            "^([[:alnum:]._%+-]+)@capture\\.example$|^([0-9A-Za-z._%+-]+)@capture\\.example\\z",
+            "^([[:alnum:]._%+-]+)@capture\\.example$|^([0-9A-Za-z._%+\\-]+)@capture\\.example\\z",
             "[[:^digit:]]|[[^0-9]]",
             "[^[:space:]]|[^\\t\\n\\x0B\\f\\r ]",
             "[[:punct:]]|[!-/:-@\\[-`{-~]",
@@ -120,8 +120,11 @@ internal class RulesRegexTest {
             "(?x)[ ]$][ ^ ]$]|[]$][^]$]",
             // Hyphens at the start of a class are literals, as in Rust.
             "[--][^--a][-a]|[\\-\\-][^\\-\\-a][\\-a]",
-            // An ASCII class or a nested class does not start a range: the `-` after it is a literal.
-            "[[:digit:]-][[a]-z]|[0-9-][[a]-z]",
+            // An ASCII class or a nested class does not start a range: the `-` after it is a literal, escaped, as ICU
+            // reads a `-` between two sets as a difference. A `[` that ends a range is a literal, and a leading `]`
+            // does not start a range.
+            "[[:digit:]-][[a]-z]|[0-9\\-][[a]\\-z]",
+            "[A-[][]-[:]]|[A-\\[][]\\-[\\:]]",
             // An assertion that Rust repeats becomes a group, which ICU can repeat.
             "a$?|a(?:\\z)?",
             "\\A*^+a|(?:\\A)*(?:^)+a",
