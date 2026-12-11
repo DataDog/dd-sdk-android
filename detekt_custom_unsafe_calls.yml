@@ -126,8 +126,12 @@ datadog:
       - "java.nio.ByteBuffer.put(kotlin.ByteArray):java.nio.BufferOverflowException,java.nio.ReadOnlyBufferException"
       - "java.nio.ByteBuffer.putInt(kotlin.Int):java.nio.BufferOverflowException,java.nio.ReadOnlyBufferException"
       - "java.nio.ByteBuffer.putShort(kotlin.Short):java.nio.BufferOverflowException,java.nio.ReadOnlyBufferException"
+      - "java.nio.ByteBuffer.wrap(kotlin.ByteArray?, kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException"
+      - "java.nio.CharBuffer.allocate(kotlin.Int):java.lang.IllegalArgumentException"
       - "java.nio.channels.FileChannel.lock():java.io.IOException,java.lang.IllegalStateException"
       - "java.nio.channels.FileLock.release():java.io.IOException"
+      - "java.nio.charset.CharsetDecoder.decode(java.nio.ByteBuffer?, java.nio.CharBuffer?, kotlin.Boolean):java.lang.IllegalStateException,java.nio.charset.CoderMalfunctionError"
+      - "java.nio.charset.CharsetDecoder.flush(java.nio.CharBuffer?):java.lang.IllegalStateException"
       - "java.nio.charset.CharsetEncoder.encode(java.nio.CharBuffer?, java.nio.ByteBuffer?, kotlin.Boolean):java.lang.IllegalStateException,java.nio.charset.CoderMalfunctionError,java.lang.NullPointerException"
       # endregion
       # region Java Concurrency

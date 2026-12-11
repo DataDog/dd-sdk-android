@@ -3,6 +3,8 @@
 # Apache License Version 2.0. This product includes software developed at Datadog
 # (https://www.datadoghq.com/). Copyright 2025-Present Datadog, Inc.
 """Tests for sync-feature-flags-precomputed-fixtures.py. Run: python3 ci/test-sync-feature-flags-precomputed-fixtures.py"""
+import argparse
+import base64
 import importlib.util
 import json
 import subprocess
@@ -17,6 +19,37 @@ sync = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(sync)
 
 
+OTHER_REPOSITORY = 'https://github.com/DataDog/openfeature-js-client.git'
+RULES = b'\x0a\x02ok'
+
+
+def _browser_spec(**fields):
+    return dict({'name': 'browser', 'repository': OTHER_REPOSITORY, 'format': 'base64-field',
+                 'path': 'packages/browser/test/data/',
+                 'files': {'packages/browser/test/data/rules-v1-wire.json': 'rules.binpb'},
+                 'field': 'rules.response'}, **fields)
+
+
+def _commit_all(root):
+    subprocess.run(['git', 'init', '-q', str(root)], check=True)
+    subprocess.run(['git', '-C', str(root), 'add', '-A'], check=True)
+    subprocess.run(['git', '-C', str(root), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'c'],
+                   check=True)
+
+
+def _rev_parse(root):
+    return subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _other_upstream(root, response=base64.b64encode(RULES).decode()):
+    """A repository like openfeature-js-client, with a rules fixture that holds a base64 response."""
+    target = root / 'packages/browser/test/data/rules-v1-wire.json'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({'version': 1, 'rules': {'etag': 'e', 'response': response}}))
+    _commit_all(root)
+
+
 def _upstream(root):
     def write(path, text):
         target = root / path
@@ -29,10 +62,7 @@ def _upstream(root):
     write('response-signing/v1/nested/case.json', '{}')
     write('response-signing/v1/generate.sh', '#!/bin/sh\n')
     (root / 'response-signing/v1/generate.sh').chmod(0o755)
-    subprocess.run(['git', 'init', '-q', str(root)], check=True)
-    subprocess.run(['git', '-C', str(root), 'add', '-A'], check=True)
-    subprocess.run(['git', '-C', str(root), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'c'],
-                   check=True)
+    _commit_all(root)
 
 
 class SnapshotTest(unittest.TestCase):
@@ -82,6 +112,34 @@ class SnapshotTest(unittest.TestCase):
     def test_response_preserves_numeric_tokens(self):
         self.assertEqual((self.destination / 'responses/cases/a.json').read_text(), '{"n": 5.0}\n')
 
+    def test_ffe_system_test_data_sources_keep_their_provenance(self):
+        provenance = json.loads((self.tree / 'SOURCE.json').read_text())
+        self.assertEqual(provenance['repository'], sync.REPOSITORY)
+        self.assertEqual(provenance['source'], {'format': 'tree', 'path': 'response-signing/v1/', 'files': {}})
+
+    def test_base64_field_source_writes_the_bytes_of_one_field(self):
+        other = Path(self.temporary.name) / 'other'
+        _other_upstream(other)
+        destination = Path(self.temporary.name) / 'browser'
+        sync.write_snapshot(destination, sync.snapshot(other, 'HEAD', _browser_spec()))
+        self.assertEqual(sorted(sync.read_snapshot(destination)), ['SOURCE.json', 'rules.binpb'])
+        self.assertEqual((destination / 'rules.binpb').read_bytes(), RULES)
+        provenance = json.loads((destination / 'SOURCE.json').read_text())
+        self.assertEqual(provenance['repository'], OTHER_REPOSITORY)
+        self.assertEqual(provenance['commit'], _rev_parse(other))
+        self.assertEqual(provenance['source']['field'], 'rules.response')
+        sync.verify(destination, _browser_spec())
+        for spec in (_browser_spec(field='rules.etag'), _browser_spec(repository=sync.REPOSITORY)):
+            with self.assertRaises(ValueError):
+                sync.verify(destination, spec)
+
+    def test_base64_field_source_rejects_a_missing_or_invalid_field(self):
+        other = Path(self.temporary.name) / 'other'
+        _other_upstream(other, response='not base64!')
+        for spec in (_browser_spec(), _browser_spec(field='rules.missing'), _browser_spec(field='version')):
+            with self.assertRaises((ValueError, TypeError)):
+                sync.snapshot(other, 'HEAD', spec)
+
 
 class FetchTest(unittest.TestCase):
     def test_retries_with_timeout_then_succeeds(self):
@@ -98,6 +156,11 @@ class FetchTest(unittest.TestCase):
             sync.fetch(Path('source'), 'main')
         self.assertEqual(len(calls), 3)
         self.assertTrue(all(call['timeout'] == sync.FETCH_TIMEOUT_SECONDS for call in calls))
+
+    def test_fetches_the_given_repository(self):
+        with mock.patch.object(sync.subprocess, 'run') as run:
+            sync.fetch(Path('source'), 'main', OTHER_REPOSITORY)
+        self.assertIn(OTHER_REPOSITORY, run.call_args.args[0])
 
     def test_fails_after_last_attempt(self):
         error = subprocess.CalledProcessError(128, ['git'])
@@ -209,12 +272,57 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(sorted(sync.read_snapshot(self.consumer / 'signing')), ['SOURCE.json', 'case.json'])
         self.assertEqual(self._run('--verify').returncode, 0)
 
+    def test_update_keeps_the_pin_of_a_source_in_another_repository(self):
+        other = Path(self.temporary.name) / 'other'
+        _other_upstream(other)
+        spec = _browser_spec(destination='browser', commit=_rev_parse(other))
+        # The snapshot matches the pin, so the runs below do not fetch it: --source reads ffe-system-test-data only.
+        sync.write_snapshot(self.consumer / 'browser', sync.snapshot(other, 'HEAD', spec))
+        config = json.loads(self.config.read_text())
+        config['sources'].append(spec)
+        self.config.write_text(json.dumps(config))
+        changed = self._commit('response-signing/v1/corpus.json', '{"cases": [1]}')
+        self.assertEqual(self._update(changed, source=1), changed)
+        self.assertEqual(json.loads(self.config.read_text())['sources'][2]['commit'], spec['commit'])
+        self.assertEqual((self.consumer / 'browser' / 'rules.binpb').read_bytes(), RULES)
+        self.assertEqual(self._run('--verify').returncode, 0)
+
+    def test_fetches_a_source_in_another_repository_at_its_pin(self):
+        other = Path(self.temporary.name) / 'other'
+        _other_upstream(other)
+        spec = _browser_spec(destination='browser', commit=_rev_parse(other))
+        calls = []
+
+        def fetch(source, ref, url=sync.REPOSITORY):
+            calls.append((ref, url))
+            subprocess.run(['git', '-C', str(source), 'fetch', '-q', str(other), 'HEAD'], check=True)
+
+        # --update, --ref and --source name ffe-system-test-data, so they do not apply to this source.
+        args = argparse.Namespace(update=True, ref='main', source=self.upstream, verify=False)
+        with mock.patch.object(sync, 'fetch', side_effect=fetch):
+            result = sync.sync_source(self.consumer.resolve(), spec, args)
+        self.assertEqual(calls, [(spec['commit'], OTHER_REPOSITORY)])
+        self.assertEqual(result, (spec['commit'], 1))
+        self.assertEqual((self.consumer / 'browser' / 'rules.binpb').read_bytes(), RULES)
+
     def test_rejects_invalid_manifest(self):
         for sources in ([], [{'name': 'x', 'format': 'zip', 'path': 'x/', 'destination': 'x', 'commit': '0' * 40}],
                         [dict(sync.PRECOMPUTED, destination='same', commit='0' * 40),
                          {'name': 'other', 'format': 'tree', 'path': 'x/', 'destination': 'same', 'commit': '0' * 40}]):
             self.config.write_text(json.dumps({'sources': sources}))
             self.assertNotEqual(self._run('--verify').returncode, 0)
+
+    def test_rejects_an_invalid_repository_or_base64_field(self):
+        browser = _browser_spec(destination='x', commit='0' * 40)
+        for source, error in ((dict(browser, repository='https://example.com/DataDog/x.git'), 'repository'),
+                              (dict(browser, repository='file:///tmp/x.git'), 'repository'),
+                              (dict(browser, field=''), 'JSON field'),
+                              ({k: v for k, v in browser.items() if k != 'field'}, 'JSON field'),
+                              (dict(browser, files={'other/rules-v1-wire.json': 'rules.binpb'}), 'under its path')):
+            self.config.write_text(json.dumps({'sources': [source]}))
+            result = self._run('--verify')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
 
 if __name__ == '__main__':
     unittest.main()
