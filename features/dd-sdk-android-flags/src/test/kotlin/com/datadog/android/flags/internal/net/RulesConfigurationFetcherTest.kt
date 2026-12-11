@@ -210,7 +210,8 @@ internal class RulesConfigurationFetcherTest {
         fetcher(customEndpoint = customEndpoint).fetch()
 
         // Then: `url.searchParams.set('dd_env', env)` writes a space as `+`, and percent-encodes every byte but
-        // letters, digits and `*-._`. It replaces the first `dd_env` of a query, and removes the others.
+        // letters, digits and `*-._`. It replaces the first parameter whose decoded name is `dd_env`, and removes
+        // the others.
         assertThat(requests.single().url.toString()).isEqualTo(expectedUrl)
     }
 
@@ -693,6 +694,17 @@ internal class RulesConfigurationFetcherTest {
                 "test",
                 "https://proxy.example.com/rules?a=1&dd_env=old&dd_env=other&b=2",
                 "https://proxy.example.com/rules?a=1&dd_env=test&b=2"
+            ),
+            // `URLSearchParams` compares decoded names, so `%64d_env` and `dd%5Fenv` are `dd_env` parameters.
+            Arguments.of(
+                "test",
+                "https://proxy.example.com/rules?%64d_env=old&keep=a%2Fb&dd%5Fenv=other",
+                "https://proxy.example.com/rules?dd_env=test&keep=a%2Fb"
+            ),
+            Arguments.of(
+                "test",
+                "https://proxy.example.com/rules?&&a=1&%64d_env&dd+env=b",
+                "https://proxy.example.com/rules?a=1&dd_env=test&dd+env=b"
             )
         )
 
