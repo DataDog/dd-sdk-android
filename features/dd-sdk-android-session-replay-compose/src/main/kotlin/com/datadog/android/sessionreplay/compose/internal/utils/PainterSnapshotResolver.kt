@@ -12,15 +12,18 @@ import androidx.annotation.UiThread
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.layout.ScaleFactor
 import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.api.InternalLogger
 
 /**
- * Draws an ALPHA_8 painter the way its paint modifier does, so the snapshot keeps the
- * modifier tint, alpha and draw size.
+ * Draws a painter the way its paint modifier does, so the snapshot keeps the modifier tint, alpha and draw size,
+ * when its bitmap lacks the effects the user sees: an ALPHA_8 mask, an ARGB_8888 bitmap drawn with a color filter or
+ * alpha, or a vector painter, which applies its tint, alpha and RTL mirroring only when drawing.
  */
 internal class PainterSnapshotResolver(
     private val reflectionUtils: ReflectionUtils,
@@ -34,7 +37,7 @@ internal class PainterSnapshotResolver(
 
     @UiThread
     fun resolveSnapshot(
-        mask: Bitmap,
+        source: Bitmap,
         painter: Painter,
         semanticsNode: SemanticsNode,
         contentScale: ContentScale?,
@@ -42,30 +45,56 @@ internal class PainterSnapshotResolver(
     ): Bitmap? {
         // PainterElement exposes its tint through public inspector properties, independently of
         // debug inspector flags.
-        val modifier = reflectionUtils.getPainterModifierInfo(semanticsNode)?.modifier as? InspectableValue
-        val properties = modifier?.inspectableElements
+        val painterInfo = reflectionUtils.getPainterModifierInfo(semanticsNode)
+        val properties = (painterInfo?.modifier as? InspectableValue)?.inspectableElements
         val colorFilter = properties?.firstOrNull { it.name == "colorFilter" }?.value as? ColorFilter
         val alpha = properties?.firstOrNull { it.name == "alpha" }?.value as? Float ?: 1f
-        val drawSize = resolveDrawSize(semanticsNode, painter, contentScale ?: ContentScale.Fit, internalLogger)
-            ?: return null
-        return painterBitmapSnapshotter.snapshot(
-            mask,
+        if (!areEffectsMissingFromBitmap(source, painter, alpha, colorFilter)) {
+            return null
+        }
+        val drawSize = resolveDrawSize(
+            semanticsNode,
+            painterInfo,
             painter,
-            semanticsNode.layoutInfo,
-            drawSize,
-            alpha,
-            colorFilter,
+            contentScale ?: ContentScale.Fit,
             internalLogger
         )
+        return drawSize?.let { size ->
+            painterBitmapSnapshotter.snapshot(
+                source,
+                painter,
+                semanticsNode.layoutInfo,
+                size,
+                alpha,
+                colorFilter,
+                internalLogger
+            )
+        }
+    }
+
+    // An ARGB_8888 bitmap holds its colors without effects, so only a color filter or alpha changes what the user
+    // sees. A vector painter caches its bitmap before drawing and applies its tint (before Compose 1.6), alpha and
+    // RTL mirroring only when drawing, so it is always drawn again. Other configurations, such as hardware bitmaps,
+    // cannot be drawn on the snapshot canvas.
+    private fun areEffectsMissingFromBitmap(
+        source: Bitmap,
+        painter: Painter,
+        alpha: Float,
+        colorFilter: ColorFilter?
+    ): Boolean {
+        val config = source.config
+        return config == Bitmap.Config.ALPHA_8 ||
+            (config == Bitmap.Config.ARGB_8888 && (colorFilter != null || alpha != 1f || painter is VectorPainter))
     }
 
     private fun resolveDrawSize(
         node: SemanticsNode,
+        painterInfo: ModifierInfo?,
         painter: Painter,
         contentScale: ContentScale,
         internalLogger: InternalLogger
     ): Size? {
-        val painterNodeSize = reflectionUtils.getPainterCoordinates(node)?.size ?: node.size
+        val painterNodeSize = painterInfo?.attachedCoordinates?.size ?: node.size
         val nodeSize = Size(painterNodeSize.width.toFloat(), painterNodeSize.height.toFloat())
         val intrinsic = painter.intrinsicSize
         val specified = intrinsic != Size.Unspecified

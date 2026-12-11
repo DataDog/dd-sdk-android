@@ -84,12 +84,12 @@ internal class PainterBitmapSnapshotter(
     /**
      * Draws [painter] into a new ARGB_8888 bitmap, reusing the previous snapshot while its inputs
      * are unchanged.
-     * @return The snapshot, or null if [mask] is unusable, [drawSize] is empty or above the
+     * @return The snapshot, or null if [source] is unusable, [drawSize] is empty or above the
      * snapshot budget, or the painter cannot be drawn
      */
     @UiThread
     fun snapshot(
-        mask: Bitmap,
+        source: Bitmap,
         painter: Painter,
         layoutInfo: LayoutInfo,
         drawSize: Size,
@@ -97,16 +97,16 @@ internal class PainterBitmapSnapshotter(
         colorFilter: ColorFilter?,
         internalLogger: InternalLogger
     ): Bitmap? {
-        if (!isUsable(mask) || !isWithinBudget(drawSize)) {
+        if (!isUsable(source) || !isWithinBudget(drawSize)) {
             return null
         }
 
         return try {
-            // VectorPainter tracks content through Snapshot state; its mask also changes with draw size.
-            val generationId = if (painter is VectorPainter) null else mask.generationId
+            // VectorPainter tracks content through Snapshot state; its bitmap also changes with draw size.
+            val generationId = if (painter is VectorPainter) null else source.generationId
             val key = CacheKey(
                 painterId = System.identityHashCode(painter),
-                bitmapId = System.identityHashCode(mask),
+                bitmapId = System.identityHashCode(source),
                 generationId = generationId,
                 drawSize = drawSize,
                 alpha = alpha,
@@ -115,8 +115,8 @@ internal class PainterBitmapSnapshotter(
                 fontScale = layoutInfo.density.fontScale,
                 layoutDirection = layoutInfo.layoutDirection
             )
-            cache.get(key)?.takeIf { it.isValidFor(painter, mask) }?.bitmap
-                ?: createSnapshot(key, mask, painter, internalLogger)
+            cache.get(key)?.takeIf { it.isValidFor(painter, source) }?.bitmap
+                ?: createSnapshot(key, source, painter, internalLogger)
         } catch (e: IllegalStateException) {
             onDrawingFailure(null, e, internalLogger)
         } catch (e: IllegalArgumentException) {
@@ -124,7 +124,7 @@ internal class PainterBitmapSnapshotter(
         }
     }
 
-    private fun isUsable(mask: Bitmap): Boolean = !mask.isRecycled && mask.width > 0 && mask.height > 0
+    private fun isUsable(source: Bitmap): Boolean = !source.isRecycled && source.width > 0 && source.height > 0
 
     private fun isWithinBudget(size: Size): Boolean {
         val finite = size.width.isFinite() && size.height.isFinite()

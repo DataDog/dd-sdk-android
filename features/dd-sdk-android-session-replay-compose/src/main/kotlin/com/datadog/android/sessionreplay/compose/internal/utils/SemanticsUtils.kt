@@ -217,11 +217,11 @@ internal class SemanticsUtils(
             ImagePrivacy.MASK_NONE -> false
         }
 
-        // An ALPHA_8 painter is snapshotted to keep its tint; without a snapshot, the untinted mask is converted
-        // downstream via Alpha8BitmapConverter.
+        // A painter whose bitmap lacks the effects the user sees is snapshotted to keep them; without a snapshot, an
+        // untinted ALPHA_8 mask is converted downstream via Alpha8BitmapConverter.
         // The resource resolver copies the bitmap, or records it when it is a hardware bitmap from API 28, only once
         // the capture is admitted, so unchanged or refused images are never copied.
-        val finalBitmap = if (bitmap?.config == Bitmap.Config.ALPHA_8 && !isContentMasked) {
+        val finalBitmap = if (bitmap != null && !isContentMasked) {
             painterSnapshotResolver.resolveSnapshot(bitmap, painter, semanticsNode, contentScale, internalLogger)
                 ?: bitmap
         } else {
