@@ -105,7 +105,9 @@ internal class RulesEvaluationSession(
         val nestedFailure = failure
         return when {
             nestedFailure != null -> {
-                record(flagKey, null, RulesErrorCode.GENERAL, nestedFailure.rootMessage)
+                // Like the browser SDK, the prerequisite where the failure starts keeps its own message.
+                val message = if (nestedFailure.flagKey == flagKey) nestedFailure.message else nestedFailure.rootMessage
+                record(flagKey, null, RulesErrorCode.GENERAL, message)
                 null
             }
             resolution is RulesResolution.Assigned -> {
