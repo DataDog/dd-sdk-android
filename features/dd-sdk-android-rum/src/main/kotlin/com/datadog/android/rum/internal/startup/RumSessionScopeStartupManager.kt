@@ -15,6 +15,7 @@ import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.internal.profiling.ProfilerEvent
 import com.datadog.android.internal.profiling.ProfilingRumContext
 import com.datadog.android.internal.rum.RumContext
+import com.datadog.android.rum.internal.domain.Time
 import com.datadog.android.rum.internal.domain.scope.RumRawEvent
 import com.datadog.android.rum.internal.domain.scope.RumVitalAppLaunchEventHelper
 import com.datadog.android.rum.internal.profiling.isProfilerRunning
@@ -69,7 +70,8 @@ internal class RumSessionScopeStartupManagerImpl(
 
     private var lastScenario: RumStartupScenario? = null
 
-    private var ttfdReportedForScenario: Boolean = false
+    // The time reportAppFullyDisplayed was called for the current scenario, if it was.
+    private var ttfdTimeForScenario: Time? = null
     private var ttidReportedForScenario: Boolean = false
 
     private var ttfdReportedForSession = false
@@ -80,7 +82,7 @@ internal class RumSessionScopeStartupManagerImpl(
     override fun onAppStartEvent(event: RumRawEvent.AppStartEvent) {
         lastScenario = event.scenario
 
-        ttfdReportedForScenario = false
+        ttfdTimeForScenario = null
         ttidReportedForScenario = false
 
         appStartCount++
@@ -161,10 +163,12 @@ internal class RumSessionScopeStartupManagerImpl(
             scenario = event.info.scenario
         )
 
-        if (ttfdReportedForScenario) {
+        val ttfdTime = ttfdTimeForScenario
+        if (ttfdTime != null) {
             /*
-             * [com.datadog.android.rum.RumMonitor.reportAppFullyDisplayed] was called earlier than TTID
-             * was computed, reporting TTID value also as TTFD.
+             * [com.datadog.android.rum.RumMonitor.reportAppFullyDisplayed] was called before TTID was
+             * computed. The first frame can be reported after it was displayed (e.g. by a cross-platform
+             * SDK), so the full display may come after it: keep its time, with TTID as the lower bound.
              */
             sendTTFDEvent(
                 datadogContext = datadogContext,
@@ -172,7 +176,10 @@ internal class RumSessionScopeStartupManagerImpl(
                 writer = writer,
                 rumContext = rumContext,
                 customAttributes = customAttributes,
-                durationNs = event.info.durationNs,
+                durationNs = maxOf(
+                    event.info.durationNs,
+                    ttfdTime.nanoTime - event.info.scenario.initialTime.nanoTime
+                ),
                 scenario = event.info.scenario
             )
         }
@@ -209,7 +216,7 @@ internal class RumSessionScopeStartupManagerImpl(
             return
         }
 
-        ttfdReportedForScenario = true
+        ttfdTimeForScenario = event.eventTime
 
         if (!ttidReportedForScenario) {
             sdkCore.internalLogger.log(
@@ -351,7 +358,8 @@ internal class RumSessionScopeStartupManagerImpl(
             "RumMonitor.reportAppFullyDisplayed was called before the application launch was detected, ignoring it."
 
         internal const val REPORT_APP_FULLY_DISPLAYED_CALLED_BEFORE_TTID_MESSAGE =
-            "RumMonitor.reportAppFullyDisplayed was called before TTID was computed, will report TTID as TTFD."
+            "RumMonitor.reportAppFullyDisplayed was called before TTID was computed, " +
+                "will report TTFD once TTID is computed, using TTID as its lower bound."
 
         internal const val TTID_TOO_LARGE_MESSAGE = "TTID value is too large, skipping it"
 
