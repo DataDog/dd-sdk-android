@@ -2,11 +2,6 @@ config:
   validation: true
   warningsAsErrors: true
   checkExhaustiveness: false
-  # when writing own rules with new properties, exclude the property path e.g.: 'my_rule_set,.*>.*>[my_property]'
-  excludes: []
-
-processors:
-  active: true
 
 console-reports:
   active: true
@@ -160,17 +155,6 @@ complexity:
   NestedBlockDepth:
     active: true
     allowedDepth: 4
-  NestedScopeFunctions:
-    active: false
-    allowedDepth: 1
-    functions:
-      - 'kotlin.apply'
-      - 'kotlin.run'
-      - 'kotlin.with'
-      - 'kotlin.let'
-      - 'kotlin.also'
-  ReplaceSafeCallChainWithRun:
-    active: false
   StringLiteralDuplication:
     active: true
     excludes: ['**/test/**', '**/*Test/**', '**/testFixtures/**']
@@ -414,14 +398,6 @@ naming:
 performance:
   active: true
   excludes: ['**/build/**']
-  ArrayPrimitive:
-    active: true
-  CouldBeSequence:
-    active: true
-    allowedOperations: 3
-  ForEachOnRange:
-    active: true
-    excludes: ['**/test/**', '**/*Test/**', '**/testFixtures/**']
   SpreadOperator:
     active: true
     excludes: ['**/test/**', '**/*Test/**', '**/testFixtures/**']
@@ -443,19 +419,6 @@ potential-bugs:
     active: true
   Deprecation:
     active: true
-  DontDowncastCollectionTypes:
-    active: true
-  DoubleMutabilityForCollection:
-    active: true
-    mutableTypes:
-      - 'kotlin.collections.MutableList'
-      - 'kotlin.collections.MutableMap'
-      - 'kotlin.collections.MutableSet'
-      - 'java.util.ArrayList'
-      - 'java.util.LinkedHashSet'
-      - 'java.util.HashSet'
-      - 'java.util.LinkedHashMap'
-      - 'java.util.HashMap'
   ElseCaseInsteadOfExhaustiveWhen:
     active: true
     ignoredSubjectTypes:
@@ -495,16 +458,10 @@ potential-bugs:
     allowExplicitReturnType: true
   InvalidRange:
     active: true
-  IteratorHasNextCallsNextMethod:
-    active: true
-  IteratorNotThrowingNoSuchElementException:
-    active: true
   LateinitUsage:
     active: false
     excludes: ['**/test/**', '**/*Test/**', '**/testFixtures/**']
     ignoreOnClassesPattern: ''
-  MapGetWithNotNullAssertionOperator:
-    active: true
   MissingPackageDeclaration:
     active: true
     excludes: ['**/*.kts']
@@ -538,11 +495,96 @@ potential-bugs:
   WrongEqualsTypeParameter:
     active: true
 
-style:
+standard-library:
   active: true
   excludes: ['**/build/**']
   AlsoCouldBeApply:
     active: false
+  ArrayPrimitive:
+    active: true
+  CouldBeSequence:
+    active: true
+    allowedOperations: 3
+  DontDowncastCollectionTypes:
+    active: true
+  DoubleMutabilityForCollection:
+    active: true
+    mutableTypes:
+      - 'kotlin.collections.MutableList'
+      - 'kotlin.collections.MutableMap'
+      - 'kotlin.collections.MutableSet'
+      - 'java.util.ArrayList'
+      - 'java.util.LinkedHashSet'
+      - 'java.util.HashSet'
+      - 'java.util.LinkedHashMap'
+      - 'java.util.HashMap'
+  ForEachOnRange:
+    active: true
+    excludes: ['**/test/**', '**/*Test/**', '**/testFixtures/**']
+  IteratorHasNextCallsNextMethod:
+    active: true
+  IteratorNotThrowingNoSuchElementException:
+    active: true
+  MapGetWithNotNullAssertionOperator:
+    active: true
+  MultilineRawStringIndentation:
+    active: false
+    indentSize: 4
+    trimmingMethods:
+      - 'trimIndent'
+      - 'trimMargin'
+  NestedScopeFunctions:
+    active: false
+    allowedDepth: 1
+    functions:
+      - 'kotlin.apply'
+      - 'kotlin.run'
+      - 'kotlin.with'
+      - 'kotlin.let'
+      - 'kotlin.also'
+  RedundantHigherOrderMapUsage:
+    active: true
+  ReplaceSafeCallChainWithRun:
+    active: false
+  TrimMultilineRawString:
+    active: false
+    trimmingMethods:
+      - 'trimIndent'
+      - 'trimMargin'
+  UnnecessaryApply:
+    active: true
+  UnnecessaryFilter:
+    active: true
+  UnnecessaryLet:
+    active: false
+  UseAnyOrNoneInsteadOfFind:
+    active: true
+  UseCheckNotNull:
+    active: true
+  UseCheckOrError:
+    active: true
+  UseEmptyCounterpart:
+    active: false
+  UseIfEmptyOrIfBlank:
+    active: false
+  UseIsNullOrEmpty:
+    active: true
+  UseLet:
+    active: false
+  UseOrEmpty:
+    active: false
+  UseRequire:
+    active: true
+  UseRequireNotNull:
+    active: true
+  UseSumOfInsteadOfFlatMapSize:
+    active: false
+  UselessCallOnNotNull:
+    active: true
+
+style:
+  active: true
+  excludes: ['**/build/**']
   BracesOnIfStatements:
     active: false
     singleLine: 'never'
@@ -709,12 +751,6 @@ style:
     active: true
   MultilineLambdaItParameter:
     active: false
-  MultilineRawStringIndentation:
-    active: false
-    indentSize: 4
-    trimmingMethods:
-      - 'trimIndent'
-      - 'trimMargin'
   NestedClassesVisibility:
     active: true
   NewLineAtEndOfFile:
@@ -733,8 +769,6 @@ style:
     active: true
   RedundantExplicitType:
     active: false
-  RedundantHigherOrderMapUsage:
-    active: true
   RedundantVisibilityModifier:
     active: false
   ReturnCount:
@@ -760,11 +794,6 @@ style:
     excludeGuardClauses: false
   TrailingWhitespace:
     active: false
-  TrimMultilineRawString:
-    active: false
-    trimmingMethods:
-      - 'trimIndent'
-      - 'trimMargin'
   UnderscoresInNumericLiterals:
     active: false
     acceptableLength: 4
@@ -775,14 +804,10 @@ style:
   AbstractClassCanBeInterface:
     active: false
     excludes: ['**/test/**', '**/*Test/**', '**/testFixtures/**', '**/tools/**']
-  UnnecessaryApply:
-    active: true
   UnnecessaryBackticks:
     active: false
   UnnecessaryBracesAroundTrailingLambda:
     active: false
-  UnnecessaryFilter:
-    active: true
   UnnecessaryFullyQualifiedName:
     active: true
     ignoredFullyQualifiedNames:
@@ -795,8 +820,6 @@ style:
   UnnecessaryInheritance:
     active: true
   UnnecessaryInnerClass:
-    active: false
-  UnnecessaryLet:
     active: false
   UnnecessaryParentheses:
     active: false
@@ -822,38 +845,14 @@ style:
   UnusedVariable:
     active: true
     allowedNames: 'ignored|_'
-  UseAnyOrNoneInsteadOfFind:
-    active: true
   UseArrayLiteralsInAnnotations:
-    active: true
-  UseCheckNotNull:
-    active: true
-  UseCheckOrError:
     active: true
   UseDataClass:
     active: false
     allowVars: false
-  UseEmptyCounterpart:
-    active: false
-  UseIfEmptyOrIfBlank:
-    active: false
   UseIfInsteadOfWhen:
     active: false
     ignoreWhenContainingVariableDeclaration: false
-  UseIsNullOrEmpty:
-    active: true
-  UseLet:
-    active: false
-  UseOrEmpty:
-    active: false
-  UseRequire:
-    active: true
-  UseRequireNotNull:
-    active: true
-  UseSumOfInsteadOfFlatMapSize:
-    active: false
-  UselessCallOnNotNull:
-    active: true
   UtilityClassWithPublicConstructor:
     active: true
   VarCouldBeVal:
