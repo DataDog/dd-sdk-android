@@ -70,7 +70,7 @@ internal data class LogsHeavyTrafficScreenState(
 internal class LogsHeavyTrafficViewModel @Inject constructor(
     private val logger: Logger,
     @CoroutineDispatcherQualifier(CoroutineDispatcherType.Default)
-    private val defaultDispatcher: CoroutineDispatcher,
+    defaultDispatcher: CoroutineDispatcher,
     private val navigationManager: LogsHeavyTrafficNavigationManager,
     private val viewModelScope: CoroutineScope
 ) {

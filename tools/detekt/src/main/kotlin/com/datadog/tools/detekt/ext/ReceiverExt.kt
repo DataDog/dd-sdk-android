@@ -136,7 +136,7 @@ private fun KaSession.qualifierName(receiverExpression: KtExpression): String? {
         is KaClassLikeSymbol -> {
             val classId = symbol.classId
             // `String.format()` references the companion object implicitly, report the class itself
-            val qualifierClassId = if (reference.isImplicitReferenceToCompanion()) classId?.outerClassId else classId
+            val qualifierClassId = if (nameExpression.isImplicitReferenceToCompanion) classId?.outerClassId else classId
             qualifierClassId?.asSingleFqName()?.asString()
         }
 

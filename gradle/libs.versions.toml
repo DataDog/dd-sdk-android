@@ -70,7 +70,7 @@ kover = "0.9.8"
 kspTesting = "0.12.1"
 
 # Tools
-detekt = "2.0.0-alpha.6"
+detekt = "2.0.0-alpha.8"
 dokka = "2.2.0"
 ktlint = "2.0.0"
 ktlintGradlePlugin = "15.0.1"
