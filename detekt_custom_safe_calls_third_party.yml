@@ -333,6 +333,9 @@ datadog:
       - "java.io.close()"
       # endregion
       # region Java misc
+      - "java.lang.Character.charCount(kotlin.Int)"
+      - "java.lang.Character.getType(kotlin.Int)"
+      - "java.lang.Character.isAlphabetic(kotlin.Int)"
       - "java.lang.Character.isWhitespace(kotlin.Int)"
       - "java.lang.Class.hashCode()"
       - "java.lang.Class.isInstance(kotlin.Any?)"

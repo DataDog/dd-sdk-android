@@ -42,7 +42,16 @@ internal class RulesRegexTest {
             "a\\sb|a[" + WHITE_SPACE + "]b",
             "[^\\s]|[^" + WHITE_SPACE + "]",
             "(?i:abc)|(?i:[a][b][c])",
-            "(?P<name>x)|(?<name>x)",
+            // A named group becomes a non-capturing group: Java and ICU reject `_`, `.`, `[` and `]` in a name.
+            "(?P<name>x)|(?:x)",
+            "(?<name>x)|(?:x)",
+            "(?P<user_id>a)b|(?:a)b",
+            "(?<user.id[0]>a)|(?:a)",
+            "(?<_>a)(?<é1>b)(?<Ⅻ½>c)|(?:a)(?:b)(?:c)",
+            "(?<\uD835\uDC00>a)|(?:a)",
+            "(?<a>x)(?<A>y)|(?:x)(?:y)",
+            "(?<a>(?<b>x))|(?:(?:x))",
+            "(?i)(?<a>x)y|(?i)(?:[x])[y]",
             "a\\vb|a\\x0Bb",
             "[]a]|[]a]",
             "a+?|a+?",
@@ -100,6 +109,19 @@ internal class RulesRegexTest {
             "(?>a)",
             "(a)\\1",
             "(?<n>a)\\k<n>",
+            // A group name that Rust rejects: empty, not starting with a letter or `_`, with other punctuation, or
+            // used twice.
+            "(?P<>a)",
+            "(?<>a)",
+            "(?<1a>a)",
+            "(?<.a>a)",
+            "(?<[a]>a)",
+            "(?<a-b>a)",
+            "(?<a b>a)",
+            "(?<a\u0301>a)",
+            "(?<a>a)(?<a>b)",
+            "(?P<a>a)|(?<a>b)",
+            "(?<a",
             "a*+",
             "a++",
             "a?+",
@@ -182,6 +204,9 @@ internal class RulesRegexTest {
             "(?i)école|ÉCOLE",
             "(?i)k|\u212A",
             "(?u)\\bmañana\\b|llega mañana temprano",
+            // A named group, whose name Java and ICU would reject.
+            "(?P<user_id>a)b|ab",
+            "^(?<user.id>a)+$|aaa",
             // A literal `}`, which the translation escapes.
             "\\{\"id\":[0-9]+}|{\"id\":42}",
             // Braced escapes, whose closing brace the translation keeps.

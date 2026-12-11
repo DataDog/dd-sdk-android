@@ -24,7 +24,8 @@ import java.util.regex.PatternSyntaxException
  * - The inline flags `u` (Unicode mode, always on) and `U` (swap greed, which does not change whether a pattern
  *   matches) are removed. `(?-u)` (ASCII mode) and the `R` flag (CRLF mode) have no translation, so they are
  *   invalid, as on iOS.
- * - A named group `(?P<name>...)` becomes `(?<name>...)`.
+ * - A named group, `(?P<name>...)` or `(?<name>...)`, becomes a non-capturing group `(?:...)`. Matching never reads
+ *   a group, and Java and ICU reject names that Rust accepts, such as `user_id`.
  * - `\v` becomes the vertical tab, as in Rust: in Java it is a class of vertical whitespace.
  * - A `}` that does not end a repetition or a braced escape (`\p{...}`, `\P{...}`, `\x{...}`) becomes `\}`. Rust and
  *   Java read it as a literal, and Android's ICU engine rejects it.
@@ -38,8 +39,8 @@ import java.util.regex.PatternSyntaxException
  *   several characters and whose simple folding has no other letter, such as `ﬀ`, becomes a case-sensitive group,
  *   `(?-i:ﬀ)`: Rust matches only that letter.
  *
- * Syntax that the Rust crate rejects makes the pattern invalid, as on the server: look-around, atomic groups and
- * backreferences.
+ * Syntax that the Rust crate rejects makes the pattern invalid, as on the server: look-around, atomic groups,
+ * backreferences, and a group name that Rust rejects or that the pattern already has.
  *
  * Patterns compile with [Pattern.UNICODE_CASE], so `(?i)` folds Unicode case like Rust, with [Pattern.UNIX_LINES],
  * so only `\n` ends a line, like Rust, and with [Pattern.UNICODE_CHARACTER_CLASS] where the engine has it, so `\d`,
@@ -86,6 +87,7 @@ private class RustPatternScanner(private val pattern: String) {
 
     private val output = StringBuilder()
     private val scopes = RustFlagScopes(pattern.length)
+    private val captureNames = mutableSetOf<String>()
     private var index = 0
     private var classDepth = 0
     private var afterQuantifier = false
@@ -211,14 +213,19 @@ private class RustPatternScanner(private val pattern: String) {
         }
     }
 
-    /** Copies a group opening, and rejects look-around and atomic groups. A flag group goes to [flagGroup]. */
+    /**
+     * Copies a group opening, and rejects look-around and atomic groups. A named group becomes a non-capturing group,
+     * and is invalid if Rust rejects its name or the pattern already has it. A flag group goes to [flagGroup].
+     */
     private fun group(): Boolean {
         val flags = INLINE_FLAGS.matchAtOrNull(pattern, index)
+        val namedGroup = NAMED_GROUP.matchAtOrNull(pattern, index)
         return when {
             REJECTED_GROUPS.any { pattern.startsWith(it, index) } -> false
-            pattern.startsWith(PYTHON_NAMED_GROUP, index) -> {
+            namedGroup != null -> {
+                val name = namedGroup.groupValues[1]
                 scopes.open()
-                replace("(?<", PYTHON_NAMED_GROUP.length)
+                isCaptureName(name) && captureNames.add(name) && replace("(?:", namedGroup.value.length)
             }
             flags != null && flags.groupValues[1].isNotEmpty() -> flagGroup(flags)
             else -> {
@@ -313,12 +320,21 @@ private class RustPatternScanner(private val pattern: String) {
         const val RUST_WHITE_SPACE = "\t\n\u000B\u000C\r \u0085        " +
             "         　"
 
-        const val PYTHON_NAMED_GROUP = "(?P<"
-
         // `x` is removed because the translation handles extended mode itself.
         const val REMOVED_FLAGS = "uUx"
 
         val INLINE_FLAGS = Regex("\\(\\?([a-zA-Z-]*)([:)])")
+
+        // A named group, in both spellings of Rust. The name ends at the first `>`, as in Rust.
+        val NAMED_GROUP = Regex("\\(\\?P?<([^>]*)>")
+
+        // The general categories of numbers, which Rust's `char::is_numeric` accepts: Nd, Nl and No.
+        val NUMBER_CATEGORIES = setOf(
+            Character.DECIMAL_DIGIT_NUMBER.toInt(),
+            Character.LETTER_NUMBER.toInt(),
+            Character.OTHER_NUMBER.toInt()
+        )
+
         val ASCII_CLASS = Regex("\\[:(\\^?)([a-z]+):]")
 
         // The closing `}` is escaped: Android's ICU engine rejects a bare one, so this class would fail to load.
@@ -359,6 +375,28 @@ private class RustPatternScanner(private val pattern: String) {
                 offset++
             }
             return if (end > start && value in 0..Char.MAX_VALUE.code) value.toChar() else null
+        }
+
+        /**
+         * Whether [name] is a group name for Rust: a letter or `_`, then letters, digits, `_`, `.`, `[` or `]`. A
+         * letter is a character of the Unicode `Alphabetic` property, and a digit one of the number categories, as
+         * for Rust's `char::is_alphabetic` and `char::is_numeric`.
+         */
+        fun isCaptureName(name: String): Boolean {
+            var offset = 0
+            var isValid = name.isNotEmpty()
+            while (isValid && offset < name.length) {
+                @Suppress("UnsafeThirdPartyFunctionCall") // Safe: offset is an index of name
+                val codePoint = Character.codePointAt(name, offset)
+                isValid = when {
+                    codePoint == '_'.code || Character.isAlphabetic(codePoint) -> true
+                    offset == 0 -> false
+                    codePoint == '.'.code || codePoint == '['.code || codePoint == ']'.code -> true
+                    else -> Character.getType(codePoint) in NUMBER_CATEGORIES
+                }
+                offset += Character.charCount(codePoint)
+            }
+            return isValid
         }
 
         /** `\s` or `\S`, outside a class or as part of one. */
