@@ -314,15 +314,27 @@ internal class RulesEvaluatorAllocationsTest {
     }
 
     @ParameterizedTest(name = "value {0}")
-    @ValueSource(doubles = [1_152_921_504_606_846_976.0, -9_007_199_254_740_994.0, 1e20])
+    @ValueSource(
+        doubles = [1_152_921_504_606_846_976.0, -9_007_199_254_740_994.0, 1e20, 1e64, -1e300, Double.MAX_VALUE]
+    )
     fun `M read the Double W evaluate() {whole numeric value of 2^53 or more}`(value: Double) {
         // When
         val evaluation = numericFlag(value).evaluator().evaluate(FLAG, 0.0, context(), NOW_MS)
 
         // Then
-        // FlagValueConverter reads a whole value of 2^53 or more only when its text is the exact value of the Double.
+        // The configuration holds a Double, which a Double read returns, like the browser SDK and the server. The
+        // text of a value above 64 digits, such as 1e300, is not its exact value, so FlagValueConverter rejects it.
         assertThat(evaluation.errorCode).isNull()
         assertThat(evaluation.value).isEqualTo(value)
+    }
+
+    @Test
+    fun `M fail with type mismatch W evaluate() {whole numeric value above Int read as Int}`() {
+        // When
+        val evaluation = numericFlag(1e300).evaluator().evaluate(FLAG, 0, context(), NOW_MS)
+
+        // Then
+        assertThat(evaluation.errorCode).isEqualTo(RulesErrorCode.TYPE_MISMATCH)
     }
 
     @Test

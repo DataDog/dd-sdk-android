@@ -463,6 +463,7 @@ datadog:
       - "kotlin.Result.getOrElse(kotlin.Function1)"
       - "kotlin.Result.map(kotlin.Function1)"
       - "kotlin.Result.onFailure(kotlin.Function1)"
+      - "kotlin.Result.success(kotlin.Any)"
       # endregion
       # region Kotlin Collections
       - "kotlin.Array.all(kotlin.Function1)"
