@@ -82,7 +82,7 @@ val flagsConfig = FlagsConfiguration.Builder()
     .build()
 ```
 
-With `trackExposures(false)`, the SDK sends no exposure events to Datadog. It still records which exposures it has seen, so that the OpenFeature `ExposureHook` reports correct exposure decisions. See [Exposures in your own data store](../dd-sdk-android-flags-openfeature/README.md#exposures-in-your-own-data-store).
+With `trackExposures(false)`, the SDK sends no exposure events to Datadog. The OpenFeature `ExposureHook` still reports correct exposure decisions. See [Exposures in your own data store](../dd-sdk-android-flags-openfeature/README.md#exposures-in-your-own-data-store).
 
 To stop tracking for one client only, for example a client that previews flag values, set the options on its builder:
 
@@ -93,10 +93,7 @@ val previewClient = FlagsClient.Builder("preview")
     .build()
 ```
 
-- `trackExposures(false)`: Evaluations through this client are not exposures. The SDK sends no exposure events for them and records nothing for deduplication, so a later evaluation through another client still sends its exposure.
-- `trackEvaluations(false)`: The client sends no evaluation telemetry and adds no RUM feature flag evaluations.
-
-These options can turn off tracking that `FlagsConfiguration` turns on, but they never turn on tracking that `FlagsConfiguration` turns off. Set them before you build the client. A client name that is already registered keeps its original options, so use a separate client name for each set of options.
+These client options can only turn off tracking that `FlagsConfiguration` turns on. A client name that is already registered keeps its original options, so use a separate client name for each set of options.
 
 #### Configure custom endpoints
 
@@ -111,7 +108,7 @@ val flagsConfig = FlagsConfiguration.Builder()
 
 #### Load only selected flags
 
-To load only the flags that your app uses, set a flag selection. The SDK sends it with the flag request, and the server returns only the flags that have any of the tags or whose key matches any of the key patterns:
+To load only the flags that your app uses, set a flag selection. The server returns only the flags that have any of the tags or whose key matches any of the key patterns:
 
 ```kotlin
 val flagsConfig = FlagsConfiguration.Builder()
@@ -122,12 +119,12 @@ val flagsConfig = FlagsConfiguration.Builder()
     .build()
 ```
 
-- Tags match exactly and are case-sensitive. A key pattern matches the whole flag key, and only `*` is a wildcard.
-- Each list accepts at most 31 values, and each value is at most 200 UTF-8 bytes. The SDK does not send a selection that is over a limit. It logs an error and loads the full flag configuration.
-- When the server applies the selection, evaluating a flag outside it returns the default value with `ErrorCode.FLAG_NOT_FOUND`.
-- The flag selection is fixed when the Flags feature is enabled and applies to every `FlagsClient`. Flags cached under a different selection are not loaded at startup; until the next successful fetch, a client starts without cached flags.
-- If the server ignores a selection, the SDK loads the full flag configuration and logs an error with the reason. A reason that the SDK does not know is reported as `unknown`.
-- With a custom flag endpoint, the proxy must forward the `DD-Flag-Selection-Ignored` response header. Otherwise, the SDK cannot report a selection that the server ignored.
+- Tags match exactly. A key pattern matches the whole flag key, and only `*` is a wildcard.
+- Each list accepts at most 31 values of at most 200 UTF-8 bytes each. If the selection is over a limit, the SDK logs an error and loads all flags.
+- Evaluating a flag outside the selection returns the default value with `ErrorCode.FLAG_NOT_FOUND`.
+- The selection applies to every `FlagsClient`.
+
+See the `flagSelection` KDoc for the complete rules.
 
 #### Limit the age of served flags
 
@@ -204,43 +201,14 @@ client.setEvaluationContext(
 )
 ```
 
-Your backend signs the token for the requested subject and environment. Keep the private signing key on the backend.
-Before the token expires, call `setEvaluationContext` again with the complete context and a new token. Changing only
-the token triggers a full assignment download. To remove the token, omit `dd_assignment_token` or set it to an empty
-string. The SDK does not restore an earlier token.
+- Your backend signs the token. Keep the private signing key on the backend.
+- Before the token expires, call `setEvaluationContext` again with the complete context and a new token.
+- With a custom flag endpoint, the proxy must forward the `DD-Assignment-Token` header.
+- While a token is set, cached assignments for a different targeting key are not used. Until the download succeeds,
+  evaluation returns the default value with `ErrorCode.GENERAL`.
 
-The SDK sends the token only in the reserved `DD-Assignment-Token` request header. It removes
-`dd_assignment_token` from targeting attributes, persisted assignment context, exposure data, evaluation telemetry,
-and SDK logs.
-
-With a custom flag endpoint, the proxy must forward the `DD-Assignment-Token` header.
-
-The SDK does not parse the token or validate its claims. The assignment endpoint validates its signature, expiration,
-and other claims, so validation does not depend on the device clock. The token must contain only printable ASCII
-characters and no whitespace. If the value is unusable, the SDK omits it, logs a fixed warning that does not include
-the value, and sends the request without a token.
-
-A usable token establishes a **subject boundary** for its targeting key as soon as the SDK accepts the context update:
-
-- Retained assignments for a different targeting key are unavailable while the assignment download is in progress and
-  after the download fails. Evaluation returns the application default with `ErrorCode.GENERAL`.
-- Retained assignments for the same targeting key remain available as a fallback. The fallback keeps the context that
-  was used to download the assignments, and the client state changes to `Stale`.
-- [Experimentation opt-out modes](#exclude-a-subject-from-experimentation) still require an exact context match.
-
-The SDK also establishes a subject boundary when the server returns an HTTP 401 response with the JSON:API error code
-`ASSIGNMENT_AUTHORIZATION_FAILED`, even if the request had no token. The context callback receives
-`FlagsAssignmentAuthorizationException` for this rejection. An eligible same-subject fallback remains available and
-keeps the client `Stale`, but the callback still reports the failed refresh. Removing a token or retrying does not
-restore another subject's assignments. A successful download or an eligible same-subject fallback clears the boundary.
-The SDK does not automatically refresh tokens, retry the update, or verify signed assignment responses.
-
-Without a token or an `ASSIGNMENT_AUTHORIZATION_FAILED` rejection, the SDK does not establish a subject boundary, and
-evaluation works the same as in environments that do not require subject authorization. Missing, empty, and unusable
-token values do not establish a boundary.
-
-**Note**: `ErrorCode.GENERAL` is a public enum constant. Exhaustive Kotlin `when` expressions over `ErrorCode` must
-handle it.
+The SDK sends the token only in the request header and does not validate it. See the `EvaluationContext.attributes`
+KDoc for the complete rules.
 
 ### Exclude a subject from experimentation
 
@@ -269,61 +237,23 @@ client.setEvaluationContext(
 )
 ```
 
-`setEvaluationContext` is asynchronous. A success callback means that fresh assignments are ready. A failure callback
-can accompany the `Stale` state when eligible cached assignments remain available; inspect `client.state` before
-deciding whether to continue using cached values.
-Callbacks run on a background thread. Dispatch UI changes to the main thread.
-A newer context can replace the assignments before a callback runs. In enabled modes, a request replaced
-before its result is processed fails with `FlagsContextSupersededException`, unless its timeout already completed it.
-Treat this exception as cancellation. OpenFeature maps it to coroutine cancellation instead of a provider error.
-This applies whether the superseded fetch succeeds or fails. A result processed before replacement keeps its original outcome.
-In `DISABLED`, previous assignments remain available and superseded requests retain their ordinary completion behavior.
-
 | Mode | Behavior when the subject timestamp is present |
 | --- | --- |
 | `DISABLED` (default) | Ignore the timestamp. |
 | `IMMEDIATE` | Exclude all experiment allocations, including experiments already in progress. |
 | `FUTURE_EXPERIMENTS_ONLY` | Continue experiments activated before the timestamp. Exclude newer experiments and those with unknown activation times. |
 
-Provide the customer's stored opt-out timestamp in the format below. Do not replace it with the current time on each launch.
-In `IMMEDIATE` mode, any valid timestamp, including a future timestamp, excludes the subject from experiments now.
-In `FUTURE_EXPERIMENTS_ONLY` mode, a future timestamp keeps experiments activated before that timestamp eligible.
-Omit the attribute to permit experimentation.
-Invalid timestamps return application defaults with `INVALID_CONTEXT` and do not send an assignment request.
-An absent timestamp sends an ordinary assignment request without `evaluation_options`, including in enabled modes.
+- Provide the stored opt-out timestamp of the subject in ISO 8601 format with a `Z` or `±HH:mm` offset. Do not
+  replace it with the current time on each launch. Omit the attribute to permit experimentation.
+- An invalid timestamp returns default values with `ErrorCode.INVALID_CONTEXT`.
+- In an enabled mode, call `setEvaluationContext` at startup. Until assignments for that context are available,
+  evaluation returns default values with `ErrorCode.PROVIDER_NOT_READY`.
+- Callbacks run on a background thread. If a newer context replaces the request, the callback fails with
+  `FlagsContextSupersededException`. Treat it as cancellation.
+- With a custom flag endpoint, the proxy must keep `data.attributes.evaluation_options` in requests and responses.
+- Immediate withdrawal can change the experience of an enrolled subject. Account for this change in experiment analysis.
 
-Timestamps use Gregorian calendar dates with years `0000` through `9999`, both before and after UTC normalization.
-Use `YYYY-MM-DDTHH:mm:ss`, optional fractional seconds, and `Z` or a numeric `±HH:mm` offset
-(hours `00`–`23`, minutes `00`–`59`). Lowercase `t` and `z` are accepted. Fractions beyond nine digits
-are truncated without rounding, and comparisons preserve nanosecond precision. Leap seconds, invalid dates,
-whitespace and named timezones are rejected.
-
-The backend skips experiment allocations and continues through ordinary feature allocations.
-The SDK requires the backend to acknowledge exclusion before using the response.
-When the subject has no effective opt-out policy, responses explicitly marked as filtered are rejected.
-Future mode requires the matching mode and exact cutoff in the acknowledgement.
-In either enabled mode, assignments from a different context are unavailable, including for subjects without the timestamp attribute.
-At startup, call `setEvaluationContext` with the matching context before the client can use persisted assignments.
-Until matching assignments are available, evaluation returns the application default with `PROVIDER_NOT_READY`.
-A malformed timestamp returns `INVALID_CONTEXT` instead. With `DISABLED`, persisted and previous assignments remain available.
-Previously accepted assignments can be reused only for the same context, cutoff, and mode.
-Each mode retains a separate disk cache. Changing modes does not delete another mode's cache.
-Switching back can reuse that mode's older snapshot. In `DISABLED`, it is served as soon as persisted state loads,
-for whichever subject it belonged to, until a successful context fetch replaces it. A failed fetch keeps it.
-Call `setEvaluationContext` for the active subject; mode changes do not provide cache eviction.
-`onFirstFlags` can report cached keys before an enabled-mode client has a matching requested context.
-Those keys do not indicate readable values, and setting the context does not emit a second first-flags notification.
-Evaluation telemetry is independent of experimentation opt-out.
-Enable this option only after acknowledgement, ordinary fallback, and activation metadata are available on the customer's site.
-If you use `useCustomFlagEndpoint`, the endpoint must preserve `data.attributes.evaluation_options` in both
-requests and responses. Missing acknowledgement causes defaults for opted-out subjects without matching cached assignments.
-Without acknowledgement or matching cached assignments, evaluation returns defaults with `PROVIDER_NOT_READY`.
-A later successful `setEvaluationContext` call recovers the client. The SDK does not retry this operation automatically.
-
-`ErrorCode.INVALID_CONTEXT` is a new public enum constant. Exhaustive Kotlin `when` expressions must handle it.
-The context callback reports malformed timestamps through `FlagsInvalidContextException`.
-
-Immediate withdrawal can change an enrolled subject's experience. Account for this change in experiment analysis.
+See the `ExperimentationOptOutMode` and `EvaluationContextCallback` KDoc for the complete rules.
 
 ### Control evaluation telemetry
 
@@ -341,15 +271,9 @@ val client = FlagsClient.Builder("app")
 client.setEvaluationTelemetryOptOut(customerOptedOut)
 ```
 
-When `customerOptedOut` is `true`, the client suppresses new evaluation events, counts, and automatic RUM flag annotations. Flag values and exposure logging remain unchanged.
+When `customerOptedOut` is `true`, the client stops new evaluation events, counts, and automatic RUM flag annotations. Flag values and exposure logging do not change. Set it to `false` to resume evaluation telemetry.
 
-The native targeting context contains strings. Use the typed setter above; a string `"true"` in the context does not activate opt-out. The [OpenFeature provider](../dd-sdk-android-flags-openfeature/README.md#control-evaluation-telemetry) accepts a boolean context attribute instead.
-
-The `dd_evaluation_telemetry_opt_out` context attribute remains available for targeting and exposure reporting. Changing it through `setEvaluationContext` uses the normal assignment refresh path. Targeting rules can change assignments, and normal exposure deduplication applies.
-
-The setter applies locally without fetching assignments or clearing cached values. Update the decision when the subject or your policy changes. Set it to `false` to resume evaluation telemetry. Activation defaults to disabled. Each named client retains its original configuration.
-
-Previously recorded events, existing RUM annotations, manual annotations, and unrelated telemetry remain unchanged. Exposure events can still contain subject data. This control does not replace SDK tracking consent.
+Use the typed setter. A string `"true"` in the evaluation context does not turn on opt-out. The [OpenFeature provider](../dd-sdk-android-flags-openfeature/README.md#control-evaluation-telemetry) accepts a boolean context attribute instead. This control does not replace SDK tracking consent.
 
 ### Set evaluation context
 
@@ -407,7 +331,7 @@ val maxRetries = client.resolveIntValue("max-retry-count", 3)
 val discountPercentage = client.resolveDoubleValue("discount-rate", 0.0)
 ```
 
-Any numeric flag can be read with either method. `resolveIntValue` returns the value only when it is a whole number within `Int` range, such as `5` or `5.0`. Otherwise, it returns the default value: `resolve()` reports `TYPE_MISMATCH` when the value is fractional, such as `1.2`, or outside `Int` range, such as `2147483648`, and `PARSE_ERROR` when the value can't be parsed. To bound parsing work, a value longer than 64 characters is not parsed unless it is a plain integer within `Int` range, so it reports `PARSE_ERROR`. `resolveDoubleValue` returns a fractional value as the nearest `Double`, such as `1.2`. It returns a whole value only when the `Double` has exactly that value. For other whole values, such as `9007199254740993` or `1e300`, `resolve()` reports `TYPE_MISMATCH`. It also reports `TYPE_MISMATCH` for a nonzero value that rounds to zero, such as `1e-400`. `NaN` and `Infinity` report `PARSE_ERROR`. The same applies to a value longer than 64 characters whose `Double` is zero or 2^53 or more in magnitude.
+Any numeric flag can be read with either method. `resolveIntValue` returns the value only when it is a whole number within `Int` range, such as `5` or `5.0`. `resolveDoubleValue` returns the nearest `Double`, and returns a whole value only when the `Double` has exactly that value. Otherwise, both methods return the default value, and `resolve()` reports `TYPE_MISMATCH` or `PARSE_ERROR`.
 
 **Structured flags**
 ```kotlin
@@ -493,9 +417,8 @@ val analyticsClient = FlagsClient.get("analytics")
 
 ### Wait for the first flags
 
-`client.onFirstFlags` notifies each registration once, when the client installs its first flags from disk
-cache or the network. This is one notification per registration, containing all keys in that first
-accepted configuration (possibly empty), not one callback per flag or an inventory of all server-side flags.
+`client.onFirstFlags` notifies each registration once, when the client installs its first flags from the disk
+cache or the network. The event contains all keys of that first configuration, which can be empty.
 For an Activity that owns a `client`:
 
 ```kotlin
@@ -517,60 +440,26 @@ override fun onDestroy() {
 }
 ```
 
-- An available first result replays from retained memory without I/O, synchronously before registration
-  returns. Pending callbacks run
-  on a dedicated background thread. Dispatch UI work to the main thread.
-- Every registration receives the retained first result, even after later updates. Evaluations read
-  current flags, which may have changed since the event. Delivery order across registrations is not
-  guaranteed: a later registration may be notified before an earlier pending one.
-- Missing or unreadable cache and malformed network responses do not trigger the callback. A valid
-  empty configuration does trigger it with an empty key list.
-- Unsubscription is thread-safe and idempotent and releases pending captures. A callback already
-  claimed for delivery may still run; cancellation does not interrupt it or undo synchronous replay.
-- This is not a readiness signal. In enabled opt-out modes, cached keys can arrive before any flags are readable.
-  Call `setEvaluationContext` and use `client.state` to track readiness. No second first-flags event follows context registration.
-- Ordinary callback exceptions are logged and isolated.
-
-Use `client.onFirstFlags { event -> ... }` from Kotlin or
-`client.onFirstFlags(event -> { ... })` from Java. The client retains the first installed keys
-and creates a separate event with a key-list copy for each delivery. Evaluations inside the callback
-read its current flags. Custom `FlagsClient` implementations
-must implement `onFirstFlags`; Kotlin interface delegation forwards it to the delegate.
-
-The listener and subscription are Kotlin functional interfaces: `FlagsClientEventListener.onEvent`
-and `FlagsSubscription.unsubscribe`.
-`FlagsClientEvent` is constructed internally by the SDK, snapshots its key list, and currently supports
-`CONFIGURATION_CHANGED`. Applications receive events through the listener.
+- If the first flags are already available, the callback runs before `onFirstFlags` returns. Otherwise, it runs on a
+  background thread. Dispatch UI work to the main thread.
+- Unsubscribe when the owner is destroyed, to release the callback.
+- This is not a readiness signal. Call `setEvaluationContext` and use `client.state` to track readiness.
 
 The [Kotlin sample](../../sample/kotlin/src/main/kotlin/com/datadog/android/sample/SampleApplication.kt)
 registers an application-lifetime callback, logs keys, and evaluates `"my-flag-key"` with default `false`.
 
 ## Evaluation telemetry privacy
 
-Evaluation telemetry protects targeting keys by default. Only a literal boolean `true` in the
-assignment response's `data.attributes.observeFullEvaluationData` enables raw targeting keys.
-Absent, false, null, or malformed consent values keep protection enabled without rejecting the
-assignments. Consent is cached with the assignments and changes on normal configuration refresh.
-Evaluations queued before a refresh retain the consent of the configuration they used.
-Experimentation opt-out does not change this consent setting. Errors for a pending or invalid
-requested context use consent from the latest accepted assignments response and the requested
-subject's targeting key. Before any accepted configuration is available, protection defaults to enabled.
-
-Protected nonempty targeting keys are SHA-256 hashes of the exact UTF-8 text, prefixed with
-`sha256_`. Empty keys remain empty; missing keys and malformed Unicode are omitted without losing
-the evaluation in both consent modes. Valid Unicode is preserved exactly, without normalization.
-Android continues to omit `context.evaluation` in both modes. The consent setting does
-not change evaluation inputs, assignment requests, exposure events, or RUM integration.
-
-Evaluation telemetry error messages contain stable error codes in both consent modes, with
-`GENERAL` for unknown failures. `trackEvaluations(false)` disables this track. Assignment `doLog`
-controls exposures independently.
+By default, evaluation telemetry contains a SHA-256 hash of the targeting key, not the key itself. The SDK sends raw
+targeting keys only when the assignment response allows full evaluation data. This setting does not change
+evaluation inputs, assignment requests, exposure events, or the RUM integration. `trackEvaluations(false)` turns off
+evaluation telemetry.
 
 ## Usage attribution
 
 Flag requests send the SDK's `service` in the `dd-service` header, so Usage Attribution can split Feature Flags
 usage by `service`. It is the same service RUM reports: the one set in the core `Configuration`, or else the
-package name. A service that is not a valid HTTP header value is not sent, and the request still goes out.
+package name.
 
 ## Integration with RUM
 
@@ -602,61 +491,3 @@ For more information on Feature Flags in Datadog, see the [official Feature Flag
 
 [1]: https://docs.datadoghq.com/real_user_monitoring/application_monitoring/android/setup
 [2]: https://docs.datadoghq.com/getting_started/feature_flags/
-
-## Shared precomputed response tests
-
-The Flags module uses the JSON contract from [ffe-system-test-data](https://github.com/DataDog/ffe-system-test-data/tree/main/precomputed-assignments).
-This keeps response behavior consistent across mobile SDKs. The snapshot is test data only.
-It adds no runtime dependency and requires no Git submodule.
-
-`ci/feature-flags-precomputed-fixtures.json` lists the upstream sources. Each source has its own path, destination, format and pinned commit, so later fixture sets reuse the same pipeline. The `precomputed-assignments` source is read from the git-ignored `reliability/single-fit/flags/src/test/resources/precomputed` folder. `SOURCE.json` in each destination records the source commit, the source path and file map, and the file digests. If the path or file map changes, the next run imports the source again.
-The runner discovers all nested JSON cases through the generated index.
-Adding a case requires an upstream fixture change and a pin update. It requires no runner or filename-list change.
-Missing or empty fixtures fail the suite. Shared `_include` and `_skip` fields describe API applicability.
-Do not add local exclusions to hide failures.
-
-Numeric behavior follows the [shared numeric contract](https://github.com/DataDog/ffe-system-test-data/blob/main/precomputed-assignments/README.md#mobile-conformance-and-numeric-types).
-The SDK keeps each numeric token as written in the response, also in the cache. An Int read of a fractional token, such as `4503599627370497.5` or `1.00000000000000001`, returns the default with `TYPE_MISMATCH`.
-Assignment snapshots for cross-platform bridges omit a numeric assignment that no Int or Double read accepts, such as `1e400`, `1e-400`, or `100000000000000000001`.
-Plaintext flag keys match exactly, without Unicode normalization. Exposure and evaluation events use the key that the caller passed.
-The native context API requires a string targeting key. Fixtures with `targetingKey: null` must declare this platform in `_skip` upstream; the runner reports an actionable fixture error if an applicable case violates that requirement.
-
-Upstream CI requires a generated obfuscated companion for each applicable plain fixture. It rejects missing, stale, or orphaned companions. Edit the plain case upstream and regenerate; do not maintain two sets of expectations. Dedicated malformed-encoding cases and fixed digest vectors remain separate.
-
-Cases cover values, defaults, errors, reasons, variants, emission gates, duplicate evaluations, and numeric boundaries.
-Obfuscation cases cover fixed digests, salts, Unicode, whitespace, malformed metadata, and plaintext event identity.
-The suite uses the feature integration harness. It feeds the fixture response, with its numeric tokens and `observeFullEvaluationData` value, through the real download, parse, and persistence path. Each valid fixture also runs after cache restoration without networking. It checks public getters, response rejection, and real exposure and evaluation records.
-Matchers compare JSON types strictly: `true` does not match `1`. A `_count` that is not a positive integer fails the test.
-The suite prints a report with the fixture revision, the executed evaluations, and the exclusions.
-
-Run from the repository root:
-
-```sh
-./gradlew :reliability:single-fit:flags:testReleaseUnitTest --tests '*CanonicalPrecomputedTest*'
-python3 ci/test-sync-feature-flags-precomputed-fixtures.py
-```
-
-The `pullFeatureFlagsFixtures` task runs only before unit-test resources are processed. It fetches the pinned commit and verifies its digests. When the local snapshot already matches the pin, it only verifies, without networking.
-Each fetch attempt has a timeout, and a failed attempt is retried. The task has a 10-minute timeout.
-The snapshot check ignores `.DS_Store` files. Any other file that is not in the snapshot fails the check.
-
-Move the pin to a reviewed upstream commit:
-
-```sh
-python3 ci/sync-feature-flags-precomputed-fixtures.py --update --ref <full-upstream-sha>
-```
-
-The importer copies committed bytes, regenerates the index, and removes deleted cases.
-It preserves Unity asset GUIDs where applicable. Do not edit fetched JSON or its checksums.
-Use `--update --source <local-checkout> --ref <commit>` to test an upstream fixture branch before publication.
-`--verify` checks that the local snapshot matches the pin without networking.
-
-The weekly `Feature flags precomputed fixtures` workflow opens a draft update PR that moves the pin when fixture content changes.
-It runs only in `DataDog/dd-sdk-android`, not in forks.
-Scheduled and manual updates on `develop` share one concurrency group.
-It requests a short-lived write token only when the pin changed. The token is restricted to the default branch and this workflow.
-If PR creation fails, the workflow retains the signed update branch for inspection and recovery.
-A PR that changes only the pin runs the `test:single-fit-flags` GitLab job, which runs this suite.
-It waits when an update PR is already open. Normal SDK CI must pass before merge.
-Merge the upstream fixture contract before merging its consumer PRs.
-The update workflow never merges or publishes an SDK release.

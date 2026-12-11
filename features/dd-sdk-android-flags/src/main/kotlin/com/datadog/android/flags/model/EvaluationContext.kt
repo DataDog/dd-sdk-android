@@ -40,6 +40,17 @@ data class EvaluationContext(
      * and other types to strings before passing them to the context.
      *
      * Example: `mapOf("email" to "user@example.com", "age" to "25", "premium" to "true")`
+     *
+     * The reserved `dd_assignment_token` attribute carries a subject authorization token from your backend.
+     * The SDK sends it only in the `DD-Assignment-Token` request header, so a custom flag endpoint must forward
+     * that header. The SDK removes the attribute from targeting attributes, persisted assignment context,
+     * exposure data, evaluation telemetry and SDK logs. The SDK does not parse the token or validate its claims.
+     * A token that is empty, or that contains characters other than printable ASCII without whitespace, is
+     * omitted. To refresh or remove the token, set the complete context again; the SDK does not restore an
+     * earlier token. A usable token, or an HTTP 401 response with the `ASSIGNMENT_AUTHORIZATION_FAILED` error
+     * code, makes retained assignments for a different targeting key unavailable until a download succeeds.
+     * Evaluation then returns the default value with [ErrorCode.GENERAL]. Retained assignments for the same
+     * targeting key stay available, and the client state is [FlagsClientState.Stale].
      */
     val attributes: Map<String, String> = emptyMap()
 ) {

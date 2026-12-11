@@ -188,7 +188,7 @@ To create a pull request:
 1. **Fork the repository** from https://github.com/DataDog/dd-sdk-android ;
 2. **Make any changes** for your patch;
 3. **Write tests** that demonstrate how the feature works or how the bug is fixed;
-4. **Update any documentation**, especially for new features. It can be found either in the `docs` folder of this repository, or in [documentation repository](https://github.com/DataDog/documentation);
+4. **Update any documentation**, especially for new features. It can be found either in the `docs` folder of this repository, or in [documentation repository](https://github.com/DataDog/documentation). Keep module READMEs in the [module README scope](#module-readme-scope);
 5. **Submit the pull request** from your fork back to this [repository](https://github.com/DataDog/dd-sdk-android).
 
 
@@ -204,6 +204,28 @@ requests must:
 Make sure that your code is clean and readable, that your commits are small and
 atomic, with a proper commit message. We tend to use 
 [gitmoji](https://gitmoji.carloscuesta.me/), but this is not mandatory.
+
+### Module README scope
+
+A module README, such as `features/*/README.md` or `integrations/*/README.md`, is a short
+overview for customers. Keep it to these topics:
+
+- What the feature does.
+- How to add, enable and configure it.
+- One short code example for each main option.
+- The main rules that a customer must know to use the feature correctly.
+
+Do not put these topics in a module README:
+
+- Implementation details, such as cache, threading or request internals.
+- Edge-case state transitions and race behavior.
+- Change history, such as notes that an API or enum constant is new.
+- Contributor procedures, such as test fixtures or CI jobs.
+
+Put API behavior and edge cases in the KDoc of the related public API. Put implementation
+details in code comments. Put contributor procedures in this guide or in the README of the
+test or tool module that owns them. When you remove a rule from a README, make sure that
+the KDoc or the code comments still state it.
 
 ### Handoff to human review
 
