@@ -694,6 +694,50 @@ internal class ExposureCacheTest {
 
     // endregion
 
+    // region clearAllData
+
+    @Test
+    fun `M not write the cleared entries back W record() {after clearAllData()}`() {
+        // Given
+        val cleared = ExposureCacheEntry(fakeKey, fakeValue)
+        val recorded = ExposureCacheEntry(fakeKey + 1, fakeValue)
+        testedCache.record(cleared)
+        runScheduledWrites()
+
+        // When
+        testedCache.clearAllData()
+        // The SDK core deletes the persisted entries after the feature's clear.
+        fakeDataStore.clearAllData()
+        testedCache.record(recorded)
+        runScheduledWrites()
+
+        // Then
+        assertThat(storedEntries()).containsExactly(recorded)
+        assertThat(testedCache.record(cleared)).isFalse()
+    }
+
+    @Test
+    fun `M drop the persisted entries of a load in progress W clearAllData()`() {
+        // Given
+        val persisted = ExposureCacheEntry(fakeKey, fakeValue)
+        val recorded = ExposureCacheEntry(fakeKey + 1, fakeValue)
+        createCache().record(persisted)
+        runScheduledWrites()
+        fakeDataStore.deferOperations = true
+        testedCache = createCache()
+        testedCache.record(recorded)
+
+        // When
+        testedCache.clearAllData()
+        fakeDataStore.runPendingOperations()
+
+        // Then
+        assertThat(testedCache.contains(persisted)).isFalse()
+        assertThat(testedCache.contains(recorded)).isFalse()
+    }
+
+    // endregion
+
     // region Scope
 
     @Test
