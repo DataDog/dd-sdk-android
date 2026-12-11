@@ -477,6 +477,16 @@ internal class StandaloneTrackerTest {
         verifyNoInteractions(mockWriter)
     }
 
+    @Test
+    fun `M clear the exposure cache W clearAllData()`() {
+        // When
+        createTracker().clearAllData()
+
+        // Then
+        verify(mockExposureCache).clearAllData()
+        verifyNoInteractions(mockWriter)
+    }
+
     private fun createTracker(
         trackExposures: Boolean = true,
         trackEvaluations: Boolean = true,

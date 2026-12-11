@@ -367,6 +367,25 @@ internal class FlagsFeatureTest {
     }
 
     @Test
+    fun `M clear the standalone tracker W clearAllData()`(@Mock mockStandaloneTracker: StandaloneTracker) {
+        // Given
+        testedFeature.onInitialize(mockContext)
+        testedFeature.standaloneTracker = mockStandaloneTracker
+
+        // When
+        testedFeature.clearAllData()
+
+        // Then
+        verify(mockStandaloneTracker).clearAllData()
+    }
+
+    @Test
+    fun `M not throw W clearAllData() {not initialized}`() {
+        // When / Then
+        assertDoesNotThrow { testedFeature.clearAllData() }
+    }
+
+    @Test
     fun `M not throw W onConsentUpdated() {not initialized}`(forge: Forge) {
         // When / Then
         assertDoesNotThrow {

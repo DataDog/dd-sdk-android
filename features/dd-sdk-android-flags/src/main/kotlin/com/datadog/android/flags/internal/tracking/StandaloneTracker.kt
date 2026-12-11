@@ -51,6 +51,9 @@ internal class StandaloneTracker(
     fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) =
         exposureCache.onConsentUpdated(previousConsent, newConsent)
 
+    /** @see ExposureCache.clearAllData */
+    fun clearAllData() = exposureCache.clearAllData()
+
     /**
      * @return true when this exposure repeats a recorded one, false when it is new, or null when [flag] is not an
      * exposure. It records nothing and sends nothing.
