@@ -6,7 +6,6 @@
 
 package com.datadog.android.log.internal.domain
 
-import android.util.Log
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.AccountInfo
 import com.datadog.android.api.context.DatadogContext
@@ -20,7 +19,7 @@ import com.datadog.android.internal.rum.rumContext
 import com.datadog.android.internal.utils.loggableMessage
 import com.datadog.android.internal.utils.loggableStackTrace
 import com.datadog.android.log.LogAttributes
-import com.datadog.android.log.Logger
+import com.datadog.android.log.LogLevel
 import com.datadog.android.log.internal.utils.buildLogDateFormat
 import com.datadog.android.log.model.LogEvent
 import java.util.Date
@@ -39,7 +38,7 @@ internal class DatadogLogGenerator(
 
     @Suppress("LongParameterList")
     override fun generateLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         throwable: Throwable?,
         attributes: Map<String, Any?>,
@@ -95,7 +94,7 @@ internal class DatadogLogGenerator(
     }
 
     override fun generateLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         errorKind: String?,
         errorMessage: String?,
@@ -150,7 +149,7 @@ internal class DatadogLogGenerator(
 
     @Suppress("LongParameterList")
     private fun internalGenerateLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         error: LogEvent.Error?,
         attributes: Map<String, Any?>,
@@ -390,17 +389,16 @@ internal class DatadogLogGenerator(
         return combinedAttributes
     }
 
-    private fun resolveLogLevelStatus(level: Int): LogEvent.Status {
+    private fun resolveLogLevelStatus(level: LogLevel): LogEvent.Status {
         return when (level) {
-            Log.ASSERT -> LogEvent.Status.CRITICAL
-            Log.ERROR -> LogEvent.Status.ERROR
-            Log.WARN -> LogEvent.Status.WARN
-            Logger.NOTICE -> LogEvent.Status.NOTICE
-            Log.INFO -> LogEvent.Status.INFO
-            Log.DEBUG -> LogEvent.Status.DEBUG
-            Log.VERBOSE -> LogEvent.Status.TRACE
-            CRASH -> LogEvent.Status.EMERGENCY
-            else -> LogEvent.Status.DEBUG
+            LogLevel.CRITICAL -> LogEvent.Status.CRITICAL
+            LogLevel.ERROR -> LogEvent.Status.ERROR
+            LogLevel.WARN -> LogEvent.Status.WARN
+            LogLevel.NOTICE -> LogEvent.Status.NOTICE
+            LogLevel.INFO -> LogEvent.Status.INFO
+            LogLevel.DEBUG -> LogEvent.Status.DEBUG
+            LogLevel.TRACE -> LogEvent.Status.TRACE
+            LogLevel.EMERGENCY -> LogEvent.Status.EMERGENCY
         }
     }
 

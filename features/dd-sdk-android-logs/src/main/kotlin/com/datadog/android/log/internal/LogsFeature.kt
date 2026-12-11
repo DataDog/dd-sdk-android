@@ -27,6 +27,7 @@ import com.datadog.android.log.internal.domain.event.LogEventMapperWrapper
 import com.datadog.android.log.internal.domain.event.LogEventSerializer
 import com.datadog.android.log.internal.net.LogsRequestFactory
 import com.datadog.android.log.internal.storage.LogsDataWriter
+import com.datadog.android.log.internal.utils.toLogLevel
 import com.datadog.android.log.model.LogEvent
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -183,7 +184,7 @@ internal class LogsFeature(
                 withFeatureContexts = setOf(Feature.RUM_FEATURE_NAME)
             ) { datadogContext, writeScope ->
                 val log = logGenerator.generateLog(
-                    logStatus,
+                    logStatus.toLogLevel(),
                     datadogContext = datadogContext,
                     attachNetworkInfo = true,
                     loggerName = loggerName,

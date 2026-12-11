@@ -7,7 +7,7 @@
 package com.datadog.android.log.internal.logger
 
 import android.util.Log
-import com.datadog.android.log.Logger
+import com.datadog.android.log.LogLevel
 import fr.xgouchet.elmyr.Case
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -46,9 +46,9 @@ internal class LogcatLogHandlerTest {
             testedHandler = LogcatLogHandler(tag, useClassnameAsTag = false)
 
             // When
-            testedHandler.handleLog(Logger.NOTICE, nativeMessage, null, emptyMap(), emptySet())
+            testedHandler.handleLog(LogLevel.NOTICE, nativeMessage, null, emptyMap(), emptySet())
             testedHandler.handleLog(
-                Logger.NOTICE,
+                LogLevel.NOTICE,
                 bridgeMessage,
                 errorKind = null,
                 errorMessage = null,

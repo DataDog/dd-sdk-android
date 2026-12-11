@@ -21,6 +21,7 @@ import com.datadog.android.log.internal.logger.DatadogLogHandler
 import com.datadog.android.log.internal.logger.LogHandler
 import com.datadog.android.log.internal.logger.LogcatLogHandler
 import com.datadog.android.log.internal.logger.NoOpLogHandler
+import com.datadog.android.log.internal.utils.toLogLevel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import android.util.Log as AndroidLog
@@ -56,7 +57,7 @@ internal constructor(internal var handler: LogHandler) {
         throwable: Throwable? = null,
         attributes: Map<String, Any?> = emptyMap()
     ) {
-        internalLog(AndroidLog.VERBOSE, message, throwable, attributes)
+        internalLog(LogLevel.TRACE, message, throwable, attributes)
     }
 
     /**
@@ -73,7 +74,7 @@ internal constructor(internal var handler: LogHandler) {
         throwable: Throwable? = null,
         attributes: Map<String, Any?> = emptyMap()
     ) {
-        internalLog(AndroidLog.DEBUG, message, throwable, attributes)
+        internalLog(LogLevel.DEBUG, message, throwable, attributes)
     }
 
     /**
@@ -90,7 +91,7 @@ internal constructor(internal var handler: LogHandler) {
         throwable: Throwable? = null,
         attributes: Map<String, Any?> = emptyMap()
     ) {
-        internalLog(AndroidLog.INFO, message, throwable, attributes)
+        internalLog(LogLevel.INFO, message, throwable, attributes)
     }
 
     /**
@@ -106,7 +107,7 @@ internal constructor(internal var handler: LogHandler) {
         throwable: Throwable? = null,
         attributes: Map<String, Any?> = emptyMap()
     ) {
-        internalLog(NOTICE, message, throwable, attributes)
+        internalLog(LogLevel.NOTICE, message, throwable, attributes)
     }
 
     /**
@@ -123,7 +124,7 @@ internal constructor(internal var handler: LogHandler) {
         throwable: Throwable? = null,
         attributes: Map<String, Any?> = emptyMap()
     ) {
-        internalLog(AndroidLog.WARN, message, throwable, attributes)
+        internalLog(LogLevel.WARN, message, throwable, attributes)
     }
 
     /**
@@ -140,7 +141,7 @@ internal constructor(internal var handler: LogHandler) {
         throwable: Throwable? = null,
         attributes: Map<String, Any?> = emptyMap()
     ) {
-        internalLog(AndroidLog.ERROR, message, throwable, attributes)
+        internalLog(LogLevel.ERROR, message, throwable, attributes)
     }
 
     /**
@@ -157,13 +158,13 @@ internal constructor(internal var handler: LogHandler) {
         throwable: Throwable? = null,
         attributes: Map<String, Any?> = emptyMap()
     ) {
-        internalLog(AndroidLog.ASSERT, message, throwable, attributes)
+        internalLog(LogLevel.CRITICAL, message, throwable, attributes)
     }
 
     /**
      * Sends a log message.
      *
-     * @param priority an Android Log.* priority or [NOTICE]
+     * @param level the Datadog log level
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
      * @param attributes a map of attributes to include only for this message. If an attribute with
@@ -171,12 +172,32 @@ internal constructor(internal var handler: LogHandler) {
      */
     @JvmOverloads
     fun log(
+        level: LogLevel,
+        message: String,
+        throwable: Throwable? = null,
+        attributes: Map<String, Any?> = emptyMap()
+    ) {
+        internalLog(level, message, throwable, attributes)
+    }
+
+    /**
+     * Sends a log message.
+     *
+     * @param priority an Android Log.* priority
+     * @param message the message to be logged
+     * @param throwable a (nullable) throwable to be logged with the message
+     * @param attributes a map of attributes to include only for this message. If an attribute with
+     * the same key already exist in this logger, it will be overridden (just for this message)
+     */
+    @Deprecated("Use the overload accepting LogLevel instead.")
+    @JvmOverloads
+    fun log(
         priority: Int,
         message: String,
         throwable: Throwable? = null,
         attributes: Map<String, Any?> = emptyMap()
     ) {
-        internalLog(priority, message, throwable, attributes)
+        internalLog(priority.toLogLevel(), message, throwable, attributes)
     }
 
     /**
@@ -186,7 +207,7 @@ internal constructor(internal var handler: LogHandler) {
      * Flutter) to send error information to Datadog. Although it can be used directly, it is
      * recommended to use other methods declared on `Logger`.
      *
-     * @param priority an Android Log.* priority or [NOTICE]
+     * @param level the Datadog log level
      * @param message the message to be logged
      * @param errorKind the kind of error to be logged with the message
      * @param errorMessage the message from the error to be logged with this message
@@ -197,6 +218,35 @@ internal constructor(internal var handler: LogHandler) {
     @JvmOverloads
     @Suppress("LongParameterList")
     fun log(
+        level: LogLevel,
+        message: String,
+        errorKind: String?,
+        errorMessage: String?,
+        errorStacktrace: String?,
+        attributes: Map<String, Any?> = emptyMap()
+    ) {
+        internalLog(level, message, errorKind, errorMessage, errorStacktrace, attributes)
+    }
+
+    /**
+     * Sends a log message with strings for error information.
+     *
+     * This method is meant for non-native or cross-platform frameworks (such as React Native or
+     * Flutter) to send error information to Datadog. Although it can be used directly, it is
+     * recommended to use other methods declared on `Logger`.
+     *
+     * @param priority an Android Log.* priority
+     * @param message the message to be logged
+     * @param errorKind the kind of error to be logged with the message
+     * @param errorMessage the message from the error to be logged with this message
+     * @param errorStacktrace the stack trace from the error to be logged with this message
+     * @param attributes a map of attributes to include only for this message. If an attribute with
+     * the same key already exist in this logger, it will be overridden (just for this message)
+     */
+    @Deprecated("Use the overload accepting LogLevel instead.")
+    @JvmOverloads
+    @Suppress("LongParameterList")
+    fun log(
         priority: Int,
         message: String,
         errorKind: String?,
@@ -204,7 +254,7 @@ internal constructor(internal var handler: LogHandler) {
         errorStacktrace: String?,
         attributes: Map<String, Any?> = emptyMap()
     ) {
-        internalLog(priority, message, errorKind, errorMessage, errorStacktrace, attributes)
+        internalLog(priority.toLogLevel(), message, errorKind, errorMessage, errorStacktrace, attributes)
     }
 
     // endregion
@@ -229,7 +279,7 @@ internal constructor(internal var handler: LogHandler) {
         private var bundleWithTraceEnabled: Boolean = true
         private var bundleWithRumEnabled: Boolean = true
         private var sampleRate: Float = DEFAULT_SAMPLE_RATE
-        private var minDatadogLogsPriority: Int = -1
+        private var minDatadogLogLevel: LogLevel? = LogLevel.TRACE
 
         /**
          * Builds a [Logger] based on the current state of this Builder.
@@ -265,13 +315,27 @@ internal constructor(internal var handler: LogHandler) {
         }
 
         /**
-         * Sets a minimum threshold (priority) for the log to be sent to the Datadog servers. If log priority
-         * is below this one, then it won't be sent. Default value is -1 (allow all).
-         * @param minLogThreshold an Android Log.* priority or [Logger.NOTICE]. Notice falls
-         * between Info and Warn.
+         * Sets the minimum level sent to Datadog. The default is [LogLevel.TRACE] (allow all).
+         * This threshold does not affect Logcat forwarding.
+         * @param minLogThreshold the minimum Datadog log level
          */
+        fun setRemoteLogThreshold(minLogThreshold: LogLevel): Builder {
+            minDatadogLogLevel = minLogThreshold
+            return this
+        }
+
+        /**
+         * Sets the minimum Android priority sent to Datadog. The default is -1 (allow all).
+         * @param minLogThreshold an Android Log.* priority
+         */
+        @Deprecated("Use the overload accepting LogLevel instead.")
         fun setRemoteLogThreshold(minLogThreshold: Int): Builder {
-            minDatadogLogsPriority = minLogThreshold
+            minDatadogLogLevel = when {
+                minLogThreshold <= AndroidLog.VERBOSE -> LogLevel.TRACE
+                minLogThreshold <= AndroidLog.ASSERT -> LogLevel.fromAndroidPriority(minLogThreshold)
+                minLogThreshold <= DatadogLogGenerator.CRASH -> LogLevel.EMERGENCY
+                else -> null
+            }
             return this
         }
 
@@ -358,20 +422,25 @@ internal constructor(internal var handler: LogHandler) {
                 return NoOpLogHandler()
             }
 
-            return DatadogLogHandler(
-                sdkCore = sdkCore,
-                loggerName = loggerName ?: logsFeature.packageName,
-                logGenerator = DatadogLogGenerator(
-                    serviceName ?: sdkCore.service,
-                    sdkCore.internalLogger
-                ),
-                writer = logsFeature.dataWriter,
-                minLogPriority = minDatadogLogsPriority,
-                bundleWithTraces = bundleWithTraceEnabled,
-                bundleWithRum = bundleWithRumEnabled,
-                sampler = RateBasedSampler(sampleRate),
-                attachNetworkInfo = networkInfoEnabled
-            )
+            val minLogLevel = minDatadogLogLevel
+            return if (minLogLevel == null) {
+                NoOpLogHandler()
+            } else {
+                DatadogLogHandler(
+                    sdkCore = sdkCore,
+                    loggerName = loggerName ?: logsFeature.packageName,
+                    logGenerator = DatadogLogGenerator(
+                        serviceName ?: sdkCore.service,
+                        sdkCore.internalLogger
+                    ),
+                    writer = logsFeature.dataWriter,
+                    minLogLevel = minLogLevel,
+                    bundleWithTraces = bundleWithTraceEnabled,
+                    bundleWithRum = bundleWithRumEnabled,
+                    sampler = RateBasedSampler(sampleRate),
+                    attachNetworkInfo = networkInfoEnabled
+                )
+            }
         }
 
         // endregion
@@ -469,7 +538,7 @@ internal constructor(internal var handler: LogHandler) {
     // region Internal
 
     internal fun internalLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         throwable: Throwable?,
         localAttributes: Map<String, Any?>,
@@ -486,7 +555,7 @@ internal constructor(internal var handler: LogHandler) {
 
     @Suppress("LongParameterList")
     private fun internalLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         errorKind: String?,
         errorMessage: String?,
@@ -531,14 +600,7 @@ internal constructor(internal var handler: LogHandler) {
 
     // endregion
 
-    companion object {
-        /**
-         * Datadog Notice priority for [Logger.log] and [Builder.setRemoteLogThreshold].
-         * Its numeric value identifies the level. The SDK ranks it between Info and Warn
-         * and writes it to Logcat as Info.
-         */
-        const val NOTICE: Int = 0x100
-
+    internal companion object {
         internal const val DEFAULT_SAMPLE_RATE = 100f
         internal const val SDK_NOT_INITIALIZED_WARNING_MESSAGE =
             "You're trying to create a Logger instance, but the SDK was not yet initialized. " +

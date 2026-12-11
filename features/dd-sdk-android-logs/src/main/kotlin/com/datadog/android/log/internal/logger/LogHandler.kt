@@ -6,6 +6,7 @@
 
 package com.datadog.android.log.internal.logger
 
+import com.datadog.android.log.LogLevel
 import com.datadog.tools.annotation.NoOpImplementation
 
 @NoOpImplementation
@@ -13,7 +14,7 @@ internal interface LogHandler {
 
     /**
      * Handle the log.
-     * @param level the priority level (must be one of the Android Log.* constants)
+     * @param level the Datadog log level
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
      * @param attributes a map of attributes to include only for this message. If an attribute with
@@ -22,7 +23,7 @@ internal interface LogHandler {
      * @param timestamp the time at which this log occurred
      */
     fun handleLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         throwable: Throwable? = null,
         attributes: Map<String, Any?> = emptyMap(),
@@ -32,7 +33,7 @@ internal interface LogHandler {
 
     /**
      * Handle the log.
-     * @param level the priority level (must be one of the Android Log.* constants)
+     * @param level the Datadog log level
      * @param message the message to be logged
      * @param errorKind the kind of error to be logged with the message
      * @param errorMessage the message from the error to be logged with this message
@@ -43,7 +44,7 @@ internal interface LogHandler {
      * @param timestamp the time at which this log occurred
      */
     fun handleLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         errorKind: String?,
         errorMessage: String?,

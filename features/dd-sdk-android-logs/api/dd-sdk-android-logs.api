@@ -1,6 +1,24 @@
+public final class com/datadog/android/log/LogLevel : java/lang/Enum {
+	public static final field CRITICAL Lcom/datadog/android/log/LogLevel;
+	public static final field Companion Lcom/datadog/android/log/LogLevel$Companion;
+	public static final field DEBUG Lcom/datadog/android/log/LogLevel;
+	public static final field EMERGENCY Lcom/datadog/android/log/LogLevel;
+	public static final field ERROR Lcom/datadog/android/log/LogLevel;
+	public static final field INFO Lcom/datadog/android/log/LogLevel;
+	public static final field NOTICE Lcom/datadog/android/log/LogLevel;
+	public static final field TRACE Lcom/datadog/android/log/LogLevel;
+	public static final field WARN Lcom/datadog/android/log/LogLevel;
+	public static final fun fromAndroidPriority (I)Lcom/datadog/android/log/LogLevel;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/datadog/android/log/LogLevel;
+	public static fun values ()[Lcom/datadog/android/log/LogLevel;
+}
+
+public final class com/datadog/android/log/LogLevel$Companion {
+	public final fun fromAndroidPriority (I)Lcom/datadog/android/log/LogLevel;
+}
+
 public final class com/datadog/android/log/Logger {
-	public static final field Companion Lcom/datadog/android/log/Logger$Companion;
-	public static final field NOTICE I
 	public final fun addAttribute (Ljava/lang/String;Ljava/lang/Object;)V
 	public final fun addTag (Ljava/lang/String;)V
 	public final fun addTag (Ljava/lang/String;Ljava/lang/String;)V
@@ -21,8 +39,15 @@ public final class com/datadog/android/log/Logger {
 	public final fun log (ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;)V
 	public final fun log (ILjava/lang/String;Ljava/lang/Throwable;)V
 	public final fun log (ILjava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;)V
+	public final fun log (Lcom/datadog/android/log/LogLevel;Ljava/lang/String;)V
+	public final fun log (Lcom/datadog/android/log/LogLevel;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun log (Lcom/datadog/android/log/LogLevel;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;)V
+	public final fun log (Lcom/datadog/android/log/LogLevel;Ljava/lang/String;Ljava/lang/Throwable;)V
+	public final fun log (Lcom/datadog/android/log/LogLevel;Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;)V
 	public static synthetic fun log$default (Lcom/datadog/android/log/Logger;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;ILjava/lang/Object;)V
 	public static synthetic fun log$default (Lcom/datadog/android/log/Logger;ILjava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;ILjava/lang/Object;)V
+	public static synthetic fun log$default (Lcom/datadog/android/log/Logger;Lcom/datadog/android/log/LogLevel;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;ILjava/lang/Object;)V
+	public static synthetic fun log$default (Lcom/datadog/android/log/Logger;Lcom/datadog/android/log/LogLevel;Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;ILjava/lang/Object;)V
 	public final fun notice (Ljava/lang/String;)V
 	public final fun notice (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public final fun notice (Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;)V
@@ -55,11 +80,9 @@ public final class com/datadog/android/log/Logger$Builder {
 	public final fun setName (Ljava/lang/String;)Lcom/datadog/android/log/Logger$Builder;
 	public final fun setNetworkInfoEnabled (Z)Lcom/datadog/android/log/Logger$Builder;
 	public final fun setRemoteLogThreshold (I)Lcom/datadog/android/log/Logger$Builder;
+	public final fun setRemoteLogThreshold (Lcom/datadog/android/log/LogLevel;)Lcom/datadog/android/log/Logger$Builder;
 	public final fun setRemoteSampleRate (F)Lcom/datadog/android/log/Logger$Builder;
 	public final fun setService (Ljava/lang/String;)Lcom/datadog/android/log/Logger$Builder;
-}
-
-public final class com/datadog/android/log/Logger$Companion {
 }
 
 public final class com/datadog/android/log/Logs {

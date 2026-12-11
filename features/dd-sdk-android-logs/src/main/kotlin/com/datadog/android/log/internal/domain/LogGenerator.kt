@@ -11,6 +11,7 @@ import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.context.NetworkInfo
 import com.datadog.android.api.context.UserInfo
 import com.datadog.android.core.feature.event.ThreadDump
+import com.datadog.android.log.LogLevel
 import com.datadog.android.log.model.LogEvent
 import com.datadog.tools.annotation.NoOpImplementation
 
@@ -19,7 +20,7 @@ internal interface LogGenerator {
 
     @Suppress("LongParameterList")
     fun generateLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         throwable: Throwable?,
         attributes: Map<String, Any?>,
@@ -39,7 +40,7 @@ internal interface LogGenerator {
 
     @Suppress("LongParameterList")
     fun generateLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         errorKind: String?,
         errorMessage: String?,

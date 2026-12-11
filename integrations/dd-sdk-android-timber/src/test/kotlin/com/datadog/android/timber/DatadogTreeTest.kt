@@ -6,7 +6,7 @@
 
 package com.datadog.android.timber
 
-import android.util.Log
+import com.datadog.android.log.LogLevel
 import com.datadog.android.log.Logger
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -27,7 +27,7 @@ import timber.log.Timber
     ExtendWith(ForgeExtension::class)
 )
 @MockitoSettings(strictness = Strictness.LENIENT)
-class DatadogTreeTest {
+internal class DatadogTreeTest {
 
     lateinit var testedTree: Timber.Tree
 
@@ -53,7 +53,7 @@ class DatadogTreeTest {
         Timber.v(fakeMessage)
 
         verify(mockLogger)
-            .log(Log.VERBOSE, fakeMessage, null, emptyMap())
+            .log(LogLevel.TRACE, fakeMessage, null, emptyMap())
     }
 
     @Test
@@ -61,7 +61,7 @@ class DatadogTreeTest {
         Timber.d(fakeMessage)
 
         verify(mockLogger)
-            .log(Log.DEBUG, fakeMessage, null, emptyMap())
+            .log(LogLevel.DEBUG, fakeMessage, null, emptyMap())
     }
 
     @Test
@@ -69,7 +69,7 @@ class DatadogTreeTest {
         Timber.i(fakeMessage)
 
         verify(mockLogger)
-            .log(Log.INFO, fakeMessage, null, emptyMap())
+            .log(LogLevel.INFO, fakeMessage, null, emptyMap())
     }
 
     @Test
@@ -77,7 +77,7 @@ class DatadogTreeTest {
         Timber.w(fakeMessage)
 
         verify(mockLogger)
-            .log(Log.WARN, fakeMessage, null, emptyMap())
+            .log(LogLevel.WARN, fakeMessage, null, emptyMap())
     }
 
     @Test
@@ -85,7 +85,7 @@ class DatadogTreeTest {
         Timber.e(fakeMessage)
 
         verify(mockLogger)
-            .log(Log.ERROR, fakeMessage, null, emptyMap())
+            .log(LogLevel.ERROR, fakeMessage, null, emptyMap())
     }
 
     @Test
@@ -93,7 +93,7 @@ class DatadogTreeTest {
         Timber.wtf(fakeMessage)
 
         verify(mockLogger)
-            .log(Log.ASSERT, fakeMessage, null, emptyMap())
+            .log(LogLevel.CRITICAL, fakeMessage, null, emptyMap())
     }
 
     @Test
@@ -106,6 +106,6 @@ class DatadogTreeTest {
 
         // Then
         verify(mockLogger)
-            .log(Log.DEBUG, fakeMessage, null, mapOf("timber.tag" to fakeTag))
+            .log(LogLevel.DEBUG, fakeMessage, null, mapOf("timber.tag" to fakeTag))
     }
 }

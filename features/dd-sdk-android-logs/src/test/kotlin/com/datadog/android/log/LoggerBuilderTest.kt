@@ -22,7 +22,7 @@ import com.datadog.android.log.internal.logger.NoOpLogHandler
 import com.datadog.android.log.model.LogEvent
 import com.datadog.android.utils.forge.Configurator
 import fr.xgouchet.elmyr.Forge
-import fr.xgouchet.elmyr.annotation.IntForgery
+import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -116,7 +116,7 @@ internal class LoggerBuilderTest {
         assertThat(handler.bundleWithTraces).isTrue
         assertThat(handler.sampler).isInstanceOf(RateBasedSampler::class.java)
         assertThat((handler.sampler as RateBasedSampler).getSampleRate()).isEqualTo(100.0f)
-        assertThat(handler.minLogPriority).isEqualTo(-1)
+        assertThat(handler.minLogLevel).isEqualTo(LogLevel.TRACE)
         assertThat(handler.loggerName).isEqualTo(fakePackageName)
         assertThat(handler.attachNetworkInfo).isFalse
 
@@ -149,14 +149,14 @@ internal class LoggerBuilderTest {
 
     @Test
     fun `builder can set min datadog logs priority`(
-        @IntForgery minLogThreshold: Int
+        @Forgery minLogThreshold: LogLevel
     ) {
         val logger: Logger = Logger.Builder(mockSdkCore)
             .setRemoteLogThreshold(minLogThreshold)
             .build()
 
         val handler: DatadogLogHandler = logger.handler as DatadogLogHandler
-        assertThat(handler.minLogPriority).isEqualTo(minLogThreshold)
+        assertThat(handler.minLogLevel).isEqualTo(minLogThreshold)
     }
 
     @Test

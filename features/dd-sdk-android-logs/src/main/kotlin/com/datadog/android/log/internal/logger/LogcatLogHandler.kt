@@ -7,7 +7,9 @@
 package com.datadog.android.log.internal.logger
 
 import android.util.Log
+import com.datadog.android.log.LogLevel
 import com.datadog.android.log.Logger
+import com.datadog.android.log.internal.utils.toAndroidPriority
 
 internal class LogcatLogHandler(
     internal val serviceName: String,
@@ -18,7 +20,7 @@ internal class LogcatLogHandler(
     // region LogHandler
 
     override fun handleLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         throwable: Throwable?,
         attributes: Map<String, Any?>,
@@ -28,7 +30,7 @@ internal class LogcatLogHandler(
         val stackElement = getCallerStackElement()
         val tag = resolveTag(stackElement)
         val suffix = resolveSuffix(stackElement)
-        val logcatPriority = if (level == Logger.NOTICE) Log.INFO else level
+        val logcatPriority = level.toAndroidPriority()
         Log.println(logcatPriority, tag, message + suffix)
         if (throwable != null) {
             Log.println(
@@ -40,7 +42,7 @@ internal class LogcatLogHandler(
     }
 
     override fun handleLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         errorKind: String?,
         errorMessage: String?,
@@ -52,7 +54,7 @@ internal class LogcatLogHandler(
         val stackElement = getCallerStackElement()
         val tag = resolveTag(stackElement)
         val suffix = resolveSuffix(stackElement)
-        val logcatPriority = if (level == Logger.NOTICE) Log.INFO else level
+        val logcatPriority = level.toAndroidPriority()
         Log.println(logcatPriority, tag, message + suffix)
         if (errorStacktrace != null) {
             Log.println(

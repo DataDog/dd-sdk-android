@@ -17,6 +17,7 @@ import com.datadog.android.event.EventMapper
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.log.LogAttributes
+import com.datadog.android.log.LogLevel
 import com.datadog.android.log.Logger
 import com.datadog.android.log.Logs
 import com.datadog.android.log.LogsConfiguration
@@ -41,6 +42,9 @@ import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.Mockito.mockStatic
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -179,6 +183,83 @@ class LoggerTest {
         assertThat(event0.getString("status")).isEqualTo(LEVEL_NAMES[fakeLevel])
     }
 
+    @ParameterizedTest
+    @MethodSource("logLevels")
+    fun `M send typed severity W Logger#log()`(
+        level: LogLevel,
+        expectedStatus: String,
+        @StringForgery nativeMessage: String,
+        @StringForgery bridgeMessage: String,
+        @StringForgery errorStack: String
+    ) {
+        // Given
+        val testedLogger = Logger.Builder(stubSdkCore).build()
+
+        // When
+        testedLogger.log(level, nativeMessage)
+        testedLogger.log(level, bridgeMessage, errorKind = null, errorMessage = null, errorStacktrace = errorStack)
+
+        // Then
+        val events = stubSdkCore.eventsWritten(Feature.LOGS_FEATURE_NAME).map {
+            JsonParser.parseString(it.eventData) as JsonObject
+        }
+        assertThat(events.map { it.getString("status") }).containsExactly(expectedStatus, expectedStatus)
+        assertThat(events.map { it.getString("message") }).containsExactly(nativeMessage, bridgeMessage)
+        assertThat(events[1].getString("error.stack")).isEqualTo(errorStack)
+    }
+
+    @ParameterizedTest
+    @MethodSource("androidLogLevels")
+    fun `M preserve Android severity and threshold W Logger#log()`(
+        priority: Int,
+        expectedStatus: String,
+        @StringForgery nativeMessage: String,
+        @StringForgery bridgeMessage: String
+    ) {
+        // Given
+        val testedLogger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(priority).build()
+
+        // When
+        testedLogger.log(priority, nativeMessage)
+        testedLogger.log(priority, bridgeMessage, errorKind = null, errorMessage = null, errorStacktrace = null)
+
+        // Then
+        val events = stubSdkCore.eventsWritten(Feature.LOGS_FEATURE_NAME).map {
+            JsonParser.parseString(it.eventData) as JsonObject
+        }
+        assertThat(events.map { it.getString("status") }).containsExactly(expectedStatus, expectedStatus)
+        assertThat(events.map { it.getString("message") }).containsExactly(nativeMessage, bridgeMessage)
+    }
+
+    @Test
+    fun `M allow Trace W Logger#Builder#setRemoteLogThreshold(-1)`(@StringForgery fakeMessage: String) {
+        // Given
+        val testedLogger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(-1).build()
+
+        // When
+        testedLogger.log(LogLevel.TRACE, fakeMessage)
+
+        // Then
+        val events = stubSdkCore.eventsWritten(Feature.LOGS_FEATURE_NAME)
+        assertThat(events).hasSize(1)
+        val event = JsonParser.parseString(events[0].eventData) as JsonObject
+        assertThat(event.getString("status")).isEqualTo("trace")
+    }
+
+    @Test
+    fun `M disable remote logs W Logger#Builder#setRemoteLogThreshold(Int MAX_VALUE)`(
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        val testedLogger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(Int.MAX_VALUE).build()
+
+        // When
+        testedLogger.log(LogLevel.EMERGENCY, fakeMessage)
+
+        // Then
+        assertThat(stubSdkCore.eventsWritten(Feature.LOGS_FEATURE_NAME)).isEmpty()
+    }
+
     @Test
     fun `M send Notice and Warn W the remote threshold is Notice`(
         @StringForgery infoMessage: String,
@@ -186,7 +267,7 @@ class LoggerTest {
         @StringForgery warnMessage: String
     ) {
         // Given
-        val logger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(Logger.NOTICE).build()
+        val logger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(LogLevel.NOTICE).build()
 
         // When
         logger.i(infoMessage)
@@ -208,7 +289,7 @@ class LoggerTest {
         @StringForgery warnMessage: String
     ) {
         // Given
-        val logger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(Log.WARN).build()
+        val logger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(LogLevel.WARN).build()
 
         // When
         logger.notice(noticeMessage)
@@ -234,7 +315,7 @@ class LoggerTest {
 
         // When
         logger.log(
-            Logger.NOTICE,
+            LogLevel.NOTICE,
             message,
             errorKind = errorKind,
             errorMessage = errorMessage,
@@ -628,11 +709,11 @@ class LoggerTest {
     @RepeatedTest(16)
     fun `M send log above threshold W Logger#Builder#setRemoteLogThreshold() + Logger#log()`(
         @StringForgery fakeMessage: String,
-        @IntForgery(0, 9) fakeThreshold: Int,
+        @Forgery fakeThreshold: LogLevel,
         forge: Forge
     ) {
         // Given
-        val fakeLevel = forge.anInt(fakeThreshold, 10)
+        val fakeLevel = forge.anElementFrom(LogLevel.entries.filter { it >= fakeThreshold })
         val testedLogger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(fakeThreshold).build()
 
         // When
@@ -648,17 +729,17 @@ class LoggerTest {
         assertThat(event0.getString("ddtags")).contains("service:" + stubSdkCore.getDatadogContext().service)
         assertThat(event0.getString("service")).isEqualTo(stubSdkCore.getDatadogContext().service)
         assertThat(event0.getString("message")).isEqualTo(fakeMessage)
-        assertThat(event0.getString("status")).isEqualTo(LEVEL_NAMES[fakeLevel])
+        assertThat(event0.getString("status")).isEqualTo(fakeLevel.name.lowercase(Locale.US))
     }
 
     @RepeatedTest(16)
     fun `M ignore log below threshold W Logger#Builder#setRemoteLogThreshold() + Logger#log()`(
         @StringForgery fakeMessage: String,
-        @IntForgery(1, 10) fakeThreshold: Int,
         forge: Forge
     ) {
         // Given
-        val fakeLevel = forge.anInt(0, fakeThreshold)
+        val fakeThreshold = forge.anElementFrom(LogLevel.entries.drop(1))
+        val fakeLevel = forge.anElementFrom(LogLevel.entries.filter { it < fakeThreshold })
         val testedLogger = Logger.Builder(stubSdkCore).setRemoteLogThreshold(fakeThreshold).build()
 
         // When
@@ -768,7 +849,7 @@ class LoggerTest {
     @RepeatedTest(16)
     fun `M forward logs to logcat W Logger#Builder#setLogcatLogsEnabled() + Logger#log()`(
         @StringForgery fakeMessage: String,
-        @IntForgery(Log.VERBOSE, 10) fakeLevel: Int
+        @IntForgery(Log.VERBOSE, Log.ASSERT + 1) fakeLevel: Int
     ) {
         mockStatic(Log::class.java).use {
             // Given
@@ -779,12 +860,7 @@ class LoggerTest {
 
             // Then
             val serviceName = stubSdkCore.getDatadogContext().service
-            val expectedTag = if (serviceName.length > 23) {
-                serviceName.substring(0, 23)
-            } else {
-                serviceName
-            }
-            it.verify { Log.println(fakeLevel, expectedTag, fakeMessage) }
+            it.verify { Log.println(fakeLevel, serviceName, fakeMessage) }
         }
     }
 
@@ -1426,6 +1502,28 @@ class LoggerTest {
     // endregion
 
     companion object {
+        @JvmStatic
+        fun logLevels(): List<Arguments> = listOf(
+            Arguments.of(LogLevel.TRACE, "trace"),
+            Arguments.of(LogLevel.DEBUG, "debug"),
+            Arguments.of(LogLevel.INFO, "info"),
+            Arguments.of(LogLevel.NOTICE, "notice"),
+            Arguments.of(LogLevel.WARN, "warn"),
+            Arguments.of(LogLevel.ERROR, "error"),
+            Arguments.of(LogLevel.CRITICAL, "critical"),
+            Arguments.of(LogLevel.EMERGENCY, "emergency")
+        )
+
+        @JvmStatic
+        fun androidLogLevels(): List<Arguments> = listOf(
+            Arguments.of(Log.VERBOSE, "trace"),
+            Arguments.of(Log.DEBUG, "debug"),
+            Arguments.of(Log.INFO, "info"),
+            Arguments.of(Log.WARN, "warn"),
+            Arguments.of(Log.ERROR, "error"),
+            Arguments.of(Log.ASSERT, "critical")
+        )
+
         val LEVEL_NAMES = listOf(
             "debug",
             "debug",

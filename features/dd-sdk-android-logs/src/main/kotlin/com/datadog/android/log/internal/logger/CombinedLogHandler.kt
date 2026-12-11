@@ -6,6 +6,8 @@
 
 package com.datadog.android.log.internal.logger
 
+import com.datadog.android.log.LogLevel
+
 internal class CombinedLogHandler(
     internal vararg val handlers: LogHandler
 ) : LogHandler {
@@ -13,7 +15,7 @@ internal class CombinedLogHandler(
     // region LogHandler
 
     override fun handleLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         throwable: Throwable?,
         attributes: Map<String, Any?>,
@@ -24,7 +26,7 @@ internal class CombinedLogHandler(
     }
 
     override fun handleLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         errorKind: String?,
         errorMessage: String?,

@@ -1,3 +1,24 @@
+# Migration from 3.x to 4.0
+
+### Logs
+
+Use `com.datadog.android.log.LogLevel` with `Logger.log()` and `Logger.Builder.setRemoteLogThreshold()`:
+
+```kotlin
+val logger = Logger.Builder()
+    .setRemoteLogThreshold(LogLevel.NOTICE)
+    .build()
+logger.log(LogLevel.NOTICE, "A significant event")
+```
+
+Replace `android.util.Log.VERBOSE` with `LogLevel.TRACE`, and `android.util.Log.ASSERT` with `LogLevel.CRITICAL`.
+The other Android priorities map to the enum entry with the same name.
+The integer overloads remain available as deprecated adapters, with the original Android priority values.
+Timber users can pass a `LogLevel` threshold to `DatadogTree`.
+
+`Logger.notice()` and `LogLevel.NOTICE` send the `notice` status to Datadog. Optional Logcat forwarding uses Info priority for Notice.
+Add `NOTICE` to exhaustive `when` expressions on `LogEvent.Status` in event mappers.
+
 # Migration from 2.x to 3.0
 
 The main changes introduced in SDK 3.0 compared to 2.x are:

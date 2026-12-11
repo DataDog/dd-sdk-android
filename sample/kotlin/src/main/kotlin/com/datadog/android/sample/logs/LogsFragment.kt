@@ -15,6 +15,7 @@ import android.widget.EditText
 import android.widget.Spinner
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
+import com.datadog.android.log.LogLevel
 import com.datadog.android.log.Logger
 import com.datadog.android.sample.BuildConfig
 import com.datadog.android.sample.R
@@ -82,7 +83,7 @@ internal class LogsFragment :
         } else {
             null
         }
-        logger.log(level, message, exception)
+        logger.log(LogLevel.fromAndroidPriority(level), message, exception)
     }
 
     //endregion

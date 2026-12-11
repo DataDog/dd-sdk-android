@@ -3,6 +3,9 @@ public final class com/datadog/android/timber/DatadogTree : timber/log/Timber$Tr
 	public fun <init> (I)V
 	public fun <init> (ILcom/datadog/android/api/SdkCore;)V
 	public synthetic fun <init> (ILcom/datadog/android/api/SdkCore;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/datadog/android/log/LogLevel;)V
+	public fun <init> (Lcom/datadog/android/log/LogLevel;Lcom/datadog/android/api/SdkCore;)V
+	public synthetic fun <init> (Lcom/datadog/android/log/LogLevel;Lcom/datadog/android/api/SdkCore;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lcom/datadog/android/log/Logger;)V
 }
 

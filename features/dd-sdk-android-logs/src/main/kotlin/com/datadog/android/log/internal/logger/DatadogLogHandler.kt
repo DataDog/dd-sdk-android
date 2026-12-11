@@ -14,11 +14,10 @@ import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.core.sampling.RateBasedSampler
 import com.datadog.android.core.sampling.Sampler
-import com.datadog.android.log.Logger
+import com.datadog.android.log.LogLevel
 import com.datadog.android.log.internal.LogsFeature
 import com.datadog.android.log.internal.domain.LogGenerator
 import com.datadog.android.log.model.LogEvent
-import android.util.Log as AndroidLog
 
 internal class DatadogLogHandler(
     internal val loggerName: String,
@@ -29,23 +28,20 @@ internal class DatadogLogHandler(
     internal val bundleWithTraces: Boolean = true,
     internal val bundleWithRum: Boolean = true,
     internal val sampler: Sampler<Unit> = RateBasedSampler(DEFAULT_SAMPLE_RATE),
-    internal val minLogPriority: Int = -1
+    internal val minLogLevel: LogLevel = LogLevel.TRACE
 ) : LogHandler {
-
-    private val minLogPriorityOrder = minLogPriority.toPriorityOrder()
 
     // region LogHandler
 
     override fun handleLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         throwable: Throwable?,
         attributes: Map<String, Any?>,
         tags: Set<String>,
         timestamp: Long?
     ) {
-        val priorityOrder = level.toPriorityOrder()
-        if (priorityOrder < minLogPriorityOrder) {
+        if (level < minLogLevel) {
             return
         }
 
@@ -84,7 +80,7 @@ internal class DatadogLogHandler(
             }
         }
 
-        if (priorityOrder >= AndroidLog.ERROR.toPriorityOrder()) {
+        if (level >= LogLevel.ERROR) {
             val rumFeature = sdkCore.getFeature(Feature.RUM_FEATURE_NAME)
             if (rumFeature != null) {
                 rumFeature.sendEvent(
@@ -103,7 +99,7 @@ internal class DatadogLogHandler(
 
     @Suppress("LongMethod")
     override fun handleLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         errorKind: String?,
         errorMessage: String?,
@@ -112,8 +108,7 @@ internal class DatadogLogHandler(
         tags: Set<String>,
         timestamp: Long?
     ) {
-        val priorityOrder = level.toPriorityOrder()
-        if (priorityOrder < minLogPriorityOrder) {
+        if (level < minLogLevel) {
             return
         }
 
@@ -155,7 +150,7 @@ internal class DatadogLogHandler(
             }
         }
 
-        if (priorityOrder >= AndroidLog.ERROR.toPriorityOrder()) {
+        if (level >= LogLevel.ERROR) {
             val rumFeature = sdkCore.getFeature(Feature.RUM_FEATURE_NAME)
             if (rumFeature != null) {
                 rumFeature.sendEvent(
@@ -176,14 +171,9 @@ internal class DatadogLogHandler(
 
     // region Internal
 
-    private fun Int.toPriorityOrder(): Long {
-        // Scale Android priorities to leave a slot between Info and Warn.
-        return if (this == Logger.NOTICE) AndroidLog.INFO * 2L + 1 else this * 2L
-    }
-
     @Suppress("LongParameterList")
     private fun createLog(
-        level: Int,
+        level: LogLevel,
         datadogContext: DatadogContext,
         message: String,
         throwable: Throwable?,
@@ -210,7 +200,7 @@ internal class DatadogLogHandler(
 
     @Suppress("LongParameterList")
     private fun createLog(
-        level: Int,
+        level: LogLevel,
         datadogContext: DatadogContext,
         message: String,
         errorKind: String?,

@@ -20,7 +20,7 @@ import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.log.LogAttributes
-import com.datadog.android.log.Logger
+import com.datadog.android.log.LogLevel
 import com.datadog.android.log.assertj.LogEventAssert.Companion.assertThat
 import com.datadog.android.log.internal.LogsFeature
 import com.datadog.android.log.internal.domain.DatadogLogGenerator
@@ -40,7 +40,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -56,7 +56,6 @@ import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import android.util.Log as AndroidLog
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -73,7 +72,7 @@ internal class DatadogLogHandlerTest {
     private lateinit var fakeMessage: String
     private lateinit var fakeTags: Set<String>
     private lateinit var fakeAttributes: Map<String, Any?>
-    private var fakeLevel: Int = 0
+    private lateinit var fakeLevel: LogLevel
 
     private var fakeTimestamp: Long = 0L
 
@@ -121,7 +120,7 @@ internal class DatadogLogHandlerTest {
         fakeServiceName = forge.anAlphabeticalString()
         fakeLoggerName = forge.anAlphabeticalString()
         fakeMessage = forge.anAlphabeticalString()
-        fakeLevel = forge.anInt(2, 8)
+        fakeLevel = forge.getForgery()
         fakeTimestamp = forge.aLong(min = 0L)
         fakeAttributes = forge.aMap { anAlphabeticalString() to anInt() }
         fakeTags = forge.aList { anAlphabeticalString() }.toSet()
@@ -227,6 +226,7 @@ internal class DatadogLogHandlerTest {
         forge: Forge
     ) {
         // Given
+        fakeLevel = forge.anElementFrom(LogLevel.entries.dropLast(1))
         testedHandler = DatadogLogHandler(
             loggerName = fakeLoggerName,
             logGenerator = DatadogLogGenerator(
@@ -236,7 +236,7 @@ internal class DatadogLogHandlerTest {
             sdkCore = mockSdkCore,
             writer = mockWriter,
             attachNetworkInfo = true,
-            minLogPriority = forge.anInt(min = fakeLevel + 1)
+            minLogLevel = forge.anElementFrom(LogLevel.entries.filter { it > fakeLevel })
         )
 
         // When
@@ -378,7 +378,7 @@ internal class DatadogLogHandlerTest {
     @Test
     fun `doesn't forward low level log to RumMonitor`(forge: Forge) {
         // Given
-        fakeLevel = forge.anInt(AndroidLog.VERBOSE, AndroidLog.ERROR)
+        fakeLevel = forge.anElementFrom(LogLevel.entries.filter { it < LogLevel.ERROR })
 
         // When
         testedHandler.handleLog(
@@ -400,9 +400,9 @@ internal class DatadogLogHandlerTest {
         @StringForgery errorStack: String
     ) {
         // When
-        testedHandler.handleLog(Logger.NOTICE, fakeMessage, fakeThrowable, fakeAttributes, fakeTags)
+        testedHandler.handleLog(LogLevel.NOTICE, fakeMessage, fakeThrowable, fakeAttributes, fakeTags)
         testedHandler.handleLog(
-            Logger.NOTICE,
+            LogLevel.NOTICE,
             fakeMessage,
             errorKind,
             errorMessage,
@@ -421,8 +421,8 @@ internal class DatadogLogHandlerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [AndroidLog.ERROR, AndroidLog.ASSERT])
-    fun `forward error log to RumMonitor`(logLevel: Int) {
+    @EnumSource(value = LogLevel::class, names = ["ERROR", "CRITICAL", "EMERGENCY"])
+    fun `forward error log to RumMonitor`(logLevel: LogLevel) {
         // When
         testedHandler.handleLog(
             logLevel,
@@ -444,8 +444,8 @@ internal class DatadogLogHandlerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [AndroidLog.ERROR, AndroidLog.ASSERT])
-    fun `forward error log to RumMonitor with throwable`(logLevel: Int) {
+    @EnumSource(value = LogLevel::class, names = ["ERROR", "CRITICAL", "EMERGENCY"])
+    fun `forward error log to RumMonitor with throwable`(logLevel: LogLevel) {
         // When
         testedHandler.handleLog(
             logLevel,
@@ -474,7 +474,7 @@ internal class DatadogLogHandlerTest {
         @StringForgery errorStack: String
     ) {
         // Given
-        fakeLevel = forge.anInt(AndroidLog.VERBOSE, AndroidLog.ERROR)
+        fakeLevel = forge.anElementFrom(LogLevel.entries.filter { it < LogLevel.ERROR })
 
         // When
         testedHandler.handleLog(
@@ -492,9 +492,9 @@ internal class DatadogLogHandlerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [AndroidLog.ERROR, AndroidLog.ASSERT])
+    @EnumSource(value = LogLevel::class, names = ["ERROR", "CRITICAL", "EMERGENCY"])
     fun `forward error log with error strings to RumMonitor`(
-        logLevel: Int,
+        logLevel: LogLevel,
         @StringForgery errorKind: String,
         @StringForgery errorMessage: String,
         @StringForgery errorStack: String
@@ -522,9 +522,9 @@ internal class DatadogLogHandlerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [AndroidLog.ERROR, AndroidLog.ASSERT])
+    @EnumSource(value = LogLevel::class, names = ["ERROR", "CRITICAL", "EMERGENCY"])
     fun `forward error log with feature attributes to RumMonitor`(
-        logLevel: Int,
+        logLevel: LogLevel,
         @StringForgery(regex = "feature\\.[a-z]+") key: String,
         @StringForgery value: String
     ) {
@@ -555,9 +555,9 @@ internal class DatadogLogHandlerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [AndroidLog.ERROR, AndroidLog.ASSERT])
+    @EnumSource(value = LogLevel::class, names = ["ERROR", "CRITICAL", "EMERGENCY"])
     fun `forward error log with feature attributes and error strings to RumMonitor`(
-        logLevel: Int,
+        logLevel: LogLevel,
         @StringForgery errorKind: String,
         @StringForgery errorMessage: String,
         @StringForgery errorStack: String,

@@ -6,7 +6,6 @@
 
 package com.datadog.android.log.internal.domain
 
-import android.util.Log
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.AccountInfo
 import com.datadog.android.api.context.DatadogContext
@@ -17,6 +16,7 @@ import com.datadog.android.core.feature.event.ThreadDump
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.log.LogAttributes
+import com.datadog.android.log.LogLevel
 import com.datadog.android.log.assertj.LogEventAssert.Companion.assertThat
 import com.datadog.android.log.model.LogEvent
 import com.datadog.android.utils.extension.asLogStatus
@@ -78,7 +78,7 @@ internal class DatadogLogGeneratorTest {
     lateinit var fakeRumContext: RumContext
 
     var fakeTimestamp = 0L
-    var fakeLevel: Int = 0
+    lateinit var fakeLevel: LogLevel
     lateinit var fakeThreadName: String
     private var fakeTimeOffset: Long = 0L
 
@@ -87,7 +87,7 @@ internal class DatadogLogGeneratorTest {
         fakeServiceName = forge.anAlphabeticalString()
         fakeLoggerName = forge.anAlphabeticalString()
         fakeLogMessage = forge.anAlphabeticalString()
-        fakeLevel = forge.anInt(2, 8)
+        fakeLevel = forge.getForgery()
         fakeAttributes = forge.aMap { anAlphabeticalString() to anInt() }
         fakeTags = forge.aList { anAlphabeticalString() }.toSet()
         fakeThrowable = forge.aThrowable()
@@ -1265,7 +1265,7 @@ internal class DatadogLogGeneratorTest {
     fun `M use status CRITICAL W creating the Log { level ASSERT }`() {
         // WHEN
         val log = testedLogGenerator.generateLog(
-            Log.ASSERT,
+            LogLevel.CRITICAL,
             fakeLogMessage,
             fakeThrowable,
             fakeAttributes,
@@ -1285,7 +1285,7 @@ internal class DatadogLogGeneratorTest {
     fun `M use status ERROR W creating the Log { level ERROR }`() {
         // WHEN
         val log = testedLogGenerator.generateLog(
-            Log.ERROR,
+            LogLevel.ERROR,
             fakeLogMessage,
             fakeThrowable,
             fakeAttributes,
@@ -1305,7 +1305,7 @@ internal class DatadogLogGeneratorTest {
     fun `M use status EMERGENCY W creating the Log { level CRASH }`() {
         // WHEN
         val log = testedLogGenerator.generateLog(
-            DatadogLogGenerator.CRASH,
+            LogLevel.EMERGENCY,
             fakeLogMessage,
             fakeThrowable,
             fakeAttributes,
@@ -1325,7 +1325,7 @@ internal class DatadogLogGeneratorTest {
     fun `M use status WARN W creating the Log { level WARN }`() {
         // WHEN
         val log = testedLogGenerator.generateLog(
-            Log.WARN,
+            LogLevel.WARN,
             fakeLogMessage,
             fakeThrowable,
             fakeAttributes,
@@ -1345,7 +1345,7 @@ internal class DatadogLogGeneratorTest {
     fun `M use status INFO W creating the Log { level INFO }`() {
         // WHEN
         val log = testedLogGenerator.generateLog(
-            Log.INFO,
+            LogLevel.INFO,
             fakeLogMessage,
             fakeThrowable,
             fakeAttributes,
@@ -1365,7 +1365,7 @@ internal class DatadogLogGeneratorTest {
     fun `M use status DEBUG W creating the Log { level DEBUG }`() {
         // WHEN
         val log = testedLogGenerator.generateLog(
-            Log.DEBUG,
+            LogLevel.DEBUG,
             fakeLogMessage,
             fakeThrowable,
             fakeAttributes,
@@ -1385,7 +1385,7 @@ internal class DatadogLogGeneratorTest {
     fun `M use status TRACE W creating the Log { level VERBOSE }`() {
         // WHEN
         val log = testedLogGenerator.generateLog(
-            Log.VERBOSE,
+            LogLevel.TRACE,
             fakeLogMessage,
             fakeThrowable,
             fakeAttributes,
@@ -1399,25 +1399,5 @@ internal class DatadogLogGeneratorTest {
 
         // THEN
         assertThat(log).hasStatus(LogEvent.Status.TRACE)
-    }
-
-    @Test
-    fun `M use status DEBUG W creating the Log { other level }`(forge: Forge) {
-        // WHEN
-        val log = testedLogGenerator.generateLog(
-            forge.anInt(min = DatadogLogGenerator.CRASH + 1),
-            fakeLogMessage,
-            fakeThrowable,
-            fakeAttributes,
-            fakeTags,
-            fakeTimestamp,
-            fakeThreadName,
-            fakeDatadogContext,
-            attachNetworkInfo = true,
-            fakeLoggerName
-        )
-
-        // THEN
-        assertThat(log).hasStatus(LogEvent.Status.DEBUG)
     }
 }

@@ -6,11 +6,11 @@
 
 package com.datadog.android.log.internal.logger
 
+import com.datadog.android.log.LogLevel
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.tools.unit.forge.exhaustiveAttributes
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
-import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.annotation.StringForgeryType
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -47,8 +47,8 @@ internal class CombinedLogHandlerTest {
 
     lateinit var fakeAttributes: Map<String, Any?>
 
-    @IntForgery(min = 2, max = 8)
-    var fakeLevel: Int = 0
+    @Forgery
+    lateinit var fakeLevel: LogLevel
 
     @Forgery
     lateinit var fakeThrowable: Throwable

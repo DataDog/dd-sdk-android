@@ -1,3 +1,14 @@
+enum com.datadog.android.log.LogLevel
+  - TRACE
+  - DEBUG
+  - INFO
+  - NOTICE
+  - WARN
+  - ERROR
+  - CRITICAL
+  - EMERGENCY
+  companion object 
+    fun fromAndroidPriority(priority: Int): LogLevel
 class com.datadog.android.log.Logger
   fun v(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
   fun d(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
@@ -6,13 +17,16 @@ class com.datadog.android.log.Logger
   fun w(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
   fun e(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
   fun wtf(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
-  fun log(priority: Int, message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
-  fun log(priority: Int, message: String, errorKind: String?, errorMessage: String?, errorStacktrace: String?, attributes: Map<String, Any?> = emptyMap())
+  fun log(level: LogLevel, message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
+  DEPRECATED fun log(priority: Int, message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
+  fun log(level: LogLevel, message: String, errorKind: String?, errorMessage: String?, errorStacktrace: String?, attributes: Map<String, Any?> = emptyMap())
+  DEPRECATED fun log(priority: Int, message: String, errorKind: String?, errorMessage: String?, errorStacktrace: String?, attributes: Map<String, Any?> = emptyMap())
   class Builder
     constructor(sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
     fun build(): Logger
     fun setService(service: String): Builder
-    fun setRemoteLogThreshold(minLogThreshold: Int): Builder
+    fun setRemoteLogThreshold(minLogThreshold: LogLevel): Builder
+    DEPRECATED fun setRemoteLogThreshold(minLogThreshold: Int): Builder
     fun setLogcatLogsEnabled(enabled: Boolean): Builder
     fun setNetworkInfoEnabled(enabled: Boolean): Builder
     fun setName(name: String): Builder
@@ -25,8 +39,6 @@ class com.datadog.android.log.Logger
   fun addTag(tag: String)
   fun removeTag(tag: String)
   fun removeTagsWithKey(key: String)
-  companion object 
-    const val NOTICE: Int
 object com.datadog.android.log.Logs
   fun enable(logsConfiguration: LogsConfiguration, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
   fun isEnabled(sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance()): Boolean

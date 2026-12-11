@@ -1,4 +1,5 @@
 class com.datadog.android.timber.DatadogTree : timber.log.Timber.Tree
   constructor(logger: com.datadog.android.log.Logger)
-  constructor(minLogPriority: Int, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
+  constructor(minLogLevel: com.datadog.android.log.LogLevel, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
+  DEPRECATED constructor(minLogPriority: Int, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
   override fun log(priority: Int, tag: String?, message: String, t: Throwable?)

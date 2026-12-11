@@ -6,12 +6,14 @@
 
 package com.datadog.android.log.internal.logger
 
+import com.datadog.android.log.LogLevel
+
 internal class ConditionalLogHandler(
     internal val delegateHandler: LogHandler,
-    internal val condition: (Int, Throwable?) -> Boolean
+    internal val condition: (LogLevel, Throwable?) -> Boolean
 ) : LogHandler {
     override fun handleLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         throwable: Throwable?,
         attributes: Map<String, Any?>,
@@ -25,7 +27,7 @@ internal class ConditionalLogHandler(
     }
 
     override fun handleLog(
-        level: Int,
+        level: LogLevel,
         message: String,
         errorKind: String?,
         errorMessage: String?,

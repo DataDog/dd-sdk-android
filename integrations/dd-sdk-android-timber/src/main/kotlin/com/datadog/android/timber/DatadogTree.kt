@@ -8,6 +8,7 @@ package com.datadog.android.timber
 
 import com.datadog.android.Datadog
 import com.datadog.android.api.SdkCore
+import com.datadog.android.log.LogLevel
 import com.datadog.android.log.Logger
 import timber.log.Timber
 
@@ -21,6 +22,19 @@ class DatadogTree(
 ) : Timber.Tree() {
 
     /**
+     * Creates a tree with the given minimum level for logs sent to Datadog.
+     * @param minLogLevel the minimum Datadog log level
+     * @param sdkCore the SDK instance
+     */
+    @JvmOverloads
+    constructor(minLogLevel: LogLevel, sdkCore: SdkCore = Datadog.getInstance()) :
+        this(
+            Logger.Builder(sdkCore)
+                .setRemoteLogThreshold(minLogLevel)
+                .build()
+        )
+
+    /**
      * Creates a [Timber.Tree] with a default [Logger] having a minimum log priority
      * for Datadog logs set to specified value.
      *
@@ -30,9 +44,11 @@ class DatadogTree(
      * @param sdkCore SDK instance to bind to. If not provided, default instance will be used.
      */
     @Suppress("unused")
+    @Deprecated("Use the constructor accepting LogLevel instead.")
     @JvmOverloads
     constructor(minLogPriority: Int, sdkCore: SdkCore = Datadog.getInstance()) :
         this(
+            @Suppress("DEPRECATION")
             Logger.Builder(sdkCore)
                 .setRemoteLogThreshold(minLogPriority)
                 .build()
@@ -53,7 +69,7 @@ class DatadogTree(
         } else {
             emptyMap()
         }
-        logger.log(priority, message, t, attributes)
+        logger.log(LogLevel.fromAndroidPriority(priority), message, t, attributes)
     }
 
     private companion object {

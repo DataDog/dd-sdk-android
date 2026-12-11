@@ -6,7 +6,6 @@
 
 package com.datadog.android.log
 
-import android.util.Log
 import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.android.log.internal.logger.LogHandler
 import com.datadog.android.utils.forge.Configurator
@@ -14,7 +13,6 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
-import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -68,7 +66,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.VERBOSE,
+                LogLevel.TRACE,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -79,7 +77,7 @@ internal class LoggerTest {
     @Test
     fun `logger logs message with verbose level and custom timestamp`(forge: Forge) {
         val timestamp = forge.aLong()
-        val level = forge.anInt()
+        val level = forge.getForgery<LogLevel>()
         testedLogger.internalLog(level, fakeMessage, null, emptyMap(), timestamp)
 
         verify(mockLogHandler)
@@ -99,7 +97,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.DEBUG,
+                LogLevel.DEBUG,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -113,7 +111,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -127,7 +125,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.WARN,
+                LogLevel.WARN,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -141,7 +139,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.ERROR,
+                LogLevel.ERROR,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -155,7 +153,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.ASSERT,
+                LogLevel.CRITICAL,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -172,7 +170,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.VERBOSE,
+                LogLevel.TRACE,
                 fakeMessage,
                 throwable,
                 emptyMap(),
@@ -186,7 +184,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.DEBUG,
+                LogLevel.DEBUG,
                 fakeMessage,
                 throwable,
                 emptyMap(),
@@ -200,7 +198,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 throwable,
                 emptyMap(),
@@ -214,7 +212,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.WARN,
+                LogLevel.WARN,
                 fakeMessage,
                 throwable,
                 emptyMap(),
@@ -228,7 +226,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.ERROR,
+                LogLevel.ERROR,
                 fakeMessage,
                 throwable,
                 emptyMap(),
@@ -242,7 +240,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.ASSERT,
+                LogLevel.CRITICAL,
                 fakeMessage,
                 throwable,
                 emptyMap(),
@@ -257,7 +255,7 @@ internal class LoggerTest {
         @StringForgery errorStack: String
     ) {
         testedLogger.log(
-            Log.DEBUG,
+            LogLevel.DEBUG,
             fakeMessage,
             errorKind,
             errorMessage,
@@ -266,7 +264,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.DEBUG,
+                LogLevel.DEBUG,
                 fakeMessage,
                 errorKind,
                 errorMessage,
@@ -290,7 +288,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.VERBOSE,
+                LogLevel.TRACE,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -308,7 +306,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.DEBUG,
+                LogLevel.DEBUG,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -326,7 +324,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -344,7 +342,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.WARN,
+                LogLevel.WARN,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -362,7 +360,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.ERROR,
+                LogLevel.ERROR,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -380,7 +378,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.ASSERT,
+                LogLevel.CRITICAL,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -401,7 +399,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 mapOf(key to NULL_MAP_VALUE),
@@ -418,7 +416,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -435,7 +433,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -452,7 +450,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -469,7 +467,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -486,7 +484,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -511,7 +509,7 @@ internal class LoggerTest {
 
         // WHEN
         testedLogger.log(
-            Log.INFO,
+            LogLevel.INFO,
             fakeMessage,
             errorKind,
             null,
@@ -521,7 +519,7 @@ internal class LoggerTest {
         // THEN
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 errorKind,
                 null,
@@ -548,7 +546,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.VERBOSE,
+                LogLevel.TRACE,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -567,7 +565,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.DEBUG,
+                LogLevel.DEBUG,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -586,7 +584,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -605,7 +603,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.WARN,
+                LogLevel.WARN,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -624,7 +622,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.ERROR,
+                LogLevel.ERROR,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -643,7 +641,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.ASSERT,
+                LogLevel.CRITICAL,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -662,7 +660,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -680,7 +678,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -701,7 +699,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.VERBOSE,
+                LogLevel.TRACE,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -714,7 +712,7 @@ internal class LoggerTest {
         val timestamp = forge.aLong()
         val key = forge.anAlphabeticalString()
         val value = forge.anInt()
-        val level = forge.anInt()
+        val level = forge.getForgery<LogLevel>()
 
         testedLogger.internalLog(level, fakeMessage, null, mapOf(key to value), timestamp)
 
@@ -738,7 +736,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.DEBUG,
+                LogLevel.DEBUG,
                 fakeMessage,
                 null,
                 mapOf(key to value),
@@ -757,7 +755,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 mapOf(key to localValue),
@@ -778,7 +776,7 @@ internal class LoggerTest {
         inOrder(mockLogHandler) {
             verify(mockLogHandler)
                 .handleLog(
-                    eq(Log.WARN),
+                    eq(LogLevel.WARN),
                     eq(message1),
                     isNull(),
                     eq(mapOf(key to value)),
@@ -787,7 +785,7 @@ internal class LoggerTest {
                 )
             verify(mockLogHandler)
                 .handleLog(
-                    eq(Log.ERROR),
+                    eq(LogLevel.ERROR),
                     eq(message2),
                     isNull(),
                     eq(emptyMap()),
@@ -810,7 +808,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -828,7 +826,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -850,7 +848,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -860,7 +858,7 @@ internal class LoggerTest {
 
     @Test
     fun `M use copy of tags W log`(
-        @IntForgery(min = 0) priority: Int,
+        @Forgery priority: LogLevel,
         @StringForgery key: String,
         @StringForgery value: String
     ) {
@@ -888,7 +886,7 @@ internal class LoggerTest {
 
     @Test
     fun `M use copy of tags W log { error as string }`(
-        @IntForgery(min = 0) priority: Int,
+        @Forgery priority: LogLevel,
         @StringForgery key: String,
         @StringForgery value: String,
         @StringForgery errorMessage: String,
@@ -933,7 +931,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -952,7 +950,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -975,7 +973,7 @@ internal class LoggerTest {
 
         verify(mockLogHandler)
             .handleLog(
-                Log.INFO,
+                LogLevel.INFO,
                 fakeMessage,
                 null,
                 emptyMap(),
@@ -1053,7 +1051,7 @@ internal class LoggerTest {
 
         countDownLatch.await(5, TimeUnit.SECONDS)
         verify(mockLogHandler, times(logDebugExecutionCalls)).handleLog(
-            eq(Log.DEBUG),
+            eq(LogLevel.DEBUG),
             anyOrNull(),
             anyOrNull<Throwable>(),
             anyOrNull(),
@@ -1120,7 +1118,7 @@ internal class LoggerTest {
 
         countDownLatch.await(5, TimeUnit.SECONDS)
         verify(mockLogHandler, times(logDebugExecutionCalls)).handleLog(
-            eq(Log.DEBUG),
+            eq(LogLevel.DEBUG),
             anyOrNull(),
             anyOrNull<Throwable>(),
             anyOrNull(),
