@@ -87,13 +87,14 @@ internal class HeatmapIdentifierResolver(
     }
 
     private fun resolveAndCacheResourceName(viewId: Int, resources: Resources?): String? {
-        val resolved = resources?.let {
-            try {
-                @Suppress("UnsafeThirdPartyFunctionCall") // can throw Resources.NotFoundException
-                it.getResourceName(viewId)
-            } catch (_: Resources.NotFoundException) {
-                null
-            }
+        // Ids without a package byte (e.g. View.generateViewId()) never resolve to a name: skip
+        // the lookup instead of throwing Resources.NotFoundException on every snapshot.
+        if (resources == null || viewId ushr PACKAGE_ID_SHIFT == 0) return null
+        val resolved = try {
+            @Suppress("UnsafeThirdPartyFunctionCall") // can throw Resources.NotFoundException
+            resources.getResourceName(viewId)
+        } catch (_: Resources.NotFoundException) {
+            null
         }
         if (resolved != null) synchronized(lock) { resourceNameCache[viewId] = resolved }
         return resolved
@@ -190,5 +191,8 @@ internal class HeatmapIdentifierResolver(
 
         @VisibleForTesting
         internal const val LOCAL_KEY_CLASS_PREFIX = "cls:"
+
+        // Resource ids are 0xPPTTEEEE: PP is the package id.
+        private const val PACKAGE_ID_SHIFT = 24
     }
 }

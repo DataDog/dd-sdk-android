@@ -58,6 +58,12 @@ internal inline fun <reified T : View> Forge.aMockView(): T {
     }
 }
 
+// App resource ids have the 0x7F package byte; generated ids (no package byte) never resolve.
+internal fun Forge.anAppResourceId(): Int = anInt(min = 0x7F000000, max = Int.MAX_VALUE)
+
+// Ids returned by View.generateViewId() are in [1, 0x00FFFFFF].
+internal fun Forge.aGeneratedViewId(): Int = anInt(min = 1, max = 0x01000000)
+
 internal fun Forge.aMockTextView(): TextView {
     return aMockView<TextView>().apply {
         whenever(currentTextColor).thenReturn(anInt(min = 0, max = 0xffffff))
