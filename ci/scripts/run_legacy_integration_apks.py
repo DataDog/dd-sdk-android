@@ -67,6 +67,7 @@ def main() -> int:
                         "session-replay",
                         instrumentation_arguments,
                         "com.datadog.android.sdk.integration.sessionreplay",
+                        "com.datadog.android.sdk.integration.sessionreplay.fidelity",
                     ),
                 ),
             ),
