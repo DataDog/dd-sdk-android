@@ -270,6 +270,19 @@ test:kover:
     reports:
       junit: "**/build/test-results/testReleaseUnitTest/*.xml"
 
+test:build-ndk-instrumented-apk:
+  extends: .verification-gradle-job
+  script:
+    - >-
+      ./gradlew
+      -Puse-api21-java-backport
+      -Puse-desugaring
+      :features:dd-sdk-android-ndk:assembleDebugAndroidTest
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - "features/dd-sdk-android-ndk/build/outputs/apk/androidTest/debug/*.apk"
+
 test:single-fit-logs:
   extends: .single-fit-job
   script:
@@ -377,12 +390,28 @@ test-pyramid:core-and-features:
     - !reference [ .snippets, upload-instrumented-junit ]
 
 test-pyramid:ndk-instrumented-latest-api:
-  extends: .kvm-instrumented-job
-  variables:
-    ANDROID_API: "37"
+  # The native frame-pointer unwinder tests require an ARM64 Android guest.
+  tags: [ "macos:sonoma", "specific:true" ]
+  stage: test-pyramid
+  needs:
+    - job: test:build-ndk-instrumented-apk
+      artifacts: true
+  timeout: 1h
+  before_script:
+    - vault login -method=aws -no-print
+    - export DD_ANDROID_SECRETS_PATH_PREFIX="kv/aws/arn:aws:iam::486234852809:role/ci-dd-sdk-android/"
+    - !reference [ .snippets, source-secrets ]
+    - npm install -g @datadog/datadog-ci
+    - export DATADOG_API_KEY=$(get_secret $DD_ANDROID_SECRET__API_KEY)
   script:
-    - ./gradlew :features:dd-sdk-android-ndk:connectedDebugAndroidTest || test_status=$?
-    - !reference [ .snippets, upload-instrumented-junit ]
+    - python3 ci/scripts/run_ndk_apks.py
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - instrumentation-output*.txt
+    reports:
+      junit: instrumentation-results*.xml
 
 test-pyramid:legacy-rum:
   extends: .kvm-instrumented-matrix-job
