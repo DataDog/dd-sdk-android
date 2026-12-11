@@ -183,6 +183,6 @@ internal class PrecomputedAssignmentsRequestFactory(
         private const val HEADER_SERVICE = "dd-service"
         private const val HEADER_CONTENT_TYPE = "Content-Type"
         private const val CONTENT_TYPE_VND_JSON = "application/vnd.api+json"
-        private const val COMPUTE_CUSTOMER_DOMAIN = "compute"
+        internal const val COMPUTE_CUSTOMER_DOMAIN = "compute"
     }
 }
