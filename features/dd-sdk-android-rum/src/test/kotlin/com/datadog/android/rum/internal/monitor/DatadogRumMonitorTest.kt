@@ -42,6 +42,7 @@ import com.datadog.android.rum.internal.RumErrorSourceType
 import com.datadog.android.rum.internal.RumFeature
 import com.datadog.android.rum.internal.debug.RumDebugListener
 import com.datadog.android.rum.internal.domain.InfoProvider
+import com.datadog.android.rum.internal.domain.Time
 import com.datadog.android.rum.internal.domain.accessibility.AccessibilityInfo
 import com.datadog.android.rum.internal.domain.battery.BatteryInfo
 import com.datadog.android.rum.internal.domain.display.DisplayInfo
@@ -60,6 +61,7 @@ import com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener
 import com.datadog.android.rum.internal.monitor.DatadogRumMonitor.Companion.OPERATION_ERROR_INVALID_NAME
 import com.datadog.android.rum.internal.monitor.DatadogRumMonitor.Companion.OPERATION_ERROR_INVALID_NAME_CHARACTERS
 import com.datadog.android.rum.internal.monitor.DatadogRumMonitor.Companion.OPERATION_ERROR_INVALID_OPERATION_KEY
+import com.datadog.android.rum.internal.startup.RumStartupScenario
 import com.datadog.android.rum.internal.timeseries.NoOpTimeseriesCollector
 import com.datadog.android.rum.internal.vitals.VitalMonitor
 import com.datadog.android.rum.metric.interactiontonextview.LastInteractionIdentifier
@@ -116,6 +118,7 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -537,6 +540,49 @@ internal class DatadogRumMonitorTest {
             assertThat(event.eventTime.timestamp).isEqualTo(eventTimeMs)
         }
         verifyNoMoreInteractions(mockWriter)
+    }
+
+    @Test
+    fun `M send TTID from the app start scenario W reportAppDisplayInitialized()`(
+        @LongForgery(min = 0L, max = 1_000_000_000L) fakeAppStartNs: Long,
+        @LongForgery(min = 1L, max = 1_000_000_000L) fakeDurationNs: Long
+    ) {
+        // Given
+        val fakeScenario = RumStartupScenario.Cold(
+            hasSavedInstanceStateBundle = false,
+            activity = WeakReference(null),
+            appStartActivityOnCreateGapNs = 0L,
+            initialTime = Time(0L, fakeAppStartNs)
+        )
+        testedMonitor.sendAppStartEvent(fakeScenario)
+
+        // When
+        testedMonitor.reportAppDisplayInitialized(fakeAppStartNs + fakeDurationNs)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope, times(2)).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+
+            val event = secondValue as RumRawEvent.AppStartTTIDEvent
+            assertThat(event.info.scenario).isSameAs(fakeScenario)
+            assertThat(event.info.durationNs).isEqualTo(fakeDurationNs)
+        }
+    }
+
+    @Test
+    fun `M not send TTID W reportAppDisplayInitialized() {no app start}`(
+        @LongForgery fakeTimestampNs: Long
+    ) {
+        // When
+        testedMonitor.reportAppDisplayInitialized(fakeTimestampNs)
+
+        // Then
+        verify(mockApplicationScope, never()).handleEvent(any(), any(), any(), any())
     }
 
     @Test

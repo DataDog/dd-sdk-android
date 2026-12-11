@@ -520,6 +520,16 @@ data class RumConfiguration internal constructor(
         }
 
         /**
+         * Disables the automatic detection of the app's first frame for Time to Initial Display
+         * (TTID). The first frame must then be reported with
+         * [_RumInternalProxy.reportAppDisplayInitialized].
+         */
+        internal fun setReportsAppDisplayInitializedManually(enabled: Boolean): Builder {
+            rumConfig = rumConfig.copy(reportsAppDisplayInitializedManually = enabled)
+            return this
+        }
+
+        /**
          * Sets the [InsightsCollector] to collect RUM Insights events, used inside the RUM Debug Widget.
          *
          * @param insightsCollector the [InsightsCollector] implementation.

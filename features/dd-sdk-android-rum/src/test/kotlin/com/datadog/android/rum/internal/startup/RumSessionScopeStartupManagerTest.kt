@@ -1023,6 +1023,58 @@ internal class RumSessionScopeStartupManagerTest {
 
     @ParameterizedTest
     @MethodSource("testScenarios")
+    fun `M report full display time as TTFD W onTTIDEvent { onTTFDEvent called before onTTIDEvent, after first frame }`(
+        scenario: RumStartupScenario,
+        forge: Forge
+    ) {
+        // Given
+        val info = RumTTIDInfo(
+            scenario = scenario,
+            durationNs = forge.aLong(min = 0, max = 10000)
+        )
+        val ttidEvent = RumRawEvent.AppStartTTIDEvent(
+            info = info,
+            eventTime = scenario.initialTime
+        )
+        val ttfdEvent = forge.createTTFDEvent(
+            initialTime = scenario.initialTime,
+            offsetNs = info.durationNs + forge.aLong(min = 1, max = 10000)
+        )
+        manager.onAppStartEvent(RumRawEvent.AppStartEvent(scenario = scenario, eventTime = scenario.initialTime))
+
+        // When
+        manager.onTTFDEvent(
+            event = ttfdEvent,
+            datadogContext = fakeDatadogContext,
+            writeScope = mockEventWriteScope,
+            writer = mockWriter,
+            rumContext = rumContext,
+            customAttributes = fakeParentAttributes
+        )
+        manager.onTTIDEvent(
+            event = ttidEvent,
+            isSessionTracked = true,
+            datadogContext = fakeDatadogContext,
+            writeScope = mockEventWriteScope,
+            writer = mockWriter,
+            rumContext = rumContext,
+            customAttributes = fakeParentAttributes
+        )
+
+        // Then
+        argumentCaptor<VitalAppLaunchEvent> {
+            verify(mockWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            verifyTTID(value = firstValue, info = info)
+            verifyTTFD(
+                value = secondValue,
+                scenario = scenario,
+                durationNs = ttfdEvent.eventTime.nanoTime - scenario.initialTime.nanoTime
+            )
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("testScenarios")
     fun `M not send TTID vital event W onTTIDEvent { duration is too large }`(
         scenario: RumStartupScenario,
         forge: Forge
