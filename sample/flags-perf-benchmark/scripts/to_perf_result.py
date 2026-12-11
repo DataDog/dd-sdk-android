@@ -93,6 +93,8 @@ def startup_phases(runs):
             [r["setup_ms"]["flags_enable"] + r["setup_ms"]["flags_client_build"] for r in runs]),
         "init_to_request_start": median([diff(r, "init_call", "net_call_start") for r in runs]),
         "dns": median([diff(r, "net_dns_start", "net_dns_end") for r in runs]),
+        "tcp_connect": median([diff(r, "net_connect_start", "net_tls_start") for r in runs]),
+        "tls": median([diff(r, "net_tls_start", "net_tls_end") for r in runs]),
         "connect_and_tls": median([diff(r, "net_connect_start", "net_tls_end") for r in runs]),
         "request_sent": median([diff(r, "init_call", sent) for r in runs]),
         "server_wait": median([diff(r, sent, "net_response_first_byte") for r in runs]),
@@ -145,17 +147,20 @@ def lookups(raw, version):
     lookup, evaluation, skipped = [], [], []
     for exposure_key, exposure in [("exposures_on", True), ("exposures_off", False)]:
         run = raw[exposure_key]
-        seen = set()
+        by_type = {}
         for t in run.get("types", []):
             if not t.get("correct"):
                 skipped.append(f"{exposure_key} {t['type']} {t['flag']}: {t['check']}")
                 continue
-            if t["type"] in seen:
+            by_type.setdefault(t["type"], []).append(t)
+        # One series per type: the flag with the median p50. The first timed flag also carries JIT warmup.
+        for kind in ["boolean", "string", "integer", "double", "object"]:
+            flags = sorted(by_type.get(kind, []), key=lambda t: t["openfeature"]["p50"])
+            if not flags:
                 continue
-            seen.add(t["type"])
             rec = base(raw, version, "lookup", exposure=exposure)
             rec["phases"] = {}
-            rec.update(loop_summary(t["openfeature"]))
+            rec.update(loop_summary(flags[(len(flags) - 1) // 2]["openfeature"]))
             lookup.append(rec)
         for wf in run.get("workflows", []):
             if wf["name"].endswith(":non_matching"):
@@ -213,7 +218,9 @@ def main():
         flags_client = {k: [{"type": t["type"], "flag": t["flag"], "flags_client": t.get("flags_client"),
                              "openfeature": t.get("openfeature")} for t in raw[k].get("types", [])]
                         for k in ["exposures_on", "exposures_off"]}
-        write(out_dir, f"{p}-lookup", lookup, raw, {"not_timed": skipped, "per_flag": flags_client})
+        order = ("Per exposure setting, one record per type present in the profile, in this order: boolean, string, "
+                 "integer, double, object. Each record is the flag with the median p50 of its type.")
+        write(out_dir, f"{p}-lookup", lookup, raw, {"not_timed": skipped, "per_flag": flags_client, "record_order": order})
         wfs = {k: raw[k].get("workflows") for k in ["exposures_on", "exposures_off"]}
         write(out_dir, f"{p}-evaluation", evaluation, raw, {"not_timed": skipped, "workflows": wfs})
 

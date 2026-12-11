@@ -74,7 +74,7 @@ def main():
     tokens = load_tokens(args.tokens)
     wfs = workflows(suite)
     profiles = {}
-    for name, ufc, per_type in [("small", suite / "ufc/small.json", 15), ("large", args.large_ufc, 3)]:
+    for name, ufc, per_type in [("small", suite / "ufc/small.json", 15), ("large", args.large_ufc, 6)]:
         if ufc is None:
             continue
         first = json.loads((suite / f"contexts/{name}.jsonl").read_text().splitlines()[0])

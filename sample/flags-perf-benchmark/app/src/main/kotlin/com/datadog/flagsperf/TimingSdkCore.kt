@@ -116,7 +116,22 @@ internal class TimingSdkCore(private val delegate: InternalSdkCore) : InternalSd
         override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<InetAddress>) = mark("net_dns_end")
         override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) =
             mark("net_connect_start")
+        override fun secureConnectStart(call: Call) = mark("net_tls_start")
         override fun secureConnectEnd(call: Call, handshake: okhttp3.Handshake?) = mark("net_tls_end")
+        override fun connectEnd(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: okhttp3.Protocol?) {
+            mark("net_connect_end")
+            Marks.put("remote_address", inetSocketAddress.address.hostAddress ?: "?")
+        }
+        override fun connectFailed(
+            call: Call,
+            inetSocketAddress: InetSocketAddress,
+            proxy: Proxy,
+            protocol: okhttp3.Protocol?,
+            ioe: IOException
+        ) {
+            mark("net_connect_failed")
+            Marks.put("connect_failed_address", inetSocketAddress.address.hostAddress ?: "?")
+        }
         override fun requestHeadersEnd(call: Call, request: okhttp3.Request) = mark("net_request_headers_sent")
         override fun requestBodyEnd(call: Call, byteCount: Long) {
             mark("net_request_sent")
