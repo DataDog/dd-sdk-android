@@ -44,7 +44,7 @@ internal class CertificateChainFeatureFlagsV1ConformanceTest {
                 val result = verify(case)
 
                 // Then
-                assertThat((result as? ChainResult.Rejected)?.rule).describedAs(id).isEqualTo(wantRule)
+                assertThat((result as? ChainResult.Rejected)?.rule?.code).describedAs(id).isEqualTo(wantRule)
                 assertThat((result as? ChainResult.Rejected)?.reason?.code).describedAs(id)
                     .isEqualTo(wantRule?.let { sdkReason(it) })
             }
@@ -59,7 +59,7 @@ internal class CertificateChainFeatureFlagsV1ConformanceTest {
         else -> "invalid-certificate"
     }
 
-    private fun verify(case: JsonObject): ChainResult = CertificateChainVerifier().verifyChain(
+    private fun verify(case: JsonObject): ChainResult = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
         leaf = bytes(case["leaf_b64"].asString),
         intermediates = case.getAsJsonArray("intermediates_b64").map { bytes(it.asString) },
         environment = ResponseSigningEnvironment(

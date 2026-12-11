@@ -38,7 +38,7 @@ internal object DerTag {
  *
  * The reader never trusts a length before it checks it against the remaining input. Each byte read goes through
  * [Cursor.readByte], which checks the bound first. Every failure is a [SigningCheckException] with the rule code
- * [CertificateChainVerifier.CERTIFICATE_ENCODING]. [CertificateChainVerifier.verifyChain] converts it to a
+ * [SigningRule.CERTIFICATE_ENCODING]. [CertificateChainVerifier.verifyChain] converts it to a
  * [ChainResult.Rejected], so no exception from this reader reaches a caller of the verifier.
  */
 internal class SigningDer private constructor(
@@ -221,6 +221,6 @@ internal class SigningDer private constructor(
         }
 
         private fun requireDer(condition: Boolean) =
-            signingCheck(condition, CertificateChainVerifier.CERTIFICATE_ENCODING)
+            signingCheck(condition, SigningRule.CERTIFICATE_ENCODING)
     }
 }

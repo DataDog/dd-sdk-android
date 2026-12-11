@@ -144,7 +144,7 @@ internal class CertificateChainVerifierTest {
             val result = verify(chain)
 
             // Then
-            assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(case.expectedRule)
+            assertThat((result as? ChainResult.Rejected)?.rule?.code).isEqualTo(case.expectedRule)
         }
     }
 
@@ -177,7 +177,7 @@ internal class CertificateChainVerifierTest {
             val result = verify(chain, now = now, created = now, expires = now)
 
             // Then
-            assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(rule)
+            assertThat((result as? ChainResult.Rejected)?.rule?.code).isEqualTo(rule)
         }
     } + listOf(
         Triple("created before the leaf notBefore", LEAF_NOT_BEFORE - 1, MINTED_NOW),
@@ -192,7 +192,7 @@ internal class CertificateChainVerifierTest {
 
             // Then
             check(result is ChainResult.Rejected) { "Expected a rejected chain" }
-            assertThat(result.rule).isEqualTo(RULE_CERTIFICATE_TIME)
+            assertThat(result.rule.code).isEqualTo(RULE_CERTIFICATE_TIME)
             assertThat(result.reason).isEqualTo(SigningFailureReason.EXPIRED_PROOF)
         }
     }
@@ -224,7 +224,7 @@ internal class CertificateChainVerifierTest {
         val result = verify(chain, roots = listOf(other.root, chain.root), now = LEAF_NOT_AFTER)
 
         // Then
-        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(RULE_CERTIFICATE_TIME)
+        assertThat((result as? ChainResult.Rejected)?.rule?.code).isEqualTo(RULE_CERTIFICATE_TIME)
     }
 
     @Test
@@ -238,7 +238,7 @@ internal class CertificateChainVerifierTest {
 
         // Then
         check(result is ChainResult.Rejected) { "Expected a rejected chain" }
-        assertThat(result.rule).isEqualTo("key-identifier")
+        assertThat(result.rule).isEqualTo(SigningRule.KEY_IDENTIFIER)
         assertThat(result.reason).isEqualTo(SigningFailureReason.INVALID_CERTIFICATE)
     }
 
@@ -252,7 +252,7 @@ internal class CertificateChainVerifierTest {
 
         // Then
         check(result is ChainResult.Rejected) { "Expected a rejected chain" }
-        assertThat(result.rule).isEqualTo(CertificateChainVerifier.MISSING_ANCHOR)
+        assertThat(result.rule).isEqualTo(SigningRule.MISSING_ANCHOR)
         assertThat(result.reason).isEqualTo(SigningFailureReason.MISSING_ANCHOR)
     }
 
@@ -266,7 +266,7 @@ internal class CertificateChainVerifierTest {
             DynamicTest.dynamicTest(rule) {
                 // Then
                 check(result is ChainResult.Rejected) { "Expected a rejected chain" }
-                assertThat(result.rule).isEqualTo(rule)
+                assertThat(result.rule.code).isEqualTo(rule)
                 assertThat(result.reason).isEqualTo(SigningFailureReason.INVALID_PROOF)
             }
         }
@@ -305,7 +305,7 @@ internal class CertificateChainVerifierTest {
         val chain = ProfileCase("control", null).mint()
 
         // When
-        val result = CertificateChainVerifier().verifyChain(
+        val result = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
             chain.leaf,
             chain.intermediates,
             "https://preview.ff-cdn.datadoghq.com/precompute-assignments",
@@ -316,7 +316,7 @@ internal class CertificateChainVerifierTest {
 
         // Then
         check(result is ChainResult.Rejected) { "Expected a rejected chain" }
-        assertThat(result.rule).isEqualTo(CertificateChainVerifier.UNSUPPORTED_SITE)
+        assertThat(result.rule).isEqualTo(SigningRule.UNSUPPORTED_SITE)
         assertThat(result.reason).isEqualTo(SigningFailureReason.UNSUPPORTED_SITE)
     }
 
@@ -326,7 +326,7 @@ internal class CertificateChainVerifierTest {
         val chain = ProfileCase("control", null).mint()
 
         // When
-        val result = CertificateChainVerifier().verifyChain(
+        val result = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
             chain.leaf,
             chain.intermediates,
             "https://preview.ff-cdn.datad0g.com/precompute-assignments",
@@ -336,7 +336,7 @@ internal class CertificateChainVerifierTest {
         )
 
         // Then
-        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo("key-identifier")
+        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(SigningRule.KEY_IDENTIFIER)
     }
 
     @Test
@@ -472,7 +472,7 @@ internal class CertificateChainVerifierTest {
         now: Long = MINTED_NOW,
         created: Long = now,
         expires: Long = now
-    ): ChainResult = CertificateChainVerifier().verifyChain(
+    ): ChainResult = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
         leaf = chain.leaf,
         intermediates = chain.intermediates,
         environment = ResponseSigningEnvironment(null, roots.map { it.toByteString().base64() }, LEAF_HOST),

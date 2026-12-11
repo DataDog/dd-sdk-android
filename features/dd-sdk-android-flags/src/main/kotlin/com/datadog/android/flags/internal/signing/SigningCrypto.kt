@@ -15,7 +15,6 @@ import java.security.NoSuchAlgorithmException
 import java.security.Provider
 import java.security.ProviderException
 import java.security.PublicKey
-import java.security.Security
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.text.ParseException
@@ -24,39 +23,31 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * A bounded validation failure with its [rule] code. It is an [IllegalArgumentException], so that a caller that
- * catches malformed input also catches it.
+ * A bounded validation failure of [rule]. It is not an [IllegalArgumentException], so a catch of a third-party
+ * exception never catches it by accident.
  */
-internal class SigningCheckException(val rule: String) : IllegalArgumentException("Invalid signing input: $rule")
+internal class SigningCheckException(val rule: SigningRule) : RuntimeException("Invalid signing input: ${rule.code}")
 
-internal fun signingCheck(condition: Boolean, rule: String) {
+internal fun signingCheck(condition: Boolean, rule: SigningRule) {
     if (!condition) signingFailure(rule)
 }
 
 @Suppress("ThrowingInternalException") // Every signing entry point catches this bounded validation failure.
-internal fun signingFailure(rule: String): Nothing = throw SigningCheckException(rule)
+internal fun signingFailure(rule: SigningRule): Nothing = throw SigningCheckException(rule)
 
-internal fun ByteArray.signingBytes(): ByteString = try {
-    toByteString()
-} catch (_: IndexOutOfBoundsException) {
-    signingFailure(CertificateChainVerifier.CERTIFICATE_ENCODING)
-} catch (_: IllegalArgumentException) {
-    signingFailure(CertificateChainVerifier.CERTIFICATE_ENCODING)
-}
+@Suppress("UnsafeThirdPartyFunctionCall") // Safe: the default bounds are the whole array.
+internal fun ByteArray.signingBytes(): ByteString = toByteString()
 
 internal fun signingHex(value: String): ByteArray = try {
     value.decodeHex().toByteArray()
 } catch (_: IllegalArgumentException) {
-    signingFailure(CertificateChainVerifier.CERTIFICATE_ENCODING)
+    signingFailure(SigningRule.CERTIFICATE_ENCODING)
 }
 
 internal fun signingSlice(value: ByteArray, start: Int, end: Int): ByteArray {
-    signingCheck(start >= 0 && end >= start && end <= value.size, CertificateChainVerifier.CERTIFICATE_ENCODING)
-    return try {
-        ByteArray(end - start) { value[start + it] }
-    } catch (_: NegativeArraySizeException) {
-        signingFailure(CertificateChainVerifier.CERTIFICATE_ENCODING)
-    }
+    signingCheck(start >= 0 && end >= start && end <= value.size, SigningRule.CERTIFICATE_ENCODING)
+    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the check above makes end - start non-negative.
+    return ByteArray(end - start) { value[start + it] }
 }
 
 /** The anchor id of a root: the padded base64 SHA-256 of its DER SubjectPublicKeyInfo (the HPKP `pin-sha256`). */
@@ -95,42 +86,32 @@ internal object SigningAlgorithm {
  *   that the SDK supports (23 and later). On API 23 to 28 the platform also has Bouncy Castle (`BC`) with ECDSA,
  *   and before API 29 Conscrypt is not updatable, so its version follows the OS. Pinning to `AndroidOpenSSL`
  *   gives the same BoringSSL ECDSA on every level and never uses `BC` or an app provider.
- * - On a desktop JVM (unit tests only) it is `SunEC`.
  *
- * If the provider is missing, the verification fails closed with the rule
- * [CertificateChainVerifier.CRYPTO_PROVIDER].
+ * The caller resolves [ANDROID] once with `Security.getProvider` and passes the instance to the verifier. If the
+ * provider has no P-256 ECDSA, the verification fails closed with [SigningRule.CRYPTO_PROVIDER].
  */
 internal object SigningProvider {
     const val ANDROID: String = "AndroidOpenSSL"
-    const val JVM: String = "SunEC"
 
-    private const val VENDOR_PROPERTY = "java.vendor"
-    private const val ANDROID_VENDOR = "Android"
-
-    val defaultName: String =
-        if (System.getProperty(VENDOR_PROPERTY)?.contains(ANDROID_VENDOR) == true) ANDROID else JVM
-
-    fun get(name: String): Provider = Security.getProvider(name) ?: unavailable()
-
-    fun unavailable(): Nothing = signingFailure(CertificateChainVerifier.CRYPTO_PROVIDER)
+    fun unavailable(): Nothing = signingFailure(SigningRule.CRYPTO_PROVIDER)
 }
 
 /** The key of a DER SubjectPublicKeyInfo, or null if [provider] rejects it. */
 internal fun signingPublicKey(spki: ByteArray, provider: Provider): PublicKey? = try {
-    KeyFactory.getInstance(SigningAlgorithm.KEY, provider).generatePublic(X509EncodedKeySpec(spki))
+    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: spki is not null, so the spec cannot throw.
+    val spec = X509EncodedKeySpec(spki)
+    KeyFactory.getInstance(SigningAlgorithm.KEY, provider).generatePublic(spec)
 } catch (_: NoSuchAlgorithmException) {
     SigningProvider.unavailable()
 } catch (_: GeneralSecurityException) {
     null
 } catch (_: ProviderException) {
     null
-} catch (_: NullPointerException) {
-    null
 }
 
 private const val UNSIGNED_BYTE_MASK = 0xff
 private const val MILLIS_PER_SECOND = 1000
-private const val TIME_RULE = CertificateChainVerifier.CERTIFICATE_ENCODING
+private val TIME_RULE = SigningRule.CERTIFICATE_ENCODING
 
 // RFC 5280 §4.1.2.5: UTCTime is YYMMDDHHMMSSZ and GeneralizedTime is YYYYMMDDHHMMSSZ, both in UTC with seconds.
 private const val UTC_TIME_DIGITS = 12
@@ -153,7 +134,7 @@ internal fun signingTime(value: SigningDer): Long = signingTime(value.tag, value
  * seconds. It uses the platform [SimpleDateFormat], not lenient, and checks the round trip, so that a date that does
  * not exist (for example February 30) fails. `java.time` needs API 26 or desugaring; the SDK supports API 23.
  */
-internal fun signingTime(tag: Int, value: ByteArray): Long = try {
+internal fun signingTime(tag: Int, value: ByteArray): Long {
     signingCheck(tag == DerTag.UTC_TIME || tag == DerTag.GENERALIZED_TIME, TIME_RULE)
     val encoded = value.toString(Charsets.US_ASCII)
     val isUtcTime = tag == DerTag.UTC_TIME
@@ -162,26 +143,30 @@ internal fun signingTime(tag: Int, value: ByteArray): Long = try {
     val isTimeShape = encoded.length == digits + 1 && encoded.endsWith(UTC_SUFFIX) &&
         encoded.count { it in '0'..'9' } == digits
     signingCheck(isTimeShape, TIME_RULE)
-    // After the shape check, the string has at least 13 characters, so take() cannot go out of bounds.
     val full = if (isUtcTime) {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Safe: after the shape check, the string has 13 characters.
         val year = encoded.take(UTC_TIME_YEAR_DIGITS).toIntOrNull() ?: signingFailure(TIME_RULE)
         (if (year >= UTC_TIME_CENTURY_CUTOFF) CENTURY_19 else CENTURY_20) + encoded
     } else {
         encoded
     }
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: constant, non-null pattern, locale and zone id.
     val format = SimpleDateFormat(GENERALIZED_TIME_PATTERN, Locale.US).apply {
         isLenient = false
         timeZone = TimeZone.getTimeZone(UTC_ZONE)
     }
-    val date = format.parse(full) ?: signingFailure(TIME_RULE)
-    signingCheck(format.format(date) == full && date.time >= 0, TIME_RULE)
-    date.time / MILLIS_PER_SECOND
-} catch (_: ParseException) {
-    signingFailure(TIME_RULE)
-} catch (_: IllegalArgumentException) {
-    signingFailure(TIME_RULE)
-} catch (_: NullPointerException) {
-    signingFailure(TIME_RULE)
+    val date = try {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Safe: full is not null; ParseException is handled.
+        format.parse(full)
+    } catch (_: ParseException) {
+        null
+    } ?: signingFailure(TIME_RULE)
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: date is not null.
+    val formatted = format.format(date)
+    signingCheck(formatted == full && date.time >= 0, TIME_RULE)
+    return date.time / MILLIS_PER_SECOND
 }
 
 /** ECDSA P-256 with SHA-256 over [message]; [signature] is a DER `ECDSA-Sig-Value`. */

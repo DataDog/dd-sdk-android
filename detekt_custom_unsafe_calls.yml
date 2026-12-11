@@ -230,7 +230,6 @@ datadog:
       - "kotlin.ByteArray.copyOf(kotlin.Int):java.lang.NegativeArraySizeException"
       - "kotlin.ByteArray.copyOfRange(kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
       - "kotlin.ByteArray.get(kotlin.Int):java.lang.IndexOutOfBoundsException"
-      - "kotlin.ByteArray.toByteString(kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
       - "kotlin.Char.digitToInt():kotlin:IllegalArgumentException"
       - "kotlin.Double.roundToLong():java.lang.IllegalArgumentException"
       - "kotlin.DoubleArray.copyOf(kotlin.Int):java.lang.NegativeArraySizeException"
