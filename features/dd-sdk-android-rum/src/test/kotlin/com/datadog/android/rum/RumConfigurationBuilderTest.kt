@@ -702,6 +702,19 @@ internal class RumConfigurationBuilderTest {
     }
 
     @Test
+    fun `M set reportsAppDisplayInitializedManually W setReportsAppDisplayInitializedManually()`(
+        @BoolForgery enabled: Boolean
+    ) {
+        // When
+        _RumInternalProxy.setReportsAppDisplayInitializedManually(testedBuilder, enabled)
+        val rumConfiguration = testedBuilder.build()
+
+        // Then
+        assertThat(rumConfiguration.featureConfiguration.reportsAppDisplayInitializedManually)
+            .isEqualTo(enabled)
+    }
+
+    @Test
     fun `M enable accessibility settings collection W collectAccessibility`() {
         // When
         val rumConfiguration = testedBuilder
