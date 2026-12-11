@@ -18,6 +18,7 @@ import com.datadog.android.sessionreplay.SessionReplayConfiguration
 import com.datadog.android.trace.DatadogTracing
 import com.datadog.android.trace.TraceConfiguration
 import com.datadog.android.trace.api.tracer.DatadogTracer
+import com.google.gson.JsonNull
 import java.util.UUID
 
 internal object RuntimeConfig {
@@ -46,7 +47,7 @@ internal object RuntimeConfig {
             .build()
 
         // Attributes
-        stringAttributes.forEach { logger.addAttribute(it.key, it.value) }
+        stringAttributes.forEach { (key, value) -> logger.addAttribute(key, value ?: JsonNull.INSTANCE) }
         intAttribute.forEach { logger.addAttribute(it.key, it.value) }
 
         // tags

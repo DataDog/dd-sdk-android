@@ -537,12 +537,8 @@ internal class DatadogRumMonitor(
 
     // region RumMonitor/Attributes
 
-    override fun addAttribute(key: String, value: Any?) {
-        if (value == null) {
-            globalAttributes.remove(key)
-        } else {
-            globalAttributes[key] = value
-        }
+    override fun addAttribute(key: String, value: Any) {
+        globalAttributes[key] = value
     }
 
     override fun removeAttribute(key: String) {

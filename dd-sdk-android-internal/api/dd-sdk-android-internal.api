@@ -974,10 +974,6 @@ public final class com/datadog/android/internal/utils/LongExtKt {
 	public static final fun densityNormalized (JF)J
 }
 
-public final class com/datadog/android/internal/utils/MapUtilsKt {
-	public static final fun getNULL_MAP_VALUE ()Ljava/lang/Object;
-}
-
 public final class com/datadog/android/internal/utils/NumberExtKt {
 	public static final fun toHexString (I)Ljava/lang/String;
 	public static final fun toHexString (J)Ljava/lang/String;

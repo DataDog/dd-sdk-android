@@ -3033,22 +3033,6 @@ internal class DatadogRumMonitorTest {
     }
 
     @Test
-    fun `M return empty map W addAttribute() + addAttribute() {null value} + getAttributes()`(
-        @StringForgery key: String,
-        @StringForgery value: String
-    ) {
-        // Given
-        testedMonitor.addAttribute(key, value)
-
-        // When
-        testedMonitor.addAttribute(key, null)
-        val result = testedMonitor.getAttributes()
-
-        // Then
-        assertThat(result).isEmpty()
-    }
-
-    @Test
     fun `M return empty map W addAttribute() + removeAttribute() + getAttributes()`(
         @StringForgery key: String,
         @StringForgery value: String
@@ -3069,8 +3053,9 @@ internal class DatadogRumMonitorTest {
         forge: Forge
     ) {
         // Given
-        forge.exhaustiveAttributes().forEach { (k, v) ->
-            testedMonitor.addAttribute(k, v)
+        val attributes = forge.aMap { anAlphabeticalString() to anInt() }
+        attributes.forEach { (key, value) ->
+            testedMonitor.addAttribute(key, value)
         }
 
         // When

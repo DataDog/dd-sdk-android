@@ -9,7 +9,6 @@ package com.datadog.android.core.internal.utils
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.internal.utils.JsonSerializer.ITEM_SERIALIZATION_ERROR
 import com.datadog.android.core.internal.utils.JsonSerializer.safeMapValuesToJson
-import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.android.utils.verifyLog
 import com.datadog.tools.unit.forge.anException
@@ -172,7 +171,6 @@ internal class MiscUtilsTest {
     fun `M provide the relevant JsonElement W toJsonElement { on Kotlin object }`(forge: Forge) {
         // Given
         val attributes = forge.exhaustiveAttributes().toMutableMap()
-        attributes[forge.aString()] = NULL_MAP_VALUE
         attributes[forge.aString()] = JsonNull.INSTANCE
 
         // When
@@ -307,7 +305,6 @@ internal class MiscUtilsTest {
 
     private fun assertJsonElement(kotlinObject: Any?, jsonElement: JsonElement) {
         when (kotlinObject) {
-            NULL_MAP_VALUE -> assertThat(jsonElement).isEqualTo(JsonNull.INSTANCE)
             null -> assertThat(jsonElement).isEqualTo(JsonNull.INSTANCE)
             JsonNull.INSTANCE -> assertThat(jsonElement).isEqualTo(JsonNull.INSTANCE)
             is Boolean -> assertThat(jsonElement.asBoolean).isEqualTo(kotlinObject)
