@@ -1,5 +1,5 @@
 # This base image is based on a GBI image
-FROM registry.ddbuild.io/images/docker:24.0.4-jammy
+FROM registry.ddbuild.io/images/docker:24.0.4-jammy AS ci-base
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -28,7 +28,7 @@ RUN set -x \
 ENV GRADLE_VERSION 9.9.2
 ENV ANDROID_COMPILE_SDK 36
 ENV ANDROID_BUILD_TOOLS 36.0.0
-ENV ANDROID_SDK_TOOLS 13114758
+ENV ANDROID_SDK_TOOLS 17093898
 ENV NDK_VERSION 28.0.13004108
 ENV CMAKE_VERSION 3.22.1
 ENV DD_TRACER_VERSION 1.60.1
@@ -129,3 +129,44 @@ COPY --from=registry.ddbuild.io/commit-headless:v2.0.1 /commit-headless /usr/loc
 
 # Install ddsign for image signing
 COPY --from=registry.ddbuild.io/ddsign:v1.11.10@sha256:55784668a612ab22129bb15a665a847819bfa64b9a595c59a03a3a725534ce22 /usr/local/bin/ddsign /usr/local/bin/ddsign
+
+FROM ci-base AS emulator-base
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+    libasound2 \
+    libglib2.0-0 \
+    libnss3 \
+    libpulse0 \
+    libx11-6 \
+    libxcb1 \
+    libxcomposite1 \
+    libxcursor1 \
+    libxi6 \
+    libxkbfile1 \
+    libxrandr2 \
+    libxtst6 \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV PATH="${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/emulator:${PATH}"
+ENV ANDROID_AVD_HOME=/opt/android-avds
+
+RUN sdkmanager --install emulator && mkdir -p "$ANDROID_AVD_HOME"
+
+FROM emulator-base AS emulator-api23
+
+ARG ANDROID_SYSTEM_IMAGE="system-images;android-23;google_apis;x86_64"
+RUN sdkmanager --install "$ANDROID_SYSTEM_IMAGE"
+RUN printf 'no\n' | avdmanager create avd --name ci-api-23 --package "$ANDROID_SYSTEM_IMAGE"
+
+FROM emulator-base AS emulator-api28
+
+ARG ANDROID_SYSTEM_IMAGE="system-images;android-28;google_apis;x86_64"
+RUN sdkmanager --install "$ANDROID_SYSTEM_IMAGE"
+RUN printf 'no\n' | avdmanager create avd --name ci-api-28 --package "$ANDROID_SYSTEM_IMAGE"
+
+FROM emulator-base AS emulator-api37
+
+ARG ANDROID_SYSTEM_IMAGE="system-images;android-37.2;google_apis_ps16k;x86_64"
+RUN sdkmanager --install "$ANDROID_SYSTEM_IMAGE"
+RUN printf 'no\n' | avdmanager create avd --name ci-api-37 --package "$ANDROID_SYSTEM_IMAGE"

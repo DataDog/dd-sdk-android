@@ -28,16 +28,6 @@ stages:
     - source ./ci/scripts/vault_config.sh
     - source ./ci/scripts/get-secret.sh
 
-  source-secrets-macos:
-    - vault login -method=aws -no-print
-    - export DD_ANDROID_SECRETS_PATH_PREFIX="kv/aws/arn:aws:iam::486234852809:role/ci-dd-sdk-android/"
-    - source ./ci/scripts/vault_config.sh
-    - source ./ci/scripts/get-secret.sh
-
-  setup-dd-ci-cli:
-    - npm install -g @datadog/datadog-ci
-    - export DATADOG_API_KEY=$(get_secret $DD_ANDROID_SECRET__API_KEY)
-
   setup-gradle:
     # Rewrite only the CI checkout; retain the wrapper's version and distribution type.
     - |
@@ -65,9 +55,24 @@ stages:
       printf -v configured_gradle_options ' %q' "${gradle_options[@]}"
       export GRADLE_OPTS="${GRADLE_OPTS:-}$configured_gradle_options"
 
-  setup-macos-instrumented-runner:
-    - !reference [ .snippets, source-secrets-macos ]
-    - !reference [ .snippets, setup-dd-ci-cli ]
+  upload-instrumented-junit:
+    # Upload JUnit XML because the Java tracer's automatic test instrumentation does not support AndroidJUnitRunner.
+    - |
+      shopt -s globstar nullglob
+      junit_reports=(**/build/outputs/androidTest-results/connected/**/TEST-*.xml)
+      upload_status=0
+      if ((${#junit_reports[@]})); then
+        dd-sts exchange --policy dd-sdk-android -- datadog-ci junit upload \
+          --service "$DD_SERVICE" --tags "test.configuration.android_api:$ANDROID_API" \
+          --xpath-tag 'test.suite=/testcase/@classname' "${junit_reports[@]}" || upload_status=$?
+      elif ((test_status == 0)); then
+        echo 'Gradle did not produce any instrumentation test reports.'
+        exit 1
+      fi
+      if ((test_status != 0)); then
+        exit "$test_status"
+      fi
+      exit "$upload_status"
 
   set-publishing-credentials:
     - !reference [ .snippets, source-secrets ]
@@ -112,9 +117,17 @@ ci-image:
       aud: image-integrity
   image: 486234852809.dkr.ecr.us-east-1.amazonaws.com/docker:24.0.4-jammy
   script:
-    - METADATA_FILE=$(mktemp)
-    - docker buildx build --tag $CI_IMAGE_DOCKER -f ./ci/Dockerfile.gitlab --push --metadata-file ${METADATA_FILE} .
-    - ddsign sign $CI_IMAGE_DOCKER --docker-metadata-file ${METADATA_FILE}
+    - metadata_file=$(mktemp)
+    - docker buildx bake --file ci/docker-bake.gitlab.hcl --push --metadata-file "$metadata_file"
+    - target_metadata_file=$(mktemp)
+    - jq -e '.ci' "$metadata_file" > "$target_metadata_file"
+    - ddsign sign "$CI_IMAGE_DOCKER" --docker-metadata-file "$target_metadata_file"
+    - |
+      for api in 23 28 37; do
+        emulator_image="${CI_EMULATOR_IMAGE_PREFIX}-api${api}"
+        jq -e --arg target "emulator-api${api}" '.[$target]' "$metadata_file" > "$target_metadata_file"
+        ddsign sign "$emulator_image" --docker-metadata-file "$target_metadata_file"
+      done
 
 # SECURITY
 
@@ -257,32 +270,18 @@ test:kover:
     reports:
       junit: "**/build/test-results/testReleaseUnitTest/*.xml"
 
-test:build-instrumented-apks:
+test:build-ndk-instrumented-apk:
   extends: .verification-gradle-job
   script:
     - >-
-        ./gradlew
-        -Puse-api21-java-backport
-        -Puse-desugaring
-        :reliability:core-it:assembleDebug
-        :reliability:core-it:assembleDebugAndroidTest
-        :instrumented:integration:assembleDebug
-        :instrumented:integration:assembleDebugAndroidTest
-        :features:dd-sdk-android-ndk:assembleDebugAndroidTest
-        :features:dd-sdk-android-session-replay-compose:assembleDebugAndroidTest
-        :reliability:single-fit:session-replay-compose:assembleDebugAndroidTest
-        :reliability:single-fit:flags:assembleDebugAndroidTest
+      ./gradlew
+      -Puse-api21-java-backport
+      -Puse-desugaring
+      :features:dd-sdk-android-ndk:assembleDebugAndroidTest
   artifacts:
     expire_in: 1 week
     paths:
-      - "reliability/core-it/build/outputs/apk/debug/*.apk"
-      - "reliability/core-it/build/outputs/apk/androidTest/debug/*.apk"
-      - "instrumented/integration/build/outputs/apk/debug/*.apk"
-      - "instrumented/integration/build/outputs/apk/androidTest/debug/*.apk"
       - "features/dd-sdk-android-ndk/build/outputs/apk/androidTest/debug/*.apk"
-      - "features/dd-sdk-android-session-replay-compose/build/outputs/apk/androidTest/debug/*.apk"
-      - "reliability/single-fit/session-replay-compose/build/outputs/apk/androidTest/debug/*.apk"
-      - "reliability/single-fit/flags/build/outputs/apk/androidTest/debug/*.apk"
 
 test:single-fit-logs:
   extends: .single-fit-job
@@ -337,45 +336,110 @@ test-pyramid:api-coverage:
     paths:
       - build/reports/test-pyramid/coverage.txt
 
-.instrumented-apk-job:
+.kvm-instrumented-job:
+  extends:
+    - .base-gradle-cache-job
+    - .cpu-memory-intensive-job
+  stage: test-pyramid
+  needs: []
+  tags: [ "kvm:amd64" ]
+  image: "${CI_EMULATOR_IMAGE_PREFIX}-api${ANDROID_API}"
+  timeout: 1h
+  variables:
+    GRADLE_OPTS: >-
+      -Dorg.gradle.project.use-api21-java-backport=true
+      -Dorg.gradle.project.use-desugaring=true
+  cache:
+    policy: pull
+  id_tokens:
+    DD_STS_OIDC_TOKEN:
+      aud: dd-sts
+  before_script:
+    - test -c /dev/kvm
+    - emulator -accel-check
+    - !reference [ .snippets, setup-gradle ]
+    - |
+      if [[ "$ANDROID_API" == "23" ]]; then
+        export GRADLE_OPTS="$GRADLE_OPTS -Dorg.gradle.project.android.testInstrumentationRunnerArguments.disableLeakCanary=true"
+      fi
+    - test_status=0
+    - |
+      emulator -avd "ci-api-$ANDROID_API" -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim \
+        > /dev/null 2>&1 &
+  after_script:
+    - timeout 15s adb emu kill || true
+  artifacts:
+    when: always
+    expire_in: 1 week
+    reports:
+      junit: "**/build/outputs/androidTest-results/connected/**/TEST-*.xml"
+
+.kvm-instrumented-matrix-job:
+  extends: .kvm-instrumented-job
+  parallel:
+    matrix:
+      - ANDROID_API: ["23", "28", "37"]
+
+test-pyramid:core-and-features:
+  extends: .kvm-instrumented-matrix-job
+  script:
+    - ./gradlew :reliability:core-it:connectedDebugAndroidTest || test_status=$?
+    - ./gradlew :reliability:single-fit:flags:connectedDebugAndroidTest || test_status=$?
+    - ./gradlew :features:dd-sdk-android-session-replay-compose:connectedDebugAndroidTest || test_status=$?
+    - ./gradlew :reliability:single-fit:session-replay-compose:connectedDebugAndroidTest || test_status=$?
+    - !reference [ .snippets, upload-instrumented-junit ]
+
+test-pyramid:ndk-instrumented-latest-api:
+  # The native frame-pointer unwinder tests require an ARM64 Android guest.
   tags: [ "macos:sonoma", "specific:true" ]
   stage: test-pyramid
   needs:
-    - job: test:build-instrumented-apks
+    - job: test:build-ndk-instrumented-apk
       artifacts: true
   timeout: 1h
   before_script:
-    - !reference [ .snippets, setup-macos-instrumented-runner ]
+    - vault login -method=aws -no-print
+    - export DD_ANDROID_SECRETS_PATH_PREFIX="kv/aws/arn:aws:iam::486234852809:role/ci-dd-sdk-android/"
+    - !reference [ .snippets, source-secrets ]
+    - npm install -g @datadog/datadog-ci
+    - export DATADOG_API_KEY=$(get_secret $DD_ANDROID_SECRET__API_KEY)
+  script:
+    - python3 ci/scripts/run_ndk_apks.py
   artifacts:
     when: always
     expire_in: 1 week
     paths:
       - instrumentation-output*.txt
-      - emulator-*.log
     reports:
       junit: instrumentation-results*.xml
 
-test-pyramid:core-it-and-ndk:
-  extends: .instrumented-apk-job
+test-pyramid:legacy-rum:
+  extends: .kvm-instrumented-matrix-job
   script:
-    - python3 ci/scripts/run_core_it_and_ndk_apks.py
+    - >-
+      ./gradlew :instrumented:integration:connectedDebugAndroidTest
+      -Pandroid.testInstrumentationRunnerArguments.package=com.datadog.android.sdk.integration.rum
+      || test_status=$?
+    - !reference [ .snippets, upload-instrumented-junit ]
 
-test-pyramid:legacy-integration-instrumented-min-api:
-  extends: .instrumented-apk-job
+test-pyramid:legacy-session-replay:
+  extends: .kvm-instrumented-matrix-job
   script:
-    - python3 ci/scripts/run_legacy_integration_apks.py --api-level 23
-  variables:
-    INSTRUMENTATION_ARGUMENTS: "-e disableLeakCanary true"
+    - >-
+      ./gradlew :instrumented:integration:connectedDebugAndroidTest
+      -Pandroid.testInstrumentationRunnerArguments.package=com.datadog.android.sdk.integration.sessionreplay
+      || test_status=$?
+    - !reference [ .snippets, upload-instrumented-junit ]
 
-test-pyramid:legacy-integration-instrumented-latest-api:
-  extends: .instrumented-apk-job
+test-pyramid:legacy-other:
+  extends: .kvm-instrumented-matrix-job
   script:
-    - python3 ci/scripts/run_legacy_integration_apks.py --api-level 37
-
-test-pyramid:legacy-integration-instrumented-median-api:
-  extends: .instrumented-apk-job
-  script:
-    - python3 ci/scripts/run_legacy_integration_apks.py --api-level 28
+    - >-
+      ./gradlew :instrumented:integration:connectedDebugAndroidTest
+      -Pandroid.testInstrumentationRunnerArguments.package=com.datadog.android.sdk.integration
+      -Pandroid.testInstrumentationRunnerArguments.notPackage=com.datadog.android.sdk.integration.rum,com.datadog.android.sdk.integration.sessionreplay
+      || test_status=$?
+    - !reference [ .snippets, upload-instrumented-junit ]
 
 # PUBLISHING
 

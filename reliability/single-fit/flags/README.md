@@ -47,13 +47,10 @@ With a booted emulator or connected device:
 ANDROID_SERIAL=emulator-5554 ./gradlew :reliability:single-fit:flags:connectedDebugAndroidTest
 ```
 
-CI builds the privacy test APK on Linux in `test:build-instrumented-apks` and retains it as an
-artifact. The macOS `test-pyramid:core-it-and-ndk` job uses
-`ci/scripts/run_core_it_and_ndk_apks.py` to run the prebuilt APK on Android API 23, 28 and 37.
-The three emulators run concurrently; each runs core integration and Flags privacy tests, and
-API 37 also runs NDK tests. No Gradle build runs on the emulator host.
-The runner uploads `instrumentation-results-api-{23,28,37}-flags-privacy.xml` and retains the
-corresponding `instrumentation-output-api-{23,28,37}-flags-privacy.txt` logs.
+CI runs the same Gradle task in `test-pyramid:core-and-features` on Linux KVM runners.
+Each matrix job starts one emulator for Android API 23, 28, or 37.
+Gradle's JUnit reports under `build/outputs/androidTest-results/connected/`
+are available in GitLab and uploaded to Datadog CI Visibility.
 
 To run just the prebuilt privacy APK on an already booted device:
 
