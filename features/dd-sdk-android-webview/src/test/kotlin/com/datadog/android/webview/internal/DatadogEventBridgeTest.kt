@@ -13,6 +13,7 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.utils.forge.Configurator
+import com.datadog.android.utils.verifyLog
 import com.datadog.android.webview.internal.rum.WebViewRumFeature
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -26,11 +27,17 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.net.URL
+import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -44,6 +51,9 @@ internal class DatadogEventBridgeTest {
 
     @Mock
     lateinit var mockWebViewEventConsumer: MixedWebViewEventConsumer
+
+    @Mock
+    lateinit var mockConsumeExecutor: Executor
 
     @StringForgery
     lateinit var fakePrivacyLevel: String
@@ -61,6 +71,7 @@ internal class DatadogEventBridgeTest {
     fun `set up`() {
         testedDatadogEventBridge = DatadogEventBridge(
             mockWebViewEventConsumer,
+            mockConsumeExecutor,
             emptyList(),
             fakePrivacyLevel,
             mockWebViewRumFeature,
@@ -70,12 +81,36 @@ internal class DatadogEventBridgeTest {
     }
 
     @Test
-    fun `M delegate to WebEventConsumer W send()`(@StringForgery fakeEvent: String) {
+    fun `M delegate to WebEventConsumer on consume executor W send()`(@StringForgery fakeEvent: String) {
         // When
         testedDatadogEventBridge.send(fakeEvent)
 
         // Then
+        verifyNoInteractions(mockWebViewEventConsumer)
+        argumentCaptor<Runnable> {
+            verify(mockConsumeExecutor).execute(capture())
+            firstValue.run()
+        }
         verify(mockWebViewEventConsumer).consume(fakeEvent)
+    }
+
+    @Test
+    fun `M log an error W send() { consume executor rejects the task }`(@StringForgery fakeEvent: String) {
+        // Given
+        val fakeException = RejectedExecutionException()
+        whenever(mockConsumeExecutor.execute(any())) doThrow fakeException
+
+        // When
+        testedDatadogEventBridge.send(fakeEvent)
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            "Unable to schedule ${DatadogEventBridge.CONSUME_OPERATION_NAME} task on the executor",
+            throwable = fakeException
+        )
+        verifyNoInteractions(mockWebViewEventConsumer)
     }
 
     @Test
@@ -89,6 +124,7 @@ internal class DatadogEventBridgeTest {
         val expectedHosts = hosts.joinToString(",", prefix = "[", postfix = "]") { "\"$it\"" }
         testedDatadogEventBridge = DatadogEventBridge(
             mock(),
+            mockConsumeExecutor,
             hosts,
             fakePrivacyLevel,
             mockWebViewRumFeature,
@@ -114,6 +150,7 @@ internal class DatadogEventBridgeTest {
         val expectedHosts = hosts.joinToString(",", prefix = "[", postfix = "]") { "\"$it\"" }
         testedDatadogEventBridge = DatadogEventBridge(
             mockWebViewEventConsumer,
+            mockConsumeExecutor,
             hosts,
             fakePrivacyLevel,
             mockWebViewRumFeature,
@@ -142,6 +179,7 @@ internal class DatadogEventBridgeTest {
             .joinToString(",", prefix = "[", postfix = "]") { "\"$it\"" }
         testedDatadogEventBridge = DatadogEventBridge(
             mockWebViewEventConsumer,
+            mockConsumeExecutor,
             hosts,
             fakePrivacyLevel,
             mockWebViewRumFeature,
@@ -162,6 +200,7 @@ internal class DatadogEventBridgeTest {
         val patterns = listOf("*.example.com", "preview-*.shopist.io", "example.net")
         testedDatadogEventBridge = DatadogEventBridge(
             mockWebViewEventConsumer,
+            mockConsumeExecutor,
             patterns,
             fakePrivacyLevel,
             mockWebViewRumFeature,
@@ -184,6 +223,7 @@ internal class DatadogEventBridgeTest {
         val patterns = listOf("*.example.com", "*.foo.*.bar", "in valid", "EXAMPLE.NET")
         testedDatadogEventBridge = DatadogEventBridge(
             mockWebViewEventConsumer,
+            mockConsumeExecutor,
             patterns,
             fakePrivacyLevel,
             mockWebViewRumFeature,
@@ -206,6 +246,7 @@ internal class DatadogEventBridgeTest {
         val patterns = listOf("com", "", "*", "*.co.uk", "*.example.com")
         testedDatadogEventBridge = DatadogEventBridge(
             mockWebViewEventConsumer,
+            mockConsumeExecutor,
             patterns,
             fakePrivacyLevel,
             mockWebViewRumFeature,
@@ -229,6 +270,7 @@ internal class DatadogEventBridgeTest {
         val patterns = listOf("https://foo.com", "*.shopist.io")
         testedDatadogEventBridge = DatadogEventBridge(
             mockWebViewEventConsumer,
+            mockConsumeExecutor,
             patterns,
             fakePrivacyLevel,
             mockWebViewRumFeature,
@@ -251,6 +293,7 @@ internal class DatadogEventBridgeTest {
         val hosts = listOf("example.com", "*.shopist.io")
         testedDatadogEventBridge = DatadogEventBridge(
             mockWebViewEventConsumer,
+            mockConsumeExecutor,
             hosts,
             fakePrivacyLevel,
             mockWebViewRumFeature,
@@ -359,6 +402,7 @@ internal class DatadogEventBridgeTest {
         // Given
         testedDatadogEventBridge = DatadogEventBridge(
             mockWebViewEventConsumer,
+            mockConsumeExecutor,
             emptyList(),
             fakePrivacyLevel,
             null,

@@ -34,7 +34,9 @@ internal class MixedWebViewEventConsumer(
                         InternalLogger.Target.MAINTAINER,
                         InternalLogger.Target.TELEMETRY
                     ),
-                    { WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE.format(US, webEvent.keySet()) }
+                    { WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE },
+                    onlyOnce = true,
+                    additionalProperties = mapOf(EVENT_KEYS_TELEMETRY_KEY to webEvent.keySet().joinToString())
                 )
                 return
             }
@@ -45,7 +47,9 @@ internal class MixedWebViewEventConsumer(
                         InternalLogger.Target.MAINTAINER,
                         InternalLogger.Target.TELEMETRY
                     ),
-                    { WEB_EVENT_MISSING_WRAPPED_EVENT.format(US, webEvent.keySet()) }
+                    { WEB_EVENT_MISSING_WRAPPED_EVENT },
+                    onlyOnce = true,
+                    additionalProperties = mapOf(EVENT_KEYS_TELEMETRY_KEY to webEvent.keySet().joinToString())
                 )
                 return
             }
@@ -70,13 +74,23 @@ internal class MixedWebViewEventConsumer(
                 }
             }
         } catch (e: JsonParseException) {
-            internalLogger.log(
-                InternalLogger.Level.ERROR,
-                listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
-                { WEB_EVENT_PARSING_ERROR_MESSAGE.format(US, event.length) },
-                e
-            )
+            logParsingError(event, e)
+        } catch (e: IllegalStateException) {
+            logParsingError(event, e)
+        } catch (e: UnsupportedOperationException) {
+            logParsingError(event, e)
         }
+    }
+
+    private fun logParsingError(event: String, throwable: Throwable) {
+        internalLogger.log(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            { WEB_EVENT_PARSING_ERROR_MESSAGE },
+            throwable,
+            onlyOnce = true,
+            additionalProperties = mapOf(EVENT_SIZE_TELEMETRY_KEY to event.length)
+        )
     }
 
     companion object {
@@ -84,11 +98,13 @@ internal class MixedWebViewEventConsumer(
         const val EVENT_KEY = "event"
         const val LOG_EVENT_TYPE = "log"
         const val WEB_EVENT_PARSING_ERROR_MESSAGE = "We could not deserialize the" +
-            " delegated browser event (size: %d chars)."
+            " delegated browser event."
+        const val EVENT_SIZE_TELEMETRY_KEY = "event.size"
+        const val EVENT_KEYS_TELEMETRY_KEY = "event.keys"
         const val WEB_EVENT_MISSING_TYPE_ERROR_MESSAGE = "The web event is missing" +
-            " the event type. Received keys: %s."
+            " the event type."
         const val WEB_EVENT_MISSING_WRAPPED_EVENT = "The web event is missing" +
-            " the wrapped event object. Received keys: %s."
+            " the wrapped event object."
         const val WRONG_EVENT_TYPE_ERROR_MESSAGE = "The event type %s for the bundled" +
             " web event is unknown."
     }
