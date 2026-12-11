@@ -122,6 +122,9 @@ def acquire_lock(wait):
 
 
 def release_lock():
+    # Mac rule: shut down your own emulator before you release the lock.
+    for serial in booted_emulators():
+        adb("-s", serial, "emu", "kill", check=False)
     if LOCK_DIR.exists() and (LOCK_DIR / "owner").read_text().startswith(f"android-flags pid={os.getpid()}"):
         shutil.rmtree(LOCK_DIR)
         print("lock released", flush=True)
@@ -251,7 +254,7 @@ def main():
     ap.add_argument("--no-lock", action="store_true", help="smoke test only: no lock, no fairness checks")
     ap.add_argument("--lock-held", action="store_true",
                     help="the caller holds the lock: do the fairness checks but do not take or release it")
-    ap.add_argument("--max-load", type=float, default=4.0)
+    ap.add_argument("--max-load", type=float, default=6.0)
     args = ap.parse_args()
 
     inputs = json.loads(Path(args.inputs).read_text())

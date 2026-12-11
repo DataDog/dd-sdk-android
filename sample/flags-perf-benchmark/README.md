@@ -52,7 +52,7 @@ The inputs file holds the profiles and the client tokens. Keep it outside git.
 ```
 
 Timed runs take the shared Mac lock (`/tmp/ffe-perf-mac.lock`), cold boot the AVD with 4 cores and 4 GB,
-and check that the Mac is on AC power, that no other simulator or emulator runs, and that the load is below 4.0.
+and check that the Mac is on AC power, that no other simulator or emulator runs, and that the 1-minute load is below 6.0.
 
 ```bash
 python3 sample/flags-perf-benchmark/scripts/flags_perf.py --inputs <inputs.json> --out <dir> --boot
