@@ -41,7 +41,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "TooManyFunctions")
 internal class RumSessionScope(
     override val parentScope: RumScope,
     private val sdkCore: InternalSdkCore,
@@ -237,73 +237,88 @@ internal class RumSessionScope(
     }
 
     @WorkerThread
-    @Suppress("CyclomaticComplexMethod")
     private fun updateSession(
         event: RumRawEvent,
         datadogContext: DatadogContext,
         writeScope: EventWriteScope,
         writer: DataWriter<Any>
     ) {
-        val nanoTime = sdkCore.timeProvider.getDeviceElapsedRealtimeNanos()
-        val isNewSession = sessionId == RumContext.NULL_UUID
-
-        val timeSinceLastInteractionNs = nanoTime - lastUserInteractionNs.get()
-        val isExpired = timeSinceLastInteractionNs >= sessionInactivityNanos
-        val timeSinceSessionStartNs = nanoTime - sessionStartNs.get()
-        val isTimedOut = timeSinceSessionStartNs >= sessionMaxDurationNanos
-
-        val isInteraction = (event is RumRawEvent.StartView) || (event is RumRawEvent.StartAction)
-        val isBackgroundEvent = event.javaClass in RumViewManagerScope.validBackgroundEventTypes
-
-        val isSdkInitInForeground = event is RumRawEvent.SdkInit && event.isAppInForeground
-        val isSdkInitInBackground = event is RumRawEvent.SdkInit && !event.isAppInForeground
-
-        val isAppStart = event is RumRawEvent.AppStartEvent
-
-        // A stopped session only drains its views: the next session is started by the parent scope
-        val canRenew = isActive
+        val nowNs = sdkCore.timeProvider.getDeviceElapsedRealtimeNanos()
 
         // When the session is expired, time-out or stopSession API is called, session ended metric should be sent
-        if (isExpired || isTimedOut || isActive.not()) {
+        if (isExpired(nowNs) || isTimedOut(nowNs) || isActive.not()) {
             sessionEndedMetricDispatcher.endMetric(sessionId, sdkCore.time.serverTimeOffsetMs)
         }
 
-        if (isInteraction || isSdkInitInForeground || isAppStart) {
-            val needsNewSession = isNewSession || isExpired || isTimedOut
-            if (canRenew && needsNewSession) {
-                val reason = if (isNewSession) {
-                    RumSessionStartReason.USER_APP_LAUNCH
-                } else if (isExpired) {
-                    RumSessionStartReason.INACTIVITY_TIMEOUT
-                } else {
-                    RumSessionStartReason.MAX_DURATION
-                }
-                renewSession(event.eventTime, reason, datadogContext, writeScope, writer)
-            }
-            lastUserInteractionNs.set(nanoTime)
-        } else if (isExpired) {
-            val isTrackedBackgroundEvent = backgroundTrackingEnabled && (isBackgroundEvent || isSdkInitInBackground)
-            if (canRenew && isTrackedBackgroundEvent) {
-                renewSession(
-                    event.eventTime,
-                    RumSessionStartReason.BACKGROUND_LAUNCH,
-                    datadogContext,
-                    writeScope,
-                    writer
-                )
-                lastUserInteractionNs.set(nanoTime)
-            } else {
+        val update = resolveSessionUpdate(event, nowNs)
+        when (update) {
+            is SessionUpdate.Renew -> renewSession(event.eventTime, update.reason, datadogContext, writeScope, writer)
+            SessionUpdate.Expire -> {
                 stopTimeseries()
                 sessionState = RumSessionState.EXPIRED
             }
-        } else if (canRenew && isTimedOut) {
-            renewSession(event.eventTime, RumSessionStartReason.MAX_DURATION, datadogContext, writeScope, writer)
+            SessionUpdate.Keep -> Unit
+        }
+
+        val isBackgroundLaunch = (update as? SessionUpdate.Renew)?.reason == RumSessionStartReason.BACKGROUND_LAUNCH
+        if (isInteractionLike(event) || isBackgroundLaunch) {
+            lastUserInteractionNs.set(nowNs)
         }
 
         // Session Replay follows the active session only, so it doesn't alternate between the two sessions' ids
         if (isActive) {
             updateSessionStateForSessionReplay(sessionId)
         }
+    }
+
+    // Side-effect free: decides from the current state, before this event's session updates are applied
+    private fun resolveSessionUpdate(event: RumRawEvent, nowNs: Long): SessionUpdate {
+        val isExpired = isExpired(nowNs)
+        val isTimedOut = isTimedOut(nowNs)
+        // A stopped session only drains its views: the next session is started by the parent scope
+        val canRenew = isActive
+
+        return if (isInteractionLike(event)) {
+            when {
+                !canRenew -> SessionUpdate.Keep
+                sessionId == RumContext.NULL_UUID -> SessionUpdate.Renew(RumSessionStartReason.USER_APP_LAUNCH)
+                isExpired -> SessionUpdate.Renew(RumSessionStartReason.INACTIVITY_TIMEOUT)
+                isTimedOut -> SessionUpdate.Renew(RumSessionStartReason.MAX_DURATION)
+                else -> SessionUpdate.Keep
+            }
+        } else if (isExpired) {
+            if (canRenew && isTrackedBackgroundEvent(event)) {
+                SessionUpdate.Renew(RumSessionStartReason.BACKGROUND_LAUNCH)
+            } else {
+                SessionUpdate.Expire
+            }
+        } else if (canRenew && isTimedOut) {
+            SessionUpdate.Renew(RumSessionStartReason.MAX_DURATION)
+        } else {
+            SessionUpdate.Keep
+        }
+    }
+
+    // Events that count as a user interaction, keeping the session alive and starting a new one when needed
+    private fun isInteractionLike(event: RumRawEvent): Boolean {
+        return event is RumRawEvent.StartView ||
+            event is RumRawEvent.StartAction ||
+            (event is RumRawEvent.SdkInit && event.isAppInForeground) ||
+            event is RumRawEvent.AppStartEvent
+    }
+
+    private fun isTrackedBackgroundEvent(event: RumRawEvent): Boolean {
+        val isBackgroundEvent = event.javaClass in RumViewManagerScope.validBackgroundEventTypes
+        val isSdkInitInBackground = event is RumRawEvent.SdkInit && !event.isAppInForeground
+        return backgroundTrackingEnabled && (isBackgroundEvent || isSdkInitInBackground)
+    }
+
+    private fun isExpired(nowNs: Long): Boolean {
+        return nowNs - lastUserInteractionNs.get() >= sessionInactivityNanos
+    }
+
+    private fun isTimedOut(nowNs: Long): Boolean {
+        return nowNs - sessionStartNs.get() >= sessionMaxDurationNanos
     }
 
     @WorkerThread
@@ -315,19 +330,23 @@ internal class RumSessionScope(
         writer: DataWriter<Any>
     ) {
         stopTimeseries()
-        val newSessionId = UUID.randomUUID().toString()
-        val keepSession = sessionSampler.sample(newSessionId)
         // The final updates of the stopped views belong to the ending session, so they must follow
         // its sampling decision, not the new session's one. This is a hack, essentially.
         val endingSessionWriter = if (sessionState == RumSessionState.TRACKED) writer else noOpWriter
         val viewToCarryOver =
             childScope?.stopViewsForSessionRenewal(time, datadogContext, writeScope, endingSessionWriter)
+        startSession(reason)
+        viewToCarryOver?.let { childScope?.carryOverView(it, time) }
+    }
+
+    private fun startSession(reason: RumSessionStartReason) {
+        val newSessionId = UUID.randomUUID().toString()
+        val keepSession = sessionSampler.sample(newSessionId)
         startReason = reason
         sessionState = if (keepSession) RumSessionState.TRACKED else RumSessionState.NOT_TRACKED
         sessionId = newSessionId
         sessionStartNs.set(sdkCore.timeProvider.getDeviceElapsedRealtimeNanos())
         rumSessionScopeStartupManager = rumSessionScopeStartupManagerFactory()
-        viewToCarryOver?.let { childScope?.carryOverView(it, time) }
         if (keepSession) {
             sessionEndedMetricDispatcher.startMetric(
                 sessionId = sessionId,
@@ -355,6 +374,12 @@ internal class RumSessionScope(
     }
 
     // endregion
+
+    private sealed interface SessionUpdate {
+        data class Renew(val reason: RumSessionStartReason) : SessionUpdate
+        data object Expire : SessionUpdate
+        data object Keep : SessionUpdate
+    }
 
     companion object {
 
