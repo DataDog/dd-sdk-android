@@ -7,10 +7,12 @@
 package com.datadog.android.rum.internal
 
 import android.app.Activity
+import android.app.ActivityManager.RunningAppProcessInfo
 import android.app.Application
 import android.content.res.Resources
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.InternalSdkCore
+import com.datadog.android.rum.DdRumContentProvider
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.internal.domain.Time
 import com.datadog.android.rum.internal.monitor.AdvancedRumMonitor
@@ -26,7 +28,9 @@ import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
 import com.datadog.tools.unit.getFieldValue
 import com.datadog.tools.unit.setFieldValue
+import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -39,6 +43,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doNothing
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -130,6 +135,8 @@ internal class RumFeaturePreLaunchStartupTest {
     fun `tear down`() {
         GlobalRumMonitor.clear()
         resetPreLaunchDetector()
+        // 0 resets the cached value, so later tests read it again
+        DdRumContentProvider.processImportance = 0
     }
 
     // region initRumAppStartupDetector
@@ -158,6 +165,80 @@ internal class RumFeaturePreLaunchStartupTest {
         // Then — no second detector is created, the pre-launch one is reused
         assertThat(testedFeature.usePreLaunchDetector).isTrue()
         assertThat(testedFeature.rumAppStartupDetector).isNull()
+    }
+
+    // endregion
+
+    // region manual app display reporting
+
+    @Test
+    fun `M not detect startup W onInitialize() {manual app display reporting}`() {
+        // Given
+        installPreLaunchDetector()
+        createFeature(reportsAppDisplayInitializedManually = true)
+
+        // When
+        testedFeature.onInitialize(appContext.mockInstance)
+
+        // Then
+        assertThat(testedFeature.rumAppStartupDetector).isNull()
+        assertThat(testedFeature.usePreLaunchDetector).isFalse()
+    }
+
+    @Test
+    fun `M send a cold app start from process start W sendManualAppStartEvent() {foreground launch}`(
+        @LongForgery(min = 0L) fakeAppStartTimeNs: Long
+    ) {
+        // Given
+        whenever(mockSdkCore.appStartTimeNs) doReturn fakeAppStartTimeNs
+        DdRumContentProvider.processImportance = RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        createFeature(reportsAppDisplayInitializedManually = true)
+        testedFeature.onInitialize(appContext.mockInstance)
+
+        // When
+        testedFeature.sendManualAppStartEvent()
+
+        // Then
+        argumentCaptor<RumStartupScenario> {
+            verify(mockRumMonitor).sendAppStartEvent(capture())
+            assertThat(firstValue).isInstanceOf(RumStartupScenario.Cold::class.java)
+            assertThat(firstValue.initialTime.nanoTime).isEqualTo(fakeAppStartTimeNs)
+        }
+    }
+
+    @Test
+    fun `M not send an app start W sendManualAppStartEvent() {background launch}`(
+        forge: Forge
+    ) {
+        // Given
+        DdRumContentProvider.processImportance = forge.anElementFrom(
+            RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE,
+            RunningAppProcessInfo.IMPORTANCE_VISIBLE,
+            RunningAppProcessInfo.IMPORTANCE_SERVICE,
+            RunningAppProcessInfo.IMPORTANCE_CACHED
+        )
+        createFeature(reportsAppDisplayInitializedManually = true)
+        testedFeature.onInitialize(appContext.mockInstance)
+
+        // When
+        testedFeature.sendManualAppStartEvent()
+
+        // Then
+        verify(mockRumMonitor, never()).sendAppStartEvent(any())
+    }
+
+    @Test
+    fun `M not send an app start W sendManualAppStartEvent() {manual app display reporting off}`() {
+        // Given
+        DdRumContentProvider.processImportance = RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        createFeature(reportsAppDisplayInitializedManually = false)
+        testedFeature.onInitialize(appContext.mockInstance)
+
+        // When
+        testedFeature.sendManualAppStartEvent()
+
+        // Then
+        verify(mockRumMonitor, never()).sendAppStartEvent(any())
     }
 
     // endregion
@@ -398,13 +479,14 @@ internal class RumFeaturePreLaunchStartupTest {
         initialTime = Time(0L, 0L)
     )
 
-    private fun createFeature() {
+    private fun createFeature(reportsAppDisplayInitializedManually: Boolean = false) {
         testedFeature = RumFeature(
             mockSdkCore,
             fakeApplicationId.toString(),
             fakeConfiguration.copy(
                 appStartupActivityPredicate = mockAppStartupActivityPredicate,
-                viewTrackingStrategy = null
+                viewTrackingStrategy = null,
+                reportsAppDisplayInitializedManually = reportsAppDisplayInitializedManually
             ),
             lateCrashReporterFactory = { mockLateCrashReporter }
         )

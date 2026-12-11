@@ -47,6 +47,21 @@ import org.mockito.quality.Strictness
 internal class RumInternalProxyTest {
 
     @Test
+    fun `M proxy reportAppDisplayInitialized to RumMonitor W reportAppDisplayInitialized()`(
+        @LongForgery fakeTimestampNs: Long
+    ) {
+        // Given
+        val mockRumMonitor = mock(AdvancedRumMonitor::class.java)
+        val proxy = _RumInternalProxy(mockRumMonitor)
+
+        // When
+        proxy.reportAppDisplayInitialized(fakeTimestampNs)
+
+        // Then
+        verify(mockRumMonitor).reportAppDisplayInitialized(fakeTimestampNs)
+    }
+
+    @Test
     fun `M proxy getCurrentViewUrl to RumMonitor W getCurrentViewUrl()`(
         forge: Forge
     ) {
