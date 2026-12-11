@@ -14,6 +14,7 @@ plugins {
 
     // Analysis tools
     id("ktlint")
+    id("detekt-common")
     id("test-pyramid-api-usage")
 }
 

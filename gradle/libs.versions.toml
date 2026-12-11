@@ -152,6 +152,7 @@ assertJ = { module = "org.assertj:assertj-core", version.ref = "assertJ" }
 # Android libs
 androidDesugaringSdk = { module = "com.android.tools:desugar_jdk_libs", version.ref = "androidDesugaringSdk" }
 androidXAnnotation = { module = "androidx.annotation:annotation", version.ref = "androidXAnnotations" }
+jetbrainsAnnotations = { module = "org.jetbrains:annotations", version = "23.0.0" }
 androidXAppCompat = { module = "androidx.appcompat:appcompat", version.ref = "androidXAppCompat" }
 androidXCarApp = { module = "androidx.car.app:app", version.ref = "androidXCar" }
 androidXCarAutomotive = { module = "androidx.car.app:app-automotive", version.ref = "androidXCar" }
