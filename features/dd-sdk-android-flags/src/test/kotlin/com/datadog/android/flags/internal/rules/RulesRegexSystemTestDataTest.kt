@@ -18,8 +18,8 @@ import org.junit.jupiter.api.TestFactory
  * of the Rust `regex` crate, which the server's evaluator uses. The suite has no generated protobuf, so
  * [UfcJsonEncoder] converts its `ufc-config.json`.
  *
- * `backtracking.json` is not copied, as on iOS: `java.util.regex` backtracks, and its inputs are made to take seconds
- * or more in such an engine.
+ * The test skips `cases/backtracking.json`, as on iOS: `java.util.regex` backtracks, and its inputs are made to take
+ * seconds or more in such an engine.
  */
 internal class RulesRegexSystemTestDataTest {
 
@@ -33,18 +33,24 @@ internal class RulesRegexSystemTestDataTest {
 
     @Test
     fun `M run every case W evaluate() {regex suite}`() {
+        // Fails when the suite renames or removes the skipped file.
+        assertThat(CASE_FILES).contains(BACKTRACKING_FILE)
         assertThat(cases).hasSize(TOTAL_CASES)
         assertThat(cases.none { RulesSharedCases.isExcludedForPlatform(it) }).isTrue()
     }
 
     private companion object {
-        const val SUITE = "${RulesSharedCases.ROOT}/evaluation-suites/regex"
+        // The `regex` suite (`evaluation-suites/regex`), fetched by the `rules-regex` fixture source.
+        const val SUITE = "rules-regex"
+        const val BACKTRACKING_FILE = "backtracking.json"
 
         // literals.json (25), semantics.json (27) and unsupported-syntax.json (5).
         const val TOTAL_CASES = 57
         const val EVALUATION_TIME_MS = 1_796_083_200_000L
 
-        val cases: List<Case> = RulesSharedCases.listFiles("$SUITE/cases").flatMap { file ->
+        val CASE_FILES: List<String> = RulesSharedCases.listFiles("$SUITE/cases")
+
+        val cases: List<Case> = CASE_FILES.filter { it != BACKTRACKING_FILE }.flatMap { file ->
             RulesSharedCases.readCases(file, "$SUITE/cases/$file")
         }
 

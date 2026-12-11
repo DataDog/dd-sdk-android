@@ -10,14 +10,9 @@ import com.datadog.android.flags.internal.model.PrecomputedAssignments
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Failure
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
-import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
-import com.google.gson.stream.JsonReader
-import com.google.gson.stream.JsonToken
-import java.io.IOException
-import java.io.StringReader
 
 /** Precomputed-only wire codec. Rules entries are not decoded or retained. */
 internal class PortableFlagsConfigurationCodec {
@@ -201,21 +196,8 @@ internal class PortableFlagsConfigurationCodec {
         value?.isJsonPrimitive == true && value.asJsonPrimitive.isNumber &&
             value.asString.toDoubleOrNull()?.isFinite() == true
 
-    private fun parseObject(raw: String): JsonObject? = try {
-        JsonReader(StringReader(raw)).use { reader ->
-            // Avoid JsonParser's lenient mode; Gson 2.10 still accepts some non-JSON syntax.
-            val value = Gson().getAdapter(JsonElement::class.java).read(reader)
-            if (reader.peek() == JsonToken.END_DOCUMENT) value as? JsonObject else null
-        }
-    } catch (_: JsonParseException) {
-        null
-    } catch (_: IOException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
-    } catch (_: NullPointerException) {
-        null
-    }
+    // Strict JSON, as the browser's JSON.parse reads it: Gson 2.10 accepts some non-JSON syntax.
+    private fun parseObject(raw: String): JsonObject? = StrictJson.parse(raw) as? JsonObject
 
     private companion object {
         const val RESPONSE = "response"

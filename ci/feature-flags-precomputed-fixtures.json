@@ -31,6 +31,32 @@
         "packages/browser/test/data/rules-v1-wire.json": "browser-rules.binpb"
       },
       "field": "rules.response"
+    },
+    {
+      "name": "rules-core",
+      "format": "tree",
+      "path": "evaluation-cases/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/rules-core",
+      "commit": "fe24ed2c4872bf109b0c71ffb2229152d76b8963",
+      "files": {
+        "ufc-config.json": "config/ufc-config.json",
+        "rules-resources/generated/canonical-evaluator/ufc.pb": "config/ufc.pb",
+        "rules-resources/generated/manifest.json": "config/manifest.json"
+      }
+    },
+    {
+      "name": "rules-dependent-flags",
+      "format": "tree",
+      "path": "evaluation-suites/dependent-flags/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/rules-dependent-flags",
+      "commit": "fe24ed2c4872bf109b0c71ffb2229152d76b8963"
+    },
+    {
+      "name": "rules-regex",
+      "format": "tree",
+      "path": "evaluation-suites/regex/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/rules-regex",
+      "commit": "fe24ed2c4872bf109b0c71ffb2229152d76b8963"
     }
   ]
 }

@@ -129,6 +129,10 @@ internal class RulesValuesTest {
             // Java's Double.toString on JDK 17 prints 1.15292150460684698E18 and 9.999999999999999E22.
             Arguments.of(Math.pow(2.0, 60.0), "1152921504606847000"),
             Arguments.of(1e23, "100000000000000000000000"),
+            // Ties between two shortest decimals: Rust goes away from zero, Java and JavaScript to the even digit.
+            Arguments.of(900_000_000_000_000.25, "900000000000000.3"),
+            Arguments.of(-900_000_000_000_000.25, "-900000000000000.3"),
+            Arguments.of(123_456_789_012_345.625, "123456789012345.63"),
             Arguments.of(Double.NaN, "NaN"),
             // JavaScript prints `Infinity` and `-Infinity`.
             Arguments.of(Double.POSITIVE_INFINITY, "inf"),
@@ -185,9 +189,16 @@ internal class RulesValuesTest {
         @JvmStatic
         fun variationTexts(): List<Arguments> = listOf(
             Arguments.of(3.0, "3"),
+            Arguments.of(30.0, "30"),
             Arguments.of(2.5, "2.5"),
             Arguments.of(3.1415926, "3.1415926"),
             Arguments.of(-0.0, "-0.0"),
+            // A whole value keeps its exact digits, up to 64 characters with the sign, so FlagValueConverter reads it.
+            Arguments.of(1_152_921_504_606_846_976.0, "1152921504606846976"),
+            Arguments.of(-1_152_921_504_606_846_976.0, "-1152921504606846976"),
+            Arguments.of(1e20, "100000000000000000000"),
+            Arguments.of(1e63, "1000000000000000057857959942726969827393378689175040438172647424"),
+            Arguments.of(-1e63, "-1E+63"),
             Arguments.of(1e300, "1E+300"),
             Arguments.of(1e-7, "1E-7")
         )
