@@ -111,16 +111,18 @@ object Rum {
         // no-op monitor during RumFeature.onInitialize().
         rumFeature.attachPreLaunchRumAppStartupDetector()
 
-        // A cross-platform SDK that reports the first frame itself needs the app start sent here,
-        // for the same reason: it goes through GlobalRumMonitor.
-        rumFeature.sendManualAppStartEvent()
-
         // TODO RUM-3794 there is a small chance of application crashing between RUM monitor
         //  registration and the moment SDK init is processed, in this case we will miss this crash
         //  (it won't activate new session). Ideally we should start session when monitor is created
         //  and before it is registered, but with current code (internal RUM scopes using the
         //  `GlobalRumMonitor`) it is impossible to break cycle dependency.
         rumMonitor.start()
+
+        // A cross-platform SDK that reports the first frame itself needs the app start sent here:
+        // it goes through GlobalRumMonitor, so it must come after registerIfAbsent(), and it must
+        // follow SdkInit so the session exists when the ApplicationLaunch view starts. Otherwise the
+        // session starting on the app start would recreate that view at the SDK init time.
+        rumFeature.sendManualAppStartEvent()
 
         // Reported here and not in RumFeature.onInitialize: telemetry events are dropped while the
         // global RUM monitor is not registered yet (see RumFeature.handleTelemetryEvent).
