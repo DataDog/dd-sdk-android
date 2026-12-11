@@ -57,7 +57,7 @@ internal class RulesPreparedConfiguration(val configuration: RulesConfiguration)
         val text = configuration.jsonStrings.getOrNull(index) ?: return null
 
         @Suppress("UnsafeThirdPartyFunctionCall") // Safe: a JSON string exists at index, so jsonValidity has the index
-        val isValid = jsonValidity.get(index) ?: (StrictJson.parse(text) != null).also { jsonValidity.set(index, it) }
+        val isValid = jsonValidity.get(index) ?: StrictJson.isValid(text).also { jsonValidity.set(index, it) }
         return if (isValid) text else null
     }
 
