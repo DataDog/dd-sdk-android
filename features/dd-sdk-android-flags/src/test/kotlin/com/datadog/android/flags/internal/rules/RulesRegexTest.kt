@@ -67,6 +67,10 @@ internal class RulesRegexTest {
             "\\P{Lu}|\\P{Lu}",
             "\\x{4A}}|\\x{4A}\\}",
             "[\\p{L}}]|[\\p{L}}]",
+            // The escapes that Rust defines, and escapes of other ASCII characters, stay as they are.
+            "\\a\\f\\t\\n\\r\\A\\z\\b\\B|\\a\\f\\t\\n\\r\\A\\z\\b\\B",
+            "[\\a\\f\\t\\n\\r\\d\\w\\D\\W]|[\\a\\f\\t\\n\\r\\d\\w\\D\\W]",
+            "\\.\\+\\*\\#\\&\\~\\-|\\.\\+\\*\\#\\&\\~\\-",
             // In case-insensitive mode, a cased letter becomes a class of one letter: ICU folds the full case of
             // literal text, and Rust the simple case of each character. A class stays as it is.
             "(?i)straße|(?i)[s][t][r][a][ß][e]",
@@ -122,6 +126,30 @@ internal class RulesRegexTest {
             "(?<a>a)(?<a>b)",
             "(?P<a>a)|(?<a>b)",
             "(?<a",
+            // An escape of an ASCII letter or digit that Rust does not define, though Java defines most of them.
+            "^\\R$",
+            "\\h",
+            "\\H",
+            "\\Qa\\E",
+            "\\Ga",
+            "a\\Z",
+            "\\X",
+            "\\e",
+            "\\cA",
+            "\\K",
+            "\\0",
+            "\\01",
+            "\\8",
+            "[\\R]",
+            "[\\h]",
+            "[\\k]",
+            "[\\0]",
+            "[\\1]",
+            // In a class, Rust rejects the assertions too.
+            "[\\A]",
+            "[\\z]",
+            "[\\b]",
+            "[\\B]",
             "a*+",
             "a++",
             "a?+",
@@ -204,6 +232,10 @@ internal class RulesRegexTest {
             "(?i)école|ÉCOLE",
             "(?i)k|\u212A",
             "(?u)\\bmañana\\b|llega mañana temprano",
+            // Escapes that Rust defines.
+            "^\\d\\.\\x41\\p{L}$|1.A\u00C9",
+            // The bell and form feed are inside the input, as the CSV parser trims control characters at its ends.
+            "^x\\ay\\fz$|x\u0007y\u000Cz",
             // A named group, whose name Java and ICU would reject.
             "(?P<user_id>a)b|ab",
             "^(?<user.id>a)+$|aaa",

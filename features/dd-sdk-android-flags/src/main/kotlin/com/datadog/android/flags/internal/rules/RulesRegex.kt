@@ -40,7 +40,8 @@ import java.util.regex.PatternSyntaxException
  *   `(?-i:ﬀ)`: Rust matches only that letter.
  *
  * Syntax that the Rust crate rejects makes the pattern invalid, as on the server: look-around, atomic groups,
- * backreferences, and a group name that Rust rejects or that the pattern already has.
+ * backreferences, a group name that Rust rejects or that the pattern already has, and an escape of an ASCII letter
+ * or digit that Rust does not define, such as `\R`, `\h`, `\Q` or `\0`, which Java defines.
  *
  * Patterns compile with [Pattern.UNICODE_CASE], so `(?i)` folds Unicode case like Rust, with [Pattern.UNIX_LINES],
  * so only `\n` ends a line, like Rust, and with [Pattern.UNICODE_CHARACTER_CLASS] where the engine has it, so `\d`,
@@ -171,15 +172,15 @@ private class RustPatternScanner(private val pattern: String) {
     }
 
     /**
-     * Copies an escape. A backreference is invalid, `\v` is the vertical tab, and `\s` and `\S` are the Unicode
-     * `White_Space` property and its complement.
+     * Copies an escape. An escape of an ASCII letter or digit that Rust does not define is invalid, `\v` is the
+     * vertical tab, and `\s` and `\S` are the Unicode `White_Space` property and its complement.
      */
     private fun escape(): Boolean {
         val next = pattern.getOrNull(index + 1)
         afterQuantifier = false
         return when {
             next == null -> copy(1)
-            classDepth == 0 && (next in '1'..'9' || next == 'k') -> false
+            isUndefinedEscape(next, isInClass = classDepth > 0) -> false
             next == 'v' -> replace("\\x0B", 2)
             next == 's' || next == 'S' -> replace(whiteSpace(isNegated = next == 'S', isInClass = classDepth > 0), 2)
             next in ARGUMENT_ESCAPES -> escapeWithArgument(next)
@@ -303,6 +304,12 @@ private class RustPatternScanner(private val pattern: String) {
         // The escapes that take an argument: a Unicode property, its negation, and the three hexadecimal escapes.
         const val ARGUMENT_ESCAPES = "pPxuU"
         const val HEX_ESCAPES = "xuU"
+
+        // The ASCII letters that start an escape in Rust (`parse_escape` of regex-syntax 0.8). No digit does: octal
+        // escapes are off and backreferences are not supported. In a class, the assertions `\A`, `\z`, `\b` and `\B`
+        // are invalid too.
+        const val ESCAPE_LETTERS = "aftnrvAzbBxuUpPdswDSW"
+        const val CLASS_ESCAPE_LETTERS = "aftnrvxuUpPdswDSW"
         const val HEX_DIGITS = "0123456789abcdef"
         const val HEX_RADIX = 16
         const val X_DIGITS = 2
@@ -397,6 +404,12 @@ private class RustPatternScanner(private val pattern: String) {
                 offset += Character.charCount(codePoint)
             }
             return isValid
+        }
+
+        /** Whether `\` and [char] is an escape of an ASCII letter or digit that Rust does not define. */
+        fun isUndefinedEscape(char: Char, isInClass: Boolean): Boolean {
+            val isAsciiLetterOrDigit = char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9'
+            return isAsciiLetterOrDigit && char !in (if (isInClass) CLASS_ESCAPE_LETTERS else ESCAPE_LETTERS)
         }
 
         /** `\s` or `\S`, outside a class or as part of one. */
