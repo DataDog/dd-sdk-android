@@ -42,7 +42,9 @@ internal class DefaultFlagsRepository(
         val obfuscation: FlagKeyObfuscation?,
         val observeFullEvaluationData: Boolean,
         val receivedElapsedMs: Long,
-        val retired: Boolean = false
+        val retired: Boolean = false,
+        val hasAcceptedConfiguration: Boolean = true,
+        val isTombstone: Boolean = false
     ) {
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
 
@@ -55,7 +57,7 @@ internal class DefaultFlagsRepository(
             null,
             observeFullEvaluationData,
             Long.MIN_VALUE,
-            true
+            retired = true
         )
     }
 
@@ -71,7 +73,8 @@ internal class DefaultFlagsRepository(
     // Flags past expireAfter stay retired: only a new installation serves flags again.
     private fun currentState(): FlagsState? {
         val state = atomicState.get()?.takeUnless { it.retired }
-        val expired = state != null && expireAfter.isPast(state.receivedElapsedMs)
+        // A tombstone holds no flags, so it has no age to expire.
+        val expired = state != null && !state.isTombstone && expireAfter.isPast(state.receivedElapsedMs)
         if (expired) atomicState.compareAndSet(state, state.retire())
         return state.takeUnless { expired }
     }
@@ -80,6 +83,7 @@ internal class DefaultFlagsRepository(
     private val persistenceLoadedLatch = CountDownLatch(1)
 
     override val firstFlags = FirstFlagsLatch()
+    override val cachedFlagsLoaded = FirstFlagsLatch()
 
     @Volatile
     private var cachedFlagsListener: (() -> Unit)? = null
@@ -117,15 +121,19 @@ internal class DefaultFlagsRepository(
                 ).let { state ->
                     // Cached flags already past expireAfter are not installed: the slot is retired instead.
                     val expired = expireAfter.isPast(state.receivedElapsedMs)
-                    val installed = atomicState.compareAndSet(null, if (expired) state.retire() else state)
+                    val installed = installPersistedState(if (expired) state.retire() else state)
                     state.takeIf { installed && !expired }
                 }
             }
         } finally {
             persistenceLoadedLatch.countDown()
         }
-        if (cachedState != null && persistedState != null) {
-            publishFirstFlags(cachedState, persistedState.flags.keys)
+        try {
+            cachedFlagsLoaded.complete(emptyList())
+        } finally {
+            if (cachedState != null && persistedState != null) {
+                publishFirstFlags(cachedState, persistedState.flags.keys)
+            }
         }
         if (persistedState != null) cachedFlagsListener?.invoke()
     }
@@ -148,8 +156,8 @@ internal class DefaultFlagsRepository(
 
         val previousState = atomicState.getAndSet(newState)
         // Expired flags, retired or not yet read, cannot hold back the announcement. The latch delivers once.
-        val firstInstallation = previousState == null || previousState.retired ||
-            expireAfter.isPast(previousState.receivedElapsedMs) ||
+        val firstInstallation = previousState?.hasAcceptedConfiguration != true || previousState.retired ||
+            (!previousState.isTombstone && expireAfter.isPast(previousState.receivedElapsedMs)) ||
             (previousState.obfuscation != null && !obfuscationSupported)
         persistenceLoadedLatch.countDown()
 
@@ -207,7 +215,7 @@ internal class DefaultFlagsRepository(
     }
 
     override fun getAssignmentsSnapshot(): FlagsAssignmentsSnapshot? {
-        val state = readableState ?: return null
+        val state = readableState?.takeUnless { it.isTombstone } ?: return null
         val flags = if (state.obfuscation == null) state.flags else emptyMap()
         val stale = staleAfter.isPast(state.receivedElapsedMs)
         return FlagsAssignmentsSnapshot(
@@ -222,28 +230,61 @@ internal class DefaultFlagsRepository(
         )
     }
 
+    override fun retargetInvalidatedContext(context: EvaluationContext) {
+        do {
+            val currentState = atomicState.get() ?: return
+            if (!currentState.isTombstone || currentState.context == context) return
+            val retargetedState = currentState.copy(context = context)
+        } while (!atomicState.compareAndSet(currentState, retargetedState))
+    }
+
+    override fun clearFlagsIfContextChanged(context: EvaluationContext) {
+        // Expired flags are retired first. A retired state serves nothing and keeps late cache reads out, and its
+        // context must stay readable as the expired context.
+        currentState()
+        do {
+            val currentState = atomicState.get()
+            if (currentState?.context == context || currentState?.retired == true) return
+            // Reject late cache reads without accepting or persisting an empty configuration.
+            val clearedState = FlagsState(
+                context,
+                emptyMap(),
+                obfuscation = null,
+                observeFullEvaluationData = false,
+                receivedElapsedMs = expireAfter.receivedNow(),
+                // Retired or expired flags count as not accepted, so the next installation announces first flags.
+                hasAcceptedConfiguration = currentState?.hasAcceptedConfiguration == true &&
+                    !currentState.retired &&
+                    (currentState.isTombstone || !expireAfter.isPast(currentState.receivedElapsedMs)) &&
+                    (currentState.obfuscation == null || obfuscationSupported),
+                isTombstone = true
+            )
+        } while (!atomicState.compareAndSet(currentState, clearedState))
+    }
+
     override fun getEvaluationContext(): EvaluationContext? {
         waitForPersistenceLoad()
-        return readableState?.context
+        return readableState?.takeUnless { it.isTombstone }?.context
     }
 
     override fun hasConfiguration(): Boolean {
         waitForPersistenceLoad()
-        return readableState != null
+        return readableState?.isTombstone == false
     }
 
     override fun hasConfigurationForContext(context: EvaluationContext): Boolean =
-        readableState?.context == context
+        readableState?.let { it.context == context && !it.isTombstone } == true
 
     override fun getEvaluationSnapshot(key: String): FlagEvaluationSnapshot? {
-        val state = readableState ?: return null
+        val state = readableState?.takeUnless { it.isTombstone } ?: return null
         // Flags past staleAfter are still served; their reason reports the age in place of the server reason.
         val flag = state[key]?.let { if (staleAfter.isPast(state.receivedElapsedMs)) it.asStale() else it }
         return FlagEvaluationSnapshot(flag, state.context, state.observeFullEvaluationData, state.telemetryTargetingKey)
     }
 
-    override fun staleAfterRemainingMs(): Long? =
-        atomicState.get()?.takeUnless { it.retired }?.let { staleAfter.remainingMs(it.receivedElapsedMs) }
+    override fun staleAfterRemainingMs(): Long? = atomicState.get()
+        ?.takeUnless { it.retired || it.isTombstone }
+        ?.let { staleAfter.remainingMs(it.receivedElapsedMs) }
 
     override fun isExpired(): Boolean = expiredContext() != null
 
@@ -251,8 +292,9 @@ internal class DefaultFlagsRepository(
     override fun expiredContext(): EvaluationContext? =
         if (currentState() == null) atomicState.get()?.takeIf { it.retired }?.context else null
 
-    override fun expireAfterRemainingMs(): Long? =
-        atomicState.get()?.takeUnless { it.retired }?.let { expireAfter.remainingMs(it.receivedElapsedMs) }
+    override fun expireAfterRemainingMs(): Long? = atomicState.get()
+        ?.takeUnless { it.retired || it.isTombstone }
+        ?.let { expireAfter.remainingMs(it.receivedElapsedMs) }
 
     override fun waitForPersistenceLoad() {
         try {
@@ -261,6 +303,18 @@ internal class DefaultFlagsRepository(
             @Suppress("UnsafeThirdPartyFunctionCall") // Safe: self-interruption is always permitted
             Thread.currentThread().interrupt()
         }
+    }
+
+    private fun installPersistedState(persistedState: FlagsState): Boolean {
+        do {
+            val currentState = atomicState.get()
+            if (currentState != null &&
+                (!currentState.isTombstone || currentState.context != persistedState.context)
+            ) {
+                return false
+            }
+        } while (!atomicState.compareAndSet(currentState, persistedState))
+        return true
     }
 
     private fun publishFirstFlags(state: FlagsState, installedKeys: Collection<String>) {
