@@ -5,7 +5,7 @@
 """Fetch pinned ffe-system-test-data snapshots into git-ignored folders; never edit imported files.
 
 ci/feature-flags-precomputed-fixtures.json lists sources. Each source has a repository path prefix, a destination,
-its own upstream commit SHA, a format, and an optional file map. The repository commits only those pins.
+its own upstream commit SHA, a format, an optional file map, and, for "tree", optional excluded folders. The repository commits only those pins.
 The default mode materializes every pin; --update moves each pin.
 """
 import argparse
@@ -91,6 +91,9 @@ def snapshot(source, ref, spec=PRECOMPUTED):
                 target = path[len(prefix):]
         if target is None:
             continue
+        # A tree source can leave out folders, for example private test keys that must not ship in this repository.
+        if any(target.startswith(excluded) for excluded in spec.get('exclude', [])) and path not in files:
+            continue
         mode, kind, blob = metadata.decode().split()
         # A tree source may carry generator scripts; the copy keeps their bytes but not the executable bit.
         modes = {'100644'} if precomputed else {'100644', '100755'}
@@ -117,7 +120,11 @@ def snapshot(source, ref, spec=PRECOMPUTED):
 
 def source_spec(spec):
     """Returns the source fields that select and shape the imported files."""
-    return {'format': spec['format'], 'path': spec['path'], 'files': spec.get('files', {})}
+    result = {'format': spec['format'], 'path': spec['path'], 'files': spec.get('files', {})}
+    # Only sources that exclude folders record it, so the provenance of other snapshots does not change.
+    if spec.get('exclude'):
+        result['exclude'] = spec['exclude']
+    return result
 
 
 def _with_provenance(result, sha, spec):
@@ -235,6 +242,11 @@ def sources(config):
         files = entry.get('files', {})
         if not isinstance(files, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
             raise ValueError('Source file map must map upstream paths to destination paths: ' + name)
+        exclude = entry.get('exclude', [])
+        if not isinstance(exclude, list) or not all(
+                isinstance(e, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]*/', e) and '..' not in e
+                for e in exclude) or (exclude and entry['format'] != 'tree'):
+            raise ValueError('Source exclude must list folders ending with / of a tree source: ' + name)
         if entry['destination'] in destinations:
             raise ValueError('Each source needs its own destination: ' + name)
         names.add(name)
