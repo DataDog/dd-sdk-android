@@ -166,19 +166,11 @@ private class RustPatternScanner(private val pattern: String) {
     private fun classToken(): Boolean {
         val char = pattern[index]
         val asciiClass = ASCII_CLASS.matchAtOrNull(pattern, index)
-        val ranges = asciiClass?.groupValues?.getOrNull(2)?.let { ASCII_CLASSES[it] }
+        val asciiText = asciiClass?.let { asciiClassText(it) }
         val isValid = when {
             // Rust reads a `[` that ends a range as a literal, not a nested class: `[A-[]` is a range from `A` to `[`.
-            classCharacters.isRangePending && char == '[' -> replace(classCharacters.text(char, isLast = false), 1)
-            asciiClass != null && ranges != null -> {
-                if (asciiClass.groupValues[1].isEmpty()) {
-                    output.append(ranges)
-                } else {
-                    output.append("[^").append(ranges).append(']')
-                }
-                index += asciiClass.value.length
-                true
-            }
+            classCharacters.isRangePending && char == '[' -> replace("\\[", 1).also { classCharacters.text('['.code) }
+            asciiClass != null && asciiText != null -> replace(asciiText, asciiClass.value.length)
             pattern[index] == '[' -> openClass()
             pattern[index] == ']' -> {
                 classDepth--
@@ -192,7 +184,14 @@ private class RustPatternScanner(private val pattern: String) {
                 }
                 true
             }
-            else -> replace(classCharacters.text(char, isLast = pattern.getOrNull(index + 1) == ']'), 1)
+            else -> {
+                // A character outside the BMP is one character of the class, also as a range end.
+                @Suppress("UnsafeThirdPartyFunctionCall") // Safe: index is an index of the pattern
+                val codePoint = Character.codePointAt(pattern, index)
+                val length = Character.charCount(codePoint)
+                val text = classCharacters.text(codePoint, isLast = pattern.getOrNull(index + length) == ']')
+                if (text == null) copy(length) else replace(text, length)
+            }
         }
         if (asciiClass != null) classCharacters.addSet(isEscape = false)
         return isValid
@@ -465,6 +464,11 @@ private class RustPatternScanner(private val pattern: String) {
             else -> "\\$char"
         }
 
+        /** The ranges of the ASCII class of [match], such as `[:alpha:]` or `[:^digit:]`, or null for another name. */
+        fun asciiClassText(match: MatchResult): String? = ASCII_CLASSES[match.groupValues[2]]?.let { ranges ->
+            if (match.groupValues[1].isEmpty()) ranges else "[^$ranges]"
+        }
+
         /** Whether `\` and [char] is an escape of an ASCII letter or digit that Rust does not define. */
         fun isUndefinedEscape(char: Char, isInClass: Boolean): Boolean {
             val isAsciiLetterOrDigit = char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9'
@@ -569,26 +573,23 @@ private class RustClassCharacters {
         get() = rangeStart != null
 
     /**
-     * Reads a character of the class, a literal, the `-` of a range, or the start of a class operator, and returns how
-     * it is written. A `-` is a range between two characters, and a literal at the start or the end of the class, as
-     * in Rust. A literal `-` and a `[` are escaped: ICU reads a `-` between two sets as a difference, and a `[` as a
-     * nested class.
+     * Reads a character of the class, [codePoint]: a literal, the `-` of a range, or the start of a class operator.
+     * Returns how it is written, or null when it is copied. A `-` is a range between two characters, and a literal at
+     * the start or the end of the class ([isLast]), as in Rust. A literal `-` is escaped, as ICU reads a `-` between
+     * two sets as a difference.
      */
-    fun text(char: Char, isLast: Boolean): String {
+    fun text(codePoint: Int, isLast: Boolean = false): String? {
+        val isHyphen = codePoint == '-'.code
         val canStartRange = last != null && !isAfterSet
-        val isRange = char == '-' && canStartRange && !isLast
+        val isRange = isHyphen && canStartRange && !isLast
         when {
-            char == '-' && isAfterSet && !isLast -> isValid = false
+            isHyphen && isAfterSet && !isLast -> isValid = false
             isRange -> rangeStart = last
-            char in CLASS_OPERATORS || char.isSurrogate() -> isList = false
-            else -> add(char.code)
+            codePoint <= MAX_BMP && codePoint.toChar() in CLASS_OPERATORS -> isList = false
+            else -> add(codePoint)
         }
-        if (char != '-') isAfterSet = false
-        return when {
-            char == '-' && !isRange -> "\\-"
-            char == '[' -> "\\["
-            else -> char.toString()
-        }
+        if (!isHyphen) isAfterSet = false
+        return if (isHyphen && !isRange) "\\-" else null
     }
 
     /** Adds [codePoint] that starts the class, a `]` or a `-`, which Rust does not read as the start of a range. */

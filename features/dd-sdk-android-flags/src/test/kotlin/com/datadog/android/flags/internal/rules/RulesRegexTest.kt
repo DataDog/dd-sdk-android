@@ -125,6 +125,8 @@ internal class RulesRegexTest {
             // does not start a range.
             "[[:digit:]-][[a]-z]|[0-9\\-][[a]\\-z]",
             "[A-[][]-[:]]|[A-\\[][]\\-[\\:]]",
+            // A character outside the BMP is one character, also as the end of a range.
+            "[x-\uD801\uDC4Fa]|[x-\uD801\uDC4Fa]",
             // An assertion that Rust repeats becomes a group, which ICU can repeat.
             "a$?|a(?:\\z)?",
             "\\A*^+a|(?:\\A)*(?:^)+a",
@@ -264,6 +266,7 @@ internal class RulesRegexTest {
             "[\\pL-z]",
             "[a-[:alpha:]]",
             "[a-[b]]",
+            "[\uD801\uDC4F-z]",
             // In extended mode, white space is not a token, and a comment does not hide real look-around.
             "(?x)a+ +",
             "(?x)(?=a) # look-ahead"
