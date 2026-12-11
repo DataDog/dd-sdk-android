@@ -86,11 +86,7 @@ internal class RulesEvaluator(configuration: RulesConfiguration) {
         assignment: RulesAssignment,
         defaultValue: T,
         session: RulesEvaluationSession
-    ): RulesEvaluation<T> = FlagValueConverter.convert(
-        assignment.variationValue,
-        typeName(assignment.variationType),
-        defaultValue::class
-    ).fold(
+    ): RulesEvaluation<T> = convert(assignment, defaultValue::class).fold(
         onSuccess = { value ->
             RulesEvaluation(
                 value = value,
@@ -112,6 +108,25 @@ internal class RulesEvaluator(configuration: RulesConfiguration) {
             failure(defaultValue, errorCode, exception.message ?: "Failed to read the flag value", session)
         }
     )
+
+    /**
+     * Reads the variation as [type] with `FlagValueConverter`, as a precomputed value is read. A numeric variation read
+     * as a Double is the Double of the configuration, like the browser SDK and the server read it: its text reads back
+     * as that Double, also a whole value that the converter cannot check, longer than 64 digits, such as 1e300.
+     */
+    @Suppress("UNCHECKED_CAST") // Safe: type is Double::class, so T is Double.
+    private fun <T : Any> convert(assignment: RulesAssignment, type: KClass<T>): Result<T> {
+        val double = if (assignment.variationType == UfcVariationType.NUMERIC && type == Double::class) {
+            assignment.variationValue.toDoubleOrNull()
+        } else {
+            null
+        }
+        return if (double != null) {
+            Result.success(double as T)
+        } else {
+            FlagValueConverter.convert(assignment.variationValue, typeName(assignment.variationType), type)
+        }
+    }
 
     private fun <T : Any> failure(
         defaultValue: T,
