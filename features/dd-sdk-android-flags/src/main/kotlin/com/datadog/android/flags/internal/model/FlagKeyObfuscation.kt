@@ -7,6 +7,7 @@
 package com.datadog.android.flags.internal.model
 
 import androidx.collection.LruCache
+import com.datadog.android.flags.internal.isWellFormedUnicode
 import com.google.gson.JsonParseException
 import java.security.MessageDigest
 import java.util.Locale
@@ -26,7 +27,7 @@ internal data class FlagKeyObfuscation private constructor(val salt: String) {
 
     fun encode(key: String): String? {
         // Reject unpaired surrogates instead of silently replacing their UTF-8 encoding.
-        if (!isWellFormedUnicode(key)) return null
+        if (!key.isWellFormedUnicode()) return null
         val cachedKey = lookupKeys[key]
         return cachedKey ?: run {
             @Suppress("UnsafeThirdPartyFunctionCall") // SHA-256 is mandatory on Android.
@@ -62,22 +63,5 @@ internal data class FlagKeyObfuscation private constructor(val salt: String) {
 
         private fun isLowercaseHex(value: String, bytes: Int): Boolean =
             value.length == bytes * 2 && value.all { it in '0'..'9' || it in 'a'..'f' }
-
-        @Suppress("ReturnCount")
-        private fun isWellFormedUnicode(value: String): Boolean {
-            var index = 0
-            while (index < value.length) {
-                val char = value[index]
-                if (char.isHighSurrogate()) {
-                    if (index + 1 >= value.length || !value[index + 1].isLowSurrogate()) return false
-                    index += 2
-                } else if (char.isLowSurrogate()) {
-                    return false
-                } else {
-                    index++
-                }
-            }
-            return true
-        }
     }
 }

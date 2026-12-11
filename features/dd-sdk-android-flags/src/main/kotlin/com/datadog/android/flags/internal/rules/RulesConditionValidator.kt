@@ -80,7 +80,9 @@ internal class RulesConditionValidator(private val configuration: RulesConfigura
         is Kind.AllOf -> operandsError(index, kind.operands.conditionIndexes)
         is Kind.AnyOf -> operandsError(index, kind.operands.conditionIndexes)
         is Kind.FlagEvaluationStringMembership -> flagEvaluationError(kind.condition)
-        else -> attributeError(kind.leafAttributeIndex()) ?: leafError(kind)
+        is Kind.Numeric, is Kind.Regex, is Kind.StringMembership, is Kind.Sha256Membership,
+        is Kind.AttributePresence, is Kind.Version, is Kind.StringComparison, is Kind.Sha256StringComparison ->
+            attributeError(kind.leafAttributeIndex()) ?: leafError(kind)
     }
 
     private fun operandsError(index: Int, operands: List<Int>): String? {
@@ -127,7 +129,9 @@ internal class RulesConditionValidator(private val configuration: RulesConfigura
             in SHA256_STRING_COMPARATORS -> null
             else -> "Unsupported SHA-256 string comparator"
         }
-        else -> null
+        // These leaves have nothing to check beyond their attribute. The other kinds are not leaves.
+        is Kind.Sha256Membership, is Kind.AttributePresence -> null
+        is Kind.AllOf, is Kind.AnyOf, is Kind.FlagEvaluationStringMembership -> null
     }
 
     private fun regexError(regexIndex: Int): String? {

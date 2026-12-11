@@ -30,19 +30,28 @@ internal class RulesRegexTest {
             "[:alnum:]|[:alnum:]",
             "[[:unknown:]]|[[:unknown:]]",
             "(?u)\\bmañana\\b|\\bmañana\\b",
-            "(?iu)abc|(?i)abc",
+            "(?iu)abc|(?i)[a][b][c]",
             "(?U)a+|a+",
             "a$|a\\z",
             "(?m)a$|(?m)a$",
             "((?m)a$)b$|((?m)a$)b\\z",
             "(?m:a$)b$|(?m:a$)b\\z",
             "(?m)(?-m)a$|(?m)(?-m)a\\z",
-            "(?im-s:a$)|(?im-s:a$)",
+            "(?im-s:a$)|(?im-s:[a]$)",
             "[$]\\$|[$]\\$",
             "a\\sb|a[" + WHITE_SPACE + "]b",
             "[^\\s]|[^" + WHITE_SPACE + "]",
-            "(?i:abc)|(?i:abc)",
-            "(?P<name>x)|(?<name>x)",
+            "(?i:abc)|(?i:[a][b][c])",
+            // A named group becomes a non-capturing group: Java and ICU reject `_`, `.`, `[` and `]` in a name.
+            "(?P<name>x)|(?:x)",
+            "(?<name>x)|(?:x)",
+            "(?P<user_id>a)b|(?:a)b",
+            "(?<user.id[0]>a)|(?:a)",
+            "(?<_>a)(?<é1>b)(?<Ⅻ½>c)|(?:a)(?:b)(?:c)",
+            "(?<\uD835\uDC00>a)|(?:a)",
+            "(?<a>x)(?<A>y)|(?:x)(?:y)",
+            "(?<a>(?<b>x))|(?:(?:x))",
+            "(?i)(?<a>x)y|(?i)(?:[x])[y]",
             "a\\vb|a\\x0Bb",
             "[]a]|[]a]",
             "a+?|a+?",
@@ -57,7 +66,33 @@ internal class RulesRegexTest {
             "\\p{L}+|\\p{L}+",
             "\\P{Lu}|\\P{Lu}",
             "\\x{4A}}|\\x{4A}\\}",
-            "[\\p{L}}]|[\\p{L}}]"
+            "[\\p{L}}]|[\\p{L}}]",
+            // The escapes that Rust defines, and escapes of other ASCII characters, stay as they are.
+            "\\a\\f\\t\\n\\r\\A\\z\\b\\B|\\a\\f\\t\\n\\r\\A\\z\\b\\B",
+            "[\\a\\f\\t\\n\\r\\d\\w\\D\\W]|[\\a\\f\\t\\n\\r\\d\\w\\D\\W]",
+            "\\.\\+\\*\\#\\&\\~\\-|\\.\\+\\*\\#\\&\\~\\-",
+            // In case-insensitive mode, a cased letter becomes a class of one letter: ICU folds the full case of
+            // literal text, and Rust the simple case of each character. A class stays as it is.
+            "(?i)straße|(?i)[s][t][r][a][ß][e]",
+            "(?i)ss|(?i)[s][s]",
+            "ab(?i)c|ab(?i)[c]",
+            "(?i)a(?-i)b|(?i)[a](?-i)b",
+            "(?i:a)b|(?i:[a])b",
+            "(?ix)s s|(?i)[s][s]",
+            "(?i)[ßa-z]+|(?i)[ßa-z]+",
+            "(?i)1-2|(?i)1-2",
+            // Also when a hexadecimal escape writes the letter, but not the argument of an escape.
+            "(?i)\\x{DF}\\xDF\\u00DF|(?i)[ß][ß][ß]",
+            "(?i)\\x2D\\x{1F600}|(?i)\\x2D\\x{1F600}",
+            "(?i)\\pL\\p{Lu}|(?i)\\pL\\p{Lu}",
+            "(?i)[\\x{DF}]|(?i)[\\x{DF}]",
+            // ICU reads a class that has one character after case folding as literal text, and Rust's simple case
+            // folding leaves these letters alone, so they are case-sensitive.
+            "(?i)ﬀ|(?i)(?-i:ﬀ)",
+            "(?i)İ|(?i)(?-i:İ)",
+            "(?i)\\x{FB00}|(?i)(?-i:ﬀ)",
+            // Outside the BMP, the full case folding of a letter is its simple case folding.
+            "(?i)\uD801\uDC00|(?i)\uD801\uDC00"
         ]
     )
     fun `M rewrite the Rust syntax W translate()`(pattern: String, expected: String) {
@@ -78,6 +113,43 @@ internal class RulesRegexTest {
             "(?>a)",
             "(a)\\1",
             "(?<n>a)\\k<n>",
+            // A group name that Rust rejects: empty, not starting with a letter or `_`, with other punctuation, or
+            // used twice.
+            "(?P<>a)",
+            "(?<>a)",
+            "(?<1a>a)",
+            "(?<.a>a)",
+            "(?<[a]>a)",
+            "(?<a-b>a)",
+            "(?<a b>a)",
+            "(?<a\u0301>a)",
+            "(?<a>a)(?<a>b)",
+            "(?P<a>a)|(?<a>b)",
+            "(?<a",
+            // An escape of an ASCII letter or digit that Rust does not define, though Java defines most of them.
+            "^\\R$",
+            "\\h",
+            "\\H",
+            "\\Qa\\E",
+            "\\Ga",
+            "a\\Z",
+            "\\X",
+            "\\e",
+            "\\cA",
+            "\\K",
+            "\\0",
+            "\\01",
+            "\\8",
+            "[\\R]",
+            "[\\h]",
+            "[\\k]",
+            "[\\0]",
+            "[\\1]",
+            // In a class, Rust rejects the assertions too.
+            "[\\A]",
+            "[\\z]",
+            "[\\b]",
+            "[\\B]",
             "a*+",
             "a++",
             "a?+",
@@ -114,7 +186,7 @@ internal class RulesRegexTest {
             "(?x)a\\ b\\#c" to "a\\ b\\#c",
             "(?x:a b)c d" to "(?:ab)c d",
             "(?x)a (?-x)b c" to "ab c",
-            "(?ix)a b" to "(?i)ab",
+            "(?ix)a b" to "(?i)[a][b]",
             "(?x)a{2} b" to "a{2}b"
         )
 
@@ -160,6 +232,13 @@ internal class RulesRegexTest {
             "(?i)école|ÉCOLE",
             "(?i)k|\u212A",
             "(?u)\\bmañana\\b|llega mañana temprano",
+            // Escapes that Rust defines.
+            "^\\d\\.\\x41\\p{L}$|1.A\u00C9",
+            // The bell and form feed are inside the input, as the CSV parser trims control characters at its ends.
+            "^x\\ay\\fz$|x\u0007y\u000Cz",
+            // A named group, whose name Java and ICU would reject.
+            "(?P<user_id>a)b|ab",
+            "^(?<user.id>a)+$|aaa",
             // A literal `}`, which the translation escapes.
             "\\{\"id\":[0-9]+}|{\"id\":42}",
             // Braced escapes, whose closing brace the translation keeps.
@@ -249,6 +328,42 @@ internal class RulesRegexTest {
     )
     fun `M match Unicode classes like the Rust crate W compile()`(pattern: String, input: String, expected: Boolean) {
         // Given
+        val compiled = checkNotNull(RulesRegex.compile(pattern))
+
+        // Then
+        assertThat(compiled.matcher(input).find()).isEqualTo(expected)
+    }
+
+    @ParameterizedTest(name = "{0} matches {1}: {2}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            // Simple case folding, as in Rust: `ß` and `ss` differ, and so do `ﬀ` and `ff`.
+            "(?i)^straße$|STRASSE|false",
+            "(?i)^straße$|STRAßE|true",
+            "(?i)^ss$|ß|false",
+            "(?i)^ss$|SS|true",
+            "(?i)^stra\\x{DF}e$|strasse|false",
+            "(?i)^stra\\x{DF}e$|STRAßE|true",
+            "(?i)^ﬀ$|ff|false",
+            "(?i)^ﬀ$|ﬀ|true",
+            "(?i)^ff$|ﬀ|false",
+            "(?i)^st$|ﬆ|false",
+            "(?i)^ŉ$|ʼn|false",
+            "(?i)^İ$|i\u0307|false",
+            "(?i)^i\u0307$|İ|false",
+            "(?i)^[a-z]+$|ÀB|false",
+            "(?i)^\uD801\uDC00$|\uD801\uDC28|true"
+        ]
+    )
+    fun `M fold case like the Rust crate W compile() {case-insensitive mode}`(
+        pattern: String,
+        input: String,
+        expected: Boolean
+    ) {
+        // Given
+        // The JVM folds case one character at a time, so these rows hold before the translation too. Android's ICU
+        // engine folds literal text fully, so there only the translation keeps them.
         val compiled = checkNotNull(RulesRegex.compile(pattern))
 
         // Then

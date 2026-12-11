@@ -42,22 +42,24 @@ internal class RulesEvaluatorDependenciesTest {
 
     @ParameterizedTest(name = "maxDependencyDepth {0}")
     @ValueSource(longs = [256L, Long.MAX_VALUE, -1L])
-    fun `M reject every dependency W evaluate() {maximum depth above 255}`(maxDependencyDepth: Long) {
+    fun `M use the default depth of 10 W evaluate() {maximum depth above 255}`(maxDependencyDepth: Long) {
         // Given
-        val builder = RulesConfigurationBuilder()
+        val builder = chain(length = 11)
         // The decoder keeps the uint64 in a Long: -1 is 2^64 - 1.
         builder.evaluatorParams = UfcEvaluatorParams(maxDependencyDepth)
-        builder.gate(key = "leaf", condition = null)
-        builder.gate(condition = builder.dependsOn("leaf", "on"))
+        val evaluator = builder.evaluator()
 
         // When
-        val evaluation = builder.evaluator().evaluate(RulesConfigurationBuilder.GATE, false, context(), NOW_MS)
+        val withinDepth = evaluator.evaluate("flag-1", false, context(), NOW_MS)
+        val overDepth = evaluator.evaluate("flag-0", false, context(), NOW_MS)
 
         // Then
-        // Like the server's evaluator, a value above 255 is 0. The browser SDK uses the default of 10.
-        assertThat(evaluation.errorCode).isEqualTo(RulesErrorCode.GENERAL)
-        assertThat(evaluation.errorMessage)
-            .isEqualTo("prerequisite flag \"leaf\" failed: maximum flag dependency depth exceeded")
+        // Like the server's evaluator and the browser SDK, a value above 255 is the default, 10.
+        assertThat(withinDepth.value).isTrue()
+        assertThat(withinDepth.dependencies).hasSize(10)
+        assertThat(overDepth.errorCode).isEqualTo(RulesErrorCode.GENERAL)
+        assertThat(overDepth.errorMessage)
+            .isEqualTo("prerequisite flag \"flag-11\" failed: maximum flag dependency depth exceeded")
     }
 
     @ParameterizedTest(name = "with evaluatorParams {0}")
@@ -217,6 +219,58 @@ internal class RulesEvaluatorDependenciesTest {
         assertThat(evaluation.dependencies).isEmpty()
     }
 
+    @Test
+    fun `M evaluate W evaluate() {conditions in progress up to the limit}`() {
+        // Given
+        // 8 flags of 64 nested conditions each: 512 conditions in progress at the deepest point.
+        val builder = nestedChain(flags = MAX_NESTING_FLAGS, nesting = FLAG_NESTING)
+
+        // When
+        val evaluation = builder.evaluator().evaluate("flag-0", false, context(), NOW_MS)
+
+        // Then
+        assertThat(evaluation.errorCode).isNull()
+        assertThat(evaluation.value).isTrue()
+    }
+
+    @Test
+    fun `M fail with general W evaluate() {conditions in progress above the limit}`() {
+        // Given
+        // A ninth flag of nested conditions starts a condition above the limit of 512.
+        val builder = nestedChain(flags = MAX_NESTING_FLAGS + 1, nesting = FLAG_NESTING)
+
+        // When
+        val evaluation = builder.evaluator().evaluate("flag-0", false, context(), NOW_MS)
+
+        // Then
+        assertThat(evaluation.errorCode).isEqualTo(RulesErrorCode.GENERAL)
+        assertThat(evaluation.errorMessage)
+            .isEqualTo("prerequisite flag \"flag-8\" failed: maximum condition nesting exceeded")
+    }
+
+    @Test
+    fun `M fail with general W evaluate() {deep nesting in a long chain, on a 1 MB stack}`() {
+        // Given
+        // 256 flags of 64 nested conditions pass both limits of the validator: 16,384 conditions in progress.
+        val builder = nestedChain(flags = 256, nesting = FLAG_NESTING)
+        val evaluator = builder.evaluator()
+        var outcome: Result<RulesEvaluation<Boolean>>? = null
+
+        // When
+        val thread = Thread(
+            null,
+            { outcome = runCatching { evaluator.evaluate("flag-0", false, context(), NOW_MS) } },
+            "evaluation",
+            ONE_MEGABYTE
+        )
+        thread.start()
+        thread.join()
+
+        // Then
+        // Without a limit across the prerequisites, the evaluation throws StackOverflowError on this stack.
+        assertThat(checkNotNull(outcome).getOrThrow().errorCode).isEqualTo(RulesErrorCode.GENERAL)
+    }
+
     /** `flag-0` depends on `flag-1`, which depends on `flag-2`, up to `flag-[length]`, which is always on. */
     private fun chain(length: Int): RulesConfigurationBuilder {
         val builder = RulesConfigurationBuilder()
@@ -230,5 +284,29 @@ internal class RulesEvaluatorDependenciesTest {
     private fun preparedDepth(bytes: ByteArray): Int {
         val configuration = checkNotNull(RulesConfigurationDecoder.decode(bytes)) { "Expected a valid configuration" }
         return RulesPreparedConfiguration(configuration).maxDependencyDepth
+    }
+
+    /**
+     * `flag-0` depends on `flag-1`, up to `flag-[flags]`, which is always on. Each dependency is a dependent-flag
+     * condition inside [nesting] - 1 nested ALL conditions, so each flag has [nesting] conditions in progress at its
+     * deepest point. The maximum dependency depth allows the whole chain.
+     */
+    private fun nestedChain(flags: Int, nesting: Int): RulesConfigurationBuilder {
+        val builder = RulesConfigurationBuilder()
+        builder.evaluatorParams = UfcEvaluatorParams(maxDependencyDepth = 255)
+        for (index in 0 until flags) {
+            var condition = builder.dependsOn("flag-${index + 1}", "on")
+            repeat(nesting - 1) { condition = builder.all(condition) }
+            builder.gate(key = "flag-$index", condition = condition)
+        }
+        builder.gate(key = "flag-$flags", condition = null)
+        return builder
+    }
+
+    private companion object {
+        // The validator's limit for one flag: 63 nested ALL conditions around one dependent-flag condition.
+        const val FLAG_NESTING = 64
+        const val MAX_NESTING_FLAGS = RulesEvaluationSession.MAX_CONDITION_NESTING / FLAG_NESTING
+        const val ONE_MEGABYTE = 1L shl 20
     }
 }

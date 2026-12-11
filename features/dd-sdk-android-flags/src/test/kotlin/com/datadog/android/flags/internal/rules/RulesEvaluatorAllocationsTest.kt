@@ -313,6 +313,18 @@ internal class RulesEvaluatorAllocationsTest {
         assertThat(twoAndHalfAsDouble.value).isEqualTo(2.5)
     }
 
+    @ParameterizedTest(name = "value {0}")
+    @ValueSource(doubles = [1_152_921_504_606_846_976.0, -9_007_199_254_740_994.0, 1e20])
+    fun `M read the Double W evaluate() {whole numeric value of 2^53 or more}`(value: Double) {
+        // When
+        val evaluation = numericFlag(value).evaluator().evaluate(FLAG, 0.0, context(), NOW_MS)
+
+        // Then
+        // FlagValueConverter reads a whole value of 2^53 or more only when its text is the exact value of the Double.
+        assertThat(evaluation.errorCode).isNull()
+        assertThat(evaluation.value).isEqualTo(value)
+    }
+
     @Test
     fun `M return a type mismatch before the allocations W evaluate() {other value type}`() {
         // Given
@@ -343,7 +355,15 @@ internal class RulesEvaluatorAllocationsTest {
     }
 
     @ParameterizedTest(name = "document [{0}]")
-    @ValueSource(strings = ["{a:1}", "{'a':1}", "{} {}", "{\"a\":NaN}", "{\"a\":1,}", "/* c */ {}", ""])
+    @ValueSource(
+        strings = [
+            "{a:1}", "{'a':1}", "{} {}", "{\"a\":NaN}", "{\"a\":1,}", "/* c */ {}", "",
+            // Gson's non-lenient reader accepts these: keywords in another case and control characters in a string.
+            "{\"a\":TRUE}", "{\"a\":\"line\nbreak\"}",
+            // Gson throws NumberFormatException for this escape.
+            "{\"a\":\"\\u00zz\"}"
+        ]
+    )
     fun `M fail with parse error W evaluate() {invalid JSON variation}`(document: String) {
         // When
         val evaluation = jsonFlag(document).evaluator().evaluate(FLAG, JSONObject(), context(), NOW_MS)
