@@ -72,7 +72,7 @@ internal class RulesEvaluator(configuration: RulesConfiguration) {
             null -> RulesResolution.Failed(RulesErrorCode.FLAG_NOT_FOUND, "Flag not found")
             is PreparedFlag.Invalid -> RulesResolution.Failed(RulesErrorCode.PARSE_ERROR, flag.message)
             is PreparedFlag.Valid -> if (FlagValueConverter.isTypeCompatible(typeName(flag.flag.variationType), type)) {
-                RulesFlagResolver(session, flag, RulesFlagFrame(depth = 0)).resolve()
+                RulesFlagResolver(session, flag, RulesFlagFrame(flagKey, depth = 0)).resolve()
             } else {
                 RulesResolution.Failed(
                     RulesErrorCode.TYPE_MISMATCH,

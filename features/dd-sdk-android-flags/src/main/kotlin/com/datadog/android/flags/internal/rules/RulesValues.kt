@@ -23,6 +23,9 @@ internal object RulesValues {
     // A Double needs at most 17 significant digits to read back as the same Double.
     private const val MAX_SIGNIFICANT_DIGITS = 17
 
+    // The longest whole value, sign included, that FlagValueConverter checks against the exact value of its Double.
+    private const val MAX_EXACT_LENGTH = 64
+
     // The grammar of the server's number parsing, without the special values: ASCII digits only, no whitespace,
     // no hexadecimal, no digit separators.
     private val DECIMAL_NUMBER = Regex("[+-]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
@@ -58,7 +61,7 @@ internal object RulesValues {
      * become infinite or zero. Whitespace, hexadecimal and digit separators are not numbers.
      */
     fun parseNumber(text: String): Double? {
-        val special = text.lowercase(Locale.ROOT)
+        val special = text.lowercase(Locale.US)
         return when {
             DECIMAL_NUMBER.matches(text) -> text.toDoubleOrNull()
             SPECIAL_NUMBER.matches(special) -> when {
@@ -85,15 +88,27 @@ internal object RulesValues {
     }
 
     /**
-     * Returns the text of a numeric variation value: the shortest decimal that reads back as [value], in the
-     * notation of [BigDecimal.toString], so a large value stays short. A zero keeps its sign.
+     * Returns the text of a finite numeric variation value, which `FlagValueConverter` reads as it reads a precomputed
+     * value. A whole value keeps its exact digits, so 2^60 is `1152921504606846976`: the converter reads a whole value
+     * of 2^53 or more as a Double only when the text has its exact value. The converter checks at most 64 characters,
+     * so a longer whole value, like another value, is the shortest decimal that reads back as [value], in the
+     * notation of [BigDecimal.toString]. A zero keeps its sign.
      */
-    fun numericVariationText(value: Double): String =
-        if (value == 0.0) value.toString() else shortestDecimal(value).toString()
+    fun numericVariationText(value: Double): String {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Safe: value is finite
+        val exact = if (value != 0.0 && value % 1.0 == 0.0) BigDecimal(value).toPlainString() else null
+        return when {
+            value == 0.0 -> value.toString()
+            exact != null && exact.length <= MAX_EXACT_LENGTH -> exact
+            else -> shortestDecimal(value).toString()
+        }
+    }
 
     /**
      * Returns the shortest decimal that reads back as the finite, nonzero [value], and the closest one to [value]
      * when two have that length. A shortest decimal is the nearest decimal below or above [value] at its length.
+     * Like Rust's `Display` for `f64`, which the server's evaluator uses, a tie goes away from zero:
+     * 900000000000000.25 is `900000000000000.3`, where Java and JavaScript give `900000000000000.2`.
      */
     @Suppress("UnsafeThirdPartyFunctionCall") // Safe: value is finite, and the decimals are never empty
     private fun shortestDecimal(value: Double): BigDecimal {
@@ -113,7 +128,7 @@ internal object RulesValues {
             }
             precision++
         }
-        return (shortest ?: exact.round(MathContext(MAX_SIGNIFICANT_DIGITS, RoundingMode.HALF_EVEN)))
+        return (shortest ?: exact.round(MathContext(MAX_SIGNIFICANT_DIGITS, RoundingMode.HALF_UP)))
             .stripTrailingZeros()
     }
 
@@ -124,8 +139,8 @@ internal object RulesValues {
         return when {
             comparison < 0 -> below
             comparison > 0 -> above
-            below.unscaledValue().testBit(0) -> above
-            else -> below
+            exact.signum() < 0 -> below
+            else -> above
         }
     }
 }
