@@ -16,7 +16,6 @@ plugins {
 }
 
 dependencies {
-    compileOnly(libs.kotlinBuildscript)
     compileOnly(libs.detektApi)
 
     testImplementation(libs.bundles.jUnit5)
@@ -26,8 +25,8 @@ dependencies {
 
 datadogBuild {
     applyKotlinConfig(
-        kotlinApiVersion = KotlinVersion.KOTLIN_2_2,
-        kotlinLanguageVersion = KotlinVersion.KOTLIN_2_2
+        kotlinApiVersion = KotlinVersion.KOTLIN_2_4,
+        kotlinLanguageVersion = KotlinVersion.KOTLIN_2_4
     )
     applyJunitConfig()
 }

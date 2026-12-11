@@ -310,7 +310,7 @@ internal class CertificateChainVerifierTest {
             "https://${forge.aCasing("ff-cdn.datad0g.com")}$path" to false,
             "https://$host:8443$path" to false,
             "http://$host$path" to false,
-            "https://${forge.aCasing("preview.ff-cdn.datadoghq.com")}$path" to false,
+            "https://${forge.aCasing("compute.ff-cdn.datadoghq.com")}$path" to false,
             "https://proxy.example.com$path" to false,
             "https://user@$host$path" to false,
             "https://:secret@$host$path" to false,
@@ -337,7 +337,7 @@ internal class CertificateChainVerifierTest {
         val result = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
             chain.leaf,
             chain.intermediates,
-            "https://preview.ff-cdn.datadoghq.com${forge.anEndpointPath()}",
+            "https://compute.ff-cdn.datadoghq.com${forge.anEndpointPath()}",
             MINTED_NOW,
             MINTED_NOW,
             MINTED_NOW
@@ -384,7 +384,7 @@ internal class CertificateChainVerifierTest {
     fun `M pin the default staging flags origin W STAGING {DatadogSite STAGING with the SDK domain}`() {
         // Given
         // The SDK constant, not a literal: the test fails when the default endpoint moves away from the pin.
-        val domain = PrecomputedAssignmentsRequestFactory.PREVIEW_CUSTOMER_DOMAIN
+        val domain = PrecomputedAssignmentsRequestFactory.COMPUTE_CUSTOMER_DOMAIN
         val endpoint = checkNotNull(DatadogSite.STAGING.getFlagsEndpoint(domain)).toHttpUrl()
 
         // When
@@ -423,7 +423,7 @@ internal class CertificateChainVerifierTest {
     @Test
     fun `M return null W header() {endpoint without an entry}`(forge: Forge) {
         // When
-        val result = ResponseSigningTrustRoots.header("https://preview.ff-cdn.datadoghq.com${forge.anEndpointPath()}")
+        val result = ResponseSigningTrustRoots.header("https://compute.ff-cdn.datadoghq.com${forge.anEndpointPath()}")
 
         // Then
         assertThat(result).isNull()
@@ -441,7 +441,7 @@ internal class CertificateChainVerifierTest {
 
         // Then
         assertThat(environment.roots.map { it.certificate }).containsExactly(ResponseSigningTrustRoots.STAGING_ROOT)
-        assertThat(environment.origin).isEqualTo("https://preview.ff-cdn.datad0g.com")
+        assertThat(environment.origin).isEqualTo("https://compute.ff-cdn.datad0g.com")
         assertThat(environment.leafHost).isEqualTo("ff-cdn.datad0g.com")
         assertThat(der.sha256().hex()).isEqualTo(STAGING_ROOT_SHA256)
         assertThat(der.base64()).isEqualTo(ResponseSigningTrustRoots.STAGING_ROOT)
@@ -643,7 +643,7 @@ internal class CertificateChainVerifierTest {
         const val LEAF_NOT_BEFORE = 1780099200L
         const val LEAF_NOT_AFTER = 1780358400L
         const val STAGING_ROOT_SHA256 = "0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934"
-        const val STAGING_HOST = "preview.ff-cdn.datad0g.com"
+        const val STAGING_HOST = "compute.ff-cdn.datad0g.com"
 
         const val RULE_LEAF_EKU = "leaf-eku"
         const val RULE_INTERMEDIATE_EKU = "intermediate-eku"

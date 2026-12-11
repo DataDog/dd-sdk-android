@@ -59,11 +59,11 @@ internal object ResponseSigningTrustRoots {
 
     /**
      * The FFE staging flags server, which the SDK calls for [com.datadog.android.DatadogSite.STAGING]. [origin] is
-     * the origin of `DatadogSite.STAGING.getFlagsEndpoint("preview")`; a unit test keeps the two equal. The origin is
+     * the origin of `DatadogSite.STAGING.getFlagsEndpoint("compute")`; a unit test keeps the two equal. The origin is
      * a literal on purpose: a pin must not change when the endpoint code changes. Production has no entry yet.
      */
     val STAGING: ResponseSigningEnvironment = ResponseSigningEnvironment(
-        origin = "https://preview.ff-cdn.datad0g.com",
+        origin = "https://compute.ff-cdn.datad0g.com",
         roots = listOf(PinnedRoot(STAGING_ROOT, STAGING_ROOT_ANCHOR)),
         leafHost = "ff-cdn.datad0g.com"
     )

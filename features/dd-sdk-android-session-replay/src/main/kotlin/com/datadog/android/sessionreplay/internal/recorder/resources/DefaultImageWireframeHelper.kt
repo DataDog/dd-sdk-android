@@ -315,7 +315,7 @@ internal class DefaultImageWireframeHelper(
 
         // CompoundDrawables returns an array of indexes in the following order:
         // left, top, right, bottom
-        textView.compoundDrawables.forEachIndexed { compoundDrawableIndex, _ ->
+        textView.compoundDrawables.forEachIndexed { compoundDrawableIndex, drawable ->
             if (compoundDrawableIndex > CompoundDrawablePositions.entries.size) {
                 return@forEachIndexed
             }
@@ -323,8 +323,6 @@ internal class DefaultImageWireframeHelper(
             val compoundDrawablePosition = convertIndexToCompoundDrawablePosition(
                 compoundDrawableIndex
             ) ?: return@forEachIndexed
-
-            val drawable = textView.compoundDrawables[compoundDrawableIndex]
 
             if (drawable != null) {
                 val drawableCoordinates = viewUtilsInternal.resolveCompoundDrawableBounds(

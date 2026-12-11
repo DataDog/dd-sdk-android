@@ -166,7 +166,7 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
 
         // Then
         checkNotNull(request)
-        assertThat(request.url.toString()).isEqualTo("https://preview.ff-cdn.datadoghq.com/precompute-assignments")
+        assertThat(request.url.toString()).isEqualTo("https://compute.ff-cdn.datadoghq.com/precompute-assignments")
         assertThat(request.method).isEqualTo("POST")
         assertThat(request.header("dd-client-token")).isEqualTo(fakeDatadogContext.clientToken)
         assertThat(request.header("dd-application-id")).isEqualTo(fakeRumContext.applicationId)

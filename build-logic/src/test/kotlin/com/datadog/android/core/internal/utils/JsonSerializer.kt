@@ -11,17 +11,13 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
-import org.json.JSONObject
 import java.util.Date
 
+// Serializer used by generated models in build-logic tests.
 object JsonSerializer {
-    val NULL_MAP_VALUE: Object = Object()
-
     fun toJsonElement(item: Any?): JsonElement {
         return when (item) {
-            NULL_MAP_VALUE -> JsonNull.INSTANCE
-            null -> JsonNull.INSTANCE
-            JsonNull.INSTANCE -> JsonNull.INSTANCE
+            null, is JsonNull -> JsonNull.INSTANCE
             is Boolean -> JsonPrimitive(item)
             is Int -> JsonPrimitive(item)
             is Long -> JsonPrimitive(item)
@@ -29,14 +25,29 @@ object JsonSerializer {
             is Double -> JsonPrimitive(item)
             is String -> JsonPrimitive(item)
             is Date -> JsonPrimitive(item.time)
-            // this line should come before Iterable, otherwise this branch is never executed
+            // JsonArray implements Iterable, so match it first.
             is JsonArray -> item
             is Iterable<*> -> item.toJsonArray()
-            is Map<*, *> -> item.toJsonElement()
+            is Map<*, *> -> item.toJsonObject()
             is JsonObject -> item
             is JsonPrimitive -> item
-            is JSONObject -> item.toJsonElement()
             else -> JsonPrimitive(item.toString())
         }
+    }
+
+    private fun Iterable<*>.toJsonArray(): JsonArray {
+        val array = JsonArray()
+        for (value in this) {
+            array.add(toJsonElement(value))
+        }
+        return array
+    }
+
+    private fun Map<*, *>.toJsonObject(): JsonObject {
+        val obj = JsonObject()
+        for ((key, value) in this) {
+            obj.add(key.toString(), toJsonElement(value))
+        }
+        return obj
     }
 }

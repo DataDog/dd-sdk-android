@@ -30,7 +30,7 @@ internal class JsonElementAssert(actual: JsonElement) :
 
     override fun isEqualTo(expected: Any?): JsonElementAssert {
         when (expected) {
-            null -> Assertions.assertThat(actual).isEqualTo(JsonNull.INSTANCE)
+            null, is JsonNull -> Assertions.assertThat(actual).isEqualTo(JsonNull.INSTANCE)
             is Boolean -> Assertions.assertThat(actual.asBoolean).isEqualTo(expected)
             is Int -> Assertions.assertThat(actual.asInt).isEqualTo(expected)
             is Long -> Assertions.assertThat(actual.asLong).isEqualTo(expected)
@@ -38,31 +38,14 @@ internal class JsonElementAssert(actual: JsonElement) :
             is Double -> Assertions.assertThat(actual.asDouble).isEqualTo(expected)
             is String -> Assertions.assertThat(actual.asString).isEqualTo(expected)
             is Date -> Assertions.assertThat(actual.asLong).isEqualTo(expected.time)
-            is JsonNull -> Assertions.assertThat(actual).isEqualTo(JsonNull.INSTANCE)
-            is JsonObject -> Assertions.assertThat(actual.asJsonObject)
+            is JsonArray, is Iterable<*>, is JSONArray -> Assertions.assertThat(actual.asJsonArray)
                 .usingRecursiveComparison()
                 .withComparatorForType(jsonPrimitivesComparator, JsonPrimitive::class.java)
-                .isEqualTo(expected)
-            is JsonArray -> Assertions.assertThat(actual.asJsonArray)
+                .isEqualTo(JsonSerializer.toJsonElement(expected))
+            is JsonObject, is Map<*, *>, is JSONObject -> Assertions.assertThat(actual.asJsonObject)
                 .usingRecursiveComparison()
                 .withComparatorForType(jsonPrimitivesComparator, JsonPrimitive::class.java)
-                .isEqualTo(expected)
-            is Iterable<*> -> Assertions.assertThat(actual.asJsonArray)
-                .usingRecursiveComparison()
-                .withComparatorForType(jsonPrimitivesComparator, JsonPrimitive::class.java)
-                .isEqualTo(expected.toJsonArray())
-            is Map<*, *> -> Assertions.assertThat(actual.asJsonObject)
-                .usingRecursiveComparison()
-                .withComparatorForType(jsonPrimitivesComparator, JsonPrimitive::class.java)
-                .isEqualTo(expected.toJsonObject())
-            is JSONArray -> Assertions.assertThat(actual.asJsonArray)
-                .usingRecursiveComparison()
-                .withComparatorForType(jsonPrimitivesComparator, JsonPrimitive::class.java)
-                .isEqualTo(expected.toJsonArray())
-            is JSONObject -> Assertions.assertThat(actual.asJsonObject)
-                .usingRecursiveComparison()
-                .withComparatorForType(jsonPrimitivesComparator, JsonPrimitive::class.java)
-                .isEqualTo(expected.toJsonObject())
+                .isEqualTo(JsonSerializer.toJsonElement(expected))
             else -> Assertions.assertThat(actual.asString).isEqualTo(expected.toString())
         }
         return this
@@ -98,40 +81,6 @@ internal class JsonElementAssert(actual: JsonElement) :
         return (o1.isNumber && o2.isNumber) &&
             (o1.asNumber is Float || o2.asNumber is Float) &&
             (o1.asNumber is LazilyParsedNumber || o2.asNumber is LazilyParsedNumber)
-    }
-
-    private fun Iterable<*>.toJsonArray(): JsonElement {
-        val array = JsonArray()
-        forEach {
-            array.add(JsonSerializer.toJsonElement(it))
-        }
-        return array
-    }
-
-    private fun Map<*, *>.toJsonObject(): JsonElement {
-        val obj = JsonObject()
-        forEach {
-            obj.add(it.key.toString(), JsonSerializer.toJsonElement(it.value))
-        }
-        return obj
-    }
-
-    private fun JSONObject.toJsonObject(): JsonElement {
-        val obj = JsonObject()
-        for (key in keys()) {
-            @Suppress("UnsafeThirdPartyFunctionCall") // iteration over keys which exist
-            obj.add(key, JsonSerializer.toJsonElement(get(key)))
-        }
-        return obj
-    }
-
-    private fun JSONArray.toJsonArray(): JsonElement {
-        val obj = JsonArray()
-        for (index in 0 until length()) {
-            @Suppress("UnsafeThirdPartyFunctionCall") // iteration over indexes which exist
-            obj.add(JsonSerializer.toJsonElement(get(index)))
-        }
-        return obj
     }
 
     // endregion
