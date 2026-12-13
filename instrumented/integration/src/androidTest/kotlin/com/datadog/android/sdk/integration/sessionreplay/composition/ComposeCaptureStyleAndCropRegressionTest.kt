@@ -39,6 +39,8 @@ import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.compose.internal.granular.ComposeTextRasterizer
 import com.datadog.android.sessionreplay.compose.internal.granular.DefaultComposeHostCaptureRasterizer
 import com.datadog.android.sessionreplay.compose.internal.granular.GranularComposeDecomposer
+import com.datadog.android.sessionreplay.compose.internal.granular.clipToRects
+import com.datadog.android.sessionreplay.compose.internal.granular.hostClipRects
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
 import com.datadog.android.sessionreplay.internal.composition.DefaultCapturedIdentityFactory
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
@@ -95,9 +97,16 @@ internal class ComposeCaptureStyleAndCropRegressionTest {
             repeat(4) { iteration ->
                 view.blue = iteration % 2 == 1
                 if (iteration > 1) view.layout(0, 0, 60, 80)
-                val expected = originalCapture(view, regions)
+                val expected = originalCapture(view, regions, clip = hostClipRects(regions, view.width, view.height))
+                val unclipped = originalCapture(view, regions)
                 val captured = candidate.captureRegions(view, regions, logger)
                 assertThat(captured.map { it?.let(::bytes) }).isEqualTo(expected.map { it?.let(::bytes) })
+                // A clip changes the anti-aliased edges that cross it by a few levels, and nothing else.
+                captured.zip(unclipped).forEach { (actual, full) ->
+                    if (actual != null && full != null) {
+                        assertThat(maxChannelDelta(actual, full)).isLessThanOrEqualTo(MAX_CLIP_CHANNEL_DELTA)
+                    }
+                }
                 captured.zip(expected).forEach { (actual, baseline) ->
                     if (actual != null && baseline != null) {
                         assertThat(actual.density).isEqualTo(baseline.density)
@@ -162,10 +171,23 @@ internal class ComposeCaptureStyleAndCropRegressionTest {
             }
         }
     }
-    private fun originalCapture(view: View, regions: List<Rect>): List<Bitmap?> {
+
+    // Raw premultiplied bytes: unpremultiplied color bits of a nearly transparent pixel swing more than it shows.
+    private fun maxChannelDelta(first: Bitmap, second: Bitmap): Int {
+        val firstBytes = bytes(first)
+        val secondBytes = bytes(second)
+        var max = 0
+        for (index in firstBytes.indices) {
+            max = maxOf(max, Math.abs((firstBytes[index].toInt() and 0xff) - (secondBytes[index].toInt() and 0xff)))
+        }
+        return max
+    }
+    private fun originalCapture(view: View, regions: List<Rect>, clip: List<Rect> = emptyList()): List<Bitmap?> {
         val source = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         return try {
-            view.draw(Canvas(source))
+            val canvas = Canvas(source)
+            clipToRects(canvas, clip)
+            view.draw(canvas)
             regions.map { bounds ->
                 val clipped = Rect(bounds)
                 if (clipped.intersect(0, 0, source.width, source.height)) {
@@ -204,3 +226,6 @@ internal class ComposeCaptureStyleAndCropRegressionTest {
         return null
     }
 }
+
+// What a clip may change in a crop: the anti-aliased edges that cross it, by a few levels.
+private const val MAX_CLIP_CHANNEL_DELTA = 8

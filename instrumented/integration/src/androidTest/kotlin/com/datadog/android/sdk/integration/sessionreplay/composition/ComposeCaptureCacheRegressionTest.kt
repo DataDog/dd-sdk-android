@@ -226,6 +226,25 @@ internal class ComposeCaptureCacheRegressionTest {
             if (fatal) throw AssertionError("intentional fatal draw failure")
         }
     }
+
+    /** Stripes with transparent gaps, so that pixels left over from an earlier draw would show in a crop. */
+    private class StripesView(context: Context) : View(context) {
+        var clipDuringDraw: Rect? = null
+
+        override fun onDraw(canvas: Canvas) {
+            clipDuringDraw = Rect(canvas.clipBounds)
+            val paint = Paint()
+            for (y in 0 until canvas.height step 3) {
+                paint.color = android.graphics.Color.rgb((y * 7) % 256, (y * 13) % 256, (y * 29) % 256)
+                canvas.drawRect(0f, y.toFloat(), canvas.width.toFloat(), (y + 2).toFloat(), paint)
+            }
+            for (x in 0 until canvas.width step 5) {
+                paint.color = android.graphics.Color.argb(160, (x * 11) % 256, 90, (x * 3) % 256)
+                canvas.drawRect(x.toFloat(), 0f, (x + 1).toFloat(), canvas.height.toFloat(), paint)
+            }
+        }
+    }
+
     private fun pixels(bitmap: Bitmap): List<Int> {
         val values = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(values, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
@@ -278,6 +297,73 @@ internal class ComposeCaptureCacheRegressionTest {
             assertThat(retainedScratch(candidate)).isSameAs(retained)
             assertThat(retained.byteCount).isLessThanOrEqualTo(16 * 1024 * 1024)
             assertThat(pixels(retained)).containsOnly(android.graphics.Color.TRANSPARENT)
+        }
+    }
+
+    @Test fun cropOnlyWhatWasRequestedFromASparseHost() {
+        composeRule.runOnIdle {
+            val view = StripesView(InstrumentationRegistry.getInstrumentation().targetContext).apply {
+                layout(0, 0, 60, 90)
+            }
+            val candidate = DefaultComposeHostCaptureRasterizer()
+            val first = listOf(
+                Rect(2, 2, 20, 10),
+                Rect(30, 40, 55, 60),
+                Rect(0, 70, 10, 90),
+                Rect(15, 5, 40, 45),
+                Rect(-10, -10, 5, 5),
+                Rect(200, 200, 210, 210)
+            )
+            val second = listOf(Rect(40, 0, 60, 30), Rect(0, 30, 25, 60))
+            listOf(first, second, first).forEach { regions ->
+                val crops = candidate.captureRegions(view, regions, logger)
+                assertThat(crops.map { it?.let(::pixels) }).isEqualTo(freshPixels(view, regions))
+                assertThat(pixels(checkNotNull(retainedScratch(candidate))))
+                    .containsOnly(android.graphics.Color.TRANSPARENT)
+                crops.filterNotNull().forEach { it.recycle() }
+            }
+        }
+    }
+
+    @Test fun drawOnlyWhereTheRegionsRead() {
+        composeRule.runOnIdle {
+            val view = StripesView(InstrumentationRegistry.getInstrumentation().targetContext).apply {
+                layout(0, 0, 60, 90)
+            }
+            val candidate = DefaultComposeHostCaptureRasterizer()
+
+            candidate.captureRegions(view, listOf(Rect(10, 20, 30, 40)), logger).filterNotNull().forEach {
+                it.recycle()
+            }
+            assertThat(view.clipDuringDraw).isEqualTo(Rect(10, 20, 30, 40))
+
+            val regions = listOf(Rect(40, 0, 60, 30), Rect(0, 60, 25, 90), Rect(-5, -5, 3, 3))
+            candidate.captureRegions(view, regions, logger).filterNotNull().forEach { it.recycle() }
+            assertThat(view.clipDuringDraw).isEqualTo(Rect(0, 0, 60, 90))
+
+            candidate.captureRegions(view, listOf(Rect(40, 0, 60, 30), Rect(50, 10, 70, 50)), logger)
+                .filterNotNull().forEach { it.recycle() }
+            assertThat(view.clipDuringDraw).isEqualTo(Rect(40, 0, 60, 50))
+        }
+    }
+
+    @Test fun leaveNoPixelsInTheScratchAfterAFailedDraw() {
+        composeRule.runOnIdle {
+            val view = DrawingView(InstrumentationRegistry.getInstrumentation().targetContext).apply {
+                layout(0, 0, 40, 60)
+            }
+            val candidate = DefaultComposeHostCaptureRasterizer()
+            val regions = listOf(Rect(5, 5, 30, 40))
+
+            view.fail = true
+            assertThat(candidate.captureRegions(view, regions, logger)).containsOnlyNulls()
+            assertThat(pixels(checkNotNull(retainedScratch(candidate))))
+                .containsOnly(android.graphics.Color.TRANSPARENT)
+
+            view.fail = false
+            val crops = candidate.captureRegions(view, regions, logger)
+            assertThat(crops.map { it?.let(::pixels) }).isEqualTo(freshPixels(view, regions))
+            crops.filterNotNull().forEach { it.recycle() }
         }
     }
 

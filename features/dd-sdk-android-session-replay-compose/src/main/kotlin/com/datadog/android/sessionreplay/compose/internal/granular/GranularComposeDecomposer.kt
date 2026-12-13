@@ -1918,7 +1918,8 @@ private fun brightnessColorMatrix(brightness: Float): FloatArray {
  * Isolates the actual host-`View.draw()`-then-crop mechanics so it can be substituted in tests -
  * mirrors `CapturedPixelFallbackMapper`'s own `ViewRasterizer` seam for the native path. [regions]
  * are in raw pixels relative to [hostView]'s own origin; the returned list has exactly one entry
- * per input region, in the same order, null where that specific crop failed.
+ * per input region, in the same order, null where that specific crop failed. The host is drawn once, and only
+ * where a region reads it: the regions cover a small part of the host, which a full draw would pay for.
  */
 internal fun interface ComposeHostCaptureRasterizer {
     fun captureRegions(hostView: View, regions: List<Rect>, internalLogger: InternalLogger): List<Bitmap?>
@@ -1979,7 +1980,8 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
         ) {
             return regions.map { null }
         }
-        val hostBitmap = rasterize(hostView, internalLogger) ?: return regions.map { null }
+        val clip = hostClipRects(regions, hostView.width, hostView.height)
+        val hostBitmap = rasterize(hostView, internalLogger, clip) ?: return regions.map { null }
         return try {
             // One crop canvas and two temporary rectangles per batch, never shared with nested captures.
             val canvas = Canvas()
@@ -1998,7 +2000,7 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun rasterize(view: View, internalLogger: InternalLogger): Bitmap? {
+    private fun rasterize(view: View, internalLogger: InternalLogger, clip: List<Rect>): Bitmap? {
         if (view.width <= 0 || view.height <= 0) return null
         var acquired: Bitmap? = null
         var drawn = false
@@ -2009,6 +2011,7 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
             @Suppress("UnsafeThirdPartyFunctionCall")
             val canvas = Canvas(bitmap)
             try {
+                clipToRects(canvas, clip)
                 @Suppress("UnsafeThirdPartyFunctionCall")
                 view.draw(canvas)
                 drawn = true
