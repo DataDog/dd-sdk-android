@@ -103,7 +103,7 @@ import androidx.compose.ui.geometry.Rect as ComposeRect
  * gradients, alpha compositing, shadows, custom paint - is therefore already correct in the image
  * with no separate extraction needed. Raster capture is allowed only after checking inherited
  * privacy and restricted descendants; mixed pixels still require downstream text masking.
- * Supported source images use their existing image-privacy rules and do not require OCR.
+ * Supported source images use their existing image-privacy rules and need no text detection.
  *
  * In sibling groups with at least 32 nodes, leaves outside the caller's copied host bounds are
  * omitted before style extraction. The native snapshot builder always clips composition output
@@ -1189,7 +1189,8 @@ internal class GranularComposeDecomposer(
                 pendingCaptures += PendingCapture(nodeIdentity, bounds, Rect(), privacy)
                 return CapturedChild.Layer(nodeIdentity)
             }
-            // Keep restricted descendants semantic: OCR cannot hide images, control state or native interop.
+            // Keep restricted descendants semantic: text detection masks only text, so it cannot hide images,
+            // control state or native interop.
             if (containsRestrictedDescendant(node, privacy)) return null
             // Compiler instrumentation can attach real semantics to a zero-height Canvas.
             // Use measured geometry for that drawing, while empty instrumented spacers stay uncaptured.

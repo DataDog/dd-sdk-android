@@ -38,7 +38,7 @@ internal class ComposeDrawingResolverTest {
     private val testedResolver = DefaultComposeDrawingResolver()
 
     @Test
-    fun `M preserve radio rings and hairlines W resolve() { no host pixels or OCR }`() {
+    fun `M preserve radio rings and hairlines W resolve() { no host pixels or text detection }`() {
         // Given
         val modifier = Modifier.drawBehind {
             drawCircle(Color.Red, 9f, Offset(10f, 10f), style = Stroke(2f))

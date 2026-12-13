@@ -52,7 +52,7 @@ internal class DefaultTextViewTextRasterizer(
     }
 
     /**
-     * Text-only pixels skip OCR and image privacy, so every drawing span must be a framework span
+     * Text-only pixels skip text detection and image privacy, so every drawing span must be a framework span
      * that cannot paint images. Application and library spans can set shaders or draw bitmaps.
      */
     @Suppress("UnsafeThirdPartyFunctionCall") // The range covers the spanned text.
