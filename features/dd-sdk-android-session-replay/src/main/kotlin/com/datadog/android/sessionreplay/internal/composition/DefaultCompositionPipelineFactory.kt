@@ -240,11 +240,12 @@ internal class DefaultCompositionPipelineFactory(
 
     private fun createWindowSource(internalLogger: InternalLogger): ActiveWindowSource {
         val hostCapture = compositionHostDecomposer?.let {
-            // Touch privacy reads never decompose, so they need no image or glyph resources.
+            // Touch privacy reads never decompose, so they need no image or glyph resources, or a size check.
             CompositionHostCapture(
                 it,
                 internalLogger,
                 unclassifiedPixelCaptureUnavailableLabel(),
+                canDetectPixelCaptureSize = { _, _ -> true },
                 sourceImageResources = null,
                 textResources = null
             )
@@ -307,7 +308,8 @@ internal class DefaultCompositionPipelineFactory(
                 embeddedContentMapper = embeddedContentMapper,
                 sourceImageResources = sourceImageResources,
                 textResources = textResources,
-                unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel()
+                unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel(),
+                canDetectPixelCaptureSize = canDetectSize
             ),
             touchPrivacyManager = touchPrivacyManager,
             embeddedContentMapper = embeddedContentMapper
@@ -433,6 +435,7 @@ internal class DefaultCompositionPipelineFactory(
                         CapturedListViewMapper(
                             backgroundMapper,
                             canMaskText = canMaskText,
+                            canDetectSize = canDetectSize,
                             selectorRasterizer = DefaultListSelectorRasterizer(internalLogger)
                         )
                     ),

@@ -90,6 +90,7 @@ internal class AndroidWindowTraversal(
     private val heatmapResolver: HeatmapIdentifierResolver? = null,
     private val embeddedContentMapper: CapturedEmbeddedContentMapper? = null,
     unclassifiedPixelCaptureUnavailableLabel: String? = null,
+    canDetectPixelCaptureSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true },
     sourceImageResources: CompositionSourceImageResources? = null,
     textResources: CompositionTextResources? = null
 ) {
@@ -100,6 +101,7 @@ internal class AndroidWindowTraversal(
             it,
             internalLogger,
             unclassifiedPixelCaptureUnavailableLabel,
+            canDetectPixelCaptureSize,
             sourceImageResources,
             textResources
         )
@@ -337,7 +339,10 @@ internal class AndroidWindowTraversal(
         CapturedLayerKind.COMPOSE_HOST -> true
         CapturedLayerKind.WINDOW_ROOT ->
             !hidden && isComposeHostByClassName(view) && compositionHostCapture?.canDecompose(view) == true
-        else -> false
+        CapturedLayerKind.SYNTHETIC_SCREEN_ROOT,
+        CapturedLayerKind.NATIVE_VIEW,
+        CapturedLayerKind.COMPOSE_NODE,
+        CapturedLayerKind.COMPOSITION_LAYER -> false
     }
 
     @UiThread

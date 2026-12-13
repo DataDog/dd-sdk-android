@@ -94,6 +94,9 @@ interface CompositionHostDecomposer {
  * resolved, for example without a text detector: such content gets this placeholder before the host
  * is drawn. Source images, glyph-only pixels and proved text-free drawing keep their own capture
  * paths. Null preserves ordinary capture.
+ * @param canDetectPixelCaptureSize Whether the text detector can take generic mixed pixels of the given size in
+ * pixels, asked before the host is drawn for them: a capture that it cannot take gets a placeholder instead,
+ * as one would after the detector refused it. The default takes every size.
  * @param sourceImageResources The current pipeline's lookup of already-resolved, unmodified source-image
  * resources. Null preserves ordinary source capture.
  * @param textResources The current pipeline's lookup of already-resolved glyph resources. Null
@@ -122,6 +125,7 @@ class CompositionHostDecomposeRequest(
     val shouldContinue: () -> Boolean,
     val pixelCapturePlaceholderLabelFor: (imagePrivacy: ImagePrivacy, bounds: CapturedBounds) -> String?,
     val unclassifiedPixelCaptureUnavailableLabel: String?,
+    val canDetectPixelCaptureSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true },
     val sourceImageResources: CompositionSourceImageResources?,
     val textResources: CompositionTextResources?,
     val pendingPixelCaptureSink: PendingPixelCaptureSink,

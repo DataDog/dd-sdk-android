@@ -135,6 +135,7 @@ internal abstract class AndroidWindowTraversalTestFixture {
         heatmapResolver: HeatmapIdentifierResolver? = null,
         embeddedContentMapper: CapturedEmbeddedContentMapper? = null,
         unclassifiedPixelCaptureUnavailableLabel: String? = null,
+        canDetectPixelCaptureSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true },
         textResources: CompositionTextResources? = null
     ) = AndroidWindowTraversal(
         mapperRegistry = CapturedViewMapperRegistry(typedMappers, fallback, mock()),
@@ -151,6 +152,7 @@ internal abstract class AndroidWindowTraversalTestFixture {
         heatmapResolver = heatmapResolver,
         embeddedContentMapper = embeddedContentMapper,
         unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel,
+        canDetectPixelCaptureSize = canDetectPixelCaptureSize,
         textResources = textResources
     )
 

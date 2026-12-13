@@ -22,12 +22,21 @@ import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptur
 import com.datadog.android.sessionreplay.internal.composition.PixelFailure
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
+import fr.xgouchet.elmyr.annotation.IntForgery
+import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
+@ExtendWith(ForgeExtension::class)
 internal class CapturedListViewMapperTest {
     private val stubList: ListView = mock()
     private val mockBackgroundMapper: CapturedViewMapper<View> = mock()
@@ -65,7 +74,7 @@ internal class CapturedListViewMapperTest {
                 textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
                 pendingPixelCaptureSink = PendingPixelCaptureSink(fakeCaptures::add)
             )
-            whenever(stubSelector.rasterize(stubList, fakeVisibleContext.rasterBudget))
+            whenever(stubSelector.rasterize(eq(stubList), eq(fakeVisibleContext.rasterBudget), any()))
                 .thenReturn(RasterizedListSelector(stubPixels, Rect(0, 0, 200, 60)))
             val testedSelectorMapper = CapturedListViewMapper(
                 mockBackgroundMapper,
@@ -125,4 +134,65 @@ internal class CapturedListViewMapperTest {
         assertThat(fakeDivider.bounds).isEqualTo(CapturedBounds(14, 60, 90, 1))
         assertThat(fakeDivider.style?.backgroundColor).isEqualTo("#123456ff")
     }
+
+    @Test
+    fun `M let the detector judge the selector size W map() { text can be masked }`(
+        @IntForgery(min = 1, max = 4096) fakeWidth: Int,
+        @IntForgery(min = 1, max = 4096) fakeHeight: Int
+    ) {
+        // Given
+        val mockSizeCheck: (Int, Int) -> Boolean = mock()
+        whenever(mockSizeCheck(fakeWidth, fakeHeight)) doReturn true
+        whenever(mockSizeCheck(fakeWidth + 1, fakeHeight)) doReturn false
+        val mockSelector: ListSelectorRasterizer = mock()
+        val fakeVisibleContext = visibleContext()
+        val testedSelectorMapper = CapturedListViewMapper(
+            mockBackgroundMapper,
+            canMaskText = true,
+            canDetectSize = mockSizeCheck,
+            selectorRasterizer = mockSelector
+        )
+
+        // When
+        testedSelectorMapper.map(stubList, fakeVisibleContext)
+
+        // Then
+        argumentCaptor<(Int, Int) -> Boolean> {
+            verify(mockSelector).rasterize(eq(stubList), eq(fakeVisibleContext.rasterBudget), capture())
+            assertThat(firstValue(fakeWidth, fakeHeight)).isTrue()
+            assertThat(firstValue(fakeWidth + 1, fakeHeight)).isFalse()
+        }
+    }
+
+    @Test
+    fun `M accept every selector size W map() { text cannot be masked }`(
+        @IntForgery(min = 1, max = 4096) fakeWidth: Int,
+        @IntForgery(min = 1, max = 4096) fakeHeight: Int
+    ) {
+        // Given
+        val mockSizeCheck: (Int, Int) -> Boolean = mock()
+        val mockSelector: ListSelectorRasterizer = mock()
+        val fakeVisibleContext = visibleContext()
+        val testedSelectorMapper = CapturedListViewMapper(
+            mockBackgroundMapper,
+            canMaskText = false,
+            canDetectSize = mockSizeCheck,
+            selectorRasterizer = mockSelector
+        )
+
+        // When
+        testedSelectorMapper.map(stubList, fakeVisibleContext)
+
+        // Then
+        argumentCaptor<(Int, Int) -> Boolean> {
+            verify(mockSelector).rasterize(eq(stubList), eq(fakeVisibleContext.rasterBudget), capture())
+            assertThat(firstValue(fakeWidth, fakeHeight)).isTrue()
+        }
+        verifyNoInteractions(mockSizeCheck)
+    }
+
+    private fun visibleContext() = fakeContext.copy(
+        imagePrivacy = ImagePrivacy.MASK_NONE,
+        textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS
+    )
 }

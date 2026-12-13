@@ -23,14 +23,20 @@ import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 
 /**
  * List chrome is separate from row content, so native row mappers retain their normal privacy rules. The selector
- * is a drawable, which can paint text of its own, so with [canMaskText] its raster is detected like a background.
+ * is a drawable, which can paint text of its own, so with [canMaskText] its raster is detected like a background,
+ * and is not drawn at all when [canDetectSize] refuses its size.
  */
 internal class CapturedListViewMapper(
     private val backgroundMapper: CapturedViewMapper<View>,
     private val canMaskText: Boolean = false,
+    canDetectSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true },
     private val viewBoundsResolver: ViewBoundsResolver = DefaultViewBoundsResolver,
     private val selectorRasterizer: ListSelectorRasterizer = DefaultListSelectorRasterizer()
 ) : CapturedViewMapper<ListView> {
+    // A selector that is not detected needs no detector to take its size.
+    private val canRasterizeSelector: (widthPx: Int, heightPx: Int) -> Boolean =
+        if (canMaskText) canDetectSize else ({ _, _ -> true })
+
     @UiThread
     override fun map(view: ListView, mappingContext: CapturedMappingContext): CapturedViewMapperResult {
         val background = backgroundMapper.map(view, mappingContext)
@@ -48,7 +54,7 @@ internal class CapturedListViewMapper(
         val masked = context.textAndInputPrivacy != TextAndInputPrivacy.MASK_SENSITIVE_INPUTS ||
             PixelCaptureEligibility.placeholderLabelForBackground(context.imagePrivacy) != null
         if (masked || !context.shouldContinue()) return null
-        val selector = selectorRasterizer.rasterize(view, context.rasterBudget) ?: return null
+        val selector = selectorRasterizer.rasterize(view, context.rasterBudget, canRasterizeSelector) ?: return null
         val density = if (context.screenDensity > 0f) context.screenDensity else 1f
         val location = viewBoundsResolver.resolveViewGlobalBounds(view, density)
         val owner = context.identityFactory.layer(context.ownerIdentity, "list-selector")

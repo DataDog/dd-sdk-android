@@ -18,6 +18,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMap
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -34,6 +35,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -57,6 +59,8 @@ internal class CompositionHostCaptureTest {
     @Mock lateinit var mockInteropView: View
 
     @Mock lateinit var mockNativeCopier: (View, CapturedIdentity, EffectivePrivacy) -> WindowCopyResult.Present?
+
+    @Mock lateinit var mockSizeCheck: (widthPx: Int, heightPx: Int) -> Boolean
 
     private lateinit var fakeMappingContext: CapturedMappingContext
     private lateinit var fakeChildIdentity: CapturedIdentity
@@ -82,7 +86,7 @@ internal class CompositionHostCaptureTest {
         )
         fakeChildIdentity = fakeContext.identityFactory.composeNode(fakeHostIdentity, fakeNodeName)
         fakeNativeCopy = WindowCopyResult.Present(fakeWindow, emptyMap())
-        testedCapture = CompositionHostCapture(mockDecomposer, mockLogger, null, null, null)
+        testedCapture = CompositionHostCapture(mockDecomposer, mockLogger, null, mockSizeCheck, null, null)
         whenever(mockNativeCopier(eq(mockInteropView), eq(fakeChildIdentity), any())).thenReturn(fakeNativeCopy)
     }
 
@@ -109,6 +113,31 @@ internal class CompositionHostCaptureTest {
 
         // Then
         verify(mockNativeCopier)(mockInteropView, fakeChildIdentity, fakePrivacy)
+    }
+
+    @Test
+    fun `M give the decomposer the size check of the detector W capture()`(
+        @IntForgery(min = 1, max = 4096) fakeWidth: Int,
+        @IntForgery(min = 1, max = 4096) fakeHeight: Int
+    ) {
+        // Given
+        whenever(mockSizeCheck(fakeWidth, fakeHeight)) doReturn true
+        whenever(mockSizeCheck(fakeWidth + 1, fakeHeight)) doReturn false
+        var fakeAnswers: List<Boolean> = emptyList()
+        whenever(mockDecomposer.decompose(eq(mockHost), any())).thenAnswer { invocation ->
+            val request = invocation.getArgument<CompositionHostDecomposeRequest>(1)
+            fakeAnswers = listOf(
+                request.canDetectPixelCaptureSize(fakeWidth, fakeHeight),
+                request.canDetectPixelCaptureSize(fakeWidth + 1, fakeHeight)
+            )
+            fakeDecomposition
+        }
+
+        // When
+        testedCapture.capture(mockHost, fakeMappingContext, { true }, mockNativeCopier)
+
+        // Then
+        assertThat(fakeAnswers).containsExactly(true, false)
     }
 
     @ParameterizedTest

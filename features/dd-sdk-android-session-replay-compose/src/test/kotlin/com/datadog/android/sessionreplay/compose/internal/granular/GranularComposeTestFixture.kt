@@ -125,6 +125,7 @@ internal abstract class GranularComposeTestFixture {
             { _, _, _, _ -> false },
         screenDensity: Float = 2f,
         unclassifiedPixelCaptureUnavailableLabel: String? = null,
+        canDetectPixelCaptureSize: (widthPx: Int, heightPx: Int) -> Boolean = { _, _ -> true },
         sourceImageResources: CompositionSourceImageResources? = null,
         textResources: CompositionTextResources? = null
     ) =
@@ -140,6 +141,7 @@ internal abstract class GranularComposeTestFixture {
             shouldContinue = shouldContinue,
             pixelCapturePlaceholderLabelFor = pixelCapturePlaceholderLabelFor,
             unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel,
+            canDetectPixelCaptureSize = canDetectPixelCaptureSize,
             sourceImageResources = sourceImageResources,
             textResources = textResources,
             pendingPixelCaptureSink = pendingPixelCaptureSink,

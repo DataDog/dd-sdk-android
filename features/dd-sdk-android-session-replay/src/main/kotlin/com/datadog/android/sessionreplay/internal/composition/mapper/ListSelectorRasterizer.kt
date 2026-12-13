@@ -19,22 +19,32 @@ import com.datadog.android.sessionreplay.internal.composition.callApplication
 internal data class RasterizedListSelector(val bitmap: Bitmap, val bounds: Rect)
 
 internal fun interface ListSelectorRasterizer {
+    /** Nothing is drawn for a selector whose size in pixels [canRasterize] refuses. */
     @UiThread
-    fun rasterize(view: ListView, rasterBudget: PixelRasterBudget): RasterizedListSelector?
+    fun rasterize(
+        view: ListView,
+        rasterBudget: PixelRasterBudget,
+        canRasterize: (widthPx: Int, heightPx: Int) -> Boolean
+    ): RasterizedListSelector?
 }
 
 /** Draws only selection chrome; no row or other child content is read or drawn. */
 internal class DefaultListSelectorRasterizer(
     private val internalLogger: InternalLogger = InternalLogger.UNBOUND
 ) : ListSelectorRasterizer {
-    @UiThread
     // A selector already laid out by ListView.
+    @UiThread
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
-    override fun rasterize(view: ListView, rasterBudget: PixelRasterBudget): RasterizedListSelector? {
+    override fun rasterize(
+        view: ListView,
+        rasterBudget: PixelRasterBudget,
+        canRasterize: (widthPx: Int, heightPx: Int) -> Boolean
+    ): RasterizedListSelector? {
         if (!view.isPressed && (!view.hasFocus() || view.isInTouchMode)) return null
         val selector = view.selector ?: return null
         val bounds = Rect(selector.bounds)
         if (bounds.isEmpty || bounds.width().toLong() * bounds.height() > MAX_SELECTOR_PIXELS) return null
+        if (!canRasterize(bounds.width(), bounds.height())) return null
         return rasterBudget.reserveAndRasterize(PixelCaptureEligibility.rasterBytes(bounds.width(), bounds.height())) {
             draw(selector, bounds)
         }

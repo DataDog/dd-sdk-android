@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.res.AssetManager
 import android.content.res.Resources
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
@@ -21,6 +22,7 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import android.widget.AutoCompleteTextView
 import android.widget.EditText
+import android.widget.ListView
 import androidx.appcompat.widget.AppCompatSpinner
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
@@ -157,6 +159,43 @@ internal class CompositionPipelineFactoryTest {
             // Then
             assertThat(traversals.constructed()).hasSize(1)
             assertThat(capturedLabel).isEqualTo(if (fakeDetectorAvailable) null else "Image")
+        }
+    }
+
+    @Test
+    fun `M give the traversal the size check of the text detector W create`(
+        @IntForgery(min = 1, max = 4096) fakeWidth: Int,
+        @IntForgery(min = 1, max = 4096) fakeHeight: Int
+    ) {
+        // Given
+        whenever(mockTextDetector.canDetect(fakeWidth, fakeHeight)) doReturn true
+        whenever(mockTextDetector.canDetect(fakeWidth + 1, fakeHeight)) doReturn false
+        var fakeAnswers: List<Any?> = emptyList()
+        mockConstruction(AndroidWindowTraversal::class.java) { _, context ->
+            // The size check is the traversal's only function of two arguments.
+            @Suppress("UNCHECKED_CAST")
+            val check = context.arguments().filterIsInstance<Function2<*, *, *>>().single() as (Int, Int) -> Boolean
+            fakeAnswers = listOf(check(fakeWidth, fakeHeight), check(fakeWidth + 1, fakeHeight))
+        }.use {
+            val testedFactory = createFactory(
+                dynamicOptimizationEnabled = false,
+                snapshotProducerFactory = null,
+                textDetector = mockTextDetector
+            )
+
+            // When
+            testedFactory.create(
+                mock<ResourceDataStoreManager>(),
+                mock<ResourcesWriter>(),
+                mock<RecordWriter>(),
+                mock<RumContextProvider>(),
+                mockApplication,
+                mock<EmbeddedContentSlotRegistry>(),
+                null
+            )
+
+            // Then
+            assertThat(fakeAnswers).containsExactly(true, false)
         }
     }
 
@@ -576,6 +615,37 @@ internal class CompositionPipelineFactoryTest {
 
         // Then
         verify(stubView).draw(any())
+    }
+
+    @Test
+    fun `M not draw the list selector W map() { built-in mappers, text detector refuses the size }`(
+        @IntForgery(min = 1, max = 1000) fakeWidth: Int,
+        @IntForgery(min = 1, max = 1000) fakeHeight: Int
+    ) {
+        // Given
+        val stubList = Mockito.mock(ListView::class.java)
+        val mockSelector: Drawable = mock()
+        whenever(stubList.isPressed) doReturn true
+        whenever(stubList.selector) doReturn mockSelector
+        whenever(mockSelector.bounds) doReturn Rect(0, 0, fakeWidth, fakeHeight)
+        val fakeCaptures = mutableListOf<PendingPixelCapture>()
+        val fakeContext = pixelContext().copy(
+            textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
+            pendingPixelCaptureSink = PendingPixelCaptureSink { fakeCaptures += it }
+        )
+        val testedRegistry = DefaultCompositionPipelineFactory.builtInCapturedMappers(
+            mockSdkCore.internalLogger,
+            emptyList(),
+            canMaskText = true,
+            canDetectSize = { _, _ -> false }
+        )
+
+        // When
+        testedRegistry.resolve(stubList).map(stubList, fakeContext)
+
+        // Then
+        verify(mockSelector, never()).draw(any())
+        assertThat(fakeCaptures).isEmpty()
     }
 
     // A custom view stands for one drawing in onDraw(), unlike a bare View that has nothing to draw.

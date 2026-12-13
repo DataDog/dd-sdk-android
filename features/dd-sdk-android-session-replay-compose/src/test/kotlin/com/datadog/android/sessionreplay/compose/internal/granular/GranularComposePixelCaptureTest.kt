@@ -76,6 +76,90 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     }
 
     @Test
+    fun `M leave the region undrawn and give it a placeholder W decompose() { detector refuses the crop size }`() {
+        // Given
+        val stubDrawing = drawingEffectNode()
+        scene(stubDrawing)
+        whenever(stubDrawing.boundsInRoot).thenReturn(ComposeRect(40f, 100f, 440f, 500f))
+        whenever(mockHost.width).thenReturn(1080)
+        whenever(mockHost.height).thenReturn(2640)
+        val fakeCaptures = mutableListOf<PendingPixelCapture>()
+        val fakeAsked = mutableListOf<Pair<Int, Int>>()
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                canDetectPixelCaptureSize = { widthPx, heightPx ->
+                    fakeAsked += widthPx to heightPx
+                    false
+                },
+                pendingPixelCaptureSink = PendingPixelCaptureSink { fakeCaptures += it }
+            )
+        )
+
+        // Then
+        val captured = checkNotNull(result)
+        val placeholder = captured.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.label).isEqualTo("Image")
+        assertThat(placeholder.bounds).isEqualTo(captured.nodes.single().bounds)
+        assertThat(fakeAsked).containsExactly(400 to 400)
+        assertThat(fakeRasterizer.callCount).isZero()
+        assertThat(fakeCaptures).isEmpty()
+    }
+
+    @Test
+    fun `M ask for the size of the padded crop W decompose() { region shorter than the minimum image height }`() {
+        // Given
+        val stubDrawing = drawingEffectNode()
+        scene(stubDrawing)
+        whenever(stubDrawing.boundsInRoot).thenReturn(ComposeRect(0f, 0f, 100f, 10f))
+        whenever(mockHost.width).thenReturn(1080)
+        whenever(mockHost.height).thenReturn(2640)
+        val fakeAsked = mutableListOf<Pair<Int, Int>>()
+
+        // When
+        testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                canDetectPixelCaptureSize = { widthPx, heightPx ->
+                    fakeAsked += widthPx to heightPx
+                    true
+                }
+            )
+        )
+
+        // Then
+        assertThat(fakeAsked).containsExactly(100 to 40)
+    }
+
+    @Test
+    fun `M draw only the regions that the detector takes W decompose() { one of two crop sizes refused }`() {
+        // Given
+        val stubSmall = drawingEffectNode()
+        val stubLarge = drawingEffectNode()
+        scene(stubSmall, stubLarge)
+        whenever(stubSmall.boundsInRoot).thenReturn(ComposeRect(0f, 0f, 100f, 100f))
+        whenever(stubLarge.boundsInRoot).thenReturn(ComposeRect(0f, 200f, 800f, 700f))
+        whenever(mockHost.width).thenReturn(1080)
+        whenever(mockHost.height).thenReturn(2640)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(canDetectPixelCaptureSize = { widthPx, heightPx -> widthPx * heightPx <= SMALL_CROP_PIXELS })
+        )
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(fakeRasterizer.lastRegions).containsExactly(Rect(0, 0, 100, 100))
+        assertThat(captured.wireframes[0]).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        val placeholder = captured.wireframes[1] as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.label).isEqualTo("Image")
+        assertThat(captured.wireframes).hasSize(2)
+    }
+
+    @Test
     fun `M register a pending capture and emit a Pixel wireframe W decompose() { drawing-effect node }`() {
         // Given
         scene(drawingEffectNode())
@@ -261,6 +345,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
     private companion object {
         const val MIN_CULLING_SIBLINGS = 32
+        const val SMALL_CROP_PIXELS = 10_000
     }
 
     @ParameterizedTest

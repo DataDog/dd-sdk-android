@@ -41,6 +41,7 @@ import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -360,6 +361,36 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         val request = checkNotNull(capturedRequest)
         assertThat(request.unclassifiedPixelCaptureUnavailableLabel).isEqualTo(fakeLabel)
         assertThat(request.textResources).isSameAs(stubTextResources)
+    }
+
+    @Test
+    fun `M forward the detector size check W traverseWindow() { compose host }`(
+        @IntForgery(min = 1, max = 4096) fakeWidth: Int,
+        @IntForgery(min = 1, max = 4096) fakeHeight: Int
+    ) {
+        // Given
+        val root = mockViewGroup(GlobalBounds(0, 0, 300, 300))
+        val composeHost = mockView(GlobalBounds(0, 0, 300, 300))
+        whenever(root.childCount).thenReturn(1)
+        whenever(root.getChildAt(0)).thenReturn(composeHost)
+        var capturedRequest: CompositionHostDecomposeRequest? = null
+        val mockDecomposer: CompositionHostDecomposer = mock()
+        whenever(mockDecomposer.canDecompose(composeHost)).thenReturn(true)
+        whenever(mockDecomposer.decompose(eq(composeHost), any())).thenAnswer {
+            capturedRequest = it.getArgument(1)
+            CompositionHostDecomposeResult(emptyList(), emptyList(), emptyList(), emptyMap())
+        }
+
+        // When
+        traversal(
+            compositionHostDecomposer = mockDecomposer,
+            canDetectPixelCaptureSize = { widthPx, heightPx -> widthPx == fakeWidth && heightPx == fakeHeight }
+        ).traverseWindow(root, identityFactory.window("window"), identityFactory, fakeContext)
+
+        // Then
+        val request = checkNotNull(capturedRequest)
+        assertThat(request.canDetectPixelCaptureSize(fakeWidth, fakeHeight)).isTrue()
+        assertThat(request.canDetectPixelCaptureSize(fakeWidth + 1, fakeHeight)).isFalse()
     }
 
     @Test

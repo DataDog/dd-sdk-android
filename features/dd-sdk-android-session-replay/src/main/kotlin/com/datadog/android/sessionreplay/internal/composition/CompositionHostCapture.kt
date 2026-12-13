@@ -25,6 +25,7 @@ internal class CompositionHostCapture(
     private val decomposer: CompositionHostDecomposer,
     private val internalLogger: InternalLogger,
     private val unclassifiedPixelCaptureUnavailableLabel: String?,
+    private val canDetectPixelCaptureSize: (widthPx: Int, heightPx: Int) -> Boolean,
     private val sourceImageResources: CompositionSourceImageResources?,
     private val textResources: CompositionTextResources?
 ) {
@@ -64,6 +65,7 @@ internal class CompositionHostCapture(
                 )
             },
             unclassifiedPixelCaptureUnavailableLabel = unclassifiedPixelCaptureUnavailableLabel,
+            canDetectPixelCaptureSize = canDetectPixelCaptureSize,
             sourceImageResources = sourceImageResources,
             textResources = textResources,
             pendingPixelCaptureSink = PendingPixelCaptureSink { pendingPixelCaptures += it },

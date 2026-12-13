@@ -1253,6 +1253,17 @@ internal class GranularComposeDecomposer(
             captureLabel(capture.privacy, capture.bounds) == null &&
                 protectedRasterBounds.all { request.shouldContinue() && isFullyOutsideHostClip(capture.bounds, it) }
 
+        // The size of the crop of the host draw, as cropSafely clamps it, padded in height as the capture is
+        // resolved. A region outside the host has no crop that the detector could refuse.
+        private fun canDetectCrop(capture: PendingCapture): Boolean {
+            val region = capture.hostBoundsPx
+            val width = region.right.coerceIn(0, hostView.width) - region.left.coerceIn(0, hostView.width)
+            val height = region.bottom.coerceIn(0, hostView.height) - region.top.coerceIn(0, hostView.height)
+            if (width <= 0 || height <= 0) return true
+            val paddedHeight = height * pixelCaptureGeometry(capture.bounds).heightFactor
+            return request.canDetectPixelCaptureSize(width, paddedHeight)
+        }
+
         /** Semantic content keeps its own capture, so no raster crop may include its pixels. */
         private fun protectSemanticContent(
             node: SemanticsNode,
@@ -1300,6 +1311,9 @@ internal class GranularComposeDecomposer(
          * [pendingCaptures] end up eligible, since it's the sole implementation of the "one draw, N
          * crops" contract - see [ComposeHostCaptureRasterizer]'s own doc for why that's a
          * correctness requirement here, not just a performance optimization.
+         *
+         * A region whose crop the text detector cannot take at its size is left out of that draw as well, and
+         * gets the placeholder that its refusal would give it.
          */
         @Suppress("ReturnCount") // Empty batches and expired draws leave no partial capture.
         private fun resolvePendingCaptures(): Boolean {
@@ -1307,28 +1321,31 @@ internal class GranularComposeDecomposer(
             val eligible = pendingCaptures.filter { canRasterize(it) }
             if (!request.shouldContinue()) return false
             val unavailableLabel = request.unclassifiedPixelCaptureUnavailableLabel
-            val bitmaps = if (eligible.isEmpty() || unavailableLabel != null) {
+            val drawn = if (unavailableLabel != null) emptyList() else eligible.filter { canDetectCrop(it) }
+            val bitmaps = if (drawn.isEmpty()) {
                 emptyList()
             } else {
                 hostRasterizer.captureRegions(
                     hostView,
-                    eligible.map { it.hostBoundsPx },
+                    drawn.map { it.hostBoundsPx },
                     request.internalLogger,
                     request.shouldContinue
                 )
             }
             if (eligible.isNotEmpty() && !request.shouldContinue()) return false
             var eligibleIndex = 0
+            var drawnIndex = 0
             pendingCaptures.forEach { pending ->
-                // Eligible captures retain their original order and object identity.
+                // Eligible and drawn captures retain their original order and object identity.
                 val isEligible = eligible.getOrNull(eligibleIndex) === pending
-                val crop = if (isEligible) bitmaps.getOrNull(eligibleIndex++) else null
-                val earlyLabel = if (unavailableLabel != null && isEligible &&
-                    intersectsHost(pending.hostBoundsPx, hostView.width, hostView.height)
-                ) {
-                    unavailableLabel
-                } else {
-                    null
+                if (isEligible) eligibleIndex++
+                val isDrawn = drawn.getOrNull(drawnIndex) === pending
+                val crop = if (isDrawn) bitmaps.getOrNull(drawnIndex++) else null
+                val earlyLabel = when {
+                    !isEligible || !intersectsHost(pending.hostBoundsPx, hostView.width, hostView.height) -> null
+                    unavailableLabel != null -> unavailableLabel
+                    !isDrawn -> IMAGE_LABEL
+                    else -> null
                 }
                 val wireframe = resolveOneCapture(pending, crop, earlyLabel)
                 wireframes += wireframe
