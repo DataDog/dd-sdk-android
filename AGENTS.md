@@ -40,7 +40,7 @@ directory aliases expose those same sources to agent hosts.
 - Writing commit messages or PR titles: [`sdk-commit`](ai/skills/sdk-commit/SKILL.md).
 - External references and example prompts for feature work: [`sdk-feature-knowledge`](ai/skills/sdk-feature-knowledge/SKILL.md).
 - Running pre-PR checks and regenerating generated files: [`sdk-pr-prepare`](ai/skills/sdk-pr-prepare/SKILL.md).
-- Creating or updating stacked PRs with Graphite: [`sdk-pr-stack`](ai/skills/sdk-pr-stack/SKILL.md).
+- Creating or updating stacked PRs with gh-stack: [`sdk-pr-stack`](ai/skills/sdk-pr-stack/SKILL.md).
 - Inspecting events emitted by the sample app: [`android-sdk-event-inspection`](.claude/skills/android-sdk-event-inspection/SKILL.md).
 
 # Build Commands
@@ -238,6 +238,7 @@ To inspect the events the SDK emits from the sample app, use the `android-sdk-ev
 
 - Use the project PR template (`.github/PULL_REQUEST_TEMPLATE.md`).
 - Keep PRs focused. Don't include unrelated refactors, formatting churn, debug leftovers, stray files or "may be needed later" code (unused properties, schemas, files).
+- Keep a PR within 500 changed lines of production code, counted against the PR's parent branch. Tests, `sample/`, generated `api/*` files, `transitiveDependencies`, `LICENSE-3rdparty.csv`, docs, detekt YAML and JSON schemas don't count (see the [PR size budget](ai/skills/sdk-pr-stack/SKILL.md#pr-size-budget) for the exact count). When a change grows past that and can be split cleanly, propose splitting it into stacked PRs and show the `sdk-pr-stack` usage hint. Split only after the user explicitly approves.
 - Don't edit `CHANGELOG.md` in feature PRs. It is updated only in release preparation PRs.
 - When preparing a release changelog: tags reflect customer impact, not change size. Internal-only changes are `[MAINTENANCE]`, not `[IMPROVEMENT]`. Follow the existing entry format: `* [TAG] Description. See [#N](link)`.
 - When reviewing a release preparation PR (version bump and `CHANGELOG.md` update for a new release), review only the changes the PR itself makes. The release includes changes from PRs that were already reviewed and merged, so don't flag breaking changes or binary incompatibilities that come from them (e.g. a public API diff against the previous release): those were approved in their own PRs.
