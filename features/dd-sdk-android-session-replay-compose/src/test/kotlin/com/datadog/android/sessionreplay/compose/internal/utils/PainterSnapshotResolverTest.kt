@@ -413,7 +413,7 @@ internal class PainterSnapshotResolverTest {
 
         // Then
         assertThat(result).isNull()
-        verifyNoInteractions(mockPainterBitmapSnapshotter)
+        verifyNoInteractions(mockReflectionUtils, mockPainterBitmapSnapshotter)
     }
 
     private fun stubPaintModifier(colorFilter: ColorFilter?, alpha: Float, attachedSize: IntSize? = null) {

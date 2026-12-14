@@ -43,22 +43,26 @@ internal class PainterSnapshotResolver(
         contentScale: ContentScale?,
         internalLogger: InternalLogger
     ): Bitmap? {
+        if (!isSnapshotSupported(source)) {
+            return null
+        }
         // PainterElement exposes its tint through public inspector properties, independently of
         // debug inspector flags.
         val painterInfo = reflectionUtils.getPainterModifierInfo(semanticsNode)
         val properties = (painterInfo?.modifier as? InspectableValue)?.inspectableElements
         val colorFilter = properties?.firstOrNull { it.name == "colorFilter" }?.value as? ColorFilter
         val alpha = properties?.firstOrNull { it.name == "alpha" }?.value as? Float ?: 1f
-        if (!areEffectsMissingFromBitmap(source, painter, alpha, colorFilter)) {
-            return null
+        val drawSize = if (areEffectsMissingFromBitmap(source, painter, alpha, colorFilter)) {
+            resolveDrawSize(
+                semanticsNode,
+                painterInfo,
+                painter,
+                contentScale ?: ContentScale.Fit,
+                internalLogger
+            )
+        } else {
+            null
         }
-        val drawSize = resolveDrawSize(
-            semanticsNode,
-            painterInfo,
-            painter,
-            contentScale ?: ContentScale.Fit,
-            internalLogger
-        )
         return drawSize?.let { size ->
             painterBitmapSnapshotter.snapshot(
                 source,
@@ -72,10 +76,16 @@ internal class PainterSnapshotResolver(
         }
     }
 
+    // Checked before reading the painter modifier, so that other configurations, such as hardware bitmaps, which
+    // cannot be drawn on the snapshot canvas, skip the lookup.
+    private fun isSnapshotSupported(source: Bitmap): Boolean {
+        val config = source.config
+        return config == Bitmap.Config.ALPHA_8 || config == Bitmap.Config.ARGB_8888
+    }
+
     // An ARGB_8888 bitmap holds its colors without effects, so only a color filter or alpha changes what the user
     // sees. A vector painter caches its bitmap before drawing and applies its tint (before Compose 1.6), alpha and
-    // RTL mirroring only when drawing, so it is always drawn again. Other configurations, such as hardware bitmaps,
-    // cannot be drawn on the snapshot canvas.
+    // RTL mirroring only when drawing, so it is always drawn again.
     private fun areEffectsMissingFromBitmap(
         source: Bitmap,
         painter: Painter,
