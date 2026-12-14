@@ -22,6 +22,7 @@ import com.datadog.android.utils.verifyLog
 import com.google.gson.JsonParseException
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -35,6 +36,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -329,7 +331,8 @@ internal class ExposureCacheTest {
         // Then
         assertThat(fakeDataStore.writeCount).isEqualTo(1)
         assertThat(storedEntries()).isEqualTo(entries)
-        verify(mockWriteExecutor).schedule(any<Runnable>(), any(), any())
+        // The datastore could drop the queued write, so the later changes schedule another one.
+        verify(mockWriteExecutor, times(2)).schedule(any<Runnable>(), any(), any())
     }
 
     @Test
@@ -495,6 +498,80 @@ internal class ExposureCacheTest {
 
         // Then
         assertThat(storedEntries()).containsExactly(entry, otherEntry)
+    }
+
+    @Test
+    fun `M write the changes W record() {earlier write dropped by the datastore}`() {
+        // Given
+        val dropped = ExposureCacheEntry(fakeKey, fakeValue)
+        val recorded = ExposureCacheEntry(fakeKey + 1, fakeValue)
+        testedCache.record(dropped)
+        fakeDataStore.dropsOperations = true
+        runScheduledWrites()
+        fakeDataStore.dropsOperations = false
+
+        // When
+        testedCache.record(recorded)
+        runScheduledWrites()
+
+        // Then
+        assertThat(storedEntries()).containsExactly(dropped, recorded)
+    }
+
+    @Test
+    fun `M write the changes again W delayed write runs {datastore write failed}`() {
+        // Given
+        val entry = ExposureCacheEntry(fakeKey, fakeValue)
+        testedCache.record(entry)
+        fakeDataStore.failsWrites = true
+        runNextScheduledWrite()
+        fakeDataStore.failsWrites = false
+
+        // When
+        runScheduledWrites()
+
+        // Then
+        assertThat(storedEntries()).containsExactly(entry)
+    }
+
+    @Test
+    fun `M double the delay of each retry, up to 1 min W delayed write runs {datastore writes keep failing}`(
+        @IntForgery(min = 8, max = 16) fakeFailureCount: Int
+    ) {
+        // Given
+        testedCache.record(ExposureCacheEntry(fakeKey, fakeValue))
+        fakeDataStore.failsWrites = true
+
+        // When
+        repeat(fakeFailureCount) { runNextScheduledWrite() }
+
+        // Then
+        argumentCaptor<Long> {
+            verify(mockWriteExecutor, times(fakeFailureCount + 1))
+                .schedule(any<Runnable>(), capture(), eq(TimeUnit.MILLISECONDS))
+            assertThat(allValues.take(4)).containsExactly(1_000L, 2_000L, 4_000L, 8_000L)
+            assertThat(allValues).isSorted
+            assertThat(allValues.last()).isEqualTo(MAX_RETRY_DELAY_MS)
+        }
+    }
+
+    @Test
+    fun `M write 1 s after the change W record() {write succeeded after a failure}`() {
+        // Given
+        testedCache.record(ExposureCacheEntry(fakeKey, fakeValue))
+        fakeDataStore.failsWrites = true
+        runNextScheduledWrite()
+        fakeDataStore.failsWrites = false
+        runNextScheduledWrite()
+
+        // When
+        testedCache.record(ExposureCacheEntry(fakeKey + 1, fakeValue))
+
+        // Then
+        argumentCaptor<Long> {
+            verify(mockWriteExecutor, times(3)).schedule(any<Runnable>(), capture(), eq(TimeUnit.MILLISECONDS))
+            assertThat(allValues).containsExactly(1_000L, 2_000L, 1_000L)
+        }
     }
 
     // endregion
@@ -737,6 +814,28 @@ internal class ExposureCacheTest {
         assertThat(testedCache.contains(recorded)).isFalse()
     }
 
+    @Test
+    fun `M write the entries recorded after the clear W clearAllData() {earlier write queued}`() {
+        // Given
+        val cleared = ExposureCacheEntry(fakeKey, fakeValue)
+        val recorded = ExposureCacheEntry(fakeKey + 1, fakeValue)
+        testedCache.record(cleared)
+        fakeDataStore.deferOperations = true
+        runScheduledWrites()
+
+        // When
+        testedCache.clearAllData()
+        // The SDK core deletes the persisted entries after the feature's clear, so after the queued write.
+        fakeDataStore.clearAllData()
+        testedCache.record(recorded)
+        fakeDataStore.runPendingOperations()
+        runScheduledWrites()
+        fakeDataStore.runPendingOperations()
+
+        // Then
+        assertThat(storedEntries()).containsExactly(recorded)
+    }
+
     // endregion
 
     // region Scope
@@ -938,6 +1037,11 @@ internal class ExposureCacheTest {
         }
     }
 
+    /** Runs the next delayed write, but not the writes it schedules. */
+    private fun runNextScheduledWrite() {
+        scheduledWrites.removeAt(0).run()
+    }
+
     private fun storedEntries(): List<ExposureCacheEntry> {
         val stored = checkNotNull(fakeDataStore.storedValue(ExposureCache.STORAGE_KEY)) { "Expected stored exposures" }
         val snapshot = checkNotNull(ExposureCacheCodec(mockInternalLogger).deserialize(stored)) {
@@ -949,6 +1053,7 @@ internal class ExposureCacheTest {
     private companion object {
         const val BROWSER_LIMIT = 50_000
         const val IOS_WRITE_DELAY_MS = 1_000L
+        const val MAX_RETRY_DELAY_MS = 60_000L
         const val SMALL_LIMIT = 3
         const val LOAD_TIMEOUT_MS = 1_000L
     }

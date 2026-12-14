@@ -37,7 +37,9 @@ import java.util.concurrent.TimeUnit
  *
  * A write replaces the whole persisted snapshot. Like the iOS SDK's cache, it runs [WRITE_DELAY_MS] after the first
  * unwritten change, so every change in that delay shares one write. The delay runs on an executor that the first
- * write creates. Writes wait for the entries to load. [stop] writes at once.
+ * write creates. Writes wait for the entries to load. [stop] writes at once. A full persistence queue also drops a
+ * write without a callback, so a change made after a write started schedules another one. After a failed write, the
+ * cache writes its entries again, and the delay doubles after each failure, up to [MAX_WRITE_DELAY_MS].
  *
  * It writes only under [TrackingConsent.GRANTED]. Under [TrackingConsent.PENDING], the SDK can still delete the
  * exposure events, and under [TrackingConsent.NOT_GRANTED] it drops them. So a restart never keeps an exposure that
@@ -86,10 +88,13 @@ internal class ExposureCache(
     private var scope: String? = null
     private var hasUnwrittenChanges = false
     private var isWriteScheduled = false
+    private var writeDelayMs = WRITE_DELAY_MS
     private var writeExecutor: ScheduledExecutorService? = null
 
     private val writeCallback = object : DataStoreWriteCallback {
-        override fun onSuccess() = Unit
+        override fun onSuccess() {
+            synchronized(lock) { writeDelayMs = WRITE_DELAY_MS }
+        }
 
         override fun onFailure() {
             sdkCore.internalLogger.log(
@@ -97,6 +102,12 @@ internal class ExposureCache(
                 InternalLogger.Target.MAINTAINER,
                 { WRITE_FAILED_MESSAGE }
             )
+            // The snapshot of the write is lost, so the cache writes its entries again.
+            synchronized(lock) {
+                hasUnwrittenChanges = true
+                writeDelayMs = (writeDelayMs * 2).coerceAtMost(MAX_WRITE_DELAY_MS)
+                scheduleWrite()
+            }
         }
     }
 
@@ -260,7 +271,7 @@ internal class ExposureCache(
     private fun canWrite(): Boolean =
         isLoaded && scope != null && !isStopped && trackingConsent == TrackingConsent.GRANTED
 
-    /** Must hold [lock]. Schedules a write [WRITE_DELAY_MS] from now, unless one is scheduled or nothing is unwritten. */
+    /** Must hold [lock]. Schedules a write [writeDelayMs] from now, unless one is scheduled or nothing is unwritten. */
     private fun scheduleWrite() {
         val needsWrite = hasUnwrittenChanges && !isWriteScheduled
         if (!needsWrite || !canWrite()) return
@@ -270,12 +281,16 @@ internal class ExposureCache(
         isWriteScheduled = true
         val scheduledWrite = executor.scheduleSafe(
             operationName = WRITE_OPERATION_NAME,
-            delay = WRITE_DELAY_MS,
+            delay = writeDelayMs,
             unit = TimeUnit.MILLISECONDS,
             internalLogger = sdkCore.internalLogger,
             runnable = {
-                // If the consent changed since the write was scheduled, the changes stay unwritten.
-                val isAllowed = synchronized(lock) { canWrite().also { if (!it) isWriteScheduled = false } }
+                // Cleared before the write, which can be dropped without a callback: a change from now on schedules
+                // another write. If the consent changed since the write was scheduled, the changes stay unwritten.
+                val isAllowed = synchronized(lock) {
+                    isWriteScheduled = false
+                    canWrite()
+                }
                 if (isAllowed) write()
             }
         )
@@ -292,7 +307,6 @@ internal class ExposureCache(
     }
 
     private fun takeSnapshot(): ExposureCacheSnapshot? = synchronized(lock) {
-        isWriteScheduled = false
         hasUnwrittenChanges = false
         scope?.let { currentScope ->
             ExposureCacheSnapshot(currentScope, entries.map { ExposureCacheEntry(it.key, it.value) })
@@ -312,6 +326,9 @@ internal class ExposureCache(
 
         /** The delay of a write after the first unwritten change, as in the iOS SDK. */
         internal const val WRITE_DELAY_MS = 1_000L
+
+        /** The longest delay of a write after failed writes. */
+        internal const val MAX_WRITE_DELAY_MS = 60_000L
         internal const val WRITE_EXECUTOR_NAME = "flags-exposure-cache"
         private const val WRITE_OPERATION_NAME = "Write the flag exposure cache"
         private const val INITIAL_CAPACITY = 16
