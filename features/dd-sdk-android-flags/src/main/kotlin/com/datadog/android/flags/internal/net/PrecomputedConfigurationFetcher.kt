@@ -15,6 +15,7 @@ import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.internal.diagnostics.UUIDv7Generator
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
+import com.datadog.android.flags.internal.evaluation.PrecomputedOptOut
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Fetch
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Sdk
@@ -25,8 +26,6 @@ import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurati
 import com.datadog.android.flags.model.EvaluationContext
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParseException
-import com.google.gson.JsonParser
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -107,7 +106,10 @@ internal class PrecomputedConfigurationFetcher(
                     precomputed == null || (precomputed.assignments.obfuscation != null && !supportsObfuscation) ->
                         failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE)
 
-                    !ExperimentationOptOut.acknowledges(evaluationOptions(result.body), optedOutRequest) -> {
+                    !ExperimentationOptOut.acknowledges(
+                        PrecomputedOptOut.evaluationOptions(result.body),
+                        optedOutRequest
+                    ) -> {
                         sdkCore.internalLogger.log(
                             InternalLogger.Level.WARN,
                             InternalLogger.Target.USER,
@@ -163,16 +165,6 @@ internal class PrecomputedConfigurationFetcher(
             )
             null
         }
-    }
-
-    /** Returns the `evaluation_options` of a response that the codec already read, so it is a JSON object. */
-    private fun evaluationOptions(response: String): JsonObject? = try {
-        val attributes = (JsonParser.parseString(response) as? JsonObject)
-            ?.let { it.get("data") as? JsonObject }
-            ?.let { it.get("attributes") as? JsonObject }
-        attributes?.get("evaluation_options") as? JsonObject
-    } catch (_: JsonParseException) {
-        null
     }
 
     /**
