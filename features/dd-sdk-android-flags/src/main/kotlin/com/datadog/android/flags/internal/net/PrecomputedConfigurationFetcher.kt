@@ -56,18 +56,22 @@ internal class PrecomputedConfigurationFetcher(
      *
      * @param context the targeting key and the typed attributes at the top level, like the context of a saved
      * configuration and of the evaluation-only core. Its `dd_assignment_token` member is the assignment token: the
-     * request sends it in a header, and the configuration never keeps it.
+     * request sends it in a header, and the configuration never keeps it. The fetch uses a copy taken when it starts,
+     * so changes to [context] during the request change neither the request nor the configuration.
      */
     @WorkerThread
     @Suppress("ReturnCount") // Each failure has its own early exit.
     fun fetch(context: JsonObject): PrecomputedConfigurationFetchResult {
+        // Like the browser, check, send and save one copy, so the assignments stay bound to the context that the
+        // server evaluated. The browser copies nested values only for signed responses; this copy always does.
+        val snapshot = context.deepCopy()
         // The request needs a string targeting key, and a saved configuration with another one cannot be read back.
-        val targetingKey = context.get(TARGETING_KEY)
-        if ((targetingKey != null && !isString(targetingKey)) || hasInvalidOptOut(context)) {
+        val targetingKey = snapshot.get(TARGETING_KEY)
+        if ((targetingKey != null && !isString(targetingKey)) || hasInvalidOptOut(snapshot)) {
             return failure(PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT)
         }
         // Fresh instances: the fetch must not share request state with any client.
-        val authorization = AssignmentAuthorization(sdkCore.internalLogger, Any()).prepare(requestContext(context))
+        val authorization = AssignmentAuthorization(sdkCore.internalLogger, Any()).prepare(requestContext(snapshot))
         val request = ExperimentationOptOut(experimentationOptOutMode).prepare(authorization.context, authorization)
 
         val datadogContext = if (sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME) != null) {
@@ -95,7 +99,7 @@ internal class PrecomputedConfigurationFetcher(
                 // The codec reads the body as it reads a saved configuration, so the flag errors, the server error
                 // records and their dependency evaluations are the same after configurationToString and back.
                 // The configuration removes the assignment token from the context.
-                val precomputed = codec.readPrecomputed(result.body, context, fetchedAt.toDouble(), result.etag)
+                val precomputed = codec.readPrecomputed(result.body, snapshot, fetchedAt.toDouble(), result.etag)
                 // The React Native bridge requires original flag names, which encoded data omits.
                 val supportsObfuscation = datadogContext.source == SOURCE_ANDROID
                 val optedOutRequest = request.takeIf { it.optedOut }
