@@ -27,6 +27,12 @@ internal class InMemoryDataStoreHandler(var deferOperations: Boolean = false) : 
     var writeCount: Int = 0
         private set
 
+    /** Drops the operations without a callback, as a full persistence queue drops its tasks. */
+    var dropsOperations: Boolean = false
+
+    /** Serializes the data of a write, then fails it, as a failed file write does. */
+    var failsWrites: Boolean = false
+
     override fun <T : Any> setValue(
         key: String,
         data: T,
@@ -35,7 +41,7 @@ internal class InMemoryDataStoreHandler(var deferOperations: Boolean = false) : 
         serializer: Serializer<T>
     ) = run {
         val serialized = serializer.serialize(data)
-        if (serialized == null) {
+        if (serialized == null || failsWrites) {
             callback?.onFailure()
         } else {
             values[key] = serialized
@@ -74,6 +80,10 @@ internal class InMemoryDataStoreHandler(var deferOperations: Boolean = false) : 
     }
 
     private fun run(operation: () -> Unit) {
-        if (deferOperations) pendingOperations.addLast(operation) else operation()
+        when {
+            dropsOperations -> Unit
+            deferOperations -> pendingOperations.addLast(operation)
+            else -> operation()
+        }
     }
 }

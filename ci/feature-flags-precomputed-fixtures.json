@@ -57,6 +57,13 @@
       "path": "evaluation-suites/regex/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/rules-regex",
       "commit": "fe24ed2c4872bf109b0c71ffb2229152d76b8963"
+    },
+    {
+      "name": "precomputed-evaluator",
+      "format": "tree",
+      "path": "precomputed-assignments/cases/evaluator/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/precomputed",
+      "commit": "f8765f73e41eff57429dbb60289147e7d9c52b2b"
     }
   ]
 }

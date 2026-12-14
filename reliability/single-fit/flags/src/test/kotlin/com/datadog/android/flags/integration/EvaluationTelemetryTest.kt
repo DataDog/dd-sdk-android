@@ -22,6 +22,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.openfeature.asOpenFeatureProvider
 import com.datadog.android.flags.setEvaluationTelemetryOptOut
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
@@ -648,6 +649,27 @@ internal class EvaluationTelemetryTest {
             }
         ).containsExactly("false", "true")
         assertThat(fixture.evaluationCount()).isEqualTo(1)
+    }
+
+    @Test
+    fun `M send only the evaluation made with consent W resolve() {NOT_GRANTED, then GRANTED}`(forge: Forge) {
+        // Given
+        fixture.close()
+        fixture = FlagsTelemetryTestFixture(forge, trackingConsent = TrackingConsent.NOT_GRANTED)
+        val client = newClient(activated = false).apply { setEvaluationContext(EvaluationContext("subject")) }
+
+        // When
+        val denied = client.resolve("enabled", false)
+        fixture.core.setTrackingConsent(TrackingConsent.GRANTED)
+        val granted = client.resolve("text", "default")
+        fixture.flush()
+
+        // Then
+        assertThat(denied.value).isTrue()
+        assertThat(granted.value).isEqualTo("assigned")
+        val evaluations = fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME)
+        assertThat(evaluations.map { it.getAsJsonObject("flag")["key"].asString })
+            .containsExactly("text")
     }
 
     private fun encodedResponse(key: String, value: Boolean, salt: String): String {

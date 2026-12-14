@@ -232,11 +232,13 @@ class FlagsClientTest {
             val mockApplication = mock<Application> {
                 on { applicationInfo } doReturn mockApplicationInfo
             }
-            val datadogContext = forge.getForgery<DatadogContext>().copy(source = "android")
+            // The stub core writes the events of every consent, and the SDK drops those of NOT_GRANTED.
+            val consent = trackingConsent ?: forge.anElementFrom(TrackingConsent.PENDING, TrackingConsent.GRANTED)
+            val datadogContext = forge.getForgery<DatadogContext>().copy(source = "android", trackingConsent = consent)
             return StubSDKCore(
                 forge = forge,
                 mockContext = mockApplication,
-                datadogContext = trackingConsent?.let { datadogContext.copy(trackingConsent = it) } ?: datadogContext
+                datadogContext = datadogContext
             )
         }
     }

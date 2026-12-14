@@ -14,6 +14,7 @@ import com.datadog.android.flags.integration.tests.utils.MainLooperTestConfigura
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.UnparsedFlag
 import com.datadog.android.internal.flags.RumFlagEvaluationMessage
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
@@ -203,6 +204,26 @@ internal class StandaloneTrackingTest {
     }
 
     @Test
+    fun `M send only the evaluation made with consent W trackEvaluationEvent() {NOT_GRANTED, then GRANTED}`(
+        forge: Forge
+    ) {
+        // Given
+        val proxy = start(forge, trackingConsent = TrackingConsent.NOT_GRANTED)
+        val grantedFlagKey = fakeFlagKey + "0"
+
+        // When
+        proxy.trackEvaluationEvent(fakeFlagKey, flag(), fakeContext, null, true, fakeEvaluationTimestampMs)
+        fixture.core.setTrackingConsent(TrackingConsent.GRANTED)
+        proxy.trackEvaluationEvent(grantedFlagKey, flag(), fakeContext, null, true, fakeEvaluationTimestampMs)
+        fixture.flush()
+
+        // Then
+        val evaluations = fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME)
+        assertThat(evaluations.map { it.getAsJsonObject("flag")["key"].asString })
+            .containsExactly(grantedFlagKey)
+    }
+
+    @Test
     fun `M add the flag to the RUM view W trackRumEvaluation()`(forge: Forge) {
         // Given
         val proxy = start(forge)
@@ -215,8 +236,12 @@ internal class StandaloneTrackingTest {
             .containsExactly(RumFlagEvaluationMessage(fakeFlagKey, fakeVariationKey))
     }
 
-    private fun start(forge: Forge, trackExposures: Boolean = true): _FlagsTrackingInternalProxy {
-        fixture = FlagsTelemetryTestFixture(forge, trackExposures)
+    private fun start(
+        forge: Forge,
+        trackExposures: Boolean = true,
+        trackingConsent: TrackingConsent = TrackingConsent.GRANTED
+    ): _FlagsTrackingInternalProxy {
+        fixture = FlagsTelemetryTestFixture(forge, trackExposures, trackingConsent)
         return _FlagsTrackingInternalProxy(fixture.core)
     }
 
