@@ -8,21 +8,23 @@ package com.datadog.android.rum.tracking
 
 import android.app.Activity
 import android.os.Bundle
+import android.view.View
 import androidx.annotation.IdRes
 import androidx.annotation.MainThread
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.FragmentManager
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination
 import androidx.navigation.Navigation
 import androidx.navigation.fragment.NavHostFragment
+import com.datadog.android.api.SdkCore
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.attributes.enrichWithConstantAttribute
 import com.datadog.android.rum.GlobalRumMonitor
-import com.datadog.android.rum.NoOpRumMonitor
 import com.datadog.android.rum.internal.RumFeature
-import com.datadog.android.rum.internal.tracking.AndroidXFragmentLifecycleCallbacks
+import com.datadog.android.rum.internal.tracking.startDialogFragmentGesturesTracking
 import com.datadog.android.rum.internal.utils.resolveViewName
 import com.datadog.android.rum.internal.utils.runIfValid
 import java.util.WeakHashMap
@@ -47,18 +49,7 @@ class NavigationViewTrackingStrategy(
     private var startedActivity: Activity? = null
 
     private val lifecycleCallbackRefs =
-        WeakHashMap<Activity, NavControllerFragmentLifecycleCallbacks>()
-
-    private val predicate: ComponentPredicate<Fragment> = object : ComponentPredicate<Fragment> {
-        override fun accept(component: Fragment): Boolean {
-            @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
-            return !NavHostFragment::class.java.isAssignableFrom(component.javaClass)
-        }
-
-        override fun getViewName(component: Fragment): String? {
-            return null
-        }
-    }
+        WeakHashMap<Activity, DialogGesturesFragmentLifecycleCallbacks>()
 
     // region ActivityLifecycleTrackingStrategy
 
@@ -134,17 +125,10 @@ class NavigationViewTrackingStrategy(
             val fragmentActivity = activity as? FragmentActivity
             val navController = activity.findNavControllerOrNull(navigationViewId)
             if (fragmentActivity != null && navController != null && rumFeature != null) {
-                val navControllerFragmentCallbacks = NavControllerFragmentLifecycleCallbacks(
-                    navController,
-                    argumentsProvider = { emptyMap() },
-                    componentPredicate = predicate,
-                    rumFeature = rumFeature
-                )
-                navControllerFragmentCallbacks.register(
-                    startedActivity as FragmentActivity,
-                    sdkCore
-                )
-                lifecycleCallbackRefs[startedActivity] = navControllerFragmentCallbacks
+                val dialogGesturesCallbacks = DialogGesturesFragmentLifecycleCallbacks(rumFeature, sdkCore)
+                fragmentActivity.supportFragmentManager
+                    .registerFragmentLifecycleCallbacks(dialogGesturesCallbacks, true)
+                lifecycleCallbackRefs[fragmentActivity] = dialogGesturesCallbacks
                 navController.addOnDestinationChangedListener(this)
             }
         }
@@ -169,7 +153,10 @@ class NavigationViewTrackingStrategy(
             @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
             val isFragmentActivity = FragmentActivity::class.java.isAssignableFrom(activity::class.java)
             if (isFragmentActivity) {
-                lifecycleCallbackRefs.remove(activity)?.unregister(activity as FragmentActivity)
+                lifecycleCallbackRefs.remove(activity)?.let { callbacks ->
+                    (activity as FragmentActivity).supportFragmentManager
+                        .unregisterFragmentLifecycleCallbacks(callbacks)
+                }
             }
         }
     }
@@ -207,23 +194,13 @@ class NavigationViewTrackingStrategy(
 
     // endregion
 
-    internal class NavControllerFragmentLifecycleCallbacks(
-        private val navController: NavController,
-        argumentsProvider: (Fragment) -> Map<String, Any?>,
-        componentPredicate: ComponentPredicate<Fragment>,
-        rumFeature: RumFeature
-    ) : AndroidXFragmentLifecycleCallbacks(
-        argumentsProvider,
-        componentPredicate,
-        rumMonitor = NoOpRumMonitor(),
-        rumFeature = rumFeature
-    ) {
-        override fun resolveKey(fragment: Fragment): Any {
-            return navController.currentDestination ?: NO_DESTINATION_FOUND
-        }
-
-        companion object {
-            val NO_DESTINATION_FOUND = Any()
+    internal class DialogGesturesFragmentLifecycleCallbacks(
+        private val rumFeature: RumFeature,
+        private val sdkCore: SdkCore
+    ) : FragmentManager.FragmentLifecycleCallbacks() {
+        override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, savedInstanceState: Bundle?) {
+            super.onFragmentViewCreated(fm, f, v, savedInstanceState)
+            rumFeature.startDialogFragmentGesturesTracking(f, sdkCore)
         }
     }
 }
