@@ -14,6 +14,7 @@ import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.storage.datastore.DataStoreHandler
 import com.datadog.android.api.storage.datastore.DataStoreReadCallback
+import com.datadog.android.core.persistence.datastore.DataStoreContent
 import com.datadog.android.flags.utils.InMemoryDataStoreHandler
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.privacy.TrackingConsent
@@ -857,6 +858,72 @@ internal class ExposureCacheTest {
         // Then
         assertThat(isLoaded).isFalse()
         assertThat(Thread.interrupted()).isTrue()
+    }
+
+    @Test
+    fun `M read the datastore again W waitForLoad() {earlier read dropped}`() {
+        // Given
+        fakeDataStore.dropsOperations = true
+        testedCache.contains(ExposureCacheEntry(fakeKey, fakeValue))
+        fakeDataStore.dropsOperations = false
+
+        // When
+        val isLoaded = testedCache.waitForLoad(LOAD_TIMEOUT_MS)
+
+        // Then
+        assertThat(isLoaded).isTrue()
+    }
+
+    @Test
+    fun `M load the stored entries W record() {wait timed out on a dropped read}`() {
+        // Given
+        val stored = ExposureCacheEntry(fakeKey, fakeValue)
+        createCache().record(stored)
+        runScheduledWrites()
+        testedCache = createCache()
+        fakeDataStore.dropsOperations = true
+        val isLoadedInTime = testedCache.waitForLoad(0L)
+        fakeDataStore.dropsOperations = false
+
+        // When
+        val isRepeat = testedCache.record(stored)
+
+        // Then
+        assertThat(isLoadedInTime).isFalse()
+        assertThat(isRepeat).isTrue()
+    }
+
+    @Test
+    fun `M not restore the cleared entries W clearAllData() {second read completes after it}`(
+        @Mock mockDataStore: DataStoreHandler
+    ) {
+        // Given
+        val stored = ExposureCacheEntry(fakeKey, fakeValue)
+        val storedContent = DataStoreContent(
+            versionCode = 0,
+            data = ExposureCacheSnapshot(
+                ExposureCache.scopeOf(fakeDatadogContext, fakeCustomExposureEndpoint),
+                listOf(stored)
+            )
+        )
+        val readCallbacks = mutableListOf<DataStoreReadCallback<ExposureCacheSnapshot>>()
+        whenever(mockFlagsFeatureScope.dataStore) doReturn mockDataStore
+        whenever(mockDataStore.value(any(), isNull(), any<DataStoreReadCallback<ExposureCacheSnapshot>>(), any()))
+            .doAnswer {
+                readCallbacks.add(it.getArgument(2))
+                Unit
+            }
+        testedCache.contains(stored)
+        testedCache.waitForLoad(0L)
+        readCallbacks.first().onSuccess(storedContent)
+
+        // When
+        testedCache.clearAllData()
+        readCallbacks.last().onSuccess(storedContent)
+
+        // Then
+        assertThat(readCallbacks).hasSize(2)
+        assertThat(testedCache.contains(stored)).isFalse()
     }
 
     // endregion

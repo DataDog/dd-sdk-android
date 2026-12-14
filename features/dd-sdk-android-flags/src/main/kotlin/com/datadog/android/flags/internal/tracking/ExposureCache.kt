@@ -31,7 +31,9 @@ import java.util.concurrent.TimeUnit
  *
  * Checks never wait for storage. The first use starts to load the persisted entries in the background. Call
  * [waitForLoad] before the first evaluation, as the browser SDK's `DatadogCoreProvider` waits for its cache when it
- * initializes. An entry recorded while loading takes precedence over the persisted one.
+ * initializes. An entry recorded while loading takes precedence over the persisted one. A full persistence queue
+ * drops a read without a callback, so [waitForLoad] reads again while the entries are not loaded, and after a wait
+ * that timed out, the next use reads again.
  *
  * A write replaces the whole persisted snapshot. Like the iOS SDK's cache, it runs [WRITE_DELAY_MS] after the first
  * unwritten change, so every change in that delay shares one write. The delay runs on an executor that the first
@@ -71,7 +73,8 @@ internal class ExposureCache(
     @Volatile
     private var featureScope: FeatureScope? = null
 
-    private var isLoadStarted = false
+    // Set from the start of a read until it completes or a wait for it times out.
+    private var isReadPending = false
     private var isLoaded = false
     private var isStopped = false
 
@@ -98,18 +101,22 @@ internal class ExposureCache(
     }
 
     /**
-     * Starts to load the persisted entries if needed, and waits until they are loaded.
+     * Loads the persisted entries, unless they are loaded, and waits until they are loaded. It reads them again
+     * when a read is pending, as the read can be dropped.
      * @return true when the entries are loaded, false when [timeoutMs] passed first.
      */
     fun waitForLoad(timeoutMs: Long): Boolean {
-        startLoading()
-        return try {
+        startLoading(readsAgain = true)
+        val isLoadedInTime = try {
             loadedLatch.await(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             @Suppress("UnsafeThirdPartyFunctionCall") // Self-interruption is always permitted.
             Thread.currentThread().interrupt()
             false
         }
+        // The next use reads again, in case the read was dropped.
+        if (!isLoadedInTime) synchronized(lock) { isReadPending = false }
+        return isLoadedInTime
     }
 
     /** @return true when [entry] repeats a recorded exposure. It records nothing. */
@@ -185,14 +192,13 @@ internal class ExposureCache(
         if (shouldWrite) write()
     }
 
-    private fun startLoading() {
-        val shouldStart = synchronized(lock) {
-            val notStarted = !isLoadStarted
-            isLoadStarted = true
-            notStarted
+    /** Reads the persisted entries, unless they are loaded, or a read is pending and [readsAgain] is false. */
+    private fun startLoading(readsAgain: Boolean = false) {
+        val shouldRead = synchronized(lock) {
+            (!isLoaded && (readsAgain || !isReadPending)).also { if (it) isReadPending = true }
         }
-        if (!shouldStart) return
-        val loadedFeatureScope = sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)
+        if (!shouldRead) return
+        val loadedFeatureScope = featureScope ?: sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)
         featureScope = loadedFeatureScope
         if (loadedFeatureScope == null) {
             onLoaded(null, null)
@@ -227,6 +233,8 @@ internal class ExposureCache(
         consentAtLoad: TrackingConsent? = null
     ) {
         synchronized(lock) {
+            // A read issued again can complete after the load.
+            if (isLoaded) return
             scope = currentScope
             if (trackingConsent == null) trackingConsent = consentAtLoad
             val isCleared = dropsPersistedEntries

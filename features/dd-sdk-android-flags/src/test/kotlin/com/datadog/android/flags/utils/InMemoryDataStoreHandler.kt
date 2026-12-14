@@ -27,6 +27,9 @@ internal class InMemoryDataStoreHandler(var deferOperations: Boolean = false) : 
     var writeCount: Int = 0
         private set
 
+    /** Drops the operations without a callback, as a full persistence queue drops its tasks. */
+    var dropsOperations: Boolean = false
+
     override fun <T : Any> setValue(
         key: String,
         data: T,
@@ -74,6 +77,10 @@ internal class InMemoryDataStoreHandler(var deferOperations: Boolean = false) : 
     }
 
     private fun run(operation: () -> Unit) {
-        if (deferOperations) pendingOperations.addLast(operation) else operation()
+        when {
+            dropsOperations -> Unit
+            deferOperations -> pendingOperations.addLast(operation)
+            else -> operation()
+        }
     }
 }
