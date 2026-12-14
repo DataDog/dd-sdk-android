@@ -8,14 +8,12 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.time.Duration
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     id("datadogBuildConfig")
 
     // Analysis tools
+    id("ktlint")
     id("test-pyramid-api-usage")
 
     // Tests

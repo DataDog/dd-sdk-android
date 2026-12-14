@@ -13,6 +13,16 @@ private const val ATTRIBUTE_CONTAINER = "attribute.container"
 private const val ATTRIBUTE_TYPE_KEY = "attribute.type"
 private const val ATTRIBUTE_TYPE_COMPOSE_VALUE = "compose"
 
+// Precomputed to avoid allocating a map for every recorded semantics node.
+internal val CONTAINER_SPAN_ATTRIBUTES: Map<String, String> = mapOf(
+    ATTRIBUTE_CONTAINER to "true",
+    ATTRIBUTE_TYPE_KEY to ATTRIBUTE_TYPE_COMPOSE_VALUE
+)
+internal val NON_CONTAINER_SPAN_ATTRIBUTES: Map<String, String> = mapOf(
+    ATTRIBUTE_CONTAINER to "false",
+    ATTRIBUTE_TYPE_KEY to ATTRIBUTE_TYPE_COMPOSE_VALUE
+)
+
 /**
  * A wrap function of [withinComposeBenchmarkSpan] dedicated to session replay span recording.
  */
@@ -23,10 +33,7 @@ internal inline fun <T> withinComposeBenchmarkSpan(
 ): T {
     return withinBenchmarkSpan(
         spanName,
-        mapOf(
-            ATTRIBUTE_CONTAINER to isContainer.toString(),
-            ATTRIBUTE_TYPE_KEY to ATTRIBUTE_TYPE_COMPOSE_VALUE
-        ),
+        if (isContainer) CONTAINER_SPAN_ATTRIBUTES else NON_CONTAINER_SPAN_ATTRIBUTES,
         block
     )
 }

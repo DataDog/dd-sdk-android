@@ -23,41 +23,44 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.text.MultiParagraph
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.AlignmentField
-import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.AsyncImagePainter3Class
-import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.AsyncImagePainterClass
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.BitmapField
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.ChildFieldOfModifierNode
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.Coil.AsyncImagePainterClass
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.Coil.ContentPainterElementClass
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.Coil.ContentPainterModifierClass
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.Coil.PainterFieldOfContentPainterElement
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.Coil.PainterFieldOfContentPainterModifier
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.Coil3.AsyncImagePainter3Class
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.Coil3.PainterFieldOfPainterNode
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.Coil3.PainterNodeClass
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.CompositionField
-import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.ContentPainterElementClass
-import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.ContentPainterModifierClass
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.ContentScaleField
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.GetInnerLayerCoordinatorMethod
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.GetInteropViewMethod
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.Gradients
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.HeadFieldOfNodeChain
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.ImageField
-import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.LayoutField
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.LayoutNodeField
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.Material
+import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.MultiParagraphText
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.NodesFieldOfLayoutNode
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.PainterElementClass
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.PainterField
-import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.PainterFieldOfContentPainterElement
-import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.PainterFieldOfContentPainterModifier
-import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.PainterFieldOfPainterNode
-import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.PainterNodeClass
-import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection.StaticLayoutField
 import com.datadog.android.sessionreplay.compose.internal.reflection.getSafe
 
 @Suppress("TooManyFunctions")
 internal class ReflectionUtils {
 
-    private val coilPainterResolver = if (AsyncImagePainterClass != null) CoilPainterResolver() else null
-    private val coil3PainterResolver = if (AsyncImagePainter3Class != null) Coil3PainterResolver() else null
+    private val coilPainterResolver by lazy { if (AsyncImagePainterClass != null) CoilPainterResolver() else null }
+    private val coil3PainterResolver by lazy { if (AsyncImagePainter3Class != null) Coil3PainterResolver() else null }
 
     fun getComposition(view: View): Composition? {
         return CompositionField?.getSafe(view) as? Composition
@@ -84,8 +87,10 @@ internal class ReflectionUtils {
     }
 
     fun isAsyncImagePainter(painter: Painter): Boolean {
-        return ComposeReflection.AsyncImagePainterClass?.isInstance(painter) == true ||
-            ComposeReflection.AsyncImagePainter3Class?.isInstance(painter) == true
+        // Built-in painters are never Coil painters: skip resolving the Coil classes for them.
+        if (painter is BitmapPainter || painter is VectorPainter) return false
+        return AsyncImagePainterClass?.isInstance(painter) == true ||
+            AsyncImagePainter3Class?.isInstance(painter) == true
     }
 
     fun isDrawBehindElementClass(modifier: Modifier): Boolean {
@@ -148,12 +153,12 @@ internal class ReflectionUtils {
 
     fun getBrushColors(brush: Brush): List<Color>? = when {
         brush is SolidColor -> listOf(brush.value)
-        ComposeReflection.LinearGradientClass?.isInstance(brush) == true ->
-            extractColors(ComposeReflection.LinearGradientColorsField?.getSafe(brush))
-        ComposeReflection.RadialGradientClass?.isInstance(brush) == true ->
-            extractColors(ComposeReflection.RadialGradientColorsField?.getSafe(brush))
-        ComposeReflection.SweepGradientClass?.isInstance(brush) == true ->
-            extractColors(ComposeReflection.SweepGradientColorsField?.getSafe(brush))
+        Gradients.LinearGradientClass?.isInstance(brush) == true ->
+            extractColors(Gradients.LinearGradientColorsField?.getSafe(brush))
+        Gradients.RadialGradientClass?.isInstance(brush) == true ->
+            extractColors(Gradients.RadialGradientColorsField?.getSafe(brush))
+        Gradients.SweepGradientClass?.isInstance(brush) == true ->
+            extractColors(Gradients.SweepGradientColorsField?.getSafe(brush))
         else -> null
     }
 
@@ -204,25 +209,28 @@ internal class ReflectionUtils {
         return coil3PainterResolver?.resolveStatePainter(PainterFieldOfPainterNode?.getSafe(painterNode))
     }
 
-    fun getLocalImagePainter(semanticsNode: SemanticsNode): Painter? {
-        val modifier = semanticsNode.layoutInfo.getModifierInfo().firstOrNull {
-            PainterElementClass?.isInstance(it.modifier) == true
-        }?.modifier
-        return modifier?.let { PainterField?.getSafe(it) as? Painter }
+    fun getLocalImagePainter(painterModifier: Modifier): Painter? {
+        return PainterField?.getSafe(painterModifier) as? Painter
     }
 
-    fun getContentScale(semanticsNode: SemanticsNode): ContentScale? {
-        val modifier = semanticsNode.layoutInfo.getModifierInfo().firstOrNull {
+    fun getPainterModifierInfo(semanticsNode: SemanticsNode): ModifierInfo? {
+        return semanticsNode.layoutInfo.getModifierInfo().firstOrNull {
             PainterElementClass?.isInstance(it.modifier) == true
-        }?.modifier
-        return modifier?.let { ContentScaleField?.getSafe(it) as? ContentScale }
+        }
     }
 
-    fun getAlignment(semanticsNode: SemanticsNode): Alignment? {
-        val modifier = semanticsNode.layoutInfo.getModifierInfo().firstOrNull {
-            PainterElementClass?.isInstance(it.modifier) == true
-        }?.modifier
-        return modifier?.let { AlignmentField?.getSafe(it) as? Alignment }
+    // The coordinates of the painter's own layout node, which leave out the padding applied before the painter.
+    fun getPainterCoordinates(semanticsNode: SemanticsNode): LayoutCoordinates? {
+        val coordinates = getPainterModifierInfo(semanticsNode)?.coordinates
+        return if (coordinates?.isAttached == true) coordinates else null
+    }
+
+    fun getContentScale(painterModifier: Modifier): ContentScale? {
+        return ContentScaleField?.getSafe(painterModifier) as? ContentScale
+    }
+
+    fun getAlignment(painterModifier: Modifier): Alignment? {
+        return AlignmentField?.getSafe(painterModifier) as? Alignment
     }
 
     fun getAsyncImagePainter(semanticsNode: SemanticsNode): Painter? {
@@ -251,11 +259,11 @@ internal class ReflectionUtils {
     }
 
     fun getMultiParagraphCapturedText(multiParagraph: MultiParagraph): String? {
-        val infoList = ComposeReflection.ParagraphInfoListField?.getSafe(multiParagraph) as? List<*>
+        val infoList = MultiParagraphText.ParagraphInfoListField?.getSafe(multiParagraph) as? List<*>
         val paragraphInfo = infoList?.firstOrNull()
-        val paragraph = ComposeReflection.ParagraphField?.getSafe(paragraphInfo)
-        val layout = LayoutField?.getSafe(paragraph)
-        val staticLayout = StaticLayoutField?.getSafe(layout) as? StaticLayout
+        val paragraph = MultiParagraphText.ParagraphField?.getSafe(paragraphInfo)
+        val layout = MultiParagraphText.LayoutField?.getSafe(paragraph)
+        val staticLayout = MultiParagraphText.StaticLayoutField?.getSafe(layout) as? StaticLayout
         return staticLayout?.text?.toString()
     }
 
@@ -268,26 +276,26 @@ internal class ReflectionUtils {
     }
 
     fun getBoxColor(onDrawInstance: Any): AnimationState<*, *>? {
-        return ComposeReflection.BoxColorField?.getSafe(onDrawInstance) as? AnimationState<*, *>
+        return Material.BoxColorField?.getSafe(onDrawInstance) as? AnimationState<*, *>
     }
 
     fun getRadioColor(onDrawInstance: Any): AnimationState<*, *>? {
-        return ComposeReflection.RadioColorField?.getSafe(onDrawInstance) as? AnimationState<*, *>
+        return Material.RadioColorField?.getSafe(onDrawInstance) as? AnimationState<*, *>
     }
 
     fun getCheckColor(onDrawInstance: Any): AnimationState<*, *>? {
-        return ComposeReflection.CheckColorField?.getSafe(onDrawInstance) as? AnimationState<*, *>
+        return Material.CheckColorField?.getSafe(onDrawInstance) as? AnimationState<*, *>
     }
 
     fun getBorderColor(onDrawInstance: Any): AnimationState<*, *>? {
-        return ComposeReflection.BorderColorField?.getSafe(onDrawInstance) as? AnimationState<*, *>
+        return Material.BorderColorField?.getSafe(onDrawInstance) as? AnimationState<*, *>
     }
 
     fun getCheckCache(onDrawInstance: Any): Any? {
-        return ComposeReflection.CheckCacheField?.getSafe(onDrawInstance)
+        return Material.CheckCacheField?.getSafe(onDrawInstance)
     }
 
     fun getCheckPath(checkCache: Any): Path? {
-        return ComposeReflection.CheckPathField?.getSafe(checkCache) as? Path
+        return Material.CheckPathField?.getSafe(checkCache) as? Path
     }
 }

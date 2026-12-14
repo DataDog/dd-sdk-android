@@ -6,17 +6,33 @@
 
 package com.datadog.android.sessionreplay.compose.integration
 
+import android.app.Application
+import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.isDebugInspectorInfoEnabled
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -129,6 +145,180 @@ internal class ComposeImageRecordingTest {
             forge.aSolidBitmap(forge.anInt() or AndroidColor.BLACK, largePx, largePx)
         )
     }
+
+    @Test
+    fun `M_keepTintAndTransparencyInDistinctResources_W_map_sharedAlpha8Bitmap`() {
+        // Given
+        val mask = Bitmap.createBitmap(32, 32, Bitmap.Config.ALPHA_8)
+        Canvas(mask).drawRect(8f, 8f, 24f, 24f, Paint().apply { color = AndroidColor.WHITE })
+        val image = mask.asImageBitmap()
+        val tints = listOf(Color.Blue, Color.Green.copy(alpha = 0.5f))
+        val testedRecorder = ComposeRecordingTestFixture(InstrumentationRegistry.getInstrumentation().targetContext)
+        val previousInspectorFlag = isDebugInspectorInfoEnabled
+        isDebugInspectorInfoEnabled = false
+        try {
+            composeTestRule.setContent {
+                Row(Modifier.padding(16.dp).testTag("icons")) {
+                    tints.forEachIndexed { index, tint ->
+                        Image(image, "icon-$index", Modifier.size(32.dp), colorFilter = ColorFilter.tint(tint))
+                    }
+                }
+            }
+            val node = composeTestRule.onNodeWithTag("icons", useUnmergedTree = true).fetchSemanticsNode()
+
+            // When
+            val wireframes = composeTestRule.runOnIdle { testedRecorder.map(node) }
+
+            // Then
+            assertEquals(tints.size, wireframes.size)
+            assertEquals(tints.size, wireframes.map { it.resourceId }.toSet().size)
+            wireframes.zip(tints).forEach { (wireframe, tint) ->
+                assertEquals(false, wireframe.isEmpty)
+                val recorded = testedRecorder.decode(wireframe)
+                val center = recorded.getPixel(recorded.width / 2, recorded.height / 2)
+                assertSimilar((tint.red * 255).toInt(), AndroidColor.red(center))
+                assertSimilar((tint.green * 255).toInt(), AndroidColor.green(center))
+                assertSimilar((tint.blue * 255).toInt(), AndroidColor.blue(center))
+                assertEquals((tint.alpha * 255).toDouble(), AndroidColor.alpha(center).toDouble(), 1.0)
+                assertEquals(0, AndroidColor.alpha(recorded.getPixel(0, 0)))
+            }
+            assertEquals(Bitmap.Config.ALPHA_8, mask.config)
+            assertEquals(0, testedRecorder.pendingJobs)
+        } finally {
+            isDebugInspectorInfoEnabled = previousInspectorFlag
+        }
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `M_keepRecordingTintedIcon_W_map_afterTrimMemory`() {
+        // Given
+        val mask = Bitmap.createBitmap(32, 32, Bitmap.Config.ALPHA_8)
+        Canvas(mask).drawRect(8f, 8f, 24f, 24f, Paint().apply { color = AndroidColor.WHITE })
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val testedRecorder = ComposeRecordingTestFixture(context)
+        lateinit var card: ComposeView
+        val previousInspectorFlag = isDebugInspectorInfoEnabled
+        isDebugInspectorInfoEnabled = false
+        try {
+            composeTestRule.setContent {
+                AndroidView(
+                    factory = { viewContext ->
+                        ComposeView(viewContext).apply {
+                            card = this
+                            setContent {
+                                Box(Modifier.padding(16.dp)) {
+                                    Image(
+                                        mask.asImageBitmap(),
+                                        "icon",
+                                        Modifier.size(32.dp),
+                                        colorFilter = ColorFilter.tint(Color.Blue)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+            composeTestRule.waitForIdle()
+            val before = composeTestRule.runOnIdle { testedRecorder.map(card) }
+
+            // When
+            composeTestRule.runOnUiThread {
+                (context.applicationContext as Application).onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+            }
+            val after = composeTestRule.runOnIdle { testedRecorder.map(card) }
+
+            // Then
+            assertEquals(1, before.size)
+            assertEquals(1, after.size)
+            val recorded = testedRecorder.decode(after.single())
+            val center = recorded.getPixel(recorded.width / 2, recorded.height / 2)
+            assertSimilar(0, AndroidColor.red(center))
+            assertSimilar(0, AndroidColor.green(center))
+            assertSimilar(255, AndroidColor.blue(center))
+            assertEquals(0, testedRecorder.pendingJobs)
+        } finally {
+            isDebugInspectorInfoEnabled = previousInspectorFlag
+        }
+    }
+
+    @Test
+    fun `M_recordTintedIconAtPaintedBounds_W_map_paddingAfterClickable`() {
+        val mask = Bitmap.createBitmap(32, 32, Bitmap.Config.ALPHA_8)
+        Canvas(mask).drawRect(8f, 8f, 24f, 24f, Paint().apply { color = AndroidColor.WHITE })
+
+        val recording = recordPaddedAfterClickable(mask, ColorFilter.tint(Color.Blue))
+
+        assertBoundsMatchPaintedBounds(recording)
+        // The snapshot is drawn at the painted size, not at the padded size.
+        assertEquals(recording.painted.width.toDouble(), recording.recorded.width.toDouble(), 1.0)
+        assertEquals(recording.painted.height.toDouble(), recording.recorded.height.toDouble(), 1.0)
+    }
+
+    @Test
+    fun `M_recordPhotoAtPaintedBounds_W_map_paddingAfterClickable`() {
+        val photo = forge.aSolidBitmap(forge.anInt() or AndroidColor.BLACK, 96, 96)
+
+        val recording = recordPaddedAfterClickable(photo, null)
+
+        assertBoundsMatchPaintedBounds(recording)
+    }
+
+    private fun recordPaddedAfterClickable(bitmap: Bitmap, colorFilter: ColorFilter?): PaddedImageRecording {
+        // Given
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val testedRecorder = ComposeRecordingTestFixture(context)
+        var painted: Rect? = null
+        val previousInspectorFlag = isDebugInspectorInfoEnabled
+        isDebugInspectorInfoEnabled = false
+        try {
+            composeTestRule.setContent {
+                Box(Modifier.padding(top = 10.dp).testTag("padded")) {
+                    Image(
+                        bitmap.asImageBitmap(),
+                        "padded",
+                        Modifier.clickable { }
+                            .padding(12.dp)
+                            .size(24.dp)
+                            .onGloballyPositioned { painted = it.boundsInRoot() },
+                        colorFilter = colorFilter
+                    )
+                }
+            }
+            val node = composeTestRule.onNodeWithTag("padded", useUnmergedTree = true).fetchSemanticsNode()
+
+            // When
+            val wireframes = composeTestRule.runOnIdle { testedRecorder.map(node) }
+
+            // Then
+            assertEquals(1, wireframes.size)
+            assertEquals(0, testedRecorder.pendingJobs)
+            return PaddedImageRecording(
+                painted = checkNotNull(painted) { "The image was not laid out" },
+                density = context.resources.displayMetrics.density,
+                wireframe = wireframes.single(),
+                recorded = testedRecorder.decode(wireframes.single())
+            )
+        } finally {
+            isDebugInspectorInfoEnabled = previousInspectorFlag
+        }
+    }
+
+    private fun assertBoundsMatchPaintedBounds(recording: PaddedImageRecording) {
+        val (painted, density, wireframe) = recording
+        assertEquals((painted.left / density).toDouble(), wireframe.x.toDouble(), 1.0)
+        assertEquals((painted.top / density).toDouble(), wireframe.y.toDouble(), 1.0)
+        assertEquals((painted.width / density).toDouble(), wireframe.width.toDouble(), 1.0)
+        assertEquals((painted.height / density).toDouble(), wireframe.height.toDouble(), 1.0)
+    }
+
+    private data class PaddedImageRecording(
+        val painted: Rect,
+        val density: Float,
+        val wireframe: MobileSegment.Wireframe.ImageWireframe,
+        val recorded: Bitmap
+    )
 
     private fun assertRootFillingPhotoIsMasked(imagePrivacy: ImagePrivacy, bitmap: Bitmap) {
         // Given

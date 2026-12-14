@@ -29,6 +29,7 @@ import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsDownloader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
+import com.datadog.android.flags.internal.repository.AgeLimit
 import com.datadog.android.flags.internal.repository.DefaultFlagsRepository
 import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
@@ -534,6 +535,12 @@ interface FlagsClient {
                     instanceName = name,
                     flagSelection = flagsFeature.flagSelection,
                     experimentationOptOutMode = experimentationOptOutMode,
+                    expireAfter = AgeLimit(configuration.expireAfterMs) {
+                        featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
+                    },
+                    staleAfter = AgeLimit(configuration.staleAfterMs) {
+                        featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis()
+                    },
                     deliverFirstFlags = { delivery ->
                         val worker = featureSdkCore.createSingleThreadExecutorService(FLAGS_FIRST_FLAGS_EXECUTOR_NAME)
                         try {
@@ -582,11 +589,14 @@ interface FlagsClient {
                 flagStateManager = flagStateManager,
                 initializationTimeoutMs = configuration.initializationTimeoutMs,
                 initializationTimeoutScheduler = flagsFeature.initializationTimeoutScheduler,
+                ageCheckScheduler = flagsFeature.ageCheckScheduler,
                 experimentationOptOut = experimentationOptOut,
                 callbackExecutor = EvaluationCallbackDispatcher(featureSdkCore.internalLogger) {
                     featureSdkCore.createSingleThreadExecutorService(FLAGS_CALLBACK_EXECUTOR_NAME)
                 },
-                assignmentAuthorization = assignmentAuthorization
+                assignmentAuthorization = assignmentAuthorization,
+                expireAfterMs = configuration.expireAfterMs,
+                staleAfterMs = configuration.staleAfterMs
             )
 
             val rumEvaluationLogger = createRumEvaluationLogger(featureSdkCore)

@@ -126,10 +126,7 @@ internal open class AbstractSemanticsNodeMapperTest {
     ) {
         // Given
         val expected = MobileSegment.TextStyle(
-            family = when (val value = fakeTextLayoutInfo.fontFamily) {
-                is GenericFontFamily -> value.name
-                else -> DEFAULT_FONT_FAMILY
-            },
+            family = (fakeTextLayoutInfo.fontFamily as? GenericFontFamily)?.name ?: DEFAULT_FONT_FAMILY,
             size = fakeTextLayoutInfo.fontSize,
             color = fakeColorHexString,
             truncationMode = fakeTextLayoutInfo.textOverflow

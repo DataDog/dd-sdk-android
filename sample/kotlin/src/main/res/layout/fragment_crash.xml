@@ -108,6 +108,16 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/action_anr_cpu" />
 
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/action_anr_native_only"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_margin="8dp"
+            android:text="@string/button_anr_native_only"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/action_anr_lock" />
+
 
         <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/oom"
@@ -120,7 +130,7 @@
             android:textAppearance="@style/TextAppearance.AppCompat.Medium"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/action_anr_lock" />
+            app:layout_constraintTop_toBottomOf="@+id/action_anr_native_only" />
 
 
         <androidx.appcompat.widget.AppCompatButton

@@ -14,14 +14,12 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.util.Locale
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.application")
     alias(libs.plugins.composeCompilerPlugin)
     id("com.google.devtools.ksp")
     id("datadogBuildConfig")
+    id("ktlint")
     id("detekt-common")
     alias(libs.plugins.datadogGradlePlugin)
 }
