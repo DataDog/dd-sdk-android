@@ -600,7 +600,7 @@ The `rules-core`, `rules-dependent-flags` and `rules-regex` sources import the r
 The dependent-flags and regex suites have no generated protobuf, so their tests convert each suite's `ufc-config.json`.
 `RulesRegexSystemTestDataTest` skips `cases/backtracking.json`, as the iOS SDK does: its inputs are made to be slow in a backtracking engine such as `java.util.regex`.
 
-The `precomputed-evaluator` source is a `tree` source of `precomputed-assignments/cases/evaluator/`. It writes the evaluator cases to the git-ignored `features/dd-sdk-android-flags/src/test/resources/precomputed` folder. `PortableFlagsConfigurationCodecTest` decodes and encodes the `response` of `all-types-success` and `type-mismatch-all-types`.
+The `precomputed-evaluator` source is a `tree` source of `precomputed-assignments/cases/evaluator/`. It writes the evaluator cases to the git-ignored `features/dd-sdk-android-flags/src/test/resources/precomputed` folder. `PortableFlagsConfigurationCodecTest` decodes and encodes the `response` of `all-types-success` and `type-mismatch-all-types`. `FlagsCoreEvaluatorTest` runs their `evaluations` against `FlagsCoreEvaluator`.
 
 A source can name another repository with `repository` (default: ffe-system-test-data).
 The `browser-rules` source imports the browser SDK rules fixture of openfeature-js-client, `packages/browser/test/data/rules-v1-wire.json`.
