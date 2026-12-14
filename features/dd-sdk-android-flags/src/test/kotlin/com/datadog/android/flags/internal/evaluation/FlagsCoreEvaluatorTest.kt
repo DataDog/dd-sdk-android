@@ -485,8 +485,11 @@ internal class FlagsCoreEvaluatorTest {
     @ValueSource(strings = ["all-types-success", "type-mismatch-all-types"])
     fun `M report shared corpus results W resolve()`(fixture: String) {
         // Given
-        val fixtureJson = requireNotNull(javaClass.getResourceAsStream("/precomputed/$fixture.json"))
-            .bufferedReader().use { JsonParser.parseString(it.readText()).asJsonObject }
+        // An evaluator case of ffe-system-test-data (`precomputed-assignments/cases/evaluator/`), fetched at the commit
+        // pinned in `ci/feature-flags-precomputed-fixtures.json`.
+        val fixtureJson = requireNotNull(javaClass.getResourceAsStream("/precomputed/$fixture.json")) {
+            "Missing /precomputed/$fixture.json: run the pullFeatureFlagsFixtures task"
+        }.bufferedReader().use { JsonParser.parseString(it.readText()).asJsonObject }
         // The portable context has the attributes at the top level, not under "attributes".
         val fixtureContext = fixtureJson.getAsJsonObject("context")
         val portableContext = JsonObject().apply {
@@ -505,16 +508,10 @@ internal class FlagsCoreEvaluatorTest {
             val result = testedEvaluator.resolve(flagKey, typedValue(type, evaluation.get("defaultValue")))
 
             // Then
-            if (flagKey == ANDROID_INTEGER_TO_DOUBLE_FLAG) {
-                // Android reads a whole number of any numeric type as a Double, like the browser.
-                assertThat(result.value).isEqualTo(7.0)
-                assertThat(result.errorCode).isNull()
-            } else {
-                assertThat(result.value).isEqualTo(typedValue(type, expected.get("value")))
-                assertThat(result.reason?.name).isEqualTo(expected.get("reason").asString)
-                assertThat(result.errorCode?.name).isEqualTo(optionalString(expected.get("errorCode")))
-                assertThat(result.variant).isEqualTo(optionalString(expected.get("variantKey")))
-            }
+            assertThat(result.value).isEqualTo(typedValue(type, expected.get("value")))
+            assertThat(result.reason?.name).isEqualTo(expected.get("reason").asString)
+            assertThat(result.errorCode?.name).isEqualTo(optionalString(expected.get("errorCode")))
+            assertThat(result.variant).isEqualTo(optionalString(expected.get("variantKey")))
         }
     }
 
@@ -891,7 +888,6 @@ internal class FlagsCoreEvaluatorTest {
 
     companion object {
         private const val OBSERVE_FULL_EVALUATION_DATA = "__dd_observe_full_evaluation_data"
-        private const val ANDROID_INTEGER_TO_DOUBLE_FLAG = "fixture.mismatch.int-as-float"
         private const val SALT = "000102030405060708090a0b0c0d0e0f"
         private val CONTEXT_MISMATCH = ConfigurationError(
             ErrorCode.INVALID_CONTEXT,

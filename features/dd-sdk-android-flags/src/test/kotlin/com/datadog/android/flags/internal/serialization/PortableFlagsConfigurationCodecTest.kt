@@ -640,8 +640,11 @@ internal class PortableFlagsConfigurationCodecTest {
     @ValueSource(strings = ["all-types-success", "type-mismatch-all-types"])
     fun `M preserve shared corpus assignments W decode() and encode()`(fixture: String) {
         // Given
-        val fixtureJson = requireNotNull(javaClass.getResourceAsStream("/precomputed/$fixture.json"))
-            .bufferedReader().use { json(it.readText()) }
+        // An evaluator case of ffe-system-test-data (`precomputed-assignments/cases/evaluator/`), fetched at the commit
+        // pinned in `ci/feature-flags-precomputed-fixtures.json`. This test reads only its `response`.
+        val fixtureJson = requireNotNull(javaClass.getResourceAsStream("/precomputed/$fixture.json")) {
+            "Missing /precomputed/$fixture.json: run the pullFeatureFlagsFixtures task"
+        }.bufferedReader().use { json(it.readText()) }
         val response = fixtureJson.getAsJsonObject("response")
         val expectedFlags = response.getAsJsonObject("data").getAsJsonObject("attributes").getAsJsonObject("flags")
         val fakeWire = wire().apply { getAsJsonObject("precomputed").addProperty("response", response.toString()) }

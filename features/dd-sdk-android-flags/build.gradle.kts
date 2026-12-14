@@ -85,8 +85,9 @@ unMock {
     keepStartingWith("org.json")
 }
 
-// The shared decoding vectors and rules evaluation suites of ffe-system-test-data and the rules fixture of the browser
-// SDK are git-ignored; fetch the pinned snapshots before unit test resources are processed.
+// The shared fixtures of ffe-system-test-data (decoding vectors, rules evaluation suites and precomputed evaluator
+// cases) and the rules fixture of the browser SDK are git-ignored; fetch the pinned snapshots before unit test
+// resources are processed.
 val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixtures") {
     group = "verification"
     description = "Fetches shared feature flags fixtures at the pinned commit."
