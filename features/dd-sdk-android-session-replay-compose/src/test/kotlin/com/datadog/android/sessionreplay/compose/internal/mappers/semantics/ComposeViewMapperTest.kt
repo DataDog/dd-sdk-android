@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.mappers.semantics
 
+import android.content.Context
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.Role
@@ -87,6 +88,12 @@ class ComposeViewMapperTest {
     @Mock
     private lateinit var mockLayoutInfo: LayoutInfo
 
+    @Mock
+    private lateinit var mockContext: Context
+
+    @Mock
+    private lateinit var mockApplicationContext: Context
+
     @Forgery
     private lateinit var fakeMappingContext: MappingContext
 
@@ -108,8 +115,24 @@ class ComposeViewMapperTest {
         whenever(mockLayoutInfo.density) doReturn Density(fakeDefaultNodeDensity)
         whenever(mockRootSemanticsNodeMapper.createComposeWireframes(any(), any(), any(), any(), any(), any()))
             .thenReturn(emptyList())
+        whenever(mockView.context) doReturn mockContext
+        whenever(mockContext.applicationContext) doReturn mockApplicationContext
         val defaultRootSemanticsNode = mockSemanticsNode(null)
         whenever(mockSemanticsUtils.findRootSemanticsNode(mockView)).thenReturn(defaultRootSemanticsNode)
+    }
+
+    @Test
+    fun `M register memory callbacks with the application context W map`() {
+        // When
+        testedComposeViewMapper.map(
+            mockView,
+            fakeMappingContext,
+            mockAsyncJobStatusCallback,
+            mockInternalLogger
+        )
+
+        // Then
+        verify(mockRootSemanticsNodeMapper).registerMemoryCallbacks(mockApplicationContext, mockInternalLogger)
     }
 
     @Test

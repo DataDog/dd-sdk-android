@@ -81,9 +81,18 @@ data class HeatmapIdentifier(val rawValue: String) {
         @Suppress("UnsafeThirdPartyFunctionCall") // UnsupportedEncodingException caught in create()
         private fun escape(input: String): String = URLEncoder.encode(input, "UTF-8")
 
-        @Suppress("UnsafeThirdPartyFunctionCall") // SHA-256 is always available on Android
+        // MessageDigest.getInstance() does a provider lookup on every call. MessageDigest isn't
+        // thread-safe and identifiers are created on several threads, so keep one per thread.
+        // digest(ByteArray) resets the instance, so no state carries over between calls.
+        private val sha256Digest = object : ThreadLocal<MessageDigest>() {
+            @Suppress("UnsafeThirdPartyFunctionCall") // NoSuchAlgorithmException caught in create()
+            override fun initialValue(): MessageDigest = MessageDigest.getInstance("SHA-256")
+        }
+
         private fun sha256Hex(input: String): String {
-            val digest = MessageDigest.getInstance("SHA-256")
+            // ThreadLocal.get() is annotated nullable, but never returns null: initialValue() is non-null.
+            @Suppress("TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS")
+            val digest: MessageDigest = sha256Digest.get()
             // digest(ByteArray): input is non-null, DigestException not thrown on this overload.
             @Suppress("UnsafeThirdPartyFunctionCall")
             return digest.digest(input.toByteArray(Charsets.UTF_8)).toHexString()

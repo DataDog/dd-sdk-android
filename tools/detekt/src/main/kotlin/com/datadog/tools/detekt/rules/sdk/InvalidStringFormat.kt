@@ -15,9 +15,9 @@ import dev.detekt.api.Finding
 import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
 import org.jetbrains.kotlin.analysis.api.KaSession
-import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
 import org.jetbrains.kotlin.idea.references.KtReference
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -45,7 +45,7 @@ class InvalidStringFormat(
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
 
-        val formatCall = analyze(expression) { resolveFormatCall(expression) } ?: return
+        val formatCall = analyze(expression) { contextOf<KaSession>().resolveFormatCall(expression) } ?: return
 
         checkFormat(expression, formatCall.formatString, formatCall.formatArgs)
     }
@@ -77,13 +77,12 @@ class InvalidStringFormat(
         if (calleeExpression != FORMAT_METHOD) return null
 
         return FormatCall(
-            formatString = extractFormatString(expression, call, explicitReceiver),
+            formatString = extractFormatString(call, explicitReceiver),
             formatArgs = extractFormatArgs(expression, call, explicitReceiver)
         )
     }
 
     private fun KaSession.extractFormatString(
-        expression: KtCallExpression,
         call: KaFunctionCall<*>,
         explicitReceiver: ExplicitReceiver
     ): String? {

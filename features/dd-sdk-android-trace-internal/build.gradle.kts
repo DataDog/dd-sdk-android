@@ -9,9 +9,6 @@ import com.datadog.gradle.plugin.gitclone.GitCloneDependenciesTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     id("datadogBuildConfig")
@@ -22,6 +19,7 @@ plugins {
     id("org.jetbrains.dokka-javadoc")
 
     // Analysis tools
+    id("ktlint")
     id("detekt-conventions")
 
     // Tests
