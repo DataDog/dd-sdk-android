@@ -162,6 +162,7 @@ datadog:
       # region Java misc
       - "java.io.PrintWriter.constructor(java.io.Writer):java.lang.NullPointerException"
       - "java.lang.Character.toChars(kotlin.Int):java.lang.IllegalArgumentException"
+      - "java.lang.Character.UnicodeScript.forName(kotlin.String?):java.lang.IllegalArgumentException"
       - "java.lang.Class.forName(kotlin.String?):java.lang.LinkageError,java.lang.ExceptionInInitializerError,java.lang.ClassNotFoundException"
       - "java.lang.Class.getDeclaredField(kotlin.String?):java.lang.NoSuchFieldException,java.lang.SecurityException,java.lang.NullPointerException"
       - "java.lang.Class.getDeclaredMethod(kotlin.String?, kotlin.Array?):java.lang.NoSuchMethodException,java.lang.SecurityException,java.lang.NullPointerException"

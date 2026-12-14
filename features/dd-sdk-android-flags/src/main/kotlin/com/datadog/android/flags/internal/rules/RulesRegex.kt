@@ -37,7 +37,15 @@ import java.util.regex.PatternSyntaxException
  *   folding, so `(?i)ss` matches `ß`, and a class with simple case folding, one character at a time, like Rust. ICU
  *   reads a class that has one character after case folding as literal text, so a letter whose full folding has
  *   several characters and whose simple folding has no other letter, such as `ﬀ`, becomes a case-sensitive group,
- *   `(?-i:ﬀ)`: Rust matches only that letter.
+ *   `(?-i:ﬀ)`: Rust matches only that letter. A letter that an engine does not fold to its simple variant, such as
+ *   `ß` and `ẞ`, is written with that variant, in a class too.
+ * - The class operators `&&`, `--` and `~~` become nested classes with `&&`, the only one that Java has, and an empty
+ *   operand is the empty set, as in Rust.
+ * - A counted repetition with a bound after another repetition, such as `a{2}{3}`, becomes a group,
+ *   `(?:a{2}){3}`, as Rust repeats the inner repetition.
+ * - The word boundaries are look-around with `\w`, which Java and ICU define as Rust does. ICU's own `\b` skips
+ *   combining marks.
+ * - In a Unicode property, Rust's `:` and `!=` become `=`.
  *
  * Syntax that the Rust crate rejects makes the pattern invalid, as on the server: look-around, atomic groups,
  * backreferences, a group name that Rust rejects or that the pattern already has, and an escape of an ASCII letter
@@ -48,8 +56,10 @@ import java.util.regex.PatternSyntaxException
  * `\w` and `\b` are Unicode-aware, like Rust. Android's ICU engine rejects that flag, and its `\d`, `\w` and `\b` are
  * Unicode-aware already.
  *
- * Known differences: a repetition of a repetition, such as `a*+`, is invalid here, because Java reads it as
- * possessive, while Rust repeats the inner repetition. The engine backtracks, so it has no linear-time guarantee.
+ * Known differences: a repetition without a bound of a repetition, such as `a*+`, `a**` or `a{2}{3,}`, is invalid
+ * here, because Java reads `a*+` as possessive and rejects the others, while Rust repeats the inner repetition. A
+ * pattern whose `~~` operators copy more than 4,096 characters is invalid, although Rust accepts it, as on iOS. The
+ * engine backtracks, so it has no linear-time guarantee.
  */
 internal object RulesRegex {
 
@@ -80,11 +90,15 @@ internal object RulesRegex {
     }
 
     /** Returns [pattern] in the syntax of `java.util.regex`, or null when the Rust crate rejects it. */
-    fun translate(pattern: String): String? = RustPatternScanner(pattern).translate()
+    fun translate(pattern: String): String? = RustPatternScanner(pattern, isJvm = UNICODE_CLASSES != 0).translate()
 }
 
-/** Reads a Rust pattern token by token, and writes its `java.util.regex` form. */
-private class RustPatternScanner(private val pattern: String) {
+/**
+ * Reads a Rust pattern token by token, and writes its `java.util.regex` form. [isJvm] is true on the JVM, which runs
+ * the unit tests, and false on Android's ICU engine.
+ */
+@Suppress("TooManyFunctions") // A function for each kind of token, as in Rust's parser.
+private class RustPatternScanner(private val pattern: String, private val isJvm: Boolean) {
 
     private val output = StringBuilder()
     private val scopes = RustFlagScopes(pattern.length)
@@ -100,6 +114,15 @@ private class RustPatternScanner(private val pattern: String) {
     // assertion and ICU rejects it, so a repeated assertion becomes a group.
     private var assertionStart = -1
 
+    // Where the expression that a repetition repeats starts in the output, else -1.
+    private var atomStart = -1
+
+    // The class operators of each open class, at its depth. A class needs at least one character, so the depth stays
+    // within the pattern's length.
+    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the size is positive
+    private val classOperations = arrayOfNulls<RustClassOperation>(pattern.length + 1)
+    private val copyLimit = RustCopyLimit()
+
     private val classCharacters = RustClassCharacters()
 
     fun translate(): String? {
@@ -107,7 +130,10 @@ private class RustPatternScanner(private val pattern: String) {
         while (isValid && index < pattern.length) {
             val char = pattern[index]
             isValid = when {
-                char == '\\' -> escape()
+                char == '\\' -> {
+                    if (classDepth == 0) atomStart = output.length
+                    escape()
+                }
                 scopes.isExtended && char == '#' -> replace("", RustLexer.commentLength(pattern, index))
                 // White space is not a token, so a quantifier after it still follows the previous quantifier.
                 scopes.isExtended && char in RustLexer.SPACES -> replace("", 1)
@@ -129,17 +155,13 @@ private class RustPatternScanner(private val pattern: String) {
         afterDirective = false
         val repetition = if (char == '{') RustSyntax.readRepetition(pattern, index, scopes.isExtended) else null
         val isQuantifier = repetition != null || char == '*' || char == '+' || char == '?'
-        if (isQuantifier && assertionStart >= 0) {
-            @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the assertion starts at an index of the output
-            output.insert(assertionStart, "(?:")
-            output.append(')')
-        }
+        var closedGroupStart = -1
         val isValid = when {
             isQuantifier && isAfterDirective -> false
-            char == '+' && afterQuantifier -> false
+            isQuantifier && !groupRepeated(char, repetition) -> false
             char == '(' -> group()
             char == ')' -> {
-                scopes.close()
+                closedGroupStart = scopes.close()
                 copy(1)
             }
             char == '[' -> openClass()
@@ -153,7 +175,34 @@ private class RustPatternScanner(private val pattern: String) {
         }
         afterQuantifier = isQuantifier
         assertionStart = if (char == '$' || char == '^') start else -1
+        atomStart = when {
+            isQuantifier -> atomStart
+            closedGroupStart >= 0 -> closedGroupStart
+            else -> start
+        }
         return isValid
+    }
+
+    /**
+     * Before the quantifier [char], or the counted [repetition], makes a group of what it repeats when Java would read
+     * it otherwise: an assertion, which ICU does not repeat, or a counted repetition with a bound after another
+     * repetition. Rust repeats a repetition: `a{2}{3}` is `(?:a{2}){3}`, which Java reads as `a{2}` and an empty
+     * repetition. Returns false for a repetition without a bound after another one, such as `a*+` or `a{2}{3,}`,
+     * which the translation rejects.
+     */
+    private fun groupRepeated(char: Char, repetition: Pair<String, Int>?): Boolean {
+        val isBounded = repetition != null && !repetition.first.endsWith(",}")
+        val groupStart = when {
+            assertionStart >= 0 -> assertionStart
+            afterQuantifier && isBounded -> atomStart
+            else -> -1
+        }
+        if (groupStart >= 0) {
+            @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the group starts at an index of the output
+            output.insert(groupStart, "(?:")
+            output.append(')')
+        }
+        return !afterQuantifier || (char != '+' && (repetition == null || isBounded))
     }
 
     /** Copies an operator or a literal character, in the case-insensitive form of [caseInsensitiveForm] if any. */
@@ -162,38 +211,65 @@ private class RustPatternScanner(private val pattern: String) {
         return if (form == null) copy(1) else replace(form, 1)
     }
 
-    /** A token inside a character class. */
+    /**
+     * A token inside a character class. The class operators `&&`, `--` and `~~` go to [classOperator]. In
+     * case-insensitive mode, a character that is not the end of a range also gets its [EXTRA_CASE_VARIANTS].
+     */
     private fun classToken(): Boolean {
         val char = pattern[index]
         val asciiClass = ASCII_CLASS.matchAtOrNull(pattern, index)
         val asciiText = asciiClass?.let { asciiClassText(it) }
+        val operator = CLASS_OPERATORS.firstOrNull { pattern.startsWith(it, index) }
         val isValid = when {
             // Rust reads a `[` that ends a range as a literal, not a nested class: `[A-[]` is a range from `A` to `[`.
             classCharacters.isRangePending && char == '[' -> replace("\\[", 1).also { classCharacters.text('['.code) }
+            // In extended mode, Rust reads a `]` after white space as the end of a range, if `-` started one.
+            classCharacters.isRangePending && char == ']' -> replace("\\]", 1).also { classCharacters.text(']'.code) }
+            operator != null && !classCharacters.isRangePending -> classOperator(operator)
             asciiClass != null && asciiText != null -> replace(asciiText, asciiClass.value.length)
             pattern[index] == '[' -> openClass()
-            pattern[index] == ']' -> {
-                classDepth--
-                if (classDepth > 0) classCharacters.closeNested()
-                copy(1)
-                // ICU reads a class that has one character after case folding as literal text, which it folds fully.
-                if (classDepth == 0 && scopes.isCaseInsensitive && classCharacters.isLetterWithoutSimpleVariant()) {
-                    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the class starts at an index of the output
-                    output.insert(classCharacters.start, "(?-i:")
-                    output.append(')')
-                }
-                true
-            }
+            pattern[index] == ']' -> closeClass()
             else -> {
                 // A character outside the BMP is one character of the class, also as a range end.
                 @Suppress("UnsafeThirdPartyFunctionCall") // Safe: index is an index of the pattern
                 val codePoint = Character.codePointAt(pattern, index)
                 val length = Character.charCount(codePoint)
-                val text = classCharacters.text(codePoint, isLast = pattern.getOrNull(index + length) == ']')
+                val isRangeEnd = classCharacters.isRangePending
+                // Rust reads a `-` before `]` or `-` as a literal, as its `peek_space` finds them.
+                val next = RustLexer.peekSpace(pattern, index + length, scopes.isExtended)
+                val text = classCharacters.text(codePoint, isLast = next == ']' || next == '-')
+                if (scopes.isCaseInsensitive && !isRangeEnd) output.append(extraCaseVariants(codePoint))
                 if (text == null) copy(length) else replace(text, length)
             }
         }
         if (asciiClass != null) classCharacters.addSet(isEscape = false)
+        return isValid
+    }
+
+    /** Closes a character class, and writes the result of its class operators if it has any. */
+    private fun closeClass(): Boolean {
+        val isValid = classOperations[classDepth]?.close(output, copyLimit) != false
+        classDepth--
+        if (classDepth > 0) classCharacters.closeNested()
+        copy(1)
+        // ICU reads a class that has one character after case folding as literal text, which it folds fully.
+        if (classDepth == 0 && scopes.isCaseInsensitive && classCharacters.isLetterWithoutSimpleVariant()) {
+            @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the class starts at an index of the output
+            output.insert(classCharacters.start, "(?-i:")
+            output.append(')')
+        }
+        return isValid
+    }
+
+    /**
+     * Reads the class operator [operator]: intersection `&&`, difference `--` or symmetric difference `~~`. Rust
+     * applies them from left to right, after the unions between them, and reads an empty operand as the empty set.
+     * Java has only `&&`, so the operands become nested classes ([RustClassOperation]).
+     */
+    private fun classOperator(operator: String): Boolean {
+        val isValid = classOperations[classDepth]?.addOperator(operator, output, copyLimit) != false
+        classCharacters.addSet(isEscape = false)
+        index += operator.length
         return isValid
     }
 
@@ -209,6 +285,7 @@ private class RustPatternScanner(private val pattern: String) {
             copy(1)
             index = RustLexer.skipSpace(pattern, index, scopes.isExtended)
         }
+        classOperations[classDepth] = RustClassOperation(output.length)
         // Rust reads the hyphens at the start of a class as literals, and a `]` after none of them as a literal too.
         val hyphenStart = index
         while (pattern.startsWith("-", index)) {
@@ -261,23 +338,36 @@ private class RustPatternScanner(private val pattern: String) {
 
     /**
      * Reads `\p`, `\P`, `\x`, `\u` or `\U` with its argument, as Rust reads it ([RustLexer.readArgument]), and writes
-     * it in the form that Java and ICU read the same way: `\p{L}` and `\x{41}`. A hexadecimal escape must give a
-     * Unicode scalar value, as in Rust. In case-insensitive mode, a hexadecimal escape outside a class becomes the
-     * [caseInsensitiveForm] of its character, if it has one.
+     * it in the form that Java and ICU read the same way: `\p{L}` ([property]) and `\x{41}` ([hexText]). A hexadecimal
+     * escape must give a Unicode scalar value, as in Rust.
      */
     private fun escapeWithArgument(letter: Char): Boolean {
         val argument = RustLexer.readArgument(pattern, index + 1, RustLexer.argumentLength(letter), scopes.isExtended)
         val codePoint = if (letter in HEX_ESCAPES) argument?.let { RustLexer.hexValue(it.first) } else null
+        val isRangeEnd = classCharacters.isRangePending
         if (codePoint != null && classDepth > 0) classCharacters.add(codePoint)
-        val form = codePoint?.takeIf { classDepth == 0 && scopes.isCaseInsensitive && it <= MAX_BMP }
-            ?.let { caseInsensitiveForm(it.toChar()) }
         val text = when {
             argument == null -> null
-            letter !in HEX_ESCAPES -> "\\$letter{${argument.first}}"
+            letter !in HEX_ESCAPES -> property(letter, argument.first, isJvm)
             codePoint == null -> null
-            else -> form ?: "\\x{${Integer.toHexString(codePoint)}}"
+            else -> hexText(codePoint, isRangeEnd)
         }
         return text != null && argument != null && replace(text, argument.second - index)
+    }
+
+    /**
+     * How the hexadecimal escape of [codePoint] is written. In case-insensitive mode, it becomes the
+     * [caseInsensitiveForm] of its character outside a class, if it has one, and gets its [EXTRA_CASE_VARIANTS] in a
+     * class, unless it ends a range ([isRangeEnd]).
+     */
+    private fun hexText(codePoint: Int, isRangeEnd: Boolean): String {
+        val escape = "\\x{${Integer.toHexString(codePoint)}}"
+        return when {
+            !scopes.isCaseInsensitive -> escape
+            classDepth > 0 -> if (isRangeEnd) escape else extraCaseVariants(codePoint) + escape
+            codePoint > MAX_BMP -> escape
+            else -> caseInsensitiveForm(codePoint.toChar()) ?: escape
+        }
     }
 
     /**
@@ -292,13 +382,13 @@ private class RustPatternScanner(private val pattern: String) {
             REJECTED_GROUPS.any { pattern.startsWith(it, start) } -> false
             namedGroup != null -> {
                 val name = namedGroup.groupValues[1]
-                scopes.open()
+                scopes.open(outputIndex = output.length)
                 isCaptureName(name) && captureNames.add(name) &&
                     replace("(?:", start + namedGroup.value.length - index)
             }
             pattern.startsWith("?", start) -> flagGroup(start + 1)
             else -> {
-                scopes.open()
+                scopes.open(outputIndex = output.length)
                 replace("(", start - index)
             }
         }
@@ -320,7 +410,7 @@ private class RustPatternScanner(private val pattern: String) {
             val isMultiline = isFlagOn('m', letters, disabled, scopes.isMultiline)
             val isExtended = isFlagOn('x', letters, disabled, scopes.isExtended)
             if (end == ':') {
-                scopes.open(isCaseInsensitive, isMultiline, isExtended)
+                scopes.open(output.length, isCaseInsensitive, isMultiline, isExtended)
             } else {
                 scopes.set(isCaseInsensitive, isMultiline, isExtended)
                 afterDirective = true
@@ -374,10 +464,11 @@ private class RustPatternScanner(private val pattern: String) {
 
         // The word boundaries of Rust, as look-around with `\w`. `\<` and `\>` are a word character only after or only
         // before the position, `\b` either of them, and `\B` neither.
-        const val WORD_START = "(?<!\\w)(?=\\w)"
-        const val WORD_END = "(?<=\\w)(?!\\w)"
         const val WORD_BOUNDARY = "(?:$WORD_START|$WORD_END)"
-        const val NOT_WORD_BOUNDARY = "(?:(?<=\\w)(?=\\w)|(?<!\\w)(?!\\w))"
+        const val NOT_WORD_BOUNDARY = "(?:$WORD_BEFORE(?=\\w)|$NO_WORD_BEFORE(?!\\w))"
+
+        // The class operators of Rust: intersection, difference and symmetric difference.
+        val CLASS_OPERATORS = listOf("&&", "--", "~~")
 
         // The escapes that are classes of several characters, which cannot end a range.
         const val SET_ESCAPES = "dDwWsSpP"
@@ -415,14 +506,49 @@ private class RustPatternScanner(private val pattern: String) {
         val ASCII_CLASS = Regex("\\[:(\\^?)([a-z]+):]")
 
         /**
-         * How a literal [char] is written in case-insensitive mode, or null when it has no case: a class of one
-         * letter, which ICU folds with simple case folding, or a case-sensitive group for a letter of
-         * [NO_SIMPLE_CASE_VARIANT], as ICU reads its class as literal text.
+         * How a literal [char] is written in case-insensitive mode, or null when it has no case: a class of the
+         * letter and its [EXTRA_CASE_VARIANTS], which ICU folds with simple case folding, or a case-sensitive group
+         * for a letter of [NO_SIMPLE_CASE_VARIANT], as ICU reads its class as literal text.
          */
         fun caseInsensitiveForm(char: Char): String? = when {
             char in NO_SIMPLE_CASE_VARIANT -> "(?-i:$char)"
-            char.isLowerCase() || char.isUpperCase() || char.isTitleCase() -> "[$char]"
+            char.isLowerCase() || char.isUpperCase() || char.isTitleCase() -> "[$char${extraCaseVariants(char.code)}]"
             else -> null
+        }
+
+        /** The letters of [EXTRA_CASE_VARIANTS] for [codePoint], or an empty string. */
+        fun extraCaseVariants(codePoint: Int): String =
+            codePoint.takeIf { it <= MAX_BMP }?.let { EXTRA_CASE_VARIANTS[it.toChar()] }.orEmpty()
+
+        /**
+         * Writes the Unicode property escape `\p{argument}` or `\P{argument}` ([letter]) of Rust. Rust writes a
+         * property and its value as `name=value`, `name:value` or `name!=value`, the negation. Java and ICU read only
+         * `=`, so `:` becomes `=`, and `!=` becomes `=` in the other escape. On the JVM ([isJvm]), a script name
+         * without a property, such as `\p{Greek}`, gets the `sc=` property, which java.util.regex needs: Android's ICU
+         * engine reads the name itself.
+         */
+        @SuppressLint("NewApi") // Character.UnicodeScript (API 24) is read only on the JVM, which always has it
+        fun property(letter: Char, argument: String, isJvm: Boolean): String {
+            val negation = argument.indexOf("!=")
+            val separator = argument.indexOfFirst { it == ':' || it == '=' }
+
+            @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the separators are at indexes of the argument
+            val name = when {
+                negation >= 0 -> argument.replaceRange(negation, negation + 2, "=")
+                separator >= 0 -> argument.replaceRange(separator, separator + 1, "=")
+                else -> argument
+            }
+            val isScript = isJvm && separator < 0 && try {
+                Character.UnicodeScript.forName(argument)
+                true
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+            return when {
+                negation >= 0 -> "\\${if (letter == 'p') 'P' else 'p'}{$name}"
+                isScript -> "\\$letter{sc=$name}"
+                else -> "\\$letter{$name}"
+            }
         }
 
         /**
@@ -508,7 +634,98 @@ private const val NO_SIMPLE_CASE_VARIANT = "\u0130\u0149\u01F0\u0587\u1E96\u1E97
     "\u1F54\u1F56\u1FB2\u1FB4\u1FB6\u1FB7\u1FC2\u1FC4\u1FC6\u1FC7\u1FD2\u1FD6\u1FD7\u1FE2\u1FE4\u1FE6\u1FE7" +
     "\u1FF2\u1FF4\u1FF6\u1FF7\uFB00\uFB01\uFB02\uFB03\uFB04\uFB13\uFB14\uFB15\uFB16\uFB17"
 
+// The letters that simple case folding, which Rust uses, makes equal, but that one of the engines does not match in
+// case-insensitive mode:
+// - `ß` and `ẞ` (`1E9E; S; 00DF` in CaseFolding.txt): java.util.regex reads a class member below U+0100 from a table
+//   of 256 entries, so `(?i)[ß]` misses `ẞ`.
+// - `ﬅ` and `ﬆ` (`FB05; S; FB06`, new in Unicode 16): Java 21 and ICU before version 76 have older Unicode data.
+// Each letter is written with the other one: `(?i)ß` becomes `[ßẞ]`.
+private val EXTRA_CASE_VARIANTS = mapOf('ß' to "ẞ", 'ẞ' to "ß", 'ﬅ' to "ﬆ", 'ﬆ' to "ﬅ")
+
 private const val MAX_BMP = 0xFFFF
+
+// Whether the character before the position is a word character, as look-behind. Java measures a look-behind in UTF-16
+// units and counts `\w` as one, so `(?<=\w)` misses a word character outside the BMP, such as `𝐀`. The second
+// alternative, `\w\w`, makes the look-behind also start two units back, where `\w` reads the whole character.
+private const val WORD_BEFORE = "(?<=\\w|\\w\\w)"
+private const val NO_WORD_BEFORE = "(?<!\\w|\\w\\w)"
+private const val WORD_START = "$NO_WORD_BEFORE(?=\\w)"
+private const val WORD_END = "$WORD_BEFORE(?!\\w)"
+
+// The empty set, for an empty operand of a class operator.
+private const val EMPTY_SET = "[^\\x{0}-\\x{10FFFF}]"
+
+/**
+ * The class operators of one class, whose operands start at [contentStart] in the output, after its `[` or `[^`.
+ * Rust applies them from left to right, after the unions between them. The operands before the last operator are
+ * already one set, which Java and ICU read as nested classes: `A && B` is `[[A]&&[B]]`, `A -- B` is `[[A]&&[^[B]]]`,
+ * and `A ~~ B` is `[[[A]&&[^[B]]][[B]&&[^[A]]]]`.
+ */
+private class RustClassOperation(private val contentStart: Int) {
+
+    private var set: String? = null
+    private var operator: String? = null
+
+    /**
+     * Ends the operand before [nextOperator], and folds it into the set. Returns false when a `~~` would copy more
+     * than [copyLimit] allows.
+     */
+    fun addOperator(nextOperator: String, output: StringBuilder, copyLimit: RustCopyLimit): Boolean {
+        val isValid = foldOperand(output, copyLimit)
+        operator = nextOperator
+        return isValid
+    }
+
+    /** Writes the set in place of the operands, if the class has an operator, at the `]` of the class. */
+    fun close(output: StringBuilder, copyLimit: RustCopyLimit): Boolean {
+        if (operator == null) return true
+        val isValid = foldOperand(output, copyLimit)
+        output.append(set)
+        return isValid
+    }
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // Safe: the operands start at an index of the output
+    private fun foldOperand(output: StringBuilder, copyLimit: RustCopyLimit): Boolean {
+        val text = output.substring(contentStart)
+        output.setLength(contentStart)
+        val operand = if (text.isEmpty()) EMPTY_SET else "[$text]"
+        val left = set
+        var isValid = true
+        set = when (operator) {
+            null -> operand
+            "&&" -> "[$left&&$operand]"
+            "--" -> "[$left&&[^$operand]]"
+            else -> {
+                isValid = copyLimit.take((left?.length ?: 0) + operand.length)
+                if (isValid) "[[$left&&[^$operand]][$operand&&[^$left]]]" else EMPTY_SET
+            }
+        }
+        return isValid
+    }
+}
+
+/**
+ * The characters that the `~~` operators of one pattern copy. `A ~~ B` becomes `[[A&&[^B]][B&&[^A]]]`, which writes
+ * `A` and `B` twice, and `A` holds the earlier operators of the class, so each `~~` can double the text. Rust has no
+ * such limit: it computes the sets. [MAX_COPY] is far above what a class with a few `~~` copies, and is the same as
+ * on iOS.
+ */
+private class RustCopyLimit {
+
+    private var copied = 0
+
+    /** Counts [count] more characters, or returns false when the pattern would copy more than [MAX_COPY]. */
+    fun take(count: Int): Boolean {
+        // The copied total never passes the limit, so the subtraction cannot overflow.
+        val isAllowed = count <= MAX_COPY - copied
+        if (isAllowed) copied += count
+        return isAllowed
+    }
+
+    private companion object {
+        const val MAX_COPY = 4_096
+    }
+}
 
 /**
  * The characters of the outermost class that the scanner reads, while the class is a list of characters, nested lists
@@ -573,10 +790,10 @@ private class RustClassCharacters {
         get() = rangeStart != null
 
     /**
-     * Reads a character of the class, [codePoint]: a literal, the `-` of a range, or the start of a class operator.
-     * Returns how it is written, or null when it is copied. A `-` is a range between two characters, and a literal at
-     * the start or the end of the class ([isLast]), as in Rust. A literal `-` is escaped, as ICU reads a `-` between
-     * two sets as a difference.
+     * Reads a character of the class, [codePoint]: a literal or the `-` of a range. Returns how it is written, or null
+     * when it is copied. A `-` is a range between two characters, and a literal at the start of the class or before a
+     * `]` or a `-` ([isLast]), as in Rust. A literal `-` is escaped, as ICU reads a `-` between two sets as a
+     * difference.
      */
     fun text(codePoint: Int, isLast: Boolean = false): String? {
         val isHyphen = codePoint == '-'.code
@@ -585,7 +802,6 @@ private class RustClassCharacters {
         when {
             isHyphen && isAfterSet && !isLast -> isValid = false
             isRange -> rangeStart = last
-            codePoint <= MAX_BMP && codePoint.toChar() in CLASS_OPERATORS -> isList = false
             else -> add(codePoint)
         }
         if (!isHyphen) isAfterSet = false
@@ -614,11 +830,6 @@ private class RustClassCharacters {
     fun isLetterWithoutSimpleVariant(): Boolean {
         val only = characters.singleOrNull()?.takeIf { it <= MAX_BMP }?.toChar()
         return isList && only != null && only in NO_SIMPLE_CASE_VARIANT
-    }
-
-    private companion object {
-        // The characters that start a class operator of Rust: intersection, difference and symmetric difference.
-        const val CLASS_OPERATORS = "-&~"
     }
 }
 
@@ -686,6 +897,22 @@ private object RustLexer {
         return value.takeIf { it >= 0 && it !in MIN_SURROGATE..MAX_SURROGATE }
     }
 
+    /**
+     * The character at or after [index], as Rust's `peek_space` finds the next one: in extended mode, it skips white
+     * space and the `#` that starts a comment, but stops at any other character, also in the comment. Null at the end.
+     */
+    fun peekSpace(pattern: String, index: Int, isExtended: Boolean): Char? {
+        var offset = index
+        var isInComment = false
+        while (isExtended && offset < pattern.length) {
+            val char = pattern[offset]
+            if (char !in SPACES && (char != '#' || isInComment)) break
+            if (char == '#') isInComment = true
+            offset++
+        }
+        return pattern.getOrNull(offset)
+    }
+
     /** The first index at or after [index] that is not white space or a comment of extended mode. */
     fun skipSpace(pattern: String, index: Int, isExtended: Boolean): Int {
         var offset = index
@@ -709,9 +936,9 @@ private object RustSyntax {
 
     // The special word boundaries of Rust, as look-around with `\w`, which Java and ICU define as Rust does.
     private val SPECIAL_BOUNDARIES = mapOf(
-        "start" to "(?<!\\w)(?=\\w)",
-        "end" to "(?<=\\w)(?!\\w)",
-        "start-half" to "(?<!\\w)",
+        "start" to WORD_START,
+        "end" to WORD_END,
+        "start-half" to NO_WORD_BEFORE,
         "end-half" to "(?!\\w)"
     )
 
@@ -809,14 +1036,16 @@ private object RustSyntax {
 }
 
 /**
- * The case-insensitive, multi-line and extended flags of each open group, with the whole pattern at depth 0. A flag
- * directive such as `(?m)` changes the innermost group until it closes, in Rust and in Java.
+ * The case-insensitive, multi-line and extended flags of each open group, with the whole pattern at depth 0, and where
+ * each group starts in the output. A flag directive such as `(?m)` changes the innermost group until it closes, in
+ * Rust and in Java.
  */
 private class RustFlagScopes(maxDepth: Int) {
 
-    // The flags of each open group as bits, with the whole pattern at depth 0. A group needs at least one character,
-    // so the depth stays within the pattern's length.
+    // The flags of each open group as bits, and where it starts in the output, with the whole pattern at depth 0. A
+    // group needs at least one character, so the depth stays within the pattern's length.
     private val flagsAt = IntArray(maxDepth + 1)
+    private val startAt = IntArray(maxDepth + 1)
     private var depth = 0
 
     /** Whether case-insensitive mode is on at the current position. */
@@ -831,19 +1060,29 @@ private class RustFlagScopes(maxDepth: Int) {
     val isExtended: Boolean
         get() = flagsAt[depth] and EXTENDED != 0
 
-    /** Opens a group, with the flags of the enclosing group unless the arguments say otherwise. */
+    /**
+     * Opens a group that starts at [outputIndex], with the flags of the enclosing group unless the arguments say
+     * otherwise.
+     */
     fun open(
+        outputIndex: Int,
         isCaseInsensitive: Boolean = this.isCaseInsensitive,
         isMultiline: Boolean = this.isMultiline,
         isExtended: Boolean = this.isExtended
     ) {
         depth++
+        startAt[depth] = outputIndex
         set(isCaseInsensitive, isMultiline, isExtended)
     }
 
-    /** Closes the innermost group. An unbalanced `)` is left for Java to reject. */
-    fun close() {
-        if (depth > 0) depth--
+    /**
+     * Closes the innermost group, and returns where it starts in the output. An unbalanced `)` is left for Java to
+     * reject, and returns -1.
+     */
+    fun close(): Int {
+        if (depth == 0) return -1
+        depth--
+        return startAt[depth + 1]
     }
 
     /** Sets the flags of the innermost group, for a flag directive. */

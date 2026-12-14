@@ -56,7 +56,7 @@
       "format": "tree",
       "path": "evaluation-suites/regex/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/rules-regex",
-      "commit": "fe24ed2c4872bf109b0c71ffb2229152d76b8963"
+      "commit": "89a1197db7f460a843ec386ce3010dc11fb35ba8"
     }
   ]
 }

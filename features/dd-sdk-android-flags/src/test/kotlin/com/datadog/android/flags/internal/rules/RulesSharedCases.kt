@@ -29,7 +29,7 @@ internal object RulesSharedCases {
     // The provenance and digests that the fixture importer writes in each folder. It is not a case file.
     private const val SOURCE_FILE = "SOURCE.json"
 
-    // The Android SDK has no canonical platform in the fixtures yet: no `_skip` or `_include` entry names it.
+    // The platform name of the Android SDK in the `_skip` and `_include` filters of the fixtures.
     private const val PLATFORM = "android"
 
     /** One evaluation case. [index] is its position in [file]. */

@@ -1066,6 +1066,8 @@ datadog:
       - "kotlin.String.ifBlank(kotlin.Function0)"
       - "kotlin.String.ifEmpty(kotlin.Function0)"
       - "kotlin.String.indexOf(kotlin.Char, kotlin.Int, kotlin.Boolean)"
+      - "kotlin.String.indexOf(kotlin.String, kotlin.Int, kotlin.Boolean)"
+      - "kotlin.String.indexOfFirst(kotlin.Function1)"
       - "kotlin.String.isBlank()"
       - "kotlin.String.isEmpty()"
       - "kotlin.String.isNotBlank()"

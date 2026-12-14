@@ -13,9 +13,10 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 
 /**
- * Regex conditions use the dialect of the Rust `regex` crate, like the server's evaluator. The browser SDK rewrites
- * only a leading `(?i)`-style group and `[:alnum:]`; these tests check how `java.util.regex` reads the same
- * patterns after [RulesRegex.translate].
+ * Regex conditions use the dialect of the Rust `regex` crate, like the server's evaluator. Whether a pattern matches
+ * an input as in Rust is checked by the shared `regex` suite ([RulesRegexSystemTestDataTest]). These tests check how
+ * [RulesRegex.translate] writes the patterns, and what the translation rejects that the shared suite cannot check: the
+ * syntax that it rejects on purpose, syntax that only Android's ICU engine would accept, and the `~~` copy limit.
  */
 internal class RulesRegexTest {
 
@@ -72,20 +73,21 @@ internal class RulesRegexTest {
             "[\\a\\f\\t\\n\\r\\d\\w\\D\\W]|[\\a\\f\\t\\n\\r\\d\\w\\D\\W]",
             "\\.\\+\\*\\#\\&\\~\\-|\\.\\+\\*\\#\\&\\~\\-",
             // In case-insensitive mode, a cased letter becomes a class of one letter: ICU folds the full case of
-            // literal text, and Rust the simple case of each character. A class stays as it is.
-            "(?i)straße|(?i)[s][t][r][a][ß][e]",
+            // literal text, and Rust the simple case of each character. A class stays as it is. `ß` also gets `ẞ`,
+            // which java.util.regex misses in a class.
+            "(?i)straße|(?i)[s][t][r][a][ßẞ][e]",
             "(?i)ss|(?i)[s][s]",
             "ab(?i)c|ab(?i)[c]",
             "(?i)a(?-i)b|(?i)[a](?-i)b",
             "(?i:a)b|(?i:[a])b",
             "(?ix)s s|(?i)[s][s]",
-            "(?i)[ßa-z]+|(?i)[ßa-z]+",
+            "(?i)[ßa-z]+|(?i)[ẞßa-z]+",
             "(?i)1-2|(?i)1-2",
             // Also when a hexadecimal escape writes the letter, but not the argument of an escape.
-            "(?i)\\x{DF}\\xDF\\u00DF|(?i)[ß][ß][ß]",
+            "(?i)\\x{DF}\\xDF\\u00DF|(?i)[ßẞ][ßẞ][ßẞ]",
             "(?i)\\x2D\\x{1F600}|(?i)\\x{2d}\\x{1f600}",
             "(?i)\\pL\\p{Lu}|(?i)\\p{L}\\p{Lu}",
-            "(?i)[\\x{DF}]|(?i)[\\x{df}]",
+            "(?i)[\\x{DF}]|(?i)[ẞ\\x{df}]",
             // ICU reads a class that has one character after case folding as literal text, and Rust's simple case
             // folding leaves these letters alone, so they are case-sensitive.
             "(?i)ﬀ|(?i)(?-i:ﬀ)",
@@ -130,15 +132,21 @@ internal class RulesRegexTest {
             // An assertion that Rust repeats becomes a group, which ICU can repeat.
             "a$?|a(?:\\z)?",
             "\\A*^+a|(?:\\A)*(?:^)+a",
-            // The word boundaries of Rust, as look-around.
-            "\\<a\\>|" + WORD_START + "a" + WORD_END,
-            "\\b{start}a\\b{end}|" + WORD_START + "a" + WORD_END,
-            "\\b{start-half}\\b{end-half}|(?<!\\w)(?!\\w)",
-            "(?x)\\b{ start }a|" + WORD_START + "a",
             // Escapes of other ASCII characters stay as they are.
             "\\%\\ [\\.-z]|\\%\\ [\\.-z]",
             // A Unicode class with one letter is written with braces, which ICU needs.
             "\\pL\\PN|\\p{L}\\P{N}",
+            // Rust's `:` and `!=` in a property become `=`. On the JVM, a script name gets `sc=`.
+            "\\p{sc:Greek}\\P{gc!=L}|\\p{sc=Greek}\\p{gc=L}",
+            "\\p{Greek}\\p{L}|\\p{sc=Greek}\\p{L}",
+            // The class operators become nested classes with `&&`, and an empty operand is the empty set.
+            "[\\w--\\d]|[[[\\w]&&[^[\\d]]]]",
+            "[a-c&&b]|[[[a-c]&&[b]]]",
+            "[^a~~b]|[^[[[a]&&[^[b]]][[b]&&[^[a]]]]]",
+            "[a&&]|[[[a]&&[^\\x{0}-\\x{10FFFF}]]]",
+            // A counted repetition with a bound repeats the repetition before it, as in Rust.
+            "a{2}{3}|(?:a{2}){3}",
+            "(ab)*{2}|(?:(ab)*){2}",
             "(?x)\\p {L} \\p{ L u }|\\p{L}\\p{Lu}"
         ]
     )
@@ -153,130 +161,27 @@ internal class RulesRegexTest {
     @ParameterizedTest(name = "{0} is rejected")
     @ValueSource(
         strings = [
-            "(?=a)",
-            "(?!a)b",
-            "(?<=a)b",
-            "(?<!a)b",
-            "(?>a)",
-            "(a)\\1",
-            "(?<n>a)\\k<n>",
-            // A group name that Rust rejects: empty, not starting with a letter or `_`, with other punctuation, or
-            // used twice.
-            "(?P<>a)",
-            "(?<>a)",
-            "(?<1a>a)",
-            "(?<.a>a)",
-            "(?<[a]>a)",
-            "(?<a-b>a)",
-            "(?<a b>a)",
-            "(?<a\u0301>a)",
-            "(?<a>a)(?<a>b)",
-            "(?P<a>a)|(?<a>b)",
-            "(?<a",
-            // An escape of an ASCII letter or digit that Rust does not define, though Java defines most of them.
-            "^\\R$",
-            "\\h",
-            "\\H",
-            "\\Qa\\E",
-            "\\Ga",
-            "a\\Z",
-            "\\X",
-            "\\e",
-            "\\cA",
-            "\\K",
-            "\\0",
-            "\\01",
-            "\\8",
-            "[\\R]",
-            "[\\h]",
-            "[\\k]",
-            "[\\0]",
-            "[\\1]",
-            // In a class, Rust rejects the assertions too.
-            "[\\A]",
-            "[\\z]",
-            "[\\b]",
-            "[\\B]",
+            // Java reads `a*+` as possessive, and rejects `a**` and `a+*`: `*`, `+` or `{n,}` after a repetition is
+            // invalid, also after white space in extended mode.
             "a*+",
             "a++",
             "a?+",
             "a{2}+",
-            "*@datadoghq.com",
-            "(unclosed",
+            "a{2}{3,}",
+            "(?x)a+ +",
+            // ASCII mode and CRLF mode have no translation.
             "(?-u:\\w)",
             "(?i-u)a",
             "(?R)a$",
-            "(?mR:a$)",
-            "\\p{L",
-            "\\x{4A",
-            // A hexadecimal escape with too few digits, a digit that is not hexadecimal, no digit, or a value that
-            // is not a Unicode scalar value. Outside extended mode, white space is not part of the escape.
-            "\\x",
-            "\\x4",
-            "\\u041",
-            "\\u041X",
-            "\\U0000041",
-            "\\xG1",
-            "\\x{}",
-            "\\x{G}",
-            "\\x{110000}",
-            "\\x{D800}",
-            "\\uDFFF",
-            "\\x{ 41 }",
-            "\\p",
-            // A `{` that does not start a valid repetition, and a repetition of nothing.
-            "a{",
-            "a{x}",
-            "a{1 2}",
-            "a{3,2}",
-            "a{,2}",
-            "a{2, }",
-            // Flags that Rust rejects: unknown, repeated, a repeated or dangling negation, none, or white space. A
-            // flag directive cannot be repeated, also when the translation removes it.
-            "(?ii)a",
-            "(?i-i)a",
-            "(?--i)a",
-            "(?-)a",
-            "(?-:a)",
-            "(?i-)a",
-            "(?d)a",
-            "(?w)a",
-            "(?)a",
-            "(?x)(? i)a",
-            "(?x)(?i )a",
-            "a(?i)*",
-            "a(?u)*",
-            "a(?x){1}",
-            "a(?x) *",
-            // A comment group, and look-around after white space in extended mode.
-            "(?#c)a",
-            "(?x)( ?=a)a",
-            "(?x)( ?<=a)b",
-            // Rust escapes only ASCII characters, and reads `\\<` and `\\>` as assertions, invalid in a class.
-            "\\é",
-            "[\\é]",
-            "[\\<]",
-            "[\\>]",
-            "\\b{x}",
-            "\\b{start",
-            "\\b{ start }a",
-            // A class escape cannot be the end of a range, and nothing but a character can end one.
-            "[\\d-z]",
-            "[a-\\d]",
-            "[\\pL-z]",
-            "[a-[:alpha:]]",
-            "[a-[b]]",
-            "[\uD801\uDC4F-z]",
-            // In extended mode, white space is not a token, and a comment does not hide real look-around.
-            "(?x)a+ +",
-            "(?x)(?=a) # look-ahead"
+            "(?mR:a$)"
         ]
     )
-    fun `M reject syntax that the Rust crate rejects W compile()`(pattern: String) {
+    fun `M reject syntax that Rust accepts W compile() {rejected on purpose}`(pattern: String) {
         // When
         val compiled = RulesRegex.compile(pattern)
 
         // Then
+        // The shared regex suite has Rust's results for these patterns, and skips Android for them.
         assertThat(compiled).isNull()
     }
 
@@ -310,15 +215,37 @@ internal class RulesRegexTest {
     }
 
     @Test
+    fun `M reject a pattern W compile() {~~ copies more than the limit}`() {
+        // Given
+        // `A ~~ B` writes `A` and `B` twice, and `A` holds the earlier operators of the class. Rust accepts these
+        // patterns. The limit counts every class of the pattern, as on iOS.
+        fun symmetricDifference(count: Int) =
+            List(count) { "a" }.joinToString(separator = "~~", prefix = "[", postfix = "]")
+
+        // Then
+        assertThat(RulesRegex.compile("^[[a~~b]~~[b~~c]]$")?.matcher("a")?.find()).isTrue()
+        assertThat(RulesRegex.compile("^" + symmetricDifference(8) + "$")?.matcher("a")?.find()).isFalse()
+        assertThat(RulesRegex.compile(symmetricDifference(12))).isNull()
+        assertThat(RulesRegex.compile(symmetricDifference(8) + symmetricDifference(8))).isNull()
+        // The text of 64 operands would not fit in memory, so the check must come before the copy.
+        assertThat(RulesRegex.compile(symmetricDifference(64))).isNull()
+    }
+
+    @Test
     fun `M write word boundaries as look-around W translate()`() {
         // Given
         // `\b` and `\B` become look-around with `\w`, which Java and ICU define as Rust does. ICU's own `\b` skips
-        // combining marks. A repeated assertion becomes a group, which ICU can repeat. The CSV source of the test
-        // above cannot hold these translations, which contain `|`.
+        // combining marks, and `|\w\w` lets Java's look-behind read a word character outside the BMP. A repeated
+        // assertion becomes a group, which ICU can repeat. The CSV source of the test above cannot hold these
+        // translations, which contain `|`.
         val cases = mapOf(
             "(?u)\\bmañana\\b" to WORD_BOUNDARY + "mañana" + WORD_BOUNDARY,
             "\\b\\B" to WORD_BOUNDARY + NOT_WORD_BOUNDARY,
-            "\\b{2}" to "(?:$WORD_BOUNDARY){2}"
+            "\\b{2}" to "(?:$WORD_BOUNDARY){2}",
+            "\\<a\\>" to WORD_START + "a" + WORD_END,
+            "\\b{start}a\\b{end}" to WORD_START + "a" + WORD_END,
+            "\\b{start-half}\\b{end-half}" to "$NO_WORD_BEFORE(?!\\w)",
+            "(?x)\\b{ start }a" to WORD_START + "a"
         )
 
         // When
@@ -352,193 +279,14 @@ internal class RulesRegexTest {
         assertThat(translated).isEqualTo(cases)
     }
 
-    @Test
-    fun `M match like the Rust crate W compile() {extended mode}`() {
-        // Given
-        val comment = checkNotNull(RulesRegex.compile("(?x)^ yes $ # (?=ignored)\n"))
-        // The ASCII class has a literal space, which must still count without Java's comments mode.
-        val space = checkNotNull(RulesRegex.compile("(?x)^[[:space:]]$"))
-
-        // Then
-        assertThat(comment.matcher("yes").find()).isTrue()
-        assertThat(comment.matcher("y e s").find()).isFalse()
-        assertThat(space.matcher(" ").find()).isTrue()
-    }
-
-    @Test
-    fun `M match ASCII only W compile() {ASCII class}`() {
-        // Given
-        val pattern = checkNotNull(RulesRegex.compile("^[[:alnum:]]+$"))
-
-        // Then
-        assertThat(pattern.matcher("abc123").find()).isTrue()
-        // java.util.regex reads `[:alnum:]` as the characters `:alnum`, and ICU as a Unicode class.
-        assertThat(pattern.matcher(":").find()).isFalse()
-        assertThat(pattern.matcher("é").find()).isFalse()
-    }
-
-    @ParameterizedTest(name = "{0} matches {1}")
-    @CsvSource(
-        delimiter = '|',
-        value = [
-            // `(?i)` anywhere in the pattern, which JavaScript rejects.
-            "ab(?i)c|abC",
-            // Unicode case folding, which `java.util.regex` does not do without UNICODE_CASE.
-            "(?i)école|ÉCOLE",
-            "(?i)k|\u212A",
-            "(?u)\\bmañana\\b|llega mañana temprano",
-            // Escapes that Rust defines.
-            "^\\d\\.\\x41\\p{L}$|1.A\u00C9",
-            // The bell and form feed are inside the input, as the CSV parser trims control characters at its ends.
-            "^x\\ay\\fz$|x\u0007y\u000Cz",
-            // A named group, whose name Java and ICU would reject.
-            "(?P<user_id>a)b|ab",
-            "^(?<user.id>a)+$|aaa",
-            // A literal `}`, which the translation escapes.
-            "\\{\"id\":[0-9]+}|{\"id\":42}",
-            // Braced escapes, whose closing brace the translation keeps.
-            "^\\p{L}+$|mañana",
-            "^\\P{L}+$|42",
-            "^\\x{4A}$|J",
-            // Hexadecimal escapes as Rust reads them.
-            "(?x)^\\u 0041$|A",
-            "^\\x{000000041}\\U0001F600$|A\uD83D\uDE00",
-            "^\\pL\\PL$|a1",
-            // A combining mark is a word character for Rust, so a word starts before it. ICU's own `\\b` skips it.
-            "\\b\u0301|\u0301",
-            "\\<a\\>|a",
-            "(?x)( ?i)ss|SS"
-        ]
-    )
-    fun `M match like the Rust crate W compile()`(pattern: String, input: String) {
-        // Given
-        val compiled = checkNotNull(RulesRegex.compile(pattern))
-
-        // Then
-        assertThat(compiled.matcher(input).find()).isTrue()
-    }
-
-    @Test
-    fun `M end lines only at a line feed W compile()`() {
-        // Given
-        val dot = checkNotNull(RulesRegex.compile("^a.b$"))
-        val multiline = checkNotNull(RulesRegex.compile("(?m)^b"))
-
-        // Then
-        assertThat(dot.matcher("a\rb").find()).isTrue()
-        assertThat(dot.matcher("a\nb").find()).isFalse()
-        assertThat(multiline.matcher("a\rb").find()).isFalse()
-        assertThat(multiline.matcher("a\nb").find()).isTrue()
-    }
-
-    @Test
-    fun `M match the vertical tab W compile() {escape v}`() {
-        // Given
-        val pattern = checkNotNull(RulesRegex.compile("^\\v$"))
-
-        // Then
-        assertThat(pattern.matcher("\u000B").find()).isTrue()
-        assertThat(pattern.matcher("\n").find()).isFalse()
-    }
-
-    @Test
-    fun `M search the whole value W compile() {unanchored pattern}`() {
-        // Given
-        val pattern = checkNotNull(RulesRegex.compile("@example\\.com"))
-
-        // Then
-        assertThat(pattern.matcher("alice@example.com").find()).isTrue()
-    }
-
-    @Test
-    fun `M match $ only at the end of the text W compile() {multi-line mode off}`() {
-        // Given
-        val pattern = checkNotNull(RulesRegex.compile("abc$"))
-        val multiline = checkNotNull(RulesRegex.compile("(?m)abc$"))
-
-        // Then
-        // Like Rust. java.util.regex and ICU also match `$` before a final `\n`.
-        assertThat(pattern.matcher("abc").find()).isTrue()
-        assertThat(pattern.matcher("abc\n").find()).isFalse()
-        assertThat(multiline.matcher("abc\nx").find()).isTrue()
-        assertThat(multiline.matcher("abc\n").find()).isTrue()
-    }
-
-    @ParameterizedTest(name = "{0} matches {1}: {2}")
-    @CsvSource(
-        delimiter = '|',
-        value = [
-            // Unicode decimal digits: Arabic-Indic and fullwidth.
-            "^\\d+$|\u0663\u0664\u0665|true",
-            "^\\d+$|\uFF11\uFF12\uFF13|true",
-            "^\\D$|\u0663|false",
-            // Letters, marks and digits of any script are word characters.
-            "^\\w+$|man\u0303ana|true",
-            "^\\w+$|\u65E5\u672C|true",
-            "^\\W$|\u00E9|false",
-            // The White_Space property: no-break, ideographic and next-line spaces, but not the zero-width space.
-            "^a\\sb$|a\u00A0b|true",
-            "^a\\sb$|a\u3000b|true",
-            "^a\\sb$|a\u0085b|true",
-            "^a\\sb$|a\u000Bb|true",
-            "^a\\sb$|a\u200Bb|false",
-            "^a\\Sb$|a\u200Bb|true",
-            "^a[\\S]b$|a\u00A0b|false",
-            // A word boundary uses Unicode word characters.
-            "\\bfoo\\b|\u00E9foo|false",
-            "\\bfoo\\b|a foo b|true"
-        ]
-    )
-    fun `M match Unicode classes like the Rust crate W compile()`(pattern: String, input: String, expected: Boolean) {
-        // Given
-        val compiled = checkNotNull(RulesRegex.compile(pattern))
-
-        // Then
-        assertThat(compiled.matcher(input).find()).isEqualTo(expected)
-    }
-
-    @ParameterizedTest(name = "{0} matches {1}: {2}")
-    @CsvSource(
-        delimiter = '|',
-        value = [
-            // Simple case folding, as in Rust: `ß` and `ss` differ, and so do `ﬀ` and `ff`.
-            "(?i)^straße$|STRASSE|false",
-            "(?i)^straße$|STRAßE|true",
-            "(?i)^ss$|ß|false",
-            "(?i)^ss$|SS|true",
-            "(?i)^stra\\x{DF}e$|strasse|false",
-            "(?i)^stra\\x{DF}e$|STRAßE|true",
-            "(?i)^ﬀ$|ff|false",
-            "(?i)^ﬀ$|ﬀ|true",
-            "(?i)^ff$|ﬀ|false",
-            "(?i)^st$|ﬆ|false",
-            "(?i)^ŉ$|ʼn|false",
-            "(?i)^İ$|i\u0307|false",
-            "(?i)^i\u0307$|İ|false",
-            "(?i)^[a-z]+$|ÀB|false",
-            "(?i)^\uD801\uDC00$|\uD801\uDC28|true"
-        ]
-    )
-    fun `M fold case like the Rust crate W compile() {case-insensitive mode}`(
-        pattern: String,
-        input: String,
-        expected: Boolean
-    ) {
-        // Given
-        // The JVM folds case one character at a time, so these rows hold before the translation too. Android's ICU
-        // engine folds literal text fully, so there only the translation keeps them.
-        val compiled = checkNotNull(RulesRegex.compile(pattern))
-
-        // Then
-        assertThat(compiled.matcher(input).find()).isEqualTo(expected)
-    }
-
     private companion object {
         // The word boundaries, as RulesRegex writes them: look-around with `\w`.
-        const val WORD_START = "(?<!\\w)(?=\\w)"
-        const val WORD_END = "(?<=\\w)(?!\\w)"
+        const val WORD_BEFORE = "(?<=\\w|\\w\\w)"
+        const val NO_WORD_BEFORE = "(?<!\\w|\\w\\w)"
+        const val WORD_START = "$NO_WORD_BEFORE(?=\\w)"
+        const val WORD_END = "$WORD_BEFORE(?!\\w)"
         const val WORD_BOUNDARY = "(?:$WORD_START|$WORD_END)"
-        const val NOT_WORD_BOUNDARY = "(?:(?<=\\w)(?=\\w)|(?<!\\w)(?!\\w))"
+        const val NOT_WORD_BOUNDARY = "(?:$WORD_BEFORE(?=\\w)|$NO_WORD_BEFORE(?!\\w))"
 
         // The Unicode White_Space property, as RulesRegex writes it for `\s`.
         const val WHITE_SPACE = "\\x{9}-\\x{D}\\x{20}\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}" +
