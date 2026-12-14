@@ -465,6 +465,30 @@ internal class RumSessionScopeTest {
 
         // Then
         assertSessionNotRenewed(stoppedSessionId)
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.TRACKED)
+    }
+
+    @Test
+    fun `M keep stopped session tracked W handleEvent() {interaction, then non-interaction event}`(
+        forge: Forge
+    ) {
+        // Given
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        testedScope.handleEvent(stopSessionEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        advanceTimeByMs(TEST_SLEEP_MS * 2)
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        advanceTimeByMs(TEST_SLEEP_MS * 2)
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.WebViewEvent(currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.TRACKED)
     }
 
     @Test
@@ -738,6 +762,12 @@ internal class RumSessionScopeTest {
         assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.BACKGROUND_LAUNCH)
         assertThat(context.applicationId).isEqualTo(fakeParentContext.applicationId)
         assertThat(context.viewId).isEqualTo(fakeParentContext.viewId)
+        verify(mockSessionEndedMetricDispatcher).startMetric(
+            eq(context.sessionId),
+            eq(RumSessionStartReason.BACKGROUND_LAUNCH),
+            any(),
+            any()
+        )
     }
 
     @Test
@@ -923,6 +953,40 @@ internal class RumSessionScopeTest {
         assertThat(context.sessionId).isEqualTo(initialContext.sessionId)
         assertThat(context.sessionState).isEqualTo(RumSessionState.EXPIRED)
         assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.USER_APP_LAUNCH)
+    }
+
+    @Test
+    fun `M start session with USER_APP_LAUNCH W handleEvent(AppStartEvent) {no session}`(
+        forge: Forge
+    ) {
+        // When
+        testedScope.handleEvent(appStartEvent(forge), fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        assertSessionStarted(previousSessionId = RumContext.NULL_UUID, reason = RumSessionStartReason.USER_APP_LAUNCH)
+    }
+
+    @Test
+    fun `M expire session W handleEvent(SdkInit) {background, expired, no background tracking}`(
+        forge: Forge
+    ) {
+        // Given
+        initializeTestedScope(backgroundTrackingEnabled = false)
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val expiredSessionId = testedScope.sessionId
+        advanceTimeByMs(TEST_INACTIVITY_MS)
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.SdkInit(isAppInForeground = false, eventTime = currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertThat(testedScope.sessionId).isEqualTo(expiredSessionId)
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.EXPIRED)
     }
 
     // endregion
@@ -1628,6 +1692,18 @@ internal class RumSessionScopeTest {
         assertThat(testedScope.sessionId).isEqualTo(expectedSessionId)
         verify(mockSessionListener, never()).onSessionStarted(any(), any())
         verify(mockSessionEndedMetricDispatcher, never()).startMetric(any(), any(), any(), any())
+    }
+
+    private fun appStartEvent(forge: Forge): RumRawEvent.AppStartEvent {
+        return RumRawEvent.AppStartEvent(scenario = forge.anElementFrom(testScenarios()), eventTime = currentFakeTime())
+    }
+
+    private fun assertSessionStarted(previousSessionId: String, reason: RumSessionStartReason) {
+        val sessionId = testedScope.sessionId
+        assertThat(sessionId).isNotEqualTo(previousSessionId).isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(testedScope.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(testedScope.getRumContext().sessionStartReason).isEqualTo(reason)
+        verify(mockSessionEndedMetricDispatcher).startMetric(eq(sessionId), eq(reason), any(), any())
     }
 
     private fun currentFakeTime(): Time {

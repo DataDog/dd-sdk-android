@@ -1242,6 +1242,123 @@ internal class RumApplicationScopeTest {
         )
     }
 
+    @Test
+    fun `M renew session with INACTIVITY_TIMEOUT W handleEvent(AppStartEvent) {expired}`(
+        forge: Forge
+    ) {
+        // Given
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val expiredSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+
+        // When
+        handleEvent(appStartEvent(forge))
+
+        // Then
+        assertSessionStarted(previousSessionId = expiredSessionId, reason = RumSessionStartReason.INACTIVITY_TIMEOUT)
+        assertSessionKeptAfterNonInteractionEvent()
+    }
+
+    @Test
+    fun `M renew session with INACTIVITY_TIMEOUT W handleEvent(SdkInit) {foreground, expired}`(
+        forge: Forge
+    ) {
+        // Given
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val expiredSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+
+        // When
+        handleEvent(RumRawEvent.SdkInit(isAppInForeground = true, eventTime = currentFakeTime()))
+
+        // Then
+        assertSessionStarted(previousSessionId = expiredSessionId, reason = RumSessionStartReason.INACTIVITY_TIMEOUT)
+        assertSessionKeptAfterNonInteractionEvent()
+    }
+
+    @Test
+    fun `M renew session with BACKGROUND_LAUNCH W handleEvent(SdkInit) {background, expired, background tracking}`(
+        forge: Forge
+    ) {
+        // Given
+        initializeTestedScope(backgroundTrackingEnabled = true)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val expiredSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+
+        // When
+        handleEvent(RumRawEvent.SdkInit(isAppInForeground = false, eventTime = currentFakeTime()))
+
+        // Then
+        assertSessionStarted(previousSessionId = expiredSessionId, reason = RumSessionStartReason.BACKGROUND_LAUNCH)
+    }
+
+    @Test
+    fun `M renew session with INACTIVITY_TIMEOUT W handleEvent(StartView) {expired and timed out}`(
+        forge: Forge
+    ) {
+        // Given
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val expiredSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(SESSION_MAX_DURATION_MS)
+
+        // When
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // Then
+        assertSessionStarted(previousSessionId = expiredSessionId, reason = RumSessionStartReason.INACTIVITY_TIMEOUT)
+    }
+
+    @Test
+    fun `M keep the renewed session W handleEvent() {background launch, then non-interaction event}`(
+        forge: Forge
+    ) {
+        // Given
+        initializeTestedScope(backgroundTrackingEnabled = true)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        val fakeBackgroundEvent = forge.anElementFrom(
+            forge.addErrorEvent().copy(eventTime = currentFakeTime()),
+            forge.startResourceEvent().copy(eventTime = currentFakeTime())
+        )
+        handleEvent(fakeBackgroundEvent)
+        val renewedSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+
+        // When
+        handleEvent(RumRawEvent.WebViewEvent(currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        assertThat(context.sessionId).isEqualTo(renewedSessionId)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+    }
+
+    @Test
+    fun `M expire session W handleEvent() {max duration renewal from a non-interaction event, then inactivity}`(
+        forge: Forge
+    ) {
+        // Given
+        initializeTestedScope(backgroundTrackingEnabled = false)
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val timedOutSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+        handleEvent(RumRawEvent.SessionExpiryCheck(currentFakeTime()))
+        assertSessionStarted(previousSessionId = timedOutSessionId, reason = RumSessionStartReason.MAX_DURATION)
+        val renewedSessionId = activeSessionContext().sessionId
+        // The last interaction happened one step before the renewal: the session must expire one step after it,
+        // which it wouldn't if the renewal from a non-interaction event had refreshed the last interaction time
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+
+        // When
+        handleEvent(RumRawEvent.WebViewEvent(currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        assertThat(context.sessionId).isEqualTo(renewedSessionId)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.EXPIRED)
+    }
+
     private fun initializeTestedScope(backgroundTrackingEnabled: Boolean = fakeBackgroundTrackingEnabled) {
         testedScope = RumApplicationScope(
             applicationId = fakeApplicationId,
@@ -1320,6 +1437,29 @@ internal class RumApplicationScopeTest {
             advanceTimeByMs(KEEP_ALIVE_STEP_MS)
             handleEvent(forge.startActionEvent(continuous = false, eventTime = currentFakeTime()))
         }
+    }
+
+    private fun appStartEvent(forge: Forge): RumRawEvent.AppStartEvent {
+        return RumRawEvent.AppStartEvent(scenario = forge.anElementFrom(testScenarios()), eventTime = currentFakeTime())
+    }
+
+    private fun assertSessionStarted(previousSessionId: String, reason: RumSessionStartReason) {
+        val context = activeSessionContext()
+        assertThat(context.sessionId).isNotEqualTo(previousSessionId).isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(reason)
+        verify(mockDispatcher).startMetric(eq(context.sessionId), eq(reason), any(), any())
+    }
+
+    // The previous interaction is older than the inactivity timeout: a non-interaction event one step after the
+    // renewal keeps the session only if the renewal refreshed the last interaction time
+    private fun assertSessionKeptAfterNonInteractionEvent() {
+        val sessionId = activeSessionContext().sessionId
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+        handleEvent(RumRawEvent.WebViewEvent(currentFakeTime()))
+        val context = activeSessionContext()
+        assertThat(context.sessionId).isEqualTo(sessionId)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
     }
 
     private fun sessionReplayRenewedMessage(sessionId: String, keepSession: Boolean): Map<String, Any> {
