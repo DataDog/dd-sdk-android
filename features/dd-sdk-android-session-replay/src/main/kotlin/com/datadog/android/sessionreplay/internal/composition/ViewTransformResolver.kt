@@ -42,10 +42,11 @@ internal class ViewTransform(val matrix: FloatArray, val pixelBounds: GlobalBoun
 
     /**
      * Projects a local rectangle under any transform, or null when its corners cannot be bounded.
-     * A rectangle with inverted edges is empty and stays empty: sorting its corners would give it an area.
+     * A rectangle without an area, inverted edges included, is empty and stays empty: sorting its corners, or
+     * rotating a line, would give it one.
      */
     fun mapBoundingBox(bounds: GlobalBounds): GlobalBounds? =
-        if (bounds.width < 0 || bounds.height < 0) GlobalBounds(0, 0, 0, 0) else projectedBounds(matrix, bounds)
+        if (bounds.width <= 0 || bounds.height <= 0) GlobalBounds(0, 0, 0, 0) else projectedBounds(matrix, bounds)
 
     val isAxisAligned: Boolean
         get() = matrix[Matrix.MPERSP_0] == 0f && matrix[Matrix.MPERSP_1] == 0f &&
