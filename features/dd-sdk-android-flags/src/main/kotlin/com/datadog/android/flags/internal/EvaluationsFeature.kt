@@ -132,11 +132,37 @@ internal class EvaluationsFeature(
         telemetryTargetingKey: String? = context?.targetingKey,
         preparedTargetingKey: EvaluationTargetingKey? = null,
         features: Map<String, Any> = emptyMap()
+    ) = processEvaluationAt(
+        flagKey,
+        context,
+        variantKey,
+        allocationKey,
+        errorCode,
+        errorMessage,
+        observeFullEvaluationData,
+        telemetryTargetingKey,
+        preparedTargetingKey,
+        features,
+        sdkCore.timeProvider.getDeviceTimestampMillis()
+    )
+
+    internal fun processEvaluationAt(
+        flagKey: String,
+        context: EvaluationContext?,
+        variantKey: String?,
+        allocationKey: String?,
+        errorCode: String?,
+        errorMessage: String?,
+        observeFullEvaluationData: Boolean,
+        telemetryTargetingKey: String?,
+        preparedTargetingKey: EvaluationTargetingKey?,
+        features: Map<String, Any>,
+        evaluatedAtMs: Long
     ) {
         val processor = evaluationProcessor ?: return
         val currentDdContext = rumContext
 
-        processor.processEvaluation(
+        processor.processEvaluationAt(
             flagKey = flagKey,
             context = context,
             rumApplicationId = currentDdContext?.applicationId,
@@ -148,7 +174,8 @@ internal class EvaluationsFeature(
             observeFullEvaluationData = observeFullEvaluationData,
             telemetryTargetingKey = telemetryTargetingKey,
             preparedTargetingKey = preparedTargetingKey,
-            features = features
+            features = features,
+            evaluatedAtMs = evaluatedAtMs
         )
     }
 

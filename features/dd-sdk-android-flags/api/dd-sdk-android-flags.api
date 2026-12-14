@@ -1,3 +1,24 @@
+public abstract interface class com/datadog/android/flags/DatadogFlagTelemetryClient {
+	public abstract fun processOpenFeatureTelemetry (Lcom/datadog/android/flags/internal/model/DatadogFlagEvaluationDetails;Lcom/datadog/android/flags/model/EvaluationContext;)Ljava/lang/Boolean;
+	public abstract fun resolveForOpenFeature (Ljava/lang/String;Ljava/lang/Object;)Lcom/datadog/android/flags/DatadogOpenFeatureResolution;
+}
+
+public final class com/datadog/android/flags/DatadogOpenFeatureResolution {
+	public fun <init> (Lcom/datadog/android/flags/model/ResolutionDetails;Lcom/datadog/android/flags/model/EvaluationContext;Lcom/datadog/android/flags/internal/model/RoutedFeatureMaps;)V
+	public synthetic fun <init> (Lcom/datadog/android/flags/model/ResolutionDetails;Lcom/datadog/android/flags/model/EvaluationContext;Lcom/datadog/android/flags/internal/model/RoutedFeatureMaps;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/datadog/android/flags/model/ResolutionDetails;
+	public final fun component2 ()Lcom/datadog/android/flags/model/EvaluationContext;
+	public final fun component3 ()Lcom/datadog/android/flags/internal/model/RoutedFeatureMaps;
+	public final fun copy (Lcom/datadog/android/flags/model/ResolutionDetails;Lcom/datadog/android/flags/model/EvaluationContext;Lcom/datadog/android/flags/internal/model/RoutedFeatureMaps;)Lcom/datadog/android/flags/DatadogOpenFeatureResolution;
+	public static synthetic fun copy$default (Lcom/datadog/android/flags/DatadogOpenFeatureResolution;Lcom/datadog/android/flags/model/ResolutionDetails;Lcom/datadog/android/flags/model/EvaluationContext;Lcom/datadog/android/flags/internal/model/RoutedFeatureMaps;ILjava/lang/Object;)Lcom/datadog/android/flags/DatadogOpenFeatureResolution;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getContext ()Lcom/datadog/android/flags/model/EvaluationContext;
+	public final fun getDetails ()Lcom/datadog/android/flags/model/ResolutionDetails;
+	public final fun getFeatures ()Lcom/datadog/android/flags/internal/model/RoutedFeatureMaps;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class com/datadog/android/flags/EvaluationContextCallback {
 	public abstract fun onFailure (Ljava/lang/Throwable;)V
 	public abstract fun onSuccess ()V

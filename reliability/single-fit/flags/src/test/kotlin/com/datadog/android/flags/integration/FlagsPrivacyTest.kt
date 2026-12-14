@@ -20,6 +20,7 @@ import com.datadog.android.flags.integration.FlagsClientTest.Companion.createStu
 import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeConfigurator
 import com.datadog.android.flags.integration.tests.utils.FakeAssignment
 import com.datadog.android.flags.integration.tests.utils.bodyAsJson
+import com.datadog.android.flags.integration.tests.utils.getBooleanEvaluationWithHooks
 import com.datadog.android.flags.integration.tests.utils.httpResponse
 import com.datadog.android.flags.integration.tests.utils.precomputedAssignmentsBody
 import com.datadog.android.flags.model.EvaluationContext
@@ -441,9 +442,13 @@ internal class FlagsPrivacyTest {
 
         // When
         client.setEvaluationContext(EvaluationContext(TARGETING_KEY, attributes))
+        val openFeatureContext = ImmutableContext(
+            TARGETING_KEY,
+            attributes.mapValues { Value.String(it.value) }
+        )
         repeat(2) {
             if (fakeOpenFeature) {
-                val result = provider.getBooleanEvaluation("flag-0", false, null)
+                val result = provider.getBooleanEvaluationWithHooks("flag-0", false, openFeatureContext)
                 assertThat(result.value).isFalse()
                 assertThat(result.errorCode?.name).isEqualTo(expectedError)
                 assertThat(result.metadata.getBoolean("__dd_observe_full_evaluation_data")).isEqualTo(expectedConsent)

@@ -6,23 +6,17 @@
 
 package com.datadog.android.flags.openfeature.internal.exposure
 
+import com.datadog.android.flags.internal.model.RoutedFeatureMaps
+import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.tools.unit.forge.BaseConfigurator
 import dev.openfeature.kotlin.sdk.EvaluationMetadata
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
-import dev.openfeature.kotlin.sdk.Reason
-import dev.openfeature.kotlin.sdk.exceptions.ErrorCode
-import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 @ExtendWith(ForgeExtension::class)
 @ForgeConfiguration(BaseConfigurator::class)
@@ -32,222 +26,85 @@ internal class ExposureDecisionsTest {
     lateinit var fakeFlagKey: String
 
     @StringForgery
-    lateinit var fakeVariant: String
-
-    @StringForgery
     lateinit var fakeFeatureValue: String
 
-    private var recordCount = 0
-    private var decisionId = 0
     private val testedDecisions = ExposureDecisions()
+    private var decisionId = 0
 
     @Test
-    fun `M record once W complete() twice`(@BoolForgery fakeIsRecorded: Boolean) {
+    fun `M retain immutable root facts W register() + find()`() {
         // Given
         val metadata = newMetadata()
-        testedDecisions.register(metadata, emptyMap(), null, record(fakeIsRecorded))
+        val hook = mutableMapOf<String, Any>("holdout.key" to fakeFeatureValue)
+        val context = EvaluationContext("subject")
 
         // When
-        val first = testedDecisions.complete(details(metadata))
-        val second = testedDecisions.complete(details(metadata))
+        testedDecisions.register(
+            metadata,
+            RoutedFeatureMaps(publicHook = hook),
+            context,
+            isExposure = true,
+            cacheHit = false
+        )
+        hook.clear()
 
         // Then
-        assertThat(first).isEqualTo(fakeIsRecorded)
-        assertThat(second).isEqualTo(fakeIsRecorded)
-        assertThat(recordCount).isEqualTo(1)
+        val decision = checkNotNull(testedDecisions.find(details(metadata)))
+        assertThat(decision.hookFeatures).containsEntry("holdout.key", fakeFeatureValue)
+        assertThat(decision.context).isEqualTo(context)
+        assertThat(decision.isExposure).isTrue()
+        assertThat(decision.complete()).isFalse()
     }
 
     @Test
-    fun `M record nothing W complete() {failed evaluation}`() {
+    fun `M retain invocation context W register() {no routed features or exposure}`() {
         // Given
         val metadata = newMetadata()
-        testedDecisions.register(metadata, emptyMap(), null, record(false))
+        val context = EvaluationContext(fakeFlagKey)
 
         // When
-        val withErrorCode = testedDecisions.complete(details(metadata).copy(errorCode = ErrorCode.GENERAL))
-        val withErrorReason = testedDecisions.complete(details(metadata).copy(reason = Reason.ERROR.name))
+        testedDecisions.register(metadata, null, context, isExposure = false, cacheHit = null)
 
         // Then
-        assertThat(withErrorCode).isNull()
-        assertThat(withErrorReason).isNull()
-        assertThat(recordCount).isZero()
+        val decision = checkNotNull(testedDecisions.find(details(metadata)))
+        assertThat(decision.context).isEqualTo(context)
+        assertThat(decision.isExposure).isFalse()
+        assertThat(decision.complete()).isNull()
     }
 
     @Test
-    fun `M record once W complete() {two threads at once}`() {
-        // Given
-        val metadata = newMetadata()
-        val records = AtomicInteger()
-        val firstInside = CountDownLatch(1)
-        val bothInside = CountDownLatch(2)
-        testedDecisions.register(metadata, emptyMap(), null) {
-            records.incrementAndGet()
-            firstInside.countDown()
-            bothInside.countDown()
-            bothInside.await(1, TimeUnit.SECONDS)
-            false
-        }
-        val executor = Executors.newFixedThreadPool(2)
-
-        // When
-        val first = executor.submit<Boolean?> { testedDecisions.complete(details(metadata)) }
-        check(firstInside.await(5, TimeUnit.SECONDS))
-        val second = executor.submit<Boolean?> { testedDecisions.complete(details(metadata)) }
-        val verdicts = listOf(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS))
-        executor.shutdown()
-
-        // Then
-        assertThat(records.get()).isEqualTo(1)
-        assertThat(verdicts).containsExactly(false, false)
-    }
-
-    @Test
-    fun `M keep apart W complete() {metadata of another evaluation}`() {
-        // Given
-        testedDecisions.register(newMetadata(), emptyMap(), null, record(false))
-
-        // When
-        val result = testedDecisions.complete(details(newMetadata()))
-
-        // Then
-        assertThat(result).isNull()
-        assertThat(recordCount).isZero()
-    }
-
-    @Test
-    fun `M share the decision W complete() {other thread}`() {
-        // Given
-        val metadata = newMetadata()
-        testedDecisions.register(metadata, emptyMap(), null, record(true))
-        val executor = Executors.newSingleThreadExecutor()
-
-        // When
-        val result = AtomicReference<Boolean?>(null)
-        executor.submit { result.set(testedDecisions.complete(details(metadata))) }.get(5, TimeUnit.SECONDS)
-        executor.shutdown()
-        val repeated = testedDecisions.complete(details(metadata))
-
-        // Then
-        assertThat(result.get()).isTrue()
-        assertThat(repeated).isTrue()
-        assertThat(recordCount).isEqualTo(1)
-    }
-
-    @Test
-    fun `M survive more nested evaluations than the old ring buffer held W register() + complete()`() {
-        // Given
-        val outer = newMetadata()
-        testedDecisions.register(outer, mapOf("holdout.key" to fakeFeatureValue), null, record(false))
-
-        // When
-        val nested = List(OLD_RING_BUFFER_CAPACITY + 1) { newMetadata() }
-        nested.forEach { testedDecisions.register(it, emptyMap(), null, record(false)) }
-        val result = testedDecisions.complete(details(outer))
-
-        // Then
-        assertThat(result).isFalse()
-        assertThat(checkNotNull(testedDecisions.find(details(outer))).hookFeatures)
-            .isEqualTo(mapOf("holdout.key" to fakeFeatureValue))
-        assertThat(nested.map { testedDecisions.find(details(it)) }).doesNotContainNull()
-    }
-
-    @Test
-    fun `M store a decision without its metadata W register()`() {
-        // Given
-        val backingMap = HashMap<EvaluationMetadata, ExposureDecisions.Decision>()
-        val decisions = ExposureDecisions(backingMap)
-        val metadata = newMetadata()
-        val features = mutableMapOf<String, Any>("holdout.key" to fakeFeatureValue)
-
-        // When
-        decisions.register(metadata, features, null, record(false))
-        features.clear()
-
-        // Then
-        val stored = checkNotNull(backingMap[metadata])
-        assertThat(backingMap.keys).containsExactly(metadata)
-        assertThat(stored.hookFeatures).isEqualTo(mapOf("holdout.key" to fakeFeatureValue))
-        assertThat(stored.hookFeatures.values).doesNotContain(metadata)
-    }
-
-    @Test
-    fun `M keep its own copy of the features W register() {caller changes its map}`(
-        @StringForgery fakeChangedValue: String,
-        @StringForgery fakeExtraKey: String
-    ) {
-        // Given
-        val metadata = newMetadata()
-        val features = mutableMapOf<String, Any>("holdout.key" to fakeFeatureValue)
-        testedDecisions.register(metadata, features, null, record(false))
-
-        // When
-        features["holdout.key"] = fakeChangedValue
-        features[fakeExtraKey] = true
-
-        // Then
-        assertThat(checkNotNull(testedDecisions.find(details(metadata))).hookFeatures)
-            .isEqualTo(mapOf("holdout.key" to fakeFeatureValue))
-    }
-
-    @Test
-    fun `M report a non-exposure W complete() twice {stale evaluation}`() {
-        // Given
-        val metadata = newMetadata()
-        testedDecisions.register(metadata, emptyMap(), null) {
-            recordCount++
-            null
-        }
-
-        // When
-        val first = testedDecisions.complete(details(metadata))
-        val second = testedDecisions.complete(details(metadata))
-
-        // Then
-        assertThat(first).isNull()
-        assertThat(second).isNull()
-        assertThat(recordCount).isEqualTo(1)
-    }
-
-    @Test
-    fun `M keep hook features W register() + find() {no exposure}`() {
-        // Given
-        val metadata = newMetadata()
-        val features = mapOf("holdout.key" to fakeFeatureValue)
-
-        // When
-        testedDecisions.register(metadata, features, null, null)
-
-        // Then
-        assertThat(checkNotNull(testedDecisions.find(details(metadata))).hookFeatures).isEqualTo(features)
-        assertThat(testedDecisions.complete(details(metadata))).isNull()
-    }
-
-    @Test
-    fun `M keep nothing W register() {no features and no exposure}`() {
+    fun `M retain routed features W register() {not an exposure}`() {
         // Given
         val metadata = newMetadata()
 
         // When
-        testedDecisions.register(metadata, emptyMap(), null, null)
+        testedDecisions.register(
+            metadata,
+            RoutedFeatureMaps(evaluationEvent = mapOf("count.key" to fakeFeatureValue)),
+            null,
+            isExposure = false,
+            cacheHit = null
+        )
 
         // Then
-        assertThat(testedDecisions.find(details(metadata))).isNull()
+        val decision = checkNotNull(testedDecisions.find(details(metadata)))
+        assertThat(decision.isExposure).isFalse()
+        assertThat(decision.complete()).isNull()
+        assertThat(decision.routedFeatures?.evaluationEvent).containsEntry("count.key", fakeFeatureValue)
     }
 
-    private fun record(isRecorded: Boolean): () -> Boolean = {
-        recordCount++
-        isRecorded
+    @Test
+    fun `M keep apart W find() {metadata from another evaluation}`() {
+        // Given
+        testedDecisions.register(newMetadata(), null, null, isExposure = true, cacheHit = false)
+
+        // When / Then
+        assertThat(testedDecisions.find(details(newMetadata()))).isNull()
     }
 
     private fun newMetadata(): EvaluationMetadata = EvaluationMetadata.builder()
         .putInt("__dd_exposure_decision", ++decisionId)
         .build()
 
-    private fun details(metadata: EvaluationMetadata) =
-        FlagEvaluationDetails(fakeFlagKey, true, variant = fakeVariant, metadata = metadata)
-
-    private companion object {
-        // The decision store used to be a 16-entry ring buffer, which nested evaluations overflowed.
-        const val OLD_RING_BUFFER_CAPACITY = 16
-    }
+    private fun details(metadata: EvaluationMetadata) = FlagEvaluationDetails(fakeFlagKey, true, metadata = metadata)
 }

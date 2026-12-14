@@ -69,23 +69,30 @@ class FlagsRumIntegrationTest {
     @StringForgery
     lateinit var fakeTargetingKey: String
 
+    private var fakeFlagValue: Boolean = false
+
     @BeforeEach
     fun `set up`(forge: Forge) {
         stubSdkCore = createStubSdkCore(forge)
+        fakeFlagValue = forge.aBool()
         stubSdkCore.stubDataStore(Feature.FLAGS_FEATURE_NAME)
         stubSdkCore.stubNetworkResponses { request ->
             httpResponse(
                 request,
-                body = precomputedAssignmentsBody(
-                    mapOf(
-                        fakeFlagKey to FakeAssignment(
-                            variationType = "boolean",
-                            variationValue = forge.aBool(),
-                            variationKey = fakeVariationKey,
-                            allocationKey = forge.anAlphabeticalString()
+                body = JSONObject(
+                    precomputedAssignmentsBody(
+                        mapOf(
+                            fakeFlagKey to FakeAssignment(
+                                variationType = "boolean",
+                                variationValue = fakeFlagValue,
+                                variationKey = fakeVariationKey,
+                                allocationKey = forge.anAlphabeticalString()
+                            )
                         )
                     )
-                )
+                ).apply {
+                    getJSONObject("data").getJSONObject("attributes").put("observeFullEvaluationData", true)
+                }.toString()
             )
         }
     }
@@ -107,8 +114,8 @@ class FlagsRumIntegrationTest {
         // Then
         val lastViewEvent = lastViewEvent()
         assertThat(lastViewEvent.getJSONObject("view").getString("name")).isEqualTo(fakeViewName)
-        assertThat(lastViewEvent.getJSONObject("feature_flags").getString(fakeFlagKey))
-            .isEqualTo(fakeVariationKey)
+        assertThat(lastViewEvent.getJSONObject("feature_flags").getBoolean(fakeFlagKey))
+            .isEqualTo(fakeFlagValue)
     }
 
     @Test
@@ -138,7 +145,10 @@ class FlagsRumIntegrationTest {
         @StringForgery fakeViewName: String
     ) {
         // Given
-        stubSdkCore.stubNetworkResponses { httpResponse(it, body = FlagsObfuscationTest.readFixture(fixture)) }
+        val response = JSONObject(FlagsObfuscationTest.readFixture(fixture)).apply {
+            getJSONObject("data").getJSONObject("attributes").put("observeFullEvaluationData", true)
+        }
+        stubSdkCore.stubNetworkResponses { httpResponse(it, body = response.toString()) }
         val client = enableRumAndFlags(rumIntegrationEnabled = true)
         GlobalRumMonitor.get(stubSdkCore).startView(fakeViewKey, fakeViewName)
 
@@ -149,7 +159,7 @@ class FlagsRumIntegrationTest {
         // Then
         val flags = lastViewEvent().getJSONObject("feature_flags")
         assertThat(flags.keys().asSequence().toList()).containsExactly("flag")
-        assertThat(flags.getString("flag")).isEqualTo("variant")
+        assertThat(flags.getBoolean("flag")).isEqualTo(fixture == "encoded")
     }
 
     // region Internal

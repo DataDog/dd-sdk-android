@@ -22,9 +22,16 @@ import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.openfeature.asOpenFeatureProvider
 import com.datadog.android.privacy.TrackingConsent
+import dev.openfeature.kotlin.sdk.FeatureProvider
+import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
+import dev.openfeature.kotlin.sdk.FlagValueType
+import dev.openfeature.kotlin.sdk.Hook
+import dev.openfeature.kotlin.sdk.HookContext
 import dev.openfeature.kotlin.sdk.ImmutableContext
 import dev.openfeature.kotlin.sdk.OpenFeatureAPI
+import dev.openfeature.kotlin.sdk.ProviderEvaluation
 import dev.openfeature.kotlin.sdk.Value
+import dev.openfeature.kotlin.sdk.from
 import fr.xgouchet.elmyr.junit4.ForgeRule
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -53,6 +60,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import dev.openfeature.kotlin.sdk.EvaluationContext as OpenFeatureEvaluationContext
 
 /** Runs the SDK and provider on ART with real disk storage, scheduling and HTTP uploads. */
 @RunWith(Parameterized::class)
@@ -318,8 +326,9 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         val failure = updateNativeContext(key)
         if (useOpenFeature) {
             val provider = client.asOpenFeatureProvider()
-            assertTrue(provider.getBooleanEvaluation("enabled", false, null).value)
-            assertFalse(provider.getBooleanEvaluation("missing", false, null).value)
+            val context = ImmutableContext(key, mapOf("email" to Value.String(PRIVATE_CONTEXT)))
+            assertTrue(provider.getBooleanEvaluationWithHooks("enabled", false, context).value)
+            assertFalse(provider.getBooleanEvaluationWithHooks("missing", false, context).value)
         } else {
             assertTrue(booleanValue("enabled"))
             assertFalse(booleanValue("missing"))
@@ -412,6 +421,20 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         OpenFeatureAPI.getClient().getIntegerValue(key, 0)
     } else {
         client.resolveIntValue(key, 0)
+    }
+
+    /** Runs the provider's final hooks exactly as the OpenFeature client does. */
+    @Suppress("UNCHECKED_CAST")
+    private fun FeatureProvider.getBooleanEvaluationWithHooks(
+        key: String,
+        defaultValue: Boolean,
+        context: OpenFeatureEvaluationContext
+    ): ProviderEvaluation<Boolean> {
+        val evaluation = getBooleanEvaluation(key, defaultValue, context)
+        val hookContext = HookContext(key, FlagValueType.BOOLEAN, defaultValue, context, null, metadata)
+        val details = FlagEvaluationDetails.from(evaluation, key)
+        hooks.forEach { (it as Hook<Boolean>).finallyAfter(hookContext, details, emptyMap()) }
+        return evaluation
     }
 
     private fun flushOnStop() {

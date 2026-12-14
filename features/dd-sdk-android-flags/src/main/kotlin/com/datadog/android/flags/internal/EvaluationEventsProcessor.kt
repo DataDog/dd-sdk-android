@@ -54,9 +54,40 @@ internal class EvaluationEventsProcessor(
         telemetryTargetingKey: String? = context?.targetingKey,
         preparedTargetingKey: EvaluationTargetingKey? = null,
         features: Map<String, Any> = emptyMap()
+    ) = processEvaluationAt(
+        flagKey,
+        context,
+        rumApplicationId,
+        rumViewName,
+        variantKey,
+        allocationKey,
+        errorCode,
+        errorMessage,
+        observeFullEvaluationData,
+        telemetryTargetingKey,
+        preparedTargetingKey,
+        features,
+        timeProvider.getDeviceTimestampMillis()
+    )
+
+    @Suppress("LongParameterList")
+    fun processEvaluationAt(
+        flagKey: String,
+        context: EvaluationContext?,
+        rumApplicationId: String?,
+        rumViewName: String?,
+        variantKey: String?,
+        allocationKey: String?,
+        errorCode: String?,
+        errorMessage: String?,
+        observeFullEvaluationData: Boolean,
+        telemetryTargetingKey: String?,
+        preparedTargetingKey: EvaluationTargetingKey?,
+        features: Map<String, Any>,
+        evaluatedAtMs: Long
     ) {
         val drainedEvents = aggregator.record(
-            timestamp = timeProvider.getDeviceTimestampMillis(),
+            timestamp = evaluatedAtMs,
             flagKey = flagKey,
             context = context,
             rumApplicationId = rumApplicationId,

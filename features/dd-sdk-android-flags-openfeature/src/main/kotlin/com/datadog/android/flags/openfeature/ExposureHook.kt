@@ -33,9 +33,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * is a non-exposure.
  *
  * The callback runs for evaluations of a [DatadogFlagsProvider], set as the OpenFeature provider or wrapped by a
- * provider that returns its `metadata`. A wrapping provider also returns the Datadog provider's `hooks`, which
- * record every exposure; a wrapper that drops them records an exposure when this callback runs. Composed
- * providers such as `MultiProvider` skip provider hooks, so the SDK records no exposures under them.
+ * provider that returns its `metadata`. A wrapping provider must also return the Datadog provider's `hooks`, which
+ * own Datadog telemetry emission. A wrapper that drops provider hooks can still invoke this BYOL callback from the
+ * retained metadata, but the SDK records no telemetry under it. Composed providers such as `MultiProvider` also
+ * skip provider hooks, so the SDK records no telemetry under them.
  *
  * An exception from the callback does not affect the evaluation. The first one is logged as a warning,
  * later ones at debug level. An `Error` from the callback reaches the caller of the evaluation, with the exposure

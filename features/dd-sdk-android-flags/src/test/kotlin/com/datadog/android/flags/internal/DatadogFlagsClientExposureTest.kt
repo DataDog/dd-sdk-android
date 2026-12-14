@@ -19,6 +19,7 @@ import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
@@ -105,6 +106,7 @@ internal class DatadogFlagsClientExposureTest {
             allocationKey = forge.anAlphabeticalString(),
             variationKey = forge.anAlphabeticalString(),
             extraLogging = JSONObject(),
+            reason = ResolutionReason.TARGETING_MATCH.name,
             doLog = true,
             serialId = forge.aLong(min = 0L, max = Int.MAX_VALUE.toLong())
         )
@@ -197,7 +199,7 @@ internal class DatadogFlagsClientExposureTest {
         testedClient.resolve(fakeFlagKey, false)
 
         // Then
-        verify(mockEvaluationsFeature).processEvaluation(
+        verify(mockEvaluationsFeature).processEvaluationAt(
             flagKey = eq(fakeFlagKey),
             context = eq(fakeContext),
             variantKey = eq(fakeFlag.variationKey),
@@ -207,7 +209,8 @@ internal class DatadogFlagsClientExposureTest {
             observeFullEvaluationData = eq(false),
             telemetryTargetingKey = eq(fakeContext.targetingKey),
             preparedTargetingKey = anyOrNull(),
-            features = eq(mapOf("evaluation" to fakeEvaluationValue))
+            features = eq(mapOf("evaluation" to fakeEvaluationValue)),
+            evaluatedAtMs = eq(0L)
         )
     }
 
@@ -220,7 +223,21 @@ internal class DatadogFlagsClientExposureTest {
         testedClient.resolve(fakeFlagKey, false)
 
         // Then
-        verify(mockProcessor).processEvent(fakeFlagKey, fakeContext, fakeFlag)
+        verify(mockProcessor).isExposureRecorded(
+            fakeFlagKey,
+            fakeContext,
+            fakeFlag.allocationKey,
+            fakeFlag.variationKey,
+            fakeFlag.serialId
+        )
+        verify(mockProcessor).admitExposure(
+            fakeFlagKey,
+            fakeContext,
+            fakeFlag.allocationKey,
+            fakeFlag.variationKey,
+            fakeFlag.serialId,
+            emptyMap()
+        )
     }
 
     @Test
@@ -399,7 +416,7 @@ internal class DatadogFlagsClientExposureTest {
         // Then
         assertThat(result.details.errorCode).isEqualTo(ErrorCode.TYPE_MISMATCH)
         assertThat(result.recordExposure as Any?).isNull()
-        verify(mockEvaluationsFeature).processEvaluation(
+        verify(mockEvaluationsFeature).processEvaluationAt(
             eq(fakeFlagKey),
             eq(fakeContext),
             isNull(),
@@ -409,7 +426,8 @@ internal class DatadogFlagsClientExposureTest {
             eq(false),
             anyOrNull(),
             anyOrNull(),
-            eq(emptyMap())
+            eq(emptyMap()),
+            eq(0L)
         )
         verifyNoInteractions(mockProcessor)
     }

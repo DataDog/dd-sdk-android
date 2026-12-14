@@ -6,6 +6,7 @@
 
 package com.datadog.android.flags.openfeature.internal.exposure
 
+import com.datadog.android.flags.internal.model.RoutedFeatureMaps
 import com.datadog.android.flags.model.EvaluationContext
 import dev.openfeature.kotlin.sdk.EvaluationMetadata
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
@@ -26,47 +27,42 @@ internal class ExposureDecisions(
 ) {
 
     /**
-     * @param features the `HOOK` features of the selected split. The decision keeps its own copy.
-     * @param context the context of the assignment that was evaluated.
-     * @param recordExposure records the exposure and returns whether it was already recorded, or null when the
-     * evaluation turned stale. It is null for a non-exposure.
+     * Carries only immutable root decision data that OpenFeature's non-iterable metadata API cannot reconstruct.
+     * Emission and cache mutation belong exclusively to the provider final hook.
      */
     internal class Decision(
-        features: Map<String, Any>,
+        features: RoutedFeatureMaps?,
         val context: EvaluationContext?,
-        private val recordExposure: (() -> Boolean?)?
+        val isExposure: Boolean,
+        val cacheHit: Boolean?
     ) {
-        val hookFeatures: Map<String, Any> = features.toMap()
+        val routedFeatures: RoutedFeatureMaps? = features?.copy(
+            publicHook = features.publicHook?.toMap(),
+            exposureEvent = features.exposureEvent?.toMap(),
+            evaluationEvent = features.evaluationEvent?.toMap()
+        )
+        val hookFeatures: Map<String, Any> = routedFeatures?.publicHook.orEmpty()
+        private var effectiveCacheHit: Boolean? = cacheHit
 
-        private var isCompleted = false
-        private var isRecorded: Boolean? = null
-
-        val isExposure: Boolean
-            get() = recordExposure != null
+        fun updateCacheHit(cacheHit: Boolean?) {
+            effectiveCacheHit = cacheHit
+        }
 
         /**
-         * Records the exposure on the first call.
+         * Returns the captured cache verdict without recording an exposure.
          * @return whether it was already recorded, or null for a non-exposure or a stale evaluation.
          */
-        @Synchronized
-        fun complete(): Boolean? {
-            val record = recordExposure ?: return null
-            if (!isCompleted) {
-                isRecorded = record()
-                isCompleted = true
-            }
-            return isRecorded
-        }
+        fun complete(): Boolean? = effectiveCacheHit.takeIf { isExposure }
     }
 
     fun register(
         metadata: EvaluationMetadata,
-        hookFeatures: Map<String, Any>,
+        features: RoutedFeatureMaps?,
         context: EvaluationContext?,
-        recordExposure: (() -> Boolean?)?
+        isExposure: Boolean,
+        cacheHit: Boolean?
     ) {
-        if (hookFeatures.isEmpty() && recordExposure == null) return
-        val decision = Decision(hookFeatures, context, recordExposure)
+        val decision = Decision(features, context, isExposure, cacheHit)
         synchronized(decisions) { decisions[metadata] = decision }
     }
 

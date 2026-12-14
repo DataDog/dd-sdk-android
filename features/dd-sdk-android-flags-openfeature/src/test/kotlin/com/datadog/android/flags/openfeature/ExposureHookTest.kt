@@ -7,6 +7,7 @@
 package com.datadog.android.flags.openfeature
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.flags.internal.model.RoutedFeatureMaps
 import com.datadog.android.flags.openfeature.internal.exposure.DatadogProviderMetadata
 import com.datadog.android.flags.openfeature.internal.exposure.ExposureDecisions
 import com.datadog.tools.unit.forge.BaseConfigurator
@@ -140,12 +141,8 @@ internal class ExposureHookTest {
     @Test
     fun `M report no exposure W finallyAfter() {failed evaluation}`() {
         // Given
-        var recorded = false
         val metadata = exposureMetadata(provisionalIsRecorded = false)
-        decisions.register(metadata, emptyMap(), null) {
-            recorded = true
-            false
-        }
+        decisions.register(metadata, null, null, isExposure = true, cacheHit = false)
         val details =
             FlagEvaluationDetails<Any>(
                 fakeFlagKey,
@@ -163,7 +160,6 @@ internal class ExposureHookTest {
         assertThat(evaluation.isExposure).isFalse()
         assertThat(evaluation.shouldSend()).isFalse()
         assertThat(evaluation.isCacheHit).isFalse()
-        assertThat(recorded).isFalse()
     }
 
     @Test
@@ -205,7 +201,7 @@ internal class ExposureHookTest {
         val metadata = exposureMetadata(false)
         val assignmentContext =
             DatadogEvaluationContext(fakeAssignmentKey, mapOf(fakeAttributeKey to fakeAttributeValue))
-        decisions.register(metadata, emptyMap(), assignmentContext) { false }
+        decisions.register(metadata, null, assignmentContext, isExposure = true, cacheHit = false)
         val details = FlagEvaluationDetails<Any>(fakeFlagKey, true, fakeVariant, metadata = metadata)
 
         // When
@@ -223,7 +219,7 @@ internal class ExposureHookTest {
     fun `M report a non-exposure W finallyAfter() {stale evaluation}`() {
         // Given
         val metadata = exposureMetadata(false)
-        decisions.register(metadata, emptyMap(), null) { null }
+        decisions.register(metadata, null, null, isExposure = false, cacheHit = null)
         val details = FlagEvaluationDetails<Any>(fakeFlagKey, true, fakeVariant, metadata = metadata)
 
         // When
@@ -348,7 +344,13 @@ internal class ExposureHookTest {
         features: Map<String, Any> = emptyMap()
     ): FlagEvaluationDetails<Any> {
         val metadata = exposureMetadata(provisionalIsRecorded)
-        decisions.register(metadata, features, null) { isRecorded }
+        decisions.register(
+            metadata,
+            RoutedFeatureMaps(publicHook = features),
+            null,
+            isExposure = true,
+            cacheHit = isRecorded
+        )
         return FlagEvaluationDetails(fakeFlagKey, true, fakeVariant, metadata = metadata)
     }
 

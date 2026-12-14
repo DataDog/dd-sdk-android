@@ -1,3 +1,8 @@
+interface com.datadog.android.flags.DatadogFlagTelemetryClient
+  fun <T: Any> resolveForOpenFeature(flagKey: String, defaultValue: T): DatadogOpenFeatureResolution<T>
+  fun processOpenFeatureTelemetry(details: com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails<*>, context: com.datadog.android.flags.model.EvaluationContext): Boolean?
+data class com.datadog.android.flags.DatadogOpenFeatureResolution<T: Any>
+  constructor(details: com.datadog.android.flags.model.ResolutionDetails<T>, context: com.datadog.android.flags.model.EvaluationContext? = null, features: com.datadog.android.flags.internal.model.RoutedFeatureMaps? = null)
 interface com.datadog.android.flags.EvaluationContextCallback
   fun onSuccess()
   fun onFailure(error: Throwable)

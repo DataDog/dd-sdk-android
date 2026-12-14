@@ -7,21 +7,25 @@
 package com.datadog.android.flags.openfeature
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.flags.DatadogFlagTelemetryClient
+import com.datadog.android.flags.DatadogOpenFeatureResolution
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsInvalidContextException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags._FlagsInternalProxy
+import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
+import com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails
+import com.datadog.android.flags.internal.model.RoutedFeatureMaps
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.openfeature.internal.ContextUpdateOutcome
 import com.datadog.android.flags.openfeature.internal.adapters.convertToValue
-import com.datadog.android.flags.openfeature.internal.adapters.hookFeatures
 import com.datadog.android.flags.openfeature.internal.adapters.toDatadogEvaluationContext
 import com.datadog.android.flags.openfeature.internal.adapters.toEvaluationMetadata
 import com.datadog.android.flags.openfeature.internal.adapters.toOpenFeatureErrorCode
 import com.datadog.android.flags.openfeature.internal.adapters.toProviderEvaluation
 import com.datadog.android.flags.openfeature.internal.exposure.DatadogProviderMetadata
-import com.datadog.android.flags.openfeature.internal.exposure.ExposureAdmissionHook
+import com.datadog.android.flags.openfeature.internal.exposure.DatadogTelemetryHook
 import com.datadog.android.flags.openfeature.internal.exposure.ExposureDecisions
 import com.datadog.android.flags.openfeature.internal.exposure.ExposureMetadata
 import com.datadog.android.flags.openfeature.internal.setEvaluationContextSuspend
@@ -104,13 +108,47 @@ class DatadogFlagsProvider private constructor(
     private val experimentationOptOutEnabled = _FlagsInternalProxy(flagsClient).isExperimentationOptOutEnabled()
     private val evaluationTelemetryOptOutParameterEnabled =
         _FlagsInternalProxy(flagsClient).isEvaluationTelemetryOptOutParameterEnabled()
+    private var telemetryClient = (flagsClient as? DatadogFlagTelemetryClient) ?: object : DatadogFlagTelemetryClient {
+        override fun <T : Any> resolveForOpenFeature(
+            flagKey: String,
+            defaultValue: T
+        ): DatadogOpenFeatureResolution<T> {
+            val details = flagsClient.resolve(flagKey, defaultValue)
+            val publicHookFeatures = details.flagMetadata.entries.mapNotNull { (key, value) ->
+                key.removePrefix(PUBLIC_HOOK_FEATURE_PREFIX)
+                    .takeIf { it != key }
+                    ?.let { it to value }
+            }.toMap().takeIf { it.isNotEmpty() }
+            return DatadogOpenFeatureResolution(
+                details = details,
+                features = publicHookFeatures?.let { RoutedFeatureMaps(publicHook = it) }
+            )
+        }
+
+        override fun processOpenFeatureTelemetry(
+            details: DatadogFlagEvaluationDetails<*>,
+            context: DatadogEvaluationContext
+        ): Boolean? = null
+    }
+    private var telemetryEnabled = flagsClient is DatadogFlagTelemetryClient
 
     private val exposureDecisions = ExposureDecisions()
     private val nextDecisionId = AtomicInteger(0)
 
     override val metadata: ProviderMetadata = DatadogProviderMetadata(PROVIDER_NAME, exposureDecisions, internalLogger)
 
-    override val hooks: List<Hook<*>> = listOf(ExposureAdmissionHook(exposureDecisions))
+    @Suppress("UnsafeThirdPartyFunctionCall") // listOf only constructs the immutable provider hook list.
+    override val hooks: List<Hook<*>> by lazy {
+        listOf(
+            DatadogTelemetryHook(
+                telemetryClient,
+                exposureDecisions,
+                experimentationOptOutEnabled,
+                internalLogger,
+                telemetryEnabled
+            )
+        )
+    }
 
     /**
      * Initializes the provider with the given evaluation context.
@@ -192,7 +230,7 @@ class DatadogFlagsProvider private constructor(
 
     private fun evaluateObject(key: String, defaultValue: Value): ProviderEvaluation<Value> {
         // Use sentinel to avoid unnecessary conversion of user's default value
-        val resolution = _FlagsInternalProxy(flagsClient).resolveDeferringExposure(key, SENTINEL_DEFAULT_MAP)
+        val resolution = telemetryClient.resolveForOpenFeature(key, SENTINEL_DEFAULT_MAP)
         val resolutionDetails = resolution.details
 
         // If we got the sentinel back (via reference equality), return the user's original default
@@ -204,8 +242,8 @@ class DatadogFlagsProvider private constructor(
                 reason = resolutionDetails.reason?.name,
                 errorCode = resolutionDetails.errorCode?.toOpenFeatureErrorCode(),
                 errorMessage = resolutionDetails.errorMessage,
-                metadata = resolutionDetails.flagMetadata.toEvaluationMetadata()
-            )
+                metadata = decisionMetadata(resolution).toEvaluationMetadata()
+            ).also { register(it, resolution) }
         }
 
         val resultValue: Value = Value.Structure(
@@ -284,34 +322,30 @@ class DatadogFlagsProvider private constructor(
     }
 
     private fun <T : Any> evaluate(key: String, defaultValue: T): ProviderEvaluation<T> {
-        val resolution = _FlagsInternalProxy(flagsClient).resolveDeferringExposure(key, defaultValue)
+        val resolution = telemetryClient.resolveForOpenFeature(key, defaultValue)
         return resolution.details.copy(flagMetadata = decisionMetadata(resolution)).toProviderEvaluation()
             .also { register(it, resolution) }
     }
 
     // A decision id makes each evaluation's metadata unique, so it can key the evaluation's decision.
-    private fun decisionMetadata(resolution: _FlagsInternalProxy.DeferredExposureResolution<*>): Map<String, Any> {
+    private fun decisionMetadata(resolution: DatadogOpenFeatureResolution<*>): Map<String, Any> {
         val metadata = resolution.details.flagMetadata
-        return if (hasDecision(resolution)) {
-            metadata + (ExposureMetadata.DECISION_ID to nextDecisionId.incrementAndGet())
-        } else {
-            metadata
-        }
+        return metadata + (ExposureMetadata.DECISION_ID to nextDecisionId.incrementAndGet())
     }
-
-    private fun hasDecision(resolution: _FlagsInternalProxy.DeferredExposureResolution<*>): Boolean =
-        resolution.recordExposure != null || resolution.details.hookFeatures().isNotEmpty()
 
     private fun register(
         evaluation: ProviderEvaluation<*>,
-        resolution: _FlagsInternalProxy.DeferredExposureResolution<*>
+        resolution: DatadogOpenFeatureResolution<*>
     ) {
-        if (!hasDecision(resolution)) return
         exposureDecisions.register(
             evaluation.metadata,
-            resolution.details.hookFeatures(),
+            resolution.features,
             resolution.context,
-            resolution.recordExposure
+            isExposure = resolution.details.flagMetadata
+                .containsKey(DatadogEvaluationMetadata.EXPOSURE_CACHE_HIT),
+            cacheHit = resolution.details.flagMetadata[
+                DatadogEvaluationMetadata.EXPOSURE_CACHE_HIT
+            ] as? Boolean
         )
     }
 
@@ -479,6 +513,7 @@ class DatadogFlagsProvider private constructor(
     }
 
     companion object {
+        private const val PUBLIC_HOOK_FEATURE_PREFIX = "__dd_feature."
         private const val PROVIDER_NAME = "Datadog Feature Flags Provider"
         private const val EVALUATION_TELEMETRY_OPT_OUT = "dd_evaluation_telemetry_opt_out"
 
@@ -495,9 +530,14 @@ class DatadogFlagsProvider private constructor(
         internal fun wrap(
             flagsClient: FlagsClient,
             internalLogger: InternalLogger,
+            telemetryClient: DatadogFlagTelemetryClient? = null,
             timeProvider: TimeProvider = DefaultTimeProvider()
-        ): DatadogFlagsProvider = DatadogFlagsProvider(flagsClient, internalLogger).also {
-            it.timeProvider = timeProvider
+        ): DatadogFlagsProvider = DatadogFlagsProvider(flagsClient, internalLogger).also { provider ->
+            provider.timeProvider = timeProvider
+            if (telemetryClient != null) {
+                provider.telemetryClient = telemetryClient
+                provider.telemetryEnabled = true
+            }
         }
     }
 }

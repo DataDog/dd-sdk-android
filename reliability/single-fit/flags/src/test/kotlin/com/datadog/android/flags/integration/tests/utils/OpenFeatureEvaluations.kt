@@ -6,6 +6,7 @@
 
 package com.datadog.android.flags.integration.tests.utils
 
+import dev.openfeature.kotlin.sdk.EvaluationContext
 import dev.openfeature.kotlin.sdk.FeatureProvider
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
 import dev.openfeature.kotlin.sdk.FlagValueType
@@ -21,10 +22,11 @@ import dev.openfeature.kotlin.sdk.from
 @Suppress("UNCHECKED_CAST")
 internal fun FeatureProvider.getBooleanEvaluationWithHooks(
     key: String,
-    defaultValue: Boolean
+    defaultValue: Boolean,
+    context: EvaluationContext? = null
 ): ProviderEvaluation<Boolean> {
-    val evaluation = getBooleanEvaluation(key, defaultValue, null)
-    val hookContext = HookContext(key, FlagValueType.BOOLEAN, defaultValue, null, null, metadata)
+    val evaluation = getBooleanEvaluation(key, defaultValue, context)
+    val hookContext = HookContext(key, FlagValueType.BOOLEAN, defaultValue, context, null, metadata)
     val details = FlagEvaluationDetails.from(evaluation, key)
     hooks.forEach { (it as Hook<Boolean>).finallyAfter(hookContext, details, emptyMap()) }
     return evaluation

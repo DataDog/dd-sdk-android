@@ -493,7 +493,7 @@ internal class DatadogFlagsClientTest {
         }
         val contextCaptor = argumentCaptor<EvaluationContext>()
         val identityCaptor = argumentCaptor<EvaluationTargetingKey>()
-        verify(mockEvaluationsFeature, times(2)).processEvaluation(
+        verify(mockEvaluationsFeature, times(2)).processEvaluationAt(
             eq(fakeJsonKey),
             contextCaptor.capture(),
             isNull(),
@@ -503,7 +503,8 @@ internal class DatadogFlagsClientTest {
             eq(expectedConsent),
             eq(fakeRequestedContext.targetingKey),
             identityCaptor.capture(),
-            eq(emptyMap())
+            eq(emptyMap()),
+            any()
         )
         assertThat(contextCaptor.allValues).containsExactly(fakeRequestedContext, fakeRequestedContext)
         assertThat(identityCaptor.firstValue.value).isEqualTo(
@@ -574,6 +575,7 @@ internal class DatadogFlagsClientTest {
         val fakeBooleanFlag = forge.getForgery<PrecomputedFlag>().copy(
             variationType = "boolean",
             variationValue = "true",
+            reason = "TARGETING_MATCH",
             observeFullEvaluationData = !fakeConsent
         )
         val fakeInvalidFlag = fakeBooleanFlag.copy(variationType = "object", variationValue = "{invalid")
@@ -605,10 +607,10 @@ internal class DatadogFlagsClientTest {
         val errorCaptor = argumentCaptor<String>()
         val messageCaptor = argumentCaptor<String>()
         val identityCaptor = argumentCaptor<EvaluationTargetingKey>()
-        verify(mockEvaluationsFeature, times(4)).processEvaluation(
+        verify(mockEvaluationsFeature, times(4)).processEvaluationAt(
             keyCaptor.capture(), eq(fakeContext), variantCaptor.capture(), allocationCaptor.capture(),
             errorCaptor.capture(), messageCaptor.capture(), eq(fakeConsent), eq(fakeContext.targetingKey),
-            identityCaptor.capture(), eq(emptyMap())
+            identityCaptor.capture(), eq(emptyMap()), any()
         )
         assertThat(keyCaptor.allValues).containsExactly("assigned", "assigned", "invalid", "missing")
         assertThat(variantCaptor.allValues).containsExactly(fakeBooleanFlag.variationKey, null, null, null)
@@ -649,10 +651,10 @@ internal class DatadogFlagsClientTest {
             isNull(), isNull(), eq(false), eq(fakeContext.targetingKey), bridgeIdentityCaptor.capture(), eq(emptyMap())
         )
         val missingIdentityCaptor = argumentCaptor<EvaluationTargetingKey>()
-        verify(mockEvaluationsFeature).processEvaluation(
+        verify(mockEvaluationsFeature).processEvaluationAt(
             eq(fakeFlagKey), isNull(), isNull(), isNull(), eq("PROVIDER_NOT_READY"),
             eq("Provider not ready - call setEvaluationContext() before resolving flags"),
-            eq(false), isNull(), missingIdentityCaptor.capture(), eq(emptyMap())
+            eq(false), isNull(), missingIdentityCaptor.capture(), eq(emptyMap()), any()
         )
         assertThat(missingIdentityCaptor.firstValue.value).isNull()
         assertThat(bridgeIdentityCaptor.firstValue.value)
@@ -818,13 +820,53 @@ internal class DatadogFlagsClientTest {
             "__dd_telemetry_policy.evaluations",
             if (enabled) "ANONYMOUS" else "PSEUDONYMOUS"
         )
-        verify(mockProcessor, times(2)).processEvent(fakeKey, fakeContext, fakeFlag)
+        verify(mockProcessor, times(2)).isExposureRecorded(
+            fakeKey,
+            fakeContext,
+            fakeFlag.allocationKey,
+            fakeFlag.variationKey,
+            fakeFlag.serialId
+        )
+        verify(mockProcessor, times(2)).admitExposure(
+            fakeKey,
+            fakeContext,
+            fakeFlag.allocationKey,
+            fakeFlag.variationKey,
+            fakeFlag.serialId,
+            emptyMap()
+        )
         verify(mockEvaluationsManager, times(3)).checkAge()
         verifyNoMoreInteractions(mockEvaluationsManager)
+        verify(mockRumEvaluationLogger, times(2)).logEvaluation(fakeKey, true)
         if (enabled) {
-            verifyNoInteractions(mockRumEvaluationLogger, mockEvaluationsFeature)
+            verify(mockEvaluationsFeature).processEvaluationAt(
+                fakeKey,
+                null,
+                fakeFlag.variationKey,
+                fakeFlag.allocationKey,
+                null,
+                null,
+                false,
+                null,
+                null,
+                emptyMap(),
+                fakeTimestampMs
+            )
+            verify(mockEvaluationsFeature).processEvaluationAt(
+                fakeKey,
+                null,
+                fakeFlag.variationKey,
+                fakeFlag.allocationKey,
+                null,
+                null,
+                false,
+                null,
+                null,
+                emptyMap(),
+                fakeTimestampMs + 1
+            )
         } else {
-            verify(mockEvaluationsFeature, times(2)).processEvaluation(
+            verify(mockEvaluationsFeature).processEvaluationAt(
                 fakeKey,
                 fakeContext,
                 fakeFlag.variationKey,
@@ -833,7 +875,22 @@ internal class DatadogFlagsClientTest {
                 null,
                 false,
                 fakeContext.targetingKey,
-                EvaluationTargetingKey.create(fakeContext.targetingKey, false)
+                EvaluationTargetingKey.create(fakeContext.targetingKey, false),
+                emptyMap(),
+                fakeTimestampMs
+            )
+            verify(mockEvaluationsFeature).processEvaluationAt(
+                fakeKey,
+                fakeContext,
+                fakeFlag.variationKey,
+                fakeFlag.allocationKey,
+                null,
+                null,
+                false,
+                fakeContext.targetingKey,
+                EvaluationTargetingKey.create(fakeContext.targetingKey, false),
+                emptyMap(),
+                fakeTimestampMs + 1
             )
         }
     }
@@ -1127,6 +1184,7 @@ internal class DatadogFlagsClientTest {
         val fakeFlag = forge.getForgery<PrecomputedFlag>().copy(
             variationType = VariationType.BOOLEAN.value,
             variationValue = fakeFlagValue.toString(),
+            reason = ResolutionReason.TARGETING_MATCH.name,
             doLog = true
         )
         val fakeEvaluationContext = EvaluationContext(
@@ -1141,10 +1199,7 @@ internal class DatadogFlagsClientTest {
 
         // Then
         assertThat(result).isEqualTo(fakeFlagValue)
-        verify(mockRumEvaluationLogger).logEvaluation(
-            flagKey = fakeFlagKey,
-            value = fakeFlag.variationKey
-        )
+        verify(mockRumEvaluationLogger).logEvaluation(fakeFlagKey, fakeFlagValue)
     }
 
     // endregion
@@ -2133,7 +2188,7 @@ internal class DatadogFlagsClientTest {
         assertThat(result.errorCode).isEqualTo(ErrorCode.FLAG_NOT_FOUND)
 
         // Verify error evaluation was tracked
-        verify(mockEvaluationsFeature).processEvaluation(
+        verify(mockEvaluationsFeature).processEvaluationAt(
             flagKey = eq(fakeFlagKey),
             context = eq(fakeContext),
             variantKey = isNull(),
@@ -2143,7 +2198,8 @@ internal class DatadogFlagsClientTest {
             observeFullEvaluationData = eq(false),
             telemetryTargetingKey = eq(fakeContext.targetingKey),
             preparedTargetingKey = eq(EvaluationTargetingKey.create(fakeContext.targetingKey, false)),
-            features = eq(emptyMap())
+            features = eq(emptyMap()),
+            evaluatedAtMs = any()
         )
     }
 
@@ -2156,6 +2212,7 @@ internal class DatadogFlagsClientTest {
         val fakeFlag = forge.getForgery<PrecomputedFlag>().copy(
             variationType = VariationType.STRING.value,
             variationValue = fakeFlagValue,
+            reason = ResolutionReason.TARGETING_MATCH.name,
             doLog = true
         )
         val fakeContext = EvaluationContext(
@@ -2171,10 +2228,20 @@ internal class DatadogFlagsClientTest {
         // Then
         assertThat(result.value).isEqualTo(fakeFlagValue)
         // Verify exposure tracked for successful resolution
-        verify(mockProcessor).processEvent(
-            flagKey = eq(fakeFlagKey),
-            context = eq(fakeContext),
-            data = eq(fakeFlag)
+        verify(mockProcessor).isExposureRecorded(
+            fakeFlagKey,
+            fakeContext,
+            fakeFlag.allocationKey,
+            fakeFlag.variationKey,
+            fakeFlag.serialId
+        )
+        verify(mockProcessor).admitExposure(
+            fakeFlagKey,
+            fakeContext,
+            fakeFlag.allocationKey,
+            fakeFlag.variationKey,
+            fakeFlag.serialId,
+            emptyMap()
         )
     }
 
