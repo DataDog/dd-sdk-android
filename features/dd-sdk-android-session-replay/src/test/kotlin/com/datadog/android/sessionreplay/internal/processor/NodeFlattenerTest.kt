@@ -28,6 +28,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
@@ -459,38 +460,26 @@ internal class NodeFlattenerTest {
     }
 
     @Test
-    fun `M not have ConcurrentModificationException W modifying nodes concurrently`(forge: Forge) {
+    fun `M not have ConcurrentModificationException W flattenNode() { node wireframes modified during iteration }`(
+        @IntForgery(min = 2, max = 100) fakeWireframeCount: Int,
+        forge: Forge
+    ) {
         // Given
-        val maxWidth = forge.aLong(2, 1000)
-        val maxHeight = forge.aLong(2, 1000)
-        val wireframeSize = forge.anInt(min = 10, max = 100)
-        val expectedList: MutableList<MobileSegment.Wireframe> =
-            Array<MobileSegment.Wireframe>(wireframeSize) {
-                // just to avoid collisions we will add the wireframes manually
-                val width = forge.aLong(min = 1, max = maxWidth)
-                val height = forge.aLong(min = 1, max = maxHeight)
-                val x = it * maxWidth
-                val y = it * maxHeight
-                forge.getForgery<MobileSegment.Wireframe.ShapeWireframe>()
-                    .copy(width = width, height = height, x = x, y = y)
-            }.toMutableList()
-        // Own copy so the concurrent thread mutates a different list — in production
-        // wireframes are always immutable.
-        val fakeSnapshot = generateFlattenNodeFromList(ArrayList(expectedList))
+        val fakeSourceWireframes = MutableList<MobileSegment.Wireframe>(fakeWireframeCount) {
+            forge.getForgery<MobileSegment.Wireframe.ShapeWireframe>()
+        }
+        whenever(mockWireframeUtils.resolveWireframeClip(any(), anyOrNull())).thenAnswer {
+            fakeSourceWireframes.removeAt(0)
+            null
+        }
 
         // When
-        val thread = Thread {
-            repeat(forge.anInt(1, wireframeSize - 1)) {
-                expectedList.removeAt(0)
-            }
+        val wireframes = assertDoesNotThrow {
+            testedNodeFlattener.flattenNode(generateFlattenNodeFromList(fakeSourceWireframes))
         }
 
         // Then
-        assertDoesNotThrow {
-            thread.start()
-            testedNodeFlattener.flattenNode(fakeSnapshot)
-            thread.join()
-        }
+        assertThat(wireframes).hasSize(fakeWireframeCount)
     }
 
     // region permanentId / heatmap identifier copy

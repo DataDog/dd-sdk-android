@@ -24,7 +24,7 @@ internal class NodeFlattener(private val wireframeUtils: WireframeUtils = Wirefr
             val parentsBounds = parentsBoundsCache.getOrPut(node.parents) {
                 wireframeUtils.resolveParentsBounds(node.parents)
             }
-            for (wireframe in node.wireframes) {
+            for (wireframe in node.wireframes.toList()) {
                 val clip = wireframeUtils.resolveWireframeClip(wireframe, parentsBounds)
                 val withClip = wireframe.copy(clip = clip)
                 list.add(node.heatmapIdentifier?.let { withClip.copyWithPermanentId(it.rawValue) } ?: withClip)
