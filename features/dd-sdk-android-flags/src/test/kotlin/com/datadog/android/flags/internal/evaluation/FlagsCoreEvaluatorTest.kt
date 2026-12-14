@@ -10,12 +10,15 @@ import com.datadog.android.flags.internal.evaluation.FlagsCoreEvaluator.Configur
 import com.datadog.android.flags.internal.evaluation.FlagsCoreEvaluator.Event
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.rules.RulesHashes
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
 import com.datadog.android.flags.internal.toMap
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -30,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -40,6 +44,9 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.quality.Strictness
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.math.MathContext
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -282,6 +289,31 @@ internal class FlagsCoreEvaluatorTest {
     }
 
     @ParameterizedTest
+    @MethodSource("typedNumbers")
+    fun `M match the context W setConfiguration() and setContext() {saved configuration with a typed number}`(
+        number: Number
+    ) {
+        // Given
+        val codec = PortableFlagsConfigurationCodec()
+        val source = checkNotNull(codec.decode(wire(mapOf(fakeFlagKey to stringFlag("served")), null)).precomputed)
+        val context = JsonObject().apply {
+            addProperty("targetingKey", fakeTargetingKey)
+            addProperty("value", number)
+            add("list", JsonArray().apply { add(number) })
+        }
+        val saved = Precomputed(source.response, context, null, null, source.assignments, emptyMap())
+        val wire = codec.encode(PortableFlagsConfiguration(saved, null))
+
+        // When
+        testedEvaluator.setConfiguration(wire)
+        val error = testedEvaluator.setContext(context)
+
+        // Then
+        assertThat(error).isNull()
+        assertThat(testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue).value).isEqualTo("served")
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = ["\"30\"", "null", "[30]", "{\"value\":30}", "true"])
     fun `M return INVALID_CONTEXT W setContext() {saved value of another type}`(saved: String) {
         // Given
@@ -459,8 +491,11 @@ internal class FlagsCoreEvaluatorTest {
     @ValueSource(strings = ["all-types-success", "type-mismatch-all-types"])
     fun `M report shared corpus results W resolve()`(fixture: String) {
         // Given
-        val fixtureJson = requireNotNull(javaClass.getResourceAsStream("/precomputed/$fixture.json"))
-            .bufferedReader().use { JsonParser.parseString(it.readText()).asJsonObject }
+        // An evaluator case of ffe-system-test-data (`precomputed-assignments/cases/evaluator/`), fetched at the commit
+        // pinned in `ci/feature-flags-precomputed-fixtures.json`.
+        val fixtureJson = requireNotNull(javaClass.getResourceAsStream("/precomputed/$fixture.json")) {
+            "Missing /precomputed/$fixture.json: run the pullFeatureFlagsFixtures task"
+        }.bufferedReader().use { JsonParser.parseString(it.readText()).asJsonObject }
         // The portable context has the attributes at the top level, not under "attributes".
         val fixtureContext = fixtureJson.getAsJsonObject("context")
         val portableContext = JsonObject().apply {
@@ -479,16 +514,10 @@ internal class FlagsCoreEvaluatorTest {
             val result = testedEvaluator.resolve(flagKey, typedValue(type, evaluation.get("defaultValue")))
 
             // Then
-            if (flagKey == ANDROID_INTEGER_TO_DOUBLE_FLAG) {
-                // Android reads a whole number of any numeric type as a Double, like the browser.
-                assertThat(result.value).isEqualTo(7.0)
-                assertThat(result.errorCode).isNull()
-            } else {
-                assertThat(result.value).isEqualTo(typedValue(type, expected.get("value")))
-                assertThat(result.reason?.name).isEqualTo(expected.get("reason").asString)
-                assertThat(result.errorCode?.name).isEqualTo(optionalString(expected.get("errorCode")))
-                assertThat(result.variant).isEqualTo(optionalString(expected.get("variantKey")))
-            }
+            assertThat(result.value).isEqualTo(typedValue(type, expected.get("value")))
+            assertThat(result.reason?.name).isEqualTo(expected.get("reason").asString)
+            assertThat(result.errorCode?.name).isEqualTo(optionalString(expected.get("errorCode")))
+            assertThat(result.variant).isEqualTo(optionalString(expected.get("variantKey")))
         }
     }
 
@@ -864,13 +893,23 @@ internal class FlagsCoreEvaluatorTest {
         )
     }.toString()
 
-    private companion object {
-        const val OBSERVE_FULL_EVALUATION_DATA = "__dd_observe_full_evaluation_data"
-        const val ANDROID_INTEGER_TO_DOUBLE_FLAG = "fixture.mismatch.int-as-float"
-        const val SALT = "000102030405060708090a0b0c0d0e0f"
-        val CONTEXT_MISMATCH = ConfigurationError(
+    companion object {
+        private const val OBSERVE_FULL_EVALUATION_DATA = "__dd_observe_full_evaluation_data"
+        private const val SALT = "000102030405060708090a0b0c0d0e0f"
+        private val CONTEXT_MISMATCH = ConfigurationError(
             ErrorCode.INVALID_CONTEXT,
             "Precomputed flags configuration does not match the current context"
+        )
+
+        /** One number of each type that a context can hold, two of them with literals of 256 characters or more. */
+        @JvmStatic
+        fun typedNumbers(): List<Number> = listOf(
+            30,
+            9_007_199_254_740_993L,
+            30.0,
+            0.1f,
+            BigInteger.TEN.pow(255),
+            BigDecimal.ONE.divide(BigDecimal(3), MathContext(300))
         )
     }
 }

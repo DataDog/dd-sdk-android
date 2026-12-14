@@ -21,6 +21,8 @@ import com.datadog.android.flags.internal.storage.EvaluationEventRecordWriter
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.rumContext
+import com.datadog.android.privacy.TrackingConsent
+import com.datadog.android.privacy.TrackingConsentProviderCallback
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -29,12 +31,19 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * This feature handles aggregation and storage of flag evaluation events,
  * separate from exposure logging. Events are uploaded to /api/v2/flagevaluation.
+ *
+ * It drops the evaluations made under [TrackingConsent.NOT_GRANTED]. A flush writes the aggregate with the consent
+ * of the flush, so an evaluation kept until a change to [TrackingConsent.GRANTED] would be uploaded. It reads the
+ * consent from the SDK context, without blocking, and then follows its changes. A change from
+ * [TrackingConsent.NOT_GRANTED] drops the aggregate, which can hold evaluations made before the first read. Like
+ * the SDK keeps the events of [TrackingConsent.PENDING], it keeps the evaluations made under it.
  */
 internal class EvaluationsFeature(
     private val sdkCore: FeatureSdkCore,
     internal val flagsConfiguration: FlagsConfiguration
 ) : StorageBackedFeature,
-    FeatureContextUpdateReceiver {
+    FeatureContextUpdateReceiver,
+    TrackingConsentProviderCallback {
 
     internal val initialized = AtomicBoolean(false)
 
@@ -53,6 +62,10 @@ internal class EvaluationsFeature(
      */
     @Volatile
     private var rumContext: RumContext? = null
+
+    // Null until the first context read or consent change reports it.
+    @Volatile
+    private var trackingConsent: TrackingConsent? = null
 
     // region Feature
 
@@ -87,6 +100,9 @@ internal class EvaluationsFeature(
             aggregator = aggregator
         )
 
+        // The SDK core reports the later changes with onConsentUpdated.
+        sdkCore.getFeature(name)?.withContext { datadogContext -> trackingConsent = datadogContext.trackingConsent }
+
         initialized.set(true)
     }
 
@@ -116,6 +132,15 @@ internal class EvaluationsFeature(
 
     // endregion
 
+    // region TrackingConsentProviderCallback
+
+    override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
+        trackingConsent = newConsent
+        if (previousConsent == TrackingConsent.NOT_GRANTED) evaluationProcessor?.discard()
+    }
+
+    // endregion
+
     // region Evaluation Processing
 
     /**
@@ -133,6 +158,7 @@ internal class EvaluationsFeature(
         preparedTargetingKey: EvaluationTargetingKey? = null,
         features: Map<String, Any> = emptyMap()
     ) {
+        if (trackingConsent == TrackingConsent.NOT_GRANTED) return
         val processor = evaluationProcessor ?: return
         val currentDdContext = rumContext
 
@@ -166,6 +192,7 @@ internal class EvaluationsFeature(
         observeFullEvaluationData: Boolean,
         features: Map<String, Any>
     ) {
+        if (trackingConsent == TrackingConsent.NOT_GRANTED) return
         val processor = evaluationProcessor ?: return
         val currentDdContext = rumContext
 

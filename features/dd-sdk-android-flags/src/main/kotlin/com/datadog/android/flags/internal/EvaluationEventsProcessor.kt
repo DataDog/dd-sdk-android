@@ -97,6 +97,11 @@ internal class EvaluationEventsProcessor(
         }
     }
 
+    /** Drops the aggregated evaluations without writing them. */
+    fun discard() {
+        aggregator.drain()
+    }
+
     private fun startPeriodicFlush() {
         try {
             @Suppress("UnsafeThirdPartyFunctionCall") // exception caught below
