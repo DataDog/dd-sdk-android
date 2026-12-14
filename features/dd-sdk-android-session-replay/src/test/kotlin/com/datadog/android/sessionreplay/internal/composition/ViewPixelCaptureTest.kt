@@ -10,17 +10,22 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.CompoundButton
 import android.widget.ImageView
 import android.widget.TextView
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.R
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
@@ -31,6 +36,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.ViewRasteri
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -39,6 +45,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
+import org.mockito.MockedConstruction
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
 import org.mockito.junit.jupiter.MockitoExtension
@@ -550,6 +557,65 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
+    fun `M clip to the rounded outline before drawing W rasterize { view clips to its outline }`(
+        @FloatForgery(min = 1f, max = 50f) fakeRadius: Float
+    ) {
+        // Given
+        val mockProvider: ViewOutlineProvider = mock()
+        val stubView = outlinedView(mockProvider, fakeClipsToOutline = true)
+        whenever(stubView.scrollX).thenReturn(7)
+        whenever(stubView.scrollY).thenReturn(9)
+
+        // When
+        rasterizeWith(stubView, fakeAtLeastN = true, fakeOutlineIsRect = true, fakeRadius) { canvas, paths, outlines ->
+            // Then
+            val mockPath = paths.constructed().single()
+            verify(mockProvider).getOutline(stubView, outlines.constructed().single())
+            verify(mockPath).addRoundRect(any<RectF>(), eq(fakeRadius), eq(fakeRadius), eq(Path.Direction.CW))
+            inOrder(canvas, stubView) {
+                verify(canvas).clipPath(mockPath)
+                verify(canvas).translate(-7f, -9f)
+                verify(stubView).draw(canvas)
+            }
+        }
+    }
+
+    @Test
+    fun `M draw unclipped W rasterize { outline is not a rectangle }`(
+        @FloatForgery(min = 1f, max = 50f) fakeRadius: Float
+    ) {
+        // Given
+        val mockProvider: ViewOutlineProvider = mock()
+        val stubView = outlinedView(mockProvider, fakeClipsToOutline = true)
+
+        // When
+        rasterizeWith(stubView, fakeAtLeastN = true, fakeOutlineIsRect = false, fakeRadius) { canvas, _, _ ->
+            // Then
+            verify(mockProvider).getOutline(eq(stubView), any())
+            verify(canvas, never()).clipPath(any<Path>())
+            verify(stubView).draw(canvas)
+        }
+    }
+
+    @Test
+    fun `M not read the outline W rasterize { view does not clip to it or API below 24 }`(
+        @BoolForgery fakeClipsToOutline: Boolean,
+        @FloatForgery(min = 1f, max = 50f) fakeRadius: Float
+    ) {
+        // Given: exactly one of the two conditions holds.
+        val mockProvider: ViewOutlineProvider = mock()
+        val stubView = outlinedView(mockProvider, fakeClipsToOutline)
+
+        // When
+        rasterizeWith(stubView, !fakeClipsToOutline, fakeOutlineIsRect = true, fakeRadius) { canvas, _, _ ->
+            // Then
+            verifyNoInteractions(mockProvider)
+            verify(canvas, never()).clipPath(any<Path>())
+            verify(stubView).draw(canvas)
+        }
+    }
+
+    @Test
     fun `M emit a terminal placeholder without drawing W capture() { image is large by its intrinsic size }`() {
         // Given
         val stubImageView = imageView(stubDrawable(intrinsicSizeDp = 200))
@@ -776,6 +842,39 @@ internal class ViewPixelCaptureTest {
         }
         if (!clipToBounds) verify(canvas, never()).clipRect(0, 0, 100, 50)
         verify(view, never()).alpha
+    }
+
+    private fun outlinedView(provider: ViewOutlineProvider, fakeClipsToOutline: Boolean): View {
+        val stubView = view()
+        whenever(stubView.clipToOutline).thenReturn(fakeClipsToOutline)
+        whenever(stubView.outlineProvider).thenReturn(provider)
+        return stubView
+    }
+
+    private fun rasterizeWith(
+        stubView: View,
+        fakeAtLeastN: Boolean,
+        fakeOutlineIsRect: Boolean,
+        fakeRadius: Float,
+        verifyDrawing: (Canvas, MockedConstruction<Path>, MockedConstruction<Outline>) -> Unit
+    ) {
+        val stubBuildSdkVersionProvider: BuildSdkVersionProvider = mock()
+        whenever(stubBuildSdkVersionProvider.isAtLeastN).thenReturn(fakeAtLeastN)
+        val testedRasterizer = DefaultViewRasterizer(mock(), stubBuildSdkVersionProvider)
+        mockStatic(Bitmap::class.java).use { fakeBitmaps ->
+            fakeBitmaps.`when`<Bitmap> { Bitmap.createBitmap(100, 50, Bitmap.Config.ARGB_8888) }.thenReturn(mock())
+            mockConstruction(Outline::class.java) { mockOutline, _ ->
+                whenever(mockOutline.getRect(any())).thenReturn(fakeOutlineIsRect)
+                whenever(mockOutline.radius).thenReturn(fakeRadius)
+            }.use { fakeOutlines ->
+                mockConstruction(Path::class.java).use { fakePaths ->
+                    mockConstruction(Canvas::class.java).use { fakeCanvases ->
+                        assertThat(testedRasterizer.rasterize(stubView)).isNotNull()
+                        verifyDrawing(fakeCanvases.constructed().single(), fakePaths, fakeOutlines)
+                    }
+                }
+            }
+        }
     }
 
     private fun maskedContext(forge: Forge): CapturedMappingContext = fakeContext.copy(

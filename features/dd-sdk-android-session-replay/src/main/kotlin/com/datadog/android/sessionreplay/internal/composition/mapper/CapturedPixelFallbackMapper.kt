@@ -9,7 +9,10 @@ package com.datadog.android.sessionreplay.internal.composition.mapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
@@ -20,6 +23,7 @@ import android.widget.ImageView
 import android.widget.ScrollView
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.internal.composition.ViewPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.ViewTransform
 import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
@@ -199,7 +203,8 @@ internal fun interface ViewRasterizer {
 }
 
 internal class DefaultViewRasterizer(
-    private val internalLogger: InternalLogger = InternalLogger.UNBOUND
+    private val internalLogger: InternalLogger = InternalLogger.UNBOUND,
+    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
 ) : ViewRasterizer {
     @UiThread
     override fun rasterize(view: View): Bitmap? = draw(view, null, false)
@@ -225,6 +230,7 @@ internal class DefaultViewRasterizer(
                 canvas.concat(Matrix().apply { setValues(transform.matrix) })
                 if (clipToBounds) canvas.clipRect(0, 0, view.width, view.height)
             }
+            clipToOutline(canvas, view)
             // Match the scroll translation normally applied by the parent before View.draw.
             canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
             view.clipBounds?.let(canvas::clipRect)
@@ -240,6 +246,26 @@ internal class DefaultViewRasterizer(
                 onlyOnce = true
             )
             null
+        }
+    }
+
+    /**
+     * Only a hardware render node applies the outline clip, so a software canvas would draw the corners that Android
+     * clips away. Android clips to a rectangle or rounded rectangle outline, which is also all that can be read back,
+     * and not to any other shape. The outline is local to the view, so it clips before the scroll translation.
+     */
+    @UiThread
+    @Suppress("UnsafeThirdPartyFunctionCall") // Outline reads take owned values; app code is caught by the caller.
+    private fun clipToOutline(canvas: Canvas, view: View) {
+        val provider = view.outlineProvider
+        if (!buildSdkVersionProvider.isAtLeastN || !view.clipToOutline || provider == null) return
+        val outline = Outline()
+        provider.getOutline(view, outline)
+        val bounds = Rect()
+        if (outline.getRect(bounds)) {
+            val path = Path()
+            path.addRoundRect(RectF(bounds), outline.radius, outline.radius, Path.Direction.CW)
+            canvas.clipPath(path)
         }
     }
 }
