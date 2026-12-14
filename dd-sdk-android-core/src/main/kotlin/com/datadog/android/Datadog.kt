@@ -217,7 +217,7 @@ object Datadog {
      * Messages with a priority level equal or above the given level will be sent to Android's
      * Logcat.
      *
-     * @returns level one of the Android [android.util.Log] constants
+     * @return one of the Android [android.util.Log] levels
      * ([android.util.Log.VERBOSE], [android.util.Log.DEBUG], [android.util.Log.INFO],
      * [android.util.Log.WARN], [android.util.Log.ERROR], [android.util.Log.ASSERT]).
      */
@@ -246,6 +246,7 @@ object Datadog {
      * @param email (nullable) the user email
      * @param extraInfo additional information. Extra information can be
      * nested up to 8 levels deep. Keys using more than 8 levels will be sanitized by SDK.
+     * Use `org.json.JSONObject.NULL` to send a JSON null in Logs and RUM. Traces omit null-valued properties.
      * @param sdkCore SDK instance to set user info in. If not provided, default SDK instance
      * will be used.
      */
@@ -255,7 +256,7 @@ object Datadog {
         id: String,
         name: String? = null,
         email: String? = null,
-        extraInfo: Map<String, Any?> = emptyMap(),
+        extraInfo: Map<String, Any> = emptyMap(),
         sdkCore: SdkCore = getInstance()
     ) {
         sdkCore.setUserInfo(id, name, email, extraInfo)
@@ -269,13 +270,21 @@ object Datadog {
      *
      * @param extraInfo additional information. Extra information can be
      * nested up to 8 levels deep. Keys using more than 8 levels will be sanitized by SDK.
+     * Use `org.json.JSONObject.NULL` to send a JSON null in Logs and RUM. Traces omit null-valued properties.
      * @param sdkCore SDK instance to add user properties. If not provided, default SDK instance
      * will be used.
      */
     @JvmStatic
     @JvmOverloads
-    fun addUserProperties(extraInfo: Map<String, Any?>, sdkCore: SdkCore = getInstance()) {
+    fun addUserProperties(extraInfo: Map<String, Any>, sdkCore: SdkCore = getInstance()) {
         sdkCore.addUserProperties(extraInfo)
+    }
+
+    /** Removes the given custom properties from the current user's information. */
+    @JvmStatic
+    @JvmOverloads
+    fun removeUserProperties(keys: Collection<String>, sdkCore: SdkCore = getInstance()) {
+        sdkCore.removeUserProperties(keys)
     }
 
     /**
@@ -329,7 +338,8 @@ object Datadog {
      *
      * @param id Account ID.
      * @param name representing the account, if exists.
-     * @param extraInfo Account custom attributes, if exists.
+     * @param extraInfo Account custom attributes. Use `org.json.JSONObject.NULL` to send a JSON null in Logs
+     * and RUM. Traces omit null-valued properties.
      * @param sdkCore SDK instance to set account information. If not provided, default SDK
      * instance will be used.
      */
@@ -338,7 +348,7 @@ object Datadog {
     fun setAccountInfo(
         id: String,
         name: String? = null,
-        extraInfo: Map<String, Any?> = emptyMap(),
+        extraInfo: Map<String, Any> = emptyMap(),
         sdkCore: SdkCore = getInstance()
     ) {
         sdkCore.setAccountInfo(
@@ -354,17 +364,25 @@ object Datadog {
      * This extra info will be added to already existing extra info that is added
      * to Logs, Traces and RUM events automatically.
      *
-     * @param extraInfo Account additional custom attributes.
+     * @param extraInfo Account additional custom attributes. Use `org.json.JSONObject.NULL` to send a JSON null
+     * in Logs and RUM. Traces omit null-valued properties.
      * @param sdkCore SDK instance to add extra account information. If not provided, default SDK
      * instance will be used.
      */
     @JvmStatic
     @JvmOverloads
     fun addAccountExtraInfo(
-        extraInfo: Map<String, Any?>,
+        extraInfo: Map<String, Any>,
         sdkCore: SdkCore = getInstance()
     ) {
         sdkCore.addAccountExtraInfo(extraInfo)
+    }
+
+    /** Removes the given custom properties from the current account's information. */
+    @JvmStatic
+    @JvmOverloads
+    fun removeAccountExtraInfo(keys: Collection<String>, sdkCore: SdkCore = getInstance()) {
+        sdkCore.removeAccountExtraInfo(keys)
     }
 
     /**

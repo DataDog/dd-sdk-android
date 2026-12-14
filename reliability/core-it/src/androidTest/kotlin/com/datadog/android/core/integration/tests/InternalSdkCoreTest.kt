@@ -39,7 +39,7 @@ import com.datadog.android.core.integration.tests.utils.variant
 import com.datadog.android.core.thread.FlushableExecutorService
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.trace.TracingHeaderType
-import com.datadog.tools.unit.forge.exhaustiveAttributes
+import com.datadog.tools.unit.forge.exhaustiveNonNullAttributes
 import com.datadog.tools.unit.forge.useToolsFactories
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -77,7 +77,7 @@ class InternalSdkCoreTest : MockServerTest() {
 
     @StringForgery(regex = "[a-z]+\\.[a-z]+@[a-z]+\\.[a-z]{3}")
     lateinit var fakeUserEmail: String
-    private var fakeUserAdditionalProperties: Map<String, Any?> = emptyMap()
+    private var fakeUserAdditionalProperties: Map<String, Any> = emptyMap()
 
     @StringForgery(type = StringForgeryType.ALPHABETICAL)
     lateinit var fakeAccountId: String
@@ -85,7 +85,7 @@ class InternalSdkCoreTest : MockServerTest() {
     @StringForgery(regex = "[A-Z][a-z]+ [A-Z]\\. [A-Z][a-z]+")
     lateinit var fakeAccountName: String
 
-    private var fakeAccountExtraInfo: Map<String, Any?> = emptyMap()
+    private var fakeAccountExtraInfo: Map<String, Any> = emptyMap()
 
     private lateinit var stubFeature: Feature
 
@@ -109,8 +109,8 @@ class InternalSdkCoreTest : MockServerTest() {
             getMockServerWrapper().getServerUrl()
         )
         fakeTrackingConsent = forge.aValueFrom(TrackingConsent::class.java)
-        fakeUserAdditionalProperties = forge.exhaustiveAttributes(excludedKeys = setOf("id", "name", "email"))
-        fakeAccountExtraInfo = forge.exhaustiveAttributes(excludedKeys = setOf("id", "name"))
+        fakeUserAdditionalProperties = forge.exhaustiveNonNullAttributes(excludedKeys = setOf("id", "name", "email"))
+        fakeAccountExtraInfo = forge.exhaustiveNonNullAttributes(excludedKeys = setOf("id", "name"))
         testedInternalSdkCore = Datadog.initialize(
             ApplicationProvider.getApplicationContext(),
             fakeConfiguration,

@@ -13,7 +13,7 @@ internal class DatadogUserInfoProvider : MutableUserInfoProvider {
     @Volatile
     private var internalUserInfo = UserInfo()
 
-    override fun setUserInfo(id: String, name: String?, email: String?, extraInfo: Map<String, Any?>) {
+    override fun setUserInfo(id: String, name: String?, email: String?, extraInfo: Map<String, Any>) {
         internalUserInfo = internalUserInfo.copy(
             id = id,
             name = name,
@@ -28,10 +28,15 @@ internal class DatadogUserInfoProvider : MutableUserInfoProvider {
         )
     }
 
-    override fun addUserProperties(properties: Map<String, Any?>) {
+    override fun addUserProperties(properties: Map<String, Any>) {
         internalUserInfo = internalUserInfo.copy(
             additionalProperties = internalUserInfo.additionalProperties + properties
         )
+    }
+
+    override fun removeUserProperties(keys: Collection<String>) {
+        val userInfo = internalUserInfo
+        internalUserInfo = userInfo.copy(additionalProperties = userInfo.additionalProperties - keys)
     }
 
     override fun clearUserInfo() {

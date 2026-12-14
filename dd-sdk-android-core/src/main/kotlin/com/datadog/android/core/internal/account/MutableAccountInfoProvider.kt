@@ -14,10 +14,12 @@ internal interface MutableAccountInfoProvider : AccountInfoProvider {
     fun setAccountInfo(
         id: String,
         name: String?,
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     )
 
-    fun addExtraInfo(extraInfo: Map<String, Any?>)
+    fun addExtraInfo(extraInfo: Map<String, Any>)
+
+    fun removeExtraInfo(keys: Collection<String>)
 
     fun clearAccountInfo()
 }

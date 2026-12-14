@@ -105,10 +105,12 @@ internal object NoOpInternalSdkCore : InternalSdkCore {
         id: String,
         name: String?,
         email: String?,
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     ) = Unit
 
-    override fun addUserProperties(extraInfo: Map<String, Any?>) = Unit
+    override fun addUserProperties(extraInfo: Map<String, Any>) = Unit
+
+    override fun removeUserProperties(keys: Collection<String>) = Unit
 
     override fun clearUserInfo() = Unit
 
@@ -117,10 +119,12 @@ internal object NoOpInternalSdkCore : InternalSdkCore {
     override fun setAccountInfo(
         id: String,
         name: String?,
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     ) = Unit
 
-    override fun addAccountExtraInfo(extraInfo: Map<String, Any?>) = Unit
+    override fun addAccountExtraInfo(extraInfo: Map<String, Any>) = Unit
+
+    override fun removeAccountExtraInfo(keys: Collection<String>) = Unit
 
     override fun clearAccountInfo() = Unit
 

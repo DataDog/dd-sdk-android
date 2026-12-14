@@ -19,7 +19,7 @@ internal class DatadogAccountInfoProvider(
     override fun setAccountInfo(
         id: String,
         name: String?,
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     ) {
         internalAccountInfo = internalAccountInfo?.copy(
             id = id,
@@ -32,7 +32,7 @@ internal class DatadogAccountInfoProvider(
         )
     }
 
-    override fun addExtraInfo(extraInfo: Map<String, Any?>) {
+    override fun addExtraInfo(extraInfo: Map<String, Any>) {
         internalAccountInfo?.let {
             internalAccountInfo = it.copy(
                 extraInfo = it.extraInfo + extraInfo
@@ -44,6 +44,11 @@ internal class DatadogAccountInfoProvider(
                 messageBuilder = { MSG_ACCOUNT_NULL }
             )
         }
+    }
+
+    override fun removeExtraInfo(keys: Collection<String>) {
+        val accountInfo = internalAccountInfo ?: return
+        internalAccountInfo = accountInfo.copy(extraInfo = accountInfo.extraInfo - keys)
     }
 
     override fun clearAccountInfo() {

@@ -20,6 +20,7 @@ import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions
+import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -146,6 +147,34 @@ internal class SpanEventSerializerTest {
         JsonObjectAssert.assertThat(spanObject).hasField(KEY_META) {
             hasField(KEY_ACCOUNT) {
                 containsExtraAttributesMappedToMetaStrings(fakeSanitizedAttributes)
+            }
+        }
+    }
+
+    @Test
+    fun `M omit JSON null user and account properties W serialize()`(@Forgery fakeSpanEvent: SpanEvent) {
+        // Given
+        val attributes = mutableMapOf<String, Any?>("json_null" to JSONObject.NULL, "string_null" to "null")
+        val span = fakeSpanEvent.copy(
+            meta = fakeSpanEvent.meta.copy(
+                usr = fakeSpanEvent.meta.usr.copy(additionalProperties = attributes),
+                account = SpanEvent.Account(id = "account-id", additionalProperties = attributes)
+            )
+        )
+
+        // When
+        val serialized = testedSerializer.serialize(fakeDatadogContext, span)
+
+        // Then
+        val spanObject = JsonParser.parseString(serialized).asJsonObject.getAsJsonArray(KEY_SPANS).first() as JsonObject
+        JsonObjectAssert.assertThat(spanObject).hasField(KEY_META) {
+            hasField(KEY_USR) {
+                doesNotHaveField("json_null")
+                hasField("string_null", "null")
+            }
+            hasField(KEY_ACCOUNT) {
+                doesNotHaveField("json_null")
+                hasField("string_null", "null")
             }
         }
     }

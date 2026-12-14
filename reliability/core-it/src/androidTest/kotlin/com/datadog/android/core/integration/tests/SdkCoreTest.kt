@@ -18,7 +18,7 @@ import com.datadog.android.api.feature.stub.StubStorageBackedFeature
 import com.datadog.android.core.configuration.Configuration
 import com.datadog.android.core.integration.tests.forge.factories.ConfigurationCoreForgeryFactory
 import com.datadog.android.privacy.TrackingConsent
-import com.datadog.tools.unit.forge.exhaustiveAttributes
+import com.datadog.tools.unit.forge.exhaustiveNonNullAttributes
 import com.datadog.tools.unit.forge.useToolsFactories
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.annotation.StringForgeryType
@@ -54,7 +54,7 @@ class SdkCoreTest : MockServerTest() {
 
     @StringForgery(regex = "[a-z]+\\.[a-z]+@[a-z]+\\.[a-z]{3}")
     lateinit var fakeUserEmail: String
-    private var fakeUserAdditionalProperties: Map<String, Any?> = emptyMap()
+    private var fakeUserAdditionalProperties: Map<String, Any> = emptyMap()
     private lateinit var stubFeature: StorageBackedFeature
 
     @StringForgery(type = StringForgeryType.ALPHABETICAL)
@@ -66,7 +66,7 @@ class SdkCoreTest : MockServerTest() {
     @StringForgery(regex = "[A-Z][a-z]+ [A-Z]\\. [A-Z][a-z]+")
     lateinit var fakeAccountName: String
 
-    private var fakeAccountExtraInfo: Map<String, Any?> = emptyMap()
+    private var fakeAccountExtraInfo: Map<String, Any> = emptyMap()
 
     private lateinit var fakeTrackingConsent: TrackingConsent
 
@@ -81,8 +81,8 @@ class SdkCoreTest : MockServerTest() {
             getMockServerWrapper().getServerUrl()
         )
         fakeTrackingConsent = forge.aValueFrom(TrackingConsent::class.java)
-        fakeUserAdditionalProperties = forge.exhaustiveAttributes(excludedKeys = setOf("id", "name", "email"))
-        fakeAccountExtraInfo = forge.exhaustiveAttributes(excludedKeys = setOf("id", "name"))
+        fakeUserAdditionalProperties = forge.exhaustiveNonNullAttributes(excludedKeys = setOf("id", "name", "email"))
+        fakeAccountExtraInfo = forge.exhaustiveNonNullAttributes(excludedKeys = setOf("id", "name"))
         val configuration: Configuration = forge.getForgery()
         testedSdkCore = checkNotNull(
             Datadog.initialize(
@@ -188,7 +188,7 @@ class SdkCoreTest : MockServerTest() {
     fun must_addUserExtraProperties_when_addUserProperties() {
         // Given
         testedSdkCore.setUserInfo(fakeUserId, fakeUserName, fakeUserEmail, fakeUserAdditionalProperties)
-        val expectedUserExtraProperties = forge.exhaustiveAttributes()
+        val expectedUserExtraProperties = forge.exhaustiveNonNullAttributes()
 
         // When
         testedSdkCore.addUserProperties(expectedUserExtraProperties)
@@ -211,7 +211,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_setUserProperties_attributesValuesModified() {
         // Given
-        val fakeMutableProperties = forge.exhaustiveAttributes()
+        val fakeMutableProperties = forge.exhaustiveNonNullAttributes()
         val expectedMutableProperties = fakeMutableProperties.toMap()
         testedSdkCore.setUserInfo(fakeUserId, fakeUserName, fakeUserEmail, fakeMutableProperties)
 
@@ -238,7 +238,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_setUserProperties_attributesValuesRemoved() {
         // Given
-        val fakeMutableProperties = forge.exhaustiveAttributes()
+        val fakeMutableProperties = forge.exhaustiveNonNullAttributes()
         val expectedMutableProperties = fakeMutableProperties.toMap()
         testedSdkCore.setUserInfo(fakeUserId, fakeUserName, fakeUserEmail, fakeMutableProperties)
 
@@ -265,7 +265,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_setUserProperties_addExtraAttributes() {
         // Given
-        val fakeMutableProperties = forge.exhaustiveAttributes()
+        val fakeMutableProperties = forge.exhaustiveNonNullAttributes()
         val expectedMutableProperties = fakeMutableProperties.toMap()
         testedSdkCore.setUserInfo(fakeUserId, fakeUserName, fakeUserEmail, fakeMutableProperties)
 
@@ -292,7 +292,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_addUserProperties_attributesValuesModified() {
         // Given
-        val fakeExtraProperties = forge.exhaustiveAttributes()
+        val fakeExtraProperties = forge.exhaustiveNonNullAttributes()
         val expectedExtraProperties = fakeExtraProperties.toMap()
         testedSdkCore.setUserInfo(fakeUserId, fakeUserName, fakeUserEmail, fakeUserAdditionalProperties)
         testedSdkCore.addUserProperties(fakeExtraProperties)
@@ -320,7 +320,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_addUserProperties_attributesValuesRemoved() {
         // Given
-        val fakeExtraProperties = forge.exhaustiveAttributes()
+        val fakeExtraProperties = forge.exhaustiveNonNullAttributes()
         val expectedExtraProperties = fakeExtraProperties.toMap()
         testedSdkCore.setUserInfo(fakeUserId, fakeUserName, fakeUserEmail, fakeUserAdditionalProperties)
         testedSdkCore.addUserProperties(fakeExtraProperties)
@@ -348,7 +348,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_addUserProperties_addExtraAttributes() {
         // Given
-        val fakeExtraProperties = forge.exhaustiveAttributes()
+        val fakeExtraProperties = forge.exhaustiveNonNullAttributes()
         val expectedExtraProperties = fakeExtraProperties.toMap()
         testedSdkCore.setUserInfo(fakeUserId, fakeUserName, fakeUserEmail, fakeUserAdditionalProperties)
         testedSdkCore.addUserProperties(fakeExtraProperties)
@@ -377,12 +377,12 @@ class SdkCoreTest : MockServerTest() {
     fun must_resetUserProperties_when_setUserPropertiesCalledSecondTime() {
         // Given
         testedSdkCore.setUserInfo(fakeUserId, fakeUserName, fakeUserEmail, fakeUserAdditionalProperties)
-        val expectedUserExtraProperties = forge.exhaustiveAttributes()
+        val expectedUserExtraProperties = forge.exhaustiveNonNullAttributes()
         testedSdkCore.addUserProperties(expectedUserExtraProperties)
         val fakeUserId2 = forge.anAlphabeticalString()
         val fakeUserName2 = forge.anAlphabeticalString()
         val fakeUserEmail2 = forge.anAlphabeticalString()
-        val fakeUserAdditionalProperties2 = forge.exhaustiveAttributes()
+        val fakeUserAdditionalProperties2 = forge.exhaustiveNonNullAttributes()
 
         // When
         testedSdkCore.setUserInfo(fakeUserId2, fakeUserName2, fakeUserEmail2, fakeUserAdditionalProperties2)
@@ -405,7 +405,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_resetUserProperties_when_setUserPropertiesCalled_afterAddUserProperties() {
         // Given
-        val expectedUserExtraProperties = forge.exhaustiveAttributes()
+        val expectedUserExtraProperties = forge.exhaustiveNonNullAttributes()
         testedSdkCore.addUserProperties(expectedUserExtraProperties)
 
         // When
@@ -438,7 +438,7 @@ class SdkCoreTest : MockServerTest() {
             fakeAccountName,
             fakeAccountExtraInfo
         )
-        val expectedAccountExtraProperties = forge.exhaustiveAttributes()
+        val expectedAccountExtraProperties = forge.exhaustiveNonNullAttributes()
 
         // When
         testedSdkCore.addAccountExtraInfo(expectedAccountExtraProperties)
@@ -460,7 +460,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_setAccountProperties_attributesValuesModified() {
         // Given
-        val fakeMutableProperties = forge.exhaustiveAttributes()
+        val fakeMutableProperties = forge.exhaustiveNonNullAttributes()
         val expectedMutableProperties = fakeMutableProperties.toMap()
         testedSdkCore.setAccountInfo(fakeAccountId, fakeAccountName, fakeMutableProperties)
 
@@ -486,7 +486,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_setAccountProperties_attributesValuesRemoved() {
         // Given
-        val fakeMutableProperties = forge.exhaustiveAttributes()
+        val fakeMutableProperties = forge.exhaustiveNonNullAttributes()
         val expectedMutableProperties = fakeMutableProperties.toMap()
         testedSdkCore.setAccountInfo(fakeAccountId, fakeAccountName, fakeMutableProperties)
 
@@ -512,7 +512,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_setAccountProperties_addExtraAttributes() {
         // Given
-        val fakeMutableProperties = forge.exhaustiveAttributes()
+        val fakeMutableProperties = forge.exhaustiveNonNullAttributes()
         val expectedMutableProperties = fakeMutableProperties.toMap()
         testedSdkCore.setAccountInfo(fakeAccountId, fakeAccountName, fakeMutableProperties)
 
@@ -538,7 +538,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_addAccountExtraInfo_attributesValuesModified() {
         // Given
-        val fakeExtraProperties = forge.exhaustiveAttributes()
+        val fakeExtraProperties = forge.exhaustiveNonNullAttributes()
         val expectedExtraProperties = fakeExtraProperties.toMap()
         testedSdkCore.setAccountInfo(fakeAccountId, fakeAccountName, fakeAccountExtraInfo)
         testedSdkCore.addAccountExtraInfo(fakeExtraProperties)
@@ -565,7 +565,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_addAccountExtraInfo_attributesValuesRemoved() {
         // Given
-        val fakeExtraProperties = forge.exhaustiveAttributes()
+        val fakeExtraProperties = forge.exhaustiveNonNullAttributes()
         val expectedExtraProperties = fakeExtraProperties.toMap()
         testedSdkCore.setAccountInfo(fakeAccountId, fakeAccountName, fakeAccountExtraInfo)
         testedSdkCore.addAccountExtraInfo(fakeExtraProperties)
@@ -592,7 +592,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_useImmutableProperties_when_addAccountExtraInfo_addExtraAttributes() {
         // Given
-        val fakeExtraProperties = forge.exhaustiveAttributes()
+        val fakeExtraProperties = forge.exhaustiveNonNullAttributes()
         val expectedExtraProperties = fakeExtraProperties.toMap()
         testedSdkCore.setAccountInfo(fakeAccountId, fakeAccountName, fakeAccountExtraInfo)
         testedSdkCore.addAccountExtraInfo(fakeExtraProperties)
@@ -620,11 +620,11 @@ class SdkCoreTest : MockServerTest() {
     fun must_resetAccountInfo_when_setAccountInfoCalledSecondTime() {
         // Given
         testedSdkCore.setAccountInfo(fakeAccountId, fakeAccountName, fakeAccountExtraInfo)
-        val expectedAccountExtraProperties = forge.exhaustiveAttributes()
+        val expectedAccountExtraProperties = forge.exhaustiveNonNullAttributes()
         testedSdkCore.addAccountExtraInfo(expectedAccountExtraProperties)
         val fakeAccountId2 = forge.anAlphabeticalString()
         val fakeAccountName2 = forge.anAlphabeticalString()
-        val fakeAccountExtraInfo2 = forge.exhaustiveAttributes()
+        val fakeAccountExtraInfo2 = forge.exhaustiveNonNullAttributes()
 
         // When
         testedSdkCore.setAccountInfo(fakeAccountId2, fakeAccountName2, fakeAccountExtraInfo2)
@@ -646,7 +646,7 @@ class SdkCoreTest : MockServerTest() {
     @Test
     fun must_resetAccountInfo_when_setAccountInfoCalled_afterAddAccountExtraInfo() {
         // Given
-        val expectedAccountExtraProperties = forge.exhaustiveAttributes()
+        val expectedAccountExtraProperties = forge.exhaustiveNonNullAttributes()
         testedSdkCore.addAccountExtraInfo(expectedAccountExtraProperties)
 
         // When
