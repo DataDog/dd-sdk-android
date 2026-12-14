@@ -25,7 +25,8 @@ internal object PortableContext {
      */
     const val ASSIGNMENT_TOKEN: String = "dd_assignment_token"
 
-    private const val TARGETING_KEY = "targetingKey"
+    /** The context member that holds the targeting key. */
+    const val TARGETING_KEY: String = "targetingKey"
 
     /** Returns a copy of [context] without the assignment token, so that a saved context never holds a credential. */
     fun withoutAssignmentToken(context: JsonObject): JsonObject = context.deepCopy().apply { remove(ASSIGNMENT_TOKEN) }

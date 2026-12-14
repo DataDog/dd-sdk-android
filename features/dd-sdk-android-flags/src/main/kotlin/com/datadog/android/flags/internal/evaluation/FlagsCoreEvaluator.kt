@@ -30,6 +30,7 @@ import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.internal.time.DefaultTimeProvider
 import com.datadog.android.internal.time.TimeProvider
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import org.json.JSONObject
 
 /**
@@ -184,8 +185,9 @@ internal class FlagsCoreEvaluator(
         // 3. The precomputed entry, when it was computed for this context. An opted-out subject needs assignments
         //    computed for that subject, so an entry without a context cannot serve it, and the entry must acknowledge
         //    the opt-out.
-        val servesPrecomputed = precomputed != null &&
-            (savedContext == null || JavaScriptContextEquality.equal(savedContext, requested)) &&
+        val matchesContext = savedContext == null ||
+            JavaScriptContextEquality.equal(savedContext, comparedContext(savedContext, requested))
+        val servesPrecomputed = precomputed != null && matchesContext &&
             (optedOut == null || savedContext != null) &&
             ExperimentationOptOut.acknowledges(configuration.evaluationOptions, optedOut?.mode, optedOut?.cutoff)
         val rules = configuration?.rules
@@ -204,6 +206,25 @@ internal class FlagsCoreEvaluator(
             precomputed != null -> Selection.Unavailable(CONTEXT_MISMATCH)
             // 8. Nothing usable.
             else -> Selection.Unavailable(NO_USABLE_CAPABILITY)
+        }
+    }
+
+    /**
+     * The requested context as the browser compares it with [savedContext]. The browser saves an anonymous context
+     * without `targetingKey`, but OpenFeature on Android has no unset targeting key: its provider sends an empty one.
+     * So when [savedContext] has no targeting key, an empty requested one is left out of the comparison. A context
+     * saved with an empty targeting key still needs one, and the rules still evaluate the empty key.
+     */
+    private fun comparedContext(savedContext: JsonObject, requested: JsonObject): JsonObject {
+        val targetingKey = requested.get(PortableContext.TARGETING_KEY)
+        val isUnset = !savedContext.has(PortableContext.TARGETING_KEY) && targetingKey is JsonPrimitive &&
+            targetingKey.isString && targetingKey.asString.isEmpty()
+        if (!isUnset) return requested
+        // A shallow copy: the comparison only reads the members.
+        return JsonObject().also { copy ->
+            requested.entrySet().forEach { (key, value) ->
+                if (key != PortableContext.TARGETING_KEY) copy.add(key, value)
+            }
         }
     }
 

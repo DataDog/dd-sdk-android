@@ -241,6 +241,24 @@ internal class DatadogCoreProviderTest {
     }
 
     @Test
+    fun `M serve the precomputed entry W initialize() + getStringEvaluation() {anonymous saved context}`() =
+        runTest {
+            // The browser saves an anonymous context without targetingKey, and matches it with an anonymous context
+            val provider = provider(wire(precomputed = precomputedEntry(context = JSONObject().put("plan", "free"))))
+            val anonymous = ImmutableContext(attributes = mapOf("plan" to Value.String("free")))
+
+            // When
+            val error = openFeatureErrorOf { provider.initialize(anonymous) }
+            val result = provider.getStringEvaluation(STATIC_FLAG, "default", anonymous)
+
+            // Then
+            assertThat(error).isNull()
+            assertThat(result.errorCode).isNull()
+            assertThat(result.value).isEqualTo("static-value")
+            assertThat(result.variant).isEqualTo("static-variation")
+        }
+
+    @Test
     fun `M serve the rules W getBooleanEvaluation() {precomputed entry for another context}`() = runTest {
         // "uses rules-based configuration when precomputed context does not match"
         val provider = provider(wire(precomputed = precomputedEntry(), rules = rulesEntry()))

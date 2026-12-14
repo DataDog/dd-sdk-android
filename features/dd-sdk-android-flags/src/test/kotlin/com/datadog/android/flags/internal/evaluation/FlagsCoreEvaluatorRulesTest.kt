@@ -205,6 +205,24 @@ internal class FlagsCoreEvaluatorRulesTest {
     }
 
     @Test
+    fun `M shard the rules on the empty targetingKey W evaluate() {saved context without targetingKey}`() {
+        // Given
+        val evaluator = evaluator()
+        val anonymous = JsonObject().apply { addProperty("plan", "free") }
+        evaluator.setConfiguration(rulesWire(precomputed = precomputedEntry(anonymous)))
+
+        // When
+        val contextError = evaluator.setContext(context("", "plan" to "pro", "country" to "US"))
+        val result = evaluator.evaluate(TEST_FLAG, false)
+
+        // Then
+        assertThat(contextError).isNull()
+        assertThat(result.errorCode).isNull()
+        assertThat(result.details.value).isTrue()
+        assertThat(result.details.reason).isEqualTo(ResolutionReason.TARGETING_MATCH)
+    }
+
+    @Test
     fun `M emit the browser's events W setConfiguration() {rules entries}`() {
         // "emits Ready when setConfiguration recovers from an invalid configuration", "emits ConfigurationChanged for
         // replacement configuration" and "emits Error when setConfiguration receives an invalid configuration"

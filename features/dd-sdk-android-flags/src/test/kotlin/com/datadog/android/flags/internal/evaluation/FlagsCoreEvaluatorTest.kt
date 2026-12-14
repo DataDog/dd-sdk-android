@@ -244,6 +244,46 @@ internal class FlagsCoreEvaluatorTest {
     }
 
     @Test
+    fun `M match an empty targetingKey W setContext() and resolve() {saved context without targetingKey}`() {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("served")), anonymousContext(fakePlan)))
+
+        // When
+        val error = testedEvaluator.setContext(context("", fakePlan))
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(error).isNull()
+        assertThat(result.value).isEqualTo("served")
+    }
+
+    @Test
+    fun `M match an empty targetingKey W setContext() and resolve() {saved context with an empty targetingKey}`() {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag("served")), context("", fakePlan)))
+
+        // When
+        val error = testedEvaluator.setContext(context("", fakePlan))
+        val result = testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue)
+
+        // Then
+        assertThat(error).isNull()
+        assertThat(result.value).isEqualTo("served")
+    }
+
+    @Test
+    fun `M return INVALID_CONTEXT W setContext() {saved context without targetingKey, targetingKey set}`() {
+        // Given
+        testedEvaluator.setConfiguration(wire(mapOf(fakeFlagKey to stringFlag()), anonymousContext(fakePlan)))
+
+        // When
+        val error = testedEvaluator.setContext(fakeContext)
+
+        // Then
+        assertThat(error).isEqualTo(CONTEXT_MISMATCH)
+    }
+
+    @Test
     fun `M remove the assignment token W setContext() {current context with a token}`(
         @StringForgery fakeToken: String
     ) {
@@ -815,6 +855,9 @@ internal class FlagsCoreEvaluatorTest {
         addProperty("targetingKey", targetingKey)
         plan?.let { addProperty("plan", it) }
     }
+
+    // An anonymous context, as the browser saves it: no targetingKey member.
+    private fun anonymousContext(plan: String) = JsonObject().apply { addProperty("plan", plan) }
 
     private fun stringFlag(value: String = "value") = flag("string", JsonPrimitive(value), "variant-$value")
 
