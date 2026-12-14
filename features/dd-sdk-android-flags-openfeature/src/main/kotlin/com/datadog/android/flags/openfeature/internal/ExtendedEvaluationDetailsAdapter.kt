@@ -229,8 +229,16 @@ private object ParentEnvelopeDecoder {
 
     private class FeatureWarnings(private val warn: (String) -> Unit) {
         private var emitted = false
-        fun warn() { if (!emitted) { emitted = true; warn(INVALID_FEATURE_WARNING) } }
-        fun <T> invalid(): T? { warn(); return null }
+        fun warn() {
+            if (!emitted) {
+                emitted = true
+                warn(INVALID_FEATURE_WARNING)
+            }
+        }
+        fun <T> invalid(): T? {
+            warn()
+            return null
+        }
     }
 
     private object InvalidParentException : RuntimeException()
@@ -252,14 +260,16 @@ private object IterativeJsonReader {
                     frame.value[name] = child.value
                     child.frame?.let(stack::addLast)
                 } else {
-                    reader.endObject(); stack.removeLast()
+                    reader.endObject()
+                    stack.removeLast()
                 }
                 is ReadFrame.ArrayFrame -> if (reader.hasNext()) {
                     val child = reader.nextValue()
                     frame.value.add(child.value)
                     child.frame?.let(stack::addLast)
                 } else {
-                    reader.endArray(); stack.removeLast()
+                    reader.endArray()
+                    stack.removeLast()
                 }
             }
         }
@@ -269,15 +279,20 @@ private object IterativeJsonReader {
 
     private fun JsonReader.nextValue(): ReadValue = when (peek()) {
         JsonToken.BEGIN_OBJECT -> {
-            beginObject(); linkedMapOf<String, Any?>().let { ReadValue(it, ReadFrame.ObjectFrame(it)) }
+            beginObject()
+            linkedMapOf<String, Any?>().let { ReadValue(it, ReadFrame.ObjectFrame(it)) }
         }
         JsonToken.BEGIN_ARRAY -> {
-            beginArray(); mutableListOf<Any?>().let { ReadValue(it, ReadFrame.ArrayFrame(it)) }
+            beginArray()
+            mutableListOf<Any?>().let { ReadValue(it, ReadFrame.ArrayFrame(it)) }
         }
         JsonToken.STRING -> ReadValue(nextString())
         JsonToken.NUMBER -> ReadValue(parseNumber(nextString()))
         JsonToken.BOOLEAN -> ReadValue(nextBoolean())
-        JsonToken.NULL -> { nextNull(); ReadValue(null) }
+        JsonToken.NULL -> {
+            nextNull()
+            ReadValue(null)
+        }
         else -> throw IllegalArgumentException("Expected JSON value")
     }
 

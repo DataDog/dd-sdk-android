@@ -91,7 +91,10 @@ object ExtendedEvaluationDetailsWireEncoder {
     private fun JsonWriter.writeParent(parent: ParentFlagEvaluationDetailsWire, output: BoundedStringWriter) {
         beginObject()
         name("k").value(parent.flagKey)
-        parent.value?.let { name("v"); writeValue(it, output) }
+        parent.value?.let {
+            name("v")
+            writeValue(it, output)
+        }
         parent.valueType?.let { name("t").value(it.name.lowercase()) }
         parent.variant?.let { name("vr").value(it) }
         name("r").value(parent.reason)
@@ -114,9 +117,18 @@ object ExtendedEvaluationDetailsWireEncoder {
                 endObject()
             }
             endArray()
-            features.publicHook?.let { name("h"); writeIndices(it, output) }
-            features.exposureEvent?.let { name("x"); writeIndices(it, output) }
-            features.evaluationEvent?.let { name("e"); writeIndices(it, output) }
+            features.publicHook?.let {
+                name("h")
+                writeIndices(it, output)
+            }
+            features.exposureEvent?.let {
+                name("x")
+                writeIndices(it, output)
+            }
+            features.evaluationEvent?.let {
+                name("e")
+                writeIndices(it, output)
+            }
             endObject()
         }
         endObject()
