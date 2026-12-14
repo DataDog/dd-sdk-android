@@ -158,6 +158,19 @@ internal class ViewTransformResolverTest {
     }
 
     @Test
+    fun `M keep the rectangle empty W mapBoundingBox {zero width or height, rotated transform}`() {
+        // Given: a 45-degree rotation, which gives a line a box with an area.
+        val fakeTransform = ViewTransform(
+            floatArrayOf(0.70710677f, -0.70710677f, 0f, 0.70710677f, 0.70710677f, 0f, 0f, 0f, 1f),
+            GlobalBounds(0, 0, 200, 100)
+        )
+
+        // When / Then
+        assertThat(fakeTransform.mapBoundingBox(GlobalBounds(10, 5, 0, 40))).isEqualTo(GlobalBounds(0, 0, 0, 0))
+        assertThat(fakeTransform.mapBoundingBox(GlobalBounds(10, 5, 40, 0))).isEqualTo(GlobalBounds(0, 0, 0, 0))
+    }
+
+    @Test
     fun `M return null W mapBoundingBox {corner crosses the camera}`() {
         // Given
         val fakeTransform = ViewTransform(
