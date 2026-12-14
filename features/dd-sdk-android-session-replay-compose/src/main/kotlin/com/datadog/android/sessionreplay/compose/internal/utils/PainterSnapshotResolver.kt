@@ -26,7 +26,6 @@ import com.datadog.android.api.InternalLogger
  * alpha, or a vector painter, which applies its tint, alpha and RTL mirroring only when drawing.
  */
 internal class PainterSnapshotResolver(
-    private val reflectionUtils: ReflectionUtils,
     private val painterBitmapSnapshotter: PainterBitmapSnapshotter = PainterBitmapSnapshotter()
 ) {
 
@@ -40,6 +39,7 @@ internal class PainterSnapshotResolver(
         source: Bitmap,
         painter: Painter,
         semanticsNode: SemanticsNode,
+        painterInfo: ModifierInfo?,
         contentScale: ContentScale?,
         internalLogger: InternalLogger
     ): Bitmap? {
@@ -48,7 +48,6 @@ internal class PainterSnapshotResolver(
         }
         // PainterElement exposes its tint through public inspector properties, independently of
         // debug inspector flags.
-        val painterInfo = reflectionUtils.getPainterModifierInfo(semanticsNode)
         val properties = (painterInfo?.modifier as? InspectableValue)?.inspectableElements
         val colorFilter = properties?.firstOrNull { it.name == "colorFilter" }?.value as? ColorFilter
         val alpha = properties?.firstOrNull { it.name == "alpha" }?.value as? Float ?: 1f
@@ -76,8 +75,8 @@ internal class PainterSnapshotResolver(
         }
     }
 
-    // Checked before reading the painter modifier, so that other configurations, such as hardware bitmaps, which
-    // cannot be drawn on the snapshot canvas, skip the lookup.
+    // Checked before reading the painter modifier properties, so that other configurations, such as hardware bitmaps,
+    // which cannot be drawn on the snapshot canvas, skip that work.
     private fun isSnapshotSupported(source: Bitmap): Boolean {
         val config = source.config
         return config == Bitmap.Config.ALPHA_8 || config == Bitmap.Config.ARGB_8888

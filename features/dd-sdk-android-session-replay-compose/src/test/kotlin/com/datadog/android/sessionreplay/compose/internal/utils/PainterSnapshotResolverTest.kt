@@ -58,9 +58,6 @@ internal class PainterSnapshotResolverTest {
     private lateinit var testedResolver: PainterSnapshotResolver
 
     @Mock
-    private lateinit var mockReflectionUtils: ReflectionUtils
-
-    @Mock
     private lateinit var mockPainterBitmapSnapshotter: PainterBitmapSnapshotter
 
     @Mock
@@ -94,7 +91,7 @@ internal class PainterSnapshotResolverTest {
     fun `set up`() {
         whenever(mockSemanticsNode.layoutInfo) doReturn mockLayoutInfo
         whenever(mockMask.config) doReturn Bitmap.Config.ALPHA_8
-        testedResolver = PainterSnapshotResolver(mockReflectionUtils, mockPainterBitmapSnapshotter)
+        testedResolver = PainterSnapshotResolver(mockPainterBitmapSnapshotter)
     }
 
     @Test
@@ -116,7 +113,7 @@ internal class PainterSnapshotResolverTest {
         val fakeContentScale = forge.anElementFrom(ContentScale.Crop, ContentScale.Fit, ContentScale.Inside)
         whenever(mockPainter.intrinsicSize) doReturn fakeDrawSize
         whenever(mockSemanticsNode.size) doReturn IntSize(fakeDrawSize.width.toInt(), fakeDrawSize.height.toInt())
-        stubPaintModifier(stubTint, fakeAlpha)
+        val stubPainterInfo = stubPaintModifier(stubTint, fakeAlpha)
         whenever(
             mockPainterBitmapSnapshotter.snapshot(
                 mockMask,
@@ -134,6 +131,7 @@ internal class PainterSnapshotResolverTest {
             mockMask,
             mockPainter,
             mockSemanticsNode,
+            stubPainterInfo,
             fakeContentScale,
             mockInternalLogger
         )
@@ -152,7 +150,7 @@ internal class PainterSnapshotResolverTest {
         val fakeNodeSize = Size(fakeWidth.toFloat(), fakeHeight.toFloat())
         whenever(mockPainter.intrinsicSize) doReturn Size.Unspecified
         whenever(mockSemanticsNode.size) doReturn IntSize(fakeWidth, fakeHeight)
-        stubPaintModifier(null, 1f)
+        val stubPainterInfo = stubPaintModifier(null, 1f)
         whenever(
             mockPainterBitmapSnapshotter.snapshot(
                 mockMask,
@@ -166,7 +164,14 @@ internal class PainterSnapshotResolverTest {
         ) doReturn mockSnapshot
 
         // When
-        val result = testedResolver.resolveSnapshot(mockMask, mockPainter, mockSemanticsNode, null, mockInternalLogger)
+        val result = testedResolver.resolveSnapshot(
+            mockMask,
+            mockPainter,
+            mockSemanticsNode,
+            stubPainterInfo,
+            null,
+            mockInternalLogger
+        )
 
         // Then
         assertThat(result).isSameAs(mockSnapshot)
@@ -182,7 +187,7 @@ internal class PainterSnapshotResolverTest {
         val fakePainterSize = Size(fakeWidth.toFloat(), fakeHeight.toFloat())
         whenever(mockPainter.intrinsicSize) doReturn Size.Unspecified
         whenever(mockSemanticsNode.size) doReturn IntSize(fakeWidth + 2 * fakePadding, fakeHeight + 2 * fakePadding)
-        stubPaintModifier(null, 1f, IntSize(fakeWidth, fakeHeight))
+        val stubPainterInfo = stubPaintModifier(null, 1f, IntSize(fakeWidth, fakeHeight))
         whenever(
             mockPainterBitmapSnapshotter.snapshot(
                 mockMask,
@@ -196,7 +201,14 @@ internal class PainterSnapshotResolverTest {
         ) doReturn mockSnapshot
 
         // When
-        val result = testedResolver.resolveSnapshot(mockMask, mockPainter, mockSemanticsNode, null, mockInternalLogger)
+        val result = testedResolver.resolveSnapshot(
+            mockMask,
+            mockPainter,
+            mockSemanticsNode,
+            stubPainterInfo,
+            null,
+            mockInternalLogger
+        )
 
         // Then
         assertThat(result).isSameAs(mockSnapshot)
@@ -225,6 +237,7 @@ internal class PainterSnapshotResolverTest {
             mockMask,
             mockPainter,
             mockSemanticsNode,
+            null,
             stubScale,
             mockInternalLogger
         )
@@ -261,6 +274,7 @@ internal class PainterSnapshotResolverTest {
                 mockMask,
                 mockPainter,
                 mockSemanticsNode,
+                null,
                 stubScale,
                 mockInternalLogger
             )
@@ -282,7 +296,7 @@ internal class PainterSnapshotResolverTest {
         whenever(mockMask.config) doReturn Bitmap.Config.ARGB_8888
         whenever(mockBitmapPainter.intrinsicSize) doReturn fakeSize
         whenever(mockSemanticsNode.size) doReturn IntSize(fakeWidth, fakeHeight)
-        stubPaintModifier(stubFilter, 1f)
+        val stubPainterInfo = stubPaintModifier(stubFilter, 1f)
         whenever(
             mockPainterBitmapSnapshotter.snapshot(
                 mockMask,
@@ -300,6 +314,7 @@ internal class PainterSnapshotResolverTest {
             mockMask,
             mockBitmapPainter,
             mockSemanticsNode,
+            stubPainterInfo,
             null,
             mockInternalLogger
         )
@@ -320,7 +335,7 @@ internal class PainterSnapshotResolverTest {
         whenever(mockMask.config) doReturn Bitmap.Config.ARGB_8888
         whenever(mockBitmapPainter.intrinsicSize) doReturn fakeSize
         whenever(mockSemanticsNode.size) doReturn IntSize(fakeWidth, fakeHeight)
-        stubPaintModifier(null, fakeAlpha)
+        val stubPainterInfo = stubPaintModifier(null, fakeAlpha)
         whenever(
             mockPainterBitmapSnapshotter.snapshot(
                 mockMask,
@@ -338,6 +353,7 @@ internal class PainterSnapshotResolverTest {
             mockMask,
             mockBitmapPainter,
             mockSemanticsNode,
+            stubPainterInfo,
             null,
             mockInternalLogger
         )
@@ -356,7 +372,7 @@ internal class PainterSnapshotResolverTest {
         whenever(mockMask.config) doReturn Bitmap.Config.ARGB_8888
         whenever(mockPainter.intrinsicSize) doReturn fakeSize
         whenever(mockSemanticsNode.size) doReturn IntSize(fakeWidth, fakeHeight)
-        stubPaintModifier(null, 1f)
+        val stubPainterInfo = stubPaintModifier(null, 1f)
         whenever(
             mockPainterBitmapSnapshotter.snapshot(
                 mockMask,
@@ -370,7 +386,14 @@ internal class PainterSnapshotResolverTest {
         ) doReturn mockSnapshot
 
         // When
-        val result = testedResolver.resolveSnapshot(mockMask, mockPainter, mockSemanticsNode, null, mockInternalLogger)
+        val result = testedResolver.resolveSnapshot(
+            mockMask,
+            mockPainter,
+            mockSemanticsNode,
+            stubPainterInfo,
+            null,
+            mockInternalLogger
+        )
 
         // Then
         assertThat(result).isSameAs(mockSnapshot)
@@ -380,13 +403,14 @@ internal class PainterSnapshotResolverTest {
     fun `M return null W resolveSnapshot() { ARGB bitmap, no color filter, opaque }`() {
         // Given
         whenever(mockMask.config) doReturn Bitmap.Config.ARGB_8888
-        stubPaintModifier(null, 1f)
+        val stubPainterInfo = stubPaintModifier(null, 1f)
 
         // When
         val result = testedResolver.resolveSnapshot(
             mockMask,
             mockBitmapPainter,
             mockSemanticsNode,
+            stubPainterInfo,
             null,
             mockInternalLogger
         )
@@ -400,29 +424,33 @@ internal class PainterSnapshotResolverTest {
     fun `M return null W resolveSnapshot() { unsupported bitmap config, color filter }`(forge: Forge) {
         // Given
         whenever(mockMask.config) doReturn forge.anElementFrom(Bitmap.Config.RGB_565, Bitmap.Config.HARDWARE)
-        stubPaintModifier(mock<ColorFilter>(), 1f)
+        val stubPainterInfo = stubPaintModifier(mock<ColorFilter>(), 1f)
 
         // When
         val result = testedResolver.resolveSnapshot(
             mockMask,
             mockBitmapPainter,
             mockSemanticsNode,
+            stubPainterInfo,
             null,
             mockInternalLogger
         )
 
         // Then
         assertThat(result).isNull()
-        verifyNoInteractions(mockReflectionUtils, mockPainterBitmapSnapshotter)
+        verifyNoInteractions(stubPainterInfo, mockPainterBitmapSnapshotter)
     }
 
-    private fun stubPaintModifier(colorFilter: ColorFilter?, alpha: Float, attachedSize: IntSize? = null) {
+    private fun stubPaintModifier(
+        colorFilter: ColorFilter?,
+        alpha: Float,
+        attachedSize: IntSize? = null
+    ): ModifierInfo {
         whenever(mockCoordinates.isAttached) doReturn (attachedSize != null)
         whenever(mockCoordinates.size) doReturn (attachedSize ?: IntSize.Zero)
-        val stubModifierInfo = mock<ModifierInfo> {
+        return mock {
             on { modifier } doReturn Modifier.paint(mockPainter, colorFilter = colorFilter, alpha = alpha)
             on { coordinates } doReturn mockCoordinates
         }
-        whenever(mockReflectionUtils.getPainterModifierInfo(mockSemanticsNode)) doReturn stubModifierInfo
     }
 }

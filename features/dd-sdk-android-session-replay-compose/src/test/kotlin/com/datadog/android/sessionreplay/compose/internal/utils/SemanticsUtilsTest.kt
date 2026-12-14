@@ -1755,6 +1755,7 @@ internal class SemanticsUtilsTest {
                 stubMask,
                 stubPainter,
                 mockSemanticsNode,
+                mockModifierInfo,
                 fakeAlpha8ContentScale,
                 mockInternalLogger
             )
@@ -1787,6 +1788,7 @@ internal class SemanticsUtilsTest {
                 stubMask,
                 stubPainter,
                 mockSemanticsNode,
+                mockModifierInfo,
                 fakeAlpha8ContentScale,
                 mockInternalLogger
             )
@@ -1866,6 +1868,7 @@ internal class SemanticsUtilsTest {
                 stubMask,
                 stubPainter,
                 mockSemanticsNode,
+                mockModifierInfo,
                 fakeAlpha8ContentScale,
                 mockInternalLogger
             )
@@ -1895,6 +1898,7 @@ internal class SemanticsUtilsTest {
                 stubMask,
                 stubPainter,
                 mockSemanticsNode,
+                mockModifierInfo,
                 fakeAlpha8ContentScale,
                 mockInternalLogger
             )
@@ -1927,6 +1931,7 @@ internal class SemanticsUtilsTest {
                 fakeBitmap,
                 stubPainter,
                 mockSemanticsNode,
+                mockModifierInfo,
                 null,
                 mockInternalLogger
             )

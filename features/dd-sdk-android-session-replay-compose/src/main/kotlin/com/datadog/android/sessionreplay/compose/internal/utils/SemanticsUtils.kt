@@ -48,7 +48,7 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 internal class SemanticsUtils(
     private val reflectionUtils: ReflectionUtils = ReflectionUtils(),
     private val sampler: RateBasedSampler<Unit> = RateBasedSampler(BITMAP_TELEMETRY_SAMPLE_RATE),
-    private val painterSnapshotResolver: PainterSnapshotResolver = PainterSnapshotResolver(reflectionUtils)
+    private val painterSnapshotResolver: PainterSnapshotResolver = PainterSnapshotResolver()
 ) {
     private val backgroundResolver = BackgroundResolver(
         reflectionUtils,
@@ -195,7 +195,8 @@ internal class SemanticsUtils(
         imagePrivacy: ImagePrivacy,
         internalLogger: InternalLogger
     ): BitmapInfo? {
-        val painterModifier = reflectionUtils.getPainterModifierInfo(semanticsNode)?.modifier
+        val painterInfo = reflectionUtils.getPainterModifierInfo(semanticsNode)
+        val painterModifier = painterInfo?.modifier
         val painter = resolvePainter(semanticsNode, painterModifier) ?: return null
 
         val bitmap = resolveBitmapFromPainter(painter, internalLogger)
@@ -222,8 +223,14 @@ internal class SemanticsUtils(
         // The resource resolver copies the bitmap, or records it when it is a hardware bitmap from API 28, only once
         // the capture is admitted, so unchanged or refused images are never copied.
         val finalBitmap = if (bitmap != null && !isContentMasked) {
-            painterSnapshotResolver.resolveSnapshot(bitmap, painter, semanticsNode, contentScale, internalLogger)
-                ?: bitmap
+            painterSnapshotResolver.resolveSnapshot(
+                bitmap,
+                painter,
+                semanticsNode,
+                painterInfo,
+                contentScale,
+                internalLogger
+            ) ?: bitmap
         } else {
             bitmap
         }
