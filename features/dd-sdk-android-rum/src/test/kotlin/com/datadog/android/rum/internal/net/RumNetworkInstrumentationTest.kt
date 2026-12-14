@@ -906,7 +906,7 @@ internal class RumNetworkInstrumentationTest {
         )
     }
 
-    private fun stubProviderAttributes(attributes: Map<String, Any?>) {
+    private fun stubProviderAttributes(attributes: Map<String, Any>) {
         whenever(
             mockRumResourceAttributesProvider.onProvideAttributes(
                 any<HttpRequestInfo>(),

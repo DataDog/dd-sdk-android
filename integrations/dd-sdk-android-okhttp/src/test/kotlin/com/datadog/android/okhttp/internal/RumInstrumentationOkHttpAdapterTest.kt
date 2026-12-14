@@ -275,7 +275,7 @@ internal class RumInstrumentationOkHttpAdapterTest {
         testedInterceptor.intercept(mockChain)
 
         // Then
-        argumentCaptor<Map<String, Any?>> {
+        argumentCaptor<Map<String, Any>> {
             verify(mockRumNetworkInstrumentation).stopResource(
                 any<OkHttpRequestInfo>(),
                 any<OkHttpResponseInfo>(),
@@ -306,7 +306,7 @@ internal class RumInstrumentationOkHttpAdapterTest {
         testedInterceptor.intercept(mockChain)
 
         // Then
-        argumentCaptor<Map<String, Any?>> {
+        argumentCaptor<Map<String, Any>> {
             verify(mockRumNetworkInstrumentation).stopResource(
                 any<OkHttpRequestInfo>(),
                 any<OkHttpResponseInfo>(),

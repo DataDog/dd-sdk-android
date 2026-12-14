@@ -53,5 +53,5 @@ class ViewTarget(
 @InternalApi
 data class Node(
     val name: String,
-    val customAttributes: Map<String, Any?> = mapOf()
+    val customAttributes: Map<String, Any> = emptyMap()
 )

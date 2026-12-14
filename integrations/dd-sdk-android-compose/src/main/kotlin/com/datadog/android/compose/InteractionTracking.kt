@@ -27,13 +27,14 @@ import kotlin.coroutines.CoroutineContext
  * @param targetName Name of the click target.
  * @param attributes Additional custom attributes to attach to the action. Attributes can be
  * nested up to 9 levels deep. Keys using more than 9 levels will be sanitized by SDK.
+ * Use `org.json.JSONObject.NULL` for an explicit JSON null value.
  * @param sdkCore the SDK instance to use. If not provided, default instance will be used.
  * @param onClick Click listener.
  */
 @Composable
 fun trackClick(
     targetName: String,
-    attributes: Map<String, Any?> = remember { emptyMap() },
+    attributes: Map<String, Any> = remember { emptyMap() },
     sdkCore: SdkCore = Datadog.getInstance(),
     onClick: () -> Unit
 ): () -> Unit {
@@ -56,6 +57,7 @@ fun trackClick(
  * or [InteractionType.Swipe]
  * @param attributes Additional custom attributes to attach to the action. Attributes can be
  * nested up to 9 levels deep. Keys using more than 9 levels will be sanitized by SDK.
+ * Use `org.json.JSONObject.NULL` for an explicit JSON null value.
  * @param sdkCore the SDK instance to use. If not provided, default instance will be used.
  */
 @Composable
@@ -63,7 +65,7 @@ fun TrackInteractionEffect(
     targetName: String,
     interactionSource: InteractionSource,
     interactionType: InteractionType,
-    attributes: Map<String, Any?> = emptyMap(),
+    attributes: Map<String, Any> = emptyMap(),
     sdkCore: SdkCore = Datadog.getInstance()
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl

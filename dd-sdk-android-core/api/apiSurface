@@ -393,6 +393,7 @@ object com.datadog.android.core.internal.utils.DdTagsUtils
   fun toDdTagsMap(tagsString: String?): Map<String, String>?
 object com.datadog.android.core.internal.utils.JsonSerializer
   fun toJsonElement(item: Any?): com.google.gson.JsonElement
+  fun Map<String, Any?>.withExplicitJsonNulls(): Map<String, Any>
   fun Map<String, Any?>.safeMapValuesToJson(internalLogger: com.datadog.android.api.InternalLogger): Map<String, com.google.gson.JsonElement>
 enum com.datadog.android.core.metrics.MethodCallSamplingRate
   - ALL

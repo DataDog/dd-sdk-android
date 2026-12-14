@@ -1,12 +1,12 @@
 class com.datadog.android.log.Logger
-  fun v(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
-  fun d(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
-  fun i(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
-  fun w(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
-  fun e(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
-  fun wtf(message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
-  fun log(priority: Int, message: String, throwable: Throwable? = null, attributes: Map<String, Any?> = emptyMap())
-  fun log(priority: Int, message: String, errorKind: String?, errorMessage: String?, errorStacktrace: String?, attributes: Map<String, Any?> = emptyMap())
+  fun v(message: String, throwable: Throwable? = null, attributes: Map<String, Any> = emptyMap())
+  fun d(message: String, throwable: Throwable? = null, attributes: Map<String, Any> = emptyMap())
+  fun i(message: String, throwable: Throwable? = null, attributes: Map<String, Any> = emptyMap())
+  fun w(message: String, throwable: Throwable? = null, attributes: Map<String, Any> = emptyMap())
+  fun e(message: String, throwable: Throwable? = null, attributes: Map<String, Any> = emptyMap())
+  fun wtf(message: String, throwable: Throwable? = null, attributes: Map<String, Any> = emptyMap())
+  fun log(priority: Int, message: String, throwable: Throwable? = null, attributes: Map<String, Any> = emptyMap())
+  fun log(priority: Int, message: String, errorKind: String?, errorMessage: String?, errorStacktrace: String?, attributes: Map<String, Any> = emptyMap())
   class Builder
     constructor(sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
     fun build(): Logger

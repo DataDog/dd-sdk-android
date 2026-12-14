@@ -12,6 +12,7 @@ import android.view.MotionEvent
 import android.view.Window
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.internal.utils.FixedWindowCallback
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.RumActionType
@@ -75,7 +76,7 @@ internal class WindowCallbackWrapper(
 
     override fun onMenuItemSelected(featureId: Int, item: MenuItem): Boolean {
         val resourceId = windowReference.get()?.context.resourceIdName(item.itemId)
-        val attributes = mutableMapOf<String, Any?>(
+        val attributes = mapOf(
             RumAttributes.ACTION_TARGET_CLASS_NAME to item.javaClass.canonicalName,
             RumAttributes.ACTION_TARGET_RESOURCE_ID to resourceId,
             RumAttributes.ACTION_TARGET_TITLE to item.title
@@ -83,7 +84,7 @@ internal class WindowCallbackWrapper(
         GlobalRumMonitor.get(sdkCore).addAction(
             RumActionType.TAP,
             resolveTargetName(interactionPredicate, item),
-            attributes
+            attributes.withExplicitJsonNulls()
         )
         return try {
             wrappedCallback.onMenuItemSelected(featureId, item)
@@ -125,7 +126,7 @@ internal class WindowCallbackWrapper(
         val window = windowReference.get()
         window?.currentFocus?.let {
             val resourceIdName = window.context.resourceIdName(it.id)
-            val attributes = mutableMapOf<String, Any?>(
+            val attributes = mutableMapOf<String, Any>(
                 RumAttributes.ACTION_TARGET_CLASS_NAME to it.targetClassName(),
                 RumAttributes.ACTION_TARGET_RESOURCE_ID to resourceIdName
             )

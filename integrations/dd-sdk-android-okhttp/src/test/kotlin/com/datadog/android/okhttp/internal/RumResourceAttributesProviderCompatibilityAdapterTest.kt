@@ -16,12 +16,14 @@ import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.forge.BaseConfigurator
 import com.datadog.tools.unit.forge.aThrowable
 import com.datadog.tools.unit.forge.exhaustiveAttributes
+import com.datadog.tools.unit.forge.exhaustiveNonNullAttributes
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import okhttp3.Request
 import okhttp3.Response
 import org.assertj.core.api.Assertions.assertThat
+import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -69,7 +71,9 @@ internal class RumResourceAttributesProviderCompatibilityAdapterTest {
     @Mock
     private lateinit var mockSdkReference: SdkReference
 
-    private lateinit var fakeAttributes: Map<String, Any?>
+    private lateinit var fakeLegacyAttributes: Map<String, Any?>
+
+    private lateinit var fakeModernAttributes: Map<String, Any>
 
     private var fakeThrowable: Throwable? = null
 
@@ -77,7 +81,8 @@ internal class RumResourceAttributesProviderCompatibilityAdapterTest {
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        fakeAttributes = forge.exhaustiveAttributes()
+        fakeLegacyAttributes = forge.exhaustiveAttributes()
+        fakeModernAttributes = forge.exhaustiveNonNullAttributes()
         fakeThrowable = forge.aNullable { forge.aThrowable() }
         testedProvider = RumResourceAttributesProviderCompatibilityAdapter(mockDelegate, mockSdkReference)
         requestInfo = OkHttpRequestInfo(mockOkHttpRequest, mockInternalLogger)
@@ -89,13 +94,13 @@ internal class RumResourceAttributesProviderCompatibilityAdapterTest {
     fun `M return attributes from deprecated method W onProvideAttributes(OkHttp) { deprecated returns attributes }`() {
         // Given
         whenever(mockDelegate.onProvideAttributes(mockOkHttpRequest, mockOkHttpResponse, fakeThrowable))
-            .thenReturn(fakeAttributes)
+            .thenReturn(fakeLegacyAttributes)
 
         // When
         val attributes = testedProvider.onProvideAttributes(mockOkHttpRequest, mockOkHttpResponse, fakeThrowable)
 
         // Then
-        assertThat(attributes).isEqualTo(fakeAttributes)
+        assertThat(attributes).isEqualTo(fakeLegacyAttributes)
         verify(mockDelegate).onProvideAttributes(mockOkHttpRequest, mockOkHttpResponse, fakeThrowable)
         verifyNoMoreInteractions(mockDelegate)
     }
@@ -111,13 +116,13 @@ internal class RumResourceAttributesProviderCompatibilityAdapterTest {
                 anyOrNull<OkHttpResponseInfo>(),
                 anyOrNull<Throwable>()
             )
-        ).thenReturn(fakeAttributes)
+        ).thenReturn(fakeModernAttributes)
 
         // When
         val attributes = testedProvider.onProvideAttributes(mockOkHttpRequest, mockOkHttpResponse, fakeThrowable)
 
         // Then
-        assertThat(attributes).isEqualTo(fakeAttributes)
+        assertThat(attributes).isSameAs(fakeModernAttributes)
         verify(mockDelegate).onProvideAttributes(mockOkHttpRequest, mockOkHttpResponse, fakeThrowable)
         verify(mockDelegate).onProvideAttributes(
             any<OkHttpRequestInfo>(),
@@ -160,7 +165,7 @@ internal class RumResourceAttributesProviderCompatibilityAdapterTest {
     fun `M return attributes from new method W onProvideAttributes(RequestInfo) { new returns attributes }`() {
         // Given
         whenever(mockDelegate.onProvideAttributes(requestInfo, responseInfo, fakeThrowable))
-            .thenReturn(fakeAttributes)
+            .thenReturn(fakeModernAttributes)
 
         // When
         val attributes = testedProvider.onProvideAttributes(
@@ -170,18 +175,21 @@ internal class RumResourceAttributesProviderCompatibilityAdapterTest {
         )
 
         // Then
-        assertThat(attributes).isEqualTo(fakeAttributes)
+        assertThat(attributes).isSameAs(fakeModernAttributes)
         verify(mockDelegate).onProvideAttributes(requestInfo, responseInfo, fakeThrowable)
         verifyNoMoreInteractions(mockDelegate)
     }
 
     @Test
-    fun `M return attributes from old method W onProvideAttributes(RequestInfo){ new - empty, old - attributes }`() {
+    fun `M preserve legacy JSON null W onProvideAttributes(RequestInfo) {fallback}`(forge: Forge) {
         // Given
+        val fakeKey = forge.anAlphaNumericalString()
+        val fakeNullKey = "nullable_$fakeKey"
+        val fakeValue = forge.aString()
         whenever(mockDelegate.onProvideAttributes(requestInfo, responseInfo, fakeThrowable))
             .thenReturn(emptyMap())
         whenever(mockDelegate.onProvideAttributes(mockOkHttpRequest, mockOkHttpResponse, fakeThrowable))
-            .thenReturn(fakeAttributes)
+            .thenReturn(mapOf(fakeKey to fakeValue, fakeNullKey to null))
 
         // When
         val attributes = testedProvider.onProvideAttributes(
@@ -191,7 +199,8 @@ internal class RumResourceAttributesProviderCompatibilityAdapterTest {
         )
 
         // Then
-        assertThat(attributes).isEqualTo(fakeAttributes)
+        assertThat(attributes).hasSize(2).containsEntry(fakeKey, fakeValue)
+        assertThat(attributes[fakeNullKey]).isSameAs(JSONObject.NULL)
         verify(mockDelegate).onProvideAttributes(requestInfo, responseInfo, fakeThrowable)
         verify(mockDelegate).onProvideAttributes(mockOkHttpRequest, mockOkHttpResponse, fakeThrowable)
         verifyNoMoreInteractions(mockDelegate)

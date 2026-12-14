@@ -10,6 +10,7 @@ import android.net.Uri
 import coil.request.ImageRequest
 import com.datadog.android.Datadog
 import com.datadog.android.api.SdkCore
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.RumErrorSource
 import okhttp3.HttpUrl
@@ -47,7 +48,7 @@ constructor(
 
     // region Internals
 
-    private fun extractRequestAttributes(request: ImageRequest): Map<String, Any?> {
+    private fun extractRequestAttributes(request: ImageRequest): Map<String, Any> {
         return when (request.data) {
             is String -> {
                 mapOf(
@@ -57,7 +58,7 @@ constructor(
             is Uri -> {
                 mapOf(
                     REQUEST_PATH_TAG to (request.data as Uri).path
-                )
+                ).withExplicitJsonNulls()
             }
             is HttpUrl -> {
                 @Suppress("UnsafeThirdPartyFunctionCall") // valid HTTP url during toUrl call

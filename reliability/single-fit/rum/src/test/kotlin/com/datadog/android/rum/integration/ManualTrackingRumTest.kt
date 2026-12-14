@@ -29,6 +29,7 @@ import com.datadog.android.tests.assertj.StubEventsAssert.Companion.assertThat
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
+import com.google.gson.JsonNull
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import fr.xgouchet.elmyr.Forge
@@ -43,6 +44,7 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.data.Offset
+import org.json.JSONObject
 import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.RepeatedTest
@@ -1273,7 +1275,7 @@ class ManualTrackingRumTest {
     // region Global Attributes
 
     @RepeatedTest(16)
-    fun `M send view event with global attribute W addAttribute() + startView() + stopSession()`(
+    fun `M send global and view attributes W addAttribute() + startView() + stopSession()`(
         @StringForgery viewKey: String,
         @StringForgery viewName: String,
         @StringForgery(StringForgeryType.ALPHABETICAL) attributeKey: String,
@@ -1281,10 +1283,11 @@ class ManualTrackingRumTest {
     ) {
         // Given
         val rumMonitor = GlobalRumMonitor.get(stubSdkCore)
+        val nullAttributeKey = "nullable_$attributeKey"
         rumMonitor.addAttribute(attributeKey, attributeValue)
 
         // When
-        rumMonitor.startView(viewKey, viewName)
+        rumMonitor.startView(viewKey, viewName, mapOf(nullAttributeKey to JSONObject.NULL))
         stubSdkCore.advanceTimeBy(100)
         rumMonitor.stopSession()
 
@@ -1297,6 +1300,8 @@ class ManualTrackingRumTest {
                 hasViewIsActive(false)
                 hasContextAttribute(attributeKey, attributeValue)
             }
+        val context = JsonParser.parseString(eventsWritten[2].eventData).asJsonObject.getAsJsonObject("context")
+        assertThat(context.get(nullAttributeKey)).isEqualTo(JsonNull.INSTANCE)
     }
 
     @RepeatedTest(16)

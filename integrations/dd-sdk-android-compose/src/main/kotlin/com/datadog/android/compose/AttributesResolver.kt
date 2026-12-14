@@ -15,10 +15,12 @@ interface AttributesResolver<T : Any> {
 
     /**
      * Resolves attributes for the given backstack key.
+     * Return `null` when there are no attributes to attach.
+     * Use `org.json.JSONObject.NULL` for an explicit JSON null value.
      *
      * @param key the key for which attributes should be resolved.
      */
     fun resolveAttributes(
         key: T
-    ): Map<String, Any?>?
+    ): Map<String, Any>?
 }

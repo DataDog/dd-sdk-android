@@ -103,31 +103,31 @@ enum com.datadog.android.rum.RumErrorSource
   - REPORT
 interface com.datadog.android.rum.RumMonitor
   fun getCurrentSessionId(callback: (String?) -> Unit)
-  fun startView(key: Any, name: String, attributes: Map<String, Any?> = emptyMap())
-  fun stopView(key: Any, attributes: Map<String, Any?> = emptyMap())
-  fun addAction(type: RumActionType, name: String, attributes: Map<String, Any?> = emptyMap())
-  fun startAction(type: RumActionType, name: String, attributes: Map<String, Any?> = emptyMap())
-  fun stopAction(type: RumActionType, name: String, attributes: Map<String, Any?> = emptyMap())
-  fun startResource(key: String, method: RumResourceMethod, url: String, attributes: Map<String, Any?> = emptyMap())
-  fun stopResource(key: String, statusCode: Int?, size: Long?, kind: RumResourceKind, attributes: Map<String, Any?> = emptyMap())
-  fun stopResourceWithError(key: String, statusCode: Int?, message: String, source: RumErrorSource, throwable: Throwable, attributes: Map<String, Any?> = emptyMap())
-  fun stopResourceWithError(key: String, statusCode: Int?, message: String, source: RumErrorSource, stackTrace: String, errorType: String?, attributes: Map<String, Any?> = emptyMap())
-  fun addError(message: String, source: RumErrorSource, throwable: Throwable?, attributes: Map<String, Any?> = emptyMap())
-  fun addErrorWithStacktrace(message: String, source: RumErrorSource, stacktrace: String?, attributes: Map<String, Any?> = emptyMap())
+  fun startView(key: Any, name: String, attributes: Map<String, Any> = emptyMap())
+  fun stopView(key: Any, attributes: Map<String, Any> = emptyMap())
+  fun addAction(type: RumActionType, name: String, attributes: Map<String, Any> = emptyMap())
+  fun startAction(type: RumActionType, name: String, attributes: Map<String, Any> = emptyMap())
+  fun stopAction(type: RumActionType, name: String, attributes: Map<String, Any> = emptyMap())
+  fun startResource(key: String, method: RumResourceMethod, url: String, attributes: Map<String, Any> = emptyMap())
+  fun stopResource(key: String, statusCode: Int?, size: Long?, kind: RumResourceKind, attributes: Map<String, Any> = emptyMap())
+  fun stopResourceWithError(key: String, statusCode: Int?, message: String, source: RumErrorSource, throwable: Throwable, attributes: Map<String, Any> = emptyMap())
+  fun stopResourceWithError(key: String, statusCode: Int?, message: String, source: RumErrorSource, stackTrace: String, errorType: String?, attributes: Map<String, Any> = emptyMap())
+  fun addError(message: String, source: RumErrorSource, throwable: Throwable?, attributes: Map<String, Any> = emptyMap())
+  fun addErrorWithStacktrace(message: String, source: RumErrorSource, stacktrace: String?, attributes: Map<String, Any> = emptyMap())
   fun addTiming(name: String)
   fun addFeatureFlagEvaluation(name: String, value: Any)
   fun addFeatureFlagEvaluations(featureFlags: Map<String, Any>)
   fun addAttribute(key: String, value: Any)
   fun removeAttribute(key: String)
-  fun getAttributes(): Map<String, Any?>
+  fun getAttributes(): Map<String, Any>
   fun clearAttributes()
   fun stopSession()
   fun addViewLoadingTime(overwrite: Boolean)
-  fun addViewAttributes(attributes: Map<String, Any?>)
+  fun addViewAttributes(attributes: Map<String, Any>)
   fun removeViewAttributes(attributes: Collection<String>)
-  fun startOperation(name: String, operationKey: String? = null, options: com.datadog.android.rum.operations.OperationOptions = OperationOptions.Empty, attributes: Map<String, Any?> = emptyMap())
-  fun succeedOperation(name: String, operationKey: String? = null, attributes: Map<String, Any?> = emptyMap())
-  fun failOperation(name: String, operationKey: String? = null, failureReason: com.datadog.android.rum.operations.FailureReason, attributes: Map<String, Any?> = emptyMap())
+  fun startOperation(name: String, operationKey: String? = null, options: com.datadog.android.rum.operations.OperationOptions = OperationOptions.Empty, attributes: Map<String, Any> = emptyMap())
+  fun succeedOperation(name: String, operationKey: String? = null, attributes: Map<String, Any> = emptyMap())
+  fun failOperation(name: String, operationKey: String? = null, failureReason: com.datadog.android.rum.operations.FailureReason, attributes: Map<String, Any> = emptyMap())
   fun reportAppFullyDisplayed()
   var debug: Boolean
   fun _getInternal(): _RumInternalProxy?
@@ -137,7 +137,7 @@ enum com.datadog.android.rum.RumPerformanceMetric
   - JS_FRAME_TIME
 interface com.datadog.android.rum.RumResourceAttributesProvider
   DEPRECATED fun onProvideAttributes(request: okhttp3.Request, response: okhttp3.Response?, throwable: Throwable?): Map<String, Any?>
-  fun onProvideAttributes(request: com.datadog.android.api.instrumentation.network.HttpRequestInfo, response: com.datadog.android.api.instrumentation.network.HttpResponseInfo?, throwable: Throwable?): Map<String, Any?>
+  fun onProvideAttributes(request: com.datadog.android.api.instrumentation.network.HttpRequestInfo, response: com.datadog.android.api.instrumentation.network.HttpResponseInfo?, throwable: Throwable?): Map<String, Any>
 enum com.datadog.android.rum.RumResourceKind
   - BEACON
   - FETCH
@@ -247,7 +247,7 @@ class com.datadog.android.rum.internal.net.RumNetworkInstrumentation
   fun sendWaitForResourceTimingEvent(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo)
   fun sendTiming(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, resourceTiming: com.datadog.android.rum.internal.domain.event.ResourceTiming)
   fun startResource(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo)
-  fun stopResource(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, responseInfo: com.datadog.android.api.instrumentation.network.HttpResponseInfo, attributes: Map<String, Any?> = emptyMap())
+  fun stopResource(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, responseInfo: com.datadog.android.api.instrumentation.network.HttpResponseInfo, attributes: Map<String, Any> = emptyMap())
   fun stopResourceWithError(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, throwable: Throwable)
   fun reportInstrumentationError(message: () -> String)
   companion object 
@@ -351,7 +351,7 @@ class com.datadog.android.rum.tracking.ActivityViewTrackingStrategy : ActivityLi
   override fun onActivityStopped(activity: android.app.Activity)
   override fun equals(other: Any?): Boolean
   override fun hashCode(): Int
-fun android.os.Bundle?.convertToRumViewAttributes(): Map<String, Any?>
+fun android.os.Bundle?.convertToRumViewAttributes(): Map<String, Any>
 interface com.datadog.android.rum.tracking.ComponentPredicate<T>
   fun accept(component: T): Boolean
   fun getViewName(component: T): String?
@@ -381,13 +381,13 @@ interface com.datadog.android.rum.tracking.TrackingStrategy
   fun register(sdkCore: com.datadog.android.api.SdkCore, context: android.content.Context)
   fun unregister(context: android.content.Context?)
 interface com.datadog.android.rum.tracking.ViewAttributesProvider
-  fun extractAttributes(view: android.view.View, attributes: MutableMap<String, Any?>)
+  fun extractAttributes(view: android.view.View, attributes: MutableMap<String, Any>)
 class com.datadog.android.rum.tracking.ViewTarget
   constructor(viewRef: java.lang.ref.WeakReference<android.view.View?> = WeakReference(null), node: Node? = null)
   override fun equals(other: Any?): Boolean
   override fun hashCode(): Int
 data class com.datadog.android.rum.tracking.Node
-  constructor(name: String, customAttributes: Map<String, Any?> = mapOf())
+  constructor(name: String, customAttributes: Map<String, Any> = emptyMap())
 interface com.datadog.android.rum.tracking.ViewTrackingStrategy : TrackingStrategy
 class com.datadog.android.sqlite.DatadogDatabaseErrorHandler : android.database.DatabaseErrorHandler
   constructor(sdkInstanceName: String? = null, defaultErrorHandler: android.database.DatabaseErrorHandler = DefaultDatabaseErrorHandler())

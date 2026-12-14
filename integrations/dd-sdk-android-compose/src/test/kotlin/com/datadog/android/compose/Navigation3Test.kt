@@ -8,7 +8,6 @@ package com.datadog.android.compose
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
-import com.datadog.android.internal.attributes.enrichWithConstantAttribute
 import com.datadog.android.rum.RumMonitor
 import com.datadog.android.rum.tracking.ComponentPredicate
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
@@ -69,7 +68,7 @@ class Navigation3Test {
         // Given
         val stubPredicate = StubComponentPredicate(viewName = fakeViewName)
         val mockAttributesResolver = mock<AttributesResolver<String>>()
-        val expectedAttributes = emptyMap<String, Any?>()
+        val instrumentation = ViewScopeInstrumentationType.Native.COMPOSE
 
         // When
         trackBackStack(
@@ -86,8 +85,7 @@ class Navigation3Test {
         verify(mockRumMonitor).startView(
             fakeStableKey,
             fakeViewName,
-            expectedAttributes.toMutableMap()
-                .enrichWithConstantAttribute(ViewScopeInstrumentationType.Native.COMPOSE)
+            mapOf(instrumentation.key.toString() to instrumentation)
         )
         verify(mockRumMonitor, never()).stopView(any(), any())
     }

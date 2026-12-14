@@ -41,6 +41,7 @@ import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -387,7 +388,7 @@ internal class NavigationViewTrackingStrategyTest {
     ) {
         whenever(mockPredicate.accept(mockNavDestination)) doReturn true
         val arguments = Bundle()
-        val expectedAttrs = mutableMapOf<String, Any?>(
+        val expectedAttrs = mutableMapOf<String, Any>(
             ViewScopeInstrumentationType.Native.FRAGMENT.key.toString()
                 to ViewScopeInstrumentationType.Native.FRAGMENT
         )
@@ -397,6 +398,8 @@ internal class NavigationViewTrackingStrategyTest {
             arguments.putString(key, value)
             expectedAttrs["view.arguments.$key"] = value
         }
+        arguments.putString("nullable_argument", null)
+        expectedAttrs["view.arguments.nullable_argument"] = JSONObject.NULL
         testedStrategy.register(rumMonitor.mockSdkCore, mockActivity)
 
         testedStrategy.onDestinationChanged(mockNavController, mockNavDestination, arguments)

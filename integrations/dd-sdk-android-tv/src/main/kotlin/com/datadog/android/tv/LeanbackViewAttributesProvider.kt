@@ -26,7 +26,7 @@ class LeanbackViewAttributesProvider :
 
     override fun extractAttributes(
         view: View,
-        attributes: MutableMap<String, Any?>
+        attributes: MutableMap<String, Any>
     ) {
         // traverse the target parents
         var parent = view.parent
@@ -48,7 +48,7 @@ class LeanbackViewAttributesProvider :
     private fun addActionInfoIfAny(
         parent: RecyclerView,
         child: View,
-        attributes: MutableMap<String, Any?>
+        attributes: MutableMap<String, Any>
     ) {
         parent.findAction(child)?.let { action ->
             attributes[ACTION_TARGET_ACTION_ID] = action.id

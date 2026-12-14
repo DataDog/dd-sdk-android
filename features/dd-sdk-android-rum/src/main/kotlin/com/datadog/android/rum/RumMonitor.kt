@@ -18,6 +18,9 @@ import com.datadog.tools.annotation.NoOpImplementation
  *  It allows you to record User events that can be explored and analyzed in Datadog Dashboards.
  *
  *  You can only have one active RumMonitor, and should retrieve it from the [GlobalRumMonitor] object.
+ *
+ *  Attribute maps require non-null top-level values. To send a JSON null, use
+ *  `org.json.JSONObject.NULL`.
  */
 @Suppress("ComplexInterface", "TooManyFunctions")
 @NoOpImplementation
@@ -45,7 +48,7 @@ interface RumMonitor {
     fun startView(
         key: Any,
         name: String,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -58,7 +61,7 @@ interface RumMonitor {
      */
     fun stopView(
         key: Any,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -74,7 +77,7 @@ interface RumMonitor {
     fun addAction(
         type: RumActionType,
         name: String,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -92,7 +95,7 @@ interface RumMonitor {
     fun startAction(
         type: RumActionType,
         name: String,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -109,7 +112,7 @@ interface RumMonitor {
     fun stopAction(
         type: RumActionType,
         name: String,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -127,7 +130,7 @@ interface RumMonitor {
         key: String,
         method: RumResourceMethod,
         url: String,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -147,7 +150,7 @@ interface RumMonitor {
         statusCode: Int?,
         size: Long?,
         kind: RumResourceKind,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -171,7 +174,7 @@ interface RumMonitor {
         message: String,
         source: RumErrorSource,
         throwable: Throwable,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -200,7 +203,7 @@ interface RumMonitor {
         source: RumErrorSource,
         stackTrace: String,
         errorType: String?,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -217,7 +220,7 @@ interface RumMonitor {
         message: String,
         source: RumErrorSource,
         throwable: Throwable?,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -238,7 +241,7 @@ interface RumMonitor {
         message: String,
         source: RumErrorSource,
         stacktrace: String?,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -257,7 +260,7 @@ interface RumMonitor {
      * If you need to submit more than one feature flag evaluation at the same time, consider using the
      * [addFeatureFlagEvaluations] method instead.
      * @param name the name of the feature flag
-     * @param value the value the feature flag evaluated to
+     * @param value the value the feature flag evaluated to. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     fun addFeatureFlagEvaluation(
         name: String,
@@ -267,14 +270,14 @@ interface RumMonitor {
     /**
      * Adds result of evaluating a set of feature flag to the view.
      * Feature flag evaluations are local to the active view and are cleared when the view is stopped.
-     * @param featureFlags the map of feature flags
+     * @param featureFlags the map of feature flags. Use `org.json.JSONObject.NULL` to send a JSON null value.
      */
     fun addFeatureFlagEvaluations(featureFlags: Map<String, Any>)
 
     /**
      * Adds a global attribute to all future RUM events.
      * @param key the attribute key (non-null)
-     * @param value the attribute value
+     * @param value the attribute value. Use `org.json.JSONObject.NULL` to send a JSON null.
      * @see removeAttribute
      */
     fun addAttribute(key: String, value: Any)
@@ -288,7 +291,7 @@ interface RumMonitor {
     /**
      * @return the global attributes added to this monitor
      */
-    fun getAttributes(): Map<String, Any?>
+    fun getAttributes(): Map<String, Any>
 
     /**
      * Clear all the global attributes added to this monitor.
@@ -317,9 +320,10 @@ interface RumMonitor {
     /**
      * Adds attributes to the current active View. They will be propagated to all future RUM events within this View
      * until it stops being active.
-     * @param attributes the attributes to add to the view
+     * @param attributes the attributes to add to the view. Use `org.json.JSONObject.NULL` to send a JSON null.
+     * @see removeViewAttributes
      */
-    fun addViewAttributes(attributes: Map<String, Any?>)
+    fun addViewAttributes(attributes: Map<String, Any>)
 
     /**
      * Removes attributes from the current active View. Future RUM events within this view won't be having these
@@ -342,7 +346,7 @@ interface RumMonitor {
         name: String,
         operationKey: String? = null,
         options: OperationOptions = OperationOptions.Empty,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -356,7 +360,7 @@ interface RumMonitor {
      * used to add some result data produced as the result of the operation.
      */
     @ExperimentalRumApi
-    fun succeedOperation(name: String, operationKey: String? = null, attributes: Map<String, Any?> = emptyMap())
+    fun succeedOperation(name: String, operationKey: String? = null, attributes: Map<String, Any> = emptyMap())
 
     /**
      * Finishes the [name] operation with failure status.
@@ -374,7 +378,7 @@ interface RumMonitor {
         name: String,
         operationKey: String? = null,
         failureReason: FailureReason,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     )
 
     /**

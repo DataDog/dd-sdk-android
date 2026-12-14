@@ -17,9 +17,8 @@ interface com.datadog.android.internal.attributes.LocalAttribute
     override fun toString(): String
   interface Constant
     val key: Key
-fun MutableMap<String, Any?>.enrichWithConstantAttribute(attribute: LocalAttribute.Constant)
+fun <M: MutableMap<String, LocalAttribute.Constant>> M.enrichWithConstantAttribute(attribute: LocalAttribute.Constant): M
 fun MutableMap<String, Any?>.enrichWithNonNullAttribute(key: LocalAttribute.Key, value: Any?)
-fun MutableMap<String, Any?>.enrichWithLocalAttribute(key: LocalAttribute.Key, value: Any?)
 sealed interface com.datadog.android.internal.attributes.ViewScopeInstrumentationType : LocalAttribute.Constant
   val value: String
   enum Native : ViewScopeInstrumentationType

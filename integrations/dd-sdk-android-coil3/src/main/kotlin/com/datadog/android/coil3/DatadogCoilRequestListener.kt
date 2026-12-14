@@ -11,6 +11,7 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import com.datadog.android.Datadog
 import com.datadog.android.api.SdkCore
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.RumErrorSource
 import okhttp3.HttpUrl
@@ -48,13 +49,13 @@ constructor(
 
     // region Internals
 
-    private fun extractRequestAttributes(request: ImageRequest): Map<String, Any?> {
+    private fun extractRequestAttributes(request: ImageRequest): Map<String, Any> {
         return when (val data = request.data) {
             is String -> {
                 mapOf(REQUEST_PATH_TAG to data)
             }
             is Uri -> {
-                mapOf(REQUEST_PATH_TAG to data.path)
+                mapOf(REQUEST_PATH_TAG to data.path).withExplicitJsonNulls()
             }
             is HttpUrl -> {
                 @Suppress("UnsafeThirdPartyFunctionCall") // toUrl() is safe - HttpUrl guarantees valid http/https URL

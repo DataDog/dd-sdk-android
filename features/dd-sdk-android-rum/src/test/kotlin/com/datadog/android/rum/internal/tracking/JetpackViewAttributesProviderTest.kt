@@ -84,7 +84,7 @@ internal class JetpackViewAttributesProviderTest : ObjectTest<JetpackViewAttribu
             expectedAdapterPosition
         )
         whenever(mockTarget.parent).thenReturn(mockParent)
-        val attributes: MutableMap<String, Any?> = mutableMapOf()
+        val attributes: MutableMap<String, Any> = mutableMapOf()
         val parentId = forge.anInt()
         whenever(mockRecyclerView.id).thenReturn(parentId)
 
@@ -131,7 +131,7 @@ internal class JetpackViewAttributesProviderTest : ObjectTest<JetpackViewAttribu
             expectedAdapterPosition
         )
         whenever(mockTarget.parent).thenReturn(mockRecyclerView)
-        val attributes: MutableMap<String, Any?> = mutableMapOf()
+        val attributes: MutableMap<String, Any> = mutableMapOf()
         val parentId = forge.anInt()
         whenever(mockRecyclerView.id).thenReturn(parentId)
 
@@ -178,7 +178,7 @@ internal class JetpackViewAttributesProviderTest : ObjectTest<JetpackViewAttribu
             adapterPosition
         )
         whenever(mockTarget.parent).thenReturn(mockRecyclerView)
-        val attributes: MutableMap<String, Any?> = mutableMapOf()
+        val attributes: MutableMap<String, Any> = mutableMapOf()
 
         // When
         testedAttributesProvider.extractAttributes(mockTarget, attributes)
@@ -204,7 +204,7 @@ internal class JetpackViewAttributesProviderTest : ObjectTest<JetpackViewAttribu
             adapterPosition
         )
         whenever(mockTarget.parent).thenReturn(mockParent)
-        val attributes: MutableMap<String, Any?> = mutableMapOf()
+        val attributes: MutableMap<String, Any> = mutableMapOf()
 
         // When
         testedAttributesProvider.extractAttributes(mockTarget, attributes)
@@ -218,7 +218,7 @@ internal class JetpackViewAttributesProviderTest : ObjectTest<JetpackViewAttribu
         // Given
         val mockParent: ViewParent = mock()
         whenever(mockTarget.parent).thenReturn(mockParent)
-        val attributes: MutableMap<String, Any?> = mutableMapOf()
+        val attributes: MutableMap<String, Any> = mutableMapOf()
 
         // When
         testedAttributesProvider.extractAttributes(mockTarget, attributes)

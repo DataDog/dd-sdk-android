@@ -175,6 +175,12 @@ internal class MiscUtilsTest {
     }
 
     @Test
+    fun `M return JSON null W toJsonElement() { JSONObject NULL sentinel }`() {
+        // When / Then
+        assertThat(JsonSerializer.toJsonElement(JSONObject.NULL)).isEqualTo(JsonNull.INSTANCE)
+    }
+
+    @Test
     fun `M map values to JSON without throwing W safeMapValuesToJson()`(forge: Forge) {
         // Given
         val attributes = forge.exhaustiveAttributes().toMutableMap()

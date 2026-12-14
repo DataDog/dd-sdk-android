@@ -106,7 +106,7 @@ internal class DatadogFrescoCacheListenerTest {
         underTest.onReadException(mockCacheEvent)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogFrescoCacheListener.CACHE_ERROR_READ_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -128,7 +128,7 @@ internal class DatadogFrescoCacheListenerTest {
         underTest.onReadException(mockCacheEvent)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogFrescoCacheListener.CACHE_ERROR_READ_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -154,7 +154,7 @@ internal class DatadogFrescoCacheListenerTest {
         underTest.onReadException(mockCacheEvent)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogFrescoCacheListener.CACHE_ERROR_READ_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -176,7 +176,7 @@ internal class DatadogFrescoCacheListenerTest {
         underTest.onWriteException(mockCacheEvent)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogFrescoCacheListener.CACHE_ERROR_WRITE_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -198,7 +198,7 @@ internal class DatadogFrescoCacheListenerTest {
         underTest.onWriteException(mockCacheEvent)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogFrescoCacheListener.CACHE_ERROR_WRITE_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -224,7 +224,7 @@ internal class DatadogFrescoCacheListenerTest {
         underTest.onWriteException(mockCacheEvent)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogFrescoCacheListener.CACHE_ERROR_WRITE_MESSAGE),
             eq(RumErrorSource.SOURCE),

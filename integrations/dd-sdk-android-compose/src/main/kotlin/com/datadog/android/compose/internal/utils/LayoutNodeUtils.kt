@@ -37,7 +37,7 @@ internal class LayoutNodeUtils {
             var datadogTag: String? = null
             var role: Role? = null
             var selected: Boolean? = null
-            val customAttributes = mutableMapOf<String, Any?>()
+            val customAttributes = mutableMapOf<String, Any>()
             for (info in node.getModifierInfo()) {
                 val modifier = info.modifier
                 if (modifier is SemanticsModifier) {
@@ -154,7 +154,7 @@ internal class LayoutNodeUtils {
         val tag: String,
         val isScrollable: Boolean,
         val isClickable: Boolean,
-        val customAttributes: Map<String, Any?> = mapOf()
+        val customAttributes: Map<String, Any> = emptyMap()
     )
 
     internal class MethodResolver {
