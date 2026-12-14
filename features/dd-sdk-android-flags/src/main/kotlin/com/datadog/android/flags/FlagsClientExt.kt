@@ -10,7 +10,7 @@ import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.model.EvaluationContext
 
 /**
- * Sets whether this client removes identifiable evaluation data from new evaluation telemetry.
+ * Sets whether this client removes identifiable data from new evaluation telemetry.
  *
  * This synchronous, local change does not fetch assignments or change flag values and exposures.
  * When enabled, new Flags evaluation EVP events omit the subject identifier and evaluation context. Evaluation counts

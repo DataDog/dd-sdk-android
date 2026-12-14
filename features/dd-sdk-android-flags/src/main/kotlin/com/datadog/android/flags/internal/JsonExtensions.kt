@@ -49,7 +49,7 @@ internal fun JSONObject.toMap(): Map<String, Any?> {
         val key = keys.next()
         // Safe: Key exists because it came from keys() iterator
         @Suppress("UnsafeThirdPartyFunctionCall")
-        result[key] = this.get(key).toPlainJsonValue()
+        result[key] = convertJsonValue(this.get(key))
     }
 
     return result
@@ -74,7 +74,7 @@ internal fun JSONArray.toList(): List<Any?> {
     for (i in 0 until this.length()) {
         // Safe: Index is within bounds (0 until length)
         @Suppress("UnsafeThirdPartyFunctionCall")
-        result.add(this.get(i).toPlainJsonValue())
+        result.add(convertJsonValue(this.get(i)))
     }
 
     return result
@@ -154,7 +154,16 @@ private fun convertToJsonValue(value: Any?): Any = when (value) {
  * - Primitives → String, Int, Long, Double, Boolean
  * - JSONObject.NULL → null
  *
+ * @param value The value from JSONObject or JSONArray
  * @return The converted value with no JSON types
+ */
+private fun convertJsonValue(value: Any?): Any? = value.toPlainJsonValue()
+
+/**
+ * Converts a JSON or structured runtime value to detached plain Kotlin values.
+ *
+ * This is used at the RUM payload boundary so later mutation of an evaluated Map/List cannot
+ * alter the recorded event.
  */
 internal fun Any?.toPlainJsonValue(): Any? = when (this) {
     JSONObject.NULL -> null

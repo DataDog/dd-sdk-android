@@ -12,9 +12,12 @@ import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
+import com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetails
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.model.SplitFeature
+import com.datadog.android.flags.internal.model.TelemetryPolicy
 import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.ErrorCode
@@ -41,6 +44,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull
@@ -298,6 +302,42 @@ internal class DatadogFlagsClientExposureTest {
     }
 
     @Test
+    fun `M invalidate root and parent exposures W processOpenFeatureTelemetry() {context replaced}`(
+        @StringForgery fakeSuffix: String
+    ) {
+        // Given
+        val policy = ExperimentationOptOut(ExperimentationOptOutMode.IMMEDIATE)
+        policy.prepare(fakeContext)
+        testedClient = newClient(policy)
+        val parent = telemetryDetails("parent", evaluatedAtMs = 123L)
+        val root = telemetryDetails("root", evaluatedAtMs = 124L)
+        val extended = ExtendedEvaluationDetails(root, listOf(parent))
+
+        // When - unchanged context admits both explicit cache misses.
+        testedClient.processOpenFeatureTelemetry(extended, fakeContext)
+
+        // Then
+        verify(mockProcessor).admitExposure("parent", fakeContext, "parent-allocation", "parent-variant", 7, emptyMap())
+        verify(mockProcessor).admitExposure("root", fakeContext, "root-allocation", "root-variant", 7, emptyMap())
+        clearInvocations(mockProcessor, mockEvaluationsFeature)
+
+        // When - a replacement makes the captured assignment ineligible for exposure.
+        policy.prepare(EvaluationContext(fakeContext.targetingKey + fakeSuffix))
+        testedClient.processOpenFeatureTelemetry(extended, fakeContext)
+
+        // Then - evaluation facts keep the captured context and timestamps, but neither exposure is admitted.
+        verify(mockEvaluationsFeature).processEvaluationAt(
+            eq("parent"), eq(fakeContext), eq("parent-variant"), eq("parent-allocation"),
+            isNull(), anyOrNull(), eq(true), eq(fakeContext.targetingKey), anyOrNull(), eq(emptyMap()), eq(123L)
+        )
+        verify(mockEvaluationsFeature).processEvaluationAt(
+            eq("root"), eq(fakeContext), eq("root-variant"), eq("root-allocation"),
+            isNull(), anyOrNull(), eq(true), eq(fakeContext.targetingKey), anyOrNull(), eq(emptyMap()), eq(124L)
+        )
+        verify(mockProcessor, never()).admitExposure(any(), any(), any(), any(), anyOrNull(), any())
+    }
+
+    @Test
     fun `M track evaluation telemetry with consent W resolveDeferringExposure()`(
         @BoolForgery fakeConsent: Boolean
     ) {
@@ -451,4 +491,18 @@ internal class DatadogFlagsClientExposureTest {
         whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn
             FlagEvaluationSnapshot(flag, fakeContext, flag.observeFullEvaluationData)
     }
+
+    private fun telemetryDetails(flagKey: String, evaluatedAtMs: Long) = DatadogFlagEvaluationDetails(
+        flagKey = flagKey,
+        value = true,
+        variant = "$flagKey-variant",
+        reason = ResolutionReason.TARGETING_MATCH.name,
+        evaluatedAtMs = evaluatedAtMs,
+        telemetryPolicy = TelemetryPolicy(),
+        allocationKey = "$flagKey-allocation",
+        serialId = 7L,
+        doLog = true,
+        isPresentInAssignment = true,
+        exposureCacheHit = false
+    )
 }

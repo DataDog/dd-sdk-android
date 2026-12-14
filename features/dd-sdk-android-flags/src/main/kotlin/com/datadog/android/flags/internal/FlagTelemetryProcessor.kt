@@ -13,6 +13,7 @@ import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKeyCache
 import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
 import com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetails
 import com.datadog.android.flags.internal.model.TelemetryDetailLevel
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
@@ -32,14 +33,49 @@ internal class FlagTelemetryProcessor(
         telemetryTargetingKey: String? = context?.targetingKey,
         preparedTargetingKey: EvaluationTargetingKey? = null,
         trustedErrorMessage: String? = null
+    ): Boolean? = process(
+        ExtendedEvaluationDetails(details),
+        context,
+        telemetryTargetingKey,
+        preparedTargetingKey,
+        trustedErrorMessage
+    )
+
+    fun process(
+        details: ExtendedEvaluationDetails<*>,
+        context: EvaluationContext?,
+        telemetryTargetingKey: String? = context?.targetingKey,
+        preparedTargetingKey: EvaluationTargetingKey? = null,
+        trustedRootErrorMessage: String? = null
     ): Boolean? {
-        safely(details.flagKey, "evaluation") {
-            emitEvaluation(details, context, telemetryTargetingKey, preparedTargetingKey, trustedErrorMessage)
+        val evaluations = details.parentEvaluations + details.root
+        evaluations.forEach { evaluation ->
+            safely(evaluation.flagKey, "evaluation") {
+                emitEvaluation(
+                    evaluation,
+                    context,
+                    telemetryTargetingKey,
+                    preparedTargetingKey,
+                    if (evaluation === details.root) trustedRootErrorMessage else evaluation.errorMessage
+                )
+            }
         }
-        safely(details.flagKey, "RUM") { trackRum(details) }
-        var effectiveCacheHit: Boolean? = details.exposureCacheHit
-        safely(details.flagKey, "exposure") { effectiveCacheHit = emitExposure(details, context) }
-        return effectiveCacheHit
+        evaluations.forEach { evaluation ->
+            safely(evaluation.flagKey, "RUM") { trackRum(evaluation) }
+        }
+
+        val rootSucceeded = details.root.errorCode == null &&
+            details.root.reason != ResolutionReason.ERROR.name
+        if (rootSucceeded) {
+            details.parentEvaluations.forEach { parent ->
+                safely(parent.flagKey, "exposure") { emitExposure(parent, context) }
+            }
+        }
+        var effectiveRootCacheHit: Boolean? = details.root.exposureCacheHit
+        safely(details.root.flagKey, "exposure") {
+            effectiveRootCacheHit = emitExposure(details.root, context)
+        }
+        return effectiveRootCacheHit
     }
 
     private fun emitEvaluation(
@@ -90,12 +126,10 @@ internal class FlagTelemetryProcessor(
     }
 
     private fun emitExposure(details: DatadogFlagEvaluationDetails<*>, context: EvaluationContext?): Boolean? {
-        val admissible = details.telemetryPolicy.exposures == TelemetryDetailLevel.FULL &&
-            details.isExposure()
         return when {
-            !admissible || context == null -> null
+            !details.isExposure() || context == null -> null
             details.exposureCacheHit == true -> true
-            details.exposureCacheHit != false -> null
+            !details.shouldSendExposure() -> null
             else -> {
                 val allocationKey = details.allocationKey
                 val variant = details.variant
@@ -132,3 +166,6 @@ internal class FlagTelemetryProcessor(
 internal fun DatadogFlagEvaluationDetails<*>.isExposure(): Boolean =
     errorCode == null && reason != ResolutionReason.ERROR.name && isPresentInAssignment && doLog &&
         !variant.isNullOrBlank() && !allocationKey.isNullOrBlank()
+
+internal fun DatadogFlagEvaluationDetails<*>.shouldSendExposure(): Boolean =
+    isExposure() && telemetryPolicy.exposures == TelemetryDetailLevel.FULL && exposureCacheHit == false

@@ -11,7 +11,7 @@ import com.datadog.android.flags.DatadogFlagTelemetryClient
 import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.openfeature.internal.adapters.toDatadogEvaluationContext
-import com.datadog.android.flags.openfeature.internal.toDatadogFlagEvaluationDetails
+import com.datadog.android.flags.openfeature.internal.rehydrateEvaluationDetails
 import com.datadog.android.internal.time.DefaultTimeProvider
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
 import dev.openfeature.kotlin.sdk.Hook
@@ -32,29 +32,33 @@ internal class DatadogTelemetryHook(
     private val fallbackTimestampMs: () -> Long = DefaultTimeProvider()::getDeviceTimestampMillis
 ) : Hook<Any> {
     override fun finallyAfter(ctx: HookContext<Any>, details: FlagEvaluationDetails<Any>, hints: Map<String, Any>) {
+        // A non-Datadog FlagsClient uses the compatibility adapter, which has no telemetry implementation.
+        // Return before parsing optional parent metadata or converting the possibly live context.
+        if (!telemetryEnabled) return
+
         val decision = decisions.find(details)
-        val normalized = details.toDatadogFlagEvaluationDetails(
+        val extended = details.rehydrateEvaluationDetails(
             fallbackTimestampMs = fallbackTimestampMs(),
             warn = { warning ->
                 internalLogger.log(InternalLogger.Level.WARN, InternalLogger.Target.TELEMETRY, { warning })
             }
-        ).copy(
-            features = decision?.routedFeatures,
-            exposureCacheHit = decision?.cacheHit ?: details.metadata.getBoolean(
-                DatadogEvaluationMetadata.EXPOSURE_CACHE_HIT
+        ).let { normalized ->
+            normalized.copy(
+                root = normalized.root.copy(
+                    features = decision?.routedFeatures,
+                    exposureCacheHit = decision?.cacheHit ?: details.metadata.getBoolean(
+                        DatadogEvaluationMetadata.EXPOSURE_CACHE_HIT
+                    )
+                )
             )
-        )
-        // A non-Datadog FlagsClient uses the provider's compatibility adapter, which intentionally has no
-        // telemetry implementation. Avoid converting its possibly live context solely for that no-op.
-        if (telemetryEnabled) {
-            val effectiveCacheHit = telemetryClient.processOpenFeatureTelemetry(
-                normalized,
-                decision?.context
-                    ?: ctx.ctx?.toDatadogEvaluationContext(experimentationOptOutEnabled)
-                    ?: EvaluationContext.EMPTY
-            )
-            // Preserve the immutable evaluation-time verdict; only a stale evaluation can invalidate it.
-            if (effectiveCacheHit == null) decision?.updateCacheHit(null)
         }
+        val effectiveCacheHit = telemetryClient.processOpenFeatureTelemetry(
+            extended,
+            decision?.context
+                ?: ctx.ctx?.toDatadogEvaluationContext(experimentationOptOutEnabled)
+                ?: EvaluationContext.EMPTY
+        )
+        // Preserve the immutable evaluation-time verdict; only a stale evaluation can invalidate it.
+        if (effectiveCacheHit == null) decision?.updateCacheHit(null)
     }
 }

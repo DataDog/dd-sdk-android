@@ -6,7 +6,7 @@
 
 package com.datadog.android.flags
 
-import com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails
+import com.datadog.android.flags.internal.model.ExtendedEvaluationDetails
 import com.datadog.android.flags.internal.model.RoutedFeatureMaps
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionDetails
@@ -25,7 +25,7 @@ interface DatadogFlagTelemetryClient {
 
     /** Runs the shared telemetry processor from the final OpenFeature result. */
     fun processOpenFeatureTelemetry(
-        details: DatadogFlagEvaluationDetails<*>,
+        details: ExtendedEvaluationDetails<*>,
         context: EvaluationContext
     ): Boolean?
 }

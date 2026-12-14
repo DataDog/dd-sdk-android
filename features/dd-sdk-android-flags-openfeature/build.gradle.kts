@@ -50,6 +50,7 @@ dependencies {
     implementation(libs.kotlinRuntime)
     implementation(libs.coroutinesCore)
     implementation(libs.androidXAnnotation)
+    implementation(libs.gson)
 
     testImplementation(project(":tools:unit")) {
         attributes {
