@@ -9,6 +9,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.granular
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BuildDrawCacheParams
 import androidx.compose.ui.draw.CacheDrawScope
@@ -73,6 +74,7 @@ internal interface ComposeDrawingResolver {
 internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
     private val reflectionUtils = ReflectionUtils()
     private val unsupportedDrawing = UnsupportedDrawingException()
+    private val cache = ComposeDrawingCache()
 
     @Volatile
     private var linkageFailed = false
@@ -101,11 +103,33 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
     ): ResolvedComposeDrawing? {
         if (!canResolve(modifier.modifier) || !modifier.coordinates.isAttached) return null
         val dimensions = modifier.coordinates.size
-        return try {
-            val density = node.layoutInfo.density
-            val direction = node.layoutInfo.layoutDirection
-            val size = Size(dimensions.width.toFloat(), dimensions.height.toFloat())
-            val drawing = drawingFor(modifier.modifier, density, direction, size) ?: return null
+        val density = node.layoutInfo.density
+        val direction = node.layoutInfo.layoutDirection
+        val key = ComposeDrawingCache.Key(modifier.modifier, dimensions.width, dimensions.height, density, direction)
+        cache.get(key)?.let { return it.drawing }
+        val size = Size(dimensions.width.toFloat(), dimensions.height.toFloat())
+        val reads = ComposeDrawingCache.Reads()
+        val recording = Snapshot.observe(readObserver = { reads.add(it) }) {
+            record(modifier.modifier, density, direction, size, internalLogger)
+        }
+        if (recording.cacheable) cache.put(key, recording.drawing, reads)
+        return recording.drawing
+    }
+
+    private class Recording(val drawing: ResolvedComposeDrawing?, val cacheable: Boolean)
+
+    @Suppress("UnsafeThirdPartyFunctionCall")
+    private fun record(
+        modifier: Modifier,
+        density: Density,
+        direction: LayoutDirection,
+        size: Size,
+        internalLogger: InternalLogger
+    ): Recording = try {
+        val drawing = drawingFor(modifier, density, direction, size)
+        if (drawing == null) {
+            Recording(null, cacheable = false)
+        } else {
             val base = CanvasDrawScope().apply {
                 drawParams.density = density
                 drawParams.layoutDirection = direction
@@ -113,22 +137,27 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
             }
             val recorder = RectangleScope(base)
             drawing(recorder)
-            if (recorder.contentCalls == 1) ResolvedComposeDrawing(recorder.before, recorder.after) else null
-        } catch (_: UnsupportedOperationException) {
-            // Expected: an unrecorded command, either from this recorder or from Compose's EmptyCanvas.
-            null
-        } catch (e: LinkageError) {
-            linkageFailed = true
-            internalLogger.logFailure(
-                "Disabling structural Compose drawing capture for an unsupported Compose runtime",
-                e
-            )
-            null
-        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-            // Application draw callbacks can throw any exception; the node keeps its pixel or semantic fallback.
-            internalLogger.logFailure("Unable to record a Compose drawing modifier", e)
-            null
+            val resolved = if (recorder.contentCalls == 1) {
+                ResolvedComposeDrawing(recorder.before, recorder.after)
+            } else {
+                null
+            }
+            Recording(resolved, cacheable = true)
         }
+    } catch (_: UnsupportedOperationException) {
+        // Expected: an unrecorded command, either from this recorder or from Compose's EmptyCanvas.
+        Recording(null, cacheable = true)
+    } catch (e: LinkageError) {
+        linkageFailed = true
+        internalLogger.logFailure(
+            "Disabling structural Compose drawing capture for an unsupported Compose runtime",
+            e
+        )
+        Recording(null, cacheable = false)
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        // Application draw callbacks can throw any exception; the node keeps its pixel or semantic fallback.
+        internalLogger.logFailure("Unable to record a Compose drawing modifier", e)
+        Recording(null, cacheable = false)
     }
 
     private fun InternalLogger.logFailure(message: String, error: Throwable) = log(
@@ -151,7 +180,10 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
         return when {
             ComposeReflection.DrawBehindElementClass?.isInstance(modifier) == true -> {
                 val block = callback as? (DrawScope.() -> Unit) ?: return null
-                val onDraw: ContentDrawScope.() -> Unit = { block(); drawContent() }
+                val onDraw: ContentDrawScope.() -> Unit = {
+                    block()
+                    drawContent()
+                }
                 onDraw
             }
             ComposeReflection.DrawWithContentElementClass?.isInstance(modifier) == true ->
@@ -341,8 +373,9 @@ internal class DefaultComposeDrawingResolver : ComposeDrawingResolver {
         area: Size,
         alpha: Float
     ): CapturedBackgroundGradient {
-        if (ComposeReflection.LinearGradientClass?.isInstance(brush) != true) unsupported()
-        val tileMode = ComposeReflection.Gradients.LinearGradientTileModeField?.getSafe(brush) as? Number ?: unsupported()
+        if (ComposeReflection.Gradients.LinearGradientClass?.isInstance(brush) != true) unsupported()
+        val tileMode =
+            ComposeReflection.Gradients.LinearGradientTileModeField?.getSafe(brush) as? Number ?: unsupported()
         if (tileMode.toInt() != 0) unsupported()
         val colors = reflectionUtils.getBrushColors(brush) ?: unsupported()
         val stops = ComposeReflection.Gradients.LinearGradientStopsField?.getSafe(brush) as? List<Float>

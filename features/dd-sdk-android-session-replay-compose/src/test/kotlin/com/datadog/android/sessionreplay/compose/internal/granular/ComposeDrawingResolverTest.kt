@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.granular
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -98,7 +99,10 @@ internal class ComposeDrawingResolverTest {
                 end = Offset(0f, size.height)
             )
             val bottom = Brush.linearGradient(0.2552f to Color.Transparent, 1f to Color.Blue)
-            onDrawBehind { drawRect(top); drawRect(bottom) }
+            onDrawBehind {
+                drawRect(top)
+                drawRect(bottom)
+            }
         }
         val coordinates: LayoutCoordinates = mock()
         whenever(coordinates.isAttached).thenReturn(true)
@@ -157,7 +161,10 @@ internal class ComposeDrawingResolverTest {
         val scope: ContentDrawScope = mock()
         val modifiers = listOf(
             Modifier.drawBehind { behind = true },
-            Modifier.drawWithContent { content = true; drawContent() }
+            Modifier.drawWithContent {
+                content = true
+                drawContent()
+            }
         )
 
         // When
@@ -217,6 +224,108 @@ internal class ComposeDrawingResolverTest {
         // Then: later captures use the pixel fallback instead of failing again every frame.
         assertThat(result).isNull()
         assertThat(testedResolver.canResolve(modifier)).isFalse()
+    }
+
+    @Test
+    fun `M record once W resolve() twice { unchanged state }`() {
+        // Given
+        var drawCalls = 0
+        val color = mutableStateOf(Color.Red)
+        val modifier = Modifier.drawBehind {
+            drawCalls++
+            drawRect(color.value)
+        }
+        val node = node()
+        val info = info(modifier, IntSize(20, 20))
+
+        // When
+        val first = testedResolver.resolve(node, info, mockInternalLogger)
+        val second = testedResolver.resolve(node, info, mockInternalLogger)
+
+        // Then
+        assertThat(drawCalls).isEqualTo(1)
+        assertThat(first).isNotNull
+        assertThat(second).isSameAs(first)
+    }
+
+    @Test
+    fun `M record again W resolve() twice { state changed in between }`() {
+        // Given
+        var drawCalls = 0
+        val color = mutableStateOf(Color.Red)
+        val modifier = Modifier.drawBehind {
+            drawCalls++
+            drawRect(color.value)
+        }
+        val node = node()
+        val info = info(modifier, IntSize(20, 20))
+        val first = testedResolver.resolve(node, info, mockInternalLogger)!!
+
+        // When
+        color.value = Color.Blue
+        val second = testedResolver.resolve(node, info, mockInternalLogger)!!
+
+        // Then
+        assertThat(drawCalls).isEqualTo(2)
+        assertThat(second.before[0].style.backgroundColor).isNotEqualTo(first.before[0].style.backgroundColor)
+    }
+
+    @Test
+    fun `M record again W resolve() twice { different size }`() {
+        // Given
+        var drawCalls = 0
+        val modifier = Modifier.drawBehind {
+            drawCalls++
+            drawRect(Color.Red)
+        }
+        val node = node()
+        testedResolver.resolve(node, info(modifier, IntSize(20, 20)), mockInternalLogger)
+
+        // When
+        testedResolver.resolve(node, info(modifier, IntSize(20, 30)), mockInternalLogger)
+
+        // Then
+        assertThat(drawCalls).isEqualTo(2)
+    }
+
+    @Test
+    fun `M reuse the failure W resolve() twice { unsupported drawing command }`() {
+        // Given
+        var drawCalls = 0
+        val modifier = Modifier.drawBehind {
+            drawCalls++
+            drawPath(Path(), Color.Blue)
+        }
+        val node = node()
+        val info = info(modifier, IntSize(20, 20))
+
+        // When
+        val first = testedResolver.resolve(node, info, mockInternalLogger)
+        val second = testedResolver.resolve(node, info, mockInternalLogger)
+
+        // Then
+        assertThat(first).isNull()
+        assertThat(second).isNull()
+        assertThat(drawCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun `M record again W resolve() twice { application draw callback throws }`() {
+        // Given
+        var drawCalls = 0
+        val modifier = Modifier.drawBehind {
+            drawCalls++
+            error("application drawing")
+        }
+        val node = node()
+        val info = info(modifier, IntSize(20, 20))
+
+        // When
+        testedResolver.resolve(node, info, mockInternalLogger)
+        testedResolver.resolve(node, info, mockInternalLogger)
+
+        // Then
+        assertThat(drawCalls).isEqualTo(2)
     }
 
     private fun info(modifier: Modifier, size: IntSize): ModifierInfo {
