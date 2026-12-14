@@ -140,6 +140,15 @@ internal class DatadogSpanAdapterTest {
     }
 
     @Test
+    fun `M clear tag on delegate W removeTag()`() {
+        // When
+        testedSpanAdapter.removeTag(fakeString)
+
+        // Then
+        verify(mockAgentSpan).setTag(fakeString, null as Any?)
+    }
+
+    @Test
     fun `M delegate setMetric(String, Int) W drop is called`() {
         // When
         testedSpanAdapter.setMetric(fakeString, fakeInt)

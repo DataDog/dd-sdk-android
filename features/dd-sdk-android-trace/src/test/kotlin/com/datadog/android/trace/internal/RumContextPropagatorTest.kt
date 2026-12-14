@@ -299,7 +299,9 @@ class RumContextPropagatorTest {
             HttpCodec.RUM_KEY_USER_ID to fakeDatadogContext.userInfo.id,
             DATADOG_INITIAL_CONTEXT to null
         )
-        expectedTags.forEach { (key, value) -> verify(span).setTag(key, value) }
+        expectedTags.forEach { (key, value) ->
+            if (value == null) verify(span).removeTag(key) else verify(span).setTag(key, value)
+        }
 
         verifyNoMoreInteractions(span)
         verifyNoInteractions(mockInternalLogger)
@@ -334,7 +336,7 @@ class RumContextPropagatorTest {
     }
 
     @Test
-    fun `M set null RUM tags W extractRumContext { DatadogSpan, rum context is empty }`(forge: Forge) {
+    fun `M remove RUM tags W extractRumContext { DatadogSpan, rum context is empty }`(forge: Forge) {
         // Given
         val futureMock = completedFutureMock(forge.aDatadogContextWithRumContext(null))
         val span = newDatadogSpanWithLazyDatadogContext(futureMock)
@@ -352,7 +354,7 @@ class RumContextPropagatorTest {
             HttpCodec.RUM_KEY_ACCOUNT_ID,
             HttpCodec.RUM_KEY_USER_ID,
             DATADOG_INITIAL_CONTEXT
-        ).forEach { key -> verify(span).setTag(eq(key), isNull<Any>()) }
+        ).forEach { key -> verify(span).removeTag(key) }
 
         verifyNoMoreInteractions(span)
         verifyNoInteractions(mockInternalLogger)
@@ -438,7 +440,7 @@ class RumContextPropagatorTest {
 
                 is DatadogSpan -> {
                     verify(span).getTag(DATADOG_INITIAL_CONTEXT)
-                    verify(span).setTag(eq(DATADOG_INITIAL_CONTEXT), isNull<Any>())
+                    verify(span).removeTag(DATADOG_INITIAL_CONTEXT)
                 }
             }
             verifyNoMoreInteractions(span)

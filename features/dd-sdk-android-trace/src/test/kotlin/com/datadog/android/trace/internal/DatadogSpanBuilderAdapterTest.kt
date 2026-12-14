@@ -140,6 +140,16 @@ class DatadogSpanBuilderAdapterTest {
     }
 
     @Test
+    fun `M clear tag on delegate W withoutTag()`() {
+        // When
+        val result = testedBuilderAdapter.withoutTag(fakeString)
+
+        // Then
+        verify(mockAgentSpanBuilderAdapter).withTag(fakeString, null as Any?)
+        assertThat(result).isSameAs(testedBuilderAdapter)
+    }
+
+    @Test
     fun `M delegate withTag W withLink(DatadogSpanLink) is called`() {
         // When
         testedBuilderAdapter.withLink(fakeDatadogSpanLink)

@@ -133,7 +133,7 @@ internal class DatadogSpanLoggerTest {
         // Then
         verify(mockSpan).isError = true
         verify(mockSpan).setTag(DatadogTracingConstants.Tags.KEY_ERROR_TYPE, fakeThrowable.javaClass.name)
-        verify(mockSpan).setTag(DatadogTracingConstants.Tags.KEY_ERROR_MSG, fakeThrowable.message)
+        verify(mockSpan).setTag(DatadogTracingConstants.Tags.KEY_ERROR_MSG, checkNotNull(fakeThrowable.message))
         verify(mockSpan).setTag(DatadogTracingConstants.Tags.KEY_ERROR_STACK, fakeThrowable.loggableStackTrace())
     }
 

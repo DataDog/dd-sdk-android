@@ -69,17 +69,25 @@ public class OtelSpan implements Span {
               this.delegate.setTag(key.getKey(), (Object) "");
             } else {
               for (int index = 0; index < valueList.size(); index++) {
-                this.delegate.setTag(key.getKey() + "." + index, valueList.get(index));
+                setOrRemoveTag(key.getKey() + "." + index, valueList.get(index));
               }
             }
           }
           break;
         default:
-          this.delegate.setTag(key.getKey(), value);
+          setOrRemoveTag(key.getKey(), value);
           break;
       }
     }
     return this;
+  }
+
+  private void setOrRemoveTag(String key, @Nullable Object value) {
+    if (value == null) {
+      delegate.removeTag(key);
+    } else {
+      delegate.setTag(key, value);
+    }
   }
 
   @Override

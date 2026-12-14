@@ -103,8 +103,7 @@ public class OtelSpanBuilder implements SpanBuilder {
     public SpanBuilder setAttribute(@NonNull String key, @Nullable String value) {
         if (handleReservedAttribute(key, value)) return this;
 
-        // Store as object to prevent delegate to remove tag when value is empty
-        this.delegate.withTag(key, value);
+        setOrRemoveTag(key, value);
         return this;
     }
 
@@ -141,11 +140,10 @@ public class OtelSpanBuilder implements SpanBuilder {
                 if (value instanceof List) {
                     List<?> valueList = (List<?>) value;
                     if (valueList.isEmpty()) {
-                        // Store as object to prevent delegate to remove tag when value is empty
-                        this.delegate.withTag(key.getKey(), (Object) "");
+                        this.delegate.withTag(key.getKey(), "");
                     } else {
                         for (int index = 0; index < valueList.size(); index++) {
-                            this.delegate.withTag(key.getKey() + "." + index, valueList.get(index));
+                            setOrRemoveTag(key.getKey() + "." + index, valueList.get(index));
                         }
                     }
                 }
@@ -153,10 +151,18 @@ public class OtelSpanBuilder implements SpanBuilder {
             case STRING:
                 return setAttribute(key.getKey(), (String) value);
             default:
-                this.delegate.withTag(key.getKey(), value);
+                setOrRemoveTag(key.getKey(), value);
                 break;
         }
         return this;
+    }
+
+    private void setOrRemoveTag(String key, @Nullable Object value) {
+        if (value == null) {
+            delegate.withoutTag(key);
+        } else {
+            delegate.withTag(key, value);
+        }
     }
 
     @Override

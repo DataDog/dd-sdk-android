@@ -124,6 +124,7 @@ internal class OtelSpanTest {
         expectedTags.forEach {
             verify(mockAgentSpan).setTag(it.first, it.second)
         }
+        verify(mockAgentSpan).removeTag("null-string-attribute")
     }
 
     // endregion
