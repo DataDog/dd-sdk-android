@@ -19,6 +19,7 @@ import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurati
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.utils.verifyLog
 import com.datadog.android.utils.withRumContext
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -38,12 +39,14 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.Mock
-import org.mockito.Mockito.mockingDetails
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.io.IOException
@@ -136,7 +139,7 @@ internal class RulesConfigurationFetcherTest {
                 "dd-client-token" to listOf("test-token")
             )
         )
-        assertThat(recordedLogs()).isEmpty()
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @Test
@@ -254,13 +257,12 @@ internal class RulesConfigurationFetcherTest {
                 "Failed to fetch flag configuration: $detail"
             )
         )
-        assertThat(recordedLogs()).containsExactly(
-            Log(
-                InternalLogger.Level.ERROR,
-                InternalLogger.Target.MAINTAINER,
-                "Failed to download the rules-based configuration: $status"
-            )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            "Failed to download the rules-based configuration: $status"
         )
+        verifyNoMoreInteractions(mockInternalLogger)
     }
 
     @Test
@@ -289,13 +291,12 @@ internal class RulesConfigurationFetcherTest {
         assertThat(result).isEqualTo(
             RulesConfigurationFetchResult.Failure(RulesConfigurationFetchResult.Reason.INVALID_RESPONSE)
         )
-        assertThat(recordedLogs()).containsExactly(
-            Log(
-                InternalLogger.Level.ERROR,
-                InternalLogger.Target.TELEMETRY,
-                "Failed to decode the rules-based configuration response"
-            )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.TELEMETRY,
+            "Failed to decode the rules-based configuration response"
         )
+        verifyNoMoreInteractions(mockInternalLogger)
     }
 
     @Test
@@ -320,12 +321,13 @@ internal class RulesConfigurationFetcherTest {
     @Test
     fun `M fail W fetch() { transport error }`() {
         // Given
+        val fakeError = IOException("offline")
         val fetcher = RulesConfigurationFetcher(
             mockSdkCore,
             downloader(
                 Call.Factory { request ->
                     requests.add(request)
-                    mock<Call>().apply { whenever(execute()).thenThrow(IOException("offline")) }
+                    mock<Call>().apply { whenever(execute()).thenThrow(fakeError) }
                 }
             )
         )
@@ -336,13 +338,13 @@ internal class RulesConfigurationFetcherTest {
         // Then
         assertThat(result).isEqualTo(networkError())
         assertThat(requests).hasSize(1)
-        assertThat(recordedLogs()).containsExactly(
-            Log(
-                InternalLogger.Level.ERROR,
-                InternalLogger.Target.MAINTAINER,
-                "Unexpected error while downloading flags"
-            )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            "Unexpected error while downloading flags",
+            throwable = fakeError
         )
+        verifyNoMoreInteractions(mockInternalLogger)
     }
 
     @Test
@@ -358,7 +360,7 @@ internal class RulesConfigurationFetcherTest {
             RulesConfigurationFetchResult.Failure(RulesConfigurationFetchResult.Reason.UNAVAILABLE)
         )
         assertThat(requests).isEmpty()
-        assertThat(recordedLogs()).isEmpty()
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @Test
@@ -407,7 +409,7 @@ internal class RulesConfigurationFetcherTest {
             "$RULES_URL?dd_env=test&selected_flag_tags=beta&selected_flag_tags=team%3Aweb" +
                 "&selected_flag_key_patterns=checkout&selected_flag_key_patterns=ffe-%2A"
         )
-        assertThat(recordedLogs()).isEmpty()
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @ParameterizedTest
@@ -429,7 +431,7 @@ internal class RulesConfigurationFetcherTest {
 
         // Then
         assertThat(requests.single().url.toString()).isEqualTo("$RULES_URL?dd_env=test")
-        assertThat(recordedLogs()).isEmpty()
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @Test
@@ -440,20 +442,20 @@ internal class RulesConfigurationFetcherTest {
         // Then
         assertThat(result).isInstanceOf(RulesConfigurationFetchResult.Success::class.java)
         assertThat(requests.single().url.toString()).isEqualTo("$RULES_URL?dd_env=test")
-        assertThat(recordedLogs()).containsExactly(
-            Log(
-                InternalLogger.Level.ERROR,
-                InternalLogger.Target.USER,
-                "flagSelection was not sent (invalid_tag: each tag is at most 200 UTF-8 bytes). " +
-                    "Loading the full flag configuration."
-            ),
-            Log(
-                InternalLogger.Level.DEBUG,
-                InternalLogger.Target.TELEMETRY,
-                "Flag selection dropped",
-                mapOf("reason" to "invalid_tag")
-            )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            "flagSelection was not sent (invalid_tag: each tag is at most 200 UTF-8 bytes). " +
+                "Loading the full flag configuration."
         )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.TELEMETRY,
+            "Flag selection dropped",
+            onlyOnce = true,
+            additionalProperties = mapOf("reason" to "invalid_tag")
+        )
+        verifyNoMoreInteractions(mockInternalLogger)
     }
 
     @Test
@@ -467,20 +469,20 @@ internal class RulesConfigurationFetcherTest {
         // Then
         assertThat(result).isInstanceOf(RulesConfigurationFetchResult.Success::class.java)
         assertThat(requests.single().url.toString()).isEqualTo("$RULES_URL?dd_env=test")
-        assertThat(recordedLogs()).containsExactly(
-            Log(
-                InternalLogger.Level.ERROR,
-                InternalLogger.Target.USER,
-                "flagSelection was not sent (too_many_values: the request URL is at most 8192 bytes). " +
-                    "Loading the full flag configuration."
-            ),
-            Log(
-                InternalLogger.Level.DEBUG,
-                InternalLogger.Target.TELEMETRY,
-                "Flag selection dropped",
-                mapOf("reason" to "too_many_values")
-            )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            "flagSelection was not sent (too_many_values: the request URL is at most 8192 bytes). " +
+                "Loading the full flag configuration."
         )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.TELEMETRY,
+            "Flag selection dropped",
+            onlyOnce = true,
+            additionalProperties = mapOf("reason" to "too_many_values")
+        )
+        verifyNoMoreInteractions(mockInternalLogger)
     }
 
     @Test
@@ -500,7 +502,7 @@ internal class RulesConfigurationFetcherTest {
 
         // Then
         assertThat(requests.single().url.toString()).hasSize(MAX_RULES_URL_BYTES)
-        assertThat(recordedLogs()).isEmpty()
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @Test
@@ -511,19 +513,19 @@ internal class RulesConfigurationFetcherTest {
 
         // Then
         assertThat(result).isInstanceOf(RulesConfigurationFetchResult.Success::class.java)
-        assertThat(recordedLogs()).containsExactly(
-            Log(
-                InternalLogger.Level.ERROR,
-                InternalLogger.Target.USER,
-                "flagSelection was ignored by the server (too_many_values). Loaded the full flag configuration."
-            ),
-            Log(
-                InternalLogger.Level.DEBUG,
-                InternalLogger.Target.TELEMETRY,
-                "Flag selection ignored",
-                mapOf("reason" to "too_many_values")
-            )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            "flagSelection was ignored by the server (too_many_values). Loaded the full flag configuration."
         )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.TELEMETRY,
+            "Flag selection ignored",
+            onlyOnce = true,
+            additionalProperties = mapOf("reason" to "too_many_values")
+        )
+        verifyNoMoreInteractions(mockInternalLogger)
     }
 
     @Test
@@ -533,10 +535,19 @@ internal class RulesConfigurationFetcherTest {
             .fetch(FlagSelection(tags = listOf("beta"), keyPatterns = null))
 
         // Then
-        assertThat(recordedLogs().map { it.message to it.properties }).containsExactly(
-            "flagSelection was ignored by the server (unknown). Loaded the full flag configuration." to null,
-            "Flag selection ignored" to mapOf("reason" to "unknown")
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            "flagSelection was ignored by the server (unknown). Loaded the full flag configuration."
         )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.TELEMETRY,
+            "Flag selection ignored",
+            onlyOnce = true,
+            additionalProperties = mapOf("reason" to "unknown")
+        )
+        verifyNoMoreInteractions(mockInternalLogger)
     }
 
     @Test
@@ -551,8 +562,12 @@ internal class RulesConfigurationFetcherTest {
         assertThat(result).isEqualTo(
             RulesConfigurationFetchResult.Failure(RulesConfigurationFetchResult.Reason.INVALID_RESPONSE)
         )
-        assertThat(recordedLogs().map { it.message })
-            .containsExactly("Failed to decode the rules-based configuration response")
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.TELEMETRY,
+            "Failed to decode the rules-based configuration response"
+        )
+        verifyNoMoreInteractions(mockInternalLogger)
     }
 
     @Test
@@ -566,8 +581,20 @@ internal class RulesConfigurationFetcherTest {
         fetcher.fetch(FlagSelection(tags = null, keyPatterns = tooLong))
 
         // Then: only the dropped selection is reported.
-        assertThat(recordedLogs().map { it.message }).noneMatch { it.contains("ignored") }
-        assertThat(recordedLogs().filter { it.target == InternalLogger.Target.USER }).hasSize(1)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            "flagSelection was not sent (too_many_values: the request URL is at most 8192 bytes). " +
+                "Loading the full flag configuration."
+        )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.TELEMETRY,
+            "Flag selection dropped",
+            onlyOnce = true,
+            additionalProperties = mapOf("reason" to "too_many_values")
+        )
+        verifyNoMoreInteractions(mockInternalLogger)
     }
 
     @Test
@@ -580,18 +607,26 @@ internal class RulesConfigurationFetcherTest {
         fetcher.fetch(selection)
         fetcher.fetch(selection)
 
-        // Then
-        assertThat(recordedLogs().filter { it.target == InternalLogger.Target.USER }).hasSize(2)
-        assertThat(recordedLogs().filter { it.target == InternalLogger.Target.TELEMETRY })
-            .containsOnly(
-                Log(
-                    InternalLogger.Level.DEBUG,
-                    InternalLogger.Target.TELEMETRY,
-                    "Flag selection dropped",
-                    mapOf("reason" to "invalid_tag")
-                )
-            )
-            .hasSize(2)
+        // Then: both calls log. The telemetry is marked onlyOnce, so the logger sends it once per process. With
+        // times(2), the matcher form checks both messages, where the string form checks only that one matches.
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            {
+                it == "flagSelection was not sent (invalid_tag: each tag is at most 200 UTF-8 bytes). " +
+                    "Loading the full flag configuration."
+            },
+            mode = times(2)
+        )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.TELEMETRY,
+            { it == "Flag selection dropped" },
+            onlyOnce = true,
+            mode = times(2),
+            additionalProperties = mapOf("reason" to "invalid_tag")
+        )
+        verifyNoMoreInteractions(mockInternalLogger)
     }
 
     // endregion
@@ -631,26 +666,6 @@ internal class RulesConfigurationFetcherTest {
 
     private fun networkError() =
         RulesConfigurationFetchResult.Failure(RulesConfigurationFetchResult.Reason.NETWORK_ERROR)
-
-    private data class Log(
-        val level: InternalLogger.Level,
-        val target: InternalLogger.Target,
-        val message: String,
-        val properties: Map<String, Any?>? = null
-    )
-
-    /** Every message that the fetch logged, in order. */
-    private fun recordedLogs(): List<Log> = mockingDetails(mockInternalLogger).invocations
-        .filter { it.method.name == "log" }
-        .map {
-            @Suppress("UNCHECKED_CAST")
-            Log(
-                level = it.arguments[0] as InternalLogger.Level,
-                target = it.arguments[1] as InternalLogger.Target,
-                message = (it.arguments[2] as () -> String).invoke(),
-                properties = it.arguments[5] as? Map<String, Any?>
-            )
-        }
 
     // endregion
 
