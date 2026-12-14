@@ -238,8 +238,12 @@ internal class CapturedPixelFallbackMapperTest {
 
     private fun emptyLeaf(kind: EmptyLeafKind): View {
         val mockLeaf: View = when (kind) {
-            EmptyLeafKind.PLAIN_VIEW, EmptyLeafKind.PLAIN_VIEW_TRANSPARENT_BACKGROUND -> mock<View>()
-            EmptyLeafKind.IMAGE_VIEW, EmptyLeafKind.IMAGE_VIEW_TRANSPARENT_BACKGROUND -> mock<ImageView>()
+            EmptyLeafKind.PLAIN_VIEW,
+            EmptyLeafKind.PLAIN_VIEW_TRANSPARENT_BACKGROUND,
+            EmptyLeafKind.PLAIN_VIEW_FOREGROUND -> mock<View>()
+            EmptyLeafKind.IMAGE_VIEW,
+            EmptyLeafKind.IMAGE_VIEW_TRANSPARENT_BACKGROUND,
+            EmptyLeafKind.IMAGE_VIEW_FOREGROUND -> mock<ImageView>()
             EmptyLeafKind.IMAGE_BUTTON -> mock<ImageButton>()
             // AppCompat inflates an ImageView as a subclass.
             EmptyLeafKind.IMAGE_VIEW_SUBCLASS -> mock<CustomImageView>()
@@ -251,12 +255,15 @@ internal class CapturedPixelFallbackMapperTest {
             whenever(stubBackground.alpha).thenReturn(0)
             whenever(mockLeaf.background).thenReturn(stubBackground)
         }
+        // The foreground is captured on its own layer, so it does not make the view paint here.
+        if (kind == EmptyLeafKind.PLAIN_VIEW_FOREGROUND || kind == EmptyLeafKind.IMAGE_VIEW_FOREGROUND) {
+            whenever(mockLeaf.foreground).thenReturn(mock<Drawable>())
+        }
         return eligibleView(mockView = mockLeaf)
     }
 
     private fun paintingLeaf(kind: PaintingLeafKind): View {
         val mockLeaf: View = when (kind) {
-            PaintingLeafKind.IMAGE_VIEW_FOREGROUND -> mock<ImageView>()
             // A subclass may draw in onDraw().
             PaintingLeafKind.VIEW_SUBCLASS -> mock<CustomDrawnView>()
             else -> mock<View>()
@@ -269,8 +276,6 @@ internal class CapturedPixelFallbackMapperTest {
                 whenever(stubBackground.alpha).thenReturn(0xFF)
                 whenever(mockLeaf.background).thenReturn(stubBackground)
             }
-            PaintingLeafKind.VIEW_FOREGROUND, PaintingLeafKind.IMAGE_VIEW_FOREGROUND ->
-                whenever(mockLeaf.foreground).thenReturn(mock<Drawable>())
             PaintingLeafKind.VIEW_SUBCLASS -> Unit
         }
         return eligibleView(mockView = mockLeaf)
@@ -942,8 +947,10 @@ private open class CustomImageView(context: Context) : ImageView(context)
 internal enum class EmptyLeafKind {
     PLAIN_VIEW,
     PLAIN_VIEW_TRANSPARENT_BACKGROUND,
+    PLAIN_VIEW_FOREGROUND,
     IMAGE_VIEW,
     IMAGE_VIEW_TRANSPARENT_BACKGROUND,
+    IMAGE_VIEW_FOREGROUND,
     IMAGE_BUTTON,
     IMAGE_VIEW_SUBCLASS
 }
@@ -951,7 +958,5 @@ internal enum class EmptyLeafKind {
 internal enum class PaintingLeafKind {
     VIEW_DRAWABLE_BACKGROUND,
     VIEW_VISIBLE_COLOR_BACKGROUND,
-    VIEW_FOREGROUND,
-    IMAGE_VIEW_FOREGROUND,
     VIEW_SUBCLASS
 }

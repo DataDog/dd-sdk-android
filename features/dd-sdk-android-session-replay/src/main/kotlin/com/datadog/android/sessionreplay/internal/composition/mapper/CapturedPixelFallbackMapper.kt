@@ -139,9 +139,10 @@ internal class CapturedPixelFallbackMapper(
 
     /**
      * Unlike a [ViewGroup], a plain [View] and an [ImageView] without a drawable report
-     * `willNotDraw() == false` even though they draw nothing without a visible background or
-     * foreground, so a transparent touch overlay, a spacer or an empty image slot would otherwise
-     * end as a placeholder hiding the content captured underneath it. A [View] subclass may draw in
+     * `willNotDraw() == false` even though they draw nothing without a visible background, so a
+     * transparent touch overlay, a spacer or an empty image slot would otherwise end as a placeholder
+     * hiding the content captured underneath it. Their foreground is captured on its own layer, not by
+     * this mapper. A [View] subclass may draw in
      * `onDraw()`, so only the exact class qualifies; an [ImageView] paints only its drawable, and
      * is matched by type, like [hasImageContent], since AppCompat inflates it as a subclass.
      */
@@ -149,7 +150,7 @@ internal class CapturedPixelFallbackMapper(
     private fun isEmptyLeaf(view: View): Boolean {
         val isPlainView = view.javaClass == View::class.java
         val isImageWithoutDrawable = view is ImageView && !hasImageContent(view)
-        return (isPlainView || isImageWithoutDrawable) && view.foreground == null && isInvisible(view.background)
+        return (isPlainView || isImageWithoutDrawable) && isInvisible(view.background)
     }
 
     private fun isInvisible(background: Drawable?): Boolean =
