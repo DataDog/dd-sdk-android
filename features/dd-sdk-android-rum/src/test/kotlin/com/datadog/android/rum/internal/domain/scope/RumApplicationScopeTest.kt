@@ -6,6 +6,7 @@
 
 package com.datadog.android.rum.internal.domain.scope
 
+import android.app.Activity
 import android.app.ActivityManager
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
@@ -17,7 +18,11 @@ import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.sampling.Sampler
+import com.datadog.android.internal.rum.RumContext
+import com.datadog.android.internal.rum.RumSessionStartReason
+import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.internal.rum.RumViewType
+import com.datadog.android.internal.tests.stub.StubTimeProvider
 import com.datadog.android.rum.DdRumContentProvider
 import com.datadog.android.rum.RumActionType
 import com.datadog.android.rum.RumSessionListener
@@ -33,6 +38,10 @@ import com.datadog.android.rum.internal.domain.state.ViewUIPerformanceReport
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
 import com.datadog.android.rum.internal.metric.SessionMetricDispatcher
 import com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener
+import com.datadog.android.rum.internal.startup.RumSessionScopeStartupManager
+import com.datadog.android.rum.internal.startup.RumStartupScenario
+import com.datadog.android.rum.internal.startup.RumTTIDInfo
+import com.datadog.android.rum.internal.startup.testRumStartupScenarios
 import com.datadog.android.rum.internal.timeseries.TimeseriesCollector
 import com.datadog.android.rum.internal.vitals.VitalMonitor
 import com.datadog.android.rum.metric.interactiontonextview.LastInteractionIdentifier
@@ -48,24 +57,33 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.Mock
+import org.mockito.Mockito
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.lang.ref.WeakReference
 import java.util.concurrent.TimeUnit
 
 @Extensions(
@@ -144,6 +162,9 @@ internal class RumApplicationScopeTest {
     @Mock
     lateinit var mockTimeseriesCollector: TimeseriesCollector
 
+    @Mock
+    lateinit var mockSessionReplayFeatureScope: FeatureScope
+
     @StringForgery(regex = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     lateinit var fakeApplicationId: String
 
@@ -170,12 +191,25 @@ internal class RumApplicationScopeTest {
     @Forgery
     private lateinit var fakeEventTime: Time
 
+    private lateinit var stubTimeProvider: StubTimeProvider
+
+    private var originalProcessImportance: Int = 0
+
+    private val createdStartupManagers = mutableListOf<RumSessionScopeStartupManager>()
+
     @BeforeEach
     fun `set up`(forge: Forge) {
+        stubTimeProvider = StubTimeProvider(
+            elapsedTimeNs = RumSessionScope.DEFAULT_SESSION_INACTIVITY_NS + 1,
+            elapsedRealtimeNs = RumSessionScope.DEFAULT_SESSION_INACTIVITY_NS + 1
+        )
+        originalProcessImportance = DdRumContentProvider.processImportance
+        DdRumContentProvider.processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
         whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn mockRumFeatureScope
+        whenever(mockSdkCore.getFeature(Feature.SESSION_REPLAY_FEATURE_NAME)) doReturn mockSessionReplayFeatureScope
         whenever(mockSdkCore.time) doReturn fakeTimeInfoAtScopeStart
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
-        whenever(mockSdkCore.timeProvider) doReturn mock()
+        whenever(mockSdkCore.timeProvider) doReturn stubTimeProvider
         whenever(
             mockSlowFramesListener.resolveReport(any(), any(), any())
         ) doReturn viewUIPerformanceReport.snapshot()
@@ -188,32 +222,12 @@ internal class RumApplicationScopeTest {
         whenever(mockSessionSampler.getSampleRate()).thenReturn(fakeSampleRate)
         whenever(mockSessionSampler.sample(any())).thenReturn(true)
 
-        testedScope = RumApplicationScope(
-            applicationId = fakeApplicationId,
-            sdkCore = mockSdkCore,
-            sessionSampler = mockSessionSampler,
-            backgroundTrackingEnabled = fakeBackgroundTrackingEnabled,
-            trackFrustrations = fakeTrackFrustrations,
-            firstPartyHostHeaderTypeResolver = mockResolver,
-            cpuVitalMonitor = mockCpuVitalMonitor,
-            memoryVitalMonitor = mockMemoryVitalMonitor,
-            frameRateVitalMonitor = mockFrameRateVitalMonitor,
-            sessionEndedMetricDispatcher = mockDispatcher,
-            sessionListener = mockSessionListener,
-            initialResourceIdentifier = mockNetworkSettledResourceIdentifier,
-            lastInteractionIdentifier = mockLastInteractionIdentifier,
-            slowFramesListener = mockSlowFramesListener,
-            rumSessionTypeOverride = fakeRumSessionType,
-            accessibilityInfoProvider = mockAccessibilityInfoProvider,
-            batteryInfoProvider = mockBatteryInfoProvider,
-            displayInfoProvider = mockDisplayInfoProvider,
-            rumSessionScopeStartupManagerFactory = mock(),
-            insightsCollector = mockInsightsCollector,
-            viewEventMapper = mock<ViewEventMapper>(),
-            viewEventWriteConfig = ViewEventWriteConfig.AlwaysFullView,
-            heatmapIdentifierRegistry = null,
-            timeseriesCollector = mockTimeseriesCollector
-        )
+        initializeTestedScope()
+    }
+
+    @AfterEach
+    fun `tear down`() {
+        DdRumContentProvider.processImportance = originalProcessImportance
     }
 
     @Test
@@ -706,8 +720,622 @@ internal class RumApplicationScopeTest {
         }
     }
 
+    @Test
+    fun `M update context W handleEvent(action) {after expiration}`(
+        forge: Forge
+    ) {
+        // Given
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val initialContext = activeSessionContext()
+
+        // When
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        handleEvent(forge.startActionEvent(eventTime = currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        assertThat(context.sessionId)
+            .isNotEqualTo(initialContext.sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.INACTIVITY_TIMEOUT)
+    }
+
+    @Test
+    fun `M update context W handleEvent(view) {after expiration}`(
+        forge: Forge
+    ) {
+        // Given
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val initialContext = activeSessionContext()
+
+        // When
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        assertThat(context.sessionId)
+            .isNotEqualTo(initialContext.sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.INACTIVITY_TIMEOUT)
+    }
+
+    @Test
+    fun `M update context W handleEvent(resource) {after expiration, background enabled}`(
+        forge: Forge
+    ) {
+        // Given
+        initializeTestedScope(backgroundTrackingEnabled = true)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val initialContext = activeSessionContext()
+
+        // When
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        handleEvent(forge.startResourceEvent().copy(eventTime = currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        assertThat(context.sessionId)
+            .isNotEqualTo(initialContext.sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.BACKGROUND_LAUNCH)
+    }
+
+    @Test
+    fun `M update context W handleEvent(error) {after expiration, background enabled}`(
+        forge: Forge
+    ) {
+        // Given
+        initializeTestedScope(backgroundTrackingEnabled = true)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val initialContext = activeSessionContext()
+
+        // When
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        handleEvent(forge.addErrorEvent().copy(eventTime = currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        assertThat(context.sessionId)
+            .isNotEqualTo(initialContext.sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.BACKGROUND_LAUNCH)
+    }
+
+    @Test
+    fun `M update context W handleEvent(non interactive) {after timeout threshold}`(
+        forge: Forge
+    ) {
+        // Given
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val initialContext = activeSessionContext()
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+
+        // When
+        handleEvent(RumRawEvent.WebViewEvent(currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        assertThat(context.sessionId)
+            .isNotEqualTo(initialContext.sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.MAX_DURATION)
+    }
+
+    @Test
+    fun `M update context W handleEvent(action) {after timeout threshold}`(
+        forge: Forge
+    ) {
+        // Given
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val initialContext = activeSessionContext()
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+
+        // When
+        handleEvent(forge.startActionEvent(eventTime = currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        assertThat(context.sessionId)
+            .isNotEqualTo(initialContext.sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.MAX_DURATION)
+    }
+
+    @Test
+    fun `M update context W handleEvent(view) {after timeout threshold}`(
+        forge: Forge
+    ) {
+        // Given
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val initialContext = activeSessionContext()
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+
+        // When
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        assertThat(context.sessionId)
+            .isNotEqualTo(initialContext.sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.MAX_DURATION)
+    }
+
+    @Test
+    fun `M start new session W max duration exceeded in wall-clock but monotonic frozen by deep sleep`(
+        forge: Forge
+    ) {
+        // Given — a tracked session is started, then runs awake for almost the full max duration,
+        //         with frequent interactions so that the inactivity threshold is NOT crossed
+        //         during the awake period.
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val initialContext = activeSessionContext()
+
+        // When — the device then deep-sleeps past the max duration in wall-clock time,
+        //        but the monotonic clock the SDK previously read (getDeviceElapsedTimeNanos /
+        //        System.nanoTime / CLOCK_MONOTONIC) is frozen during deep sleep. The sleep is
+        //        short enough that the inactivity threshold is still NOT crossed (so the only
+        //        condition that should fire is the max-duration timeout).
+        //        See RUMS-6221: before the fix the SDK reused the old session id because the
+        //        frozen monotonic clock never crossed the 4h threshold.
+        simulateDeepSleepByMs(JUST_BELOW_INACTIVITY_MS)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // Then — a new session must be started with the MAX_DURATION reason, because the
+        //         wall-clock (sleep-including) time exceeded the max duration while the
+        //         inactivity threshold was not crossed.
+        val context = activeSessionContext()
+        assertThat(context.sessionId)
+            .isNotEqualTo(initialContext.sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.MAX_DURATION)
+    }
+
+    @Test
+    fun `M start new session W inactivity exceeded in wall-clock but monotonic frozen by deep sleep`(
+        forge: Forge
+    ) {
+        // Given — a tracked session is started
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val initialContext = activeSessionContext()
+
+        // When — the device sleeps for longer than the inactivity threshold in wall-clock
+        //        time, but the monotonic clock the SDK reads is frozen during deep sleep.
+        simulateDeepSleepByMs(SESSION_INACTIVITY_MS + KEEP_ALIVE_STEP_MS)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // Then — a new session must be started after the wall-clock inactivity exceeded
+        //         the inactivity threshold, regardless of the frozen monotonic clock.
+        //         See RUMS-6221.
+        val context = activeSessionContext()
+        assertThat(context.sessionId)
+            .isNotEqualTo(initialContext.sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.INACTIVITY_TIMEOUT)
+    }
+
+    @ParameterizedTest
+    @MethodSource("testScenarios")
+    fun `M record TTID and TTFD W handleEvent { session previously expired }`(
+        scenario: RumStartupScenario,
+        forge: Forge
+    ) {
+        // Given
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        val appStartEvent = RumRawEvent.AppStartEvent(scenario = scenario, eventTime = currentFakeTime())
+        handleEvent(appStartEvent)
+
+        // When
+        val info = RumTTIDInfo(scenario = scenario, durationNs = forge.aLong(min = 0, max = 10000))
+        val ttidEvent = RumRawEvent.AppStartTTIDEvent(info = info, eventTime = currentFakeTime())
+        handleEvent(ttidEvent)
+        val ttfdEvent = RumRawEvent.AppStartTTFDEvent(eventTime = currentFakeTime())
+        handleEvent(ttfdEvent)
+
+        // Then
+        val sessionId = activeSessionContext().sessionId
+        val renewedSessionStartupManager = createdStartupManagers.last()
+        val customAttributes = testedScope.getCustomAttributes()
+        verify(renewedSessionStartupManager).onAppStartEvent(event = eq(appStartEvent))
+        argumentCaptor<RumContext> {
+            verify(renewedSessionStartupManager).onTTIDEvent(
+                event = eq(ttidEvent),
+                isSessionTracked = eq(true),
+                datadogContext = eq(fakeDatadogContext),
+                writeScope = eq(mockEventWriteScope),
+                writer = eq(mockWriter),
+                rumContext = capture(),
+                customAttributes = eq(customAttributes)
+            )
+            verify(renewedSessionStartupManager).onTTFDEvent(
+                event = eq(ttfdEvent),
+                datadogContext = eq(fakeDatadogContext),
+                writeScope = eq(mockEventWriteScope),
+                writer = eq(mockWriter),
+                rumContext = capture(),
+                customAttributes = eq(customAttributes)
+            )
+            assertThat(allValues).allSatisfy { assertThat(it.sessionId).isEqualTo(sessionId) }
+        }
+        verifyNoMoreInteractions(*createdStartupManagers.toTypedArray())
+    }
+
+    @Test
+    fun `M not inherit hasTimeseries W getRumContext() { session expired, renewed by interaction }`(forge: Forge) {
+        // Given
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val expiredSessionId = activeSessionContext().sessionId
+        whenever(mockTimeseriesCollector.isTimeseriesCollected(expiredSessionId)) doReturn true
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // When
+        val context = testedScope.activeSession?.getRumContext()
+
+        // Then
+        checkNotNull(context) { "Expected an active session" }
+        assertThat(context.sessionId).isNotEqualTo(expiredSessionId)
+        assertThat(context.hasTimeseries).isFalse()
+    }
+
+    @Test
+    fun `M stop and restart timeseries W handleEvent() { another tracked session }`(forge: Forge) {
+        // Given
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val initialSessionId = activeSessionContext().sessionId
+
+        // When
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // Then
+        val newSessionId = activeSessionContext().sessionId
+        verify(mockTimeseriesCollector).onSessionStart(eq(initialSessionId), any())
+        verify(mockTimeseriesCollector).onSessionStop(initialSessionId)
+        verify(mockTimeseriesCollector).onSessionStart(eq(newSessionId), any())
+        argumentCaptor<RumContext> {
+            verify(mockTimeseriesCollector, atLeastOnce()).onRumContextUpdate(capture())
+            assertThat(lastValue.sessionId).isEqualTo(newSessionId)
+            assertThat(lastValue.viewType).isEqualTo(RumViewType.FOREGROUND)
+        }
+    }
+
+    @Test
+    fun `M renew session W handleEvent { SessionExpiryCheck, max duration reached, session active }`(
+        forge: Forge
+    ) {
+        // Given
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val initialSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+
+        // When
+        handleEvent(RumRawEvent.SessionExpiryCheck(currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        assertThat(context.sessionId).isNotEqualTo(initialSessionId)
+        assertThat(context.sessionState).isEqualTo(RumSessionState.TRACKED)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.MAX_DURATION)
+        verify(mockTimeseriesCollector).onSessionStop(initialSessionId)
+        verify(mockTimeseriesCollector).onSessionStart(eq(context.sessionId), any())
+    }
+
+    @Test
+    fun `M not renew session W handleEvent(StopSession) {after max duration}`(
+        forge: Forge
+    ) {
+        // Given
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val stoppedSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(JUST_BELOW_INACTIVITY_MS)
+        clearInvocations(mockSessionListener, mockDispatcher)
+
+        // When
+        handleEvent(RumRawEvent.StopSession(currentFakeTime()))
+
+        // Then
+        assertThat(testedScope.activeSession).isNull()
+        assertThat(testedScope.childScopes)
+            .isNotEmpty()
+            .allSatisfy { assertThat(it.sessionId).isEqualTo(stoppedSessionId) }
+        verify(mockSessionListener, never()).onSessionStarted(any(), any())
+        verify(mockDispatcher, never()).startMetric(any(), any(), any(), any())
+    }
+
+    @Test
+    fun `M notify listener W session is updated {tracked, timed out}`(
+        forge: Forge
+    ) {
+        // Given
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val initialSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+
+        // When
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        val sessionId = context.sessionId
+        assertThat(sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+            .isNotEqualTo(initialSessionId)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.MAX_DURATION)
+        verify(mockSessionListener).onSessionStarted(initialSessionId, false)
+        verify(mockSessionListener).onSessionStarted(sessionId, false)
+    }
+
+    @Test
+    fun `M notify listener W session is updated {tracked, expired}`(
+        forge: Forge
+    ) {
+        // Given
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val initialSessionId = activeSessionContext().sessionId
+
+        // When
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        val sessionId = context.sessionId
+        assertThat(sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+            .isNotEqualTo(initialSessionId)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.INACTIVITY_TIMEOUT)
+        verify(mockSessionListener).onSessionStarted(initialSessionId, false)
+        verify(mockSessionListener).onSessionStarted(sessionId, false)
+    }
+
+    @Test
+    fun `M notify listener W session is updated {not tracked, timed out}`(
+        forge: Forge
+    ) {
+        // Given
+        whenever(mockSessionSampler.sample(any())).thenReturn(false)
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val initialSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+
+        // When
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        val sessionId = context.sessionId
+        assertThat(sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+            .isNotEqualTo(initialSessionId)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.MAX_DURATION)
+        verify(mockSessionListener).onSessionStarted(initialSessionId, true)
+        verify(mockSessionListener).onSessionStarted(sessionId, true)
+    }
+
+    @Test
+    fun `M notify listener W session is updated {not tracked, expired}`(
+        forge: Forge
+    ) {
+        // Given
+        whenever(mockSessionSampler.sample(any())).thenReturn(false)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val initialSessionId = activeSessionContext().sessionId
+
+        // When
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+
+        // Then
+        val context = activeSessionContext()
+        val sessionId = context.sessionId
+        assertThat(sessionId)
+            .isNotEqualTo(RumContext.NULL_UUID)
+            .isNotEqualTo(initialSessionId)
+        assertThat(context.sessionStartReason).isEqualTo(RumSessionStartReason.INACTIVITY_TIMEOUT)
+        verify(mockSessionListener).onSessionStarted(initialSessionId, true)
+        verify(mockSessionListener).onSessionStarted(sessionId, true)
+    }
+
+    @Test
+    fun `M notify Session Replay feature W session is updated {tracked, timed out}`(
+        forge: Forge
+    ) {
+        // Given
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val firstSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+
+        // When
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val secondContext = activeSessionContext()
+        val secondSessionId = secondContext.sessionId
+
+        // Then
+        assertThat(secondSessionId).isNotEqualTo(firstSessionId)
+        assertThat(secondContext.sessionStartReason).isEqualTo(RumSessionStartReason.MAX_DURATION)
+        assertSessionReplayNotified(
+            sessionReplayRenewedMessage(firstSessionId, keepSession = true),
+            sessionReplayRenewedMessage(secondSessionId, keepSession = true)
+        )
+    }
+
+    @Test
+    fun `M notify Session Replay feature W session is updated {tracked, expired}`(
+        forge: Forge
+    ) {
+        // Given
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val firstSessionId = activeSessionContext().sessionId
+
+        // When
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val secondContext = activeSessionContext()
+        val secondSessionId = secondContext.sessionId
+
+        // Then
+        assertThat(secondSessionId).isNotEqualTo(firstSessionId)
+        assertThat(secondContext.sessionStartReason).isEqualTo(RumSessionStartReason.INACTIVITY_TIMEOUT)
+        assertSessionReplayNotified(
+            sessionReplayRenewedMessage(firstSessionId, keepSession = true),
+            sessionReplayRenewedMessage(secondSessionId, keepSession = true)
+        )
+    }
+
+    @Test
+    fun `M notify Session Replay feature W session is updated {not tracked, timed out}`(
+        forge: Forge
+    ) {
+        // Given
+        whenever(mockSessionSampler.sample(any())).thenReturn(false)
+        startSessionAndKeepItActiveUntilCloseToMaxDuration(forge)
+        val firstSessionId = activeSessionContext().sessionId
+        advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+
+        // When
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val secondContext = activeSessionContext()
+        val secondSessionId = secondContext.sessionId
+
+        // Then
+        assertThat(secondSessionId).isNotEqualTo(firstSessionId)
+        assertThat(secondContext.sessionStartReason).isEqualTo(RumSessionStartReason.MAX_DURATION)
+        assertSessionReplayNotified(
+            sessionReplayRenewedMessage(firstSessionId, keepSession = false),
+            sessionReplayRenewedMessage(secondSessionId, keepSession = false)
+        )
+    }
+
+    @Test
+    fun `M notify Session Replay feature W session is updated {not tracked, expired}`(
+        forge: Forge
+    ) {
+        // Given
+        whenever(mockSessionSampler.sample(any())).thenReturn(false)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val firstSessionId = activeSessionContext().sessionId
+
+        // When
+        advanceTimeByMs(SESSION_INACTIVITY_MS)
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        val secondContext = activeSessionContext()
+        val secondSessionId = secondContext.sessionId
+
+        // Then
+        assertThat(secondSessionId).isNotEqualTo(firstSessionId)
+        assertThat(secondContext.sessionStartReason).isEqualTo(RumSessionStartReason.INACTIVITY_TIMEOUT)
+        assertSessionReplayNotified(
+            sessionReplayRenewedMessage(firstSessionId, keepSession = false),
+            sessionReplayRenewedMessage(secondSessionId, keepSession = false)
+        )
+    }
+
+    private fun initializeTestedScope(backgroundTrackingEnabled: Boolean = fakeBackgroundTrackingEnabled) {
+        testedScope = RumApplicationScope(
+            applicationId = fakeApplicationId,
+            sdkCore = mockSdkCore,
+            sessionSampler = mockSessionSampler,
+            backgroundTrackingEnabled = backgroundTrackingEnabled,
+            trackFrustrations = fakeTrackFrustrations,
+            firstPartyHostHeaderTypeResolver = mockResolver,
+            cpuVitalMonitor = mockCpuVitalMonitor,
+            memoryVitalMonitor = mockMemoryVitalMonitor,
+            frameRateVitalMonitor = mockFrameRateVitalMonitor,
+            sessionEndedMetricDispatcher = mockDispatcher,
+            sessionListener = mockSessionListener,
+            initialResourceIdentifier = mockNetworkSettledResourceIdentifier,
+            lastInteractionIdentifier = mockLastInteractionIdentifier,
+            slowFramesListener = mockSlowFramesListener,
+            rumSessionTypeOverride = fakeRumSessionType,
+            accessibilityInfoProvider = mockAccessibilityInfoProvider,
+            batteryInfoProvider = mockBatteryInfoProvider,
+            displayInfoProvider = mockDisplayInfoProvider,
+            rumSessionScopeStartupManagerFactory = {
+                mock<RumSessionScopeStartupManager>().also { createdStartupManagers += it }
+            },
+            insightsCollector = mockInsightsCollector,
+            viewEventMapper = mock<ViewEventMapper>(),
+            viewEventWriteConfig = ViewEventWriteConfig.AlwaysFullView,
+            heatmapIdentifierRegistry = null,
+            timeseriesCollector = mockTimeseriesCollector
+        )
+    }
+
     private fun handleEvent(event: RumRawEvent) {
         testedScope.handleEvent(event, fakeDatadogContext, mockEventWriteScope, mockWriter)
+    }
+
+    private fun activeSessionContext(): RumContext {
+        return checkNotNull(testedScope.activeSession) { "Expected an active session" }.getRumContext()
+    }
+
+    private fun currentFakeTime(): Time {
+        return Time(
+            timestamp = stubTimeProvider.deviceTimestampMs,
+            nanoTime = stubTimeProvider.elapsedTimeNs
+        )
+    }
+
+    private fun advanceTimeByMs(ms: Long) {
+        stubTimeProvider.deviceTimestampMs += ms
+        stubTimeProvider.elapsedTimeNs += TimeUnit.MILLISECONDS.toNanos(ms)
+        stubTimeProvider.elapsedRealtimeMs += ms
+        stubTimeProvider.elapsedRealtimeNs += TimeUnit.MILLISECONDS.toNanos(ms)
+    }
+
+    /**
+     * Simulates device deep sleep: the wall-clock (elapsedRealtime / device timestamp)
+     * advances by [ms], but the monotonic clock (System.nanoTime / CLOCK_MONOTONIC,
+     * exposed via TimeProvider.getDeviceElapsedTimeNanos) is frozen — exactly as it is
+     * on a real Android device in deep sleep.
+     *
+     * This is the scenario reported in RUMS-6221: the app stays inactive for several
+     * hours, mostly in deep sleep, so the monotonic clock the SDK currently uses for
+     * session timeout/inactivity never crosses the 4h / 15min thresholds even though
+     * wall-clock time has long passed them.
+     */
+    private fun simulateDeepSleepByMs(ms: Long) {
+        stubTimeProvider.elapsedRealtimeMs += ms
+        stubTimeProvider.elapsedRealtimeNs += TimeUnit.MILLISECONDS.toNanos(ms)
+        stubTimeProvider.deviceTimestampMs += ms
+        // elapsedTimeNs intentionally NOT advanced — mirrors CLOCK_MONOTONIC during sleep
+    }
+
+    // Interactions stay below the inactivity timeout, and the last one happens just before the max duration
+    private fun startSessionAndKeepItActiveUntilCloseToMaxDuration(forge: Forge) {
+        handleEvent(forge.startViewEvent(eventTime = currentFakeTime()))
+        repeat((SESSION_MAX_DURATION_MS / KEEP_ALIVE_STEP_MS).toInt() - 1) {
+            advanceTimeByMs(KEEP_ALIVE_STEP_MS)
+            handleEvent(forge.startActionEvent(continuous = false, eventTime = currentFakeTime()))
+        }
+    }
+
+    private fun sessionReplayRenewedMessage(sessionId: String, keepSession: Boolean): Map<String, Any> {
+        return mapOf(
+            RumSessionScope.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
+            RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to sessionId,
+            RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate,
+            RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to keepSession
+        )
+    }
+
+    private fun assertSessionReplayNotified(vararg expectedMessages: Map<String, Any>) {
+        argumentCaptor<Any> {
+            verify(mockSessionReplayFeatureScope, atLeastOnce()).sendEvent(capture())
+            assertThat(allValues).containsSubsequence(*expectedMessages)
+        }
     }
 
     private fun fakeStartActionEvent(): RumRawEvent.StartAction {
@@ -723,5 +1351,24 @@ internal class RumApplicationScopeTest {
     private fun foregroundViewsOfActiveSession(): List<RumViewScope> {
         val viewManager = checkNotNull(testedScope.activeSession?.childScope) { "Expected an active session" }
         return viewManager.childrenScopes.filter { it.type == RumViewType.FOREGROUND }
+    }
+
+    companion object {
+        private val SESSION_INACTIVITY_MS = TimeUnit.NANOSECONDS.toMillis(RumSessionScope.DEFAULT_SESSION_INACTIVITY_NS)
+        private val SESSION_MAX_DURATION_MS =
+            TimeUnit.NANOSECONDS.toMillis(RumSessionScope.DEFAULT_SESSION_MAX_DURATION_NS)
+        private val KEEP_ALIVE_STEP_MS = TimeUnit.MINUTES.toMillis(10)
+        private val JUST_BELOW_INACTIVITY_MS = SESSION_INACTIVITY_MS - TimeUnit.MINUTES.toMillis(1)
+
+        @JvmStatic
+        fun testScenarios(): List<RumStartupScenario> {
+            val forge = Forge().apply {
+                Configurator().configure(this)
+            }
+
+            val weakActivity = WeakReference(Mockito.mock<Activity>())
+
+            return forge.testRumStartupScenarios(weakActivity)
+        }
     }
 }
