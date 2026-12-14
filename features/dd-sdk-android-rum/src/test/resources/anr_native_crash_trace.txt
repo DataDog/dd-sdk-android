@@ -1,0 +1,53 @@
+
+
+----- pid 926 at 2026-12-07 14:42:23.293605054+0000 -----
+Cmd line: com.android.settings
+ABI: 'arm64'
+
+"ndroid.settings" sysTid=926
+    #00 pc 00000000000b8658  /apex/com.android.runtime/lib64/bionic/libc.so (__epoll_pwait+8) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+    #01 pc 00000000000101d8  /system/lib64/libutils.so (android::Looper::pollOnce(int, int*, int*, void**)+204) (BuildId: 4ad4af87e8ab16b872cdbdaf84188131)
+    #02 pc 0000000000183604  /system/lib64/libandroid_runtime.so (android::android_os_MessageQueue_nativePollOnce(_JNIEnv*, _jobject*, long, int)+44) (BuildId: c741d6d101847b558f8cdb0633f23335)
+    #03 pc 00000000001eb094  /system/framework/arm64/boot-framework.oat (art_jni_trampoline+116) (BuildId: d78a45b435dbd99c4526a33e3674ae4ee6ada328)
+    #04 pc 0000000000567728  /system/framework/arm64/boot-framework.oat (android.os.MessageQueue.next+280) (BuildId: d78a45b435dbd99c4526a33e3674ae4ee6ada328)
+    #05 pc 0000000000564f90  /system/framework/arm64/boot-framework.oat (android.os.Looper.loopOnce+96) (BuildId: d78a45b435dbd99c4526a33e3674ae4ee6ada328)
+    #06 pc 0000000000564ea8  /system/framework/arm64/boot-framework.oat (android.os.Looper.loop+552) (BuildId: d78a45b435dbd99c4526a33e3674ae4ee6ada328)
+    #07 pc 000000000030dd90  /system/framework/arm64/boot-framework.oat (android.app.ActivityThread.main+1664) (BuildId: d78a45b435dbd99c4526a33e3674ae4ee6ada328)
+    #08 pc 0000000000360880  /apex/com.android.art/lib64/libart.so (art_quick_invoke_static_stub+640) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #09 pc 000000000026a904  /apex/com.android.art/lib64/libart.so (_jobject* art::InvokeMethod<(art::PointerSize)8>(art::ScopedObjectAccessAlreadyRunnable const&, _jobject*, _jobject*, _jobject*, unsigned long)+780) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #10 pc 000000000026a5e8  /apex/com.android.art/lib64/libart.so (art::Method_invoke(_JNIEnv*, _jobject*, _jobject*, _jobjectArray*) (.__uniq.165753521025965369065708152063621506277)+32) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #11 pc 00000000000a2578  /system/framework/arm64/boot.oat (art_jni_trampoline+120) (BuildId: 5f2ff7f6c842c7ab341edeabcf35b2bcaddb338c)
+    #12 pc 000000000074f6d4  /system/framework/arm64/boot-framework.oat (com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run+132) (BuildId: d78a45b435dbd99c4526a33e3674ae4ee6ada328)
+    #13 pc 0000000000758f58  /system/framework/arm64/boot-framework.oat (com.android.internal.os.ZygoteInit.main+3160) (BuildId: d78a45b435dbd99c4526a33e3674ae4ee6ada328)
+    #14 pc 0000000000360880  /apex/com.android.art/lib64/libart.so (art_quick_invoke_static_stub+640) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #15 pc 00000000004944c4  /apex/com.android.art/lib64/libart.so (art::JValue art::InvokeWithVarArgs<_jmethodID*>(art::ScopedObjectAccessAlreadyRunnable const&, _jobject*, _jmethodID*, std::__va_list)+516) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #16 pc 0000000000553528  /apex/com.android.art/lib64/libart.so (art::JNI<true>::CallStaticVoidMethodV(_JNIEnv*, _jclass*, _jmethodID*, std::__va_list)+112) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #17 pc 00000000000e1ab4  /system/lib64/libandroid_runtime.so (_JNIEnv::CallStaticVoidMethod(_jclass*, _jmethodID*, ...)+104) (BuildId: c741d6d101847b558f8cdb0633f23335)
+    #18 pc 00000000000ed7c4  /system/lib64/libandroid_runtime.so (android::AndroidRuntime::start(char const*, android::Vector<android::String8> const&, bool)+840) (BuildId: c741d6d101847b558f8cdb0633f23335)
+    #19 pc 000000000001052c  /system/bin/app_process64 (main+1240) (BuildId: d5d56c38dabc17bd99cd0a7e469056fb)
+    #20 pc 000000000005f610  /apex/com.android.runtime/lib64/bionic/libc.so (__libc_init+104) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+
+"Signal Catcher" sysTid=950
+    #00 pc 00000000000b8078  /apex/com.android.runtime/lib64/bionic/libc.so (__rt_sigtimedwait+8) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+    #01 pc 0000000000075b4c  /apex/com.android.runtime/lib64/bionic/libc.so (sigwait64+88) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+    #02 pc 000000000049e5d0  /apex/com.android.art/lib64/libart.so (art::SignalCatcher::WaitForSignal(art::Thread*, art::SignalSet&)+108) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #03 pc 000000000049e1f0  /apex/com.android.art/lib64/libart.so (art::SignalCatcher::Run(void*)+244) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #04 pc 00000000000cb6a8  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*)+208) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+    #05 pc 000000000006821c  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+64) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+
+"perfetto_hprof_" sysTid=952
+    #00 pc 00000000000b7374  /apex/com.android.runtime/lib64/bionic/libc.so (read+4) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+    #01 pc 0000000000025360  /apex/com.android.art/lib64/libperfetto_hprof.so (void* std::__1::__thread_proxy<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct> >, ArtPlugin_Initialize::$_7> >(void*)+316) (BuildId: 45b5dfbcea5fc746bc003aa7e18dbb74)
+    #02 pc 00000000000cb6a8  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*)+208) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+    #03 pc 000000000006821c  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+64) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+
+"Jit thread pool" sysTid=953
+    #00 pc 0000000000062e1c  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+28) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+    #01 pc 000000000022cfac  /apex/com.android.art/lib64/libart.so (art::ConditionVariable::WaitHoldingLocks(art::Thread*)+140) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #02 pc 0000000000577774  /apex/com.android.art/lib64/libart.so (art::ThreadPool::GetTask(art::Thread*)+120) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #03 pc 0000000000577548  /apex/com.android.art/lib64/libart.so (art::ThreadPoolWorker::Run()+136) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #04 pc 0000000000577424  /apex/com.android.art/lib64/libart.so (art::ThreadPoolWorker::Callback(void*)+164) (BuildId: b10f5696fea1b32039b162aef3850ed3)
+    #05 pc 00000000000cb6a8  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*)+208) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+    #06 pc 000000000006821c  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+64) (BuildId: a87908b48b368e6282bcc9f34bcfc28c)
+
+----- end 926 -----

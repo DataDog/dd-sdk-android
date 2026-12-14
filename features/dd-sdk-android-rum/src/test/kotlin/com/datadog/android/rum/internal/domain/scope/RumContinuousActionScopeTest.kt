@@ -480,7 +480,16 @@ internal class RumContinuousActionScopeTest {
         val expectedStoppedTimestamp = fakeEvent.eventTime.nanoTime
         val result2 = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         val stopResourceDelay = TEST_INACTIVITY_MS * 2
-        fakeEvent = RumRawEvent.StopResource(key, statusCode, size, kind, emptyMap(), timeWithOffset(stopResourceDelay))
+        fakeEvent =
+            RumRawEvent.StopResource(
+                key,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(stopResourceDelay)
+            )
         val result3 = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         val result4 = testedScope.handleEvent(
             mockEvent(stopResourceDelay + TEST_INACTIVITY_MS * 2 + 1),

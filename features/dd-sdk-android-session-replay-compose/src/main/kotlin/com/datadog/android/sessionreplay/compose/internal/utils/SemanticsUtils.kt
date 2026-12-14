@@ -6,8 +6,11 @@
 
 package com.datadog.android.sessionreplay.compose.internal.utils
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.view.View
+import androidx.annotation.UiThread
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -15,6 +18,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.VectorPainter
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -35,7 +39,6 @@ import com.datadog.android.sessionreplay.compose.TextInputSemanticsPropertyKey
 import com.datadog.android.sessionreplay.compose.TouchSemanticsPropertyKey
 import com.datadog.android.sessionreplay.compose.internal.data.BitmapInfo
 import com.datadog.android.sessionreplay.compose.internal.isImageFillingNonScrollableRoot
-import com.datadog.android.sessionreplay.compose.internal.isLeafNode
 import com.datadog.android.sessionreplay.compose.internal.isPositionedAtOrigin
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.model.MobileSegment
@@ -44,7 +47,8 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 @Suppress("TooManyFunctions")
 internal class SemanticsUtils(
     private val reflectionUtils: ReflectionUtils = ReflectionUtils(),
-    private val sampler: RateBasedSampler<Unit> = RateBasedSampler(BITMAP_TELEMETRY_SAMPLE_RATE)
+    private val sampler: RateBasedSampler<Unit> = RateBasedSampler(BITMAP_TELEMETRY_SAMPLE_RATE),
+    private val painterSnapshotResolver: PainterSnapshotResolver = PainterSnapshotResolver(reflectionUtils)
 ) {
     private val backgroundResolver = BackgroundResolver(
         reflectionUtils,
@@ -109,6 +113,11 @@ internal class SemanticsUtils(
     internal fun resolveCornerRadius(shape: Shape, currentBounds: GlobalBounds, density: Density): Float =
         backgroundResolver.resolveCornerRadius(shape, currentBounds, density)
 
+    @UiThread
+    internal fun registerMemoryCallbacks(applicationContext: Context, internalLogger: InternalLogger) {
+        painterSnapshotResolver.registerMemoryCallbacks(applicationContext, internalLogger)
+    }
+
     internal fun resolveInnerBounds(
         semanticsNode: SemanticsNode,
         windowOffset: ComposeWindowOffset = ComposeWindowOffset.NONE
@@ -125,6 +134,30 @@ internal class SemanticsUtils(
         val x = (offset.x / density).toLong() + windowOffset.xDp
         val y = (offset.y / density).toLong() + windowOffset.yDp
         return GlobalBounds(x, y, width, height)
+    }
+
+    /**
+     * The bounds of the painter's own layout node, which leave out the padding applied before the painter, as in
+     * `Modifier.clickable { }.padding(12.dp)`.
+     * @return the bounds, or null when the node has no painter modifier or its coordinates are detached
+     */
+    internal fun resolvePainterBounds(
+        semanticsNode: SemanticsNode,
+        windowOffset: ComposeWindowOffset = ComposeWindowOffset.NONE
+    ): GlobalBounds? {
+        val coordinates = reflectionUtils.getPainterCoordinates(semanticsNode) ?: return null
+        val density = semanticsNode.layoutInfo.density.density
+        return try {
+            val offset = coordinates.positionInRoot()
+            GlobalBounds(
+                x = (offset.x / density).toLong() + windowOffset.xDp,
+                y = (offset.y / density).toLong() + windowOffset.yDp,
+                width = (coordinates.size.width / density).toLong(),
+                height = (coordinates.size.height / density).toLong()
+            )
+        } catch (@Suppress("SwallowedException") e: IllegalStateException) {
+            null
+        }
     }
 
     private fun resolveInnerSize(semanticsNode: SemanticsNode): Size? {
@@ -156,11 +189,14 @@ internal class SemanticsUtils(
         }
     }
 
+    @UiThread
     internal fun resolveSemanticsPainter(
         semanticsNode: SemanticsNode,
+        imagePrivacy: ImagePrivacy,
         internalLogger: InternalLogger
     ): BitmapInfo? {
-        val painter = resolvePainter(semanticsNode) ?: return null
+        val painterModifier = reflectionUtils.getPainterModifierInfo(semanticsNode)?.modifier
+        val painter = resolvePainter(semanticsNode, painterModifier) ?: return null
 
         val bitmap = resolveBitmapFromPainter(painter, internalLogger)
         // Compose cannot tell a bundled image from user content, so, as for an ImageView, size is the
@@ -171,12 +207,28 @@ internal class SemanticsUtils(
             sendBitmapInfoTelemetry(it, isContextualImage, internalLogger)
         }
 
-        val contentScale = reflectionUtils.getContentScale(semanticsNode)
-        val alignment = reflectionUtils.getAlignment(semanticsNode)
+        val contentScale = painterModifier?.let { reflectionUtils.getContentScale(it) }
+        val alignment = painterModifier?.let { reflectionUtils.getAlignment(it) }
 
+        // Masked content is replaced by a placeholder, which only needs the bitmap size.
+        val isContentMasked = when (imagePrivacy) {
+            ImagePrivacy.MASK_ALL -> true
+            ImagePrivacy.MASK_LARGE_ONLY -> isContextualImage
+            ImagePrivacy.MASK_NONE -> false
+        }
+
+        // An ALPHA_8 painter is snapshotted to keep its tint; without a snapshot, the untinted mask is converted
+        // downstream via Alpha8BitmapConverter.
         // The resource resolver copies the bitmap, or records it when it is a hardware bitmap from API 28, only once
         // the capture is admitted, so unchanged or refused images are never copied.
-        return bitmap?.let {
+        val finalBitmap = if (bitmap?.config == Bitmap.Config.ALPHA_8 && !isContentMasked) {
+            painterSnapshotResolver.resolveSnapshot(bitmap, painter, semanticsNode, contentScale, internalLogger)
+                ?: bitmap
+        } else {
+            bitmap
+        }
+
+        return finalBitmap?.let {
             BitmapInfo(
                 bitmap = it,
                 isContextualImage = isContextualImage,
@@ -186,8 +238,8 @@ internal class SemanticsUtils(
         }
     }
 
-    private fun resolvePainter(semanticsNode: SemanticsNode): Painter? {
-        var painter = reflectionUtils.getLocalImagePainter(semanticsNode)
+    private fun resolvePainter(semanticsNode: SemanticsNode, painterModifier: Modifier?): Painter? {
+        var painter = painterModifier?.let { reflectionUtils.getLocalImagePainter(it) }
 
         // Try to resolve Coil AsyncImagePainter.
         if (painter == null) {
@@ -407,8 +459,8 @@ internal class SemanticsUtils(
         return semanticsNode.config.getOrNull(SessionReplayHidePropertyKey) ?: false
     }
 
-    internal fun isNodePositionUnavailable(semanticsNode: SemanticsNode): Boolean {
-        return semanticsNode.isLeafNode() && semanticsNode.isPositionedAtOrigin() &&
+    internal fun isNodePositionUnavailable(semanticsNode: SemanticsNode, isLeafNode: Boolean): Boolean {
+        return isLeafNode && semanticsNode.isPositionedAtOrigin() &&
             !semanticsNode.isImageFillingNonScrollableRoot()
     }
 

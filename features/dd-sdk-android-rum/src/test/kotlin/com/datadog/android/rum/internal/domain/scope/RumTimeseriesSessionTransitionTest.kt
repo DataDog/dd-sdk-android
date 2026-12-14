@@ -376,6 +376,7 @@ internal class RumTimeseriesSessionTransitionTest {
                 statusCode = 200L,
                 size = null,
                 kind = RumResourceKind.NATIVE,
+                cacheDelivery = null,
                 attributes = emptyMap(),
                 eventTime = currentTime()
             )

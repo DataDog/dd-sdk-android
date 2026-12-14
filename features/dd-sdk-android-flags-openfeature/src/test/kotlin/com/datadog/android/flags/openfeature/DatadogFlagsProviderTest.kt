@@ -255,7 +255,10 @@ internal class DatadogFlagsProviderTest {
             } finally {
                 observerFinished.countDown()
             }
-        }.apply { isDaemon = true; name = "crucible-observer" }
+        }.apply {
+            isDaemon = true
+            name = "crucible-observer"
+        }
         val initializer = Thread {
             try {
                 runBlocking { provider.initialize(ImmutableContext(targetingKey = "subject")) }
@@ -264,7 +267,10 @@ internal class DatadogFlagsProviderTest {
             } finally {
                 initializationFinished.countDown()
             }
-        }.apply { isDaemon = true; name = "crucible-initializer" }
+        }.apply {
+            isDaemon = true
+            name = "crucible-initializer"
+        }
 
         // When
         observer.start()
