@@ -304,6 +304,7 @@ internal class CoreTraceWriterTest {
     private fun DDSpan.withLazyContext(lazyContext: Any) = apply {
         whenever(getTag(RumContextPropagator.DATADOG_INITIAL_CONTEXT)) doReturn lazyContext
     }
+
     // endregion
 
     @Test

@@ -67,6 +67,7 @@ import com.datadog.android.rum.internal.heatmaps.NativeHeatmapActionData
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
 import com.datadog.android.rum.internal.metric.SessionMetricDispatcher
 import com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener
+import com.datadog.android.rum.internal.net.ResourceCacheDelivery
 import com.datadog.android.rum.internal.startup.RumSessionScopeStartupManager
 import com.datadog.android.rum.internal.startup.RumStartupScenario
 import com.datadog.android.rum.internal.startup.RumTTIDInfo
@@ -321,12 +322,13 @@ internal class DatadogRumMonitor(
         val eventTime = getEventTime(attributes)
         handleEvent(
             RumRawEvent.StopResource(
-                key,
-                statusCode?.toLong(),
-                size,
-                kind,
-                attributes.toMap(),
-                eventTime
+                key = key,
+                statusCode = statusCode?.toLong(),
+                size = size,
+                kind = kind,
+                cacheDelivery = ResourceCacheDelivery.fromAttributes(attributes, sdkCore.internalLogger),
+                attributes = attributes - ResourceCacheDelivery.ATTRIBUTE_KEYS,
+                eventTime = eventTime
             )
         )
     }
@@ -399,12 +401,13 @@ internal class DatadogRumMonitor(
         val eventTime = getEventTime(attributes)
         handleEvent(
             RumRawEvent.StopResource(
-                key,
-                statusCode?.toLong(),
-                size,
-                kind,
-                attributes.toMap(),
-                eventTime
+                key = key,
+                statusCode = statusCode?.toLong(),
+                size = size,
+                kind = kind,
+                cacheDelivery = ResourceCacheDelivery.fromAttributes(attributes, sdkCore.internalLogger),
+                attributes = attributes - ResourceCacheDelivery.ATTRIBUTE_KEYS,
+                eventTime = eventTime
             )
         )
     }

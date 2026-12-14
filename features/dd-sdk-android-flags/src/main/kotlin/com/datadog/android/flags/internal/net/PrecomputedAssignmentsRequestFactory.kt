@@ -61,7 +61,7 @@ internal class PrecomputedAssignmentsRequestFactory(
         assignmentToken: String? = null
     ): Request? {
         val url = customFlagEndpoint
-            ?: datadogContext.site.getFlagsEndpoint(PREVIEW_CUSTOMER_DOMAIN)
+            ?: datadogContext.site.getFlagsEndpoint(COMPUTE_CUSTOMER_DOMAIN)
             ?: return null
 
         val requestUrl = url.toHttpUrlOrNull()?.newBuilder()?.apply {
@@ -194,7 +194,7 @@ internal class PrecomputedAssignmentsRequestFactory(
         private const val HEADER_SERVICE = "dd-service"
         private const val HEADER_CONTENT_TYPE = "Content-Type"
         private const val CONTENT_TYPE_VND_JSON = "application/vnd.api+json"
-        private const val PREVIEW_CUSTOMER_DOMAIN = "preview"
+        private const val COMPUTE_CUSTOMER_DOMAIN = "compute"
         private const val DEPENDENT_FLAGS_CAPABILITY_QUERY = "cap_dependent-flags-variant-key"
         private const val DEPENDENT_FLAGS_CAPABILITY_VERSION = "v1"
         private const val ANDROID_SOURCE = "android"

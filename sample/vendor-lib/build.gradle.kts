@@ -11,12 +11,10 @@ import com.datadog.gradle.config.taskConfig
 import java.io.File
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     id("datadogBuildConfig")
+    id("ktlint")
     id("detekt-common")
 }
 

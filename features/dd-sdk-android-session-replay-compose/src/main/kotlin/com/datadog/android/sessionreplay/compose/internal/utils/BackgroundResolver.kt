@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.unit.Density
 import com.datadog.android.api.InternalLogger
@@ -29,7 +30,8 @@ internal class BackgroundResolver(
         val backgroundInfoList = mutableListOf<BackgroundInfo>()
         // CurrentBackgroundInfo is to store bounds, color and shape information in sequence of modifiers.
         var currentBackgroundInfo = BackgroundInfo()
-        var currentBounds: GlobalBounds = resolveOuterBounds(semanticsNode, windowOffset)
+        val modifierInfoList = semanticsNode.layoutInfo.getModifierInfo()
+        var currentBounds: GlobalBounds = resolveOuterBounds(semanticsNode, modifierInfoList, windowOffset)
         // If the currentBounds is already invalid, return with the existing wireframes
         if (currentBounds.width <= 0 || currentBounds.height <= 0) {
             return backgroundInfoList
@@ -40,7 +42,7 @@ internal class BackgroundResolver(
         // -> padding(): shrink the bounds from the previous bounds and update `currentBackgroundInfo`
         // -> background(): retrieve the color and use `currentBackgroundInfo` to generate wireframes,
         //                  then reset `currentBackgroundInfo`.
-        semanticsNode.layoutInfo.getModifierInfo().forEach { modifierInfo ->
+        modifierInfoList.forEach { modifierInfo ->
             if (reflectionUtils.isBackgroundElement(modifierInfo.modifier)) {
                 val color = resolveBackgroundElementColor(modifierInfo.modifier)
                 currentBackgroundInfo = currentBackgroundInfo.copy(globalBounds = currentBounds, color = color)
@@ -87,11 +89,14 @@ internal class BackgroundResolver(
         }
     }
 
-    private fun resolveOuterBounds(semanticsNode: SemanticsNode, windowOffset: ComposeWindowOffset): GlobalBounds {
+    private fun resolveOuterBounds(
+        semanticsNode: SemanticsNode,
+        modifierInfoList: List<ModifierInfo>,
+        windowOffset: ComposeWindowOffset
+    ): GlobalBounds {
         var currentBounds = innerBoundsOf(semanticsNode, windowOffset)
-        semanticsNode.layoutInfo.getModifierInfo().filter {
-            reflectionUtils.isPaddingElement(it.modifier)
-        }.forEach {
+        modifierInfoList.forEach {
+            if (!reflectionUtils.isPaddingElement(it.modifier)) return@forEach
             val top = reflectionUtils.getTopPadding(it.modifier)
             val start = reflectionUtils.getStartPadding(it.modifier)
             val end = reflectionUtils.getEndPadding(it.modifier)

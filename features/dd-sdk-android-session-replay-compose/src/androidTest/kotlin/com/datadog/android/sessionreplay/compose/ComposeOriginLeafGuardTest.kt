@@ -98,7 +98,10 @@ internal class ComposeOriginLeafGuardTest(private val scenario: Scenario) {
             val node = composeTestRule.onNodeWithTag("photo-$index", useUnmergedTree = true).fetchSemanticsNode()
             composeTestRule.runOnIdle {
                 // When
-                val unavailable = testedSemanticsUtils.isNodePositionUnavailable(node)
+                val unavailable = testedSemanticsUtils.isNodePositionUnavailable(
+                    node,
+                    isLeafNode = node.children.isEmpty()
+                )
 
                 // Then
                 assertTrue(node.children.isEmpty())

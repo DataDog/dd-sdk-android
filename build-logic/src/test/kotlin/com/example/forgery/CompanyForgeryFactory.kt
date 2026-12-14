@@ -31,9 +31,18 @@ internal class CompanyForgeryFactory : ForgeryFactory<Company> {
                     }.toMutableMap()
                 )
             },
-            additionalProperties = forge.aMap {
+            additionalProperties = forge.aMap<String, Any?> {
                 anAlphabeticalString() to aNullable { anHexadecimalString() }
-            }.toMutableMap()
+            }.toMutableMap().apply {
+                put(
+                    "nested_options",
+                    mapOf(
+                        "enabled" to forge.aBool(),
+                        "label" to forge.anAlphabeticalString(),
+                        "note" to null
+                    )
+                )
+            }
         )
     }
 }

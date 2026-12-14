@@ -10,6 +10,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.flags.DatadogFlagTelemetryClient
 import com.datadog.android.flags.DatadogOpenFeatureResolution
+import com.datadog.android.flags.EXPIRED_MESSAGE
 import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsClientEventListener
@@ -200,6 +201,8 @@ internal class DatadogFlagsClient(
     internal fun setEvaluationTelemetryOptOut(optOut: Boolean) {
         evaluationTelemetryOptOut = evaluationTelemetryOptOutParameterEnabled && optOut
     }
+
+    internal fun stop() = evaluationsManager.stop()
 
     private fun isSubjectOptedOut(subject: String?): Boolean =
         evaluationTelemetryOptOut ||
@@ -531,11 +534,14 @@ internal class DatadogFlagsClient(
         val evaluationError: PrecomputedFlagEvaluationError?,
         val dependencyEvaluations: List<ResolvedDependencyEvaluation>,
         val dependencyResolutionError: String?,
-        val errorCode: ErrorCode?
+        val errorCode: ErrorCode?,
+        val flagsExpired: Boolean
     )
 
     private fun evaluationSnapshot(flagKey: String): EvaluationSnapshot {
         flagsRepository.waitForPersistenceLoad()
+        // A read past expireAfter changes the state at once, even before the timer runs.
+        evaluationsManager.checkAge()
         // Keep the subject decision alive until it has been captured with the
         // assignments. Repository reads inside this lock must not wait for persistence.
         return synchronized(telemetryLock) { readEvaluationSnapshot(flagKey) }
@@ -543,7 +549,10 @@ internal class DatadogFlagsClient(
 
     private fun readEvaluationSnapshot(flagKey: String): EvaluationSnapshot {
         val snapshot = flagsRepository.getEvaluationSnapshot(flagKey)
-        val policy = resolutionContext(snapshot?.context)
+        val expiredContext = if (snapshot == null) flagsRepository.expiredContext() else null
+        // Expired flags keep their context, so the opt-out policy can tell an expiry from a context change. The
+        // authorization check does not get it: a rejection after the expiry is reported as itself.
+        val policy = resolutionContext(snapshot?.context, optOutContext = snapshot?.context ?: expiredContext)
         val context = if (experimentationOptOut.enabled || policy.errorCode == ErrorCode.GENERAL) {
             policy.context
         } else {
@@ -571,7 +580,8 @@ internal class DatadogFlagsClient(
             evaluationError,
             dependencyEvaluations,
             dependencyResolutionError,
-            policy.errorCode
+            policy.errorCode,
+            flagsExpired = expiredContext != null && evaluationsManager.reportsExpiry(expiredContext)
         )
     }
 
@@ -581,6 +591,8 @@ internal class DatadogFlagsClient(
         snapshot: EvaluationSnapshot
     ): InternalResolution.Error<T> {
         val ready = snapshot.context != null
+        // A client whose flags passed expireAfter was ready, so the provider is not in its not-ready status.
+        val expiredError = snapshot.errorCode == null && snapshot.flagsExpired
         val error = when {
             snapshot.errorCode != null -> snapshot.errorCode
             snapshot.dependencyResolutionError != null -> ErrorCode.PARSE_ERROR
@@ -590,11 +602,13 @@ internal class DatadogFlagsClient(
                     snapshot.evaluationError.errorMessage
                 ) ?: ErrorCode.GENERAL.name
             )
+            expiredError -> ErrorCode.GENERAL
             ready -> ErrorCode.FLAG_NOT_FOUND
             else -> ErrorCode.PROVIDER_NOT_READY
         }
         val message = snapshot.dependencyResolutionError ?: snapshot.evaluationError?.errorMessage ?: when {
             snapshot.evaluationError != null -> "Flag evaluation failed"
+            expiredError -> EXPIRED_MESSAGE
             else -> unavailableResolutionMessage(error, experimentationOptOut.enabled)
         }
         return InternalResolution.Error(
@@ -1036,6 +1050,7 @@ internal class DatadogFlagsClient(
      */
     internal fun getFlagAssignmentsSnapshot(context: EvaluationContext): Map<String, UnparsedFlag>? {
         flagsRepository.waitForPersistenceLoad()
+        evaluationsManager.checkAge()
         val targetingContext = assignmentAuthorization.targetingContext(context)
         return synchronized(telemetryLock) {
             flagsRepository.getAssignmentsSnapshot()
@@ -1078,6 +1093,7 @@ internal class DatadogFlagsClient(
      */
     internal fun getFlagAssignmentsSnapshot(): Map<String, UnparsedFlag> {
         flagsRepository.waitForPersistenceLoad()
+        evaluationsManager.checkAge()
         return synchronized(telemetryLock) {
             val snapshot = flagsRepository.getAssignmentsSnapshot()
             if (snapshot != null && resolutionContext(snapshot.context).errorCode == null) {
@@ -1215,8 +1231,11 @@ internal class DatadogFlagsClient(
             )
         }
 
-    private fun resolutionContext(installedContext: EvaluationContext?): ExperimentationOptOut.ResolutionContext {
-        val optOut = experimentationOptOut.resolutionContext(installedContext)
+    private fun resolutionContext(
+        installedContext: EvaluationContext?,
+        optOutContext: EvaluationContext? = installedContext
+    ): ExperimentationOptOut.ResolutionContext {
+        val optOut = experimentationOptOut.resolutionContext(optOutContext)
         val authorization = assignmentAuthorization.resolutionContext(installedContext)
         return when {
             optOut.errorCode == ErrorCode.INVALID_CONTEXT -> optOut
