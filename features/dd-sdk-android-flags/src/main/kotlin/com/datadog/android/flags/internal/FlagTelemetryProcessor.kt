@@ -60,12 +60,15 @@ internal class FlagTelemetryProcessor(
                 )
             }
         }
-        evaluations.forEach { evaluation ->
-            safely(evaluation.flagKey, "RUM") { trackRum(evaluation) }
-        }
-
         val rootSucceeded = details.root.errorCode == null &&
             details.root.reason != ResolutionReason.ERROR.name
+        if (rootSucceeded) {
+            details.parentEvaluations.forEach { parent ->
+                safely(parent.flagKey, "RUM") { trackRum(parent) }
+            }
+        }
+        safely(details.root.flagKey, "RUM") { trackRum(details.root) }
+
         if (rootSucceeded) {
             details.parentEvaluations.forEach { parent ->
                 safely(parent.flagKey, "exposure") { emitExposure(parent, context) }

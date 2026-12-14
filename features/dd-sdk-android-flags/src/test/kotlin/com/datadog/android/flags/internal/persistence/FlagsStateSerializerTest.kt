@@ -7,14 +7,20 @@
 package com.datadog.android.flags.internal.persistence
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.flags.internal.model.DependencyFlagKeyEncryption
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.FlagsStateEntry
+import com.datadog.android.flags.internal.model.PrecomputedDependencyEvaluation
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.PrecomputedFlagEvaluationError
 import com.datadog.android.flags.internal.model.SplitFeature
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.LongForgery
+import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.json.JSONObject
@@ -27,6 +33,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 
 @ExtendWith(MockitoExtension::class, ForgeExtension::class)
+@ForgeConfiguration(ForgeConfigurator::class)
 internal class FlagsStateSerializerTest {
 
     @Mock
@@ -293,6 +300,76 @@ internal class FlagsStateSerializerTest {
         // Then
         checkNotNull(deserialized)
         assertThat(deserialized.flagSelection).isEqualTo(flagSelection)
+    }
+
+    @Test
+    fun `M round trip dependency traces and root errors W serialize() + deserialize()`(
+        @Forgery fakeContext: EvaluationContext,
+        @Forgery fakeParent: PrecomputedFlag,
+        forge: Forge
+    ) {
+        // Given
+        val parentKey = forge.anAlphabeticalString()
+        val failedParentKey = forge.anAlphabeticalString() + parentKey
+        val rootKey = forge.anAlphabeticalString() + failedParentKey
+        val errorRootKey = forge.anAlphabeticalString() + rootKey
+        val dependencyTrace = listOf(
+            PrecomputedDependencyEvaluation.Success(parentKey, true),
+            PrecomputedDependencyEvaluation.Error(failedParentKey, "GENERAL", "safe message")
+        )
+        val parent = fakeParent.copy(dependencyEvaluations = emptyList())
+        val root = parent.copy(dependencyEvaluations = dependencyTrace)
+        val rootError = PrecomputedFlagEvaluationError("GENERAL", "root message", dependencyTrace)
+        val state = FlagsStateEntry(
+            fakeContext,
+            mapOf(parentKey to parent, rootKey to root),
+            fakeTimestamp,
+            flagEvaluationErrors = mapOf(errorRootKey to rootError)
+        )
+
+        // When
+        val restored = checkNotNull(
+            FlagsStateDeserializer(mockInternalLogger).deserialize(testedSerializer.serialize(state))
+        )
+
+        // Then
+        assertThat(restored.flags[rootKey]?.dependencyEvaluations).containsExactlyElementsOf(dependencyTrace)
+        assertThat(restored.flagEvaluationErrors[errorRootKey]).isEqualTo(rootError)
+    }
+
+    @Test
+    fun `M round trip encrypted dependency trace and descriptor W serialize() + deserialize()`(
+        @Forgery fakeContext: EvaluationContext,
+        @Forgery fakeParent: PrecomputedFlag
+    ) {
+        // Given
+        val salt = "000102030405060708090a0b0c0d0e0f"
+        val rootKey = "checkout-redesign"
+        val parentKey = "new-payment-flow"
+        val encryptedParentKey = "tATBHdKpF-zxZ2Fr70UGwTMfPcXSdulh78uKYPpNzVBoSlNnB6qMCTtI1o8"
+        val encoding = FlagKeyObfuscation.fromSalt(salt, dependencyKeyEncryption = true)
+        val encodedRootKey = checkNotNull(encoding.encode(rootKey))
+        val encodedParentKey = checkNotNull(encoding.encode(parentKey))
+        val dependencyTrace = listOf(PrecomputedDependencyEvaluation.Success(encryptedParentKey, true))
+        val parent = fakeParent.copy(dependencyEvaluations = emptyList())
+        val state = FlagsStateEntry(
+            fakeContext,
+            mapOf(encodedParentKey to parent, encodedRootKey to parent.copy(dependencyEvaluations = dependencyTrace)),
+            fakeTimestamp,
+            obfuscation = encoding
+        )
+
+        // When
+        val serialized = testedSerializer.serialize(state)
+        val restored = checkNotNull(FlagsStateDeserializer(mockInternalLogger).deserialize(serialized))
+
+        // Then
+        assertThat(restored.flags[encodedRootKey]?.dependencyEvaluations).containsExactlyElementsOf(dependencyTrace)
+        assertThat(restored.obfuscation?.dependencyKeyEncryption).isTrue()
+        assertThat(
+            JSONObject(serialized).getJSONObject("obfuscation")
+                .getJSONObject("dependencyKeyEncryption").getString("scheme")
+        ).isEqualTo(DependencyFlagKeyEncryption.SCHEME)
     }
 
     @Test

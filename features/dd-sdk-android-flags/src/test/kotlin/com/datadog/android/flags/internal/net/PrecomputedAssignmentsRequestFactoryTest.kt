@@ -121,6 +121,7 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
         // Then
         assertThat(request.header("X-DD-FEATURE-FLAGS-CAPABILITIES"))
             .isEqualTo("assignment-encoding-flag-key-256-v1")
+        assertThat(request.url.queryParameterValues("cap_dependent-flags-variant-key")).containsExactly("v1")
         assertThat(attributes.has("supported_capabilities")).isFalse()
         assertThat(attributes.getJSONObject("source").getString("sdk_name")).isEqualTo("dd-sdk-android")
         assertThat(attributes.getJSONObject("source").getString("sdk_version")).isEqualTo(context.sdkVersion)
@@ -238,6 +239,24 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
 
         checkNotNull(request)
         assertThat(request.url.toString()).isEqualTo(fakeCustomEndpoint)
+    }
+
+    @Test
+    fun `M replace dependent capability and preserve other query values W create() { native custom endpoint }`(
+        @Forgery fakeEvaluationContext: EvaluationContext
+    ) {
+        // Given
+        val customEndpoint = "https://custom.example/assignments?keep=first&" +
+            "cap_dependent-flags-variant-key=stale&keep=second"
+        testedFactory = PrecomputedAssignmentsRequestFactory(mockInternalLogger, customEndpoint, null)
+        val context = fakeDatadogContext.copy(source = "android")
+
+        // When
+        val request = checkNotNull(testedFactory.create(fakeEvaluationContext, context, fakeDiagnostics))
+
+        // Then
+        assertThat(request.url.queryParameterValues("keep")).containsExactly("first", "second")
+        assertThat(request.url.queryParameterValues("cap_dependent-flags-variant-key")).containsExactly("v1")
     }
 
     // endregion

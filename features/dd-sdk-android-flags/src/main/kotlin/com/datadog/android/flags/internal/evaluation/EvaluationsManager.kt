@@ -531,6 +531,7 @@ internal class EvaluationsManager(
             assignments.flags,
             assignments.obfuscation,
             assignments.observeFullEvaluationData,
+            assignments.flagEvaluationErrors,
             requestTime
         )
         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)

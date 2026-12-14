@@ -81,31 +81,17 @@ internal class ExposureEventsProcessor(
         serialId: Long?,
         features: Map<String, Any>
     ): Boolean {
-        val cacheKey = CacheKey(context.targetingKey, flagKey)
-        val cacheValue = CacheValue(allocationKey, variantKey, serialId)
         return synchronized(exposuresSentCache) {
-            if (exposuresSentCache[cacheKey] == cacheValue) return@synchronized true
-            if (writeEvents) {
-                writeExposureEvent(
-                    buildExposureEvent(flagKey, context, allocationKey, variantKey, serialId, features)
-                )
-            }
-            @Suppress("UnsafeThirdPartyFunctionCall")
-            exposuresSentCache.put(cacheKey, cacheValue)
-            false
+            recordExposure(flagKey, context, allocationKey, variantKey, serialId, features)
         }
     }
 
     override fun processEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): Boolean {
-        val isRecorded = isExposureRecorded(
-            flagKey,
-            context,
-            data.allocationKey,
-            data.variationKey,
-            data.serialId
-        )
-        return if (!isRecorded) {
-            admitExposure(
+        val cacheKey = CacheKey(context.targetingKey, flagKey)
+        val cacheValue = CacheValue(data.allocationKey, data.variationKey, data.serialId)
+        return synchronized(exposuresSentCache) {
+            if (exposuresSentCache[cacheKey] == cacheValue) return@synchronized true
+            recordExposure(
                 flagKey,
                 context,
                 data.allocationKey,
@@ -115,9 +101,26 @@ internal class ExposureEventsProcessor(
                     ?.forDestination(SplitFeatureDestinations.DESTINATION_EXPOSURE)
                     .orEmpty()
             )
-        } else {
-            true
         }
+    }
+
+    private fun recordExposure(
+        flagKey: String,
+        context: EvaluationContext,
+        allocationKey: String,
+        variantKey: String,
+        serialId: Long?,
+        features: Map<String, Any>
+    ): Boolean {
+        if (writeEvents) {
+            writeExposureEvent(buildExposureEvent(flagKey, context, allocationKey, variantKey, serialId, features))
+        }
+        @Suppress("UnsafeThirdPartyFunctionCall")
+        exposuresSentCache.put(
+            CacheKey(context.targetingKey, flagKey),
+            CacheValue(allocationKey, variantKey, serialId)
+        )
+        return false
     }
 
     private fun buildExposureEvent(

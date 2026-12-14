@@ -13,9 +13,13 @@ import com.datadog.android.api.storage.datastore.DataStoreWriteCallback
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
+import com.datadog.android.flags.internal.model.DependencyFlagKeyEncryption
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
+import com.datadog.android.flags.internal.model.PrecomputedDependencyEvaluation
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.PrecomputedFlagEvaluationError
+import com.datadog.android.flags.internal.model.ResolvedDependencyEvaluation
 import com.datadog.android.flags.internal.persistence.FlagsPersistenceManager
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.model.EvaluationContext
@@ -39,18 +43,88 @@ internal class DefaultFlagsRepository(
     private data class FlagsState(
         val context: EvaluationContext,
         val flags: Map<String, PrecomputedFlag>,
+        val flagEvaluationErrors: Map<String, PrecomputedFlagEvaluationError>,
         val obfuscation: FlagKeyObfuscation?,
         val observeFullEvaluationData: Boolean,
         val receivedElapsedMs: Long,
         val retired: Boolean = false
     ) {
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
+        private val resolvedDependencies =
+            mutableMapOf<String, Pair<List<ResolvedDependencyEvaluation>, String?>>()
 
-        operator fun get(key: String): PrecomputedFlag? =
-            if (obfuscation == null) flags[key] else obfuscation.encode(key)?.let { flags[it] }
+        private fun lookupKey(key: String): String? = obfuscation?.encode(key) ?: key.takeIf { obfuscation == null }
 
+        operator fun get(key: String): PrecomputedFlag? = lookupKey(key)?.let { flags[it] }
+
+        fun evaluationError(key: String): PrecomputedFlagEvaluationError? =
+            lookupKey(key)?.let { flagEvaluationErrors[it] }
+
+        @Suppress("ReturnCount") // Invalid graph references fail immediately with their specific reason.
+        fun resolveDependencies(
+            rootFlagKey: String,
+            dependencies: List<PrecomputedDependencyEvaluation>,
+            rootSucceeded: Boolean
+        ): Pair<List<ResolvedDependencyEvaluation>, String?> {
+            val resolved = mutableListOf<ResolvedDependencyEvaluation>()
+            dependencies.forEach { dependency ->
+                val plaintextKey = if (obfuscation == null) {
+                    dependency.flagKey
+                } else {
+                    DependencyFlagKeyEncryption.decrypt(dependency.flagKey, rootFlagKey, obfuscation.salt)
+                        ?: return emptyList<ResolvedDependencyEvaluation>() to "Invalid encrypted dependency flag key"
+                }
+                when (dependency) {
+                    is PrecomputedDependencyEvaluation.Error -> {
+                        if (rootSucceeded) {
+                            return emptyList<ResolvedDependencyEvaluation>() to
+                                "Successful root assignment contains a failed dependency evaluation"
+                        }
+                        resolved += ResolvedDependencyEvaluation(
+                            flagKey = plaintextKey,
+                            errorCode = dependency.errorCode,
+                            errorMessage = dependency.errorMessage
+                        )
+                    }
+                    is PrecomputedDependencyEvaluation.Success -> {
+                        val lookupKey = lookupKey(plaintextKey)
+                            ?: return emptyList<ResolvedDependencyEvaluation>() to "Invalid dependency flag key"
+                        val flag = flags[lookupKey]
+                        if (flag == null || flagEvaluationErrors.containsKey(lookupKey)) {
+                            return emptyList<ResolvedDependencyEvaluation>() to
+                                "Successful dependency evaluation is missing its top-level assignment"
+                        }
+                        resolved += ResolvedDependencyEvaluation(
+                            flagKey = plaintextKey,
+                            flag = flag,
+                            isPresentInAssignment = dependency.isPresentInAssignment
+                        )
+                    }
+                }
+            }
+            return resolved to null
+        }
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // Monitor and map operations use trusted immutable state facts.
+        fun resolveDependenciesCached(
+            rootFlagKey: String,
+            dependencies: List<PrecomputedDependencyEvaluation>,
+            rootSucceeded: Boolean
+        ): Pair<List<ResolvedDependencyEvaluation>, String?> {
+            if (dependencies.isEmpty()) return emptyList<ResolvedDependencyEvaluation>() to null
+            // A state contains at most one dependency trace for a configured root. Because this cache lives on the
+            // immutable state object, its size is bounded by configured roots and replacement clears it naturally.
+            return synchronized(resolvedDependencies) {
+                resolvedDependencies[rootFlagKey] ?: resolveDependencies(
+                    rootFlagKey,
+                    dependencies,
+                    rootSucceeded
+                ).also { resolvedDependencies[rootFlagKey] = it }
+            }
+        }
         fun retire(): FlagsState = FlagsState(
             context,
+            emptyMap(),
             emptyMap(),
             null,
             observeFullEvaluationData,
@@ -108,6 +182,7 @@ internal class DefaultFlagsRepository(
                             observeFullEvaluationData = it.observeFullEvaluationData
                         )
                     },
+                    it.flagEvaluationErrors,
                     it.obfuscation,
                     it.observeFullEvaluationData,
                     expireAfter.receivedAt(
@@ -125,7 +200,7 @@ internal class DefaultFlagsRepository(
             persistenceLoadedLatch.countDown()
         }
         if (cachedState != null && persistedState != null) {
-            publishFirstFlags(cachedState, persistedState.flags.keys)
+            publishFirstFlags(cachedState, cachedState.flags.keys)
         }
         if (persistedState != null) cachedFlagsListener?.invoke()
     }
@@ -139,10 +214,18 @@ internal class DefaultFlagsRepository(
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
         observeFullEvaluationData: Boolean,
+        flagEvaluationErrors: Map<String, PrecomputedFlagEvaluationError>,
         requestTime: RequestTime?
     ): FlagsInstallation {
         val receivedElapsedMs = requestTime?.elapsedRealtimeMs ?: expireAfter.receivedNow()
-        val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, receivedElapsedMs)
+        val newState = FlagsState(
+            context,
+            flags,
+            flagEvaluationErrors,
+            obfuscation,
+            observeFullEvaluationData,
+            receivedElapsedMs
+        )
         // A response whose request is already past expireAfter is neither cached nor announced.
         val expired = expireAfter.isPast(receivedElapsedMs)
 
@@ -154,7 +237,9 @@ internal class DefaultFlagsRepository(
         persistenceLoadedLatch.countDown()
 
         return FlagsInstallation { onInstalled ->
-            if (!expired) persistFlags(context, flags, obfuscation, observeFullEvaluationData, requestTime)
+            if (!expired) {
+                persistFlags(context, flags, flagEvaluationErrors, obfuscation, observeFullEvaluationData, requestTime)
+            }
             try {
                 onInstalled()
             } finally {
@@ -166,6 +251,7 @@ internal class DefaultFlagsRepository(
     private fun persistFlags(
         context: EvaluationContext,
         flags: Map<String, PrecomputedFlag>,
+        flagEvaluationErrors: Map<String, PrecomputedFlagEvaluationError>,
         obfuscation: FlagKeyObfuscation?,
         observeFullEvaluationData: Boolean,
         requestTime: RequestTime?
@@ -174,6 +260,7 @@ internal class DefaultFlagsRepository(
             persistenceManager.saveFlagsState(
                 context = context,
                 flags = flags,
+                flagEvaluationErrors = flagEvaluationErrors,
                 // expireAfter counts the age of cached flags from the request.
                 currentTimestamp = requestTime?.deviceTimestampMs
                     ?: featureSdkCore.timeProvider.getDeviceTimestampMillis(),
@@ -237,9 +324,23 @@ internal class DefaultFlagsRepository(
 
     override fun getEvaluationSnapshot(key: String): FlagEvaluationSnapshot? {
         val state = readableState ?: return null
-        // Flags past staleAfter are still served; their reason reports the age in place of the server reason.
-        val flag = state[key]?.let { if (staleAfter.isPast(state.receivedElapsedMs)) it.asStale() else it }
-        return FlagEvaluationSnapshot(flag, state.context, state.observeFullEvaluationData, state.telemetryTargetingKey)
+        val flag = state[key]
+        val evaluationError = state.evaluationError(key)
+        val dependencies = flag?.dependencyEvaluations ?: evaluationError?.dependencyEvaluations.orEmpty()
+        val (resolvedDependencies, dependencyResolutionError) = state.resolveDependenciesCached(
+            key,
+            dependencies,
+            rootSucceeded = flag != null
+        )
+        return FlagEvaluationSnapshot(
+            flag = flag?.let { if (staleAfter.isPast(state.receivedElapsedMs)) it.asStale() else it },
+            context = state.context,
+            observeFullEvaluationData = state.observeFullEvaluationData,
+            telemetryTargetingKey = state.telemetryTargetingKey,
+            evaluationError = evaluationError,
+            dependencyEvaluations = resolvedDependencies,
+            dependencyResolutionError = dependencyResolutionError
+        )
     }
 
     override fun staleAfterRemainingMs(): Long? =

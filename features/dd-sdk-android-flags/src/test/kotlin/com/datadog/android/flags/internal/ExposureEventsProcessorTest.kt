@@ -142,6 +142,51 @@ internal class ExposureEventsProcessorTest {
         verify(mockRecordWriter).write(any(), eq(mockBatchWriter))
     }
 
+    @Test
+    fun `M write both exposures W admitExposure() {two evaluations captured a miss}`() {
+        // Given
+        val context = EvaluationContext(targetingKey = fakeTargetingKey)
+        val firstVerdict = testedProcessor.isExposureRecorded(
+            fakeFlagKey,
+            context,
+            fakeAllocationKey,
+            fakeVariationKey,
+            fakeFlag.serialId
+        )
+        val secondVerdict = testedProcessor.isExposureRecorded(
+            fakeFlagKey,
+            context,
+            fakeAllocationKey,
+            fakeVariationKey,
+            fakeFlag.serialId
+        )
+
+        // When
+        val firstAdmission = testedProcessor.admitExposure(
+            fakeFlagKey,
+            context,
+            fakeAllocationKey,
+            fakeVariationKey,
+            fakeFlag.serialId,
+            emptyMap()
+        )
+        val secondAdmission = testedProcessor.admitExposure(
+            fakeFlagKey,
+            context,
+            fakeAllocationKey,
+            fakeVariationKey,
+            fakeFlag.serialId,
+            emptyMap()
+        )
+
+        // Then
+        assertThat(firstVerdict).isFalse()
+        assertThat(secondVerdict).isFalse()
+        assertThat(firstAdmission).isFalse()
+        assertThat(secondAdmission).isFalse()
+        verify(mockRecordWriter, times(2)).write(any(), eq(mockBatchWriter))
+    }
+
     @ParameterizedTest
     @EnumSource(value = TrackingConsent::class, names = ["GRANTED", "PENDING"])
     fun `M report a new exposure only after denial ends W updateTrackingConsent() and processEvent()`(

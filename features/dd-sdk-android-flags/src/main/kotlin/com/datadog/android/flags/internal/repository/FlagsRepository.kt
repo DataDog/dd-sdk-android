@@ -9,6 +9,7 @@ package com.datadog.android.flags.internal.repository
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.PrecomputedFlagEvaluationError
 import com.datadog.android.flags.model.EvaluationContext
 
 @Suppress("TooManyFunctions") // Reads, installation and each age limit are separate operations.
@@ -25,6 +26,7 @@ internal interface FlagsRepository {
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation? = null,
         observeFullEvaluationData: Boolean = false,
+        flagEvaluationErrors: Map<String, PrecomputedFlagEvaluationError> = emptyMap(),
         requestTime: RequestTime? = null
     ): FlagsInstallation
 

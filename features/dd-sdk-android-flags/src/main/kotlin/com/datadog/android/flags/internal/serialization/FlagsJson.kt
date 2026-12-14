@@ -7,9 +7,13 @@
 package com.datadog.android.flags.internal.serialization
 
 import com.datadog.android.flags.internal.model.Assignment
+import com.datadog.android.flags.internal.model.AssignmentEvaluationError
+import com.datadog.android.flags.internal.model.DependencyFlagKeyEncryption
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.FlagsState
+import com.datadog.android.flags.internal.model.PrecomputedDependencyEvaluation
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.model.PrecomputedFlagEvaluationError
 import com.datadog.android.flags.internal.model.SplitFeature
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -18,6 +22,14 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** Generated model adapters, legacy JSON conversions, and encoding validation. */
+@Suppress(
+    "TooManyFunctions",
+    "StringLiteralDuplication",
+    "ComplexCondition",
+    "CyclomaticComplexMethod",
+    "MagicNumber",
+    "ThrowsCount"
+) // Wire validation intentionally keeps every rejected union shape explicit and local.
 internal object FlagsJson {
     fun readConsent(json: JsonObject): Boolean {
         val value = json.get(OBSERVE_FULL_EVALUATION_DATA)
@@ -43,7 +55,6 @@ internal object FlagsJson {
         if (serialId?.isJsonPrimitive != true || !serialId.asJsonPrimitive.isNumber) json.remove("serialId")
         val features = SplitFeaturesJson.normalize(json.get(FEATURES))
         if (features == null) json.remove(FEATURES) else json.add(FEATURES, features)
-
         if (!json.has("extraLogging")) json.add("extraLogging", JsonObject())
         // An unsupported variationType stays in the flag, so that the flag resolves with PARSE_ERROR.
         val assignment = Assignment.fromJsonObject(json)
@@ -65,7 +76,8 @@ internal object FlagsJson {
             serialId = assignment.serialId,
             features = assignment.features.orEmpty().map { feature ->
                 SplitFeature(feature.key, SplitFeaturesJson.value(feature.value), feature.destinations)
-            }
+            },
+            dependencyEvaluations = assignment.dependencyEvaluations.toAssignmentDomain()
         )
     }
 
@@ -80,13 +92,52 @@ internal object FlagsJson {
         serialId = flag.serialId,
         features = flag.features.takeIf { it.isNotEmpty() }?.map { feature ->
             Assignment.Feature(feature.key, SplitFeaturesJson.modelValue(feature.value), feature.destinations)
-        }
+        },
+        dependencyEvaluations = flag.dependencyEvaluations.takeIf { it.isNotEmpty() }
+            ?.map { it.toAssignmentModel() }
     )
+
+    fun writeAssignmentJson(flag: PrecomputedFlag): JsonObject = writeAssignment(flag).toJson().asJsonObject
+
+    @Throws(JsonParseException::class)
+    fun readEvaluationError(json: JsonObject): PrecomputedFlagEvaluationError {
+        val model = AssignmentEvaluationError.fromJsonObject(json)
+        if (model.reason != "ERROR" || model.errorCode != "GENERAL") {
+            throw JsonParseException("Invalid precomputed flag evaluation error")
+        }
+        return PrecomputedFlagEvaluationError(
+            errorCode = model.errorCode,
+            errorMessage = model.errorMessage,
+            dependencyEvaluations = model.dependencyEvaluations.toEvaluationErrorDomain()
+        )
+    }
+
+    fun writeEvaluationError(error: PrecomputedFlagEvaluationError): JsonObject = AssignmentEvaluationError(
+        reason = "ERROR",
+        errorCode = error.errorCode,
+        errorMessage = error.errorMessage,
+        dependencyEvaluations = error.dependencyEvaluations.takeIf { it.isNotEmpty() }
+            ?.map { it.toEvaluationErrorModel() }
+    ).toJson().asJsonObject
+
+    @Throws(JsonParseException::class)
+    fun validateDependencyEncryption(
+        flags: Collection<PrecomputedFlag>,
+        errors: Collection<PrecomputedFlagEvaluationError>,
+        obfuscation: FlagKeyObfuscation?
+    ) {
+        val hasDependencies = flags.any { it.dependencyEvaluations.isNotEmpty() } ||
+            errors.any { it.dependencyEvaluations.isNotEmpty() }
+        if (hasDependencies && obfuscation != null && !obfuscation.dependencyKeyEncryption) {
+            throw JsonParseException("Unsupported dependency flag-key encryption scheme")
+        }
+    }
 
     @Throws(JsonParseException::class)
     fun readState(json: JsonObject, obfuscation: FlagKeyObfuscation?): FlagsState {
         // Preserve old caches: ignore the unused map and accept JSONObject's context conversions.
         json.remove(if (obfuscation == null) "encodedFlags" else "flags")
+        json.remove(if (obfuscation == null) "encodedFlagEvaluationErrors" else "flagEvaluationErrors")
         val context = objectValue(json.get("evaluationContext"))
         if (context.get("attributes") !is JsonObject) context.remove("attributes")
         context.get("targetingKey")?.let { context.addProperty("targetingKey", stringValue(it)) }
@@ -123,7 +174,16 @@ internal object FlagsJson {
             @Suppress("ThrowingInternalException") // Caught by the response or cache deserializer.
             throw JsonParseException("Unsupported flag-key obfuscation scheme")
         }
-        return FlagKeyObfuscation.fromSalt(encoding.salt)
+        val dependencyEncryption = descriptor.get("dependencyKeyEncryption")
+        val supportedDependencyEncryption = if (dependencyEncryption == null) {
+            false
+        } else {
+            val dependencyDescriptor = objectValue(dependencyEncryption)
+            val scheme = dependencyDescriptor.get("scheme")
+            scheme?.isJsonPrimitive == true && scheme.asJsonPrimitive.isString &&
+                scheme.asString == DependencyFlagKeyEncryption.SCHEME
+        }
+        return FlagKeyObfuscation.fromSalt(encoding.salt, supportedDependencyEncryption)
     }
 
     @Throws(JsonParseException::class)
@@ -144,6 +204,69 @@ internal object FlagsJson {
     @Throws(JsonParseException::class)
     fun objectValue(value: Any?): JsonObject = (value as? JsonObject)
         ?: throw JsonParseException("Expected a JSON object")
+
+    @Suppress("ThrowingInternalException") // Required generated union fields are normalized by the caller.
+    private fun List<Assignment.DependencyEvaluation>?.toAssignmentDomain(): List<PrecomputedDependencyEvaluation> =
+        orEmpty().map { dependency ->
+            if (dependency.reason == "ERROR") {
+                PrecomputedDependencyEvaluation.Error(
+                    dependency.flagKey,
+                    dependency.errorCode ?: throw JsonParseException("Missing dependency error code"),
+                    dependency.errorMessage
+                )
+            } else {
+                PrecomputedDependencyEvaluation.Success(
+                    dependency.flagKey,
+                    dependency.isPresentInAssignment
+                        ?: throw JsonParseException("Missing dependency assignment presence")
+                )
+            }
+        }
+
+    @Suppress("ThrowingInternalException") // Required generated union fields are normalized by the caller.
+    private fun List<AssignmentEvaluationError.DependencyEvaluation>?.toEvaluationErrorDomain():
+        List<PrecomputedDependencyEvaluation> = orEmpty().map { dependency ->
+        if (dependency.reason == "ERROR") {
+            PrecomputedDependencyEvaluation.Error(
+                dependency.flagKey,
+                dependency.errorCode ?: throw JsonParseException("Missing dependency error code"),
+                dependency.errorMessage
+            )
+        } else {
+            PrecomputedDependencyEvaluation.Success(
+                dependency.flagKey,
+                dependency.isPresentInAssignment
+                    ?: throw JsonParseException("Missing dependency assignment presence")
+            )
+        }
+    }
+
+    private fun PrecomputedDependencyEvaluation.toAssignmentModel(): Assignment.DependencyEvaluation = when (this) {
+        is PrecomputedDependencyEvaluation.Success -> Assignment.DependencyEvaluation(
+            flagKey = flagKey,
+            isPresentInAssignment = isPresentInAssignment
+        )
+        is PrecomputedDependencyEvaluation.Error -> Assignment.DependencyEvaluation(
+            flagKey = flagKey,
+            reason = "ERROR",
+            errorCode = errorCode,
+            errorMessage = errorMessage
+        )
+    }
+
+    private fun PrecomputedDependencyEvaluation.toEvaluationErrorModel():
+        AssignmentEvaluationError.DependencyEvaluation = when (this) {
+        is PrecomputedDependencyEvaluation.Success -> AssignmentEvaluationError.DependencyEvaluation(
+            flagKey = flagKey,
+            isPresentInAssignment = isPresentInAssignment
+        )
+        is PrecomputedDependencyEvaluation.Error -> AssignmentEvaluationError.DependencyEvaluation(
+            flagKey = flagKey,
+            reason = "ERROR",
+            errorCode = errorCode,
+            errorMessage = errorMessage
+        )
+    }
 
     private val STRING_FIELDS = listOf("variationType", "variationValue", "allocationKey", "variationKey", "reason")
     private const val DIGEST_HEX_LENGTH = 64

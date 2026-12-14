@@ -325,7 +325,9 @@ internal class EvaluationsManagerTest {
             fakeDatadogContext
         }
 
-        whenever(mockFlagsRepository.installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())).thenAnswer {
+        whenever(
+            mockFlagsRepository.installFlagsAndContext(any(), any(), anyOrNull(), any(), any(), anyOrNull())
+        ).thenAnswer {
             FlagsInstallation { onInstalled -> onInstalled() }
         }
 
@@ -707,7 +709,7 @@ internal class EvaluationsManagerTest {
         // Then
         verify(
             mockFlagsRepository
-        ).installFlagsAndContext(eq(context), eq(expectedFlags), isNull(), eq(false), anyOrNull())
+        ).installFlagsAndContext(eq(context), eq(expectedFlags), isNull(), eq(false), eq(emptyMap()), anyOrNull())
         verify(mockInternalLogger, times(2)).log(
             eq(InternalLogger.Level.DEBUG),
             eq(InternalLogger.Target.MAINTAINER),
@@ -768,7 +770,14 @@ internal class EvaluationsManagerTest {
         evaluationsManager.updateEvaluationsForContext(context, callback)
 
         // Then
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(
+            any(),
+            any(),
+            anyOrNull(),
+            any(),
+            any(),
+            anyOrNull()
+        )
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
         verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Ready)
         verify(callback).onFailure(any())
@@ -966,7 +975,7 @@ internal class EvaluationsManagerTest {
         // Then
         verify(
             mockFlagsRepository
-        ).installFlagsAndContext(eq(sanitizedContext), eq(emptyMap()), isNull(), eq(false), anyOrNull())
+        ).installFlagsAndContext(eq(sanitizedContext), eq(emptyMap()), isNull(), eq(false), eq(emptyMap()), anyOrNull())
     }
 
     @Test
@@ -1051,7 +1060,14 @@ internal class EvaluationsManagerTest {
         verify(mockCallback, never()).onFailure(any())
         verify(
             mockFlagsRepository
-        ).installFlagsAndContext(eq(publicContext), eq(emptyMap()), isNull(), eq(fakeConsent), anyOrNull())
+        ).installFlagsAndContext(
+            eq(publicContext),
+            eq(emptyMap()),
+            isNull(),
+            eq(fakeConsent),
+            eq(emptyMap()),
+            anyOrNull()
+        )
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -1753,7 +1769,7 @@ internal class EvaluationsManagerTest {
         verify(mockCallback, never()).onSuccess()
         verify(
             mockFlagsRepository
-        ).installFlagsAndContext(eq(context), eq(emptyMap()), isNull(), eq(false), anyOrNull())
+        ).installFlagsAndContext(eq(context), eq(emptyMap()), isNull(), eq(false), eq(emptyMap()), anyOrNull())
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -2293,7 +2309,8 @@ internal class EvaluationsManagerTest {
             lastUpdateTimestamp = 0L,
             flagSelection = null
         )
-        lateinit var persistenceCallback: DataStoreReadCallback<FlagsStateEntry>
+        lateinit var dependentPersistenceCallback: DataStoreReadCallback<FlagsStateEntry>
+        lateinit var legacyPersistenceCallback: DataStoreReadCallback<FlagsStateEntry>
         whenever(
             mockDataStore.value<FlagsStateEntry>(
                 key = any(),
@@ -2302,7 +2319,11 @@ internal class EvaluationsManagerTest {
                 deserializer = any()
             )
         ).doAnswer {
-            persistenceCallback = it.getArgument(2)
+            if (it.getArgument<String>(0).contains("dependent-v1")) {
+                dependentPersistenceCallback = it.getArgument(2)
+            } else {
+                legacyPersistenceCallback = it.getArgument(2)
+            }
             null
         }
         val testedRepository = DefaultFlagsRepository(
@@ -2320,7 +2341,8 @@ internal class EvaluationsManagerTest {
                 isA<Diagnostics>()
             )
         ).thenAnswer {
-            persistenceCallback.onSuccess(DataStoreContent(versionCode = 0, data = persistedEntry))
+            dependentPersistenceCallback.onFailure()
+            legacyPersistenceCallback.onSuccess(DataStoreContent(versionCode = 0, data = persistedEntry))
             null
         }
         val testedManager = createManagerWithRepository(testedRepository)
@@ -2441,9 +2463,14 @@ internal class EvaluationsManagerTest {
             additionalProperties = mapOf("reason" to fakeIgnoredReason)
         )
         assertThat(capturedLogMessages()).contains("Successfully processed context $fakeTargetingKey with 0 flags")
-        verify(
-            mockFlagsRepository
-        ).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false), anyOrNull())
+        verify(mockFlagsRepository).installFlagsAndContext(
+            eq(context),
+            eq(emptyMap()),
+            anyOrNull(),
+            eq(false),
+            eq(emptyMap()),
+            anyOrNull()
+        )
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -2467,7 +2494,14 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(
+            any(),
+            any(),
+            anyOrNull(),
+            any(),
+            any(),
+            anyOrNull()
+        )
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
     }
 
@@ -2492,7 +2526,14 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(
+            any(),
+            any(),
+            anyOrNull(),
+            any(),
+            any(),
+            anyOrNull()
+        )
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
     }
 
@@ -2542,9 +2583,14 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(
-            mockFlagsRepository
-        ).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false), anyOrNull())
+        verify(mockFlagsRepository).installFlagsAndContext(
+            eq(context),
+            eq(emptyMap()),
+            anyOrNull(),
+            eq(false),
+            eq(emptyMap()),
+            anyOrNull()
+        )
     }
 
     @Test
@@ -2927,7 +2973,14 @@ internal class EvaluationsManagerTest {
         verify(newerCallback).onSuccess()
         verify(firstCallback).onFailure(isA<FlagsContextSupersededException>())
         verify(firstCallback, never()).onSuccess()
-        verify(mockFlagsRepository, never()).installFlagsAndContext(eq(first), any(), anyOrNull(), any(), anyOrNull())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(
+            eq(first),
+            any(),
+            anyOrNull(),
+            any(),
+            any(),
+            anyOrNull()
+        )
     }
 
     @ParameterizedTest
@@ -3190,6 +3243,7 @@ internal class EvaluationsManagerTest {
             any(),
             anyOrNull(),
             any(),
+            eq(emptyMap()),
             eq(RequestTime(fakeElapsedMs, fakeTimestampMs))
         )
     }

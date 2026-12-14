@@ -440,6 +440,9 @@ internal class FlagsClientTrackingTest {
     }
 
     private fun deliverFlagsState() {
+        // Dependent-capable state is preferred. This fixture installs an ordinary state, so complete the first
+        // lookup as absent before delivering the legacy-key result registered by the fallback read.
+        readCallbacks.last().onFailure()
         readCallbacks.last().onSuccess(
             DataStoreContent(
                 1,

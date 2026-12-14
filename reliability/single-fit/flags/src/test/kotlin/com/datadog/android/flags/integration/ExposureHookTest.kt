@@ -296,7 +296,7 @@ internal class ExposureHookTest {
     }
 
     @Test
-    fun `M send one exposure W getBooleanDetails() {after hook evaluates the same flag}`(forge: Forge) {
+    fun `M send both captured misses W getBooleanDetails() {after hook evaluates the same flag}`(forge: Forge) {
         // Given
         start(forge)
         val nestingHook = object : Hook<Boolean> {
@@ -316,7 +316,7 @@ internal class ExposureHookTest {
         // Then
         assertThat(evaluations.map { it.shouldSend() }).containsExactly(true, true)
         assertThat(evaluations.map { it.isCacheHit }).containsExactly(false, false)
-        assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(1)
+        assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).hasSize(2)
     }
 
     @Test

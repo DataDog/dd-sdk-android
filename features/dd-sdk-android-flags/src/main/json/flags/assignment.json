@@ -30,6 +30,21 @@
         },
         "required": ["key", "value", "destinations"]
       }
+    },
+    "dependencyEvaluations": {
+      "type": "array",
+      "description": "Reached dependency evaluations emitted by the typed precompute producer.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "flagKey": { "type": "string" },
+          "isPresentInAssignment": { "type": "boolean" },
+          "reason": { "type": "string" },
+          "errorCode": { "type": "string" },
+          "errorMessage": { "type": "string" }
+        },
+        "required": ["flagKey"]
+      }
     }
   },
   "required": ["variationType", "variationValue", "doLog", "allocationKey", "variationKey", "extraLogging", "reason"]

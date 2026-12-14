@@ -82,7 +82,7 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     @Before
     fun setUp() {
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
                 "/assignments" -> {
                     assignmentRequests.add(body(request))
                     MockResponse().setResponseCode(assignmentStatus.get()).setBody(assignmentBody.get())

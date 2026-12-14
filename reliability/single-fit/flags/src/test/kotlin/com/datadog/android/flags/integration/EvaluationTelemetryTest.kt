@@ -11,12 +11,14 @@ import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.integration.FlagsObfuscationTest.Companion.readFixture
 import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeConfigurator
+import com.datadog.android.flags.integration.tests.utils.FakeAssignment
 import com.datadog.android.flags.integration.tests.utils.FlagsTelemetryTestFixture
 import com.datadog.android.flags.integration.tests.utils.FlagsTelemetryTestFixture.Companion.CONTROL
 import com.datadog.android.flags.integration.tests.utils.MainLooperTestConfiguration
 import com.datadog.android.flags.integration.tests.utils.bodyAsJson
 import com.datadog.android.flags.integration.tests.utils.getBooleanEvaluationWithHooks
 import com.datadog.android.flags.integration.tests.utils.httpResponse
+import com.datadog.android.flags.integration.tests.utils.precomputedAssignmentsBody
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
@@ -38,6 +40,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.BeforeEach
@@ -110,6 +113,51 @@ internal class EvaluationTelemetryTest {
         val exposure = fixture.events(Feature.FLAGS_FEATURE_NAME).single()
         assertThat(exposure["flag"].asJsonObject["key"].asString).isEqualTo(fakeFlagKey)
         assertThat(exposure["subject"].asJsonObject["id"].asString).isEqualTo(fakeTargetingKey)
+    }
+
+    @Test
+    fun `M emit dependent evaluations before root W OpenFeature final hook`() = runBlocking<Unit> {
+        // Given
+        // Exercise the real response mapper, repository, client producer, compact metadata transport,
+        // OpenFeature rehydrator, and final telemetry processor together.
+        val parent = FakeAssignment(
+            variationType = "boolean",
+            variationValue = true,
+            variationKey = "parent-on",
+            allocationKey = "parent-allocation"
+        )
+        val root = FakeAssignment(
+            variationType = "boolean",
+            variationValue = true,
+            variationKey = "root-on",
+            allocationKey = "root-allocation",
+            doLog = false
+        )
+        val response = JSONObject(precomputedAssignmentsBody(mapOf("parent" to parent, "root" to root)))
+        response.getJSONObject("data").getJSONObject("attributes")
+            .getJSONObject("flags").getJSONObject("root")
+            .put(
+                "dependencyEvaluations",
+                JSONArray().put(JSONObject().put("flagKey", "parent").put("isPresentInAssignment", true))
+            )
+        fixture.stubCore.stubNetworkResponses { httpResponse(it, body = response.toString()) }
+        val provider = newClient().asOpenFeatureProvider()
+        provider.initialize(ImmutableContext("subject"))
+
+        // When
+        val result = provider.getBooleanEvaluationWithHooks("root", false)
+        fixture.flush()
+
+        // Then
+        assertThat(result.value).isTrue()
+        assertThat(
+            fixture.events(Feature.FLAGS_EVALUATIONS_FEATURE_NAME).map {
+                it["flag"].asJsonObject["key"].asString
+            }
+        )
+            .containsExactly("parent", "root")
+        assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME).map { it["flag"].asJsonObject["key"].asString })
+            .containsExactly("parent")
     }
 
     @ParameterizedTest
