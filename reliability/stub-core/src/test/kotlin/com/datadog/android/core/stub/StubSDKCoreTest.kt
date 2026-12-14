@@ -6,10 +6,14 @@
 
 package com.datadog.android.core.stub
 
+import com.datadog.android.api.feature.Feature
+import com.datadog.android.privacy.TrackingConsent
+import com.datadog.android.privacy.TrackingConsentProviderCallback
 import com.datadog.android.tests.elmyr.useCoreFactories
 import com.datadog.tools.unit.forge.BaseConfigurator
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.LongForgery
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -17,6 +21,9 @@ import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import java.util.concurrent.TimeUnit
 
 @ExtendWith(ForgeExtension::class)
@@ -49,5 +56,26 @@ internal class StubSDKCoreTest {
             .isEqualTo(testedSdkCore.timeProvider.getDeviceElapsedTimeNanos())
         assertThat(testedSdkCore.timeProvider.getDeviceElapsedRealtimeMillis())
             .isEqualTo(initialElapsedRealtimeMs + fakeDurationMs)
+    }
+
+    @Test
+    fun `M report the change to the features W setTrackingConsent()`(
+        @StringForgery fakeFeatureName: String,
+        forge: Forge
+    ) {
+        // Given
+        val previousConsent = testedSdkCore.trackingConsent
+        val fakeConsent = forge.aValueFrom(TrackingConsent::class.java, exclude = listOf(previousConsent))
+        val mockFeature = mock<Feature>(extraInterfaces = arrayOf(TrackingConsentProviderCallback::class)) {
+            on { name } doReturn fakeFeatureName
+        }
+        testedSdkCore.registerFeature(mockFeature)
+
+        // When
+        testedSdkCore.setTrackingConsent(fakeConsent)
+
+        // Then
+        assertThat(testedSdkCore.trackingConsent).isEqualTo(fakeConsent)
+        verify(mockFeature as TrackingConsentProviderCallback).onConsentUpdated(previousConsent, fakeConsent)
     }
 }

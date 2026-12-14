@@ -31,11 +31,15 @@ import java.util.concurrent.TimeUnit
  *
  * Checks never wait for storage. The first use starts to load the persisted entries in the background. Call
  * [waitForLoad] before the first evaluation, as the browser SDK's `DatadogCoreProvider` waits for its cache when it
- * initializes. An entry recorded while loading takes precedence over the persisted one.
+ * initializes. An entry recorded while loading takes precedence over the persisted one. A full persistence queue
+ * drops a read without a callback, so [waitForLoad] reads again while the entries are not loaded, and after a wait
+ * that timed out, the next use reads again.
  *
  * A write replaces the whole persisted snapshot. Like the iOS SDK's cache, it runs [WRITE_DELAY_MS] after the first
  * unwritten change, so every change in that delay shares one write. The delay runs on an executor that the first
- * write creates. Writes wait for the entries to load. [stop] writes at once.
+ * write creates. Writes wait for the entries to load. [stop] writes at once. A full persistence queue also drops a
+ * write without a callback, so a change made after a write started schedules another one. After a failed write, the
+ * cache writes its entries again, and the delay doubles after each failure, up to [MAX_WRITE_DELAY_MS].
  *
  * It writes only under [TrackingConsent.GRANTED]. Under [TrackingConsent.PENDING], the SDK can still delete the
  * exposure events, and under [TrackingConsent.NOT_GRANTED] it drops them. So a restart never keeps an exposure that
@@ -71,7 +75,8 @@ internal class ExposureCache(
     @Volatile
     private var featureScope: FeatureScope? = null
 
-    private var isLoadStarted = false
+    // Set from the start of a read until it completes or a wait for it times out.
+    private var isReadPending = false
     private var isLoaded = false
     private var isStopped = false
 
@@ -83,10 +88,13 @@ internal class ExposureCache(
     private var scope: String? = null
     private var hasUnwrittenChanges = false
     private var isWriteScheduled = false
+    private var writeDelayMs = WRITE_DELAY_MS
     private var writeExecutor: ScheduledExecutorService? = null
 
     private val writeCallback = object : DataStoreWriteCallback {
-        override fun onSuccess() = Unit
+        override fun onSuccess() {
+            synchronized(lock) { writeDelayMs = WRITE_DELAY_MS }
+        }
 
         override fun onFailure() {
             sdkCore.internalLogger.log(
@@ -94,22 +102,32 @@ internal class ExposureCache(
                 InternalLogger.Target.MAINTAINER,
                 { WRITE_FAILED_MESSAGE }
             )
+            // The snapshot of the write is lost, so the cache writes its entries again.
+            synchronized(lock) {
+                hasUnwrittenChanges = true
+                writeDelayMs = (writeDelayMs * 2).coerceAtMost(MAX_WRITE_DELAY_MS)
+                scheduleWrite()
+            }
         }
     }
 
     /**
-     * Starts to load the persisted entries if needed, and waits until they are loaded.
+     * Loads the persisted entries, unless they are loaded, and waits until they are loaded. It reads them again
+     * when a read is pending, as the read can be dropped.
      * @return true when the entries are loaded, false when [timeoutMs] passed first.
      */
     fun waitForLoad(timeoutMs: Long): Boolean {
-        startLoading()
-        return try {
+        startLoading(readsAgain = true)
+        val isLoadedInTime = try {
             loadedLatch.await(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             @Suppress("UnsafeThirdPartyFunctionCall") // Self-interruption is always permitted.
             Thread.currentThread().interrupt()
             false
         }
+        // The next use reads again, in case the read was dropped.
+        if (!isLoadedInTime) synchronized(lock) { isReadPending = false }
+        return isLoadedInTime
     }
 
     /** @return true when [entry] repeats a recorded exposure. It records nothing. */
@@ -185,14 +203,13 @@ internal class ExposureCache(
         if (shouldWrite) write()
     }
 
-    private fun startLoading() {
-        val shouldStart = synchronized(lock) {
-            val notStarted = !isLoadStarted
-            isLoadStarted = true
-            notStarted
+    /** Reads the persisted entries, unless they are loaded, or a read is pending and [readsAgain] is false. */
+    private fun startLoading(readsAgain: Boolean = false) {
+        val shouldRead = synchronized(lock) {
+            (!isLoaded && (readsAgain || !isReadPending)).also { if (it) isReadPending = true }
         }
-        if (!shouldStart) return
-        val loadedFeatureScope = sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)
+        if (!shouldRead) return
+        val loadedFeatureScope = featureScope ?: sdkCore.getFeature(Feature.FLAGS_FEATURE_NAME)
         featureScope = loadedFeatureScope
         if (loadedFeatureScope == null) {
             onLoaded(null, null)
@@ -227,6 +244,8 @@ internal class ExposureCache(
         consentAtLoad: TrackingConsent? = null
     ) {
         synchronized(lock) {
+            // A read issued again can complete after the load.
+            if (isLoaded) return
             scope = currentScope
             if (trackingConsent == null) trackingConsent = consentAtLoad
             val isCleared = dropsPersistedEntries
@@ -252,7 +271,7 @@ internal class ExposureCache(
     private fun canWrite(): Boolean =
         isLoaded && scope != null && !isStopped && trackingConsent == TrackingConsent.GRANTED
 
-    /** Must hold [lock]. Schedules a write [WRITE_DELAY_MS] from now, unless one is scheduled or nothing is unwritten. */
+    /** Must hold [lock]. Schedules a write [writeDelayMs] from now, unless one is scheduled or nothing is unwritten. */
     private fun scheduleWrite() {
         val needsWrite = hasUnwrittenChanges && !isWriteScheduled
         if (!needsWrite || !canWrite()) return
@@ -262,12 +281,16 @@ internal class ExposureCache(
         isWriteScheduled = true
         val scheduledWrite = executor.scheduleSafe(
             operationName = WRITE_OPERATION_NAME,
-            delay = WRITE_DELAY_MS,
+            delay = writeDelayMs,
             unit = TimeUnit.MILLISECONDS,
             internalLogger = sdkCore.internalLogger,
             runnable = {
-                // If the consent changed since the write was scheduled, the changes stay unwritten.
-                val isAllowed = synchronized(lock) { canWrite().also { if (!it) isWriteScheduled = false } }
+                // Cleared before the write, which can be dropped without a callback: a change from now on schedules
+                // another write. If the consent changed since the write was scheduled, the changes stay unwritten.
+                val isAllowed = synchronized(lock) {
+                    isWriteScheduled = false
+                    canWrite()
+                }
                 if (isAllowed) write()
             }
         )
@@ -284,7 +307,6 @@ internal class ExposureCache(
     }
 
     private fun takeSnapshot(): ExposureCacheSnapshot? = synchronized(lock) {
-        isWriteScheduled = false
         hasUnwrittenChanges = false
         scope?.let { currentScope ->
             ExposureCacheSnapshot(currentScope, entries.map { ExposureCacheEntry(it.key, it.value) })
@@ -304,6 +326,9 @@ internal class ExposureCache(
 
         /** The delay of a write after the first unwritten change, as in the iOS SDK. */
         internal const val WRITE_DELAY_MS = 1_000L
+
+        /** The longest delay of a write after failed writes. */
+        internal const val MAX_WRITE_DELAY_MS = 60_000L
         internal const val WRITE_EXECUTOR_NAME = "flags-exposure-cache"
         private const val WRITE_OPERATION_NAME = "Write the flag exposure cache"
         private const val INITIAL_CAPACITY = 16

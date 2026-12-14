@@ -56,8 +56,12 @@ internal object PortableContext {
     }
 
     /**
-     * Returns a copy of [context] where each NaN or infinite number is null, as the browser's `JSON.stringify` writes
-     * it. Gson writes them as `NaN` or `Infinity`, which is not JSON, so no SDK could read the string.
+     * Returns a copy of [context] where each number is written as the browser's `JSON.stringify` writes it, the text
+     * that the precomputed request also sends ([JavaScriptJson.numberText]): `30.0` is `30`, the Float `0.1f` is
+     * `0.10000000149011612`, `10^255` is `1e+255`, and NaN and the infinities are null.
+     *
+     * Gson writes the original value instead: `NaN` and `Infinity` are not JSON, a Float reads back as another Double
+     * than the one the request sent, and a long BigInteger or BigDecimal is too long for the strict reader.
      */
     fun withJsonNumbers(context: JsonObject): JsonObject = jsonNumbers(context).asJsonObject
 
@@ -67,8 +71,8 @@ internal object PortableContext {
             value.asJsonObject.entrySet().forEach { (key, member) -> copy.add(key, jsonNumbers(member)) }
         }
         value.isJsonArray -> JsonArray().also { copy -> value.asJsonArray.forEach { copy.add(jsonNumbers(it)) } }
-        isNonFiniteNumber(value) -> JsonNull.INSTANCE
-        // Primitives and null are immutable.
+        value.isJsonPrimitive && value.asJsonPrimitive.isNumber -> jsonNumber(value.asDouble)
+        // Other primitives and null are immutable.
         else -> value
     }
 
@@ -86,6 +90,17 @@ internal object PortableContext {
 
     private fun isString(value: JsonElement): Boolean = value.isJsonPrimitive && value.asJsonPrimitive.isString
 
-    private fun isNonFiniteNumber(value: JsonElement): Boolean =
-        value.isJsonPrimitive && value.asJsonPrimitive.isNumber && !value.asDouble.isFinite()
+    private fun jsonNumber(value: Double): JsonElement =
+        if (value.isFinite()) JsonPrimitive(JavaScriptNumber(value)) else JsonNull.INSTANCE
+
+    /** A finite number that Gson writes with the text of `JSON.stringify`. Its conversions are those of [value]. */
+    private class JavaScriptNumber(private val value: Double) : Number() {
+        override fun toString(): String = JavaScriptJson.numberText(value)
+        override fun toDouble(): Double = value
+        override fun toFloat(): Float = value.toFloat()
+        override fun toLong(): Long = value.toLong()
+        override fun toInt(): Int = value.toInt()
+        override fun toShort(): Short = value.toInt().toShort()
+        override fun toByte(): Byte = value.toInt().toByte()
+    }
 }
