@@ -27,6 +27,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.StringReader
+import java.math.BigDecimal
+import java.math.BigInteger
 
 @ExtendWith(ForgeExtension::class)
 internal class PortableFlagsConfigurationCodecTest {
@@ -481,6 +483,37 @@ internal class PortableFlagsConfigurationCodecTest {
     }
 
     @Test
+    fun `M write context numbers as JavaScript does W encode() {typed numbers}`() {
+        // Given
+        val source = checkNotNull(testedCodec.decode(wire().toString()).precomputed)
+        val fakeContext = JsonObject().apply {
+            addProperty("targetingKey", "subject")
+            addProperty("int", 30)
+            addProperty("long", 9_007_199_254_740_993L)
+            addProperty("double", 30.0)
+            addProperty("float", 0.1f)
+            addProperty("bigInteger", BigInteger.TEN.pow(255))
+            addProperty("bigDecimal", BigDecimal("1.50"))
+            add("nested", JsonObject().apply { add("items", JsonArray().apply { add(1e21) }) })
+        }
+        val configuration = PortableFlagsConfiguration(
+            Precomputed(source.response, fakeContext, null, null, source.assignments, emptyMap()),
+            null
+        )
+
+        // When
+        val encoded = testedCodec.encode(configuration)
+
+        // Then
+        val expectedContext = """{"targetingKey":"subject","int":30,"long":9007199254740992,"double":30,""" +
+            """"float":0.10000000149011612,"bigInteger":1e+255,"bigDecimal":1.5,"nested":{"items":[1e+21]}}"""
+        assertThat(encoded).contains("\"context\":$expectedContext")
+        val restored = testedCodec.decode(encoded)
+        assertThat(restored.failure).isNull()
+        assertThat(restored.precomputed?.context).isEqualTo(json(expectedContext))
+    }
+
+    @Test
     fun `M remove the assignment token from the saved context W decode() and encode()`() {
         // Given
         val fakeWire = wire().apply {
@@ -607,8 +640,11 @@ internal class PortableFlagsConfigurationCodecTest {
     @ValueSource(strings = ["all-types-success", "type-mismatch-all-types"])
     fun `M preserve shared corpus assignments W decode() and encode()`(fixture: String) {
         // Given
-        val fixtureJson = requireNotNull(javaClass.getResourceAsStream("/precomputed/$fixture.json"))
-            .bufferedReader().use { json(it.readText()) }
+        // An evaluator case of ffe-system-test-data (`precomputed-assignments/cases/evaluator/`), fetched at the commit
+        // pinned in `ci/feature-flags-precomputed-fixtures.json`. This test reads only its `response`.
+        val fixtureJson = requireNotNull(javaClass.getResourceAsStream("/precomputed/$fixture.json")) {
+            "Missing /precomputed/$fixture.json: run the pullFeatureFlagsFixtures task"
+        }.bufferedReader().use { json(it.readText()) }
         val response = fixtureJson.getAsJsonObject("response")
         val expectedFlags = response.getAsJsonObject("data").getAsJsonObject("attributes").getAsJsonObject("flags")
         val fakeWire = wire().apply { getAsJsonObject("precomputed").addProperty("response", response.toString()) }
