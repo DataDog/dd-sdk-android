@@ -8,6 +8,7 @@ package com.datadog.android.flags.openfeature
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.flags.openfeature.CoreProviderFixtures.ARRAY_RULES_RESPONSE
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.CONTEXT_MISMATCH
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.NO_CONFIGURATION
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.NO_USABLE_CAPABILITY
@@ -37,6 +38,7 @@ import dev.openfeature.kotlin.sdk.Value
 import dev.openfeature.kotlin.sdk.events.OpenFeatureProviderEvents
 import dev.openfeature.kotlin.sdk.exceptions.ErrorCode
 import dev.openfeature.kotlin.sdk.exceptions.OpenFeatureError
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,6 +47,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.assertj.core.api.Assertions.assertThat
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -413,6 +416,36 @@ internal class DatadogCoreProviderTest {
         assertThat(mismatch.errorCode).isEqualTo(ErrorCode.TYPE_MISMATCH)
         assertThat(CoreProviderFixtures.jsonValue(JSONObject(saved)))
             .isEqualTo(CoreProviderFixtures.jsonValue(JSONObject(configuration)))
+    }
+
+    @Test
+    fun `M serve the JSON array W getObjectEvaluation() {precomputed array variation}`(
+        @StringForgery fakeItems: List<String>
+    ) {
+        // The browser serves the variationValue of an object flag, an array too
+        val flags = JSONObject().put("array-flag", flag("object", JSONArray(fakeItems)))
+        val provider = provider(wire(precomputed = precomputedEntry(context = null, flags = flags)))
+
+        // When
+        val result = provider.getObjectEvaluation("array-flag", Value.Null, null)
+
+        // Then
+        assertThat(result.errorCode).isNull()
+        assertThat(result.value).isEqualTo(Value.List(fakeItems.map { Value.String(it) }))
+    }
+
+    @Test
+    fun `M serve the JSON array W getObjectEvaluation() {rules array variation}`() {
+        // The browser's rules evaluation serves the parsed JSON variation, an array too
+        val provider = provider(wire(rules = rulesEntry(response = ARRAY_RULES_RESPONSE)))
+
+        // When
+        val result = provider.getObjectEvaluation("array-flag", Value.Null, usSubject())
+
+        // Then
+        assertThat(result.errorCode).isNull()
+        assertThat(result.variant).isEqualTo("list")
+        assertThat(result.value).isEqualTo(Value.List(listOf(Value.String("a"), Value.String("b"))))
     }
 
     @Test

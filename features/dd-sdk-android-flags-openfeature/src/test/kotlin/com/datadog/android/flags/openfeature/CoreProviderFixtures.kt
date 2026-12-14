@@ -37,6 +37,13 @@ internal object CoreProviderFixtures {
         "hdGlvbhABIgQQACABKAEaOgoOdW5rbm93bi1yZWFzb24SKBAEGgQIACgBGgQIASgAIhgKEnVua25vd24tYWxsb2NhdGlvbiICEAAqAm9uK" +
         "gNvZmYqBGxlYWYqDG1pc3NpbmctZmxhZ0oHWgUIAhIBAEoHWgUIAxIBAA=="
 
+    /**
+     * A rules response, written with the flags module's `UfcJsonEncoder`, with one JSON flag, `array-flag`. It serves
+     * the JSON array `["a","b"]` to every subject from `array-allocation`, which logs exposures.
+     */
+    const val ARRAY_RULES_RESPONSE = "CggIgPLWygYQABIEcHJvZBoyCgphcnJheS1mbGFnEiQQBRoECAAwACIaChBhcnJheS1hbGxvY2F0" +
+        "aW9uIgQQACADKAEqBGxpc3RCCVsiYSIsImIiXQ=="
+
     const val TEST_FLAG = "test-flag"
     const val STATIC_FLAG = "static-flag"
     const val UNDECODABLE_RULES = "Rules configuration response could not be decoded"

@@ -9,6 +9,7 @@ package com.datadog.android.flags.internal
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 
 /**
  * Parses a JSON string and converts it to a Map with no JSON types.
@@ -25,6 +26,24 @@ internal fun String.toMap(): Map<String, Any?> {
     @Suppress("UnsafeThirdPartyFunctionCall")
     val jsonObject = JSONObject(this)
     return jsonObject.toMap()
+}
+
+/**
+ * Parses a JSON string whose root is an object or an array, and converts it to a Map or a List with no JSON types,
+ * as [toMap] and [JSONArray.toList] do.
+ *
+ * @return A map for a JSON object, a list for a JSON array, or null for another JSON value
+ * @throws JSONException if the string is not valid JSON
+ */
+internal fun String.toMapOrList(): Any? {
+    // Safe: Input validation happens at call site; JSONException is expected to propagate
+    @Suppress("UnsafeThirdPartyFunctionCall")
+    val json = JSONTokener(this).nextValue()
+    return when (json) {
+        is JSONObject -> json.toMap()
+        is JSONArray -> json.toList()
+        else -> null
+    }
 }
 
 /**

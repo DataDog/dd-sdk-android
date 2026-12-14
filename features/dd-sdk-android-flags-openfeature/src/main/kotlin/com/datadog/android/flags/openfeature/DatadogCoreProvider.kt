@@ -171,13 +171,9 @@ class DatadogCoreProvider internal constructor(
         key: String,
         defaultValue: Value,
         context: EvaluationContext?
-    ): ProviderEvaluation<Value> = resolve(key, SENTINEL_DEFAULT_MAP, context) { value ->
+    ): ProviderEvaluation<Value> = resolve(key, SENTINEL_DEFAULT_VALUE, context) { value ->
         // The sentinel comes back for every result without a served value, so the default needs no conversion.
-        if (value === SENTINEL_DEFAULT_MAP) {
-            defaultValue
-        } else {
-            Value.Structure(value.mapValues { (_, member) -> convertToValue(member, internalLogger) })
-        }
+        if (value === SENTINEL_DEFAULT_VALUE) defaultValue else convertToValue(value, internalLogger)
     }
 
     override fun shutdown() {
@@ -414,8 +410,11 @@ class DatadogCoreProvider internal constructor(
         private const val EXPOSURE_CACHE_HIT = "__dd_exposure_cache_hit"
         private const val OBSERVE_FULL_EVALUATION_DATA = "__dd_observe_full_evaluation_data"
 
-        /** The default of an object evaluation: the core returns this instance when it serves no value. */
-        private val SENTINEL_DEFAULT_MAP: Map<String, Any?> = emptyMap()
+        /**
+         * The default of an object evaluation. Its type, [Any], requests a JSON object or array: the core serves a JSON
+         * object as a [Map] and a JSON array as a [List], and returns this instance when it serves no value.
+         */
+        private val SENTINEL_DEFAULT_VALUE = Any()
 
         /** The browser's metadata of a served value that the core does not add. */
         private fun assignmentMetadata(flag: UnparsedFlagWithConsent): Map<String, Any> {

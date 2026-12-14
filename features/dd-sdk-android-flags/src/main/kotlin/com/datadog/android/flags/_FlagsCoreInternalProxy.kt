@@ -95,7 +95,8 @@ class _FlagsCoreInternalProxy(
 
     /**
      * Evaluates [flagKey] for [context] as the type of [defaultValue], like the browser's `resolve`. The type is a
-     * [Boolean], a [String], an [Int], a [Double] or a [Map], as for [FlagsClient.resolve].
+     * [Boolean], a [String], an [Int], a [Double] or a [Map], as for [FlagsClient.resolve], or [Any], which reads an
+     * object flag's JSON object as a [Map] and its JSON array as a [List], as the browser's object type does.
      */
     fun <T : Any> evaluate(flagKey: String, defaultValue: T, context: Map<String, Any?>): Evaluation<T> {
         val jsonContext = PortableContext.fromMap(context)

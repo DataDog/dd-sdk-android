@@ -19,9 +19,9 @@ import kotlin.reflect.KClass
  * prerequisite flags of dependent-flag conditions.
  *
  * The value is read as the type of the default value, with the rules of the precomputed flags
- * ([FlagValueConverter]), so both modes return the same value: Boolean, String, Int, Double, JSONObject or Map.
- * An integer or numeric flag reads as Int only without loss, so `3.0` reads as `3` and `2.5` is a type mismatch.
- * An integer flag can hold any 64-bit integer.
+ * ([FlagValueConverter]), so both modes return the same value: Boolean, String, Int, Double, JSONObject, Map, or Any
+ * for a JSON object or array. An integer or numeric flag reads as Int only without loss, so `3.0` reads as `3` and
+ * `2.5` is a type mismatch. An integer flag can hold any 64-bit integer.
  *
  * Thread-safe: concurrent evaluations can share one instance.
  *
@@ -34,7 +34,8 @@ internal class RulesEvaluator(configuration: RulesConfiguration) {
     /**
      * Evaluates [flagKey] for [context] at [evaluationTimeMs], and reads the value as the type of [defaultValue].
      *
-     * @param T the type of the flag value: Boolean, String, Int, Double, JSONObject or Map.
+     * @param T the type of the flag value: Boolean, String, Int, Double, JSONObject, Map, or Any for a JSON object or
+     * array.
      * @param flagKey the key of the flag.
      * @param defaultValue the value to return when the evaluation fails or no allocation matches.
      * @param context the targeting key and attributes.

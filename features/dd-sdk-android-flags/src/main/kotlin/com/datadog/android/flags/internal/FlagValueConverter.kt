@@ -48,7 +48,8 @@ internal object FlagValueConverter {
      * @param T The expected type of the flag value
      * @param variationValue The raw string value from the flag
      * @param variationType The type specified in the flag metadata
-     * @param targetType The target type class to convert to
+     * @param targetType The target type class to convert to. [Any] reads an object flag's JSON object as a [Map] and
+     * its JSON array as a [List].
      * @return Result containing the converted value on success,
      *         or a Failure with UnsupportedVariationTypeException if this SDK doesn't support [variationType],
      *         or a Failure with TypeMismatchException if types are incompatible
@@ -75,6 +76,8 @@ internal object FlagValueConverter {
                 Int::class -> parseLosslessInt(variationValue, variationType) as? T
                 Double::class -> parseLosslessDouble(variationValue, variationType) as? T
                 Map::class -> variationValue.toMap() as? T
+                // An object flag can hold a JSON object or a JSON array, as in the browser SDK.
+                Any::class -> variationValue.toMapOrList() as? T
                 JSONObject::class -> {
                     @Suppress("UnsafeThirdPartyFunctionCall") // Safe: wrapped in runCatching
                     val json = JSONObject(variationValue)
@@ -127,6 +130,7 @@ internal object FlagValueConverter {
         Int::class, Double::class -> isNumeric(variationType)
         JSONObject::class -> variationType == VariationType.OBJECT.value
         Map::class -> variationType == VariationType.OBJECT.value
+        Any::class -> variationType == VariationType.OBJECT.value
         else -> {
             // Check if targetType is a Map implementation (e.g., LinkedHashMap, HashMap, etc.)
             // Safe: isAssignableFrom is a standard Java reflection call
@@ -146,6 +150,7 @@ internal object FlagValueConverter {
         Double::class -> "Double"
         JSONObject::class -> "JSONObject"
         Map::class -> "Map"
+        Any::class -> "JSON object or array"
         else -> targetType.simpleName ?: "Unknown"
     }
 
