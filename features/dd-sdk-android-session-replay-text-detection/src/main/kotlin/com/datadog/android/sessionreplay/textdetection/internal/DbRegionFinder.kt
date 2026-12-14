@@ -98,9 +98,9 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
         val red = (pixel shr RED_SHIFT) and CHANNEL_MASK
         val green = (pixel shr GREEN_SHIFT) and CHANNEL_MASK
         val blue = pixel and CHANNEL_MASK
-        inputFloats.put(offset, normalized(shown(red, alpha, reading), MEAN_R, STD_R))
+        inputFloats.put(offset, normalized(shown(blue, alpha, reading), MEAN_B, STD_B))
         inputFloats.put(offset + 1, normalized(shown(green, alpha, reading), MEAN_G, STD_G))
-        inputFloats.put(offset + 2, normalized(shown(blue, alpha, reading), MEAN_B, STD_B))
+        inputFloats.put(offset + 2, normalized(shown(red, alpha, reading), MEAN_R, STD_R))
     }
 
     // A channel over the background by its alpha, inverted when asked: what the network is shown of it.
@@ -224,13 +224,14 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
         private const val SCORE_THRESHOLD = 0.5
         private const val UNCLIP_RATIO = 2.0f
 
-        // The ImageNet mean and standard deviation of each channel, which PP-OCRv3 standardizes its input by.
-        private const val MEAN_R = 0.485f
+        // The ImageNet mean and standard deviation of each channel, which PP-OCRv3 standardizes its input by. The
+        // network is fed blue, green, red, as PaddleOCR feeds it, so the first constants are those of blue.
+        private const val MEAN_B = 0.485f
         private const val MEAN_G = 0.456f
-        private const val MEAN_B = 0.406f
-        private const val STD_R = 0.229f
+        private const val MEAN_R = 0.406f
+        private const val STD_B = 0.229f
         private const val STD_G = 0.224f
-        private const val STD_B = 0.225f
+        private const val STD_R = 0.225f
 
         // The packing of android.graphics.Color, written out: the unit tests run against a stubbed android.jar, where
         // its functions return zero.
