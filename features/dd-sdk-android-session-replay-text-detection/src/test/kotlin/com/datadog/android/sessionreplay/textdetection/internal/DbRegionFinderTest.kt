@@ -283,7 +283,7 @@ internal class DbRegionFinderTest {
         testedFinder.findBoxes(mockBitmap, BLACK, inverted = false) { false }
 
         // Then
-        assertThat(fakeInference.firstInput).isCloseTo((0x33 / 255f - 0.485f) / 0.229f, offset(0.001f))
+        assertThat(fakeInference.firstInput).isCloseTo((0x99 / 255f - 0.485f) / 0.229f, offset(0.001f))
     }
 
     @Test
@@ -298,7 +298,7 @@ internal class DbRegionFinderTest {
         testedFinder.findBoxes(mockBitmap, BLACK, inverted = true) { false }
 
         // Then
-        assertThat(fakeInference.firstInput).isCloseTo(((255 - 0x33) / 255f - 0.485f) / 0.229f, offset(0.001f))
+        assertThat(fakeInference.firstInput).isCloseTo(((255 - 0x99) / 255f - 0.485f) / 0.229f, offset(0.001f))
     }
 
     @Test
@@ -480,10 +480,10 @@ internal class DbRegionFinderTest {
         var runs = 0
         var closed = false
 
-        // The first number that the network was given: the red channel of the top left pixel of the first tile.
+        // The first number that the network was given: the blue channel of the top left pixel of the first tile.
         var firstInput = Float.NaN
 
-        // The red channel of the last pixel of the first row of the first tile.
+        // The blue channel of the last pixel of the first row of the first tile.
         var rowEndInput = Float.NaN
         private var fill: TileWriter.() -> Unit = {}
 
