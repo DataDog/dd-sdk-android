@@ -44,6 +44,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
@@ -294,6 +295,48 @@ internal class PrecomputedConfigurationFetcherTest {
 
         // Then
         assertThat(result.configuration.context?.get("plan")?.asString).isEqualTo("premium")
+    }
+
+    @Test
+    fun `M save the targeting key that was sent W fetch() { caller changes the targeting key during the request }`() {
+        // Given
+        val context = context("plan" to "\"premium\"")
+        whenever(
+            mockAssignmentsReader.readPrecomputedFlags(eq(requestContext("plan" to "premium")), any(), any())
+        ) doAnswer {
+            context.addProperty("targetingKey", "changed-$fakeTargetingKey")
+            PrecomputedAssignmentsResponse(fakeBody, null)
+        }
+
+        // When
+        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
+
+        // Then
+        assertThat(result.configuration.context).isEqualTo(context("plan" to "\"premium\""))
+    }
+
+    @Test
+    fun `M save the attributes that were sent W fetch() { caller changes attributes during the request }`() {
+        // Given
+        val context = context("plan" to "\"premium\"", "account" to "{\"tier\":\"gold\"}")
+        whenever(
+            mockAssignmentsReader.readPrecomputedFlags(
+                eq(requestContext("plan" to "premium", "account" to "{\"tier\":\"gold\"}")),
+                any(),
+                any()
+            )
+        ) doAnswer {
+            context.addProperty("plan", "free")
+            context.getAsJsonObject("account").addProperty("tier", "basic")
+            PrecomputedAssignmentsResponse(fakeBody, null)
+        }
+
+        // When
+        val result = testedFetcher.fetch(context) as PrecomputedConfigurationFetchResult.Success
+
+        // Then
+        assertThat(result.configuration.context)
+            .isEqualTo(context("plan" to "\"premium\"", "account" to "{\"tier\":\"gold\"}"))
     }
 
     @Test

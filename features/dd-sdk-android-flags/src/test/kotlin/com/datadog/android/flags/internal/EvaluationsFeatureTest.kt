@@ -21,6 +21,8 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.rum.RumContext
+import com.datadog.android.privacy.TrackingConsent
+import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.LongForgery
@@ -30,46 +32,60 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
-import java.util.concurrent.ScheduledExecutorService
+import org.mockito.quality.Strictness
 
 @ExtendWith(MockitoExtension::class, ForgeExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(ForgeConfigurator::class)
 internal class EvaluationsFeatureTest {
+
+    @Mock
+    lateinit var mockSdkCore: FeatureSdkCore
+
+    @Mock
+    lateinit var mockEvaluationsFeatureScope: FeatureScope
+
+    @Mock
+    lateinit var mockBatchWriter: EventBatchWriter
+
+    @Forgery
+    lateinit var fakeDatadogContext: DatadogContext
+
+    @Forgery
+    lateinit var fakeConfiguration: FlagsConfiguration
+
+    @StringForgery
+    lateinit var fakeFlagKey: String
+
+    @StringForgery
+    lateinit var fakeOtherFlagKey: String
+
+    @StringForgery
+    lateinit var fakeTargetingKey: String
 
     @Test
     fun `M correlate evaluations W processEvaluation {typed RUM context}`(
         @BoolForgery fakeHasRum: Boolean,
-        @Forgery fakeDatadogContext: DatadogContext,
-        @Forgery fakeConfiguration: FlagsConfiguration,
         @Forgery fakeRumContext: RumContext,
-        @StringForgery fakeFlagKey: String,
-        @StringForgery fakeTargetingKey: String,
         @StringForgery fakeViewName: String
     ) {
         // Given
         val fakeSnapshot = fakeRumContext.copy(viewName = fakeViewName)
-        val mockExecutor = mock<ScheduledExecutorService>()
-        val mockFeature = mock<FeatureScope>()
-        val mockBatchWriter = mock<EventBatchWriter>()
-        val mockSdkCore = mock<FeatureSdkCore>()
-        whenever(mockSdkCore.internalLogger).thenReturn(mock())
-        whenever(mockSdkCore.timeProvider).thenReturn(mock())
-        whenever(mockSdkCore.createScheduledExecutorService(any())).thenReturn(mockExecutor)
-        whenever(mockSdkCore.getFeature(Feature.FLAGS_EVALUATIONS_FEATURE_NAME)).thenReturn(mockFeature)
-        whenever(mockFeature.withWriteContext(any(), any())).thenAnswer {
-            val callback = it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(1)
-            callback(fakeDatadogContext) { writerScope -> writerScope(mockBatchWriter) }
-        }
-        val testedFeature = EvaluationsFeature(mockSdkCore, fakeConfiguration)
-        testedFeature.onInitialize(mock())
+        val testedFeature = initializedFeature(consent = null)
         testedFeature.onContextUpdate(
             Feature.RUM_FEATURE_NAME,
             if (fakeHasRum) mapOf(FeatureContextKeys.RUM_CONTEXT to fakeSnapshot) else emptyMap()
@@ -97,28 +113,12 @@ internal class EvaluationsFeatureTest {
 
     @Test
     fun `M write the evaluation at its time W processEvaluationAt()`(
-        @Forgery fakeDatadogContext: DatadogContext,
-        @Forgery fakeConfiguration: FlagsConfiguration,
-        @StringForgery fakeFlagKey: String,
-        @StringForgery fakeTargetingKey: String,
         @StringForgery fakeVariantKey: String,
         @StringForgery fakeAllocationKey: String,
         @LongForgery(min = 0L) fakeEvaluationTimestampMs: Long
     ) {
         // Given
-        val mockFeature = mock<FeatureScope>()
-        val mockBatchWriter = mock<EventBatchWriter>()
-        val mockSdkCore = mock<FeatureSdkCore>()
-        whenever(mockSdkCore.internalLogger).thenReturn(mock())
-        whenever(mockSdkCore.timeProvider).thenReturn(mock())
-        whenever(mockSdkCore.createScheduledExecutorService(any())).thenReturn(mock())
-        whenever(mockSdkCore.getFeature(Feature.FLAGS_EVALUATIONS_FEATURE_NAME)).thenReturn(mockFeature)
-        whenever(mockFeature.withWriteContext(any(), any())).thenAnswer {
-            val callback = it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(1)
-            callback(fakeDatadogContext) { writerScope -> writerScope(mockBatchWriter) }
-        }
-        val testedFeature = EvaluationsFeature(mockSdkCore, fakeConfiguration)
-        testedFeature.onInitialize(mock())
+        val testedFeature = initializedFeature(consent = null)
 
         // When
         testedFeature.processEvaluationAt(
@@ -143,4 +143,137 @@ internal class EvaluationsFeatureTest {
         assertThat(event.variant?.key).isEqualTo(fakeVariantKey)
         assertThat(event.allocation?.key).isEqualTo(fakeAllocationKey)
     }
+
+    // region Tracking consent
+
+    @Test
+    fun `M write nothing W processEvaluation() and processEvaluationAt() {consent NOT_GRANTED}`() {
+        // Given
+        val testedFeature = initializedFeature(TrackingConsent.NOT_GRANTED)
+
+        // When
+        testedFeature.processEvaluation(fakeFlagKey, EvaluationContext(fakeTargetingKey), null, null, null, null)
+        testedFeature.processEvaluationAt(fakeOtherFlagKey)
+        testedFeature.onStop()
+
+        // Then
+        verifyNoInteractions(mockBatchWriter)
+    }
+
+    @Test
+    fun `M write the evaluations W processEvaluation() and processEvaluationAt() {consent PENDING or GRANTED}`(
+        forge: Forge
+    ) {
+        // Given
+        val testedFeature = initializedFeature(forge.anElementFrom(TrackingConsent.PENDING, TrackingConsent.GRANTED))
+
+        // When
+        testedFeature.processEvaluation(fakeFlagKey, EvaluationContext(fakeTargetingKey), null, null, null, null)
+        testedFeature.processEvaluationAt(fakeOtherFlagKey)
+        testedFeature.onStop()
+
+        // Then
+        assertThat(writtenFlagKeys()).containsExactlyInAnyOrder(fakeFlagKey, fakeOtherFlagKey)
+    }
+
+    @Test
+    fun `M write nothing W processEvaluationAt() {consent changed to NOT_GRANTED}`(forge: Forge) {
+        // Given
+        val previousConsent = forge.anElementFrom(TrackingConsent.PENDING, TrackingConsent.GRANTED)
+        val testedFeature = initializedFeature(previousConsent)
+        testedFeature.onConsentUpdated(previousConsent, TrackingConsent.NOT_GRANTED)
+
+        // When
+        testedFeature.processEvaluationAt(fakeFlagKey)
+        testedFeature.onStop()
+
+        // Then
+        verifyNoInteractions(mockBatchWriter)
+    }
+
+    @Test
+    fun `M write the evaluation W processEvaluationAt() {consent changed from NOT_GRANTED}`(forge: Forge) {
+        // Given
+        val testedFeature = initializedFeature(TrackingConsent.NOT_GRANTED)
+        testedFeature.onConsentUpdated(
+            TrackingConsent.NOT_GRANTED,
+            forge.anElementFrom(TrackingConsent.PENDING, TrackingConsent.GRANTED)
+        )
+
+        // When
+        testedFeature.processEvaluationAt(fakeFlagKey)
+        testedFeature.onStop()
+
+        // Then
+        assertThat(writtenFlagKeys()).containsExactly(fakeFlagKey)
+    }
+
+    @Test
+    fun `M drop the evaluations of an unknown consent W onConsentUpdated() {from NOT_GRANTED}`(forge: Forge) {
+        // Given
+        val testedFeature = initializedFeature(null)
+        testedFeature.processEvaluationAt(fakeFlagKey)
+
+        // When
+        testedFeature.onConsentUpdated(
+            TrackingConsent.NOT_GRANTED,
+            forge.anElementFrom(TrackingConsent.PENDING, TrackingConsent.GRANTED)
+        )
+        testedFeature.onStop()
+
+        // Then
+        verifyNoInteractions(mockBatchWriter)
+    }
+
+    @Test
+    fun `M keep the evaluations W onConsentUpdated() {PENDING to GRANTED}`() {
+        // Given
+        val testedFeature = initializedFeature(TrackingConsent.PENDING)
+        testedFeature.processEvaluationAt(fakeFlagKey)
+
+        // When
+        testedFeature.onConsentUpdated(TrackingConsent.PENDING, TrackingConsent.GRANTED)
+        testedFeature.onStop()
+
+        // Then
+        assertThat(writtenFlagKeys()).containsExactly(fakeFlagKey)
+    }
+
+    // endregion
+
+    /**
+     * Creates and initializes the tested feature. Its first context read reports [consent], or never completes
+     * when [consent] is null.
+     */
+    private fun initializedFeature(consent: TrackingConsent?): EvaluationsFeature {
+        whenever(mockSdkCore.internalLogger) doReturn mock()
+        whenever(mockSdkCore.timeProvider) doReturn mock()
+        whenever(mockSdkCore.createScheduledExecutorService(any())) doReturn mock()
+        whenever(mockSdkCore.getFeature(Feature.FLAGS_EVALUATIONS_FEATURE_NAME)) doReturn mockEvaluationsFeatureScope
+        whenever(mockEvaluationsFeatureScope.withWriteContext(any(), any())) doAnswer {
+            val callback = it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(1)
+            callback(fakeDatadogContext) { writerScope -> writerScope(mockBatchWriter) }
+        }
+        if (consent != null) {
+            whenever(mockEvaluationsFeatureScope.withContext(any(), any())) doAnswer {
+                it.getArgument<(DatadogContext) -> Unit>(1).invoke(fakeDatadogContext.copy(trackingConsent = consent))
+            }
+        }
+        return EvaluationsFeature(mockSdkCore, fakeConfiguration).apply { onInitialize(mock()) }
+    }
+
+    private fun EvaluationsFeature.processEvaluationAt(flagKey: String) = processEvaluationAt(
+        evaluationTimestampMs = 0L,
+        flagKey = flagKey,
+        context = EvaluationContext(fakeTargetingKey),
+        variantKey = null,
+        allocationKey = null,
+        errorCode = null,
+        observeFullEvaluationData = false,
+        features = emptyMap()
+    )
+
+    private fun writtenFlagKeys(): List<String> = argumentCaptor<RawBatchEvent> {
+        verify(mockBatchWriter, atLeastOnce()).write(capture(), isNull(), eq(EventType.DEFAULT))
+    }.allValues.map { FlagEvaluation.fromJson(String(it.data)).flag.key }
 }

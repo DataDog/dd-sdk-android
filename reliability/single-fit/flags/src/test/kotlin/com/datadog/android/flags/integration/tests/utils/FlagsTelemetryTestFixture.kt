@@ -23,9 +23,13 @@ import org.json.JSONObject
 import java.util.concurrent.ExecutorService
 
 /** Real Flags and RUM features using the shared single-FIT transport, storage, and event fixtures. */
-internal class FlagsTelemetryTestFixture(forge: Forge, private val trackExposures: Boolean = true) : AutoCloseable {
+internal class FlagsTelemetryTestFixture(
+    forge: Forge,
+    private val trackExposures: Boolean = true,
     // The exposure cache of the standalone tracking path writes only under granted consent.
-    val stubCore = createStubSdkCore(forge, TrackingConsent.GRANTED)
+    trackingConsent: TrackingConsent = TrackingConsent.GRANTED
+) : AutoCloseable {
+    val stubCore = createStubSdkCore(forge, trackingConsent)
     var pauseAssignments = false
     private val pendingAssignments = ArrayDeque<Runnable>()
     val core = object : InternalSdkCore by stubCore {
