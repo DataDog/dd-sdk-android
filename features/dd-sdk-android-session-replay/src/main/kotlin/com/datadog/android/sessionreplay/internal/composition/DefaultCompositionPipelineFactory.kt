@@ -191,7 +191,7 @@ internal class DefaultCompositionPipelineFactory(
     ): TextDetector? {
         if (detector == null || executor == null) return null
         return try {
-            detector.withExecutor(executor)
+            detector.withExecutor(executor, internalLogger)
         } catch (e: Exception) {
             logBindFailure(internalLogger, e)
         } catch (e: LinkageError) {

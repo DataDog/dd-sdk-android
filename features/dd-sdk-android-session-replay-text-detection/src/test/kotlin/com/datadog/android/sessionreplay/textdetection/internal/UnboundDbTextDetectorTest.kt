@@ -7,8 +7,10 @@
 package com.datadog.android.sessionreplay.textdetection.internal
 
 import android.graphics.Bitmap
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
+import com.datadog.android.utils.verifyLog
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -40,6 +42,9 @@ internal class UnboundDbTextDetectorTest {
     lateinit var mockOtherExecutor: ScheduledExecutorService
 
     @Mock
+    lateinit var mockInternalLogger: InternalLogger
+
+    @Mock
     lateinit var mockTimeProvider: TimeProvider
 
     private val testedDetector = UnboundDbTextDetector()
@@ -64,7 +69,7 @@ internal class UnboundDbTextDetectorTest {
         whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
 
         // When
-        val result = testedDetector.withExecutor(mockExecutor)
+        val result = testedDetector.withExecutor(mockExecutor, mockInternalLogger)
         result.detectTextRegions(mockBitmap) {}
 
         // Then
@@ -79,14 +84,34 @@ internal class UnboundDbTextDetectorTest {
         whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
 
         // When
-        val first = testedDetector.withExecutor(mockExecutor)
-        val second = testedDetector.withExecutor(mockOtherExecutor)
+        val first = testedDetector.withExecutor(mockExecutor, mockInternalLogger)
+        val second = testedDetector.withExecutor(mockOtherExecutor, mockInternalLogger)
         second.detectTextRegions(mockBitmap) {}
 
         // Then
         assertThat(first).isNotSameAs(second)
         verify(mockOtherExecutor).execute(any())
         verifyNoInteractions(mockExecutor)
+    }
+
+    @Test
+    fun `M log to the given logger W withExecutor() + detectTextRegions() {the network cannot load}`() {
+        // Given
+        whenever(mockBitmap.width) doReturn BITMAP_SIZE_PX
+        whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
+        whenever(mockExecutor.execute(any())) doAnswer { (it.arguments[0] as Runnable).run() }
+
+        // When
+        testedDetector.withExecutor(mockExecutor, mockInternalLogger).detectTextRegions(mockBitmap) {}
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            DbTextDetector.NATIVE_LIBRARY_FAILED_MESSAGE,
+            throwableClass = UnsatisfiedLinkError::class.java,
+            onlyOnce = true
+        )
     }
 
     @Test
@@ -100,7 +125,7 @@ internal class UnboundDbTextDetectorTest {
         val outcomes = mutableListOf<TextDetectionOutcome>()
 
         // When
-        val result = testedDetector.withExecutor(executor)
+        val result = testedDetector.withExecutor(executor, mockInternalLogger)
         result.detectTextRegions(mockBitmap, outcomes::add)
 
         // Then

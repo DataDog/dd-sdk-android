@@ -13,6 +13,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
 import org.junit.Assert.assertNull
@@ -43,7 +44,8 @@ class TextDetectionSmokeTest {
         val bitmap = Bitmap.createBitmap(320, 120, Bitmap.Config.ARGB_8888)
         val bounds = drawText(bitmap)
         val executor = Executors.newSingleThreadScheduledExecutor()
-        val detector = checkNotNull(TextDetectionExtensionSupport().getTextDetector()).withExecutor(executor)
+        val detector = checkNotNull(TextDetectionExtensionSupport().getTextDetector())
+            .withExecutor(executor, InternalLogger.UNBOUND)
         val outcomes = ArrayBlockingQueue<TextDetectionOutcome>(1)
 
         try {

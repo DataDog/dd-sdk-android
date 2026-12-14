@@ -51,8 +51,8 @@ import java.util.concurrent.TimeUnit
  * read both ways, it still misses text that small.
  *
  * A failure while loading or running the network is logged to [internalLogger], once, before it resolves to
- * [TextDetectionOutcome.Unavailable]. [TextDetectionExtensionSupport] is built before any SDK core exists, so
- * this is [InternalLogger.UNBOUND] unless the caller passes another.
+ * [TextDetectionOutcome.Unavailable]. That is the logger of the SDK core that owns the pipeline, so that the
+ * cores which share the extension each keep their own "once".
  *
  * [release] stops accepting work immediately and closes the network on [executor] after previously admitted tasks
  * have drained. A queued detection that has yet to start resolves to [TextDetectionOutcome.Unavailable].
@@ -64,7 +64,7 @@ internal class DbTextDetector(
     private val maxInFlight: Int = DEFAULT_MAX_IN_FLIGHT,
     private val maxPixels: Long = DEFAULT_MAX_PIXELS,
     private val finderFactory: () -> DbRegionFinder = { DbRegionFinder(LiteRtTileInference.load()) },
-    private val internalLogger: InternalLogger = InternalLogger.UNBOUND,
+    private val internalLogger: InternalLogger,
     private val timeProvider: TimeProvider
 ) : TextDetector {
 

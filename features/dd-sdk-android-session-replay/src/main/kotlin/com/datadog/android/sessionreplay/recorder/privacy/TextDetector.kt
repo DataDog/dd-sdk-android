@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.recorder.privacy
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.annotation.AnyThread
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.lint.InternalApi
 import java.util.concurrent.ScheduledExecutorService
 
@@ -48,14 +49,15 @@ fun interface TextDetector {
     fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit)
 
     /**
-     * The detector that one pipeline uses, which runs its work on [executor]. The executor belongs to
-     * that pipeline's SDK core and is shut down after [release] when Session Replay stops, so the
-     * detector creates no thread of its own. A configuration is built before any core exists and can
-     * be used by several, so each pipeline calls this once and keeps the detector that it gets back,
-     * with state of its own. A detector that needs no executor returns itself, as this default does.
+     * The detector that one pipeline uses, which runs its work on [executor] and reports its failures to
+     * [internalLogger]. Both belong to that pipeline's SDK core, and the executor is shut down after
+     * [release] when Session Replay stops, so the detector creates no thread of its own. A configuration
+     * is built before any core exists and can be used by several, so each pipeline calls this once and
+     * keeps the detector that it gets back, with state of its own. A detector that needs neither returns
+     * itself, as this default does.
      */
     @InternalApi
-    fun withExecutor(executor: ScheduledExecutorService): TextDetector = this
+    fun withExecutor(executor: ScheduledExecutorService, internalLogger: InternalLogger): TextDetector = this
 
     /**
      * Releases what the detector holds, such as an on-device model's memory. Called when Session
