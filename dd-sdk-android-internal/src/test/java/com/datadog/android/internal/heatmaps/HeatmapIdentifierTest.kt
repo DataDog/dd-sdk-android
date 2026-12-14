@@ -6,6 +6,7 @@
 package com.datadog.android.internal.heatmaps
 
 import com.datadog.android.internal.forge.Configurator
+import com.datadog.android.internal.utils.toHexString
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -13,6 +14,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import java.security.MessageDigest
 
 @Extensions(
     ExtendWith(ForgeExtension::class)
@@ -52,6 +54,44 @@ internal class HeatmapIdentifierTest {
 
         // Then
         assertThat(first).isEqualTo(second)
+    }
+
+    @Test
+    fun `M return SHA-256 of the percent-encoded canonical path W create`() {
+        // Given
+        val expectedRawValue = MessageDigest.getInstance("SHA-256")
+            .digest("com.example.app/view%3AMyScreen/android%3Aid%2Fbutton%230".toByteArray(Charsets.UTF_8))
+            .toHexString()
+
+        // When
+        val identifier = HeatmapIdentifier.create(
+            elementPath = listOf("android:id/button#0"),
+            screenName = "MyScreen",
+            appPackageName = "com.example.app"
+        )
+
+        // Then
+        assertThat(identifier?.rawValue).isEqualTo(expectedRawValue)
+    }
+
+    @Test
+    fun `M return stable identifier W create {interleaved with other inputs}`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeAppPackageName = forge.anAlphabeticalString()
+        val fakeScreenName = forge.anAlphabeticalString()
+        val fakeSegments = forge.aList(size = forge.anInt(min = 1, max = 20)) { forge.anAlphabeticalString() }
+        val fakeOtherSegments = fakeSegments + forge.anAlphabeticalString()
+
+        // When
+        val first = HeatmapIdentifier.create(fakeSegments, fakeScreenName, fakeAppPackageName)
+        val other = HeatmapIdentifier.create(fakeOtherSegments, fakeScreenName, fakeAppPackageName)
+        val second = HeatmapIdentifier.create(fakeSegments, fakeScreenName, fakeAppPackageName)
+
+        // Then
+        assertThat(second).isEqualTo(first)
+        assertThat(other).isNotEqualTo(first)
     }
 
     @Test

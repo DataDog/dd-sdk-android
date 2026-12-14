@@ -240,7 +240,15 @@ internal class RumActionScopeTest {
         fakeEvent = RumRawEvent.StartResource(key, url, method, emptyMap(), fakeEventTime)
         val result = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         fakeEvent =
-            RumRawEvent.StopResource(key, statusCode, size, kind, emptyMap(), timeWithOffset(TEST_INACTIVITY_MS * 2))
+            RumRawEvent.StopResource(
+                key,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(TEST_INACTIVITY_MS * 2)
+            )
         val result2 = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         val result3 = testedScope.handleEvent(
             mockEvent(TEST_INACTIVITY_MS * 4 + 1),
@@ -320,7 +328,15 @@ internal class RumActionScopeTest {
         fakeEvent = RumRawEvent.StartResource(key, url, method, emptyMap(), fakeEventTime)
         val result = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         fakeEvent =
-            RumRawEvent.StopResource(key2, statusCode, size, kind, emptyMap(), timeWithOffset(TEST_INACTIVITY_MS * 2))
+            RumRawEvent.StopResource(
+                key2,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(TEST_INACTIVITY_MS * 2)
+            )
         val result2 = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         val result3 = testedScope.handleEvent(
             mockEvent(TEST_INACTIVITY_MS * 4 + 1),

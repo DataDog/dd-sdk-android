@@ -84,8 +84,7 @@ object JsonSerializer {
     fun toJsonElement(item: Any?): JsonElement {
         return when (item) {
             NULL_MAP_VALUE -> JsonNull.INSTANCE
-            null -> JsonNull.INSTANCE
-            JsonNull.INSTANCE -> JsonNull.INSTANCE
+            null, is JsonNull -> JsonNull.INSTANCE
             is Boolean -> JsonPrimitive(item)
             is Int -> JsonPrimitive(item)
             is Long -> JsonPrimitive(item)
@@ -114,7 +113,7 @@ object JsonSerializer {
         val result = mutableMapOf<String, JsonElement>()
         forEach {
             try {
-                result += it.key to toJsonElement(it.value)
+                result[it.key] = toJsonElement(it.value)
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
                 internalLogger.log(
                     InternalLogger.Level.ERROR,
@@ -128,28 +127,7 @@ object JsonSerializer {
     }
 }
 
-internal fun Any?.fromJsonElement(): Any? {
-    return when (this) {
-        is JsonNull -> null
-        is JsonPrimitive -> {
-            if (this.isBoolean) {
-                this.asBoolean
-            } else if (this.isNumber) {
-                this.asNumber
-            } else if (this.isString) {
-                this.asString
-            } else {
-                this
-            }
-        }
-
-        is JsonObject -> this.asDeepMap()
-
-        else -> this
-    }
-}
-
-internal fun Iterable<*>.toJsonArray(): JsonElement {
+private fun Iterable<*>.toJsonArray(): JsonArray {
     val array = JsonArray()
     forEach {
         array.add(JsonSerializer.toJsonElement(it))
@@ -157,7 +135,7 @@ internal fun Iterable<*>.toJsonArray(): JsonElement {
     return array
 }
 
-internal fun Map<*, *>.toJsonObject(): JsonElement {
+private fun Map<*, *>.toJsonObject(): JsonObject {
     val obj = JsonObject()
     forEach {
         obj.add(it.key.toString(), JsonSerializer.toJsonElement(it.value))
@@ -165,7 +143,7 @@ internal fun Map<*, *>.toJsonObject(): JsonElement {
     return obj
 }
 
-internal fun JSONObject.toJsonObject(): JsonElement {
+private fun JSONObject.toJsonObject(): JsonObject {
     val obj = JsonObject()
     for (key in keys()) {
         @Suppress("UnsafeThirdPartyFunctionCall") // iteration over keys which exist
@@ -174,19 +152,11 @@ internal fun JSONObject.toJsonObject(): JsonElement {
     return obj
 }
 
-internal fun JSONArray.toJsonArray(): JsonElement {
+private fun JSONArray.toJsonArray(): JsonArray {
     val obj = JsonArray()
     for (index in 0 until length()) {
         @Suppress("UnsafeThirdPartyFunctionCall") // iteration over indexes which exist
         obj.add(JsonSerializer.toJsonElement(get(index)))
     }
     return obj
-}
-
-internal fun JsonObject.asDeepMap(): Map<String, Any?> {
-    val map = mutableMapOf<String, Any?>()
-    entrySet().forEach {
-        map[it.key] = it.value.fromJsonElement()
-    }
-    return map
 }
