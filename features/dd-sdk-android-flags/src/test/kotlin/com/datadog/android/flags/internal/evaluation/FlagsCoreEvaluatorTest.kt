@@ -9,11 +9,15 @@ package com.datadog.android.flags.internal.evaluation
 import com.datadog.android.flags.internal.evaluation.FlagsCoreEvaluator.ConfigurationError
 import com.datadog.android.flags.internal.evaluation.FlagsCoreEvaluator.Event
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
 import com.datadog.android.flags.internal.toMap
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -28,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -38,6 +43,9 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.quality.Strictness
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.math.MathContext
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -273,6 +281,31 @@ internal class FlagsCoreEvaluatorTest {
                 addProperty("age", if (current == current.toLong().toDouble()) current.toLong() else current)
             }
         )
+
+        // Then
+        assertThat(error).isNull()
+        assertThat(testedEvaluator.resolve(fakeFlagKey, fakeDefaultValue).value).isEqualTo("served")
+    }
+
+    @ParameterizedTest
+    @MethodSource("typedNumbers")
+    fun `M match the context W setConfiguration() and setContext() {saved configuration with a typed number}`(
+        number: Number
+    ) {
+        // Given
+        val codec = PortableFlagsConfigurationCodec()
+        val source = checkNotNull(codec.decode(wire(mapOf(fakeFlagKey to stringFlag("served")), null)).precomputed)
+        val context = JsonObject().apply {
+            addProperty("targetingKey", fakeTargetingKey)
+            addProperty("value", number)
+            add("list", JsonArray().apply { add(number) })
+        }
+        val saved = Precomputed(source.response, context, null, null, source.assignments, emptyMap())
+        val wire = codec.encode(PortableFlagsConfiguration(saved, null))
+
+        // When
+        testedEvaluator.setConfiguration(wire)
+        val error = testedEvaluator.setContext(context)
 
         // Then
         assertThat(error).isNull()
@@ -856,13 +889,24 @@ internal class FlagsCoreEvaluatorTest {
         )
     }.toString()
 
-    private companion object {
-        const val OBSERVE_FULL_EVALUATION_DATA = "__dd_observe_full_evaluation_data"
-        const val ANDROID_INTEGER_TO_DOUBLE_FLAG = "fixture.mismatch.int-as-float"
-        const val SALT = "000102030405060708090a0b0c0d0e0f"
-        val CONTEXT_MISMATCH = ConfigurationError(
+    companion object {
+        private const val OBSERVE_FULL_EVALUATION_DATA = "__dd_observe_full_evaluation_data"
+        private const val ANDROID_INTEGER_TO_DOUBLE_FLAG = "fixture.mismatch.int-as-float"
+        private const val SALT = "000102030405060708090a0b0c0d0e0f"
+        private val CONTEXT_MISMATCH = ConfigurationError(
             ErrorCode.INVALID_CONTEXT,
             "Precomputed flags configuration does not match the current context"
+        )
+
+        /** One number of each type that a context can hold, two of them with literals of 256 characters or more. */
+        @JvmStatic
+        fun typedNumbers(): List<Number> = listOf(
+            30,
+            9_007_199_254_740_993L,
+            30.0,
+            0.1f,
+            BigInteger.TEN.pow(255),
+            BigDecimal.ONE.divide(BigDecimal(3), MathContext(300))
         )
     }
 }
