@@ -26,6 +26,7 @@ import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.privacy.TrackingConsent
+import com.datadog.android.privacy.TrackingConsentProviderCallback
 import fr.xgouchet.elmyr.Forge
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -353,6 +354,19 @@ class StubSDKCore(
         }
 
     override val time: TimeInfo = mock()
+
+    /**
+     * Sets the tracking consent of the context, and reports a change to the registered features that implement
+     * [TrackingConsentProviderCallback], as the SDK core does. Writes still ignore the consent.
+     */
+    override fun setTrackingConsent(consent: TrackingConsent) {
+        val previousConsent = datadogContext.trackingConsent
+        if (consent == previousConsent) return
+        datadogContext = datadogContext.copy(trackingConsent = consent)
+        featureScopes.values.forEach {
+            (it.unwrap<Feature>() as? TrackingConsentProviderCallback)?.onConsentUpdated(previousConsent, consent)
+        }
+    }
 
     override fun setUserInfo(
         id: String,

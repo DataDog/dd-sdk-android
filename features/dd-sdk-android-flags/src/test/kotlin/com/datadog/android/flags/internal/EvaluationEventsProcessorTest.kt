@@ -204,6 +204,20 @@ internal class EvaluationEventsProcessorTest {
         assertThat(captor.allValues.flatten()).hasSize(2)
     }
 
+    @Test
+    fun `M write only the later evaluations W discard() then flush()`(@StringForgery fakeOtherFlagKey: String) {
+        // Given
+        processEval()
+
+        // When
+        testedProcessor.discard()
+        processEval(flagKey = fakeOtherFlagKey)
+        testedProcessor.flush()
+
+        // Then
+        assertThat(captureWrittenEvents().map { it.aggregationKey.flagKey }).containsExactly(fakeOtherFlagKey)
+    }
+
     // endregion
 
     // region periodic flush
