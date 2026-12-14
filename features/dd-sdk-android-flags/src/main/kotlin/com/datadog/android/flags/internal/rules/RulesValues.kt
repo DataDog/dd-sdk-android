@@ -27,8 +27,9 @@ internal object RulesValues {
     private const val MAX_EXACT_LENGTH = 64
 
     // The grammar of the server's number parsing, without the special values: ASCII digits only, no whitespace,
-    // no hexadecimal, no digit separators.
-    private val DECIMAL_NUMBER = Regex("[+-]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+    // no hexadecimal, no digit separators. The digits after the integer digits need a `.`, so a long invalid text
+    // does not backtrack over every split of its digits.
+    private val DECIMAL_NUMBER = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
     private val SPECIAL_NUMBER = Regex("[+-]?(?:inf|infinity|nan)")
 
     /**

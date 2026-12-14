@@ -688,7 +688,13 @@ private class RustClassOperation(private val contentStart: Int) {
     private fun foldOperand(output: StringBuilder, copyLimit: RustCopyLimit): Boolean {
         val text = output.substring(contentStart)
         output.setLength(contentStart)
-        val operand = if (text.isEmpty()) EMPTY_SET else "[$text]"
+        // In brackets, a leading literal `^` would negate the operand, and a leading `:` would start an ICU POSIX
+        // class, so they are escaped.
+        val operand = when {
+            text.isEmpty() -> EMPTY_SET
+            text.startsWith('^') || text.startsWith(':') -> "[\\$text]"
+            else -> "[$text]"
+        }
         val left = set
         var isValid = true
         set = when (operator) {
@@ -765,6 +771,7 @@ private class RustClassCharacters {
     /** Ends a nested class, which cannot end a range: a `-` after it is a literal, as in Rust. */
     fun closeNested() {
         last = null
+        isAfterSet = false
     }
 
     /**

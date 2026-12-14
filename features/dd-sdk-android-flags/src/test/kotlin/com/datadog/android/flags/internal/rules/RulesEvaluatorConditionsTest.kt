@@ -191,6 +191,20 @@ internal class RulesEvaluatorConditionsTest {
     }
 
     @Test
+    fun `M keep the sign of zero W evaluate() {JSON attribute -0}`() {
+        // Given
+        val builder = RulesConfigurationBuilder()
+        builder.gate(condition = builder.oneOf(builder.attribute("balance"), "-0"))
+        val evaluator = builder.evaluator()
+        val json = JsonParser.parseString("""{"targetingKey":"user","balance":-0}""").asJsonObject
+
+        // Then
+        // The server reads -0 as a 64-bit float and prints it "-0", as for a Double attribute.
+        assertThat(evaluator.matches(RulesEvaluationContext.fromJson(json))).isTrue()
+        assertThat(evaluator.matches(context("user", "balance" to -0.0))).isTrue()
+    }
+
+    @Test
     fun `M follow object keys and array indexes W evaluate() {attribute path}`() {
         // Given
         val builder = RulesConfigurationBuilder()

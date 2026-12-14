@@ -144,6 +144,9 @@ internal class RulesRegexTest {
             "[a-c&&b]|[[[a-c]&&[b]]]",
             "[^a~~b]|[^[[[a]&&[^[b]]][[b]&&[^[a]]]]]",
             "[a&&]|[[[a]&&[^\\x{0}-\\x{10FFFF}]]]",
+            // A leading `^` or `:` of an operand stays a literal: ICU reads `[^` as a negation and `[:` as a POSIX class.
+            "[a&&^a]|[[[a]&&[\\^a]]]",
+            "[a&&:lower:]|[[[a]&&[\\:lower:]]]",
             // A counted repetition with a bound repeats the repetition before it, as in Rust.
             "a{2}{3}|(?:a{2}){3}",
             "(ab)*{2}|(?:(ab)*){2}",

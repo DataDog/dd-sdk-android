@@ -7,12 +7,15 @@
 package com.datadog.android.flags.internal.rules
 
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.function.ThrowingSupplier
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.math.BigDecimal
+import java.time.Duration
 import java.util.Random
 
 /**
@@ -66,6 +69,22 @@ internal class RulesValuesTest {
             expected.isNaN() -> assertThat(number).isNaN()
             else -> assertThat(number).isEqualTo(expected)
         }
+    }
+
+    @Test
+    fun `M reject a long invalid text in linear time W parseNumber()`() {
+        // Given
+        // A context string has no length limit. Every split of these digits between two repetitions took seconds.
+        val text = "1".repeat(20_000) + "x"
+
+        // When
+        val number = assertTimeoutPreemptively(
+            Duration.ofSeconds(1),
+            ThrowingSupplier { RulesValues.parseNumber(text) }
+        )
+
+        // Then
+        assertThat(number).isNull()
     }
 
     @ParameterizedTest

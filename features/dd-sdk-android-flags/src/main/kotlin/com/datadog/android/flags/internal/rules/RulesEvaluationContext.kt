@@ -97,8 +97,14 @@ internal class RulesEvaluationContext private constructor(
             else -> null
         }
 
-        /** A whole number that [Long] holds stays exact. Other numbers are the nearest [Double]. */
-        private fun normalizeNumberText(text: String): Any =
-            text.toLongOrNull() ?: text.toDoubleOrNull() ?: Unsupported
+        /**
+         * A whole number that [Long] holds stays exact. Other numbers are the nearest [Double], and so is `-0`, which a
+         * [Long] would read as `0`: the server prints it `-0`.
+         */
+        private fun normalizeNumberText(text: String): Any {
+            // JSON writes a negative zero as `-0`, or with a fraction or an exponent, which a Long does not read.
+            val whole = if (text == "-0") null else text.toLongOrNull()
+            return whole ?: text.toDoubleOrNull() ?: Unsupported
+        }
     }
 }
