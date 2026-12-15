@@ -46,6 +46,7 @@ datadog:
       - "android.os.HandlerThread.start():java.lang.IllegalThreadStateException"
       - "android.provider.Settings.Global.getFloat(android.content.ContentResolver?, kotlin.String?, kotlin.Float):java.lang.SecurityException"
       - "android.provider.Settings.System.getInt(android.content.ContentResolver?, kotlin.String?):android.provider.Settings.SettingNotFoundException"
+      - "android.system.Os.sysconf(kotlin.Int):android.system.ErrnoException"
       - "android.text.SpannableStringBuilder.setSpan(kotlin.Any?, kotlin.Int, kotlin.Int, kotlin.Int):java.lang.RuntimeException"
       - "android.util.Base64.decode(kotlin.String?, kotlin.Int):java.lang.IllegalArgumentException"
       - "android.util.Base64.encodeToString(kotlin.ByteArray?, kotlin.Int):java.lang.AssertionError"
