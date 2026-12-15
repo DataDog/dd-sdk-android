@@ -10,6 +10,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
+import com.datadog.android.flags.internal.signing.ResponseSigningVerifier
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.utils.verifyLog
@@ -654,6 +655,67 @@ internal class PrecomputedAssignmentsDownloaderTest {
 
         // Then
         verify(fakeResponseBody).close()
+    }
+
+    // endregion
+
+    // region readPrecomputedFlags() - Response signing seam
+
+    @Test
+    fun `M pass the exact body and headers W readPrecomputedFlags() { verifier accepts }`(
+        @StringForgery fakeResponseBody: String,
+        @StringForgery fakeSignature: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeUrl = "https://${forge.anAlphabeticalString()}.com/precompute"
+        stubSuccessfulCall(fakeResponseBody, fakeUrl, fakeSignature, ResponseSigningVerifier.SIGNATURE_HEADER)
+        val seen = mutableListOf<Pair<ByteArray, String?>>()
+        testedDownloader = PrecomputedAssignmentsDownloader(
+            callFactory = mockCallFactory,
+            internalLogger = mockInternalLogger,
+            requestFactory = mockRequestFactory,
+            responseVerifier = { body, headers ->
+                seen += body to headers[ResponseSigningVerifier.SIGNATURE_HEADER]
+                null
+            }
+        )
+
+        // When
+        val result = testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics)
+
+        // Then
+        assertThat(result).isEqualTo(PrecomputedAssignmentsResponse(fakeResponseBody, null))
+        assertThat(seen).hasSize(1)
+        assertThat(seen[0].first).isEqualTo(fakeResponseBody.toByteArray(Charsets.UTF_8))
+        assertThat(seen[0].second).isEqualTo(fakeSignature)
+    }
+
+    @Test
+    fun `M return null and log W readPrecomputedFlags() { verifier rejects }`(
+        @StringForgery fakeResponseBody: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeUrl = "https://${forge.anAlphabeticalString()}.com/precompute"
+        stubSuccessfulCall(fakeResponseBody, fakeUrl, "unused")
+        testedDownloader = PrecomputedAssignmentsDownloader(
+            callFactory = mockCallFactory,
+            internalLogger = mockInternalLogger,
+            requestFactory = mockRequestFactory,
+            responseVerifier = { _, _ -> "invalid-proof" }
+        )
+
+        // When
+        val result = testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics)
+
+        // Then
+        assertThat(result).isNull()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            "Flag assignment response failed signature verification: invalid-proof"
+        )
     }
 
     // endregion

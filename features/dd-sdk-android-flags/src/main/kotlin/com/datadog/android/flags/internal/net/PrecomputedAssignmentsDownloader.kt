@@ -13,6 +13,7 @@ import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.model.AssignmentAuthorizationErrorResponse
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
 import com.datadog.android.flags.internal.selection.FlagSelectionIgnoredReason
+import com.datadog.android.flags.internal.signing.ResponseSigningVerifier
 import com.datadog.android.flags.model.EvaluationContext
 import com.google.gson.JsonParseException
 import okhttp3.Call
@@ -25,11 +26,13 @@ import okhttp3.Response
  * @param callFactory Factory for creating HTTP calls
  * @param internalLogger Logger for error and debug messages
  * @param requestFactory Factory for creating precomputed assignments requests
+ * @param responseVerifier optional response signature check (spike); null keeps the existing behavior
  */
 internal class PrecomputedAssignmentsDownloader(
     private val callFactory: Call.Factory,
     private val internalLogger: InternalLogger,
-    private val requestFactory: PrecomputedAssignmentsRequestFactory
+    private val requestFactory: PrecomputedAssignmentsRequestFactory,
+    private val responseVerifier: ResponseSigningVerifier? = null
 ) : PrecomputedAssignmentsReader {
 
     @WorkerThread
@@ -87,7 +90,9 @@ internal class PrecomputedAssignmentsDownloader(
         credentialUsed: Boolean
     ): PrecomputedAssignmentsResult? = if (response.isSuccessful) {
         @Suppress("UnsafeThirdPartyFunctionCall") // Safe: wrapped in outer try-catch
-        response.body?.use { it.string() }?.let { body ->
+        response.body?.use { body ->
+            if (responseVerifier == null) body.string() else verifiedBody(responseVerifier, body.bytes(), response)
+        }?.let { body ->
             PrecomputedAssignmentsResponse(
                 body = body,
                 flagSelectionIgnoredReason = if (requestFactory.sendsFlagSelection) {
@@ -128,6 +133,20 @@ internal class PrecomputedAssignmentsDownloader(
         )
 
         if (authorizationRejected) PrecomputedAssignmentsResult.AuthorizationRejected else null
+    }
+
+    /** Returns the body as text, or null when the response signature check rejects it. */
+    private fun verifiedBody(verifier: ResponseSigningVerifier, bytes: ByteArray, response: Response): String? {
+        val failure = verifier.verify(bytes, response.headers)
+        if (failure != null) {
+            internalLogger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.MAINTAINER,
+                { "Flag assignment response failed signature verification: $failure" }
+            )
+            return null
+        }
+        return bytes.toString(Charsets.UTF_8)
     }
 
     private fun isAuthorizationRejection(body: String): Boolean = try {

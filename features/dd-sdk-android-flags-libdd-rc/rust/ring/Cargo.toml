@@ -1,0 +1,45 @@
+# Same crate sources as ../Cargo.toml, but built against a local libdd-rc
+# copy with ../patches/libdd-rc-ring.patch applied (ring, not aws-lc-rs).
+# Run ./setup.sh first.
+[package]
+name = "dd-rc-verify-jni"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "ddrcverify"
+path = "../src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[test]]
+name = "vectors"
+path = "../tests/vectors.rs"
+
+[workspace]
+
+[dependencies]
+jni-sys = "0.3"
+rc-x509-trust = { path = "../libdd-rc-ring/lib/rc-x509-trust", default-features = false }
+rc-x509-roots = { path = "../libdd-rc-ring/lib/rc-x509-roots", default-features = false }
+rc-crypto = { path = "../libdd-rc-ring/lib/rc-crypto", default-features = false }
+
+[dev-dependencies]
+serde_json = "1"
+base64 = "0.22"
+hex = "0.4"
+
+[features]
+default = ["ring"]
+ring = ["rc-x509-trust/ring", "rc-x509-roots/ring", "rc-crypto/ring"]
+
+[profile.release]
+debug = false
+
+[profile.release-small]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

@@ -1,0 +1,141 @@
+diff --git a/lib/rc-crypto/Cargo.toml b/lib/rc-crypto/Cargo.toml
+index c132dc2..6167aea 100644
+--- a/lib/rc-crypto/Cargo.toml
++++ b/lib/rc-crypto/Cargo.toml
+@@ -25,7 +25,9 @@ workspace = true
+ 
+ [dependencies]
+ arbitrary = { version = "1", optional = true, features = ["derive"] }
+-aws-lc-rs = { version = "1", default-features = false, features = ["alloc"] }
++aws-lc-rs = { version = "1", default-features = false, features = ["alloc"], optional = true }
++# Spike patch: ring imported under the aws_lc_rs name.
++ring = { version = "0.17", optional = true }
+ bytes = "1"
+ thiserror = "2"
+ valuable = { version = "0.1", features = ["derive"] }
+@@ -50,8 +52,9 @@ rc-x509-test-helpers = { path = "../rc-x509-test-helpers", version = "0.1.1" }
+ 
+ [features]
+ default = ["fips"]
+-fips = ["aws-lc-rs/fips", "rcgen/aws_lc_rs", "rcgen/fips", "x509-parser/verify-aws"]
+-non-fips = ["aws-lc-rs/non-fips", "rcgen/aws_lc_rs", "x509-parser/verify-aws"]
++ring = ["dep:ring", "rcgen/ring", "x509-parser/verify"]
++fips = ["dep:aws-lc-rs", "aws-lc-rs/fips", "rcgen/aws_lc_rs", "rcgen/fips", "x509-parser/verify-aws"]
++non-fips = ["dep:aws-lc-rs", "aws-lc-rs/non-fips", "rcgen/aws_lc_rs", "x509-parser/verify-aws"]
+ fuzzing = ["dep:arbitrary"]
+ 
+ # Flags specifically required for dd-source compatibility, with default=false.
+diff --git a/lib/rc-crypto/src/connection_id/nonce.rs b/lib/rc-crypto/src/connection_id/nonce.rs
+index 376060c..bb18fe9 100644
+--- a/lib/rc-crypto/src/connection_id/nonce.rs
++++ b/lib/rc-crypto/src/connection_id/nonce.rs
+@@ -26,7 +26,10 @@ impl Default for IdNonce {
+     #[cfg(not(miri))]
+     fn default() -> Self {
+         let mut buf = [0u8; 16];
++        #[cfg(not(feature = "ring"))]
+         rand::fill(&mut buf).unwrap();
++        #[cfg(feature = "ring")]
++        rand::SecureRandom::fill(&rand::SystemRandom::new(), &mut buf).unwrap();
+ 
+         assert_ne!(buf, [0u8; 16]);
+ 
+diff --git a/lib/rc-crypto/src/keys/private.rs b/lib/rc-crypto/src/keys/private.rs
+index f241050..fb13059 100644
+--- a/lib/rc-crypto/src/keys/private.rs
++++ b/lib/rc-crypto/src/keys/private.rs
+@@ -44,7 +44,7 @@ impl Default for PrivateKey {
+ impl PrivateKey {
+     /// Generate a new, ephemeral key.
+     pub fn new() -> Self {
+-        #[cfg(not(any(feature = "dd-source", feature = "non-fips")))]
++        #[cfg(not(any(feature = "dd-source", feature = "non-fips", feature = "ring")))]
+         assert!(
+             aws_lc_rs::try_fips_mode().is_ok(),
+             "crypto module must be in FIPS mode"
+@@ -54,7 +54,10 @@ impl PrivateKey {
+         let raw =
+             EcdsaKeyPair::generate_pkcs8(KEY_TYPE, &rand).expect("ecdsa key generation failed");
+ 
++        #[cfg(not(feature = "ring"))]
+         let key = EcdsaKeyPair::from_pkcs8(KEY_TYPE, raw.as_ref()).expect("invalid pkcs8");
++        #[cfg(feature = "ring")]
++        let key = EcdsaKeyPair::from_pkcs8(KEY_TYPE, raw.as_ref(), &rand).expect("invalid pkcs8");
+ 
+         Self { key }
+     }
+diff --git a/lib/rc-crypto/src/lib.rs b/lib/rc-crypto/src/lib.rs
+index 145697f..11f081a 100644
+--- a/lib/rc-crypto/src/lib.rs
++++ b/lib/rc-crypto/src/lib.rs
+@@ -32,6 +32,10 @@
+ #[cfg(test)]
+ use criterion as _;
+ 
++// Spike patch: ring imported under the aws_lc_rs name.
++#[cfg(feature = "ring")]
++extern crate ring as aws_lc_rs;
++
+ mod cached_string_repr;
+ pub mod certificate;
+ pub mod connection_id;
+diff --git a/lib/rc-x509-roots/Cargo.toml b/lib/rc-x509-roots/Cargo.toml
+index d4701d7..8451d13 100644
+--- a/lib/rc-x509-roots/Cargo.toml
++++ b/lib/rc-x509-roots/Cargo.toml
+@@ -29,6 +29,7 @@ rc-crypto = { version = "0.1.8", path = "../rc-crypto", default-features = false
+ # dd-source.
+ default = ["fips"]
+ fips = ["rc-crypto/fips"]
++ring = ["rc-crypto/ring"]
+ non-fips = ["rc-crypto/non-fips"]
+ dd-source = ["rc-crypto/dd-source"]
+ 
+diff --git a/lib/rc-x509-trust/Cargo.toml b/lib/rc-x509-trust/Cargo.toml
+index 0cc3317..4243e40 100644
+--- a/lib/rc-x509-trust/Cargo.toml
++++ b/lib/rc-x509-trust/Cargo.toml
+@@ -49,6 +49,7 @@ workspace = true
+ default = ["fips"]
+ arbitrary = ["dep:proptest", "dep:proptest-derive"]
+ fuzzing = ["dep:arbitrary"]
++ring = ["rustls-webpki/ring", "rc-crypto/ring", "rc-x509-roots/ring"]
+ fips = [
+ 	"rustls-webpki/aws-lc-rs-fips",
+ 	"rc-crypto/fips",
+diff --git a/lib/rc-x509-trust/src/chain/verify_chain.rs b/lib/rc-x509-trust/src/chain/verify_chain.rs
+index 5f5634b..6ed402d 100644
+--- a/lib/rc-x509-trust/src/chain/verify_chain.rs
++++ b/lib/rc-x509-trust/src/chain/verify_chain.rs
+@@ -17,8 +17,12 @@ use rustls_pki_types::{CertificateDer, SignatureVerificationAlgorithm, UnixTime}
+ use thiserror::Error;
+ use tracing::debug;
+ use webpki::{
+-    ExtendedKeyUsageValidator, KeyPurposeId, KeyUsage, anchor_from_trusted_cert, aws_lc_rs,
++    ExtendedKeyUsageValidator, KeyPurposeId, KeyUsage, anchor_from_trusted_cert,
+ };
++#[cfg(not(feature = "ring"))]
++use webpki::aws_lc_rs;
++#[cfg(feature = "ring")]
++use webpki::ring as aws_lc_rs;
+ 
+ use crate::{
+     AsLogValue, cert::UntrustedCert, chain::UntrustedChain, endpoint_hostname::EndpointHostname,
+@@ -29,12 +33,17 @@ use crate::{
+ static ALLOWED_SIGNATURE_ALGORITHMS: &[&dyn SignatureVerificationAlgorithm] = &[
+     aws_lc_rs::ECDSA_P256_SHA256,
+     aws_lc_rs::ECDSA_P256_SHA384,
++    #[cfg(not(feature = "ring"))] // ring: no SHA-512 ECDSA
+     aws_lc_rs::ECDSA_P256_SHA512,
+     aws_lc_rs::ECDSA_P384_SHA256,
+     aws_lc_rs::ECDSA_P384_SHA384,
++    #[cfg(not(feature = "ring"))] // ring: no SHA-512 ECDSA
+     aws_lc_rs::ECDSA_P384_SHA512,
++    #[cfg(not(feature = "ring"))] // ring: no P-521
+     aws_lc_rs::ECDSA_P521_SHA256,
++    #[cfg(not(feature = "ring"))] // ring: no P-521
+     aws_lc_rs::ECDSA_P521_SHA384,
++    #[cfg(not(feature = "ring"))] // ring: no P-521
+     aws_lc_rs::ECDSA_P521_SHA512,
+     aws_lc_rs::ED25519,
+     aws_lc_rs::RSA_PKCS1_2048_8192_SHA256,

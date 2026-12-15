@@ -5,7 +5,7 @@
 """Fetch pinned ffe-system-test-data snapshots into git-ignored folders; never edit imported files.
 
 ci/feature-flags-precomputed-fixtures.json lists sources. Each source has a repository path prefix, a destination,
-its own upstream commit SHA, a format, and an optional file map. The repository commits only those pins.
+its own upstream commit SHA, a format, an optional file map, and (tree format only) optional excluded folders. The repository commits only those pins.
 The default mode materializes every pin; --update moves each pin.
 """
 import argparse
@@ -75,6 +75,7 @@ def snapshot(source, ref, spec=PRECOMPUTED):
         raise ValueError('Expected a full source commit SHA')
     prefix = spec['path']
     files = spec.get('files', {})
+    excluded = tuple(prefix + folder for folder in spec.get('exclude', []))
     precomputed = spec['format'] == 'precomputed-assignments'
     result = {}
     for entry in git(source, 'ls-tree', '-rz', '--full-tree', sha).split(b'\0'):
@@ -87,7 +88,7 @@ def snapshot(source, ref, spec=PRECOMPUTED):
         if target is None:
             if precomputed and path.startswith(prefix + 'cases/') and path.endswith('.json'):
                 target = path[len(prefix):]
-            elif not precomputed and path.startswith(prefix):
+            elif not precomputed and path.startswith(prefix) and not (excluded and path.startswith(excluded)):
                 target = path[len(prefix):]
         if target is None:
             continue
@@ -117,7 +118,11 @@ def snapshot(source, ref, spec=PRECOMPUTED):
 
 def source_spec(spec):
     """Returns the source fields that select and shape the imported files."""
-    return {'format': spec['format'], 'path': spec['path'], 'files': spec.get('files', {})}
+    result = {'format': spec['format'], 'path': spec['path'], 'files': spec.get('files', {})}
+    # Only sources that exclude folders record the list, so existing snapshots keep their specification.
+    if spec.get('exclude'):
+        result['exclude'] = spec['exclude']
+    return result
 
 
 def _with_provenance(result, sha, spec):
@@ -235,6 +240,11 @@ def sources(config):
         files = entry.get('files', {})
         if not isinstance(files, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
             raise ValueError('Source file map must map upstream paths to destination paths: ' + name)
+        exclude = entry.get('exclude', [])
+        if not isinstance(exclude, list) or (exclude and entry['format'] != 'tree') or not all(
+                isinstance(e, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]*/', e) and '..' not in e
+                for e in exclude):
+            raise ValueError('Exclude must list tree folders ending with /: ' + name)
         if entry['destination'] in destinations:
             raise ValueError('Each source needs its own destination: ' + name)
         names.add(name)

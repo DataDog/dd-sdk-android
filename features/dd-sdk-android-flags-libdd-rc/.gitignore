@@ -1,0 +1,7 @@
+rust/target*/
+rust/libdd-rc-ring/
+# Shared RC detached-signature vectors, fetched from ffe-system-test-data at the commit pinned in
+# ci/feature-flags-precomputed-fixtures.json (source "rc-detached-signing", keys/ excluded).
+fixtures/
+# Staging folders that the fetch script creates and removes.
+.precompute-*/
