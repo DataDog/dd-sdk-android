@@ -9,50 +9,35 @@ package com.datadog.android.sessionreplay.textdetection.internal
 import android.graphics.Bitmap
 
 /**
- * What a capture shows next to its transparent pixels, which decides the backgrounds that the network reads it over.
- *
- * The network has no alpha channel, so [DbRegionFinder] composites the pixels that are not opaque over a background.
- * Left to the finder, that background comes from the opaque pixels of the whole capture: white when they are dark,
- * black otherwise. A single background hides the text of the other color that is drawn without a background of its
- * own: dark strokes beside transparent pixels vanish over black and light ones over white, and the capture would be
- * taken for one without text. A capture with transparent pixels is therefore read over the opaque backgrounds that
- * the colors beside the transparent pixels contrast with: white for dark colors, black for light ones, and both,
- * with the regions of both kept, for a capture that shows both or colors in between. Only the visible pixels that
- * touch a pixel that is not opaque count, as no other pixel is read against the background, so the text inside a
- * dark button does not call for a second background. A color counts once enough of those pixels have it to form a
- * character, however many others there are: every pixel of a translucent area is read against the background, so a
- * large one would otherwise outnumber the text beside it, and that text would be read only over the background it
- * does not contrast with. A capture with too few transparent pixels to hide any text, or none that shows anything,
- * is left to the background that the finder picks.
+ * Chooses contrasting backgrounds for a model without an alpha channel. Only visible pixels touching
+ * transparency affect the choice, since text inside an opaque region keeps its own background.
+ * Sparse colors count so a large translucent area cannot hide a thin stroke. Captures with little
+ * transparency or no exposed color use [DbRegionFinder]'s default background.
  */
 internal class TransparencyProfile(
     private val transparentPixels: Long,
-    private val darkPixels: Long,
-    private val midPixels: Long,
-    private val lightPixels: Long
+    private val hasDark: Boolean,
+    private val hasMid: Boolean,
+    private val hasLight: Boolean
 ) {
 
     /** The backgrounds to read the capture over, one pass each. Null leaves the background to [DbRegionFinder]. */
     fun backgrounds(): List<Int?> {
-        val exposed = darkPixels + midPixels + lightPixels
-        if (transparentPixels < CHARACTER_PIXELS || exposed == 0L) return AS_IS
-        val significant = (exposed / SIGNIFICANT_SHARE).coerceAtLeast(1L).coerceAtMost(CHARACTER_PIXELS)
-        val dark = darkPixels >= significant
-        val mid = midPixels >= significant
-        val light = lightPixels >= significant
+        if (transparentPixels < MIN_TRANSPARENT_PIXELS) return AS_IS
         return when {
-            dark && !mid && !light -> OVER_WHITE
-            light && !mid && !dark -> OVER_BLACK
-            else -> OVER_WHITE_AND_BLACK
+            hasMid || (hasDark && hasLight) -> OVER_WHITE_AND_BLACK
+            hasDark -> OVER_WHITE
+            hasLight -> OVER_BLACK
+            else -> AS_IS
         }
     }
 
     // Counts the pixels of a capture one row at a time, with the rows above and below it.
     private class Counter {
         private var transparent = 0L
-        private var dark = 0L
-        private var mid = 0L
-        private var light = 0L
+        private var hasDark = false
+        private var hasMid = false
+        private var hasLight = false
 
         fun addRow(above: IntArray, row: IntArray, below: IntArray) {
             for (x in row.indices) {
@@ -63,7 +48,7 @@ internal class TransparencyProfile(
             }
         }
 
-        fun profile(): TransparencyProfile = TransparencyProfile(transparent, dark, mid, light)
+        fun profile(): TransparencyProfile = TransparencyProfile(transparent, hasDark, hasMid, hasLight)
 
         // The alpha of the bitwise AND of pixels is opaque only when each of them is, and a side with no neighbor
         // is read as opaque.
@@ -81,9 +66,9 @@ internal class TransparencyProfile(
                     BLUE_WEIGHT * (argb and CHANNEL_MASK)
                 ) / LUMA_DIVISOR
             when {
-                luma < DARK_LUMA_BELOW -> dark++
-                luma >= LIGHT_LUMA_FROM -> light++
-                else -> mid++
+                luma < DARK_LUMA_BELOW -> hasDark = true
+                luma >= LIGHT_LUMA_FROM -> hasLight = true
+                else -> hasMid = true
             }
         }
     }
@@ -98,11 +83,7 @@ internal class TransparencyProfile(
         private val OVER_WHITE_AND_BLACK: List<Int?> = listOf(WHITE, BLACK)
 
         // Enough to hold a character that the network could read.
-        private const val CHARACTER_PIXELS = 64L
-
-        // A color with fewer than CHARACTER_PIXELS pixels counts when at least this share of the pixels that count has
-        // it, so that the edge pixels of anti-aliasing do not add a second background.
-        private const val SIGNIFICANT_SHARE = 200L
+        private const val MIN_TRANSPARENT_PIXELS = 64L
 
         // A pixel that is barely there shows nothing, so it does not tell which colors to contrast with.
         private const val VISIBLE_ALPHA = 32
@@ -122,7 +103,7 @@ internal class TransparencyProfile(
         /** Profiles [bitmap], which reads its pixels, so it throws for one that cannot be read. */
         @Suppress("UnsafeThirdPartyFunctionCall") // The bitmap is valid and the row is as wide as the bitmap.
         internal fun of(bitmap: Bitmap): TransparencyProfile {
-            if (!bitmap.hasAlpha()) return TransparencyProfile(0L, 0L, 0L, 0L)
+            if (!bitmap.hasAlpha()) return TransparencyProfile(0L, hasDark = false, hasMid = false, hasLight = false)
             val width = bitmap.width
             return scan(width, bitmap.height) { y, row -> bitmap.getPixels(row, 0, width, 0, y, width, 1) }
         }
