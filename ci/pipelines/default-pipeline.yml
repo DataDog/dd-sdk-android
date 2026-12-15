@@ -251,6 +251,14 @@ test:kover:
     reports:
       junit: "**/build/test-results/testReleaseUnitTest/*.xml"
 
+test:compile-sdk-compatibility:
+  extends: .verification-gradle-job
+  script:
+    - >-
+      "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+      "platforms;android-35"
+    - ./gradlew :instrumented:integration:assembleRelease -PintegrationCompileSdk=35
+
 .single-fit-job:
   extends:
     - .base-gradle-cache-job
