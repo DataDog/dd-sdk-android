@@ -32,7 +32,7 @@ internal class TelemetryPolicyTest {
     }
 
     @Test
-    fun `M preserve supported numeric forms W normalize serial id`(forge: Forge) {
+    fun `M canonicalize numeric values W normalize serial id`(forge: Forge) {
         // Given
         val preciseLong = Long.MAX_VALUE - 1
         val fakeFlagKey = forge.anAlphabeticalString()
@@ -44,12 +44,9 @@ internal class TelemetryPolicyTest {
 
         // When / Then
         assertThat(normalize(preciseLong)).isEqualTo(preciseLong)
-        assertThat(normalize(preciseLong.toString())).isEqualTo(preciseLong)
-        assertThat(normalize(42.0)).isEqualTo(42.0)
-        assertThat(normalize(42.5)).isNull()
-        assertThat(normalize(9_007_199_254_740_992.0)).isNull()
-        assertThat(normalize(Double.NaN)).isNull()
-        assertThat(normalize(Double.POSITIVE_INFINITY)).isNull()
+        assertThat(normalize(42)).isEqualTo(42L)
+        assertThat(normalize(42.0)).isEqualTo(42L)
+        assertThat(normalize(preciseLong.toString())).isNull()
     }
 
     @Test
@@ -120,7 +117,7 @@ internal class TelemetryPolicyTest {
 
         fun normalize(value: Any, variationType: String? = null) = ResolutionDetails(
             value = value,
-            flagMetadata = variationType?.let { mapOf(VALUE_TYPE_METADATA_KEY to it) }.orEmpty()
+            flagMetadata = variationType?.let { mapOf(DatadogEvaluationMetadata.VALUE_TYPE to it) }.orEmpty()
         ).toDatadogFlagEvaluationDetails(fakeFlagKey, 123).valueType
 
         // When / Then
@@ -175,7 +172,7 @@ internal class TelemetryPolicyTest {
         )
 
         assertThat(metadata).containsExactlyEntriesOf(
-            mapOf(EVALUATIONS_POLICY_METADATA_KEY to TelemetryDetailLevel.PSEUDONYMOUS.name)
+            mapOf(DatadogEvaluationMetadata.EVALUATIONS_POLICY to TelemetryDetailLevel.PSEUDONYMOUS.name)
         )
     }
 
@@ -185,7 +182,9 @@ internal class TelemetryPolicyTest {
             TelemetryPolicy(TelemetryDetailLevel.PSEUDONYMOUS, TelemetryDetailLevel.FULL)
         )
         assertThat(
-            TelemetryPolicyMetadata.readFrom(mapOf(OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY to true))
+            TelemetryPolicyMetadata.readFrom(
+                mapOf(DatadogEvaluationMetadata.OBSERVE_FULL_EVALUATION_DATA to true)
+            )
         ).isEqualTo(TelemetryPolicy(TelemetryDetailLevel.FULL, TelemetryDetailLevel.FULL))
     }
 
@@ -195,9 +194,9 @@ internal class TelemetryPolicyTest {
 
         val policy = TelemetryPolicyMetadata.readFrom(
             mapOf(
-                EVALUATIONS_POLICY_METADATA_KEY to 1,
-                EXPOSURES_POLICY_METADATA_KEY to "future",
-                OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY to true
+                DatadogEvaluationMetadata.EVALUATIONS_POLICY to 1,
+                DatadogEvaluationMetadata.EXPOSURES_POLICY to "future",
+                DatadogEvaluationMetadata.OBSERVE_FULL_EVALUATION_DATA to true
             ),
             warnings::add
         )

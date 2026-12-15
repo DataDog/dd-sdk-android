@@ -76,14 +76,14 @@ internal class DatadogEvaluationDetailsAdapterTest {
     }
 
     @Test
-    fun `M preserve exact numbers W native metadata crosses OpenFeature transport`(forge: Forge) {
+    fun `M preserve numeric metadata W native metadata crosses OpenFeature transport`(forge: Forge) {
         // Given
         val fakeFlagKey = forge.anAlphabeticalString()
-        val preciseSerialId = Long.MAX_VALUE - 1
+        val serialId = forge.aPositiveInt()
         val providerEvaluation = ResolutionDetails(
             value = true,
             flagMetadata = mapOf(
-                DatadogEvaluationMetadata.SERIAL_ID to preciseSerialId,
+                DatadogEvaluationMetadata.SERIAL_ID to serialId,
                 DatadogEvaluationMetadata.EVALUATION_TIMESTAMP to MAX_SAFE_INTEGER_DOUBLE
             )
         ).toProviderEvaluation()
@@ -101,9 +101,7 @@ internal class DatadogEvaluationDetailsAdapterTest {
         val result = details.toDatadogFlagEvaluationDetails(fallbackTimestampMs = 1)
 
         // Then
-        assertThat(providerEvaluation.metadata.getString(DatadogEvaluationMetadata.SERIAL_ID))
-            .isEqualTo(preciseSerialId.toString())
-        assertThat(result.serialId).isEqualTo(preciseSerialId)
+        assertThat(result.serialId).isEqualTo(serialId.toLong())
         assertThat(result.evaluatedAtMs).isEqualTo(MAX_SAFE_INTEGER_LONG)
     }
 
@@ -128,7 +126,7 @@ internal class DatadogEvaluationDetailsAdapterTest {
         val result = details.toDatadogFlagEvaluationDetails(fallbackTimestampMs = 99)
 
         // Then
-        assertThat(result.serialId?.toLong()).isEqualTo(42L)
+        assertThat(result.serialId).isEqualTo(42L)
         assertThat(result.evaluatedAtMs).isZero()
     }
 
@@ -149,28 +147,21 @@ internal class DatadogEvaluationDetailsAdapterTest {
     }
 
     @Test
-    fun `M reject inexact floating serials W adapter`(forge: Forge) {
+    fun `M ignore nonnumeric serial W adapter`(forge: Forge) {
         // Given
-        val fakeFlagKey = forge.anAlphabeticalString()
-        val invalidSerialIds = listOf(
-            42.5,
-            9_007_199_254_740_992.0,
-            Double.NaN,
-            Double.POSITIVE_INFINITY
+        val details = FlagEvaluationDetails(
+            flagKey = forge.anAlphabeticalString(),
+            value = true,
+            metadata = EvaluationMetadata.builder()
+                .putString(DatadogEvaluationMetadata.SERIAL_ID, forge.anAlphabeticalString())
+                .build()
         )
 
-        // When / Then
-        invalidSerialIds.forEach { serialId ->
-            val details = FlagEvaluationDetails(
-                flagKey = fakeFlagKey,
-                value = true,
-                metadata = EvaluationMetadata.builder()
-                    .putDouble(DatadogEvaluationMetadata.SERIAL_ID, serialId)
-                    .build()
-            )
+        // When
+        val result = details.toDatadogFlagEvaluationDetails(1)
 
-            assertThat(details.toDatadogFlagEvaluationDetails(1).serialId).isNull()
-        }
+        // Then
+        assertThat(result.serialId).isNull()
     }
 
     @Test

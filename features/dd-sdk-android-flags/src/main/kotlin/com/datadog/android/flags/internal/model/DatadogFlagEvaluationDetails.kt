@@ -4,21 +4,12 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-@file:Suppress(
-    "CyclomaticComplexMethod",
-    "ReturnCount",
-    "UndocumentedPublicClass",
-    "UndocumentedPublicFunction",
-    "UndocumentedPublicProperty"
-)
-
 package com.datadog.android.flags.internal.model
 
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.lint.InternalApi
 import org.json.JSONObject
-import kotlin.math.abs
 
 /**
  * Metadata names shared across the separately published native and OpenFeature flagging artifacts.
@@ -28,27 +19,32 @@ import kotlin.math.abs
  */
 @InternalApi
 object DatadogEvaluationMetadata {
+    /** Metadata key for the evaluation timestamp in milliseconds. */
     const val EVALUATION_TIMESTAMP: String = "__dd_eval_timestamp_ms"
+
+    /** Metadata key for the resolved evaluation telemetry detail level. */
     const val EVALUATIONS_POLICY: String = "__dd_telemetry_policy.evaluations"
+
+    /** Metadata key for the resolved exposure telemetry detail level. */
     const val EXPOSURES_POLICY: String = "__dd_telemetry_policy.exposures"
+
+    /** Legacy metadata key indicating whether full evaluation data may be observed. */
     const val OBSERVE_FULL_EVALUATION_DATA: String = "__dd_observe_full_evaluation_data"
+
+    /** Metadata key indicating whether the allocation requests exposure logging. */
     const val DO_LOG: String = "__dd_do_log"
+
+    /** Metadata key for the split serial identifier. */
     const val SERIAL_ID: String = "__dd_split_serial_id"
+
+    /** Metadata key for the evaluated variation's value type. */
     const val VALUE_TYPE: String = "variationType"
+
+    /** Metadata key for the exposure deduplication cache verdict. */
     const val EXPOSURE_CACHE_HIT: String = "__dd_exposure_cache_hit"
 
-    /** Reads an exact serial identifier from native or cross-artifact metadata. */
-    fun readSerialId(value: Any?): Number? = when (value) {
-        is Byte, is Short, is Int, is Long -> value
-        is String -> value.toLongOrNull()
-        is Float -> value.takeIf {
-            it.isFinite() && it.rem(1f) == 0f && abs(it.toDouble()) <= MAX_SAFE_INTEGER_DOUBLE
-        }
-        is Double -> value.takeIf {
-            it.isFinite() && it.rem(1.0) == 0.0 && abs(it) <= MAX_SAFE_INTEGER_DOUBLE
-        }
-        else -> null
-    }
+    /** Reads a serial identifier from numeric native or cross-artifact metadata. */
+    fun readSerialId(value: Any?): Long? = (value as? Number)?.toLong()
 
     /** Reads a non-negative, exactly representable evaluation timestamp. */
     fun readEvaluationTimestamp(value: Any?, fallbackTimestampMs: Long): Long = when (value) {
@@ -70,39 +66,62 @@ private fun Double.exactTimestampOrNull(): Long? = takeIf {
 private const val MAX_SAFE_INTEGER_LONG = 9_007_199_254_740_991L
 private const val MAX_SAFE_INTEGER_DOUBLE = 9_007_199_254_740_991.0
 
-internal const val EVALUATION_TIMESTAMP_METADATA_KEY = DatadogEvaluationMetadata.EVALUATION_TIMESTAMP
-internal const val EVALUATIONS_POLICY_METADATA_KEY = DatadogEvaluationMetadata.EVALUATIONS_POLICY
-internal const val EXPOSURES_POLICY_METADATA_KEY = DatadogEvaluationMetadata.EXPOSURES_POLICY
-internal const val OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY =
-    DatadogEvaluationMetadata.OBSERVE_FULL_EVALUATION_DATA
-internal const val DO_LOG_METADATA_KEY = DatadogEvaluationMetadata.DO_LOG
-internal const val SERIAL_ID_METADATA_KEY = DatadogEvaluationMetadata.SERIAL_ID
-internal const val VALUE_TYPE_METADATA_KEY = DatadogEvaluationMetadata.VALUE_TYPE
 internal const val PUBLIC_HOOK_FEATURE_METADATA_PREFIX = "__dd_feature."
 
+/** Type of the resolved flag value. */
 @InternalApi
 enum class FlagValueType {
+    /** Boolean value. */
     BOOLEAN,
+
+    /** String value. */
     STRING,
+
+    /** Integral numeric value. */
     INTEGER,
+
+    /** Floating-point numeric value. */
     DOUBLE,
+
+    /** Structured object or list value. */
     OBJECT
 }
 
+/** Amount of data that may be sent for one telemetry category. */
 @InternalApi
 enum class TelemetryDetailLevel {
+    /** The telemetry category is disabled. */
     NONE,
+
+    /** Telemetry may contain only anonymous evaluation data. */
     ANONYMOUS,
+
+    /** Telemetry may contain pseudonymous evaluation data. */
     PSEUDONYMOUS,
+
+    /** Telemetry may contain the complete permitted evaluation data. */
     FULL
 }
 
+/**
+ * Telemetry permissions resolved for one evaluation.
+ *
+ * @property evaluations permitted evaluation-event detail
+ * @property exposures permitted exposure-event detail
+ */
 @InternalApi
 data class TelemetryPolicy(
-    val evaluations: TelemetryDetailLevel = TelemetryDetailLevel.FULL,
-    val exposures: TelemetryDetailLevel = TelemetryDetailLevel.FULL
+    val evaluations: TelemetryDetailLevel,
+    val exposures: TelemetryDetailLevel
 )
 
+/**
+ * Feature values routed to their telemetry destinations.
+ *
+ * @property publicHook values exposed to the public evaluation hook
+ * @property exposureEvent values included in exposure events
+ * @property evaluationEvent values included in evaluation events
+ */
 @InternalApi
 data class RoutedFeatureMaps(
     val publicHook: Map<String, Any>? = null,
@@ -116,6 +135,24 @@ data class RoutedFeatureMaps(
  * Evaluation context is intentionally not part of this value. Callers pass it separately to telemetry consumers.
  * This type has public bytecode visibility only for the native/OpenFeature artifact boundary and is not a supported
  * customer API.
+ *
+ * @param T resolved value type
+ * @property flagKey evaluated flag key
+ * @property value resolved value, or null when evaluation did not produce a value
+ * @property valueType normalized type of [value]
+ * @property variant resolved variant key
+ * @property reason OpenFeature-compatible evaluation reason
+ * @property errorCode normalized Datadog error code
+ * @property errorMessage evaluation error details
+ * @property evaluatedAtMs time at which evaluation completed, in milliseconds
+ * @property telemetryPolicy telemetry permissions captured for this evaluation
+ * @property allocationKey matched allocation key
+ * @property targetingRuleKey matched targeting rule key
+ * @property serialId split serial identifier
+ * @property doLog whether the allocation requests exposure logging
+ * @property isPresentInAssignment whether the evaluated flag was present in the assignment
+ * @property exposureCacheHit exposure deduplication verdict, or null when no verdict was produced
+ * @property features feature values grouped by telemetry destination
  */
 @InternalApi
 data class DatadogFlagEvaluationDetails<T : Any>(
@@ -130,7 +167,7 @@ data class DatadogFlagEvaluationDetails<T : Any>(
     val telemetryPolicy: TelemetryPolicy,
     val allocationKey: String? = null,
     val targetingRuleKey: String? = null,
-    val serialId: Number? = null,
+    val serialId: Long? = null,
     val doLog: Boolean,
     val isPresentInAssignment: Boolean,
     val exposureCacheHit: Boolean? = null,
@@ -158,26 +195,32 @@ internal object TelemetryPolicyResolver {
 /** Flat OpenFeature metadata transport for the root evaluation's resolved telemetry policy. */
 @InternalApi
 object TelemetryPolicyMetadata {
-    fun writeTo(metadata: MutableMap<String, Any>, policy: TelemetryPolicy) {
+    internal fun writeTo(metadata: MutableMap<String, Any>, policy: TelemetryPolicy) {
         if (policy.evaluations != TelemetryDetailLevel.FULL) {
-            metadata[EVALUATIONS_POLICY_METADATA_KEY] = policy.evaluations.name
+            metadata[DatadogEvaluationMetadata.EVALUATIONS_POLICY] = policy.evaluations.name
         }
         if (policy.exposures != TelemetryDetailLevel.FULL) {
-            metadata[EXPOSURES_POLICY_METADATA_KEY] = policy.exposures.name
+            metadata[DatadogEvaluationMetadata.EXPOSURES_POLICY] = policy.exposures.name
         }
     }
 
+    /**
+     * Reads a resolved policy from [metadata].
+     *
+     * Missing categories retain their compatibility defaults. Malformed categories fail closed and are reported to
+     * [warn].
+     */
     fun readFrom(
         metadata: Map<String, Any>,
         warn: (String) -> Unit = {}
     ): TelemetryPolicy = TelemetryPolicy(
-        evaluations = readCategory(metadata, EVALUATIONS_POLICY_METADATA_KEY, warn)
-            ?: if (metadata[OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY] == true) {
+        evaluations = readCategory(metadata, DatadogEvaluationMetadata.EVALUATIONS_POLICY, warn)
+            ?: if (metadata[DatadogEvaluationMetadata.OBSERVE_FULL_EVALUATION_DATA] == true) {
                 TelemetryDetailLevel.FULL
             } else {
                 TelemetryDetailLevel.PSEUDONYMOUS
             },
-        exposures = readCategory(metadata, EXPOSURES_POLICY_METADATA_KEY, warn)
+        exposures = readCategory(metadata, DatadogEvaluationMetadata.EXPOSURES_POLICY, warn)
             ?: TelemetryDetailLevel.FULL
     )
 
@@ -203,17 +246,17 @@ internal fun <T : Any> ResolutionDetails<T>.toDatadogFlagEvaluationDetails(
     warn: (String) -> Unit = {}
 ): DatadogFlagEvaluationDetails<T> {
     val evaluatedAtMs = DatadogEvaluationMetadata.readEvaluationTimestamp(
-        flagMetadata[EVALUATION_TIMESTAMP_METADATA_KEY],
+        flagMetadata[DatadogEvaluationMetadata.EVALUATION_TIMESTAMP],
         fallbackTimestampMs
     )
-    val serialId = DatadogEvaluationMetadata.readSerialId(flagMetadata[SERIAL_ID_METADATA_KEY])
+    val serialId = DatadogEvaluationMetadata.readSerialId(flagMetadata[DatadogEvaluationMetadata.SERIAL_ID])
     val features = RoutedFeatureMaps(
         publicHook = flagMetadata.features(PUBLIC_HOOK_FEATURE_METADATA_PREFIX)
     ).takeUnless { it.publicHook == null }
     return DatadogFlagEvaluationDetails(
         flagKey = flagKey,
         value = value,
-        valueType = readValueType(flagMetadata[VALUE_TYPE_METADATA_KEY], value),
+        valueType = readValueType(flagMetadata[DatadogEvaluationMetadata.VALUE_TYPE], value),
         variant = variant,
         reason = reason?.name ?: "UNKNOWN",
         errorCode = errorCode,
@@ -223,7 +266,7 @@ internal fun <T : Any> ResolutionDetails<T>.toDatadogFlagEvaluationDetails(
         allocationKey = flagMetadata["allocationKey"] as? String,
         targetingRuleKey = flagMetadata["targetingRuleKey"] as? String,
         serialId = serialId,
-        doLog = flagMetadata[DO_LOG_METADATA_KEY] == true,
+        doLog = flagMetadata[DatadogEvaluationMetadata.DO_LOG] == true,
         isPresentInAssignment = errorCode == null && variant != null,
         exposureCacheHit = flagMetadata[DatadogEvaluationMetadata.EXPOSURE_CACHE_HIT] as? Boolean,
         features = features

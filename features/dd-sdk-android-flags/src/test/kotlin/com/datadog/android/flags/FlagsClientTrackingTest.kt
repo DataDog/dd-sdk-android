@@ -22,8 +22,7 @@ import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.internal.EvaluationsFeature
 import com.datadog.android.flags.internal.ExposureEventsProcessor
 import com.datadog.android.flags.internal.FlagsFeature
-import com.datadog.android.flags.internal.model.EVALUATIONS_POLICY_METADATA_KEY
-import com.datadog.android.flags.internal.model.EXPOSURES_POLICY_METADATA_KEY
+import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
 import com.datadog.android.flags.internal.model.ExposureEvent
 import com.datadog.android.flags.internal.model.FlagsStateEntry
 import com.datadog.android.flags.internal.model.PrecomputedFlag
@@ -188,8 +187,8 @@ internal class FlagsClientTrackingTest {
         assertThat(result.value).isEqualTo(defaultResult.value)
         assertThat(result.variant).isEqualTo(defaultResult.variant)
         assertThat(result.reason).isEqualTo(defaultResult.reason)
-        assertThat(result.flagMetadata).containsEntry(EVALUATIONS_POLICY_METADATA_KEY, "NONE")
-        assertThat(result.flagMetadata).containsEntry(EXPOSURES_POLICY_METADATA_KEY, "NONE")
+        assertThat(result.flagMetadata).containsEntry(DatadogEvaluationMetadata.EVALUATIONS_POLICY, "NONE")
+        assertThat(result.flagMetadata).containsEntry(DatadogEvaluationMetadata.EXPOSURES_POLICY, "NONE")
     }
 
     @Test

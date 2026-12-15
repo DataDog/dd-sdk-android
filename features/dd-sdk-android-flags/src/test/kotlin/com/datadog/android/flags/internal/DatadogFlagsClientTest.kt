@@ -20,7 +20,7 @@ import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.EvaluationContextOutcomeCallback
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
-import com.datadog.android.flags.internal.model.EVALUATION_TIMESTAMP_METADATA_KEY
+import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.model.VariationType
@@ -808,12 +808,13 @@ internal class DatadogFlagsClientTest {
 
         // Then
         assertThat(result.value).isTrue()
-        assertThat(result.flagMetadata).containsEntry(EVALUATION_TIMESTAMP_METADATA_KEY, fakeTimestampMs.toDouble())
+        assertThat(result.flagMetadata)
+            .containsEntry(DatadogEvaluationMetadata.EVALUATION_TIMESTAMP, fakeTimestampMs.toDouble())
         assertThat(repeatedResult.flagMetadata)
-            .containsEntry(EVALUATION_TIMESTAMP_METADATA_KEY, (fakeTimestampMs + 1).toDouble())
+            .containsEntry(DatadogEvaluationMetadata.EVALUATION_TIMESTAMP, (fakeTimestampMs + 1).toDouble())
         assertThat(missing.errorCode).isEqualTo(ErrorCode.FLAG_NOT_FOUND)
         assertThat(missing.flagMetadata)
-            .containsEntry(EVALUATION_TIMESTAMP_METADATA_KEY, (fakeTimestampMs + 2).toDouble())
+            .containsEntry(DatadogEvaluationMetadata.EVALUATION_TIMESTAMP, (fakeTimestampMs + 2).toDouble())
         assertThat(missing.flagMetadata).containsEntry(
             "__dd_telemetry_policy.evaluations",
             if (enabled) "ANONYMOUS" else "PSEUDONYMOUS"

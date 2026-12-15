@@ -22,16 +22,12 @@ import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKeyCach
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
-import com.datadog.android.flags.internal.model.DO_LOG_METADATA_KEY
-import com.datadog.android.flags.internal.model.EVALUATION_TIMESTAMP_METADATA_KEY
-import com.datadog.android.flags.internal.model.OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY
+import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
 import com.datadog.android.flags.internal.model.PUBLIC_HOOK_FEATURE_METADATA_PREFIX
 import com.datadog.android.flags.internal.model.PrecomputedFlag
-import com.datadog.android.flags.internal.model.SERIAL_ID_METADATA_KEY
 import com.datadog.android.flags.internal.model.SplitFeatureDestinations
 import com.datadog.android.flags.internal.model.TelemetryPolicyMetadata
 import com.datadog.android.flags.internal.model.TelemetryPolicyResolver
-import com.datadog.android.flags.internal.model.VALUE_TYPE_METADATA_KEY
 import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.ErrorCode
@@ -680,11 +676,12 @@ internal class DatadogFlagsClient(
         if (precomputedFlag.allocationKey.isNotBlank()) {
             metadata["allocationKey"] = precomputedFlag.allocationKey
         }
-        metadata[DO_LOG_METADATA_KEY] = precomputedFlag.doLog
-        metadata[VALUE_TYPE_METADATA_KEY] = precomputedFlag.variationType
-        precomputedFlag.serialId?.let { metadata[SERIAL_ID_METADATA_KEY] = it }
-        metadata[OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY] = observeFullEvaluationData
-        metadata[EVALUATION_TIMESTAMP_METADATA_KEY] = featureSdkCore.timeProvider.getDeviceTimestampMillis().toDouble()
+        metadata[DatadogEvaluationMetadata.DO_LOG] = precomputedFlag.doLog
+        metadata[DatadogEvaluationMetadata.VALUE_TYPE] = precomputedFlag.variationType
+        precomputedFlag.serialId?.let { metadata[DatadogEvaluationMetadata.SERIAL_ID] = it }
+        metadata[DatadogEvaluationMetadata.OBSERVE_FULL_EVALUATION_DATA] = observeFullEvaluationData
+        metadata[DatadogEvaluationMetadata.EVALUATION_TIMESTAMP] =
+            featureSdkCore.timeProvider.getDeviceTimestampMillis().toDouble()
         TelemetryPolicyMetadata.writeTo(
             metadata,
             TelemetryPolicyResolver.resolve(
@@ -716,8 +713,9 @@ internal class DatadogFlagsClient(
         errorCode = errorCode,
         errorMessage = "Flag '$flagKey': $errorMessage",
         flagMetadata = mutableMapOf<String, Any>(
-            OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY to observeFullEvaluationData,
-            EVALUATION_TIMESTAMP_METADATA_KEY to featureSdkCore.timeProvider.getDeviceTimestampMillis().toDouble()
+            DatadogEvaluationMetadata.OBSERVE_FULL_EVALUATION_DATA to observeFullEvaluationData,
+            DatadogEvaluationMetadata.EVALUATION_TIMESTAMP to
+                featureSdkCore.timeProvider.getDeviceTimestampMillis().toDouble()
         ).also { metadata ->
             TelemetryPolicyMetadata.writeTo(
                 metadata,
