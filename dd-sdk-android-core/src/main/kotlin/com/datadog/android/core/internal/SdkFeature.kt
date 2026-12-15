@@ -20,6 +20,7 @@ import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
 import com.datadog.android.api.storage.datastore.DataStoreHandler
+import com.datadog.android.core.configuration.BatchSize
 import com.datadog.android.core.configuration.UploadSchedulerStrategy
 import com.datadog.android.core.internal.configuration.DataUploadConfiguration
 import com.datadog.android.core.internal.data.upload.DataFlusher
@@ -111,7 +112,8 @@ internal class SdkFeature(
         }
 
         if (wrappedFeature is StorageBackedFeature) {
-            val uploadFrequency = coreFeature.uploadFrequency
+            val uploadFrequency = readFeatureOverride { wrappedFeature.uploadFrequency } ?: coreFeature.uploadFrequency
+            val batchSize = readFeatureOverride { wrappedFeature.batchSize } ?: coreFeature.batchSize
             val batchProcessingLevel = coreFeature.batchProcessingLevel
 
             val dataUploadConfiguration = DataUploadConfiguration(
@@ -122,6 +124,7 @@ internal class SdkFeature(
                 ?: DefaultUploadSchedulerStrategy(dataUploadConfiguration)
             storage = prepareStorage(
                 dataUploadConfiguration,
+                batchSize,
                 wrappedFeature,
                 context,
                 instanceId,
@@ -313,8 +316,24 @@ internal class SdkFeature(
 
     // region Feature setup
 
+    // A feature built against an SDK version without the override members throws here.
+    private fun <T : Any> readFeatureOverride(read: () -> T?): T? {
+        return try {
+            read()
+        } catch (e: AbstractMethodError) {
+            internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.MAINTAINER,
+                { FEATURE_OVERRIDE_UNAVAILABLE.format(Locale.US, wrappedFeature.name) },
+                e
+            )
+            null
+        }
+    }
+
     private fun prepareStorage(
         dataUploadConfiguration: DataUploadConfiguration?,
+        batchSize: BatchSize,
         wrappedFeature: StorageBackedFeature,
         context: Context,
         instanceId: String,
@@ -322,7 +341,7 @@ internal class SdkFeature(
     ): Storage {
         val storageConfiguration = wrappedFeature.storageConfiguration
         return if (persistenceStrategyFactory == null) {
-            val recentDelayMs = coreFeature.batchSize.windowDurationMs
+            val recentDelayMs = batchSize.windowDurationMs
             val filePersistenceConfig = coreFeature.buildFilePersistenceConfig().copy(
                 maxBatchSize = storageConfiguration.maxBatchSize,
                 maxItemSize = storageConfiguration.maxItemSize,
@@ -469,6 +488,8 @@ internal class SdkFeature(
     companion object {
         const val NO_EVENT_RECEIVER =
             "Feature \"%s\" has no event receiver registered, ignoring event."
+        internal const val FEATURE_OVERRIDE_UNAVAILABLE =
+            "Feature \"%s\" was built against an older SDK version, using the SDK-wide upload settings."
         internal const val TRACK_NAME = "track"
         internal const val METER_NAME = "dd-sdk-android"
         internal const val BATCH_COUNT_METRIC_NAME = "android.benchmark.batch_count"

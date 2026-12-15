@@ -8,6 +8,10 @@ package com.datadog.android.api.feature
 
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
+import com.datadog.android.core.configuration.BatchSize
+import com.datadog.android.core.configuration.Configuration
+import com.datadog.android.core.configuration.UploadFrequency
+import com.datadog.android.core.configuration.UploadSchedulerStrategy
 
 /**
  * Interface to be implemented by the feature, which requires storage, to be
@@ -26,4 +30,21 @@ interface StorageBackedFeature : Feature {
      * called before [Feature.onInitialize].
      */
     val storageConfiguration: FeatureStorageConfiguration
+
+    /**
+     * Provides the batch size to use for this feature instead of the one set with
+     * [Configuration.Builder.setBatchSize]. Returns null to use the SDK-wide value. Will be
+     * called before [Feature.onInitialize].
+     */
+    val batchSize: BatchSize?
+        get() = null
+
+    /**
+     * Provides the upload frequency to use for this feature instead of the one set with
+     * [Configuration.Builder.setUploadFrequency]. Returns null to use the SDK-wide value. An
+     * [UploadSchedulerStrategy] set with [Configuration.Builder.setUploadSchedulerStrategy]
+     * still takes precedence. Will be called before [Feature.onInitialize].
+     */
+    val uploadFrequency: UploadFrequency?
+        get() = null
 }

@@ -11,6 +11,8 @@ import android.content.pm.ApplicationInfo
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.core.configuration.BatchSize
+import com.datadog.android.core.configuration.UploadFrequency
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
@@ -92,6 +94,18 @@ internal class FlagsFeatureTest {
             sdkCore = mockSdkCore,
             flagsConfiguration = FlagsConfiguration.Builder().build()
         )
+    }
+
+    @Test
+    fun `M upload exposures with small batches W batchSize`() {
+        // When / Then
+        assertThat(testedFeature.batchSize).isEqualTo(BatchSize.SMALL)
+    }
+
+    @Test
+    fun `M upload exposures frequently W uploadFrequency`() {
+        // When / Then
+        assertThat(testedFeature.uploadFrequency).isEqualTo(UploadFrequency.FREQUENT)
     }
 
     @ParameterizedTest
