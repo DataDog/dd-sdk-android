@@ -124,6 +124,20 @@ internal fun ErrorCode.toOpenFeatureErrorCode(): OpenFeatureErrorCode = when (th
         OpenFeatureErrorCode.TYPE_MISMATCH
 }
 
+/**
+ * Converts an OpenFeature [OpenFeatureErrorCode] to a Datadog [ErrorCode].
+ */
+internal fun OpenFeatureErrorCode.toDatadogErrorCode(): ErrorCode = when (this) {
+    OpenFeatureErrorCode.PROVIDER_NOT_READY -> ErrorCode.PROVIDER_NOT_READY
+    OpenFeatureErrorCode.FLAG_NOT_FOUND -> ErrorCode.FLAG_NOT_FOUND
+    OpenFeatureErrorCode.PARSE_ERROR -> ErrorCode.PARSE_ERROR
+    OpenFeatureErrorCode.TYPE_MISMATCH -> ErrorCode.TYPE_MISMATCH
+    OpenFeatureErrorCode.INVALID_CONTEXT -> ErrorCode.INVALID_CONTEXT
+    OpenFeatureErrorCode.TARGETING_KEY_MISSING,
+    OpenFeatureErrorCode.PROVIDER_FATAL,
+    OpenFeatureErrorCode.GENERAL -> ErrorCode.GENERAL
+}
+
 private const val ASSIGNMENT_TOKEN_ATTRIBUTE = "dd_assignment_token"
 private const val EXPERIMENTATION_OPT_OUT_ATTRIBUTE = "dd_experimentation_opt_out_at"
 private const val INVALID_ASSIGNMENT_TOKEN_SENTINEL = "\u0000"

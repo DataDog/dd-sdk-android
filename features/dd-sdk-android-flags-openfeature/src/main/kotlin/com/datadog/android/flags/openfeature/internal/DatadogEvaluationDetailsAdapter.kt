@@ -10,11 +10,10 @@ import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
 import com.datadog.android.flags.internal.model.DatadogFlagEvaluationDetails
 import com.datadog.android.flags.internal.model.FlagValueType
 import com.datadog.android.flags.internal.model.TelemetryPolicyMetadata
-import com.datadog.android.flags.model.ErrorCode
+import com.datadog.android.flags.openfeature.internal.adapters.toDatadogErrorCode
 import dev.openfeature.kotlin.sdk.EvaluationMetadata
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
 import dev.openfeature.kotlin.sdk.Value
-import dev.openfeature.kotlin.sdk.exceptions.ErrorCode as OpenFeatureErrorCode
 
 /** Normalizes the root OpenFeature result at the Datadog artifact boundary. */
 internal fun <T : Any> FlagEvaluationDetails<T>.toDatadogFlagEvaluationDetails(
@@ -75,15 +74,4 @@ private fun readValueType(raw: String?, value: Any): FlagValueType? = when (raw?
         is Value.Structure, is Value.List, is Map<*, *>, is List<*> -> FlagValueType.OBJECT
         else -> null
     }
-}
-
-private fun OpenFeatureErrorCode.toDatadogErrorCode(): ErrorCode = when (this) {
-    OpenFeatureErrorCode.PROVIDER_NOT_READY -> ErrorCode.PROVIDER_NOT_READY
-    OpenFeatureErrorCode.FLAG_NOT_FOUND -> ErrorCode.FLAG_NOT_FOUND
-    OpenFeatureErrorCode.PARSE_ERROR -> ErrorCode.PARSE_ERROR
-    OpenFeatureErrorCode.TYPE_MISMATCH -> ErrorCode.TYPE_MISMATCH
-    OpenFeatureErrorCode.INVALID_CONTEXT -> ErrorCode.INVALID_CONTEXT
-    OpenFeatureErrorCode.TARGETING_KEY_MISSING,
-    OpenFeatureErrorCode.PROVIDER_FATAL,
-    OpenFeatureErrorCode.GENERAL -> ErrorCode.GENERAL
 }
