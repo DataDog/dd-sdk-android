@@ -760,6 +760,44 @@ internal class DbTextDetectorTest {
     }
 
     @Test
+    fun `M queue idle cleanup W detectTextRegions() {the next request is rejected as a detection ends}`() {
+        // Given
+        givenExecutorQueues()
+        val testedDetector = createDetector()
+        testedDetector.detectTextRegions(mockBitmap) {}
+        whenever(mockExecutor.execute(any())) doAnswer {
+            runQueued()
+            throw RejectedExecutionException()
+        }
+
+        // When
+        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        assertThat(scheduled).hasSize(1)
+    }
+
+    @Test
+    fun `M retry idle cleanup W detectTextRegions() {a request is rejected as the idle check runs}`() {
+        // Given
+        val testedDetector = createDetector()
+        testedDetector.detectTextRegions(mockBitmap) {}
+        whenever(mockExecutor.execute(any())) doAnswer {
+            scheduled.removeAt(0).run()
+            throw RejectedExecutionException()
+        }
+
+        // When
+        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
+        scheduled.single().run()
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        verify(mockFinder).close()
+    }
+
+    @Test
     fun `M make a new finder W detectTextRegions() {after the idle close}`() {
         // Given
         var made = 0

@@ -35,7 +35,8 @@ import java.util.concurrent.TimeUnit
  * [TextDetectionExtensionSupport] binds its detector per core so each core logs failures once.
  *
  * After [idleReleaseMs] of inactivity, the finder can close and reload on demand. The detector keeps one
- * idle check queued and lets it run, since cancelling executor tasks is reported as an error. [release]
+ * idle check queued and lets it run, since cancelling executor tasks is reported as an error.
+ * Checks reschedule while a request holds a slot or a newer detection has ended. [release]
  * stops admission before executor shutdown and queues the final model cleanup.
  */
 @Suppress("TooManyFunctions") // Small steps of one detector: its lifecycle, its idle release and its failures.
@@ -85,13 +86,20 @@ internal class DbTextDetector(
         synchronized(admissionLock) {
             if (released || executor.isShutdown || inFlight >= maxInFlight) return@synchronized false
             inFlight++
-            post { detect(bitmap, onComplete) }
-            true
+            if (post { detect(bitmap, onComplete) }) {
+                true
+            } else {
+                inFlight--
+                false
+            }
         }
 
-    private fun post(task: Runnable) {
-        @Suppress("UnsafeThirdPartyFunctionCall") // Non-null task; SDK shutdown follows serialized release.
+    private fun post(task: Runnable): Boolean = try {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Non-null task; rejection is handled here.
         executor.execute(task)
+        true
+    } catch (@Suppress("SwallowedException") e: RejectedExecutionException) {
+        false
     }
 
     private fun detect(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
@@ -190,10 +198,10 @@ internal class DbTextDetector(
         null
     }
 
-    // A detection that ends restarts the time, and only the last one to end leaves the network idle.
+    // Each completed detection restarts the idle period.
     private fun armIdleRelease() {
         detectionsEnded++
-        if (!idleCheckQueued && finder != null && !hasInFlightRequests()) queueIdleCheck()
+        if (!idleCheckQueued && finder != null) queueIdleCheck()
     }
 
     private fun hasInFlightRequests(): Boolean = synchronized(admissionLock) { inFlight > 0 }
@@ -213,12 +221,12 @@ internal class DbTextDetector(
         }
     }
 
-    // A request that is queued or running holds a slot, so the network is never closed under one, and arms the next
-    // check when it ends. A detection that ended after this check was queued starts the time again.
+    // A rejected request can hold a slot briefly and release it without completing a detection on the executor.
+    // Keep checking while a slot is held, and restart the idle period if another detection has finished.
     private fun releaseIfIdle(endedWhenQueued: Long) {
         idleCheckQueued = false
-        if (finder == null || hasInFlightRequests()) return
-        if (detectionsEnded == endedWhenQueued) closeFinder() else queueIdleCheck()
+        if (finder == null) return
+        if (!hasInFlightRequests() && detectionsEnded == endedWhenQueued) closeFinder() else queueIdleCheck()
     }
 
     private fun closeFinder() {
