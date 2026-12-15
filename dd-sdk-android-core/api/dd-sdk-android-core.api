@@ -473,15 +473,13 @@ public final class com/datadog/android/api/feature/FeatureSdkCore$DefaultImpls {
 }
 
 public abstract interface class com/datadog/android/api/feature/StorageBackedFeature : com/datadog/android/api/feature/Feature {
-	public abstract fun getBatchSize ()Lcom/datadog/android/core/configuration/BatchSize;
 	public abstract fun getRequestFactory ()Lcom/datadog/android/api/net/RequestFactory;
 	public abstract fun getStorageConfiguration ()Lcom/datadog/android/api/storage/FeatureStorageConfiguration;
-	public abstract fun getUploadFrequency ()Lcom/datadog/android/core/configuration/UploadFrequency;
 }
 
-public final class com/datadog/android/api/feature/StorageBackedFeature$DefaultImpls {
-	public static fun getBatchSize (Lcom/datadog/android/api/feature/StorageBackedFeature;)Lcom/datadog/android/core/configuration/BatchSize;
-	public static fun getUploadFrequency (Lcom/datadog/android/api/feature/StorageBackedFeature;)Lcom/datadog/android/core/configuration/UploadFrequency;
+public abstract interface class com/datadog/android/api/feature/UploadTimingOverride {
+	public abstract fun getBatchSize ()Lcom/datadog/android/core/configuration/BatchSize;
+	public abstract fun getUploadFrequency ()Lcom/datadog/android/core/configuration/UploadFrequency;
 }
 
 public abstract interface class com/datadog/android/api/instrumentation/network/ExtendedRequestInfo {

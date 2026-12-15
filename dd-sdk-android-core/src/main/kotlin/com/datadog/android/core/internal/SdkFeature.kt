@@ -17,6 +17,7 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureEventReceiver
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.StorageBackedFeature
+import com.datadog.android.api.feature.UploadTimingOverride
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
 import com.datadog.android.api.storage.datastore.DataStoreHandler
@@ -112,8 +113,9 @@ internal class SdkFeature(
         }
 
         if (wrappedFeature is StorageBackedFeature) {
-            val uploadFrequency = readFeatureOverride { wrappedFeature.uploadFrequency } ?: coreFeature.uploadFrequency
-            val batchSize = readFeatureOverride { wrappedFeature.batchSize } ?: coreFeature.batchSize
+            val uploadTimingOverride = wrappedFeature as? UploadTimingOverride
+            val uploadFrequency = uploadTimingOverride?.uploadFrequency ?: coreFeature.uploadFrequency
+            val batchSize = uploadTimingOverride?.batchSize ?: coreFeature.batchSize
             val batchProcessingLevel = coreFeature.batchProcessingLevel
 
             val dataUploadConfiguration = DataUploadConfiguration(
@@ -316,21 +318,6 @@ internal class SdkFeature(
 
     // region Feature setup
 
-    // A feature built against an SDK version without the override members throws here.
-    private fun <T : Any> readFeatureOverride(read: () -> T?): T? {
-        return try {
-            read()
-        } catch (e: AbstractMethodError) {
-            internalLogger.log(
-                InternalLogger.Level.WARN,
-                InternalLogger.Target.MAINTAINER,
-                { FEATURE_OVERRIDE_UNAVAILABLE.format(Locale.US, wrappedFeature.name) },
-                e
-            )
-            null
-        }
-    }
-
     private fun prepareStorage(
         dataUploadConfiguration: DataUploadConfiguration?,
         batchSize: BatchSize,
@@ -488,8 +475,6 @@ internal class SdkFeature(
     companion object {
         const val NO_EVENT_RECEIVER =
             "Feature \"%s\" has no event receiver registered, ignoring event."
-        internal const val FEATURE_OVERRIDE_UNAVAILABLE =
-            "Feature \"%s\" was built against an older SDK version, using the SDK-wide upload settings."
         internal const val TRACK_NAME = "track"
         internal const val METER_NAME = "dd-sdk-android"
         internal const val BATCH_COUNT_METRIC_NAME = "android.benchmark.batch_count"
