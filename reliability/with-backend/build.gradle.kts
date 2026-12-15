@@ -68,6 +68,12 @@ dependencies {
     }
     implementation(libs.kotlinRuntime)
 
+    constraints {
+        implementation(libs.jetbrainsAnnotations) {
+            because("Instrumentation tests share the app's resolved runtime versions")
+        }
+    }
+
     // Testing
     androidTestImplementation(libs.assertJ)
     androidTestImplementation(libs.bundles.integrationTests)
