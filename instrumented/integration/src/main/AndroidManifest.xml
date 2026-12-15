@@ -48,6 +48,10 @@
             android:name=".telemetry.TelemetryPlaygroundActivity"
             android:label="@string/activity_telemetry_end_to_end"
             android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".sessionreplay.RotationReplayActivity" />
+        <activity
+            android:name=".sessionreplay.InPlaceRotationReplayActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <activity
             android:name=".sessionreplay.SessionReplayPlaygroundActivity"
             android:label="@string/session_replay_end_to_end"

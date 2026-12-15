@@ -21,7 +21,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
-import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.argumentCaptor
@@ -40,8 +39,6 @@ import java.util.concurrent.ExecutorService
 @ForgeConfiguration(ForgeConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 internal class SnapshotOrchestrationIntegrationTest {
-
-    @Mock lateinit var mockOrientationProvider: OrientationProvider
 
     @Test
     fun `M write completed snapshot W onDraw() { draw signal traverses orchestration boundary }`(
@@ -83,7 +80,6 @@ internal class SnapshotOrchestrationIntegrationTest {
         private val completionQueue = SnapshotCompletionQueue(
             executorService = mockExecutor,
             processor = DefaultSnapshotCompletionProcessor(
-                orientationProvider = mockOrientationProvider,
                 rumContextProvider = mockRumContextProvider,
                 recordWriter = mockWriter,
                 internalLogger = mock()

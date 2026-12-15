@@ -205,8 +205,8 @@ internal class CompositionBatchRecoveryTest {
     ): List<MobileSegment.MobileRecord> {
         val mutation = checkNotNull(CapturedSnapshotDiffer.diff(previous, current))
         val treeRecord = (mapper.mapMutation(mutation, previous) as CaptureWireMappingResult.Success).value
-        val wireframes = checkNotNull(mapper.mapWireframeMutation(previous, current))
-        return listOf(wireframes, treeRecord)
+        val wireframes = mapper.mapWireframeMutation(previous, current) as CaptureWireMappingResult.Success
+        return listOf(checkNotNull(wireframes.value), treeRecord)
     }
 
     private fun newRecovery() = CompositionBatchRecovery(

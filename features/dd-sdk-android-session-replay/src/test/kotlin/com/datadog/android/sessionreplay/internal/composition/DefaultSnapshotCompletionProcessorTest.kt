@@ -358,7 +358,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
     }
 
     @Test
-    fun `M emit a full snapshot W process { orientation changed since last accepted }`(
+    fun `M emit a viewport resize before the delta W process() { rotated view }`(
         @StringForgery fakeApplicationId: String,
         @StringForgery fakeSessionId: String,
         forge: Forge
@@ -366,44 +366,22 @@ internal class DefaultSnapshotCompletionProcessorTest {
         // Given
         val tree = forge.aCompositionTestTree()
         val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
-        whenever(fixture.wireMapper.mapFullSnapshot(any()))
-            .thenReturn(CaptureWireMappingResult.Success(mock()))
-
-        // When
-        fixture.processor.process(fixture.capture(tree.snapshot))
-        fixture.orientationProvider.orientation = fixture.orientationProvider.orientation + 1
-        fixture.processor.process(fixture.capture(tree.snapshot))
-
-        // Then
-        verify(fixture.wireMapper, times(2)).mapFullSnapshot(tree.snapshot)
-        verify(fixture.wireMapper, never()).mapMutation(any(), any())
-        verifyNoInteractions(mockDiffSnapshots)
-    }
-
-    @Test
-    fun `M emit a viewport resize record ahead of the full snapshot W process { orientation changed }`(
-        @StringForgery fakeApplicationId: String,
-        @StringForgery fakeSessionId: String,
-        forge: Forge
-    ) {
-        // Given
-        val tree = forge.aCompositionTestTree()
-        val rotatedViewport = tree.snapshot.viewportSize.copy(width = tree.snapshot.viewportSize.width + 1)
-        val rotatedSnapshot = tree.snapshot.copy(viewportSize = rotatedViewport)
-        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        val firstViewportSize = tree.snapshot.viewportSize
+        val rotatedViewportSize = CapturedViewportSize(firstViewportSize.height + 1L, firstViewportSize.width)
+        val rotatedSnapshot = tree.snapshot.copy(viewportSize = rotatedViewportSize)
         val firstFullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
-        val secondFullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
+        val rotationDelta = mock<MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord>()
         whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
             .thenReturn(CaptureWireMappingResult.Success(firstFullRecord))
-        whenever(fixture.wireMapper.mapFullSnapshot(rotatedSnapshot))
-            .thenReturn(CaptureWireMappingResult.Success(secondFullRecord))
+        whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
+            .thenReturn(CaptureWireMappingResult.Success(rotationDelta))
 
         // When
         fixture.processor.process(fixture.capture(tree.snapshot))
-        fixture.orientationProvider.orientation = fixture.orientationProvider.orientation + 1
         fixture.processor.process(fixture.capture(rotatedSnapshot))
 
         // Then
+        verify(fixture.wireMapper, never()).mapFullSnapshot(rotatedSnapshot)
         verify(fixture.writer).write(
             eq(
                 EnrichedRecord(
@@ -425,16 +403,53 @@ internal class DefaultSnapshotCompletionProcessorTest {
                         MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
                             timestamp = rotatedSnapshot.timestamp,
                             data = MobileSegment.MobileIncrementalData.ViewportResizeData(
-                                width = rotatedViewport.width,
-                                height = rotatedViewport.height
+                                width = rotatedViewportSize.width,
+                                height = rotatedViewportSize.height
                             )
                         ),
-                        secondFullRecord
+                        rotationDelta
                     )
                 )
             ),
             any()
         )
+    }
+
+    @Test
+    fun `M keep viewport resize when falling back to a full snapshot W process() { invalid wireframe delta }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val viewport = tree.snapshot.viewportSize
+        val rotated = tree.snapshot.copy(viewportSize = CapturedViewportSize(viewport.height + 1, viewport.width))
+        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        val fakeFullSnapshot = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
+        whenever(
+            fixture.wireMapper.mapFullSnapshot(any())
+        ).thenReturn(CaptureWireMappingResult.Success(fakeFullSnapshot))
+        whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
+            .thenReturn(CaptureWireMappingResult.Success(mock()))
+        whenever(fixture.wireMapper.mapWireframeMutation(tree.snapshot, rotated))
+            .thenReturn(CaptureWireMappingResult.Invalid(emptyList()))
+        fixture.processor.process(fixture.capture(tree.snapshot))
+
+        // When
+        fixture.processor.process(fixture.capture(rotated))
+
+        // Then
+        val writes = argumentCaptor<EnrichedRecord>()
+        verify(fixture.writer, times(2)).write(writes.capture(), any())
+        val resize = MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
+            timestamp = rotated.timestamp,
+            data = MobileSegment.MobileIncrementalData.ViewportResizeData(
+                rotated.viewportSize.width,
+                rotated.viewportSize.height
+            )
+        )
+        assertThat(writes.secondValue.records).containsExactly(resize, fakeFullSnapshot)
     }
 
     @ParameterizedTest
@@ -703,10 +718,6 @@ internal class DefaultSnapshotCompletionProcessorTest {
         )
     }
 
-    private class FakeOrientationProvider(var orientation: Int = 1) : OrientationProvider {
-        override fun currentOrientation(): Int = orientation
-    }
-
     private class FakeClock(var nowNs: Long = 0L) : CaptureTimeProvider {
         override fun elapsedRealtimeNanos(): Long = nowNs
     }
@@ -733,14 +744,12 @@ internal class DefaultSnapshotCompletionProcessorTest {
                 Unit
             }
         }
-        val orientationProvider = FakeOrientationProvider()
         val clock = FakeClock()
         val rumContextProvider: RumContextProvider = mock()
         val processor = DefaultSnapshotCompletionProcessor(
             rumContextProvider = rumContextProvider,
             recordWriter = writer,
             internalLogger = internalLogger,
-            orientationProvider = orientationProvider,
             wireMapper = wireMapper,
             diffSnapshots = mockDiffSnapshots,
             embeddedContentSlotRegistry = embeddedContentSlotRegistry
