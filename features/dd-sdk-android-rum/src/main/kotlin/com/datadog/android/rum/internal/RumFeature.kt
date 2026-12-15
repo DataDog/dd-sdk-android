@@ -1017,7 +1017,7 @@ internal class RumFeature(
         val appStartupActivityPredicate: AppStartupActivityPredicate,
         val viewEventWriteConfig: ViewEventWriteConfig,
         val timeseriesConfiguration: TimeseriesConfiguration?,
-        val reportsAppDisplayInitializedManually: Boolean = false
+        val reportsAppDisplayInitializedManually: Boolean
     )
 
     internal companion object {
@@ -1073,7 +1073,8 @@ internal class RumFeature(
             insightsCollector = NoOpInsightsCollector(),
             appStartupActivityPredicate = DefaultAppStartupActivityPredicate,
             viewEventWriteConfig = ViewEventWriteConfig.FullViewOnlyAtStart,
-            timeseriesConfiguration = null
+            timeseriesConfiguration = null,
+            reportsAppDisplayInitializedManually = false
         )
 
         internal const val EVENT_MESSAGE_PROPERTY = "message"
