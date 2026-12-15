@@ -1755,6 +1755,7 @@ internal class SemanticsUtilsTest {
                 stubMask,
                 stubPainter,
                 mockSemanticsNode,
+                mockModifierInfo,
                 fakeAlpha8ContentScale,
                 mockInternalLogger
             )
@@ -1787,6 +1788,7 @@ internal class SemanticsUtilsTest {
                 stubMask,
                 stubPainter,
                 mockSemanticsNode,
+                mockModifierInfo,
                 fakeAlpha8ContentScale,
                 mockInternalLogger
             )
@@ -1866,6 +1868,7 @@ internal class SemanticsUtilsTest {
                 stubMask,
                 stubPainter,
                 mockSemanticsNode,
+                mockModifierInfo,
                 fakeAlpha8ContentScale,
                 mockInternalLogger
             )
@@ -1895,6 +1898,7 @@ internal class SemanticsUtilsTest {
                 stubMask,
                 stubPainter,
                 mockSemanticsNode,
+                mockModifierInfo,
                 fakeAlpha8ContentScale,
                 mockInternalLogger
             )
@@ -1910,6 +1914,59 @@ internal class SemanticsUtilsTest {
         // Then
         assertThat(result?.bitmap).isSameAs(mockSnapshot)
         assertThat(result?.isContextualImage).isTrue()
+    }
+
+    @Test
+    fun `M return painter snapshot W resolveSemanticsPainter { bitmap painter }`(forge: Forge) {
+        // Given
+        val mockSnapshot = mock<Bitmap>()
+        val fakeBitmap = stubImagePainter(
+            PainterKind.LOCAL_BITMAP,
+            aSmallSidePx(forge),
+            aSmallSidePx(forge)
+        )
+        val stubPainter = checkNotNull(mockReflectionUtils.getLocalImagePainter(mockModifier))
+        whenever(
+            mockPainterSnapshotResolver.resolveSnapshot(
+                fakeBitmap,
+                stubPainter,
+                mockSemanticsNode,
+                mockModifierInfo,
+                null,
+                mockInternalLogger
+            )
+        ) doReturn mockSnapshot
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_NONE,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result?.bitmap).isSameAs(mockSnapshot)
+    }
+
+    @Test
+    fun `M skip painter snapshot W resolveSemanticsPainter { MASK_ALL, bitmap painter }`(forge: Forge) {
+        // Given
+        val fakeBitmap = stubImagePainter(
+            PainterKind.LOCAL_BITMAP,
+            aSmallSidePx(forge),
+            aSmallSidePx(forge)
+        )
+
+        // When
+        val result = testedSemanticsUtils.resolveSemanticsPainter(
+            mockSemanticsNode,
+            ImagePrivacy.MASK_ALL,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result?.bitmap).isSameAs(fakeBitmap)
+        verifyNoInteractions(mockPainterSnapshotResolver)
     }
 
     private fun aLargeSidePx(forge: Forge): Int =

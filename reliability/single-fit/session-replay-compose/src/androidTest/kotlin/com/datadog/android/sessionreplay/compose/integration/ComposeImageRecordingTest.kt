@@ -11,6 +11,7 @@ import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.Build
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.compose.foundation.Image
@@ -20,19 +21,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.Icon
+import androidx.compose.material.LocalContentColor
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.isDebugInspectorInfoEnabled
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,6 +55,7 @@ import com.datadog.android.sessionreplay.model.MobileSegment
 import fr.xgouchet.elmyr.junit4.ForgeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import android.graphics.Color as AndroidColor
@@ -187,6 +200,78 @@ internal class ComposeImageRecordingTest {
         } finally {
             isDebugInspectorInfoEnabled = previousInspectorFlag
         }
+    }
+
+    @Test
+    fun `M_keepTintInDistinctResources_W_map_materialIconsOfSharedAlpha8Bitmap`() {
+        val image = squareBitmap(Bitmap.Config.ALPHA_8).asImageBitmap()
+
+        assertRecordedTints(composeTestRule, listOf(Color.Blue, Color.Red)) {
+            Icon(image, "explicit", Modifier.size(32.dp), tint = Color.Blue)
+            CompositionLocalProvider(LocalContentColor provides Color.Red) {
+                Icon(image, "themed", Modifier.size(32.dp))
+            }
+        }
+    }
+
+    @Test
+    fun `M_keepTintInDistinctResources_W_map_imageAndIconOfSharedArgbBitmap`() {
+        val image = squareBitmap(Bitmap.Config.ARGB_8888).asImageBitmap()
+
+        assertRecordedTints(composeTestRule, listOf(Color.Blue, Color.Red)) {
+            Image(image, "image", Modifier.size(32.dp), colorFilter = ColorFilter.tint(Color.Blue))
+            Icon(image, "icon", Modifier.size(32.dp), tint = Color.Red)
+        }
+    }
+
+    @Test
+    fun `M_keepTintInDistinctResources_W_map_imageAndIconOfVector`() {
+        // No wireframe is recorded for a vector painter on API 23, whichever Compose version draws it.
+        assumeTrue(Build.VERSION.SDK_INT > Build.VERSION_CODES.M)
+        val vector = squareVector()
+        val intrinsicTintVector = squareVector(Color.Green)
+
+        assertRecordedTints(composeTestRule, listOf(Color.Blue, Color.Red, Color.Green)) {
+            Image(
+                rememberVectorPainter(vector),
+                "image",
+                Modifier.size(32.dp),
+                colorFilter = ColorFilter.tint(Color.Blue)
+            )
+            Icon(vector, "icon", Modifier.size(32.dp), tint = Color.Red)
+            Image(rememberVectorPainter(intrinsicTintVector), "intrinsic", Modifier.size(32.dp))
+        }
+    }
+
+    @Test
+    fun `M_keepAlpha_W_map_argbBitmapImage`() {
+        val image = squareBitmap(Bitmap.Config.ARGB_8888).asImageBitmap()
+
+        val recorded = recordBitmaps(composeTestRule) { Image(image, "image", Modifier.size(32.dp), alpha = 0.5f) }
+
+        assertEquals(1, recorded.size)
+        assertEquals(127.5, AndroidColor.alpha(recorded[0].centerPixel()).toDouble(), 2.0)
+    }
+
+    @Test
+    fun `M_mirrorAutoMirroredVector_W_map_rtl`() {
+        // No wireframe is recorded for a vector painter on API 23, whichever Compose version draws it.
+        assumeTrue(Build.VERSION.SDK_INT > Build.VERSION_CODES.M)
+        val vector = twoColorVector()
+
+        val recorded = recordBitmaps(composeTestRule) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Image(rememberVectorPainter(vector), "image", Modifier.size(32.dp))
+            }
+        }
+
+        assertEquals(1, recorded.size)
+        val left = recorded[0].getPixel(recorded[0].width / 4, recorded[0].height / 2)
+        val right = recorded[0].getPixel(recorded[0].width * 3 / 4, recorded[0].height / 2)
+        assertSimilar(0, AndroidColor.red(left))
+        assertSimilar(255, AndroidColor.green(left))
+        assertSimilar(255, AndroidColor.red(right))
+        assertSimilar(0, AndroidColor.green(right))
     }
 
     @Test
@@ -349,8 +434,87 @@ internal class ComposeImageRecordingTest {
             assertTrue(testedRecorder.resources.isEmpty())
         }
     }
-
-    // Lossy WebP shifts a solid colour by up to 5 per channel, so keep a margin.
-    private fun assertSimilar(expectedChannel: Int, actualChannel: Int) =
-        assertEquals(expectedChannel.toDouble(), actualChannel.toDouble(), 10.0)
 }
+
+// The helpers below are top level on purpose: Elmyr reflects over the members of the test class with kotlin-reflect,
+// which fails to read the annotations of a @Composable function type on API 23.
+
+private fun squareBitmap(config: Bitmap.Config): Bitmap =
+    Bitmap.createBitmap(32, 32, config).also {
+        Canvas(it).drawRect(8f, 8f, 24f, 24f, Paint().apply { color = AndroidColor.WHITE })
+    }
+
+private fun squareVector(intrinsicTint: Color = Color.Unspecified): ImageVector = ImageVector.Builder(
+    defaultWidth = 32.dp,
+    defaultHeight = 32.dp,
+    viewportWidth = 32f,
+    viewportHeight = 32f,
+    tintColor = intrinsicTint
+).addPath(addPathNodes("M8,8 L24,8 L24,24 L8,24 Z"), fill = SolidColor(Color.White)).build()
+
+// Records one wireframe per tint, in order, and checks that each shows its own tint.
+private fun assertRecordedTints(
+    composeTestRule: ComposeContentTestRule,
+    tints: List<Color>,
+    content: @Composable () -> Unit
+) {
+    // Given
+    val testedRecorder = ComposeRecordingTestFixture(InstrumentationRegistry.getInstrumentation().targetContext)
+    val previousInspectorFlag = isDebugInspectorInfoEnabled
+    isDebugInspectorInfoEnabled = false
+    try {
+        composeTestRule.setContent { Row(Modifier.padding(16.dp).testTag("icons")) { content() } }
+        val node = composeTestRule.onNodeWithTag("icons", useUnmergedTree = true).fetchSemanticsNode()
+
+        // When
+        val wireframes = composeTestRule.runOnIdle { testedRecorder.map(node) }
+
+        // Then
+        assertEquals(tints.size, wireframes.size)
+        assertEquals(tints.size, wireframes.map { it.resourceId }.toSet().size)
+        wireframes.zip(tints).forEach { (wireframe, tint) ->
+            assertEquals(false, wireframe.isEmpty)
+            val recorded = testedRecorder.decode(wireframe)
+            val center = recorded.getPixel(recorded.width / 2, recorded.height / 2)
+            assertSimilar((tint.red * 255).toInt(), AndroidColor.red(center))
+            assertSimilar((tint.green * 255).toInt(), AndroidColor.green(center))
+            assertSimilar((tint.blue * 255).toInt(), AndroidColor.blue(center))
+            assertEquals(255, AndroidColor.alpha(center))
+            assertEquals(0, AndroidColor.alpha(recorded.getPixel(0, 0)))
+        }
+        assertEquals(0, testedRecorder.pendingJobs)
+    } finally {
+        isDebugInspectorInfoEnabled = previousInspectorFlag
+    }
+}
+
+private fun twoColorVector(): ImageVector = ImageVector.Builder(
+    defaultWidth = 32.dp,
+    defaultHeight = 32.dp,
+    viewportWidth = 32f,
+    viewportHeight = 32f,
+    autoMirror = true
+).addPath(addPathNodes("M0,0 L16,0 L16,32 L0,32 Z"), fill = SolidColor(Color.Red))
+    .addPath(addPathNodes("M16,0 L32,0 L32,32 L16,32 Z"), fill = SolidColor(Color.Green))
+    .build()
+
+private fun Bitmap.centerPixel(): Int = getPixel(width / 2, height / 2)
+
+// Records the images under the content and returns what each recorded resource shows.
+private fun recordBitmaps(composeTestRule: ComposeContentTestRule, content: @Composable () -> Unit): List<Bitmap> {
+    val testedRecorder = ComposeRecordingTestFixture(InstrumentationRegistry.getInstrumentation().targetContext)
+    val previousInspectorFlag = isDebugInspectorInfoEnabled
+    isDebugInspectorInfoEnabled = false
+    try {
+        composeTestRule.setContent { Row(Modifier.padding(16.dp).testTag("icons")) { content() } }
+        val node = composeTestRule.onNodeWithTag("icons", useUnmergedTree = true).fetchSemanticsNode()
+        val wireframes = composeTestRule.runOnIdle { testedRecorder.map(node) }
+        return wireframes.map { testedRecorder.decode(it) }
+    } finally {
+        isDebugInspectorInfoEnabled = previousInspectorFlag
+    }
+}
+
+// Lossy WebP shifts a solid colour by up to 5 per channel, so keep a margin.
+private fun assertSimilar(expectedChannel: Int, actualChannel: Int) =
+    assertEquals(expectedChannel.toDouble(), actualChannel.toDouble(), 10.0)
