@@ -100,12 +100,8 @@ class _InternalProxy internal constructor(
             return builder.allowClearTextHttp()
         }
 
-        fun setRemoteConfigurationStoreOnly(builder: Configuration.Builder): Configuration.Builder {
-            return builder.setRemoteConfigurationStoreOnly()
-        }
-
-        fun setRemoteConfigurationApplied(builder: Configuration.Builder, applied: Boolean): Configuration.Builder {
-            return builder.setRemoteConfigurationApplied(applied)
+        fun setRemoteConfigurationStoreOnly(builder: Configuration.Builder, applied: Boolean): Configuration.Builder {
+            return builder.setRemoteConfigurationStoreOnly(applied)
         }
     }
 }

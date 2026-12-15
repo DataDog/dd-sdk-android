@@ -47,9 +47,22 @@ internal constructor(
         val backpressureStrategy: BackPressureStrategy,
         val uploadSchedulerStrategy: UploadSchedulerStrategy?,
         val remoteConfigurationId: String?,
-        val remoteConfigurationStoreOnly: Boolean,
-        val remoteConfigurationApplied: Boolean
+        val remoteConfigurationMode: RemoteConfigurationMode
     )
+
+    /**
+     * How the SDK handles the remote configuration document.
+     */
+    internal sealed interface RemoteConfigurationMode {
+        /** The SDK fetches, stores and applies the document. */
+        data object FetchAndApply : RemoteConfigurationMode
+
+        /**
+         * The SDK fetches and stores the document but never applies it: a cross-platform wrapper does.
+         * @param applied whether the wrapper applied the stored document in this process.
+         */
+        data class StoreOnly(val applied: Boolean) : RemoteConfigurationMode
+    }
 
     // region Builder
 
@@ -321,13 +334,8 @@ internal constructor(
             return this
         }
 
-        internal fun setRemoteConfigurationStoreOnly(): Builder {
-            coreConfig = coreConfig.copy(remoteConfigurationStoreOnly = true)
-            return this
-        }
-
-        internal fun setRemoteConfigurationApplied(applied: Boolean): Builder {
-            coreConfig = coreConfig.copy(remoteConfigurationApplied = applied)
+        internal fun setRemoteConfigurationStoreOnly(applied: Boolean): Builder {
+            coreConfig = coreConfig.copy(remoteConfigurationMode = RemoteConfigurationMode.StoreOnly(applied))
             return this
         }
     }
@@ -365,8 +373,7 @@ internal constructor(
             backpressureStrategy = DEFAULT_BACKPRESSURE_STRATEGY,
             uploadSchedulerStrategy = null,
             remoteConfigurationId = null,
-            remoteConfigurationStoreOnly = false,
-            remoteConfigurationApplied = false
+            remoteConfigurationMode = RemoteConfigurationMode.FetchAndApply
         )
 
         internal const val NETWORK_REQUESTS_TRACKING_FEATURE_NAME = "Network requests"

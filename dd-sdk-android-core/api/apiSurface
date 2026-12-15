@@ -38,8 +38,7 @@ class com.datadog.android._InternalProxy
   fun flushAndShutdownExecutors()
   companion object 
     fun allowClearTextHttp(builder: com.datadog.android.core.configuration.Configuration.Builder): com.datadog.android.core.configuration.Configuration.Builder
-    fun setRemoteConfigurationStoreOnly(builder: com.datadog.android.core.configuration.Configuration.Builder): com.datadog.android.core.configuration.Configuration.Builder
-    fun setRemoteConfigurationApplied(builder: com.datadog.android.core.configuration.Configuration.Builder, applied: Boolean): com.datadog.android.core.configuration.Configuration.Builder
+    fun setRemoteConfigurationStoreOnly(builder: com.datadog.android.core.configuration.Configuration.Builder, applied: Boolean): com.datadog.android.core.configuration.Configuration.Builder
 interface com.datadog.android.api.InternalLogger
   enum Level
     - VERBOSE

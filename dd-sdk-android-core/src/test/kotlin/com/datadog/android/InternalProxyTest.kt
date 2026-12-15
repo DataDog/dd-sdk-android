@@ -171,23 +171,7 @@ internal class InternalProxyTest {
     }
 
     @Test
-    fun `M enable store-only W setRemoteConfigurationStoreOnly()`(
-        @StringForgery fakeClientToken: String,
-        @StringForgery fakeEnv: String
-    ) {
-        // Given
-        val builder = Configuration.Builder(fakeClientToken, fakeEnv)
-
-        // When
-        val result = _InternalProxy.setRemoteConfigurationStoreOnly(builder)
-
-        // Then
-        assertThat(result).isSameAs(builder)
-        assertThat(result.build().coreConfig.remoteConfigurationStoreOnly).isTrue()
-    }
-
-    @Test
-    fun `M set applied flag W setRemoteConfigurationApplied()`(
+    fun `M set store-only mode W setRemoteConfigurationStoreOnly()`(
         @StringForgery fakeClientToken: String,
         @StringForgery fakeEnv: String,
         @BoolForgery fakeApplied: Boolean
@@ -196,15 +180,15 @@ internal class InternalProxyTest {
         val builder = Configuration.Builder(fakeClientToken, fakeEnv)
 
         // When
-        val result = _InternalProxy.setRemoteConfigurationApplied(builder, fakeApplied)
-        val applied = result.build().coreConfig.remoteConfigurationApplied
-        val toggledApplied = _InternalProxy.setRemoteConfigurationApplied(builder, !fakeApplied)
-            .build().coreConfig.remoteConfigurationApplied
+        val result = _InternalProxy.setRemoteConfigurationStoreOnly(builder, fakeApplied)
+        val mode = result.build().coreConfig.remoteConfigurationMode
+        val toggledMode = _InternalProxy.setRemoteConfigurationStoreOnly(builder, !fakeApplied)
+            .build().coreConfig.remoteConfigurationMode
 
         // Then
         assertThat(result).isSameAs(builder)
-        assertThat(applied).isEqualTo(fakeApplied)
-        assertThat(toggledApplied).isEqualTo(!fakeApplied)
+        assertThat(mode).isEqualTo(Configuration.RemoteConfigurationMode.StoreOnly(applied = fakeApplied))
+        assertThat(toggledMode).isEqualTo(Configuration.RemoteConfigurationMode.StoreOnly(applied = !fakeApplied))
     }
 
     @Test
