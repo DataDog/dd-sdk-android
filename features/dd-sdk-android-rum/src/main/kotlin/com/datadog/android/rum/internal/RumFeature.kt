@@ -48,6 +48,7 @@ import com.datadog.android.internal.thread.isMainThread
 import com.datadog.android.internal.utils.asString
 import com.datadog.android.internal.utils.getSystemServiceAs
 import com.datadog.android.internal.utils.loggableStackTrace
+import com.datadog.android.rum.DdRumContentProvider
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumErrorSource
@@ -115,6 +116,7 @@ import com.datadog.android.rum.internal.vitals.FrameStateListener
 import com.datadog.android.rum.internal.vitals.FrameStatesAggregator
 import com.datadog.android.rum.internal.vitals.MemoryVitalReader
 import com.datadog.android.rum.internal.vitals.NoOpVitalMonitor
+import com.datadog.android.rum.internal.vitals.ProcStatusReader
 import com.datadog.android.rum.internal.vitals.VitalMonitor
 import com.datadog.android.rum.internal.vitals.VitalObserver
 import com.datadog.android.rum.internal.vitals.VitalReader
@@ -143,6 +145,7 @@ import com.datadog.android.rum.tracking.TrackingStrategy
 import com.datadog.android.rum.tracking.ViewAttributesProvider
 import com.datadog.android.rum.tracking.ViewTrackingStrategy
 import com.datadog.android.telemetry.model.TelemetryConfigurationEvent
+import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.ScheduledExecutorService
@@ -315,7 +318,7 @@ internal class RumFeature(
 
         configuration.timeseriesConfiguration?.let {
             if (appContext is Application) {
-                initializeTimeseriesCollection(appContext, it)
+                initializeTimeseriesCollection(it)
             } else {
                 sdkCore.internalLogger.logToUser(InternalLogger.Level.WARN) {
                     "Rum feature should have been initialized with android.app.Application context, " +
@@ -333,10 +336,7 @@ internal class RumFeature(
         initialized.set(true)
     }
 
-    private fun initializeTimeseriesCollection(
-        appContext: Application,
-        timeseriesConfiguration: TimeseriesConfiguration
-    ) {
+    private fun initializeTimeseriesCollection(timeseriesConfiguration: TimeseriesConfiguration) {
         val sessionRegistry = CollectedTimeseriesSessionRegistry()
 
         val pipelinesFactory = PipelineFactory(
@@ -346,8 +346,7 @@ internal class RumFeature(
             configuration = timeseriesConfiguration,
             batteryInfoProvider = batteryInfoProvider,
             displayInfoProvider = displayInfoProvider,
-            sessionRegistry = sessionRegistry,
-            totalRamBytes = appContext.readTotalRamBytes(sdkCore.internalLogger) ?: 0L
+            sessionRegistry = sessionRegistry
         )
 
         timeseriesCollector = DefaultTimeseriesCollector(
@@ -732,7 +731,7 @@ internal class RumFeature(
 
         memoryVitalMonitor = AggregatingVitalMonitor()
         initializeVitalMonitor(
-            MemoryVitalReader(internalLogger = sdkCore.internalLogger),
+            MemoryVitalReader(ProcStatusReader(internalLogger = sdkCore.internalLogger)),
             memoryVitalMonitor,
             frequency.periodInMs
         )
@@ -855,6 +854,11 @@ internal class RumFeature(
      * to the next Activity. See `PreLaunchRumAppStartupDetector.install()`.
      */
     private fun initRumAppStartupDetector() {
+        if (configuration.reportsAppDisplayInitializedManually) {
+            // A cross-platform SDK reports the first frame: see sendManualAppStartEvent().
+            return
+        }
+
         if (!PreLaunchRumAppStartupDetector.isInstalled) {
             createDefaultRumAppStartupDetector()
             return
@@ -918,6 +922,34 @@ internal class RumFeature(
                 )
             }
         }
+
+    /**
+     * Sends a cold app start, measured from the process start, when a cross-platform SDK reports
+     * the app's first frame itself ([Configuration.reportsAppDisplayInitializedManually]).
+     *
+     * Only launches that start the process in the foreground are measured, like user launches on
+     * iOS. Called from [com.datadog.android.rum.Rum.enable] once the RUM monitor is registered.
+     */
+    internal fun sendManualAppStartEvent() {
+        val isForegroundLaunch = DdRumContentProvider.processImportance ==
+            ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        val rumMonitor = GlobalRumMonitor.get(sdkCore) as? AdvancedRumMonitor
+        if (!configuration.reportsAppDisplayInitializedManually || !isForegroundLaunch || rumMonitor == null) {
+            return
+        }
+        val internalSdkCore = sdkCore as InternalSdkCore
+        rumMonitor.sendAppStartEvent(
+            RumStartupScenario.Cold(
+                hasSavedInstanceStateBundle = false,
+                activity = WeakReference(null),
+                appStartActivityOnCreateGapNs = 0L,
+                initialTime = Time.fromNanoTime(
+                    internalSdkCore.appStartTimeNs,
+                    internalSdkCore.timeProvider
+                )
+            )
+        )
+    }
 
     /**
      * Hands this feature's listener to the pre-launch detector and drains its buffered events.
@@ -984,7 +1016,8 @@ internal class RumFeature(
         val insightsCollector: InsightsCollector,
         val appStartupActivityPredicate: AppStartupActivityPredicate,
         val viewEventWriteConfig: ViewEventWriteConfig,
-        val timeseriesConfiguration: TimeseriesConfiguration?
+        val timeseriesConfiguration: TimeseriesConfiguration?,
+        val reportsAppDisplayInitializedManually: Boolean
     )
 
     internal companion object {
@@ -1040,7 +1073,8 @@ internal class RumFeature(
             insightsCollector = NoOpInsightsCollector(),
             appStartupActivityPredicate = DefaultAppStartupActivityPredicate,
             viewEventWriteConfig = ViewEventWriteConfig.FullViewOnlyAtStart,
-            timeseriesConfiguration = null
+            timeseriesConfiguration = null,
+            reportsAppDisplayInitializedManually = false
         )
 
         internal const val EVENT_MESSAGE_PROPERTY = "message"
@@ -1073,24 +1107,6 @@ internal class RumFeature(
                 " SDK instance by calling SdkCore#registerFeature method."
         internal const val FAILED_TO_ENABLE_JANK_STATS_TRACKING_MANUALLY =
             "Manually enabling JankStats tracking threw an exception."
-
-        internal fun Context.readTotalRamBytes(internalLogger: InternalLogger): Long? = try {
-            getSystemServiceAs<ActivityManager>(Context.ACTIVITY_SERVICE)
-                ?.run {
-                    // UnsafeThirdPartyFunctionCall: MemoryInfo() and getMemoryInfo() can throw
-                    // RuntimeException on broken Android implementations; fall back to 0.
-                    @Suppress("UnsafeThirdPartyFunctionCall")
-                    ActivityManager.MemoryInfo().also { getMemoryInfo(it) }.totalMem
-                }
-        } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
-            internalLogger.log(
-                InternalLogger.Level.WARN,
-                InternalLogger.Target.MAINTAINER,
-                { "Failed to read total RAM via ActivityManager" },
-                e
-            )
-            null
-        }
 
         private fun provideUserTrackingStrategy(
             touchTargetExtraAttributesProviders: Array<ViewAttributesProvider>,

@@ -42,6 +42,7 @@ import com.datadog.android.rum.internal.RumErrorSourceType
 import com.datadog.android.rum.internal.RumFeature
 import com.datadog.android.rum.internal.debug.RumDebugListener
 import com.datadog.android.rum.internal.domain.InfoProvider
+import com.datadog.android.rum.internal.domain.Time
 import com.datadog.android.rum.internal.domain.accessibility.AccessibilityInfo
 import com.datadog.android.rum.internal.domain.battery.BatteryInfo
 import com.datadog.android.rum.internal.domain.display.DisplayInfo
@@ -60,11 +61,13 @@ import com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener
 import com.datadog.android.rum.internal.monitor.DatadogRumMonitor.Companion.OPERATION_ERROR_INVALID_NAME
 import com.datadog.android.rum.internal.monitor.DatadogRumMonitor.Companion.OPERATION_ERROR_INVALID_NAME_CHARACTERS
 import com.datadog.android.rum.internal.monitor.DatadogRumMonitor.Companion.OPERATION_ERROR_INVALID_OPERATION_KEY
+import com.datadog.android.rum.internal.startup.RumStartupScenario
 import com.datadog.android.rum.internal.timeseries.NoOpTimeseriesCollector
 import com.datadog.android.rum.internal.vitals.VitalMonitor
 import com.datadog.android.rum.metric.interactiontonextview.LastInteractionIdentifier
 import com.datadog.android.rum.metric.networksettled.InitialResourceIdentifier
 import com.datadog.android.rum.model.ActionEvent
+import com.datadog.android.rum.model.ResourceEvent
 import com.datadog.android.rum.operations.FailureReason
 import com.datadog.android.rum.operations.OperationOptions
 import com.datadog.android.rum.resource.ResourceId
@@ -115,6 +118,7 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -539,6 +543,115 @@ internal class DatadogRumMonitorTest {
     }
 
     @Test
+    fun `M send TTID from the app start scenario W reportAppDisplayInitialized()`(
+        @LongForgery(min = 0L, max = 1_000_000_000L) fakeAppStartNs: Long,
+        @LongForgery(min = 1L, max = 1_000_000_000L) fakeDurationNs: Long
+    ) {
+        // Given
+        val fakeScenario = RumStartupScenario.Cold(
+            hasSavedInstanceStateBundle = false,
+            activity = WeakReference(null),
+            appStartActivityOnCreateGapNs = 0L,
+            initialTime = Time(0L, fakeAppStartNs)
+        )
+        testedMonitor.sendAppStartEvent(fakeScenario)
+
+        // When
+        testedMonitor.reportAppDisplayInitialized(fakeAppStartNs + fakeDurationNs)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope, times(2)).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+
+            val event = secondValue as RumRawEvent.AppStartTTIDEvent
+            assertThat(event.info.scenario).isSameAs(fakeScenario)
+            assertThat(event.info.durationNs).isEqualTo(fakeDurationNs)
+        }
+    }
+
+    @Test
+    fun `M not send TTID W reportAppDisplayInitialized() {timestamp before app start}`(
+        @LongForgery(min = 1_000_000_000L, max = 2_000_000_000L) fakeAppStartNs: Long,
+        @LongForgery(min = 1L, max = 1_000_000_000L) fakeOffsetNs: Long
+    ) {
+        // Given
+        val fakeScenario = RumStartupScenario.Cold(
+            hasSavedInstanceStateBundle = false,
+            activity = WeakReference(null),
+            appStartActivityOnCreateGapNs = 0L,
+            initialTime = Time(0L, fakeAppStartNs)
+        )
+        testedMonitor.sendAppStartEvent(fakeScenario)
+
+        // When
+        testedMonitor.reportAppDisplayInitialized(fakeAppStartNs - fakeOffsetNs)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+            assertThat(firstValue).isInstanceOf(RumRawEvent.AppStartEvent::class.java)
+        }
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            DatadogRumMonitor.REPORT_APP_DISPLAY_INITIALIZED_BEFORE_APP_START
+        )
+    }
+
+    @Test
+    fun `M send TTID W reportAppDisplayInitialized() {valid timestamp after a rejected one}`(
+        @LongForgery(min = 1_000_000_000L, max = 2_000_000_000L) fakeAppStartNs: Long,
+        @LongForgery(min = 1L, max = 1_000_000_000L) fakeOffsetNs: Long,
+        @LongForgery(min = 1L, max = 1_000_000_000L) fakeDurationNs: Long
+    ) {
+        // Given
+        val fakeScenario = RumStartupScenario.Cold(
+            hasSavedInstanceStateBundle = false,
+            activity = WeakReference(null),
+            appStartActivityOnCreateGapNs = 0L,
+            initialTime = Time(0L, fakeAppStartNs)
+        )
+        testedMonitor.sendAppStartEvent(fakeScenario)
+        testedMonitor.reportAppDisplayInitialized(fakeAppStartNs - fakeOffsetNs)
+
+        // When
+        testedMonitor.reportAppDisplayInitialized(fakeAppStartNs + fakeDurationNs)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope, times(2)).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+            val event = secondValue as RumRawEvent.AppStartTTIDEvent
+            assertThat(event.info.durationNs).isEqualTo(fakeDurationNs)
+        }
+    }
+
+    @Test
+    fun `M not send TTID W reportAppDisplayInitialized() {no app start}`(
+        @LongForgery fakeTimestampNs: Long
+    ) {
+        // When
+        testedMonitor.reportAppDisplayInitialized(fakeTimestampNs)
+
+        // Then
+        verify(mockApplicationScope, never()).handleEvent(any(), any(), any(), any())
+    }
+
+    @Test
     fun `M delegate event to rootScope W addAction()`(
         @Forgery type: RumActionType,
         @StringForgery name: String
@@ -883,6 +996,40 @@ internal class DatadogRumMonitorTest {
     }
 
     @Test
+    fun `M pass cache delivery out of attributes W stopResource() {cache delivery attributes}`(
+        @StringForgery key: String,
+        @Forgery kind: RumResourceKind,
+        @LongForgery(min = 0) fakeTransferSize: Long,
+        forge: Forge
+    ) {
+        // Given
+        val fakeDeliveryType = forge.aValueFrom(ResourceEvent.DeliveryType::class.java)
+        val fakeCacheAttributes = mapOf(
+            RumAttributes.INTERNAL_RESOURCE_DELIVERY_TYPE to fakeDeliveryType.toJson().asString,
+            RumAttributes.INTERNAL_RESOURCE_TRANSFER_SIZE to fakeTransferSize
+        )
+
+        // When
+        testedMonitor.stopResource(key, null, null, kind, fakeAttributes + fakeCacheAttributes)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+
+            val event = firstValue as RumRawEvent.StopResource
+            val cacheDelivery = checkNotNull(event.cacheDelivery) { "Expected a cache delivery" }
+            assertThat(cacheDelivery.deliveryType).isEqualTo(fakeDeliveryType)
+            assertThat(cacheDelivery.transferSize).isEqualTo(fakeTransferSize)
+            assertThat(event.attributes).isEqualTo(fakeAttributes)
+        }
+    }
+
+    @Test
     fun `M delegate event to rootScope W stopResourceWithError() {throwable}`(
         @StringForgery key: String,
         @StringForgery message: String,
@@ -1079,6 +1226,40 @@ internal class DatadogRumMonitorTest {
             assertThat(event.eventTime.timestamp).isEqualTo(eventTimeMs)
         }
         verifyNoMoreInteractions(mockWriter)
+    }
+
+    @Test
+    fun `M pass cache delivery out of attributes W stopResource() {cache delivery attributes}`(
+        @Forgery key: ResourceId,
+        @Forgery kind: RumResourceKind,
+        @LongForgery(min = 0) fakeTransferSize: Long,
+        forge: Forge
+    ) {
+        // Given
+        val fakeDeliveryType = forge.aValueFrom(ResourceEvent.DeliveryType::class.java)
+        val fakeCacheAttributes = mapOf(
+            RumAttributes.INTERNAL_RESOURCE_DELIVERY_TYPE to fakeDeliveryType.toJson().asString,
+            RumAttributes.INTERNAL_RESOURCE_TRANSFER_SIZE to fakeTransferSize
+        )
+
+        // When
+        testedMonitor.stopResource(key, null, null, kind, fakeAttributes + fakeCacheAttributes)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+
+            val event = firstValue as RumRawEvent.StopResource
+            val cacheDelivery = checkNotNull(event.cacheDelivery) { "Expected a cache delivery" }
+            assertThat(cacheDelivery.deliveryType).isEqualTo(fakeDeliveryType)
+            assertThat(cacheDelivery.transferSize).isEqualTo(fakeTransferSize)
+            assertThat(event.attributes).isEqualTo(fakeAttributes)
+        }
     }
 
     @Test

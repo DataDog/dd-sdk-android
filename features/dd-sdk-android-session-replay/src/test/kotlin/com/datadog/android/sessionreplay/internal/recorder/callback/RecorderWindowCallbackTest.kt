@@ -145,7 +145,6 @@ internal class RecorderWindowCallbackTest {
             imagePrivacy = ImagePrivacy.MASK_NONE,
             touchPrivacyManager = mockTouchPrivacyManager,
             privacy = fakeTextAndInputPrivacy,
-            copyEvent = { it },
             motionEventUtils = mockEventUtils,
             motionUpdateThresholdInNs = TEST_MOTION_UPDATE_DELAY_THRESHOLD_NS,
             flushPositionBufferThresholdInNs = TEST_FLUSH_BUFFER_THRESHOLD_NS,
@@ -171,18 +170,17 @@ internal class RecorderWindowCallbackTest {
     }
 
     @Test
-    fun `M recycle the copy after using it W onTouchEvent`(forge: Forge) {
+    fun `M not recycle the dispatched event W onTouchEvent`(forge: Forge) {
         // Given
-        val fakeReturnedValue = forge.aBool()
-        val mockEvent: MotionEvent = mock()
-        whenever(mockWrappedCallback.dispatchTouchEvent(mockEvent)).thenReturn(fakeReturnedValue)
+        val fakeRecords = forge.touchRecords(forge.getForgery())
+        val relatedMotionEvent = fakeRecords.asMotionEvent()
 
         // When
-        testedWindowCallback.dispatchTouchEvent(mockEvent)
+        testedWindowCallback.dispatchTouchEvent(relatedMotionEvent)
 
         // Then
-        verify(mockWrappedCallback).dispatchTouchEvent(mockEvent)
-        verify(mockEvent).recycle()
+        verify(mockWrappedCallback).dispatchTouchEvent(relatedMotionEvent)
+        verify(relatedMotionEvent, never()).recycle()
     }
 
     @Test
@@ -465,6 +463,50 @@ internal class RecorderWindowCallbackTest {
         verify(mockRecordedDataQueueHandler).addTouchEventItem(expectedRecords)
         verify(mockRecordedDataQueueHandler).tryToConsumeItems()
         assertThat(testedWindowCallback.pointerInteractions).isEmpty()
+    }
+
+    @Test
+    fun `M drop the positions W onTouchEvent() { ActionUp, no item created }`(forge: Forge) {
+        // Given
+        whenever(mockRecordedDataQueueHandler.addTouchEventItem(any())).thenReturn(null)
+        val downMotionEvent = forge.touchRecords(MobileSegment.PointerEventType.DOWN).asMotionEvent()
+        val upMotionEvent = forge.touchRecords(MobileSegment.PointerEventType.UP).asMotionEvent()
+
+        // When
+        testedWindowCallback.dispatchTouchEvent(downMotionEvent)
+        testedWindowCallback.dispatchTouchEvent(upMotionEvent)
+
+        // Then
+        assertThat(testedWindowCallback.pointerInteractions).isEmpty()
+        verify(mockRecordedDataQueueHandler, never()).tryToConsumeItems()
+    }
+
+    @Test
+    fun `M flush only the new gesture W onTouchEvent() { previous gesture had no item created }`(
+        forge: Forge
+    ) {
+        // Given
+        whenever(mockRecordedDataQueueHandler.addTouchEventItem(any()))
+            .thenReturn(null)
+            .thenReturn(fakeTouchEventRecordedDataQueueItem)
+        testedWindowCallback.dispatchTouchEvent(
+            forge.touchRecords(MobileSegment.PointerEventType.DOWN).asMotionEvent()
+        )
+        testedWindowCallback.dispatchTouchEvent(
+            forge.touchRecords(MobileSegment.PointerEventType.UP).asMotionEvent()
+        )
+        val fakeDownRecords = forge.touchRecords(MobileSegment.PointerEventType.DOWN)
+        val fakeUpRecords = forge.touchRecords(MobileSegment.PointerEventType.UP)
+
+        // When
+        testedWindowCallback.dispatchTouchEvent(fakeDownRecords.asMotionEvent())
+        testedWindowCallback.dispatchTouchEvent(fakeUpRecords.asMotionEvent())
+
+        // Then
+        argumentCaptor<List<MobileRecord>> {
+            verify(mockRecordedDataQueueHandler, times(2)).addTouchEventItem(capture())
+            assertThat(lastValue).isEqualTo(fakeDownRecords + fakeUpRecords)
+        }
     }
 
     // endregion
@@ -943,7 +985,6 @@ internal class RecorderWindowCallbackTest {
             privacy = fakeTextAndInputPrivacy,
             imagePrivacy = ImagePrivacy.MASK_NONE,
             touchPrivacyManager = mockTouchPrivacyManager,
-            copyEvent = { it },
             motionEventUtils = mockEventUtils,
             motionUpdateThresholdInNs = TEST_MOTION_UPDATE_DELAY_THRESHOLD_NS,
             flushPositionBufferThresholdInNs = TEST_FLUSH_BUFFER_THRESHOLD_NS,
@@ -988,7 +1029,6 @@ internal class RecorderWindowCallbackTest {
             privacy = fakeTextAndInputPrivacy,
             imagePrivacy = ImagePrivacy.MASK_NONE,
             touchPrivacyManager = mockTouchPrivacyManager,
-            copyEvent = { it },
             motionEventUtils = mockEventUtils,
             motionUpdateThresholdInNs = TEST_MOTION_UPDATE_DELAY_THRESHOLD_NS,
             flushPositionBufferThresholdInNs = TEST_FLUSH_BUFFER_THRESHOLD_NS,
@@ -1024,7 +1064,6 @@ internal class RecorderWindowCallbackTest {
         privacy = fakeTextAndInputPrivacy,
         imagePrivacy = ImagePrivacy.MASK_NONE,
         touchPrivacyManager = mockTouchPrivacyManager,
-        copyEvent = { it },
         motionEventUtils = mockEventUtils,
         motionUpdateThresholdInNs = TEST_MOTION_UPDATE_DELAY_THRESHOLD_NS,
         flushPositionBufferThresholdInNs = TEST_FLUSH_BUFFER_THRESHOLD_NS,

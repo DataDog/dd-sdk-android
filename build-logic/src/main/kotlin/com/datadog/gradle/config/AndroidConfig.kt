@@ -15,10 +15,11 @@ import org.gradle.api.Project
 
 object AndroidConfig {
 
-    const val TARGET_SDK = 36
+    const val COMPILE_SDK = 37
+    const val TARGET_SDK = 37
     const val MIN_SDK = 23
     const val MIN_SDK_FOR_AUTO = 29
-    const val BUILD_TOOLS_VERSION = "36.0.0"
+    const val BUILD_TOOLS_VERSION = "37.0.0"
 
     val VERSION = Version(3, 18, 0, Version.Type.Snapshot).forCi()
 }
@@ -34,20 +35,15 @@ fun CompileOptions.java17() {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-internal fun Project.androidLibraryConfig() {
+internal fun Project.androidLibraryConfig(minCompileSdk: Int) {
     extensionConfig<LibraryExtension> {
-        compileSdk = AndroidConfig.TARGET_SDK
+        compileSdk = AndroidConfig.COMPILE_SDK
         buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
         defaultConfig {
             minSdk = AndroidConfig.MIN_SDK
             aarMetadata {
-                // TODO RUM-18201
-                // AGP 9 now sets it to the compileSdk value, imposing consumers
-                // to use this compile SDK or above. This will force consumers of the library to
-                // migrate to the latest API level once we bump it on our side.
-                // Set it compatible with AGP 8.x behavior for now.
-                minCompileSdk = 1
+                this.minCompileSdk = minCompileSdk
             }
         }
 

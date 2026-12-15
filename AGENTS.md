@@ -185,6 +185,7 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Prefer an explicit call over function references in chains: `x?.let { foo(it) }` or a block body, not `x?.let(::foo)`.
 - Use named arguments when the meaning of a value isn't clear at the call site (e.g. several booleans or numbers in a row).
 - Reuse an existing helper instead of writing another copy; extract a shared utility when a second copy appears.
+- Read a computed property once per function and keep it in a local `val`. Check the getter before reading it again, including in a loop: some getters build a new object on every call, e.g. `HttpRequestInfo.headers` (OkHttp `toMultimap()`, Cronet `toMap()`), `DDSpan.tags`, `OtelSpan.spanContext` and `TextView.compoundDrawables`. Re-reading a plain field, or a value that may change between reads, is fine.
 
 # Testing
 

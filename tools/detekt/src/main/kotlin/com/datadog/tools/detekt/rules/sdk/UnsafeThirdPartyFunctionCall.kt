@@ -13,7 +13,7 @@ import dev.detekt.api.Entity
 import dev.detekt.api.Finding
 import dev.detekt.api.config
 import org.jetbrains.kotlin.analysis.api.KaSession
-import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.name.ClassId
@@ -68,7 +68,7 @@ class UnsafeThirdPartyFunctionCall(
         val caughtTypes = expression.catchClauses
             .mapNotNull {
                 val typeReference = it.catchParameter?.typeReference ?: return@mapNotNull null
-                analyze(typeReference) { fqTypeName(typeReference.type) }
+                analyze(typeReference) { with(contextOf<KaSession>()) { fqTypeName(typeReference.type) } }
             }
         // A catch clause only handles the exceptions thrown from the try block, not from catch or finally blocks
         caughtExceptions.push(caughtTypes)
@@ -116,7 +116,7 @@ class UnsafeThirdPartyFunctionCall(
     ) {
         val caughtTypes = caughtExceptions.flatten().toSet()
         val uncaught = analyze(expression) {
-            exceptions.filterNot { isCaught(it, caughtTypes) }
+            exceptions.filterNot { contextOf<KaSession>().isCaught(it, caughtTypes) }
         }
 
         if (uncaught.isEmpty()) {

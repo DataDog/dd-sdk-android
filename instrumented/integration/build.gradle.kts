@@ -22,7 +22,9 @@ plugins {
 
 android {
 
-    compileSdk = AndroidConfig.TARGET_SDK
+    compileSdk = providers.gradleProperty("integrationCompileSdk")
+        .map { it.toInt() }
+        .getOrElse(AndroidConfig.COMPILE_SDK)
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     @Suppress("MagicNumber")
@@ -94,6 +96,7 @@ dependencies {
     implementation(project(":features:dd-sdk-android-logs"))
     implementation(project(":features:dd-sdk-android-trace"))
     implementation(project(":features:dd-sdk-android-rum"))
+    releaseImplementation(project(":features:dd-sdk-android-profiling"))
     implementation(project(":dd-sdk-android-internal"))
     implementation(project(":integrations:dd-sdk-android-okhttp"))
     implementation(project(":integrations:dd-sdk-android-cronet"))

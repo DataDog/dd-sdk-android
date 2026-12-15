@@ -18,17 +18,9 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
-import com.google.gson.JsonPrimitive
 import fr.xgouchet.elmyr.Forge
-import fr.xgouchet.elmyr.annotation.AdvancedForgery
-import fr.xgouchet.elmyr.annotation.BoolForgery
-import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.Forgery
-import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
-import fr.xgouchet.elmyr.annotation.MapForgery
-import fr.xgouchet.elmyr.annotation.StringForgery
-import fr.xgouchet.elmyr.annotation.StringForgeryType
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -213,94 +205,6 @@ internal class MiscUtilsTest {
                 message = ITEM_SERIALIZATION_ERROR.format(Locale.US, faultyKey),
                 throwable = fakeException
             )
-    }
-
-    @Test
-    fun `M return null W fromJsonElement() {JsonNull}`() {
-        // Given
-        val json = JsonNull.INSTANCE
-
-        // When
-        val mapped = json.fromJsonElement()
-
-        // Then
-        assertThat(mapped).isNull()
-    }
-
-    @Test
-    fun `M return value W fromJsonElement() {JsonPrimitive boolean}`(
-        @BoolForgery value: Boolean
-    ) {
-        // Given
-        val json = JsonPrimitive(value)
-
-        // When
-        val mapped = json.fromJsonElement()
-
-        // Then
-        assertThat(mapped).isEqualTo(value)
-    }
-
-    @Test
-    fun `M return value W fromJsonElement() {JsonPrimitive int}`(
-        @IntForgery value: Int
-    ) {
-        // Given
-        val json = JsonPrimitive(value)
-
-        // When
-        val mapped = json.fromJsonElement()
-
-        // Then
-        assertThat(mapped).isEqualTo(value)
-    }
-
-    @Test
-    fun `M return value W fromJsonElement() {JsonPrimitive float}`(
-        @FloatForgery value: Float
-    ) {
-        // Given
-        val json = JsonPrimitive(value)
-
-        // When
-        val mapped = json.fromJsonElement()
-
-        // Then
-        assertThat(mapped).isEqualTo(value)
-    }
-
-    @Test
-    fun `M return value W fromJsonElement() {JsonPrimitive String}`(
-        @StringForgery value: String
-    ) {
-        // Given
-        val json = JsonPrimitive(value)
-
-        // When
-        val mapped = json.fromJsonElement()
-
-        // Then
-        assertThat(mapped).isEqualTo(value)
-    }
-
-    @Test
-    fun `M return value W fromJsonElement() {Json Object}`(
-        @MapForgery(
-            key = AdvancedForgery(string = [StringForgery(StringForgeryType.ALPHABETICAL)]),
-            value = AdvancedForgery(string = [StringForgery()])
-        ) value: Map<String, String>
-    ) {
-        // Given
-        val json = JsonObject()
-        value.forEach { (k, v) ->
-            json.addProperty(k, v)
-        }
-
-        // When
-        val mapped = json.fromJsonElement()
-
-        // Then
-        assertThat(mapped).isEqualTo(value)
     }
 
     // region Internal

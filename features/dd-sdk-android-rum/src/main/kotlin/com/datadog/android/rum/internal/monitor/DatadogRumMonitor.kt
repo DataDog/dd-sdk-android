@@ -67,6 +67,7 @@ import com.datadog.android.rum.internal.heatmaps.NativeHeatmapActionData
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
 import com.datadog.android.rum.internal.metric.SessionMetricDispatcher
 import com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener
+import com.datadog.android.rum.internal.net.ResourceCacheDelivery
 import com.datadog.android.rum.internal.startup.RumSessionScopeStartupManager
 import com.datadog.android.rum.internal.startup.RumStartupScenario
 import com.datadog.android.rum.internal.startup.RumTTIDInfo
@@ -121,6 +122,9 @@ internal class DatadogRumMonitor(
 ) : RumMonitor, AdvancedRumMonitor {
 
     @Volatile private var cachedViewUrl: String? = null
+
+    // The app start sent to RUM, which reportAppDisplayInitialized measures TTID from.
+    @Volatile private var appStartScenario: RumStartupScenario? = null
 
     internal var rootScope = RumApplicationScope(
         applicationId = applicationId,
@@ -321,12 +325,13 @@ internal class DatadogRumMonitor(
         val eventTime = getEventTime(attributes)
         handleEvent(
             RumRawEvent.StopResource(
-                key,
-                statusCode?.toLong(),
-                size,
-                kind,
-                attributes.toMap(),
-                eventTime
+                key = key,
+                statusCode = statusCode?.toLong(),
+                size = size,
+                kind = kind,
+                cacheDelivery = ResourceCacheDelivery.fromAttributes(attributes, sdkCore.internalLogger),
+                attributes = attributes - ResourceCacheDelivery.ATTRIBUTE_KEYS,
+                eventTime = eventTime
             )
         )
     }
@@ -399,12 +404,13 @@ internal class DatadogRumMonitor(
         val eventTime = getEventTime(attributes)
         handleEvent(
             RumRawEvent.StopResource(
-                key,
-                statusCode?.toLong(),
-                size,
-                kind,
-                attributes.toMap(),
-                eventTime
+                key = key,
+                statusCode = statusCode?.toLong(),
+                size = size,
+                kind = kind,
+                cacheDelivery = ResourceCacheDelivery.fromAttributes(attributes, sdkCore.internalLogger),
+                attributes = attributes - ResourceCacheDelivery.ATTRIBUTE_KEYS,
+                eventTime = eventTime
             )
         )
     }
@@ -771,10 +777,38 @@ internal class DatadogRumMonitor(
     }
 
     override fun sendAppStartEvent(scenario: RumStartupScenario) {
+        appStartScenario = scenario
         handleEvent(
             RumRawEvent.AppStartEvent(
                 scenario = scenario,
                 eventTime = now()
+            )
+        )
+    }
+
+    override fun reportAppDisplayInitialized(timestampNs: Long) {
+        val scenario = appStartScenario
+        if (scenario == null) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { REPORT_APP_DISPLAY_INITIALIZED_WITHOUT_APP_START }
+            )
+            return
+        }
+        val durationNs = timestampNs - scenario.initialTime.nanoTime
+        if (durationNs < 0) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { REPORT_APP_DISPLAY_INITIALIZED_BEFORE_APP_START }
+            )
+            return
+        }
+        sendTTIDEvent(
+            RumTTIDInfo(
+                scenario = scenario,
+                durationNs = durationNs
             )
         )
     }
@@ -1127,6 +1161,12 @@ internal class DatadogRumMonitor(
 
         internal const val CANNOT_WRITE_CRASH_WRITE_CONTEXT_IS_NOT_AVAILABLE =
             "Cannot write JVM crash, because write context is not available."
+
+        internal const val REPORT_APP_DISPLAY_INITIALIZED_WITHOUT_APP_START =
+            "The app display was reported before an app start was detected, ignoring it."
+
+        internal const val REPORT_APP_DISPLAY_INITIALIZED_BEFORE_APP_START =
+            "The app display was reported with a time before the app start, ignoring it."
 
         internal const val OPERATION_ERROR_INVALID_NAME =
             "Operation name cannot be an empty or blank string but was \"%s\". Vital event won't be sent."
