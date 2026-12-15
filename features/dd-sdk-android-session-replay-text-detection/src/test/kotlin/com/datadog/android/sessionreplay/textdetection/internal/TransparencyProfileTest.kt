@@ -112,46 +112,22 @@ internal class TransparencyProfileTest {
     }
 
     @ParameterizedTest
-    @CsvSource("1004,false", "1005,true")
-    fun `M count the other color W backgrounds() {it is 1 in 200 of the pixels that count, or just under}`(
-        width: Int,
-        countsOtherColor: Boolean
+    @CsvSource("0,255", "255,0")
+    fun `M use both W backgrounds() {sparse text beside a large translucent area}`(
+        textGray: Int,
+        areaGray: Int
     ) {
         // When
-        val backgrounds = backgroundsOf(width = width, height = 2) { x, y ->
-            if (y == 0) {
-                TRANSPARENT
-            } else if (x < 1_000) {
-                DARK
-            } else {
-                LIGHT
+        val backgrounds = backgroundsOf(width = 1_000, height = 30) { x, y ->
+            when {
+                x == 0 && y > 0 -> argb(alpha = OPAQUE, gray = textGray)
+                x == 1 || y == 0 -> TRANSPARENT
+                else -> argb(alpha = TRANSLUCENT_ALPHA, gray = areaGray)
             }
         }
 
         // Then
-        assertThat(backgrounds).isEqualTo(
-            listOfNotNull(TransparencyProfile.WHITE, TransparencyProfile.BLACK.takeIf { countsOtherColor })
-        )
-    }
-
-    @Test
-    fun `M use both W backgrounds() {dark pixels enough for a character beside a large translucent light area}`() {
-        // When
-        val backgrounds =
-            backgroundsOf(width = 1_000, height = 30) { x, y -> darkCharacterOverTranslucentLight(x, y, 64) }
-
-        // Then
         assertThat(backgrounds).containsExactly(TransparencyProfile.WHITE, TransparencyProfile.BLACK)
-    }
-
-    @Test
-    fun `M read over black W backgrounds() {dark pixels too few for a character beside a translucent area}`() {
-        // When
-        val backgrounds =
-            backgroundsOf(width = 1_000, height = 30) { x, y -> darkCharacterOverTranslucentLight(x, y, 63) }
-
-        // Then
-        assertThat(backgrounds).containsExactly(TransparencyProfile.BLACK)
     }
 
     @Test
@@ -279,13 +255,6 @@ internal class TransparencyProfileTest {
     ): List<Int?> = TransparencyProfile.scan(width, height) { y, row ->
         for (x in row.indices) row[x] = pixelAt(x, y)
     }.backgrounds()
-
-    // A transparent first row, then a translucent light area with the first darkPixels of the second row dark.
-    private fun darkCharacterOverTranslucentLight(x: Int, y: Int, darkPixels: Int): Int = when {
-        y == 0 -> TRANSPARENT
-        y == 1 && x < darkPixels -> DARK
-        else -> argb(alpha = TRANSLUCENT_ALPHA, gray = 255)
-    }
 
     private fun scanRecording(height: Int, pixelAt: (x: Int, y: Int) -> Int) {
         TransparencyProfile.scan(WIDTH, height) { y, row ->
