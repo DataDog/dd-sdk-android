@@ -178,6 +178,7 @@ class com.datadog.android.rum._RumInternalProxy
   fun addLongTask(durationNs: Long, target: String, attributes: Map<String, Any?> = emptyMap())
   fun updatePerformanceMetric(metric: RumPerformanceMetric, value: Double)
   fun updateExternalRefreshRate(frameTimeSeconds: Double)
+  fun reportAppDisplayInitialized(timestampNs: Long)
   fun setInternalViewAttribute(key: String, value: Any?)
   fun setSyntheticsAttribute(testId: String?, resultId: String?)
   fun enableJankStatsTracking(activity: android.app.Activity)
@@ -188,6 +189,7 @@ class com.datadog.android.rum._RumInternalProxy
     fun setComposeActionTrackingStrategy(builder: com.datadog.android.rum.RumConfiguration.Builder, composeActionTrackingStrategy: com.datadog.android.rum.tracking.ActionTrackingStrategy): com.datadog.android.rum.RumConfiguration.Builder
     fun setRumSessionTypeOverride(builder: com.datadog.android.rum.RumConfiguration.Builder, rumSessionTypeOverride: RumSessionType): com.datadog.android.rum.RumConfiguration.Builder
     fun setDisableJankStats(builder: com.datadog.android.rum.RumConfiguration.Builder, disable: Boolean): com.datadog.android.rum.RumConfiguration.Builder
+    fun setReportsAppDisplayInitializedManually(builder: com.datadog.android.rum.RumConfiguration.Builder, enabled: Boolean): com.datadog.android.rum.RumConfiguration.Builder
     fun setInsightsCollector(builder: com.datadog.android.rum.RumConfiguration.Builder, insightsCollector: com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector): com.datadog.android.rum.RumConfiguration.Builder
     fun createRumNetworkInstrumentation(name: String, libraryType: com.datadog.android.internal.telemetry.InternalTelemetryEvent.ApiUsage.NetworkInstrumentation.LibraryType, configuration: com.datadog.android.rum.configuration.RumNetworkInstrumentationConfiguration)
     fun toResourceAttributes(extractor: com.datadog.android.rum.resource.ResourceHeadersExtractor, rawRequestHeaders: Map<String, List<String>>, rawResponseHeaders: Map<String, List<String>>, internalLogger: com.datadog.android.api.InternalLogger)
