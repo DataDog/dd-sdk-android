@@ -883,6 +883,7 @@ datadog:
       - "kotlin.enums.EnumEntries.none(kotlin.Function1)"
       - "kotlin.enums.EnumEntries.toSet()"
       - "kotlin.ranges.IntProgression.asSequence()"
+      - "kotlin.sequences.Sequence.distinct()"
       - "kotlin.sequences.Sequence.groupBy(kotlin.Function1)"
       - "kotlin.sequences.Sequence.filter(kotlin.Function1)"
       - "kotlin.sequences.Sequence.firstOrNull()"

@@ -78,10 +78,7 @@ internal abstract class AbstractSemanticsNodeMapper(
         textLayoutInfo: TextLayoutInfo
     ): MobileSegment.TextStyle {
         return MobileSegment.TextStyle(
-            family = when (val value = textLayoutInfo.fontFamily) {
-                is GenericFontFamily -> value.name
-                else -> DEFAULT_FONT_FAMILY
-            },
+            family = (textLayoutInfo.fontFamily as? GenericFontFamily)?.name ?: DEFAULT_FONT_FAMILY,
             size = textLayoutInfo.fontSize,
             color = convertColor(textLayoutInfo.color.toLong()) ?: parentContext.parentContentColor
                 ?: DEFAULT_TEXT_COLOR,
