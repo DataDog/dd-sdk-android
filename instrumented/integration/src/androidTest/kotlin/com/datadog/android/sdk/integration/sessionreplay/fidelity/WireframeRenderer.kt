@@ -44,6 +44,11 @@ internal class WireframeRenderer(
         return Result(bitmap, unresolvedImageCount)
     }
 
+    /**
+     * The part of the wireframe that is actually shown, in the same pixel space as the render.
+     */
+    fun visibleBoundsOf(wireframe: JsonObject): RectF = wireframe.visibleBoundsPx(density)
+
     // region Internal
 
     private fun drawWireframe(canvas: Canvas, wireframe: JsonObject) {
