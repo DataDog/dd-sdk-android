@@ -58,10 +58,9 @@
                   "type": "string"
                 },
                 "targeting_attributes": {
+                  "description": "Attribute values: a string, a boolean, a number or null. The server converts them for each condition.",
                   "type": "object",
-                  "additionalProperties": {
-                    "type": "string"
-                  }
+                  "additionalProperties": true
                 }
               },
               "required": [

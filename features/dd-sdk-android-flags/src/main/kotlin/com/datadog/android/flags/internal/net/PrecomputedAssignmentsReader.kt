@@ -28,6 +28,20 @@ internal interface PrecomputedAssignmentsReader {
         diagnostics: Diagnostics,
         assignmentToken: String
     ): PrecomputedAssignmentsResult?
+
+    /**
+     * Runs the same request as [readPrecomputedFlags], with [attributeValues] as the targeting attributes in place
+     * of the string attributes of [context]: a string, a boolean, a number or null. [assignmentToken] is sent when it
+     * is not null.
+     */
+    @WorkerThread
+    fun readPrecomputedFlags(
+        context: EvaluationContext,
+        datadogContext: DatadogContext,
+        diagnostics: Diagnostics,
+        assignmentToken: String?,
+        attributeValues: Map<String, Any?>
+    ): PrecomputedAssignmentsResult?
 }
 
 internal sealed interface PrecomputedAssignmentsResult {
