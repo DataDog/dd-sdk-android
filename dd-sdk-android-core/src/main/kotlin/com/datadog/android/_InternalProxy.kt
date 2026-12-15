@@ -100,12 +100,10 @@ class _InternalProxy internal constructor(
             return builder.allowClearTextHttp()
         }
 
-        @JvmStatic
         fun setRemoteConfigurationStoreOnly(builder: Configuration.Builder): Configuration.Builder {
             return builder.setRemoteConfigurationStoreOnly()
         }
 
-        @JvmStatic
         fun setRemoteConfigurationApplied(builder: Configuration.Builder, applied: Boolean): Configuration.Builder {
             return builder.setRemoteConfigurationApplied(applied)
         }
