@@ -149,6 +149,30 @@ internal class SnapshotCaptureOrchestratorTest {
     }
 
     @Test
+    fun `M drop the failed snapshot and process the next W requestCapture() { producer throws a linkage error }`(
+        forge: Forge
+    ) {
+        // Given
+        var fakeCaptureFails = true
+        val fakeFixture = Fixture(
+            forge,
+            onProducerCapture = { if (fakeCaptureFails) throw NoClassDefFoundError() }
+        )
+        fakeFixture.testedOrchestrator.start()
+
+        // When
+        fakeFixture.testedOrchestrator.requestCapture()
+        fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        fakeCaptureFails = false
+        fakeFixture.testedOrchestrator.requestCapture()
+        fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+
+        // Then
+        assertThat(fakeFixture.producerCaptures).isEqualTo(2)
+        assertThat(fakeFixture.fakeProcessor.pending.map { it.request.generation.id }).containsExactly(2L)
+    }
+
+    @Test
     fun `M hand off completed snapshot W complete() { active generation }`(forge: Forge) {
         // Given
         val fakeFixture = Fixture(forge)

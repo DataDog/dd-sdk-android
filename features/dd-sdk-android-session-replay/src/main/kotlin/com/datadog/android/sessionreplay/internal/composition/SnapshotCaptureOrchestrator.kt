@@ -249,23 +249,28 @@ internal class SnapshotCaptureOrchestrator(
 }
 
 /**
- * Deliberately broad rather than targeted: this runs on the main thread, so an escaping throwable
- * crashes the host app. The producer walks live application and Compose state whose failure types
- * cannot be enumerated from here, and a failed traversal must only cost one snapshot.
+ * The producer walks live application state and invokes extensions on the main thread. An extension
+ * can reference an optional UI class that is missing at runtime. A failed traversal drops the snapshot
+ * because its privacy classification may be incomplete.
  */
 @Suppress("TooGenericExceptionCaught")
 private fun safeCapture(
     producer: CapturedSnapshotProducer,
     internalLogger: InternalLogger,
     generation: CaptureGenerationContext
-): CapturedSnapshotInput? = try {
-    producer.capture(generation)
-} catch (e: Exception) {
+): CapturedSnapshotInput? {
+    val failure = try {
+        return producer.capture(generation)
+    } catch (e: Exception) {
+        e
+    } catch (e: LinkageError) {
+        e
+    }
     internalLogger.log(
         InternalLogger.Level.ERROR,
         InternalLogger.Target.TELEMETRY,
         { SNAPSHOT_PRODUCER_FAILED_MESSAGE },
-        e
+        failure
     )
-    null
+    return null
 }
