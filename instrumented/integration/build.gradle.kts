@@ -24,7 +24,7 @@ android {
 
     compileSdk = providers.gradleProperty("integrationCompileSdk")
         .map { it.toInt() }
-        .getOrElse(AndroidConfig.TARGET_SDK)
+        .getOrElse(AndroidConfig.COMPILE_SDK)
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     @Suppress("MagicNumber")
