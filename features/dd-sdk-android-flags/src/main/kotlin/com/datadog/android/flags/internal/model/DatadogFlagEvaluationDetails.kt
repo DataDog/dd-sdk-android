@@ -278,12 +278,11 @@ private fun Map<String, Any>.features(prefix: String): Map<String, Any>? = entri
     .associate { (key, value) -> key.removePrefix(prefix) to value }
     .takeIf { it.isNotEmpty() }
 
-@Suppress("UnsafeThirdPartyFunctionCall") // Float/Double branches call the nonthrowing isFinite primitive.
 private fun Any.isFeatureValue(): Boolean = when (this) {
     is String, is Boolean -> true
     is Byte, is Short, is Int, is Long -> true
-    is Float -> isFinite()
-    is Double -> isFinite()
+    is Float -> this >= -Float.MAX_VALUE && this <= Float.MAX_VALUE
+    is Double -> this >= -Double.MAX_VALUE && this <= Double.MAX_VALUE
     else -> false
 }
 
