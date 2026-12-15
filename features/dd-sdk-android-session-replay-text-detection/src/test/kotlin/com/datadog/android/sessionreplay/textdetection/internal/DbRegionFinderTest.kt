@@ -82,6 +82,35 @@ internal class DbRegionFinderTest {
     }
 
     @Test
+    fun `M translate a region out of the detector border W findBoxes()`() {
+        // Given
+        givenBitmap(width = 100, height = 50, pixel = 0)
+        fakeInference.fill { block(4, 4, 34, 24, 0.9f) }
+
+        // When
+        val result = testedFinder.findBoxes(mockBitmap, BackgroundPass(WHITE), inverted = false, padEdges = true) {
+            false
+        }
+
+        // Then
+        assertThat(regions(result).map { it.coordinates() }).containsExactly(listOf(0, 0, 44, 34))
+    }
+
+    @Test
+    fun `M cover both edges W findBoxes() {padding needs a second tile}`() {
+        // Given
+        givenBitmap(width = TILE_W, height = 50, pixel = 0)
+
+        // When
+        testedFinder.findBoxes(mockBitmap, BackgroundPass(WHITE), inverted = false, padEdges = true) { false }
+
+        // Then
+        assertThat(fakeInference.runs).isEqualTo(2)
+        verify(mockBitmap).getPixels(any(), eq(4 * TILE_W + 4), eq(TILE_W), eq(0), eq(0), eq(TILE_W - 4), eq(50))
+        verify(mockBitmap).getPixels(any(), eq(4 * TILE_W), eq(TILE_W), eq(4), eq(0), eq(TILE_W - 4), eq(50))
+    }
+
+    @Test
     fun `M find nothing W findBoxes() {nothing is likely}`() {
         // Given
         fakeInference.fill { }
@@ -191,6 +220,21 @@ internal class DbRegionFinderTest {
 
         // Then
         assertThat(fakeInference.runs).isEqualTo(3)
+        verify(mockBackgroundPass, never()).readsTile(any(), any())
+    }
+
+    @Test
+    fun `M retain edge tiles W findBoxes() {full-size padded capture}`() {
+        // Given
+        val height = TILE_H * 2
+        givenBitmap(width = TILE_W, height = height, pixel = 0)
+        whenever(mockBackgroundPass.color) doReturn WHITE
+
+        // When
+        testedFinder.findBoxes(mockBitmap, mockBackgroundPass, inverted = false, padEdges = true) { false }
+
+        // Then
+        assertThat(fakeInference.runs).isEqualTo(6)
         verify(mockBackgroundPass, never()).readsTile(any(), any())
     }
 

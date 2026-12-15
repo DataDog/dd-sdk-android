@@ -15,7 +15,8 @@ import kotlin.math.floor
 /**
  * Converts the model's connected text regions to bounding boxes using the growth it was trained for.
  * Overlapping tiles preserve the bitmap's original scale. Reused tile buffers limit a finder to one
- * detection at a time.
+ * detection at a time. Transparent captures can reserve a border so glyphs touching their edges
+ * have room in the model input.
  */
 internal class DbRegionFinder(private val inference: TileInference) : AutoCloseable {
 
@@ -37,17 +38,23 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
         bitmap: Bitmap,
         background: BackgroundPass,
         inverted: Boolean,
+        padEdges: Boolean = false,
         shouldStop: () -> Boolean
     ): FindResult {
         val reading = readingOf(bitmap, background.color, inverted)
-        // Keep both readings if padding changes between them, as it can affect recognition near the edge.
-        val fullTiles = bitmap.width >= TILE_W && bitmap.height >= TILE_H
+        val padding = if (padEdges) EDGE_PADDING_PX else 0
         val regions = ArrayList<Rect>()
-        for (top in tileStarts(bitmap.height, TILE_H, STEP_Y)) {
-            for (left in tileStarts(bitmap.width, TILE_W, STEP_X)) {
+        val horizontalStarts = tileStarts(bitmap.width + 2 * padding, TILE_W, STEP_X)
+        val verticalStarts = tileStarts(bitmap.height + 2 * padding, TILE_H, STEP_Y)
+        for (y in verticalStarts) {
+            val top = y - padding
+            for (x in horizontalStarts) {
                 if (shouldStop()) return FindResult.Cancelled
-                if (!fullTiles || background.readsTile(left, top)) {
-                    fillInput(bitmap, left, top, reading)
+                val left = x - padding
+                // Padding can affect recognition at the edge, so only fully contained tiles may skip a reading.
+                val fullTile = left >= 0 && top >= 0 && left + TILE_W <= bitmap.width && top + TILE_H <= bitmap.height
+                if (!fullTile || background.readsTile(left, top)) {
+                    fillInput(bitmap, left, top, padding, reading)
                     readProbabilities()
                     collectRegions(left, top, bitmap.width, bitmap.height, regions)
                 }
@@ -85,17 +92,37 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
         inference.close()
     }
 
-    @Suppress("UnsafeThirdPartyFunctionCall") // The tile lies inside the bitmap.
-    private fun fillInput(bitmap: Bitmap, left: Int, top: Int, reading: Reading) {
-        val width = minOf(TILE_W, bitmap.width - left)
-        val height = minOf(TILE_H, bitmap.height - top)
-        bitmap.getPixels(pixels, 0, TILE_W, left, top, width, height)
+    // Read into the same tile coordinates used by the model, leaving room for the border without a second bitmap.
+    @Suppress("UnsafeThirdPartyFunctionCall") // Only read the intersection of the tile and the bitmap.
+    private fun fillInput(bitmap: Bitmap, left: Int, top: Int, padding: Int, reading: Reading) {
+        val inputLeft = maxOf(0, -left)
+        val inputTop = maxOf(0, -top)
+        val inputRight = minOf(TILE_W, bitmap.width - left)
+        val inputBottom = minOf(TILE_H, bitmap.height - top)
+        bitmap.getPixels(
+            pixels,
+            inputTop * TILE_W + inputLeft,
+            TILE_W,
+            left + inputLeft,
+            top + inputTop,
+            inputRight - inputLeft,
+            inputBottom - inputTop
+        )
+
+        val paddedRight = bitmap.width + padding - left
+        val paddedBottom = bitmap.height + padding - top
         val pad = reading.pad
         val outside = OPAQUE_BLACK or (pad shl RED_SHIFT) or (pad shl GREEN_SHIFT) or pad
         var offset = 0
         for (y in 0 until TILE_H) {
+            val sourceRow = y in inputTop until inputBottom
             for (x in 0 until TILE_W) {
-                putPixel(offset, if (x < width && y < height) pixels[y * TILE_W + x] else outside, reading)
+                val pixel = when {
+                    sourceRow && x in inputLeft until inputRight -> pixels[y * TILE_W + x]
+                    y < paddedBottom && x < paddedRight -> TRANSPARENT_BORDER_PIXEL
+                    else -> outside
+                }
+                putPixel(offset, pixel, reading)
                 offset += CHANNELS
             }
         }
@@ -223,6 +250,9 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
         // How far apart the tiles start. Their size is the network's, in TileInference.
         private const val STEP_X = 256
         private const val STEP_Y = 96
+
+        private const val EDGE_PADDING_PX = 4
+        private const val TRANSPARENT_BORDER_PIXEL = 0
 
         // A group of likely pixels thinner than this is a speck, not text.
         private const val MIN_BOX_SIDE = 3

@@ -31,7 +31,7 @@ internal class DbTextDetector(
     private val maxPixels: Long = DEFAULT_MAX_PIXELS,
     private val idleReleaseMs: Long = DEFAULT_IDLE_RELEASE_MS,
     private val finderFactory: () -> DbRegionFinder,
-    private val backgroundsOf: (Bitmap) -> List<BackgroundPass> = { TransparencyProfile.of(it).backgrounds() },
+    private val transparencyOf: (Bitmap) -> TransparencyProfile = { TransparencyProfile.of(it) },
     private val internalLogger: InternalLogger,
     private val timeProvider: TimeProvider
 ) : TextDetector {
@@ -131,15 +131,16 @@ internal class DbTextDetector(
     // Small captures use both polarities. For the default background, a uniform remainder makes inversion redundant.
     private fun readWith(finder: DbRegionFinder, bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome {
         val readings = if (bitmap.isSmall()) AS_IS_AND_INVERTED else AS_IS
+        val transparency = transparencyOf(bitmap)
         val found = mutableListOf<Rect>()
-        for (background in backgroundsOf(bitmap)) {
+        for (background in transparency.backgrounds()) {
             for (inverted in readings) {
                 val canSkipInversion = inverted && background.color == null && !shouldStop()
                 if (canSkipInversion && finder.hasUniformRemainder(bitmap, found)) break
                 val reading = if (shouldStop()) {
                     FindResult.Cancelled
                 } else {
-                    finder.findBoxes(bitmap, background, inverted, shouldStop)
+                    finder.findBoxes(bitmap, background, inverted, transparency.hasTransparency, shouldStop)
                 }
                 when (reading) {
                     is FindResult.Completed -> found.addAll(reading.regions)

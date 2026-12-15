@@ -22,6 +22,9 @@ internal class TransparencyProfile private constructor(
     private val blackArea: Rect?
 ) {
 
+    val hasTransparency: Boolean
+        get() = transparentPixels > 0
+
     fun backgrounds(): List<BackgroundPass> {
         if (transparentPixels < MIN_TRANSPARENT_PIXELS) return AS_IS
         return when {

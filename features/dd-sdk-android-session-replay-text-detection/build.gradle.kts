@@ -37,6 +37,10 @@ plugins {
 
 android {
     namespace = "com.datadog.android.sessionreplay.textdetection"
+
+    defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
 }
 
 dependencies {
@@ -60,6 +64,9 @@ dependencies {
         }
     }
     testImplementation(testFixtures(project(":dd-sdk-android-core")))
+
+    androidTestImplementation(libs.androidXTestRunner)
+    androidTestImplementation(libs.androidXTestJUnitExt)
 }
 
 datadogBuild {

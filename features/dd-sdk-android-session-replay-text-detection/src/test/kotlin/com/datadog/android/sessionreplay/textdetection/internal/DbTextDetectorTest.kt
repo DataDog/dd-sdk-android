@@ -60,6 +60,12 @@ internal class DbTextDetectorTest {
     @Mock
     lateinit var mockTimeProvider: TimeProvider
 
+    @Mock
+    lateinit var stubOpaqueProfile: TransparencyProfile
+
+    @Mock
+    lateinit var stubTwoBackgroundProfile: TransparencyProfile
+
     private val outcomes = mutableListOf<TextDetectionOutcome>()
     private val queue = ArrayDeque<Runnable>()
     private val scheduled = mutableListOf<Runnable>()
@@ -68,13 +74,16 @@ internal class DbTextDetectorTest {
 
     @BeforeEach
     fun `set up`() {
+        whenever(stubOpaqueProfile.backgrounds()) doReturn listOf(BackgroundPass(null))
+        whenever(stubTwoBackgroundProfile.backgrounds()) doReturn listOf(BackgroundPass(WHITE), BackgroundPass(BLACK))
+        whenever(stubTwoBackgroundProfile.hasTransparency) doReturn true
         whenever(mockTimeProvider.getDeviceElapsedTimeNanos()) doAnswer { fakeNowNs }
         whenever(mockExecutor.execute(any())) doAnswer { (it.arguments[0] as Runnable).run() }
         whenever(mockExecutor.schedule(any<Runnable>(), any(), any())) doAnswer {
             scheduled += it.arguments[0] as Runnable
             null
         }
-        whenever(mockFinder.findBoxes(any(), any(), any(), any())) doReturn Completed(fakeRegions)
+        whenever(mockFinder.findBoxes(any(), any(), any(), any(), any())) doReturn Completed(fakeRegions)
         whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doReturn true
         givenBitmapSize(width = 100, height = 100)
     }
@@ -107,7 +116,7 @@ internal class DbTextDetectorTest {
     fun `M report Unverifiable W detectTextRegions() {no region in a capture with a side under 24 pixels}`() {
         // Given
         givenBitmapSize(width = 200, height = 23)
-        whenever(mockFinder.findBoxes(any(), any(), any(), any())) doReturn Completed(emptyList())
+        whenever(mockFinder.findBoxes(any(), any(), any(), any(), any())) doReturn Completed(emptyList())
 
         // When
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
@@ -120,7 +129,7 @@ internal class DbTextDetectorTest {
     fun `M report no regions W detectTextRegions() {no region in a capture with a side of 24 pixels}`() {
         // Given
         givenBitmapSize(width = 200, height = 24)
-        whenever(mockFinder.findBoxes(any(), any(), any(), any())) doReturn Completed(emptyList())
+        whenever(mockFinder.findBoxes(any(), any(), any(), any(), any())) doReturn Completed(emptyList())
 
         // When
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
@@ -135,8 +144,8 @@ internal class DbTextDetectorTest {
         val asIsRegions = listOf<Rect>(mock())
         val invertedRegions = listOf<Rect>(mock(), mock())
         givenBitmapSize(width = 200, height = 63)
-        whenever(mockFinder.findBoxes(any(), any(), eq(false), any())) doReturn Completed(asIsRegions)
-        whenever(mockFinder.findBoxes(any(), any(), eq(true), any())) doReturn Completed(invertedRegions)
+        whenever(mockFinder.findBoxes(any(), any(), eq(false), any(), any())) doReturn Completed(asIsRegions)
+        whenever(mockFinder.findBoxes(any(), any(), eq(true), any(), any())) doReturn Completed(invertedRegions)
 
         // When
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
@@ -157,7 +166,7 @@ internal class DbTextDetectorTest {
 
         // Then
         assertThat((outcomes.single() as TextDetectionOutcome.Detected).regions).isEqualTo(fakeRegions)
-        verify(mockFinder, never()).findBoxes(eq(mockBitmap), any(), eq(true), any())
+        verify(mockFinder, never()).findBoxes(eq(mockBitmap), any(), eq(true), any(), any())
     }
 
     @Test
@@ -179,7 +188,7 @@ internal class DbTextDetectorTest {
         assertThat(outcomes.first()).isSameAs(TextDetectionOutcome.Unavailable)
         assertThat((outcomes.last() as TextDetectionOutcome.Detected).regions).isEqualTo(fakeRegions)
         assertThat(outcomes).hasSize(2)
-        verify(mockFinder, never()).findBoxes(eq(mockBitmap), any(), eq(true), any())
+        verify(mockFinder, never()).findBoxes(eq(mockBitmap), any(), eq(true), any(), any())
     }
 
     @Test
@@ -197,15 +206,15 @@ internal class DbTextDetectorTest {
 
         // Then
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
-        verify(mockFinder, never()).findBoxes(eq(mockBitmap), any(), eq(true), any())
+        verify(mockFinder, never()).findBoxes(eq(mockBitmap), any(), eq(true), any(), any())
     }
 
     @Test
     fun `M report the regions of the inverted reading W detectTextRegions() {only it finds any}`() {
         // Given
         givenBitmapSize(width = 200, height = 30)
-        whenever(mockFinder.findBoxes(any(), any(), eq(false), any())) doReturn Completed(emptyList())
-        whenever(mockFinder.findBoxes(any(), any(), eq(true), any())) doReturn Completed(fakeRegions)
+        whenever(mockFinder.findBoxes(any(), any(), eq(false), any(), any())) doReturn Completed(emptyList())
+        whenever(mockFinder.findBoxes(any(), any(), eq(true), any(), any())) doReturn Completed(fakeRegions)
 
         // When
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
@@ -223,15 +232,15 @@ internal class DbTextDetectorTest {
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
-        verify(mockFinder).findBoxes(any(), any(), eq(false), any())
-        verify(mockFinder, never()).findBoxes(any(), any(), eq(true), any())
+        verify(mockFinder).findBoxes(any(), any(), eq(false), eq(false), any())
+        verify(mockFinder, never()).findBoxes(any(), any(), eq(true), any(), any())
     }
 
     @Test
     fun `M report Unavailable W detectTextRegions() {the finder stops during the inverted reading}`() {
         // Given
         givenBitmapSize(width = 200, height = 63)
-        whenever(mockFinder.findBoxes(any(), any(), eq(true), any())) doReturn Cancelled
+        whenever(mockFinder.findBoxes(any(), any(), eq(true), any(), any())) doReturn Cancelled
 
         // When
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
@@ -294,18 +303,16 @@ internal class DbTextDetectorTest {
         givenBitmapSize(width = 200, height = 63)
 
         // When
-        createDetector(backgroundsOf = {
-            listOf(BackgroundPass(WHITE), BackgroundPass(BLACK))
-        }).detectTextRegions(mockBitmap, outcomes::add)
+        createDetector(transparencyOf = { stubTwoBackgroundProfile }).detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
-        verify(mockFinder, times(4)).findBoxes(any(), any(), any(), any())
+        verify(mockFinder, times(4)).findBoxes(any(), any(), any(), eq(true), any())
     }
 
     @Test
     fun `M report Unavailable W detectTextRegions() {the finder stops}`() {
         // Given
-        whenever(mockFinder.findBoxes(any(), any(), any(), any())) doReturn Cancelled
+        whenever(mockFinder.findBoxes(any(), any(), any(), any(), any())) doReturn Cancelled
 
         // When
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
@@ -318,7 +325,7 @@ internal class DbTextDetectorTest {
     fun `M report Unavailable and log it W detectTextRegions() {the finder throws}`() {
         // Given
         val fakeError = IllegalStateException()
-        whenever(mockFinder.findBoxes(any(), any(), any(), any())) doThrow fakeError
+        whenever(mockFinder.findBoxes(any(), any(), any(), any(), any())) doThrow fakeError
 
         // When
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
@@ -338,7 +345,7 @@ internal class DbTextDetectorTest {
     fun `M report Unavailable and log it W detectTextRegions() {the finder throws an AssertionError}`() {
         // Given
         val fakeError = AssertionError()
-        whenever(mockFinder.findBoxes(any(), any(), any(), any())) doThrow fakeError
+        whenever(mockFinder.findBoxes(any(), any(), any(), any(), any())) doThrow fakeError
 
         // When
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
@@ -421,7 +428,7 @@ internal class DbTextDetectorTest {
     @Test
     fun `M read the next capture W detectTextRegions() {an earlier capture failed while being read}`() {
         // Given
-        whenever(mockFinder.findBoxes(any(), any(), any(), any()))
+        whenever(mockFinder.findBoxes(any(), any(), any(), any(), any()))
             .thenThrow(IllegalStateException())
             .thenReturn(Completed(fakeRegions))
         val testedDetector = createDetector()
@@ -437,7 +444,7 @@ internal class DbTextDetectorTest {
     @Test
     fun `M admit a new request W detectTextRegions() {an earlier detection ended with an Error}`() {
         // Given
-        whenever(mockFinder.findBoxes(any(), any(), any(), any()))
+        whenever(mockFinder.findBoxes(any(), any(), any(), any(), any()))
             .thenThrow(OutOfMemoryError())
             .thenReturn(Completed(fakeRegions))
         val testedDetector = createDetector(maxInFlight = 1)
@@ -614,9 +621,9 @@ internal class DbTextDetectorTest {
         // Given
         var stopsBefore: Boolean? = null
         var stopsAfter: Boolean? = null
-        whenever(mockFinder.findBoxes(any(), any(), any(), any())) doAnswer {
+        whenever(mockFinder.findBoxes(any(), any(), any(), any(), any())) doAnswer {
             @Suppress("UNCHECKED_CAST")
-            val shouldStop = it.arguments[3] as () -> Boolean
+            val shouldStop = it.arguments[4] as () -> Boolean
             stopsBefore = shouldStop()
             fakeNowNs += TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS) + 1
             stopsAfter = shouldStop()
@@ -649,7 +656,7 @@ internal class DbTextDetectorTest {
         runQueued()
 
         // Then
-        verify(mockFinder).findBoxes(eq(mockBitmap), any(), eq(false), any())
+        verify(mockFinder).findBoxes(eq(mockBitmap), any(), eq(false), any(), any())
         assertThat(outcomes.dropLast(1)).containsExactlyElementsOf(
             List(maxInFlight) { TextDetectionOutcome.Unavailable }
         )
@@ -660,7 +667,7 @@ internal class DbTextDetectorTest {
     fun `M report Unavailable W detectTextRegions() {capture expires during the final tile}`() {
         // Given
         var expired = false
-        whenever(mockFinder.findBoxes(eq(mockBitmap), any(), eq(false), any())) doAnswer {
+        whenever(mockFinder.findBoxes(eq(mockBitmap), any(), eq(false), any(), any())) doAnswer {
             expired = true
             Completed(fakeRegions)
         }
@@ -677,12 +684,14 @@ internal class DbTextDetectorTest {
         // Given
         val whiteRegions = listOf<Rect>(mock())
         val blackRegions = listOf<Rect>(mock(), mock())
-        whenever(mockFinder.findBoxes(any(), eq(BackgroundPass(WHITE)), any(), any())) doReturn Completed(whiteRegions)
-        whenever(mockFinder.findBoxes(any(), eq(BackgroundPass(BLACK)), any(), any())) doReturn Completed(blackRegions)
+        whenever(mockFinder.findBoxes(any(), eq(BackgroundPass(WHITE)), any(), any(), any())) doReturn
+            Completed(whiteRegions)
+        whenever(mockFinder.findBoxes(any(), eq(BackgroundPass(BLACK)), any(), any(), any())) doReturn
+            Completed(blackRegions)
         var chosen = 0
-        val testedDetector = createDetector(backgroundsOf = {
+        val testedDetector = createDetector(transparencyOf = {
             chosen++
-            listOf(BackgroundPass(WHITE), BackgroundPass(BLACK))
+            stubTwoBackgroundProfile
         })
 
         // When
@@ -690,7 +699,7 @@ internal class DbTextDetectorTest {
 
         // Then
         assertThat(chosen).isEqualTo(1)
-        verify(mockFinder, times(2)).findBoxes(any(), any(), any(), any())
+        verify(mockFinder, times(2)).findBoxes(any(), any(), any(), any(), any())
         assertThat((outcomes.single() as TextDetectionOutcome.Detected).regions)
             .containsExactlyElementsOf(whiteRegions + blackRegions)
     }
@@ -698,13 +707,12 @@ internal class DbTextDetectorTest {
     @Test
     fun `M report Unavailable W detectTextRegions() {the finder stops during the second background}`() {
         // Given
-        whenever(mockFinder.findBoxes(any(), eq(BackgroundPass(WHITE)), any(), any())) doReturn Completed(fakeRegions)
-        whenever(mockFinder.findBoxes(any(), eq(BackgroundPass(BLACK)), any(), any())) doReturn Cancelled
+        whenever(mockFinder.findBoxes(any(), eq(BackgroundPass(WHITE)), any(), any(), any())) doReturn
+            Completed(fakeRegions)
+        whenever(mockFinder.findBoxes(any(), eq(BackgroundPass(BLACK)), any(), any(), any())) doReturn Cancelled
 
         // When
-        createDetector(backgroundsOf = {
-            listOf(BackgroundPass(WHITE), BackgroundPass(BLACK))
-        }).detectTextRegions(mockBitmap, outcomes::add)
+        createDetector(transparencyOf = { stubTwoBackgroundProfile }).detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
@@ -931,7 +939,7 @@ internal class DbTextDetectorTest {
 
         // Then
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
-        verify(mockFinder).findBoxes(eq(mockBitmap), any(), eq(false), any())
+        verify(mockFinder).findBoxes(eq(mockBitmap), any(), eq(false), any(), any())
         verify(mockFinder).close()
     }
 
@@ -1024,7 +1032,7 @@ internal class DbTextDetectorTest {
         maxPixels: Long = DbTextDetector.DEFAULT_MAX_PIXELS,
         timeoutMs: Long = TIMEOUT_MS,
         idleReleaseMs: Long = IDLE_RELEASE_MS,
-        backgroundsOf: (Bitmap) -> List<BackgroundPass> = { listOf(BackgroundPass(null)) },
+        transparencyOf: (Bitmap) -> TransparencyProfile = { stubOpaqueProfile },
         finderFactory: () -> DbRegionFinder = { mockFinder }
     ) = DbTextDetector(
         executor = executor,
@@ -1032,7 +1040,7 @@ internal class DbTextDetectorTest {
         maxInFlight = maxInFlight,
         maxPixels = maxPixels,
         idleReleaseMs = idleReleaseMs,
-        backgroundsOf = backgroundsOf,
+        transparencyOf = transparencyOf,
         finderFactory = finderFactory,
         internalLogger = mockInternalLogger,
         timeProvider = mockTimeProvider
