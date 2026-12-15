@@ -7,27 +7,30 @@
 package com.datadog.android.sessionreplay.textdetection.internal
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 
 /**
  * Chooses contrasting backgrounds for a model without an alpha channel. Only visible pixels touching
  * transparency affect the choice, since text inside an opaque region keeps its own background.
  * Sparse colors count so a large translucent area cannot hide a thin stroke. Captures with little
  * transparency or no exposed color use [DbRegionFinder]'s default background.
+ * In mixed captures, exposed color bounds let a full tile skip a background while preserving overlap.
  */
-internal class TransparencyProfile(
+internal class TransparencyProfile private constructor(
     private val transparentPixels: Long,
-    private val hasDark: Boolean,
-    private val hasMid: Boolean,
-    private val hasLight: Boolean
+    private val whiteArea: Rect?,
+    private val blackArea: Rect?
 ) {
 
-    /** The backgrounds to read the capture over, one pass each. Null leaves the background to [DbRegionFinder]. */
-    fun backgrounds(): List<Int?> {
+    fun backgrounds(): List<BackgroundPass> {
         if (transparentPixels < MIN_TRANSPARENT_PIXELS) return AS_IS
         return when {
-            hasMid || (hasDark && hasLight) -> OVER_WHITE_AND_BLACK
-            hasDark -> OVER_WHITE
-            hasLight -> OVER_BLACK
+            whiteArea != null && blackArea != null -> listOf(
+                BackgroundPass(WHITE, contrastingArea = whiteArea, otherArea = blackArea),
+                BackgroundPass(BLACK, contrastingArea = blackArea, otherArea = whiteArea)
+            )
+            whiteArea != null -> OVER_WHITE
+            blackArea != null -> OVER_BLACK
             else -> AS_IS
         }
     }
@@ -35,20 +38,19 @@ internal class TransparencyProfile(
     // Counts the pixels of a capture one row at a time, with the rows above and below it.
     private class Counter {
         private var transparent = 0L
-        private var hasDark = false
-        private var hasMid = false
-        private var hasLight = false
+        private val whiteArea = ExposedBounds()
+        private val blackArea = ExposedBounds()
 
-        fun addRow(above: IntArray, row: IntArray, below: IntArray) {
+        fun addRow(y: Int, above: IntArray, row: IntArray, below: IntArray) {
             for (x in row.indices) {
                 val argb = row[x]
                 val alpha = argb ushr ALPHA_SHIFT
                 if (alpha < OPAQUE_ALPHA) transparent++
-                if (alpha >= BACKGROUND_ALPHA_THRESHOLD && isExposed(above, row, below, x)) countColor(argb)
+                if (alpha >= BACKGROUND_ALPHA_THRESHOLD && isExposed(above, row, below, x)) countColor(argb, x, y)
             }
         }
 
-        fun profile(): TransparencyProfile = TransparencyProfile(transparent, hasDark, hasMid, hasLight)
+        fun profile(): TransparencyProfile = TransparencyProfile(transparent, whiteArea.rect(), blackArea.rect())
 
         // The alpha of the bitwise AND of pixels is opaque only when each of them is, and a side with no neighbor
         // is read as opaque.
@@ -59,28 +61,41 @@ internal class TransparencyProfile(
             return (allOpaque ushr ALPHA_SHIFT) != OPAQUE_ALPHA
         }
 
-        private fun countColor(argb: Int) {
+        private fun countColor(argb: Int, x: Int, y: Int) {
             val luma = (
                 RED_WEIGHT * ((argb shr RED_SHIFT) and CHANNEL_MASK) +
                     GREEN_WEIGHT * ((argb shr GREEN_SHIFT) and CHANNEL_MASK) +
                     BLUE_WEIGHT * (argb and CHANNEL_MASK)
                 ) / LUMA_DIVISOR
-            when {
-                luma < DARK_LUMA_BELOW -> hasDark = true
-                luma >= LIGHT_LUMA_FROM -> hasLight = true
-                else -> hasMid = true
-            }
+            if (luma < LIGHT_LUMA_FROM) whiteArea.include(x, y)
+            if (luma >= DARK_LUMA_BELOW) blackArea.include(x, y)
         }
+    }
+
+    // Bounding boxes may include extra tiles between strokes, but always include every tile that sees a stroke.
+    private class ExposedBounds {
+        private var left = Int.MAX_VALUE
+        private var top = Int.MAX_VALUE
+        private var right = 0
+        private var bottom = 0
+
+        fun include(x: Int, y: Int) {
+            left = minOf(left, x)
+            top = minOf(top, y)
+            right = maxOf(right, x + 1)
+            bottom = y + 1
+        }
+
+        fun rect(): Rect? = if (bottom == 0) null else Rect(left, top, right, bottom)
     }
 
     internal companion object {
         internal const val WHITE = -0x1
         internal const val BLACK = -0x1000000
 
-        private val AS_IS: List<Int?> = listOf(null)
-        private val OVER_WHITE: List<Int?> = listOf(WHITE)
-        private val OVER_BLACK: List<Int?> = listOf(BLACK)
-        private val OVER_WHITE_AND_BLACK: List<Int?> = listOf(WHITE, BLACK)
+        private val AS_IS = listOf(BackgroundPass(null))
+        private val OVER_WHITE = listOf(BackgroundPass(WHITE))
+        private val OVER_BLACK = listOf(BackgroundPass(BLACK))
 
         // Enough to hold a character that the network could read.
         private const val MIN_TRANSPARENT_PIXELS = 64L
@@ -103,7 +118,7 @@ internal class TransparencyProfile(
         /** Profiles [bitmap], which reads its pixels, so it throws for one that cannot be read. */
         @Suppress("UnsafeThirdPartyFunctionCall") // The bitmap is valid and the row is as wide as the bitmap.
         internal fun of(bitmap: Bitmap): TransparencyProfile {
-            if (!bitmap.hasAlpha()) return TransparencyProfile(0L, hasDark = false, hasMid = false, hasLight = false)
+            if (!bitmap.hasAlpha()) return TransparencyProfile(0L, null, null)
             val width = bitmap.width
             return scan(width, bitmap.height) { y, row -> bitmap.getPixels(row, 0, width, 0, y, width, 1) }
         }
@@ -122,7 +137,7 @@ internal class TransparencyProfile(
             if (height > 0) readRow(0, row)
             for (y in 0 until height) {
                 val next = if (y + 1 < height) below.also { readRow(y + 1, it) } else opaque
-                counter.addRow(above, row, next)
+                counter.addRow(y, above, row, next)
                 val free = if (above === opaque) spare else above
                 above = row
                 row = below
@@ -131,4 +146,18 @@ internal class TransparencyProfile(
             return counter.profile()
         }
     }
+}
+
+/** A null [color] lets [DbRegionFinder] choose the background as it reads the bitmap. */
+internal data class BackgroundPass(
+    val color: Int?,
+    private val contrastingArea: Rect? = null,
+    private val otherArea: Rect? = null
+) {
+    // Skip a full tile only when the other background covers its exposed colors and this one covers none of them.
+    fun readsTile(left: Int, top: Int): Boolean =
+        contrastingArea?.overlapsTile(left, top) != false || otherArea?.overlapsTile(left, top) != true
+
+    private fun Rect.overlapsTile(tileLeft: Int, tileTop: Int): Boolean =
+        left < tileLeft + TILE_W && right > tileLeft && top < tileTop + TILE_H && bottom > tileTop
 }

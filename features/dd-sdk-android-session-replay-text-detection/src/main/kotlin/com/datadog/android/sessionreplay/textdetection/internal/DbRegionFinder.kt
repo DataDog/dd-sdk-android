@@ -33,15 +33,24 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
      * [inverted] helps the model read light text on dark backgrounds.
      * Returns [FindResult.Cancelled] if [shouldStop] ends the pass.
      */
-    fun findBoxes(bitmap: Bitmap, background: Int?, inverted: Boolean, shouldStop: () -> Boolean): FindResult {
-        val reading = readingOf(bitmap, background, inverted)
+    fun findBoxes(
+        bitmap: Bitmap,
+        background: BackgroundPass,
+        inverted: Boolean,
+        shouldStop: () -> Boolean
+    ): FindResult {
+        val reading = readingOf(bitmap, background.color, inverted)
+        // Keep both readings if padding changes between them, as it can affect recognition near the edge.
+        val fullTiles = bitmap.width >= TILE_W && bitmap.height >= TILE_H
         val regions = ArrayList<Rect>()
         for (top in tileStarts(bitmap.height, TILE_H, STEP_Y)) {
             for (left in tileStarts(bitmap.width, TILE_W, STEP_X)) {
                 if (shouldStop()) return FindResult.Cancelled
-                fillInput(bitmap, left, top, reading)
-                readProbabilities()
-                collectRegions(left, top, bitmap.width, bitmap.height, regions)
+                if (!fullTiles || background.readsTile(left, top)) {
+                    fillInput(bitmap, left, top, reading)
+                    readProbabilities()
+                    collectRegions(left, top, bitmap.width, bitmap.height, regions)
+                }
             }
         }
         return FindResult.Completed(regions)
