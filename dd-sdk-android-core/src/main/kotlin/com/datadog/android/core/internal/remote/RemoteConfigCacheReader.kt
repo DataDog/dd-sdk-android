@@ -11,6 +11,7 @@ import androidx.annotation.WorkerThread
 import com.datadog.android.DatadogSite
 import com.datadog.android._InternalProxy
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.core.internal.SdkCoreRegistry
 import com.datadog.android.core.internal.Sha256HashGenerator
 import com.datadog.android.core.internal.persistence.file.FileReaderWriter
 import com.datadog.android.core.internal.persistence.file.deleteSafe
@@ -105,7 +106,8 @@ internal object RemoteConfigCacheReader {
     }
 
     private fun lastUsedFile(cacheDir: File, instanceName: String?): File? {
-        val fileName = if (instanceName == null) {
+        // The default instance is null for wrappers and DEFAULT_INSTANCE_NAME inside core: same record.
+        val fileName = if (instanceName == null || instanceName == SdkCoreRegistry.DEFAULT_INSTANCE_NAME) {
             DEFAULT_RECORD_NAME
         } else {
             Sha256HashGenerator().generate(instanceName) ?: return null

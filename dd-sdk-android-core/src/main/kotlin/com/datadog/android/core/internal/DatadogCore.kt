@@ -572,22 +572,20 @@ internal class DatadogCore(
 
     private fun updateLastUsedRemoteConfiguration(coreConfig: Configuration.Core) {
         val rcId = coreConfig.remoteConfigurationId
-        // Datadog.initialize maps a null instance name to DEFAULT_INSTANCE_NAME; the record key uses the raw name.
-        val instanceName = if (name == SdkCoreRegistry.DEFAULT_INSTANCE_NAME) null else name
         val storageFolderName = coreFeature.storageDir.name
         coreFeature.uploadExecutorService.executeSafe(LAST_USED_RC_OPERATION_NAME, internalLogger) {
             val cacheDir = appContext.cacheDir
             if (rcId != null) {
                 RemoteConfigCacheReader.writeLastUsed(
                     cacheDir = cacheDir,
-                    instanceName = instanceName,
+                    instanceName = name,
                     rcId = rcId,
                     site = coreConfig.site,
                     folderName = storageFolderName,
                     internalLogger = internalLogger
                 )
             } else {
-                RemoteConfigCacheReader.deleteLastUsed(cacheDir, instanceName, internalLogger)
+                RemoteConfigCacheReader.deleteLastUsed(cacheDir, name, internalLogger)
             }
         }
     }

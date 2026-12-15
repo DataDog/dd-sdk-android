@@ -1052,7 +1052,7 @@ internal class DatadogCoreInitializationTest {
     }
 
     @Test
-    fun `M use null instance name for record W setupRemoteConfiguration() { default instance }`(
+    fun `M write default record W setupRemoteConfiguration() { default instance }`(
         @Forgery fakeRcId: UUID
     ) {
         // Given

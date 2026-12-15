@@ -9,6 +9,7 @@ package com.datadog.android.core.internal.remote
 import android.content.Context
 import com.datadog.android.DatadogSite
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.core.internal.SdkCoreRegistry
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -98,6 +99,32 @@ internal class RemoteConfigCacheReaderTest {
 
         // Then
         assertThat(File(fakeCacheDir, "datadog-rc/default.json")).hasContent(expectedRecord(fakeFolderName))
+    }
+
+    @Test
+    fun `M write default record at a fixed path W writeLastUsed() { default instance alias }`() {
+        // When
+        writeLastUsed(SdkCoreRegistry.DEFAULT_INSTANCE_NAME, fakeFolderName)
+
+        // Then
+        assertThat(File(fakeCacheDir, "datadog-rc/default.json")).hasContent(expectedRecord(fakeFolderName))
+    }
+
+    @Test
+    fun `M read default record W readLastUsed() { default instance alias }`() {
+        // Given
+        writeDocument(fakeFolderName, fakeRcId, fakeDocument)
+        writeLastUsed(null, fakeFolderName)
+
+        // When
+        val result = RemoteConfigCacheReader.readLastUsed(
+            mockContext,
+            SdkCoreRegistry.DEFAULT_INSTANCE_NAME,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result?.document).isEqualTo(fakeDocument)
     }
 
     @Test
