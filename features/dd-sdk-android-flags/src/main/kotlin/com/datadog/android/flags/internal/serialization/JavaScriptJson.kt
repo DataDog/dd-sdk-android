@@ -13,8 +13,8 @@ import java.math.MathContext
 import java.math.RoundingMode
 
 /**
- * Writes JSON values as the browser's `JSON.stringify` writes them, so that the browser SDK and this SDK send the same
- * text for the same typed attribute.
+ * Writes JSON values as the browser's `JSON.stringify` writes them, where this SDK must write the same text as the
+ * browser SDK, such as the numbers of a saved configuration's context.
  *
  * A number is written as JavaScript writes a number (`Number.prototype.toString`): `30.0` is `30`, `1e21` is `1e+21`,
  * and NaN and the infinities are `null`. Like a JavaScript number, an integer above 2^53 becomes the nearest Double,

@@ -42,7 +42,7 @@ internal object PortableContext {
     /**
      * Returns [context] in the form of the tracking calls, like the browser's evaluation context: the `targetingKey`
      * member, or an empty targeting key, and every other member as an attribute, but the assignment token. A string
-     * stays as it is, and another value is its `JSON.stringify` text, as the precomputed fetch sends it.
+     * stays as it is, and another value is its `JSON.stringify` text, as the browser's tracking has it.
      */
     fun toEvaluationContext(context: JsonObject): EvaluationContext {
         val targetingKey = context.get(TARGETING_KEY)?.takeIf { isString(it) }?.asString.orEmpty()
@@ -56,12 +56,12 @@ internal object PortableContext {
     }
 
     /**
-     * Returns a copy of [context] where each number is written as the browser's `JSON.stringify` writes it, the text
-     * that the precomputed request also sends ([JavaScriptJson.numberText]): `30.0` is `30`, the Float `0.1f` is
+     * Returns a copy of [context] where each number is written as the browser's `JSON.stringify` writes it in a saved
+     * configuration ([JavaScriptJson.numberText]): `30.0` is `30`, the Float `0.1f` is
      * `0.10000000149011612`, `10^255` is `1e+255`, and NaN and the infinities are null.
      *
      * Gson writes the original value instead: `NaN` and `Infinity` are not JSON, a Float reads back as another Double
-     * than the one the request sent, and a long BigInteger or BigDecimal is too long for the strict reader.
+     * than the one the request sent as a Double, and a long BigInteger or BigDecimal is too long for the strict reader.
      */
     fun withJsonNumbers(context: JsonObject): JsonObject = jsonNumbers(context).asJsonObject
 
