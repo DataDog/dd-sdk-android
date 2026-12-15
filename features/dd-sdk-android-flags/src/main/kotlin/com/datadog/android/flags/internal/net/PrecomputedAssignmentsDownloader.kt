@@ -48,13 +48,25 @@ internal class PrecomputedAssignmentsDownloader(
     ): PrecomputedAssignmentsResult? =
         readPrecomputedFlagsInternal(context, datadogContext, diagnostics, assignmentToken)
 
+    @WorkerThread
+    override fun readPrecomputedFlags(
+        context: EvaluationContext,
+        datadogContext: DatadogContext,
+        diagnostics: Diagnostics,
+        assignmentToken: String?,
+        attributeValues: Map<String, Any?>
+    ): PrecomputedAssignmentsResult? =
+        readPrecomputedFlagsInternal(context, datadogContext, diagnostics, assignmentToken, attributeValues)
+
     private fun readPrecomputedFlagsInternal(
         context: EvaluationContext,
         datadogContext: DatadogContext,
         diagnostics: Diagnostics,
-        assignmentToken: String?
+        assignmentToken: String?,
+        attributeValues: Map<String, Any?>? = null
     ): PrecomputedAssignmentsResult? {
-        val request = requestFactory.create(context, datadogContext, diagnostics, assignmentToken) ?: return null
+        val request = requestFactory.create(context, datadogContext, diagnostics, assignmentToken, attributeValues)
+            ?: return null
         return executeDownloadRequest(request, assignmentToken != null)
     }
 

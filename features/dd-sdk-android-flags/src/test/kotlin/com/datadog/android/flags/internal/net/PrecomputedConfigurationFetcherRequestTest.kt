@@ -96,7 +96,7 @@ internal class PrecomputedConfigurationFetcherRequestTest {
     }
 
     @Test
-    fun `M send each member as the browser does W fetch() { typed context }`() {
+    fun `M send typed attribute values W fetch() { typed context }`() {
         // Given
         val context = JsonParser.parseString(
             """{"targetingKey":"$fakeTargetingKey","plan":"pro","age":30.0,"ratio":2.50,"premium":true,""" +
@@ -111,15 +111,46 @@ internal class PrecomputedConfigurationFetcherRequestTest {
         val request = sentRequest()
         val subject = body(request).getAsJsonObject("data").getAsJsonObject("attributes").getAsJsonObject("subject")
         assertThat(subject.get("targeting_key").asString).isEqualTo(fakeTargetingKey)
-        // The browser writes each value that is not a string with JSON.stringify, and keeps targetingKey.
-        assertThat(subject.getAsJsonObject("targeting_attributes")).isEqualTo(
-            JsonParser.parseString(
-                """{"targetingKey":"$fakeTargetingKey","plan":"pro","age":"30","ratio":"2.5","premium":"true",""" +
-                    """"tags":"[\"a\",1]","address":"{\"city\":\"Paris\"}","missing":"null",""" +
-                    """"large":"9007199254740992"}"""
-            )
+        // The endpoint takes a string, a boolean, a number or null, and converts it for each condition. It takes no
+        // nested value, so an object or an array is sent as its JSON text. A number is the Double that the server
+        // reads. The targeting key is sent as `targeting_key` only, and the assignment token as a header.
+        val attributes = subject.getAsJsonObject("targeting_attributes")
+        assertThat(attributes.keySet()).containsExactlyInAnyOrder(
+            "plan",
+            "age",
+            "ratio",
+            "premium",
+            "tags",
+            "address",
+            "missing",
+            "large"
         )
+        assertThat(attributes.get("plan").asString).isEqualTo("pro")
+        assertThat(attributes.get("age").asJsonPrimitive.isNumber).isTrue()
+        assertThat(attributes.get("age").asDouble).isEqualTo(30.0)
+        assertThat(attributes.get("ratio").asDouble).isEqualTo(2.5)
+        assertThat(attributes.get("premium").asJsonPrimitive.isBoolean).isTrue()
+        assertThat(attributes.get("premium").asBoolean).isTrue()
+        assertThat(attributes.get("tags").asString).isEqualTo("""["a",1.0]""")
+        assertThat(attributes.get("address").asString).isEqualTo("""{"city":"Paris"}""")
+        assertThat(attributes.get("missing").isJsonNull).isTrue()
+        assertThat(attributes.get("large").asDouble).isEqualTo(9_007_199_254_740_992.0)
         assertThat(request.header(AssignmentAuthorization.HEADER)).isEqualTo("token-1")
+    }
+
+    @Test
+    fun `M send no number that is not finite W fetch() { context with NaN }`() {
+        // Given
+        val context = context().apply { addProperty("score", Double.NaN) }
+
+        // When
+        val result = fetcher(ExperimentationOptOutMode.DISABLED).fetch(context)
+
+        // Then
+        assertThat(result).isInstanceOf(PrecomputedConfigurationFetchResult.Success::class.java)
+        val subject = body(sentRequest()).getAsJsonObject("data").getAsJsonObject("attributes")
+            .getAsJsonObject("subject")
+        assertThat(subject.getAsJsonObject("targeting_attributes").get("score").isJsonNull).isTrue()
     }
 
     @ParameterizedTest
@@ -168,8 +199,8 @@ internal class PrecomputedConfigurationFetcherRequestTest {
         assertThat(result).isInstanceOf(PrecomputedConfigurationFetchResult.Success::class.java)
         val attributes = body(sentRequest()).getAsJsonObject("data").getAsJsonObject("attributes")
         assertThat(attributes.has("evaluation_options")).isFalse()
-        assertThat(attributes.getAsJsonObject("subject").getAsJsonObject("targeting_attributes").get(OPT_OUT).asString)
-            .isEqualTo("42")
+        assertThat(attributes.getAsJsonObject("subject").getAsJsonObject("targeting_attributes").get(OPT_OUT).asDouble)
+            .isEqualTo(42.0)
     }
 
     private fun fetcher(mode: ExperimentationOptOutMode): PrecomputedConfigurationFetcher {
