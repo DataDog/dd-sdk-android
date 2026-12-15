@@ -575,6 +575,72 @@ internal class DatadogRumMonitorTest {
     }
 
     @Test
+    fun `M not send TTID W reportAppDisplayInitialized() {timestamp before app start}`(
+        @LongForgery(min = 1_000_000_000L, max = 2_000_000_000L) fakeAppStartNs: Long,
+        @LongForgery(min = 1L, max = 1_000_000_000L) fakeOffsetNs: Long
+    ) {
+        // Given
+        val fakeScenario = RumStartupScenario.Cold(
+            hasSavedInstanceStateBundle = false,
+            activity = WeakReference(null),
+            appStartActivityOnCreateGapNs = 0L,
+            initialTime = Time(0L, fakeAppStartNs)
+        )
+        testedMonitor.sendAppStartEvent(fakeScenario)
+
+        // When
+        testedMonitor.reportAppDisplayInitialized(fakeAppStartNs - fakeOffsetNs)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+            assertThat(firstValue).isInstanceOf(RumRawEvent.AppStartEvent::class.java)
+        }
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            DatadogRumMonitor.REPORT_APP_DISPLAY_INITIALIZED_BEFORE_APP_START
+        )
+    }
+
+    @Test
+    fun `M send TTID W reportAppDisplayInitialized() {valid timestamp after a rejected one}`(
+        @LongForgery(min = 1_000_000_000L, max = 2_000_000_000L) fakeAppStartNs: Long,
+        @LongForgery(min = 1L, max = 1_000_000_000L) fakeOffsetNs: Long,
+        @LongForgery(min = 1L, max = 1_000_000_000L) fakeDurationNs: Long
+    ) {
+        // Given
+        val fakeScenario = RumStartupScenario.Cold(
+            hasSavedInstanceStateBundle = false,
+            activity = WeakReference(null),
+            appStartActivityOnCreateGapNs = 0L,
+            initialTime = Time(0L, fakeAppStartNs)
+        )
+        testedMonitor.sendAppStartEvent(fakeScenario)
+        testedMonitor.reportAppDisplayInitialized(fakeAppStartNs - fakeOffsetNs)
+
+        // When
+        testedMonitor.reportAppDisplayInitialized(fakeAppStartNs + fakeDurationNs)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope, times(2)).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+            val event = secondValue as RumRawEvent.AppStartTTIDEvent
+            assertThat(event.info.durationNs).isEqualTo(fakeDurationNs)
+        }
+    }
+
+    @Test
     fun `M not send TTID W reportAppDisplayInitialized() {no app start}`(
         @LongForgery fakeTimestampNs: Long
     ) {
