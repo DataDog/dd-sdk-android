@@ -482,7 +482,7 @@ internal class ExposureEventsProcessorTest {
             attributes = mapOf("user_id" to forge.anAlphabeticalString())
         )
         val fakeContext2 = EvaluationContext(
-            targetingKey = forge.anAlphabeticalString(),
+            targetingKey = "${fakeContext1.targetingKey}-other",
             attributes = mapOf("user_id" to forge.anAlphabeticalString())
         )
 
