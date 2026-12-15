@@ -17,9 +17,6 @@ import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.PrecomputedFlag
-import com.datadog.android.flags.internal.model.TelemetryDetailLevel
-import com.datadog.android.flags.internal.model.TelemetryPolicy
-import com.datadog.android.flags.internal.model.TelemetryPolicyMetadata
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
@@ -386,22 +383,6 @@ internal class FlagsInternalProxyTest {
             testedProxy.trackFlagEvaluationEvent(fakeFlagKey, null, fakeContext, "PROVIDER_NOT_READY")
             testedProxy.trackFlagRumEvaluation(fakeFlagKey, fakeFlag.variationKey, fakeContext)
         }
-    }
-
-    @Test
-    fun `M capture provider-owned metadata W assignment is unavailable`() {
-        // Given
-        val evaluatedAtMs = 1_234L
-        testedProxy = newProxy(trackExposures = true, trackEvaluations = true)
-
-        // When
-        val metadata = testedProxy.getProviderOwnedEvaluationMetadata(evaluatedAtMs)
-
-        // Then
-        assertThat(TelemetryPolicyMetadata.readFrom(metadata)).isEqualTo(
-            TelemetryPolicy(TelemetryDetailLevel.NONE, TelemetryDetailLevel.NONE)
-        )
-        assertThat(metadata["__dd_eval_timestamp_ms"]).isEqualTo(evaluatedAtMs.toDouble())
     }
 
     private fun newProxy(

@@ -65,7 +65,6 @@ class com.datadog.android.flags._FlagsInternalProxy
   fun isExperimentationOptOutEnabled(): Boolean
   fun setEvaluationContextWithOutcome(context: com.datadog.android.flags.model.EvaluationContext, telemetryOptedOut: Boolean?, completion: (com.datadog.android.flags.model.FlagsClientState, Throwable?) -> Unit)
   fun isEvaluationTelemetryOptOutParameterEnabled(): Boolean
-  fun getProviderOwnedEvaluationMetadata(evaluatedAtMs: Long): Map<String, Any>
   fun getFlagAssignmentsSnapshot(context: com.datadog.android.flags.model.EvaluationContext): Map<String, com.datadog.android.flags.model.UnparsedFlag>?
   fun getFlagAssignmentsSnapshot(): Map<String, com.datadog.android.flags.model.UnparsedFlag>
   fun trackFlagSnapshotEvaluation(flagKey: String, flag: com.datadog.android.flags.model.UnparsedFlag, context: com.datadog.android.flags.model.EvaluationContext)
