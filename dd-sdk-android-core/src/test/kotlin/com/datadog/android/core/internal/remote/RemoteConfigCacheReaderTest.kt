@@ -193,11 +193,24 @@ internal class RemoteConfigCacheReaderTest {
     fun `M return null W readLastUsed() { corrupted record }`() {
         // Given
         writeDocument(fakeFolderName, fakeRcId, fakeDocument)
+        writeDocument(fakeFolderName, " ", fakeDocument)
+        writeDocument(" ", fakeRcId, fakeDocument)
         val site = fakeSite.siteName
+        val folder = fakeFolderName
         val corruptedRecords = listOf(
             "not-json{{",
-            "{\"id\":{},\"site\":\"$site\",\"folder\":\"$fakeFolderName\"}",
-            "{\"id\":\"$fakeRcId\",\"site\":\"mars1\",\"folder\":\"$fakeFolderName\"}"
+            "[]",
+            "{}",
+            "{\"id\":\"$fakeRcId\",\"folder\":\"$folder\"}",
+            "{\"id\":\"$fakeRcId\",\"site\":\"$site\"}",
+            "{\"id\":null,\"site\":\"$site\",\"folder\":\"$folder\"}",
+            "{\"id\":\"$fakeRcId\",\"site\":\"$site\",\"folder\":null}",
+            "{\"id\":{},\"site\":\"$site\",\"folder\":\"$folder\"}",
+            "{\"id\":123,\"site\":\"$site\",\"folder\":\"$folder\"}",
+            "{\"id\":\"$fakeRcId\",\"site\":true,\"folder\":\"$folder\"}",
+            "{\"id\":\" \",\"site\":\"$site\",\"folder\":\"$folder\"}",
+            "{\"id\":\"$fakeRcId\",\"site\":\"$site\",\"folder\":\" \"}",
+            "{\"id\":\"$fakeRcId\",\"site\":\"mars1\",\"folder\":\"$folder\"}"
         )
 
         // When

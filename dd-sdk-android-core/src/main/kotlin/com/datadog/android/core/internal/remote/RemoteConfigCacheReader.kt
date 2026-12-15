@@ -46,11 +46,7 @@ internal object RemoteConfigCacheReader {
     ) {
         val file = lastUsedFile(cacheDir, instanceName) ?: return
         file.parentFile?.mkdirsSafe(internalLogger)
-        val record = RemoteConfigLastUsedRecord(
-            remoteConfigurationId = rcId,
-            siteName = site.siteName,
-            folderName = folderName
-        ).toJson()
+        val record = RemoteConfigLastUsedRecord(id = rcId, site = site.siteName, folder = folderName).toJson()
         FileReaderWriter.create(internalLogger, null).writeData(
             file = file,
             data = record.toString().toByteArray(Charsets.UTF_8),
@@ -81,6 +77,9 @@ internal object RemoteConfigCacheReader {
                 logReadError(internalLogger, e)
             } catch (e: JsonParseException) {
                 logReadError(internalLogger, e)
+            } catch (e: UnsupportedOperationException) {
+                // Thrown by the generated model's .asString when a field is a JSON null or an object
+                logReadError(internalLogger, e)
             }
         }
     }
@@ -94,12 +93,13 @@ internal object RemoteConfigCacheReader {
         val recordText = lastUsedFile(cacheDir, instanceName)
             ?.readTextSafe(internalLogger = internalLogger) ?: return null
         val record = RemoteConfigLastUsedRecord.fromJson(recordText)
-        val site = DatadogSite.entries.firstOrNull { it.siteName == record.siteName } ?: return null
-        val documentFile = File(File(cacheDir, record.folderName), "${record.remoteConfigurationId}.json")
+        if (record.id.isBlank() || record.folder.isBlank()) return null
+        val site = DatadogSite.entries.firstOrNull { it.siteName == record.site } ?: return null
+        val documentFile = File(File(cacheDir, record.folder), "${record.id}.json")
         val document = documentFile.readTextSafe(internalLogger = internalLogger)
         if (document.isNullOrEmpty()) return null
         return _InternalProxy._RemoteConfigurationSnapshot(
-            remoteConfigurationId = record.remoteConfigurationId,
+            remoteConfigurationId = record.id,
             site = site.siteName,
             document = document
         )
