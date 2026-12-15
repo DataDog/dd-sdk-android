@@ -70,6 +70,12 @@ class SnapshotTest(unittest.TestCase):
         snapshot = sync.snapshot(Path(self.temporary.name) / 'upstream', 'HEAD', spec)
         self.assertEqual(sorted(snapshot), ['SOURCE.json', 'generate.sh', 'nested/case.json', 'renamed.json'])
 
+    def test_tree_source_leaves_out_excluded_folders(self):
+        spec = dict(self.tree_spec, exclude=['nested/'])
+        snapshot = sync.snapshot(Path(self.temporary.name) / 'upstream', 'HEAD', spec)
+        self.assertEqual(sorted(snapshot), ['SOURCE.json', 'corpus.json', 'generate.sh'])
+        self.assertEqual(json.loads(snapshot['SOURCE.json'])['source']['exclude'], ['nested/'])
+
     def test_tree_source_rejects_symbolic_links(self):
         upstream = Path(self.temporary.name) / 'upstream'
         (upstream / 'response-signing/v1/link.json').symlink_to('corpus.json')
