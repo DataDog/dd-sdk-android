@@ -24,12 +24,6 @@ object AndroidConfig {
     val VERSION = Version(3, 18, 0, Version.Type.Snapshot).forCi()
 }
 
-// TODO RUM-628 Switch to Java 17 bytecode
-fun CompileOptions.java11() {
-    sourceCompatibility = JavaVersion.VERSION_11
-    targetCompatibility = JavaVersion.VERSION_11
-}
-
 fun CompileOptions.java17() {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
@@ -48,7 +42,7 @@ internal fun Project.androidLibraryConfig(minCompileSdk: Int) {
         }
 
         compileOptions {
-            java11()
+            java17()
         }
 
         testOptions {

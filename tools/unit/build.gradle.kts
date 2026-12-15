@@ -5,8 +5,7 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
-import com.datadog.gradle.config.java11
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import com.datadog.gradle.config.java17
 
 plugins {
     // Build
@@ -29,7 +28,7 @@ android {
     namespace = "com.datadog.tools.unit"
 
     compileOptions {
-        java11()
+        java17()
     }
 
     flavorDimensions += "platform"
@@ -63,11 +62,7 @@ unMock {
     keepStartingWith("org.json")
 }
 
-// It has to target 11 even if it is for unit-tests and this lib is not client facing, because
-// with bytecode of Java 17 there is an error:
-// Cannot inline bytecode built with JVM target 17 into bytecode that is being built with JVM target 11
-
 datadogBuild {
-    applyKotlinConfig(jvmBytecodeTarget = JvmTarget.JVM_11)
+    applyKotlinConfig()
     applyJunitConfig()
 }

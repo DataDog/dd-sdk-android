@@ -101,6 +101,7 @@ dependencies {
     implementation(project(":integrations:dd-sdk-android-okhttp"))
     implementation(project(":integrations:dd-sdk-android-cronet"))
     implementation(libs.okHttp)
+    implementation(libs.coroutinesCore)
     implementation(libs.cronetPlayServices)
 
     implementation(platform(libs.androidXComposeBom))

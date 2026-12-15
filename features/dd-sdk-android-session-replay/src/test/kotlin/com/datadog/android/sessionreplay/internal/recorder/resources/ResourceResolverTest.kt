@@ -146,7 +146,7 @@ internal class ResourceResolverTest {
     lateinit var mockBitmapCopier: BitmapCopier
 
     @Mock
-    lateinit var mockCapturedBitmap: CapturedBitmap
+    lateinit var mockCapturedBitmap: CapturedBitmap.Copy
 
     private var fakeBitmapWidth: Int = 1
 
@@ -1829,8 +1829,8 @@ internal class ResourceResolverTest {
         @Mock mockSecondCallback: ResourceResolverCallback,
         @Mock mockFirstBitmap: Bitmap,
         @Mock mockSecondBitmap: Bitmap,
-        @Mock mockFirstCapturedBitmap: CapturedBitmap,
-        @Mock mockSecondCapturedBitmap: CapturedBitmap,
+        @Mock mockFirstCapturedBitmap: CapturedBitmap.Copy,
+        @Mock mockSecondCapturedBitmap: CapturedBitmap.Copy,
         @Mock mockFirstCopy: Bitmap,
         @Mock mockSecondCopy: Bitmap,
         @StringForgery fakeFirstResourceId: String,

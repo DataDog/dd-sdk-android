@@ -4,8 +4,6 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
 plugins {
     // Keep SQLDelight 1.x code generation outside Android's built-in Kotlin plugin.
     id("org.jetbrains.kotlin.jvm")
@@ -27,5 +25,5 @@ sqldelight {
 }
 
 datadogBuild {
-    applyKotlinConfig(jvmBytecodeTarget = JvmTarget.JVM_11)
+    applyKotlinConfig()
 }
