@@ -20,12 +20,12 @@ import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Di
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Fetch
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Sdk
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Trigger
-import com.datadog.android.flags.internal.serialization.JavaScriptJson
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
 import com.datadog.android.flags.model.EvaluationContext
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -86,12 +86,13 @@ internal class PrecomputedConfigurationFetcher(
         )
         // Taken before the request, like the browser SDK, so the value never overstates freshness.
         val fetchedAt = sdkCore.timeProvider.getDeviceTimestampMillis()
-        val token = authorization.token
-        val result = if (token == null) {
-            assignmentsReader.readPrecomputedFlags(request.context, datadogContext, diagnostics)
-        } else {
-            assignmentsReader.readPrecomputedFlags(request.context, datadogContext, diagnostics, token)
-        }
+        val result = assignmentsReader.readPrecomputedFlags(
+            request.context,
+            datadogContext,
+            diagnostics,
+            authorization.token,
+            attributeValues(snapshot, request.context)
+        )
 
         return when (result) {
             is PrecomputedAssignmentsResponse -> {
@@ -133,20 +134,41 @@ internal class PrecomputedConfigurationFetcher(
     }
 
     /**
-     * Returns the context for the request factory, which sends string attributes. Like the browser, every member of
-     * the context but the assignment token is an attribute, `targetingKey` included. A string is sent as is, and
-     * another value as `JSON.stringify` writes it, so `30.0` is `30`.
+     * Returns the context for the assignment-token and opt-out checks, as `DatadogFlagsClient` has it: the targeting
+     * key, and every other member as a string attribute. The request sends [attributeValues] instead.
      */
     private fun requestContext(context: JsonObject): EvaluationContext {
         val attributes = mutableMapOf<String, String>()
         context.entrySet().forEach { (key, value) ->
-            if (key == AssignmentAuthorization.ATTRIBUTE) {
-                assignmentToken(value)?.let { attributes[key] = it }
-            } else {
-                attributes[key] = if (isString(value)) value.asString else JavaScriptJson.stringify(value)
+            when {
+                key == TARGETING_KEY -> Unit
+                key == AssignmentAuthorization.ATTRIBUTE -> assignmentToken(value)?.let { attributes[key] = it }
+                else -> attributes[key] = if (isString(value)) value.asString else value.toString()
             }
         }
         return EvaluationContext(context.get(TARGETING_KEY)?.asString.orEmpty(), attributes)
+    }
+
+    /**
+     * Returns the attribute values of the request, typed as `DatadogFlagsClient` sends them, for the attributes of
+     * [requestContext], which has no assignment token. The endpoint takes a string, a boolean, a number or null, and
+     * converts it for each condition. It takes no nested value, so an object or an array is sent as its JSON text.
+     */
+    private fun attributeValues(context: JsonObject, requestContext: EvaluationContext): Map<String, Any?> {
+        val values = LinkedHashMap<String, Any?>()
+        requestContext.attributes.keys.forEach { key -> values[key] = context.get(key)?.let(::attributeValue) }
+        return values
+    }
+
+    private fun attributeValue(value: JsonElement): Any? = when {
+        value.isJsonNull -> null
+        !value.isJsonPrimitive -> value.toString()
+        value.asJsonPrimitive.isString -> value.asString
+        value.asJsonPrimitive.isBoolean -> value.asBoolean
+        // The Double that the server reads and that the saved context holds (PortableContext.withJsonNumbers). A number
+        // that is not finite has no JSON form.
+        value.asDouble.isFinite() -> JsonPrimitive(value.asDouble)
+        else -> null
     }
 
     /**
