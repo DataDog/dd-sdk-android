@@ -7,7 +7,6 @@
 package com.datadog.android.sessionreplay.internal.composition
 
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
 import com.datadog.android.sessionreplay.internal.processor.EnrichedRecord
@@ -47,7 +46,6 @@ import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.UUID
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.TimeUnit
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -424,7 +422,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mock(),
             internalLogger = mock(),
-            timeProvider = mock(),
             wireMapper = stubWireMapper,
             resourceDataQueueHandler = mockResourceDataQueueHandler
         )
@@ -454,7 +451,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = stubRumContextProvider,
             recordWriter = mock(),
             internalLogger = mock(),
-            timeProvider = mock(),
             resourceDataQueueHandler = mockResourceDataQueueHandler
         )
         val fakeClock = FakeClock().apply { nowNs = 9L }
@@ -493,7 +489,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
-            timeProvider = mock(),
             wireMapper = stubWireMapper
         )
         val fakeClock = FakeClock().apply { nowNs = 9L }
@@ -525,10 +520,11 @@ internal class SnapshotCompletionQueueTest {
         val fakeResizedViewportSize = fakeViewportSize.copy(width = fakeViewportSize.width + fakeWidthDelta)
         val fakeResizedSnapshot = fakeTree.snapshot.copy(viewportSize = fakeResizedViewportSize)
         val mockFirstRecord: MobileSegment.MobileRecord.MobileFullSnapshotRecord = mock()
-        val mockResizedRecord: MobileSegment.MobileRecord.MobileFullSnapshotRecord = mock()
+        val mockResizedRecord: MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord = mock()
         val stubWireMapper: CapturedTreeWireMapper = mock {
             on { mapFullSnapshot(fakeTree.snapshot) } doReturn CaptureWireMappingResult.Success(mockFirstRecord)
-            on { mapFullSnapshot(fakeResizedSnapshot) } doReturn CaptureWireMappingResult.Success(mockResizedRecord)
+            on { mapMutation(any(), eq(fakeTree.snapshot)) } doReturn
+                CaptureWireMappingResult.Success(mockResizedRecord)
         }
         val mockRecordWriter: RecordWriter = mock {
             on { write(any(), any()) } doAnswer { invocation -> invocation.getArgument<() -> Unit>(1).invoke() }
@@ -539,7 +535,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
-            timeProvider = steppingTimeProvider(),
             wireMapper = stubWireMapper
         )
         val fakeClock = FakeClock().apply { nowNs = 9L }
@@ -589,10 +584,10 @@ internal class SnapshotCompletionQueueTest {
         )
         val fakeResizedRootSnapshot = fakeTree.snapshot.copy(root = fakeResizedRoot)
         val mockFirstRecord: MobileSegment.MobileRecord.MobileFullSnapshotRecord = mock()
-        val mockSecondRecord: MobileSegment.MobileRecord.MobileFullSnapshotRecord = mock()
+        val mockSecondRecord: MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord = mock()
         val stubWireMapper: CapturedTreeWireMapper = mock {
             on { mapFullSnapshot(fakeTree.snapshot) } doReturn CaptureWireMappingResult.Success(mockFirstRecord)
-            on { mapFullSnapshot(fakeResizedRootSnapshot) } doReturn CaptureWireMappingResult.Success(mockSecondRecord)
+            on { mapMutation(any(), eq(fakeTree.snapshot)) } doReturn CaptureWireMappingResult.Success(mockSecondRecord)
         }
         val mockRecordWriter: RecordWriter = mock {
             on { write(any(), any()) } doAnswer { invocation -> invocation.getArgument<() -> Unit>(1).invoke() }
@@ -603,7 +598,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
-            timeProvider = steppingTimeProvider(),
             wireMapper = stubWireMapper
         )
         val fakeClock = FakeClock().apply { nowNs = 9L }
@@ -646,7 +640,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = stubRumContextProvider,
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
-            timeProvider = mock(),
             wireMapper = stubWireMapper
         )
         val fakeClock = FakeClock().apply { nowNs = 9L }
@@ -699,7 +692,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = stubRumContextProvider,
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
-            timeProvider = steppingTimeProvider(),
             wireMapper = stubWireMapper
         )
         val fakeClock = FakeClock().apply { nowNs = 9L }
@@ -752,7 +744,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = stubRumContextProvider,
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
-            timeProvider = steppingTimeProvider(),
             wireMapper = stubWireMapper
         )
         val fakeClock = FakeClock().apply { nowNs = 9L }
@@ -847,7 +838,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeOtherViewId),
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
-            timeProvider = mock(),
             wireMapper = mockWireMapper
         )
 
@@ -887,7 +877,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
             internalLogger = mockInternalLogger,
-            timeProvider = mock(),
             wireMapper = mockWireMapper
         )
         val fakeGeneration = generation(FakeClock(), deadlineNs = fakeDeadlineNs)
@@ -931,7 +920,6 @@ internal class SnapshotCompletionQueueTest {
             rumContextProvider = mockRumContextProvider(applicationId, sessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
-            timeProvider = mock(),
             wireMapper = mockWireMapper
         )
     }
@@ -977,17 +965,6 @@ internal class SnapshotCompletionQueueTest {
             id: Long = 1L,
             deadlineNs: Long
         ) = CaptureGenerationContext(id, 0L, deadlineNs, clock)
-
-        // Each reading is past the periodic-checkpoint interval, so every capture maps as a full snapshot.
-        fun steppingTimeProvider(): TimeProvider {
-            var nowNs = 0L
-            return mock {
-                on { getDeviceElapsedTimeNanos() } doAnswer {
-                    nowNs += TimeUnit.SECONDS.toNanos(10)
-                    nowNs
-                }
-            }
-        }
     }
 
     private class FakeClock : CaptureTimeProvider {

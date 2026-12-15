@@ -86,8 +86,7 @@ internal class SnapshotOrchestrationIntegrationTest {
                 orientationProvider = mockOrientationProvider,
                 rumContextProvider = mockRumContextProvider,
                 recordWriter = mockWriter,
-                internalLogger = mock(),
-                timeProvider = mock()
+                internalLogger = mock()
             ),
             internalLogger = mock<InternalLogger>()
         )

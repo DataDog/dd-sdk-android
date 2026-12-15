@@ -8,22 +8,21 @@ package com.datadog.android.sessionreplay.internal.composition
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
-import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistry
 import com.datadog.android.sessionreplay.internal.processor.EnrichedRecord
+import com.datadog.android.sessionreplay.internal.storage.CompositionCheckpoint
+import com.datadog.android.sessionreplay.internal.storage.writeComposition
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
 import com.datadog.android.sessionreplay.internal.utils.SessionReplayRumContext
 import com.datadog.android.sessionreplay.model.MobileSegment
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The latest submitted snapshot; it becomes a diff base once its write is acknowledged. */
 private data class RetainedSnapshotState(
     val snapshot: CapturedFullSnapshot,
     val orientation: Int,
-    val lastFullSnapshotAtNs: Long,
     val persisted: AtomicBoolean
 )
 
@@ -44,16 +43,14 @@ private data class RetainedSnapshotState(
  * generation's pixel captures are only written once the queue is drained.
  *
  * Diffs each generation against the last accepted snapshot. New RUM views, orientation changes,
- * periodic checkpoints, and unrepresentable or invalid mutations fall back to full snapshots.
+ * and unrepresentable or invalid mutations use full snapshots; persistence adds checkpoints at batch boundaries.
  * An unconfirmed write requires a new full snapshot and opening records. Each acknowledgement
  * belongs to its own capture, so late callbacks cannot confirm newer writes.
  */
-@Suppress("TooManyFunctions") // Completion owns mapping, persistence and embedded placeholder reporting.
 internal class DefaultSnapshotCompletionProcessor(
     private val rumContextProvider: RumContextProvider,
     private val recordWriter: RecordWriter,
     private val internalLogger: InternalLogger,
-    private val timeProvider: TimeProvider,
     private val orientationProvider: OrientationProvider = DefaultOrientationProvider(),
     private val wireMapper: CapturedTreeWireMapper = DefaultCapturedTreeWireMapper(),
     private val resourceDataQueueHandler: DataQueueHandler? = null,
@@ -81,30 +78,33 @@ internal class DefaultSnapshotCompletionProcessor(
             return
         }
 
+        val isNewView = lastViewContext?.isSameViewAs(rumContext) != true
         val currentOrientation = orientationProvider.currentOrientation()
-        when (val mapping = resolveMapping(capture.snapshot, currentOrientation)) {
+        when (val mapping = resolveMapping(capture.snapshot, isNewView, currentOrientation)) {
             is CaptureWireMappingResult.Success -> {
                 if (capture.generation.tryAccept()) {
                     writeViewEndRecordIfViewChanged(rumContext, capture.snapshot.timestamp)
+                    val snapshot = capture.snapshot
                     val persisted = AtomicBoolean(false)
-                    recordWriter.write(
+                    recordWriter.writeComposition(
                         EnrichedRecord(
                             applicationId = rumContext.applicationId,
                             sessionId = rumContext.sessionId,
                             viewId = rumContext.viewId,
-                            records = viewLifecycleRecords(rumContext, capture.snapshot) + mapping.value
+                            records = viewLifecycleRecords(rumContext, snapshot) + mapping.value
                         ),
+                        checkpoint = CompositionCheckpoint(snapshot.timestamp, snapshot.viewportSize) {
+                            when (val full = wireMapper.mapFullSnapshot(snapshot)) {
+                                is CaptureWireMappingResult.Success -> full.value
+                                is CaptureWireMappingResult.Invalid -> null
+                            }
+                        },
                         onSuccess = {
                             persisted.set(true)
-                            reportPlaceholders(rumContext, capture.snapshot)
+                            reportPlaceholders(rumContext, snapshot)
                         }
                     )
-                    retained = RetainedSnapshotState(
-                        snapshot = capture.snapshot,
-                        orientation = currentOrientation,
-                        lastFullSnapshotAtNs = lastFullSnapshotAtNs(mapping.value),
-                        persisted = persisted
-                    )
+                    retained = RetainedSnapshotState(snapshot, currentOrientation, persisted)
                 }
             }
 
@@ -209,24 +209,16 @@ internal class DefaultSnapshotCompletionProcessor(
     private fun SessionReplayRumContext.isSameViewAs(other: SessionReplayRumContext): Boolean =
         applicationId == other.applicationId && sessionId == other.sessionId && viewId == other.viewId
 
-    /** Only a full snapshot resets the periodic-checkpoint clock; a mutation cycle leaves it running. */
-    private fun lastFullSnapshotAtNs(records: List<MobileSegment.MobileRecord>): Long =
-        if (records.any { it is MobileSegment.MobileRecord.MobileFullSnapshotRecord }) {
-            timeProvider.getDeviceElapsedTimeNanos()
-        } else {
-            retained?.lastFullSnapshotAtNs ?: timeProvider.getDeviceElapsedTimeNanos()
-        }
-
     @Suppress("ReturnCount")
     private fun resolveMapping(
         snapshot: CapturedFullSnapshot,
+        isNewView: Boolean,
         currentOrientation: Int
     ): CaptureWireMappingResult<List<MobileSegment.MobileRecord>> {
         val retainedState = retained?.takeIf { it.persisted.get() }
             ?: return wireMapper.mapFullSnapshot(snapshot).asRecordList()
-        val fullSnapshotRequired = retainedState.snapshot.scope != snapshot.scope ||
-            currentOrientation != retainedState.orientation ||
-            isTimeForFullSnapshot(retainedState)
+        val fullSnapshotRequired = isNewView || retainedState.snapshot.scope != snapshot.scope ||
+            currentOrientation != retainedState.orientation
         if (fullSnapshotRequired) return wireMapper.mapFullSnapshot(snapshot).asRecordList()
 
         val mutation = diffSnapshots(retainedState.snapshot, snapshot)
@@ -303,11 +295,7 @@ internal class DefaultSnapshotCompletionProcessor(
         is CaptureWireMappingResult.Invalid -> this
     }
 
-    private fun isTimeForFullSnapshot(retainedState: RetainedSnapshotState): Boolean =
-        timeProvider.getDeviceElapsedTimeNanos() - retainedState.lastFullSnapshotAtNs >= FULL_SNAPSHOT_INTERVAL_NS
-
     internal companion object {
-        private val FULL_SNAPSHOT_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(3000)
         internal const val INVALID_MUTATION_MESSAGE = "Computed mutation failed validation, retrying as a full snapshot"
         internal const val INVALID_SNAPSHOT_MESSAGE = "Dropping invalid completed composition snapshot"
         internal const val VALIDATION_ERROR_CODES_PROPERTY = "validation_error_codes"

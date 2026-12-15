@@ -134,5 +134,13 @@
         <activity android:name=".rum.startup.AsyncInterstitialSplashActivity"
             android:label="@string/activity_app_launch"
             android:windowSoftInputMode="adjustResize"/>
+        <activity
+            android:name=".sessionreplay.ReplayRecoveryActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:process=":replayRecovery"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
     </application>
 </manifest>

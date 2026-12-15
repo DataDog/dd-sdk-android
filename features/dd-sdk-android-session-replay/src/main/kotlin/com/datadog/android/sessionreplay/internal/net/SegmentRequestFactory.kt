@@ -11,6 +11,7 @@ import com.datadog.android.api.net.Request
 import com.datadog.android.api.net.RequestExecutionContext
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.RawBatchEvent
+import com.datadog.android.internal.data.OrderedBatchUpload
 import com.datadog.android.sessionreplay.internal.exception.InvalidPayloadFormatException
 import okhttp3.RequestBody
 import java.util.UUID
@@ -18,8 +19,13 @@ import java.util.UUID
 internal class SegmentRequestFactory(
     internal val customEndpointUrl: String?,
     private val batchToSegmentsMapper: BatchesToSegmentsMapper,
-    private val segmentRequestBodyFactory: SegmentRequestBodyFactory = SegmentRequestBodyFactory()
-) : RequestFactory {
+    private val segmentRequestBodyFactory: SegmentRequestBodyFactory = SegmentRequestBodyFactory(),
+    private val compositionBatchRecovery: CompositionBatchRecovery? = null
+) : RequestFactory, OrderedBatchUpload {
+
+    override fun onBatchAccepted(eventMetadata: List<ByteArray>) {
+        compositionBatchRecovery?.onBatchAccepted(eventMetadata)
+    }
 
     override fun create(
         context: DatadogContext,
@@ -27,7 +33,8 @@ internal class SegmentRequestFactory(
         batchData: List<RawBatchEvent>,
         batchMetadata: ByteArray?
     ): Request {
-        val serializedSegmentPair = batchToSegmentsMapper.map(context, batchData.map { it.data })
+        val records = compositionBatchRecovery?.recordsForUpload(batchData) ?: batchData.map { it.data }
+        val serializedSegmentPair = batchToSegmentsMapper.map(context, records)
         if (serializedSegmentPair.isEmpty()) {
             @Suppress("ThrowingInternalException")
             throw InvalidPayloadFormatException(

@@ -32,6 +32,7 @@ import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentReceiv
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistration
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistry
 import com.datadog.android.sessionreplay.internal.net.BatchesToSegmentsMapper
+import com.datadog.android.sessionreplay.internal.net.CompositionBatchRecovery
 import com.datadog.android.sessionreplay.internal.net.SegmentRequestFactory
 import com.datadog.android.sessionreplay.internal.processor.DefaultResourceProcessor
 import com.datadog.android.sessionreplay.internal.processor.NoOpResourceProcessor
@@ -49,6 +50,7 @@ import com.datadog.android.sessionreplay.internal.storage.SessionReplayRecordWri
 import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
@@ -220,7 +222,14 @@ internal class SessionReplayFeature(
     override val requestFactory: RequestFactory =
         SegmentRequestFactory(
             customEndpointUrl,
-            BatchesToSegmentsMapper(sdkCore.internalLogger)
+            BatchesToSegmentsMapper(sdkCore.internalLogger),
+            compositionBatchRecovery = CompositionBatchRecovery(
+                receiptsDirectory = {
+                    appContext.noBackupFilesDir?.let { File(it, "dd-replay-composition-receipts") }
+                },
+                internalLogger = sdkCore.internalLogger,
+                epochTimeMs = { sdkCore.timeProvider.getDeviceTimestampMillis() }
+            )
         )
 
     override val storageConfiguration: FeatureStorageConfiguration =

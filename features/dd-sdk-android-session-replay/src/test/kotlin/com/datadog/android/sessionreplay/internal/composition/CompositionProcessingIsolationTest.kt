@@ -204,7 +204,6 @@ internal class CompositionProcessingIsolationTest {
                     rumContextProvider = mockRumContextProvider,
                     recordWriter = mockWriter,
                     internalLogger = mock(),
-                    timeProvider = mock(),
                     wireMapper = mockWireMapper
                 ),
                 mock()

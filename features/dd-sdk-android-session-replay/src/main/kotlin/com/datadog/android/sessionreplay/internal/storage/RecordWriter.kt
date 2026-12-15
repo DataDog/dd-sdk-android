@@ -20,3 +20,19 @@ internal interface RecordWriter {
      */
     fun write(record: EnrichedRecord, onSuccess: () -> Unit = {})
 }
+
+internal interface CompositionRecordWriter {
+    fun writeComposition(record: EnrichedRecord, checkpoint: CompositionCheckpoint, onSuccess: () -> Unit)
+}
+
+internal fun RecordWriter.writeComposition(
+    record: EnrichedRecord,
+    checkpoint: CompositionCheckpoint,
+    onSuccess: () -> Unit
+) {
+    if (this is CompositionRecordWriter) {
+        writeComposition(record, checkpoint, onSuccess)
+    } else {
+        write(record, onSuccess)
+    }
+}

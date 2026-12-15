@@ -11,7 +11,6 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentityKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframeKind
-import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistry
 import com.datadog.android.sessionreplay.internal.processor.EnrichedRecord
@@ -332,7 +331,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
     }
 
     @Test
-    fun `M emit a full snapshot W process { periodic checkpoint elapsed }`(
+    fun `M keep writing a delta W process() { same view after three seconds }`(
         @StringForgery fakeApplicationId: String,
         @StringForgery fakeSessionId: String,
         forge: Forge
@@ -343,15 +342,19 @@ internal class DefaultSnapshotCompletionProcessorTest {
         whenever(fixture.wireMapper.mapFullSnapshot(any()))
             .thenReturn(CaptureWireMappingResult.Success(mock()))
 
+        whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
+            .thenReturn(CaptureWireMappingResult.Success(mock()))
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.clock.nowNs += 3_000_000_000L
+        val laterSnapshot = tree.snapshot.copy(timestamp = tree.snapshot.timestamp + 3_000L)
+
         // When
-        fixture.processor.process(fixture.capture(tree.snapshot))
-        fixture.timeProvider.elapsedNs += FULL_SNAPSHOT_INTERVAL_NS
-        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.processor.process(fixture.capture(laterSnapshot))
 
         // Then
-        verify(fixture.wireMapper, times(2)).mapFullSnapshot(tree.snapshot)
-        verify(fixture.wireMapper, never()).mapMutation(any(), any())
-        verifyNoInteractions(mockDiffSnapshots)
+        verify(fixture.wireMapper).mapFullSnapshot(tree.snapshot)
+        verify(fixture.wireMapper, never()).mapFullSnapshot(laterSnapshot)
+        verify(fixture.wireMapper).mapMutation(any(), eq(tree.snapshot))
     }
 
     @Test
@@ -704,17 +707,6 @@ internal class DefaultSnapshotCompletionProcessorTest {
         override fun currentOrientation(): Int = orientation
     }
 
-    private class FakeTimeProvider(var elapsedNs: Long = 0L) : TimeProvider {
-        override fun getDeviceTimestampMillis(): Long = 0L
-        override fun getServerTimestampMillis(): Long = 0L
-        override fun getDeviceElapsedTimeNanos(): Long = elapsedNs
-        override fun getServerOffsetNanos(): Long = 0L
-        override fun getServerOffsetMillis(): Long = 0L
-        override fun getDeviceElapsedRealtimeMillis(): Long = 0L
-        override fun getDeviceElapsedRealtimeNanos(): Long = 0L
-        override fun getDeviceUptimeMillis(): Long = 0L
-    }
-
     private class FakeClock(var nowNs: Long = 0L) : CaptureTimeProvider {
         override fun elapsedRealtimeNanos(): Long = nowNs
     }
@@ -741,7 +733,6 @@ internal class DefaultSnapshotCompletionProcessorTest {
                 Unit
             }
         }
-        val timeProvider = FakeTimeProvider()
         val orientationProvider = FakeOrientationProvider()
         val clock = FakeClock()
         val rumContextProvider: RumContextProvider = mock()
@@ -749,7 +740,6 @@ internal class DefaultSnapshotCompletionProcessorTest {
             rumContextProvider = rumContextProvider,
             recordWriter = writer,
             internalLogger = internalLogger,
-            timeProvider = timeProvider,
             orientationProvider = orientationProvider,
             wireMapper = wireMapper,
             diffSnapshots = mockDiffSnapshots,
@@ -767,9 +757,5 @@ internal class DefaultSnapshotCompletionProcessorTest {
 
         fun capture(snapshot: CapturedFullSnapshot, deadlineNs: Long = Long.MAX_VALUE / 2): CompletedSnapshotCapture =
             CompletedSnapshotCapture(CaptureGenerationContext(1L, 0L, deadlineNs, clock), snapshot)
-    }
-
-    private companion object {
-        const val FULL_SNAPSHOT_INTERVAL_NS = 3_000_000_000L
     }
 }

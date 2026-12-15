@@ -17,7 +17,23 @@ internal class SessionReplayRecordWriter(
     private val sdkCore: FeatureSdkCore,
     private val recordCallback: RecordCallback,
     private val onEmbeddedRecordWritten: (String, Int) -> Unit = { _, _ -> }
-) : RecordWriter, EmbeddedContentRecordWriter {
+) : RecordWriter, CompositionRecordWriter, EmbeddedContentRecordWriter {
+    private val compositionBatchWriter = CompositionBatchWriter()
+
+    override fun writeComposition(record: EnrichedRecord, checkpoint: CompositionCheckpoint, onSuccess: () -> Unit) {
+        sdkCore.getFeature(Feature.SESSION_REPLAY_FEATURE_NAME)
+            ?.withWriteContext { _, writeScope ->
+                writeScope {
+                    synchronized(this@SessionReplayRecordWriter) {
+                        compositionBatchWriter.write(it, record, checkpoint)?.let { persisted ->
+                            updateViewSent(persisted)
+                            onSuccess()
+                        }
+                    }
+                }
+            }
+    }
+
     override fun write(record: EnrichedRecord, onSuccess: () -> Unit) {
         sdkCore.getFeature(Feature.SESSION_REPLAY_FEATURE_NAME)
             ?.withWriteContext { _, writeScope ->
