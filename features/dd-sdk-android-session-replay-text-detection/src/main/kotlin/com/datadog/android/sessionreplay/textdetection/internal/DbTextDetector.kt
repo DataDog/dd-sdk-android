@@ -27,12 +27,13 @@ import java.util.concurrent.TimeUnit
  * Requests rejected by these limits or by a stopped executor report [TextDetectionOutcome.Unavailable]
  * on the caller's thread. The detector checks [timeoutMs] between tiles across all backgrounds and readings.
  * It also checks whether the capture still needs a result before loading the model and between tiles.
+ * The finder skips backgrounds where a full tile only needs one.
  *
  * Inversion helps the model find small light text.
  * If both readings miss tiny text, [TextDetectionOutcome.Unverifiable] lets the pipeline remember the placeholder.
  * Faint pixels outside detected masks fail closed. A uniform remainder can skip inversion on the default background.
  *
- * [TextDetectionExtensionSupport] binds its detector per core so each core logs failures once.
+ * Each core binds the [TextDetectionExtensionSupport] detector to its own logger so failures are logged once per core.
  *
  * After [idleReleaseMs] of inactivity, the finder can close and reload on demand. The detector keeps one
  * idle check queued and lets it run, since cancelling executor tasks is reported as an error.
@@ -47,7 +48,7 @@ internal class DbTextDetector(
     private val maxPixels: Long = DEFAULT_MAX_PIXELS,
     private val idleReleaseMs: Long = DEFAULT_IDLE_RELEASE_MS,
     private val finderFactory: () -> DbRegionFinder,
-    private val backgroundsOf: (Bitmap) -> List<Int?> = { TransparencyProfile.of(it).backgrounds() },
+    private val backgroundsOf: (Bitmap) -> List<BackgroundPass> = { TransparencyProfile.of(it).backgrounds() },
     private val internalLogger: InternalLogger,
     private val timeProvider: TimeProvider
 ) : TextDetector {
@@ -150,7 +151,7 @@ internal class DbTextDetector(
         val found = mutableListOf<Rect>()
         for (background in backgroundsOf(bitmap)) {
             for (inverted in readings) {
-                val canSkipInversion = inverted && background == null && !shouldStop()
+                val canSkipInversion = inverted && background.color == null && !shouldStop()
                 if (canSkipInversion && finder.hasUniformRemainder(bitmap, found)) break
                 val reading = if (shouldStop()) {
                     FindResult.Cancelled

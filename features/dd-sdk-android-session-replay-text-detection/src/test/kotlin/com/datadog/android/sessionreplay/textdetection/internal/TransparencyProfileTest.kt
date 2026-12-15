@@ -131,6 +131,25 @@ internal class TransparencyProfileTest {
     }
 
     @Test
+    fun `M keep the alternate background in every overlapping tile with a sparse stroke W readsTile()`() {
+        // Given
+        val strokeRow = TILE_H - 1
+        val profile = mockRectCoordinates().use {
+            TransparencyProfile.scan(TILE_W, TILE_H * 2) { y, row ->
+                row.fill(argb(alpha = TRANSLUCENT_ALPHA, gray = 255))
+                if (y == strokeRow) row[0] = DARK
+            }
+        }
+        val alternate = profile.backgrounds().single { it.color == TransparencyProfile.WHITE }
+
+        // When
+        val readTile = listOf(0, TILE_H / 2, TILE_H).map { top -> alternate.readsTile(left = 0, top = top) }
+
+        // Then
+        assertThat(readTile).containsExactly(true, true, false)
+    }
+
+    @Test
     fun `M ignore the pixels inside the capture W backgrounds() {a light block among opaque dark pixels}`() {
         // When
         val backgrounds = backgroundsOf { x, y ->
@@ -216,7 +235,7 @@ internal class TransparencyProfileTest {
         givenBitmap(width = WIDTH, height = HEIGHT, hasAlpha = false) { _, _ -> TRANSPARENT }
 
         // When
-        val backgrounds = TransparencyProfile.of(mockBitmap).backgrounds()
+        val backgrounds = TransparencyProfile.of(mockBitmap).backgrounds().map { it.color }
 
         // Then
         assertThat(backgrounds).containsExactly(null)
@@ -237,7 +256,7 @@ internal class TransparencyProfileTest {
         }
 
         // When
-        val backgrounds = TransparencyProfile.of(mockBitmap).backgrounds()
+        val backgrounds = TransparencyProfile.of(mockBitmap).backgrounds().map { it.color }
 
         // Then
         assertThat(backgrounds).containsExactly(TransparencyProfile.WHITE, TransparencyProfile.BLACK)
@@ -254,7 +273,7 @@ internal class TransparencyProfileTest {
         pixelAt: (x: Int, y: Int) -> Int
     ): List<Int?> = TransparencyProfile.scan(width, height) { y, row ->
         for (x in row.indices) row[x] = pixelAt(x, y)
-    }.backgrounds()
+    }.backgrounds().map { it.color }
 
     private fun scanRecording(height: Int, pixelAt: (x: Int, y: Int) -> Int) {
         TransparencyProfile.scan(WIDTH, height) { y, row ->
