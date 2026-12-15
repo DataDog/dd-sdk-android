@@ -10,6 +10,7 @@ import android.app.ActivityManager
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.core.stub.StubSDKCore
 import com.datadog.android.rum.DdRumContentProvider
+import com.datadog.android.rum.ExperimentalRumApi
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.Rum
 import com.datadog.android.rum.RumConfiguration
@@ -89,6 +90,7 @@ class ManualAppDisplayInitializedTest {
             .isEqualTo(elapsedNs(fakeInitDelayMs + fakeFirstFrameDelayMs))
     }
 
+    @OptIn(ExperimentalRumApi::class)
     @RepeatedTest(4)
     fun `M send TTFD at full display W reportAppFullyDisplayed() + reportAppDisplayInitialized() {late TTID}`(
         @LongForgery(min = 1L, max = 5000L) fakeFirstFrameMs: Long,
