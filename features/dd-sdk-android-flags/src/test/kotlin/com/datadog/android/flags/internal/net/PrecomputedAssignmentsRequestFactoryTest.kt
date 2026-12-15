@@ -22,6 +22,7 @@ import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.utils.verifyLog
 import com.datadog.android.utils.withRumContext
+import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
@@ -395,7 +396,9 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
             .isEqualTo("precompute-assignments-request")
         val attributes = PrecomputedAssignmentsRequest.fromJsonObject(bodyJson).data.attributes
         assertThat(attributes.subject.targetingKey).isEqualTo(fakeContext.targetingKey)
-        assertThat(attributes.subject.targetingAttributes.additionalProperties).isEqualTo(fakeAttributes)
+        // The model reads free-form values back as JSON elements. DatadogFlagsClient sends strings.
+        val sentAttributes = attributes.subject.targetingAttributes.additionalProperties
+        assertThat(sentAttributes.mapValues { (it.value as JsonElement).asString }).isEqualTo(fakeAttributes)
         assertThat(attributes.env.ddEnv).isEqualTo(fakeDatadogContext.env)
         assertThat(attributes.source.sdkName).isEqualTo(fakeDatadogContext.source)
         assertThat(attributes.source.sdkVersion).isEqualTo(fakeDatadogContext.sdkVersion)

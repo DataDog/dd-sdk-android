@@ -49,6 +49,8 @@ internal class PrecomputedAssignmentsRequestFactory(
      * @param datadogContext The [DatadogContext] holding common information about SDK
      * @param diagnostics Snapshot for the logical fetch that created this request.
      * @param assignmentToken Opaque subject-authorization credential, already validated and removed from [context].
+     * @param attributeValues Typed targeting attributes to send in place of the string attributes of [context]: a
+     *                        string, a boolean, a number or null. The standalone fetch sends them.
      * @return A fully-formed OkHttp Request ready for execution, or null if the request
      *         cannot be constructed (e.g., invalid endpoint or headers)
      */
@@ -57,7 +59,8 @@ internal class PrecomputedAssignmentsRequestFactory(
         context: EvaluationContext,
         datadogContext: DatadogContext,
         diagnostics: PrecomputedAssignmentsRequest.Diagnostics,
-        assignmentToken: String? = null
+        assignmentToken: String? = null,
+        attributeValues: Map<String, Any?>? = null
     ): Request? {
         val url = customFlagEndpoint
             ?: datadogContext.site.getFlagsEndpoint(PREVIEW_CUSTOMER_DOMAIN)
@@ -65,7 +68,7 @@ internal class PrecomputedAssignmentsRequestFactory(
 
         val headers = buildHeaders(datadogContext, assignmentToken) ?: return null
 
-        val body = buildRequestBody(context, datadogContext, diagnostics)
+        val body = buildRequestBody(context, datadogContext, diagnostics, attributeValues)
 
         @Suppress("UnsafeThirdPartyFunctionCall") // Safe: inputs validated, caller handles null
         return Request.Builder()
@@ -132,16 +135,11 @@ internal class PrecomputedAssignmentsRequestFactory(
     private fun buildRequestBody(
         context: EvaluationContext,
         datadogContext: DatadogContext,
-        diagnostics: PrecomputedAssignmentsRequest.Diagnostics
+        diagnostics: PrecomputedAssignmentsRequest.Diagnostics,
+        attributeValues: Map<String, Any?>?
     ): RequestBody {
-        // Java callers can supply null entries despite the Kotlin map type.
-        val inputAttributes: Map<out String?, String?> = context.attributes
-        val targetingAttributes = mutableMapOf<String, String>()
-        for ((key, value) in inputAttributes) {
-            if (key != null && key != AssignmentAuthorization.ATTRIBUTE && value != null) {
-                targetingAttributes[key] = value
-            }
-        }
+        val targetingAttributes = attributeValues?.filterKeys { it != AssignmentAuthorization.ATTRIBUTE }
+            ?: stringAttributes(context)
         val body = PrecomputedAssignmentsRequest(
             diagnostics = diagnostics,
             data = PrecomputedAssignmentsRequest.Data(
@@ -161,7 +159,7 @@ internal class PrecomputedAssignmentsRequestFactory(
                     subject = PrecomputedAssignmentsRequest.Subject(
                         targetingKey = context.targetingKey,
                         targetingAttributes = PrecomputedAssignmentsRequest.TargetingAttributes(
-                            additionalProperties = targetingAttributes
+                            additionalProperties = targetingAttributes.toMutableMap()
                         )
                     ),
                     flagSelection = flagSelection?.let {
@@ -172,6 +170,18 @@ internal class PrecomputedAssignmentsRequestFactory(
         )
         @Suppress("UnsafeThirdPartyFunctionCall") // Generated JSON is a valid string for the request body.
         return body.toJson().toString().toRequestBody()
+    }
+
+    private fun stringAttributes(context: EvaluationContext): Map<String, Any?> {
+        // Java callers can supply null entries despite the Kotlin map type.
+        val inputAttributes: Map<out String?, String?> = context.attributes
+        val targetingAttributes = mutableMapOf<String, Any?>()
+        for ((key, value) in inputAttributes) {
+            if (key != null && key != AssignmentAuthorization.ATTRIBUTE && value != null) {
+                targetingAttributes[key] = value
+            }
+        }
+        return targetingAttributes
     }
 
     private val DatadogContext.rumApplicationId: String?
