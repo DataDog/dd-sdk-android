@@ -10,8 +10,8 @@ package com.datadog.android.flags
  * Marker for the experimental Flags API.
  */
 @RequiresOptIn(
-    message = "This is an experimental Flags API. Response signing is experimental and works only on the" +
-        " Datadog staging site. It can change or be removed in a minor release.",
+    message = "This is an experimental Flags API. Response signing is experimental and works only with the default" +
+        " flags endpoint of a Datadog site. It can change or be removed in a minor release.",
     level = RequiresOptIn.Level.WARNING
 )
 @Retention(AnnotationRetention.BINARY)

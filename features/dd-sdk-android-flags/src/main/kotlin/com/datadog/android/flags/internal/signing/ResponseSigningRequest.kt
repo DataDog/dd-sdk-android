@@ -13,9 +13,9 @@ import com.datadog.android.flags.internal.signing.rfc9421.SigningCheckException
 import com.datadog.android.flags.internal.signing.rfc9421.StructuredFields
 import com.datadog.android.flags.internal.signing.rfc9421.v1Check
 import com.datadog.android.flags.internal.signing.rfc9421.v1Failure
-import okio.ByteString.Companion.toByteString
 import okhttp3.Request
 import okio.Buffer
+import okio.ByteString.Companion.toByteString
 import java.io.IOException
 
 /**

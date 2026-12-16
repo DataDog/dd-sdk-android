@@ -654,11 +654,10 @@ internal class ResponseSigningClientTest {
     }
 
     @ParameterizedTest
-    @EnumSource(DatadogSite::class)
-    fun `M send today's requests W setEvaluationContext() {OBSERVE or OFF on every non-staging site}`(
+    @EnumSource(DatadogSite::class, names = ["US1_FED", "US2_FED"])
+    fun `M send today's requests W setEvaluationContext() {OBSERVE or OFF on a site without a signing endpoint}`(
         site: DatadogSite
     ) {
-        if (site == DatadogSite.STAGING) return
         // Given
         fakeDatadogContext = fakeDatadogContext.copy(site = site)
         responseKind = "unsigned"
@@ -681,11 +680,10 @@ internal class ResponseSigningClientTest {
     }
 
     @ParameterizedTest
-    @EnumSource(DatadogSite::class)
-    fun `M fail closed without a request W setEvaluationContext() {REQUIRED on every non-staging site}`(
+    @EnumSource(DatadogSite::class, names = ["US1_FED", "US2_FED"])
+    fun `M fail closed without a request W setEvaluationContext() {REQUIRED on a site without a signing endpoint}`(
         site: DatadogSite
     ) {
-        if (site == DatadogSite.STAGING) return
         // Given
         fakeDatadogContext = fakeDatadogContext.copy(site = site)
         responseKind = "unsigned"
@@ -707,7 +705,8 @@ internal class ResponseSigningClientTest {
         assertThat(failures).hasSize(2).allSatisfy {
             assertThat(it).isInstanceOf(FlagsResponseSigningException::class.java).hasMessage(
                 "Flag response signing failed (unsupported-site): Signing is not available on this Datadog site." +
-                    " Response signing supports only the staging site in this release. Production is not supported yet."
+                    " Use the default flags endpoint of the Datadog site. A custom or proxy flags endpoint cannot be" +
+                    " verified."
             )
         }
         assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
@@ -896,7 +895,10 @@ internal class ResponseSigningClientTest {
         // Given
         updateApp("application-a")
         create(ResponseSigningMode.REQUIRED)
-        beforeResponse = { beforeResponse = {}; updateApp("application-b") }
+        beforeResponse = {
+            beforeResponse = {}
+            updateApp("application-b")
+        }
         // When
         testedClient.setEvaluationContext(EvaluationContext("subject"), null)
         queue.removeFirst().run()

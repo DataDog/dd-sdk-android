@@ -92,15 +92,15 @@ data class FlagsConfiguration internal constructor(
         private var staleAfterMs: Long? = null
 
         /**
-         * Experimental. Response signing is in preview and works only on the Datadog staging site. The API can change
-         * or be removed in a minor release, based on customer feedback.
+         * Experimental. Response signing is in preview. The API can change or be removed in a minor release, based on
+         * customer feedback.
          *
          * Opts into assignment response verification. Signing is off by default.
          *
-         * Staging only; production is not supported yet. Signing works only when the SDK targets
-         * [com.datadog.android.DatadogSite.STAGING]. The SDK pins the Datadog staging root and accepts any valid leaf
-         * and intermediate chain under it, so routine certificate rotation needs no SDK update. Production support
-         * comes in a later release. On any other site:
+         * Signing works with the default flags endpoint of each Datadog site: US1, US3, US5, EU1, AP1, AP2, UK1 and
+         * staging. The SDK pins the Remote Config root R1 and accepts any valid leaf and intermediate chain under it, so
+         * routine certificate rotation needs no SDK update. The mode is the only setting: a customer cannot add a root.
+         * With a custom or proxy flags endpoint ([useCustomFlagEndpoint]):
          * - [ResponseSigningMode.REQUIRED] fails closed. The client logs an error, sends no assignment request, and
          *   fails every fetch with [FlagsResponseSigningException] and
          *   [ResponseSigningFailureReason.UNSUPPORTED_SITE].
@@ -118,8 +118,8 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
-         * Experimental. Response signing is in preview and works only on the Datadog staging site. The API can change
-         * or be removed in a minor release, based on customer feedback.
+         * Experimental. Response signing is in preview. The API can change or be removed in a minor release, based on
+         * customer feedback.
          *
          * Sets what happens to verified flags when the proof of the last verified response expires. This option has
          * an effect only with [ResponseSigningMode.REQUIRED].

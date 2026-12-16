@@ -9,8 +9,8 @@ package com.datadog.android.flags
 /**
  * Controls verification of assignment responses. Disabled unless explicitly configured.
  *
- * Experimental. Response signing is in preview and works only on the Datadog staging site. The API can change or be
- * removed in a minor release, based on customer feedback.
+ * Experimental. Response signing is in preview. It works only on the Datadog sites (US1, US3, US5, EU1, AP1, AP2, UK1 and staging) and their default flags endpoint. The API
+ * can change or be removed in a minor release, based on customer feedback.
  */
 @ExperimentalFlagsApi
 enum class ResponseSigningMode {

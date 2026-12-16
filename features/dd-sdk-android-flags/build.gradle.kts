@@ -121,11 +121,14 @@ val pullResponseSigningFixturesTask = tasks.register<Exec>("pullResponseSigningF
     // The pin and the script decide the files, so Gradle skips the task or restores it from the build cache.
     inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
     inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
-    val fixtures = listOf("response-signing-v1", "response-signing-feature-flags-v1", "response-signing-chain")
-        .map { layout.projectDirectory.dir("src/test/resources/$it").asFile }
-    fixtures.forEach { outputs.dir(it) }
+    val manifest = rootDir.resolve("ci/feature-flags-precomputed-fixtures.json")
+    // Each folder has the name of its source in the manifest.
+    val sources = listOf("response-signing-v1", "response-signing-feature-flags-v1", "response-signing-chain")
+    val fixtures = sources.associateWith { layout.projectDirectory.dir("src/test/resources/$it").asFile }
+    fixtures.values.forEach { outputs.dir(it) }
     // Gradle does not see an added file, so the task also runs when a folder differs from its SOURCE.json.
-    outputs.upToDateWhen { fixtures.all { fixtureSnapshotMatches(it) } }
+    // A folder of another pin, for example from another branch, also makes the task run again.
+    outputs.upToDateWhen { fixtures.all { (source, folder) -> fixtureSnapshotMatches(folder, manifest, source) } }
     outputs.cacheIf { true }
 }
 

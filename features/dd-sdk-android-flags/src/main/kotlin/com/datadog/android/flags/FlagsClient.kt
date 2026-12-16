@@ -438,15 +438,14 @@ interface FlagsClient {
      */
     companion object {
         private const val SIGNING_MILLIS_PER_SECOND = 1000
-        private const val RESPONSE_SIGNING_STAGING_ONLY =
-            "Flags response signing is supported only on the Datadog staging site and its flags endpoint in this SDK" +
-                " version. " +
-                "Production support comes in a later release."
+        private const val RESPONSE_SIGNING_DEFAULT_ENDPOINT_ONLY =
+            "Flags response signing is supported only on the default flags endpoint of a Datadog site. A custom or" +
+                " proxy flags endpoint has no pinned root."
         internal val RESPONSE_SIGNING_REQUIRED_UNAVAILABLE_MESSAGE =
             ResponseSigningFailureReason.UNSUPPORTED_SITE.message +
                 " ResponseSigningMode.REQUIRED fails every flag fetch on this site or endpoint and sends no request." +
                 " Remove ResponseSigningMode.REQUIRED or use ResponseSigningMode.OBSERVE."
-        internal const val RESPONSE_SIGNING_OBSERVE_UNAVAILABLE_MESSAGE = RESPONSE_SIGNING_STAGING_ONLY +
+        internal const val RESPONSE_SIGNING_OBSERVE_UNAVAILABLE_MESSAGE = RESPONSE_SIGNING_DEFAULT_ENDPOINT_ONLY +
             " ResponseSigningMode.OBSERVE has no effect on this site or endpoint: requests are sent without signing," +
             " and flags are not verified."
         private const val DEFAULT_CLIENT_NAME = "default"

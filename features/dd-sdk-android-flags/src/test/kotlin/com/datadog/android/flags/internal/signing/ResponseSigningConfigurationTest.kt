@@ -18,18 +18,18 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
-import java.security.cert.CertificateFactory
-import java.security.cert.X509Certificate
 
 internal class ResponseSigningConfigurationTest {
     @TestFactory
-    fun `M allow signing only on the staging endpoint W environment() {site endpoint}`(): List<DynamicTest> =
+    fun `M allow signing on each signing site W environment() {site endpoint}`(): List<DynamicTest> =
         DatadogSite.values().map { site ->
             DynamicTest.dynamicTest(site.name) {
                 // When
                 val result = ResponseSigningConfiguration(ResponseSigningMode.REQUIRED).environment(site, null)
                 // Then
-                assertThat(result).isEqualTo(ResponseSigningTrustRoots.STAGING.takeIf { site == DatadogSite.STAGING })
+                val host = SIGNING_SITES[site]
+                assertThat(result?.origin).isEqualTo(host?.let { "https://compute.ff-cdn.$it" })
+                assertThat(result?.leafHost).isEqualTo(host?.let { "ff-cdn.$it" })
             }
         } + DynamicTest.dynamicTest("unknown site") {
             assertThat(ResponseSigningConfiguration().environment(null, null)).isNull()
@@ -37,54 +37,38 @@ internal class ResponseSigningConfigurationTest {
 
     @TestFactory
     fun `M match the endpoint origin W environment() {custom endpoint on staging}`(): List<DynamicTest> = listOf(
-        "https://preview.ff-cdn.datad0g.com/precompute-assignments" to true,
-        "https://PREVIEW.ff-cdn.datad0g.com:443/other/path?x=1" to true,
-        "https://ff-cdn.datad0g.com/precompute-assignments" to false,
-        "https://preview.ff-cdn.datad0g.com:8443/precompute-assignments" to false,
-        "http://preview.ff-cdn.datad0g.com/precompute-assignments" to false,
-        "https://proxy.example.com/precompute-assignments" to false,
-        "not a url" to false
-    ).map { (endpoint, expected) ->
+        "https://compute.ff-cdn.datad0g.com/precompute-assignments" to "https://compute.ff-cdn.datad0g.com",
+        "https://preview.ff-cdn.datad0g.com/precompute-assignments" to "https://preview.ff-cdn.datad0g.com",
+        "https://PREVIEW.ff-cdn.datad0g.com:443/other/path?x=1" to "https://preview.ff-cdn.datad0g.com",
+        "https://compute.ff-cdn.datadoghq.eu/precompute-assignments" to "https://compute.ff-cdn.datadoghq.eu",
+        "https://ff-cdn.datad0g.com/precompute-assignments" to null,
+        "https://preview.ff-cdn.datad0g.com:8443/precompute-assignments" to null,
+        "http://preview.ff-cdn.datad0g.com/precompute-assignments" to null,
+        "https://proxy.example.com/precompute-assignments" to null,
+        "not a url" to null
+    ).map { (endpoint, origin) ->
         DynamicTest.dynamicTest(endpoint) {
             // When
             val result = ResponseSigningConfiguration(ResponseSigningMode.REQUIRED)
                 .environment(DatadogSite.STAGING, endpoint)
             // Then
-            assertThat(result).isEqualTo(ResponseSigningTrustRoots.STAGING.takeIf { expected })
+            assertThat(result?.origin).isEqualTo(origin)
         }
     }
 
     @Test
-    fun `M pin only the staging root W environment() {production configuration}`() {
+    fun `M pin only the R1 root W environment() {staging configuration}`() {
         // When
         val environment = checkNotNull(
             ResponseSigningConfiguration(ResponseSigningMode.REQUIRED).environment(DatadogSite.STAGING, null)
         )
         // Then
-        assertThat(environment.roots.map { it.certificate }).containsExactly(ResponseSigningTrustRoots.STAGING_ROOT)
+        assertThat(environment.roots.map { it.certificate }).containsExactly(ResponseSigningTrustRoots.R1_ROOT)
         assertThat(environment.origin).isEqualTo("https://compute.ff-cdn.datad0g.com")
         assertThat(environment.leafHost).isEqualTo("ff-cdn.datad0g.com")
         val der = checkNotNull(environment.roots.single().certificate.decodeBase64())
-        assertThat(der.sha256().hex()).isEqualTo(STAGING_ROOT_SHA256)
+        assertThat(der.sha256().hex()).isEqualTo(R1_ROOT_SHA256)
         assertThat(der.base64()).isEqualTo(environment.roots.single().certificate)
-    }
-
-    @Test
-    fun `M issue the staging DC intermediate W STAGING_ROOT`() {
-        // Given
-        val factory = CertificateFactory.getInstance("X.509")
-        val root = factory.generateCertificate(
-            checkNotNull(ResponseSigningTrustRoots.STAGING_ROOT.decodeBase64()).toByteArray().inputStream()
-        ) as X509Certificate
-        val intermediate = factory.generateCertificate(
-            checkNotNull(javaClass.getResourceAsStream("/response-signing-chain/staging-us1-dc-intermediate.pem"))
-        ) as X509Certificate
-        // When
-        intermediate.verify(root.publicKey)
-        // Then
-        assertThat(intermediate.issuerX500Principal).isEqualTo(root.subjectX500Principal)
-        assertThat(root.subjectX500Principal.name).isEqualTo("CN=Datadog Customer Signing Root CA - staging")
-        assertThat(root.basicConstraints).isEqualTo(2)
     }
 
     @Test
@@ -97,10 +81,13 @@ internal class ResponseSigningConfigurationTest {
         roots.clear()
         // Then
         checkNotNull(environment)
-        assertThat(environment.roots.map { it.certificate }).hasSize(1).doesNotContain(ResponseSigningTrustRoots.STAGING_ROOT)
+        assertThat(environment.roots.map { it.certificate }).hasSize(1).doesNotContain(
+            ResponseSigningTrustRoots.R1_ROOT
+        )
         assertThat(environment.origin).isNull()
         assertThat(environment.leafHost).isEqualTo(ResponseSigningTrustRoots.STAGING.leafHost)
-        assertThat(configuration.environment(DatadogSite.US1, null)).isNull()
+        // A site without a signing endpoint has no environment, also with test roots.
+        assertThat(configuration.environment(DatadogSite.US1_FED, null)).isNull()
     }
 
     private fun resource(name: String): JsonObject =
@@ -110,6 +97,16 @@ internal class ResponseSigningConfigurationTest {
         .getResourceAsStream(path).let { checkNotNull(it) }.use { it.readBytes() }
 
     private companion object {
-        const val STAGING_ROOT_SHA256 = "0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934"
+        val SIGNING_SITES = mapOf(
+            DatadogSite.STAGING to "datad0g.com",
+            DatadogSite.US1 to "datadoghq.com",
+            DatadogSite.US3 to "us3.datadoghq.com",
+            DatadogSite.US5 to "us5.datadoghq.com",
+            DatadogSite.EU1 to "datadoghq.eu",
+            DatadogSite.AP1 to "ap1.datadoghq.com",
+            DatadogSite.AP2 to "ap2.datadoghq.com",
+            DatadogSite.UK1 to "uk1.datadoghq.com"
+        )
+        const val R1_ROOT_SHA256 = "dd6943ca4f8395eb7ea2cccae04cab3274db9b4b5808d66ad89665ea2a04c681"
     }
 }

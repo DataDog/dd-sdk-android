@@ -23,9 +23,6 @@ plugins {
 
 android {
     namespace = "com.datadog.android.flags.integration"
-    sourceSets.getByName("test").resources.srcDir(
-        rootProject.file("features/dd-sdk-android-flags/src/test/resources")
-    )
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -86,21 +83,33 @@ val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixture
     group = "verification"
     description = "Fetches shared feature flags fixtures at the pinned commit."
     workingDir = rootDir
-    commandLine("python3", "ci/sync-feature-flags-precomputed-fixtures.py", "--only", "precomputed-assignments")
+    commandLine(
+        "python3",
+        "ci/sync-feature-flags-precomputed-fixtures.py",
+        "--only",
+        "precomputed-assignments",
+        "--only",
+        "single-fit-response-signing-chain"
+    )
     // The script also bounds each fetch attempt; this bounds the whole task, including retries.
     timeout.set(Duration.ofMinutes(10))
     // The pin and the script decide the files, so Gradle skips the task or restores it from the build cache.
     inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
     inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
-    val fixtures = layout.projectDirectory.dir("src/test/resources/precomputed").asFile
-    outputs.dir(fixtures)
-    // Gradle does not see an added file, so the task also runs when the folder differs from its SOURCE.json.
-    outputs.upToDateWhen { fixtureSnapshotMatches(fixtures) }
+    // The signing tests read their own copy of the response-signing chain credentials, so this module does not
+    // depend on the folder or the task of the flags module.
+    val manifest = rootDir.resolve("ci/feature-flags-precomputed-fixtures.json")
+    val fixtures = mapOf(
+        "precomputed-assignments" to "precomputed",
+        "single-fit-response-signing-chain" to "response-signing-chain"
+    ).mapValues { (_, folder) -> layout.projectDirectory.dir("src/test/resources/$folder").asFile }
+    fixtures.values.forEach { outputs.dir(it) }
+    // Gradle does not see an added file, so the task also runs when a folder differs from its SOURCE.json.
+    // A folder of another pin, for example from another branch, also makes the task run again.
+    outputs.upToDateWhen { fixtures.all { (source, folder) -> fixtureSnapshotMatches(folder, manifest, source) } }
     outputs.cacheIf { true }
 }
 
 tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
     dependsOn(pullFeatureFlagsFixturesTask)
-    // The signing tests read the response-signing fixtures of the flags module.
-    dependsOn(":features:dd-sdk-android-flags:pullResponseSigningFixtures")
 }

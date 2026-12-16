@@ -71,8 +71,8 @@ internal class PrecomputedAssignmentsDownloader(
         return executeDownloadRequest(request, assignmentToken != null)
     }
 
-    @WorkerThread
     // Transport failures and proof failures have different fallback rules.
+    @WorkerThread
     @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
     override fun readSignedPrecomputedFlags(
         context: EvaluationContext,

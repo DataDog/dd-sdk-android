@@ -108,6 +108,11 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         v1Check(parameters.keyid == leaf.sha256().toHexString(), PARAMETER_KEYID_RULE)
         val responseValues = responseValues(covered, request, headers)
         val base = signatureBase(covered, proof.input, request, status, responseValues)
+        // Rule 10: a covered leaf floor is canonical unix seconds.
+        responseValues[MINIMUM_LEAF_NOT_BEFORE_HEADER]?.let { value ->
+            val seconds = value.takeIf { it.matches(UNIX_SECONDS) }?.toLongOrNull()
+            v1Check(seconds != null && seconds <= MAX_SAFE_INTEGER, MINIMUM_LEAF_NOT_BEFORE_SYNTAX)
+        }
         checkProofWindow(now, parameters.created, parameters.expires)
         return ParsedProof(
             issuedAt = parameters.created,
@@ -134,7 +139,8 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
             v1Check(member.parameters.isEmpty(), SIGNATURE_SYNTAX)
             ((member as? SfMember.Item)?.value as? SfBareItem.Bytes)?.value ?: v1Failure(SIGNATURE_SYNTAX)
         }
-        val proofLines = PROOF_HEADERS.map { headers.values(it) }
+        // A proof header with an empty value counts as absent (rule 7).
+        val proofLines = PROOF_HEADERS.map { name -> headers.values(name).filter { it.isNotEmpty() } }
         v1Check(
             inputs.isNotEmpty() && signatures.isNotEmpty() && proofLines.all { it.isNotEmpty() },
             MISSING_PROOF
@@ -285,6 +291,11 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         private const val PATH = "@path"
         private const val QUERY = "@query"
         private const val REQ = "req"
+
+        // 1 to 16 decimal digits, with no leading zero except for 0 itself.
+        private val UNIX_SECONDS = Regex("0|[1-9][0-9]{0,15}")
+        private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
+
         private val PROOF_HEADERS = listOf(SIGNING_CERTIFICATE_HEADER, SIGNING_CHAIN_HEADER, RESPONSE_DIGEST_HEADER)
 
         /** Rule 4: the response headers that the SDK acts on, only when the signature covers them. */
@@ -351,6 +362,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
 
         /** Android only: the response body is larger than [MAX_RESPONSE_BYTES]. */
         const val RESPONSE_TOO_LARGE = "response-too-large"
+        const val MINIMUM_LEAF_NOT_BEFORE_SYNTAX = "minimum-leaf-not-before-syntax"
         const val ACCEPT_SIGNATURE = "accept-signature"
         const val REQUEST_DIGEST = "request-digest"
         const val DUPLICATE_REQUEST_HEADER = "duplicate-request-header"

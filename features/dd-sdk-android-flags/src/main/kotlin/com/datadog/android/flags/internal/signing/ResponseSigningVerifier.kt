@@ -109,6 +109,7 @@ internal class ResponseSigningVerifier(
             is ResponseResult.Rejected -> return rejected(reason(result.reason.code), result.rule)
         }
         val minimum = proof.coveredHeaders[ResponseSigningV1.MINIMUM_LEAF_NOT_BEFORE_HEADER]?.let {
+            // ResponseSigningV1 already checked the syntax of a covered value.
             seconds(it) ?: return rejected(ResponseSigningFailureReason.INVALID_PROOF, MINIMUM_LEAF_NOT_BEFORE)
         }
         val chain = chainVerifier.verifyChain(
@@ -190,7 +191,7 @@ internal class ResponseSigningVerifier(
         const val MINIMUM_NOT_BEFORE_IGNORED = "minimum-not-before-ignored"
 
         /** The value of the covered minimum leaf not-before header is not a unix seconds integer. */
-        const val MINIMUM_LEAF_NOT_BEFORE = "minimum-leaf-not-before"
+        const val MINIMUM_LEAF_NOT_BEFORE = ResponseSigningV1.MINIMUM_LEAF_NOT_BEFORE_SYNTAX
 
         private const val CLOCK_SKEW_SECONDS = 30L
         private const val MAX_SAFE_INTEGER = 9007199254740991L

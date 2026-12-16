@@ -18,7 +18,15 @@
       "format": "tree",
       "path": "response-signing/chain/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-chain",
-      "commit": "97dbcf6c9a042de4ab6740ee95daffdff44d10ab",
+      "commit": "1cbbae5732df4fd954378079471ac0bc0ac02f53",
+      "update": false
+    },
+    {
+      "name": "single-fit-response-signing-chain",
+      "format": "tree",
+      "path": "response-signing/chain/",
+      "destination": "reliability/single-fit/flags/src/test/resources/response-signing-chain",
+      "commit": "1cbbae5732df4fd954378079471ac0bc0ac02f53",
       "update": false
     },
     {
@@ -26,7 +34,7 @@
       "format": "tree",
       "path": "response-signing/rc-detached/feature-flags-v1/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-feature-flags-v1",
-      "commit": "ec67f938bca7c3425126062bbbb75212567224bc",
+      "commit": "1cbbae5732df4fd954378079471ac0bc0ac02f53",
       "update": false
     },
     {
@@ -34,7 +42,7 @@
       "format": "tree",
       "path": "response-signing/v1/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-v1",
-      "commit": "4fcc202e2517cee4bd05d41e7643047b160e6c24",
+      "commit": "1cbbae5732df4fd954378079471ac0bc0ac02f53",
       "update": false
     }
   ]

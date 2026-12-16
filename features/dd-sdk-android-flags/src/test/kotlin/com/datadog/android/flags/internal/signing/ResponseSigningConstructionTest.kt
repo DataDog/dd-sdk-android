@@ -52,12 +52,17 @@ internal class ResponseSigningConstructionTest {
 
     @ParameterizedTest(name = "{0} on {1}")
     @MethodSource("modesAndSites")
-    fun `M enable signing only on staging W build() {explicit opt in}`(mode: ResponseSigningMode, site: DatadogSite) {
+    fun `M enable signing only on signing sites W build() {explicit opt in}`(
+        mode: ResponseSigningMode,
+        site: DatadogSite
+    ) {
         // Given
         val (mockCore, feature) = startFeature(mode, site)
-        val signed = mode != ResponseSigningMode.OFF && site == DatadogSite.STAGING
-        val observeOffStaging = mode == ResponseSigningMode.OBSERVE && site != DatadogSite.STAGING
-        val requiredOffStaging = mode == ResponseSigningMode.REQUIRED && site != DatadogSite.STAGING
+        // The government sites have no signing endpoint.
+        val signingSite = site != DatadogSite.US1_FED && site != DatadogSite.US2_FED
+        val signed = mode != ResponseSigningMode.OFF && signingSite
+        val observeUnsupported = mode == ResponseSigningMode.OBSERVE && !signingSite
+        val requiredUnsupported = mode == ResponseSigningMode.REQUIRED && !signingSite
 
         // When
         val result = FlagsClient.Builder(sdkCore = mockCore).build()
@@ -70,9 +75,9 @@ internal class ResponseSigningConstructionTest {
         assertThat(transport.followRedirects).isEqualTo(!signed)
         assertThat(transport.followSslRedirects).isEqualTo(!signed)
         assertThat(userMessages(InternalLogger.Level.WARN).count { it == OBSERVE_MESSAGE })
-            .isEqualTo(if (observeOffStaging) 1 else 0)
+            .isEqualTo(if (observeUnsupported) 1 else 0)
         assertThat(userMessages(InternalLogger.Level.ERROR).count { it == REQUIRED_MESSAGE })
-            .isEqualTo(if (requiredOffStaging) 1 else 0)
+            .isEqualTo(if (requiredUnsupported) 1 else 0)
         // RUM is not part of the signing identity, so the feature registers no context receiver.
         verify(mockCore, never()).setContextUpdateReceiver(any())
         if (mode != ResponseSigningMode.OFF) {

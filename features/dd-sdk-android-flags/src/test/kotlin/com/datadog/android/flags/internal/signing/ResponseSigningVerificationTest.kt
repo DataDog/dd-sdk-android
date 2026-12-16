@@ -279,7 +279,7 @@ internal class ResponseSigningVerificationTest {
     }
 
     private fun baseRequest(): Request.Builder = Request.Builder()
-        .url("https://preview.ff-cdn.datad0g.com/precompute-assignments")
+        .url("https://compute.ff-cdn.datad0g.com/precompute-assignments")
         .header("dd-client-token", "fake-client-token")
         .header("content-type", "application/vnd.api+json")
         .header("x-dd-feature-flags-capabilities", "a,b")
@@ -374,7 +374,7 @@ internal class ResponseSigningVerificationTest {
     }
 
     private fun environment(origin: String? = null): ResponseSigningEnvironment =
-        ResponseSigningEnvironment(origin, listOf(pinnedRoot(root())), ResponseSigningTrustRoots.STAGING.leafHost)
+        ResponseSigningEnvironment(origin, listOf(testRoot(root())), ResponseSigningTrustRoots.STAGING.leafHost)
 
     private fun root(): String =
         chainBytes("root-a.pem").toString(Charsets.US_ASCII).lines()

@@ -38,7 +38,7 @@ enum class ResponseSigningFailureReason(
     MISSING_ANCHOR(
         "missing-anchor",
         "No trusted root is configured for this site",
-        "Response signing supports only the staging site in this release"
+        "Use the default flags endpoint of the Datadog site"
     ),
 
     /** The response has no signature headers. */
@@ -87,7 +87,7 @@ enum class ResponseSigningFailureReason(
     UNSUPPORTED_SITE(
         "unsupported-site",
         "Signing is not available on this Datadog site",
-        "Response signing supports only the staging site in this release. Production is not supported yet"
+        "Use the default flags endpoint of the Datadog site. A custom or proxy flags endpoint cannot be verified"
     ),
 
     /** Draft revocation: the leaf is older than the stored minimum leaf not-before. */

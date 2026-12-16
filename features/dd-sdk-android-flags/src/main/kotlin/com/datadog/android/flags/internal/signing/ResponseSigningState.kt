@@ -43,9 +43,10 @@ internal data class ResponseSigningConfiguration(
     fun environment(site: DatadogSite?, customFlagEndpoint: String?): ResponseSigningEnvironment? {
         val siteEndpoint = site?.getFlagsEndpoint(PrecomputedAssignmentsRequestFactory.COMPUTE_CUSTOMER_DOMAIN)
         if (testTrustedRoots.isEmpty()) return ResponseSigningTrustRoots.environment(customFlagEndpoint ?: siteEndpoint)
-        val site = ResponseSigningTrustRoots.environment(siteEndpoint) ?: return null
-        val roots = testTrustedRoots.map { PinnedRoot(it, ResponseSigningTrustRoots.anchor(it).orEmpty()) }
-        return ResponseSigningEnvironment(origin = null, roots = roots, leafHost = site.leafHost)
+        return ResponseSigningTrustRoots.environment(siteEndpoint)?.let { siteEnvironment ->
+            val roots = testTrustedRoots.map { PinnedRoot(it, ResponseSigningTrustRoots.anchor(it).orEmpty()) }
+            ResponseSigningEnvironment(origin = null, roots = roots, leafHost = siteEnvironment.leafHost)
+        }
     }
 }
 

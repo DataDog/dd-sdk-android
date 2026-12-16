@@ -19,10 +19,12 @@ import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.toByteString
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.function.ThrowingSupplier
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -31,6 +33,7 @@ import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
+import java.time.Duration
 
 /**
  * The chain rules on chains that the test mints with the JDK, one profile change for each case. The shared
@@ -62,7 +65,8 @@ internal class CertificateChainVerifierTest {
         ProfileCase("leaf EKU anyExtendedKeyUsage only", RULE_LEAF_EKU, leafEku = listOf(ANY)),
         ProfileCase("leaf EKU absent", null, leafEku = null),
         ProfileCase("leaf EKU empty", RULE_LEAF_EKU, leafEku = emptyList()),
-        ProfileCase("leaf keyUsage nonminimal named bits", "leaf-key-usage", leafKeyUsage = "0303008000"),
+        // libdd-rc does not check the keyUsage of the leaf.
+        ProfileCase("leaf keyUsage nonminimal named bits", null, leafKeyUsage = "0303008000"),
         ProfileCase("leaf lifetime 72 h + 5 min + 1 s, now allowed", null, leafNotAfter = "260602000501Z"),
         ProfileCase("leaf lifetime 120 days + 5 min", null, leafNotAfter = "260927000500Z"),
         ProfileCase("leaf lifetime 120 days + 5 min + 1 s", "leaf-lifetime", leafNotAfter = "260927000501Z"),
@@ -88,24 +92,26 @@ internal class CertificateChainVerifierTest {
             pathLengths = listOf(0, 1, 1),
             rootPathLength = 3
         ),
-        ProfileCase("intermediate pathLen absent", RULE_PATH_LENGTH, pathLengths = listOf(0, null)),
+        // libdd-rc accepts an intermediate without a path length.
+        ProfileCase("intermediate pathLen absent", null, pathLengths = listOf(0, null)),
         ProfileCase(
-            "intermediate basicConstraints not critical",
-            "intermediate-basic-constraints",
+            "intermediate basicConstraints not critical (libdd-rc accepts it)",
+            null,
             intermediateBasicCritical = false
         ),
         ProfileCase(
-            "intermediate keyUsage adds digitalSignature",
-            "intermediate-key-usage",
+            "intermediate keyUsage adds digitalSignature (libdd-rc does not check it)",
+            null,
             intermediateKeyUsage = "03020186"
         ),
         ProfileCase("root pathLen equals intermediate count", null, rootPathLength = 2),
         ProfileCase("root pathLen absent", null, rootPathLength = null),
-        ProfileCase("root pathLen below intermediate count", "root-path-length", rootPathLength = 1),
-        ProfileCase("root EKU sample OID only", "root-eku", rootEku = listOf(SAMPLE_OID)),
+        // webpki does not check the basicConstraints or the EKU of a trust anchor.
+        ProfileCase("root pathLen below intermediate count", null, rootPathLength = 1),
+        ProfileCase("root EKU sample OID only", null, rootEku = listOf(SAMPLE_OID)),
         ProfileCase("root EKU with anyExtendedKeyUsage", null, rootEku = listOf(ANY)),
         ProfileCase("root EKU codeSigning only", null, rootEku = listOf(CODE)),
-        ProfileCase("root EKU other product only", "root-eku", rootEku = listOf(OTHER_PRODUCT)),
+        ProfileCase("root EKU other product only", null, rootEku = listOf(OTHER_PRODUCT)),
         ProfileCase("four intermediates", null, pathLengths = listOf(0, 1, 2, 3), rootPathLength = 4),
         ProfileCase("six intermediates", null, pathLengths = listOf(0, 1, 2, 3, 4, 5), rootPathLength = 6),
         ProfileCase(
@@ -117,8 +123,8 @@ internal class CertificateChainVerifierTest {
         ProfileCase("leaf SAN entry with a space", "leaf-san", leafSan = listOf(LEAF_HOST, "a b.datad0g.com")),
         ProfileCase("nameConstraints control", null, nameConstraints = listOf("datad0g.com")),
         ProfileCase(
-            "nameConstraints underscore",
-            "name-constraints",
+            "nameConstraints underscore (a webpki DNS label can hold it)",
+            null,
             nameConstraints = listOf("datad0g.com", "a_b.com")
         ),
         ProfileCase("nameConstraints empty label", "name-constraints", nameConstraints = listOf("datad0g.com", "a..b")),
@@ -137,11 +143,13 @@ internal class CertificateChainVerifierTest {
                 "${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}"
             )
         ),
-        ProfileCase("leaf SAN wildcard", "leaf-san", leafSan = listOf(LEAF_HOST, "*.datad0g.com")),
+        // A leaf SAN entry can start with a `*` label; the permitted subtree still contains it.
+        ProfileCase("leaf SAN wildcard", null, leafSan = listOf(LEAF_HOST, "*.datad0g.com")),
         ProfileCase("leaf SAN hyphen last", "leaf-san", leafSan = listOf(LEAF_HOST, "a-.datad0g.com")),
         ProfileCase("leaf SAN 64-byte label", "leaf-san", leafSan = listOf(LEAF_HOST, "a".repeat(64) + ".datad0g.com")),
         ProfileCase("leaf SAN 63-byte label", null, leafSan = listOf(LEAF_HOST, "a".repeat(63) + ".datad0g.com")),
-        ProfileCase("intermediate SAN", "intermediate-san", intermediateSan = listOf(LEAF_HOST)),
+        // The SAN of an intermediate is not checked.
+        ProfileCase("intermediate SAN", null, intermediateSan = listOf(LEAF_HOST)),
         ProfileCase("leaf SAN with an explicit critical FALSE", "certificate-encoding", leafSanExplicitFalse = true)
     ).map { case ->
         DynamicTest.dynamicTest(case.name) {
@@ -175,7 +183,9 @@ internal class CertificateChainVerifierTest {
     fun `M apply the validity of every certificate W verifyChain() {proof window}`(): List<DynamicTest> = listOf(
         Triple("now at the leaf notBefore", LEAF_NOT_BEFORE, null),
         Triple("now before the leaf notBefore", LEAF_NOT_BEFORE - 1, RULE_CERTIFICATE_TIME),
-        Triple("now at the leaf notAfter", LEAF_NOT_AFTER, RULE_CERTIFICATE_TIME)
+        // RFC 5280 section 4.1.2.5: the validity includes notAfter.
+        Triple("now at the leaf notAfter", LEAF_NOT_AFTER, null),
+        Triple("now after the leaf notAfter", LEAF_NOT_AFTER + 1, RULE_CERTIFICATE_TIME)
     ).map { (name, now, rule) ->
         DynamicTest.dynamicTest(name) {
             // Given
@@ -244,7 +254,7 @@ internal class CertificateChainVerifierTest {
         val other = ProfileCase("other root", null).mint()
 
         // When
-        val result = verify(chain, roots = listOf(other.root, chain.root), now = LEAF_NOT_AFTER)
+        val result = verify(chain, roots = listOf(other.root, chain.root), now = LEAF_NOT_AFTER + 1)
 
         // Then
         assertThat((result as? ChainResult.Rejected)?.rule?.code).isEqualTo(RULE_CERTIFICATE_TIME)
@@ -295,6 +305,116 @@ internal class CertificateChainVerifierTest {
         }
     }
 
+    @Test
+    fun `M reject with chain-count W verifyChain() {intermediate AKI is its own SKI}`() {
+        // Given
+        val loopKey = keyPair()
+        val loopName = der(0x30, der(0x31, der(0x30, der(6, "550403".hex()), der(12, "Loop".toByteArray()))))
+        val self = Minted(ByteArray(0), loopName, loopKey, sha(loopKey.public.encoded).copyOf(20))
+        val loop = Minted.mint("Loop", loopKey, self, caExtensions(255, true, "03020106", null))
+        val leafKey = keyPair()
+        val leaf = Minted.mint(
+            "ffe-signer",
+            leafKey,
+            loop,
+            listOf(
+                extension(KEY_USAGE, true, "03020780".hex()),
+                extension(SUBJECT_ALT_NAME, false, san(listOf(LEAF_HOST)))
+            ),
+            "260530000000Z",
+            "260602000000Z"
+        )
+        val chain = MintedChain(ProfileCase("root", null).mint().root, listOf(loop.der), leaf.der, leafKey)
+
+        // When
+        val result = assertTimeoutPreemptively(Duration.ofSeconds(10), ThrowingSupplier { verify(chain) })
+
+        // Then
+        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(SigningRule.CHAIN_COUNT)
+    }
+
+    @Test
+    fun `M reject with certificate-time W verifyChain() {now before the leaf notBefore, proof window inside}`() {
+        // Given
+        val chain = ProfileCase("control", null).mint()
+
+        // When
+        val result = verify(chain, now = LEAF_NOT_BEFORE - 1, created = MINTED_NOW, expires = MINTED_NOW)
+
+        // Then
+        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(SigningRule.CERTIFICATE_TIME)
+    }
+
+    @Test
+    fun `M reject with chain-root W verifyChain() {intermediate issuer name is not the root subject}`() {
+        // Given
+        val root = Minted.mint("Root", keyPair(), null, caExtensions(1, true, "03020106", null))
+        val otherName = der(0x30, der(0x31, der(0x30, der(6, "550403".hex()), der(12, "Other".toByteArray()))))
+        val intermediate = Minted.mint(
+            "Intermediate 0",
+            keyPair(),
+            Minted(root.der, otherName, root.keyPair, root.keyId),
+            caExtensions(0, true, "03020106", null)
+        )
+        val leafKey = keyPair()
+        val leaf = Minted.mint(
+            "ffe-signer",
+            leafKey,
+            intermediate,
+            listOf(
+                extension(KEY_USAGE, true, "03020780".hex()),
+                extension(SUBJECT_ALT_NAME, false, san(listOf(LEAF_HOST)))
+            ),
+            "260530000000Z",
+            "260602000000Z"
+        )
+
+        // When
+        val result = verify(MintedChain(root.der, listOf(intermediate.der), leaf.der, leafKey))
+
+        // Then
+        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(SigningRule.CHAIN_ROOT)
+    }
+
+    @Test
+    fun `M list every anchor in pin order W header() {two roots}`() {
+        // Given
+        val roots = listOf(ProfileCase("first", null).mint().root, ProfileCase("second", null).mint().root)
+            .map { testRoot(it.toByteString().base64()) }
+        val environment = ResponseSigningEnvironment(null, roots, LEAF_HOST)
+
+        // When
+        val header = ResponseSigningTrustRoots.header(environment)
+
+        // Then
+        assertThat(header).isEqualTo(
+            "profiles=(\"feature-flags-v1\"), anchors=(:${roots[0].anchor}: :${roots[1].anchor}:)"
+        )
+    }
+
+    @Test
+    fun `M skip a root that does not parse W header() and verifyChain() {same roots}`() {
+        // Given
+        val chain = ProfileCase("control", null).mint()
+        val good = testRoot(chain.root.toByteString().base64())
+        val environment = ResponseSigningEnvironment(null, listOf(PinnedRoot("AAAA", "AAAA"), good), LEAF_HOST)
+
+        // When
+        val header = ResponseSigningTrustRoots.header(environment)
+        val result = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
+            chain.leaf,
+            chain.intermediates,
+            environment,
+            MINTED_NOW,
+            MINTED_NOW,
+            MINTED_NOW
+        )
+
+        // Then
+        assertThat(header).isEqualTo("profiles=(\"feature-flags-v1\"), anchors=(:${good.anchor}:)")
+        assertThat((result as? ChainResult.Verified)?.anchorId).isEqualTo(good.anchor)
+    }
+
     // endregion
 
     // region Endpoint table
@@ -310,7 +430,7 @@ internal class CertificateChainVerifierTest {
             "https://${forge.aCasing("ff-cdn.datad0g.com")}$path" to false,
             "https://$host:8443$path" to false,
             "http://$host$path" to false,
-            "https://${forge.aCasing("compute.ff-cdn.datadoghq.com")}$path" to false,
+            "https://${forge.aCasing("compute.ff-cdn.ddog-gov.com")}$path" to false,
             "https://proxy.example.com$path" to false,
             "https://user@$host$path" to false,
             "https://:secret@$host$path" to false,
@@ -337,7 +457,7 @@ internal class CertificateChainVerifierTest {
         val result = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
             chain.leaf,
             chain.intermediates,
-            "https://compute.ff-cdn.datadoghq.com${forge.anEndpointPath()}",
+            "https://$PROXY_HOST${forge.anEndpointPath()}",
             MINTED_NOW,
             MINTED_NOW,
             MINTED_NOW
@@ -377,7 +497,7 @@ internal class CertificateChainVerifierTest {
         assertThat(ResponseSigningTrustRoots.HEADER).isEqualTo("x-dd-feature-flags-signing")
         assertThat(
             result
-        ).isEqualTo("profiles=(\"feature-flags-v1\"), anchors=(:3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc=:)")
+        ).isEqualTo("profiles=(\"feature-flags-v1\"), anchors=(:twlRfpApRT3A+bC+jiK+aUHLEZyerKJ9KsNs1mUYDb4=:)")
     }
 
     @Test
@@ -398,12 +518,12 @@ internal class CertificateChainVerifierTest {
     @Test
     fun `M match the precomputed anchor W anchor() {staging root}`() {
         // When
-        val anchor = ResponseSigningTrustRoots.anchor(ResponseSigningTrustRoots.STAGING_ROOT)
+        val anchor = ResponseSigningTrustRoots.anchor(ResponseSigningTrustRoots.R1_ROOT)
 
         // Then
-        assertThat(anchor).isEqualTo(ResponseSigningTrustRoots.STAGING_ROOT_ANCHOR)
+        assertThat(anchor).isEqualTo(ResponseSigningTrustRoots.R1_ROOT_ANCHOR)
         assertThat(ResponseSigningTrustRoots.STAGING.roots.single().anchor)
-            .isEqualTo(ResponseSigningTrustRoots.STAGING_ROOT_ANCHOR)
+            .isEqualTo(ResponseSigningTrustRoots.R1_ROOT_ANCHOR)
     }
 
     @Test
@@ -423,14 +543,14 @@ internal class CertificateChainVerifierTest {
     @Test
     fun `M return null W header() {endpoint without an entry}`(forge: Forge) {
         // When
-        val result = ResponseSigningTrustRoots.header("https://compute.ff-cdn.datadoghq.com${forge.anEndpointPath()}")
+        val result = ResponseSigningTrustRoots.header("https://$PROXY_HOST${forge.anEndpointPath()}")
 
         // Then
         assertThat(result).isNull()
     }
 
     @Test
-    fun `M pin only the staging root W STAGING`() {
+    fun `M pin only the R1 root W STAGING`() {
         // Given
         val environment = ResponseSigningTrustRoots.STAGING
         val der = checkNotNull(environment.roots.single().certificate.decodeBase64())
@@ -440,13 +560,13 @@ internal class CertificateChainVerifierTest {
             .generateCertificate(der.toByteArray().inputStream()) as X509Certificate
 
         // Then
-        assertThat(environment.roots.map { it.certificate }).containsExactly(ResponseSigningTrustRoots.STAGING_ROOT)
+        assertThat(environment.roots.map { it.certificate }).containsExactly(ResponseSigningTrustRoots.R1_ROOT)
         assertThat(environment.origin).isEqualTo("https://compute.ff-cdn.datad0g.com")
         assertThat(environment.leafHost).isEqualTo("ff-cdn.datad0g.com")
-        assertThat(der.sha256().hex()).isEqualTo(STAGING_ROOT_SHA256)
-        assertThat(der.base64()).isEqualTo(ResponseSigningTrustRoots.STAGING_ROOT)
-        assertThat(root.subjectX500Principal.name).isEqualTo("CN=Datadog Customer Signing Root CA - staging")
-        assertThat(root.basicConstraints).isEqualTo(2)
+        assertThat(der.sha256().hex()).isEqualTo(R1_ROOT_SHA256)
+        assertThat(der.base64()).isEqualTo(ResponseSigningTrustRoots.R1_ROOT)
+        assertThat(root.subjectX500Principal.name).isEqualTo("OU=Remote Config,O=Datadog Inc.,CN=Attestation Root R1")
+        assertThat(root.basicConstraints).isEqualTo(Int.MAX_VALUE)
     }
 
     // endregion
@@ -613,9 +733,10 @@ internal class CertificateChainVerifierTest {
                 val name = der(0x30, der(0x31, der(0x30, der(6, "550403".hex()), der(12, subject.toByteArray()))))
                 val keyId = sha(keyPair.public.encoded).copyOf(20)
                 val signer = issuer ?: Minted(ByteArray(0), name, keyPair, keyId)
-                val all = extensions + listOfNotNull(
+                val all = extensions + listOf(
                     extension(SUBJECT_KEY_ID, false, der(4, keyId)),
-                    issuer?.let { extension(AUTHORITY_KEY_ID, false, der(0x30, der(0x80, it.keyId))) }
+                    // A self-signed root names its own SKI as its AKI, as R1 does; libdd-rc requires both.
+                    extension(AUTHORITY_KEY_ID, false, der(0x30, der(0x80, signer.keyId)))
                 )
                 val tbs = der(
                     0x30,
@@ -642,8 +763,9 @@ internal class CertificateChainVerifierTest {
         const val MINTED_NOW = 1780272000L
         const val LEAF_NOT_BEFORE = 1780099200L
         const val LEAF_NOT_AFTER = 1780358400L
-        const val STAGING_ROOT_SHA256 = "0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934"
+        const val R1_ROOT_SHA256 = "dd6943ca4f8395eb7ea2cccae04cab3274db9b4b5808d66ad89665ea2a04c681"
         const val STAGING_HOST = "compute.ff-cdn.datad0g.com"
+        const val PROXY_HOST = "flags-proxy.example.com"
 
         const val RULE_LEAF_EKU = "leaf-eku"
         const val RULE_INTERMEDIATE_EKU = "intermediate-eku"

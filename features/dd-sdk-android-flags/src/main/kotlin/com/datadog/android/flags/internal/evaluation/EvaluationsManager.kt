@@ -367,7 +367,8 @@ internal class EvaluationsManager(
             changed = !inactiveLocked() && currentState == FlagsClientState.Ready && isStale()
             if (changed) enqueueState(FlagsClientState.Stale)
             // A Stale fallback changes no state at staleAfter, but its episode still gets the log.
-            val log = !inactiveLocked() && !staleLogged && isStale() && (changed || currentState == FlagsClientState.Stale)
+            val log =
+                !inactiveLocked() && !staleLogged && isStale() && (changed || currentState == FlagsClientState.Stale)
             if (log) staleLogged = true
             log
         }

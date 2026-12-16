@@ -14,7 +14,9 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import okhttp3.Headers
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.internal.http.HttpMethod
 import okio.ByteString.Companion.decodeBase64
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
@@ -64,7 +66,7 @@ internal class ResponseSigningV1EndToEndTest {
         val verifier = ResponseSigningVerifier(
             ResponseSigningEnvironment(
                 origin = null,
-                roots = listOf(pinnedRoot(anchor)),
+                roots = listOf(testRoot(anchor)),
                 leafHost =
                     "ff-cdn." + case["site"].asString
             )
@@ -73,7 +75,7 @@ internal class ResponseSigningV1EndToEndTest {
         val output = case.getAsJsonObject("response")
         val request = Request.Builder().url(input["url"].asString)
             .headers(headers(input.getAsJsonArray("headers")))
-            .method(input["method"].asString, bytes(input["body_base64"].asString).toRequestBody(null))
+            .method(input["method"].asString, body(input["method"].asString, input["body_base64"].asString))
             .build()
         return verifier.verification(
             request,
@@ -97,4 +99,8 @@ internal class ResponseSigningV1EndToEndTest {
             JsonParser.parseString(checkNotNull(stream).use { it.readBytes() }.toString(Charsets.UTF_8)).asJsonObject
         }
     }
+
+    // OkHttp cannot build a GET with a body. The request-shape case tests the method, so its body is dropped.
+    private fun body(method: String, base64: String): RequestBody? =
+        if (HttpMethod.permitsRequestBody(method)) bytes(base64).toRequestBody(null) else null
 }
