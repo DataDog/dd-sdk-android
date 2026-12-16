@@ -8,6 +8,7 @@ package com.datadog.android.flags.openfeature
 
 import com.datadog.android.Datadog
 import com.datadog.android.api.SdkCore
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags._FlagsCoreInternalProxy
 import com.datadog.android.flags.openfeature.internal.adapters.toCoreContext
@@ -25,6 +26,7 @@ import kotlinx.coroutines.withContext
  * Get one with [fetchPrecomputed] or [fetchRules], or read one that you saved with [toConfigurationString]. Reading a
  * configuration makes no request, so a saved configuration serves flags at the next application start, offline too.
  */
+@ExperimentalFlagsApi
 class PortableFlagsConfiguration internal constructor(
     internal val configuration: _FlagsCoreInternalProxy.Configuration
 ) {
@@ -78,6 +80,7 @@ class PortableFlagsConfiguration internal constructor(
          * [OpenFeatureError.ParseError] for a response that cannot be read, and [OpenFeatureError.GeneralError]
          * otherwise.
          */
+        @ExperimentalFlagsApi
         @Throws(OpenFeatureError::class)
         suspend fun fetchPrecomputed(
             context: EvaluationContext,
@@ -109,6 +112,7 @@ class PortableFlagsConfiguration internal constructor(
          * enabled, [OpenFeatureError.ParseError] for a response that cannot be read, and
          * [OpenFeatureError.GeneralError] otherwise.
          */
+        @ExperimentalFlagsApi
         @Throws(OpenFeatureError::class)
         suspend fun fetchRules(
             tags: List<String>? = null,

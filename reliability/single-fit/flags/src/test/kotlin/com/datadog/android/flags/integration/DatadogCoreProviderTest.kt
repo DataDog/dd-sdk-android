@@ -7,6 +7,7 @@
 package com.datadog.android.flags.integration
 
 import com.datadog.android.api.feature.Feature
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeConfigurator
 import com.datadog.android.flags.integration.tests.utils.FlagsTelemetryTestFixture
 import com.datadog.android.flags.integration.tests.utils.MainLooperTestConfiguration
@@ -37,6 +38,7 @@ import java.util.Base64
  * The whole path of a saved configuration, through the real Flags and RUM features: fetch the rules, save them, read
  * them again, install them in [DatadogCoreProvider], then evaluate through OpenFeature.
  */
+@OptIn(ExperimentalFlagsApi::class)
 @ExtendWith(ForgeExtension::class, TestConfigurationExtension::class)
 @ForgeConfiguration(FlagsIntegrationForgeConfigurator::class)
 internal class DatadogCoreProviderTest {

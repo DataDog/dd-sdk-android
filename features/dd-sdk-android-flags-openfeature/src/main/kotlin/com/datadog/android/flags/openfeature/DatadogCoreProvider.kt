@@ -10,6 +10,7 @@ import com.datadog.android.Datadog
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags._FlagsCoreInternalProxy
 import com.datadog.android.flags._FlagsTrackingInternalProxy
@@ -65,6 +66,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Thread safety: all methods are thread-safe.
  */
+@ExperimentalFlagsApi
 class DatadogCoreProvider internal constructor(
     sdkCore: SdkCore,
     enableEvaluationTelemetryOptOutParameter: Boolean,
@@ -346,6 +348,7 @@ class DatadogCoreProvider internal constructor(
      * @param sdkCore the SDK instance whose Flags feature tracks the evaluations. If not provided, the default instance
      * is used.
      */
+    @ExperimentalFlagsApi
     class Builder @JvmOverloads constructor(private val sdkCore: SdkCore = Datadog.getInstance()) {
 
         private var enableEvaluationTelemetryOptOutParameter = false

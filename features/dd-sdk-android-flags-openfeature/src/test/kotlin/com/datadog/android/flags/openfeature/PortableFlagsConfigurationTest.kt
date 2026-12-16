@@ -9,6 +9,7 @@ package com.datadog.android.flags.openfeature
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.PRECOMPUTED_WIRE
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.RULES_WIRE
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.jsonValue
@@ -32,6 +33,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
+@OptIn(ExperimentalFlagsApi::class)
 @Extensions(
     ExtendWith(MockitoExtension::class),
     ExtendWith(ForgeExtension::class)

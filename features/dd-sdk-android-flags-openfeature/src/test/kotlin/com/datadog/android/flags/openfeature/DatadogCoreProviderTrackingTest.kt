@@ -8,6 +8,7 @@ package com.datadog.android.flags.openfeature
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags._FlagsTrackingInternalProxy
 import com.datadog.android.flags.model.EvaluationContext
@@ -77,7 +78,7 @@ import dev.openfeature.kotlin.sdk.EvaluationContext as OpenFeatureEvaluationCont
  * The tracking proxy is a fake with the repeat rule of the browser's exposure cache: an exposure is new when its flag,
  * subject, allocation, variant, split serial ID or configuration ID changes.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, ExperimentalFlagsApi::class)
 @Extensions(
     ExtendWith(MockitoExtension::class),
     ExtendWith(ForgeExtension::class)

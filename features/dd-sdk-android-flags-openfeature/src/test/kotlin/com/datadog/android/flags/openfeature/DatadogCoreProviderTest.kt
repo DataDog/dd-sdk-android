@@ -8,6 +8,7 @@ package com.datadog.android.flags.openfeature
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.ARRAY_RULES_RESPONSE
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.CONTEXT_MISMATCH
 import com.datadog.android.flags.openfeature.CoreProviderFixtures.NO_CONFIGURATION
@@ -65,7 +66,7 @@ import org.mockito.quality.Strictness
  * The browser SDK's `DatadogCoreProvider` tests (`core-provider.spec.ts`), ported, with the cases of the iOS port.
  * The SDK instance has no Flags feature, so the provider tracks nothing. The browser's names are in the comments.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, ExperimentalFlagsApi::class)
 @Extensions(
     ExtendWith(MockitoExtension::class),
     ExtendWith(ForgeExtension::class)
