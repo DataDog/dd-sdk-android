@@ -8,6 +8,7 @@ package com.datadog.android.flags.internal.rules
 
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
+import java.nio.ReadOnlyBufferException
 import java.nio.charset.CoderMalfunctionError
 
 /**
@@ -99,6 +100,10 @@ internal class UfcWireInput(private val buffer: ByteArray) {
         } catch (_: IllegalStateException) {
             malformedString()
         } catch (_: CoderMalfunctionError) {
+            malformedString()
+        } catch (_: NullPointerException) {
+            malformedString()
+        } catch (_: ReadOnlyBufferException) {
             malformedString()
         }
     }
