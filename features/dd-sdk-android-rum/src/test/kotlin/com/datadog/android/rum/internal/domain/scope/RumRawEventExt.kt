@@ -6,6 +6,7 @@
 
 package com.datadog.android.rum.internal.domain.scope
 
+import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.rum.RumActionType
 import com.datadog.android.rum.RumErrorSource
 import com.datadog.android.rum.RumResourceKind
@@ -32,7 +33,8 @@ internal fun Forge.startViewEvent(eventTime: Time = getForgery()): RumRawEvent.S
     return RumRawEvent.StartView(
         key = getForgery(),
         attributes = exhaustiveAttributes(),
-        eventTime = eventTime
+        eventTime = eventTime,
+        instrumentationType = aNullable { getForgery<ViewScopeInstrumentationType.Native>() }
     )
 }
 
