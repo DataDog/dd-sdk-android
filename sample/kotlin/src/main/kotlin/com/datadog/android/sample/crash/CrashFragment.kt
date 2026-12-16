@@ -24,7 +24,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber", "TooManyFunctions")
 internal class CrashFragment :
     Fragment(),
     View.OnClickListener {
