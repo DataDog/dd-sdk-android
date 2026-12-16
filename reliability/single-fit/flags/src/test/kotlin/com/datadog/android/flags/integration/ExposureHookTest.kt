@@ -237,7 +237,7 @@ internal class ExposureHookTest {
     }
 
     @Test
-    fun `M report the assignment subject W getBooleanValue() {new subject refresh failed}`(forge: Forge) {
+    fun `M not expose the previous subject W getBooleanValue() {new subject refresh failed}`(forge: Forge) {
         // Given
         start(forge)
         fixture.failAssignments()
@@ -248,9 +248,8 @@ internal class ExposureHookTest {
         fixture.flush()
 
         // Then
-        assertThat(evaluations.single().targetingKey).isEqualTo(SUBJECT)
-        assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME).single().getAsJsonObject("subject")["id"].asString)
-            .isEqualTo(SUBJECT)
+        assertThat(evaluations.map { it.targetingKey }).doesNotContain(SUBJECT)
+        assertThat(fixture.events(Feature.FLAGS_FEATURE_NAME)).isEmpty()
     }
 
     @ParameterizedTest

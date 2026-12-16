@@ -27,13 +27,17 @@ internal class ExperimentationOptOut(val mode: ExperimentationOptOutMode = Exper
 
     fun prepare(
         context: EvaluationContext,
-        assignmentAuthorization: AssignmentAuthorization.Request? = null
+        assignmentAuthorization: AssignmentAuthorization.Request? = null,
+        beforeCommit: (Request) -> Unit = {}
     ): Request {
         val snapshot = context.copy(attributes = context.attributes.toMap())
         val supplied = enabled && snapshot.attributes.containsKey(ATTRIBUTE)
         val invalid = supplied && !isValidTimestamp(snapshot.attributes[ATTRIBUTE])
         val request = Request(snapshot, supplied && !invalid, invalid, mode, assignmentAuthorization)
-        synchronized(stateLock) { currentRequest = request }
+        synchronized(stateLock) {
+            beforeCommit(request)
+            currentRequest = request
+        }
         return request
     }
 
