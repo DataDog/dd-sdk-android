@@ -84,7 +84,14 @@ public final class com/datadog/android/_InternalProxy {
 
 public final class com/datadog/android/_InternalProxy$Companion {
 	public final fun allowClearTextHttp (Lcom/datadog/android/core/configuration/Configuration$Builder;)Lcom/datadog/android/core/configuration/Configuration$Builder;
+	public final fun readLastUsedRemoteConfiguration (Landroid/content/Context;Ljava/lang/String;)Lcom/datadog/android/_InternalProxy$_RemoteConfigurationSnapshot;
 	public final fun setRemoteConfigurationStoreOnly (Lcom/datadog/android/core/configuration/Configuration$Builder;Z)Lcom/datadog/android/core/configuration/Configuration$Builder;
+}
+
+public final class com/datadog/android/_InternalProxy$_RemoteConfigurationSnapshot {
+	public final fun getDocument ()Ljava/lang/String;
+	public final fun getRemoteConfigurationId ()Ljava/lang/String;
+	public final fun getSite ()Ljava/lang/String;
 }
 
 public final class com/datadog/android/_InternalProxy$_TelemetryProxy {

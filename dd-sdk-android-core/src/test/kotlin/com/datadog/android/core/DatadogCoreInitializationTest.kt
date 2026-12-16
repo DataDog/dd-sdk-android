@@ -10,6 +10,7 @@ import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import com.datadog.android.Datadog
+import com.datadog.android.DatadogSite
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.core.configuration.BatchProcessingLevel
 import com.datadog.android.core.configuration.BatchSize
@@ -18,7 +19,9 @@ import com.datadog.android.core.configuration.UploadFrequency
 import com.datadog.android.core.internal.CoreFeature
 import com.datadog.android.core.internal.DatadogContextProvider
 import com.datadog.android.core.internal.DatadogCore
+import com.datadog.android.core.internal.SdkCoreRegistry
 import com.datadog.android.core.internal.SdkFeature
+import com.datadog.android.core.internal.Sha256HashGenerator
 import com.datadog.android.core.internal.remote.NoOpRemoteConfigFetcher
 import com.datadog.android.core.internal.remote.RemoteConfigFetcher
 import com.datadog.android.core.internal.remote.RemoteConfigLifecycleCallback
@@ -65,7 +68,10 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.io.File
 import java.net.URL
+import java.util.UUID
+import java.util.concurrent.ScheduledThreadPoolExecutor
 
 /**
  * This region groups all test about instantiating a DatadogCore instance.
@@ -89,6 +95,9 @@ internal class DatadogCoreInitializationTest {
     @Mock
     lateinit var mockRemoteConfigService: RemoteConfigService
 
+    @Mock
+    lateinit var mockUploadExecutor: ScheduledThreadPoolExecutor
+
     private lateinit var mockExecutorServiceFactory: FlushableExecutorService.Factory
     private lateinit var mockRemoteConfigServiceFactory: RemoteConfigService.Factory
 
@@ -97,6 +106,10 @@ internal class DatadogCoreInitializationTest {
 
     @StringForgery(type = StringForgeryType.ALPHA_NUMERICAL)
     lateinit var fakeInstanceName: String
+
+    // Same shape as Datadog.initialize's SHA-256 instance ID.
+    @StringForgery(regex = "[0-9a-f]{64}")
+    lateinit var fakeStorageInstanceId: String
 
     @Forgery
     lateinit var fakeConfiguration: Configuration
@@ -970,7 +983,145 @@ internal class DatadogCoreInitializationTest {
 
     // endregion
 
+    // region Remote configuration last-used record
+
+    @Test
+    fun `M write last-used record W setupRemoteConfiguration() { store-only, RC ID set }`(
+        @Forgery fakeRcId: UUID,
+        @Forgery fakeSite: DatadogSite
+    ) {
+        // Given
+        testedCore = initializedCoreWithInlineUploadExecutor(fakeInstanceName)
+        writeRecord(fakeInstanceName, STALE_RECORD)
+
+        // When
+        testedCore.setupRemoteConfiguration(
+            rcConfiguration(rcId = fakeRcId.toString(), storeOnly = true, site = fakeSite)
+        )
+
+        // Then
+        val storageFolderName = testedCore.coreFeature.storageDir.name
+        assertThat(recordFile(fakeInstanceName))
+            .hasContent("{\"id\":\"$fakeRcId\",\"site\":\"${fakeSite.siteName}\",\"folder\":\"$storageFolderName\"}")
+    }
+
+    @Test
+    fun `M delete last-used record W setupRemoteConfiguration() { store-only, no RC ID }`() {
+        // Given
+        testedCore = initializedCoreWithInlineUploadExecutor(fakeInstanceName)
+        writeRecord(fakeInstanceName, STALE_RECORD)
+
+        // When
+        testedCore.setupRemoteConfiguration(rcConfiguration(rcId = null, storeOnly = true))
+
+        // Then
+        assertThat(recordFile(fakeInstanceName)).doesNotExist()
+        assertThat(testedCore.remoteConfigService).isNull()
+    }
+
+    @Test
+    fun `M not touch last-used record W setupRemoteConfiguration() { store-only off }`(
+        forge: Forge
+    ) {
+        // Given
+        testedCore = initializedCoreWithInlineUploadExecutor(fakeInstanceName)
+        writeRecord(fakeInstanceName, STALE_RECORD)
+
+        // When
+        testedCore.setupRemoteConfiguration(
+            rcConfiguration(rcId = forge.aNullable { getForgery<UUID>().toString() }, storeOnly = false)
+        )
+
+        // Then
+        assertThat(recordFile(fakeInstanceName)).hasContent(STALE_RECORD)
+    }
+
+    @Test
+    fun `M not write last-used record W setupRemoteConfiguration() { store-only, secondary process }`(
+        @Forgery fakeRcId: UUID
+    ) {
+        // Given
+        testedCore = initializedCoreWithInlineUploadExecutor(fakeInstanceName)
+        testedCore.coreFeature.isMainProcess = false
+
+        // When
+        testedCore.setupRemoteConfiguration(rcConfiguration(rcId = fakeRcId.toString(), storeOnly = true))
+
+        // Then
+        assertThat(recordFile(fakeInstanceName)).doesNotExist()
+    }
+
+    @Test
+    fun `M write default record W setupRemoteConfiguration() { default instance }`(
+        @Forgery fakeRcId: UUID
+    ) {
+        // Given
+        testedCore = initializedCoreWithInlineUploadExecutor(SdkCoreRegistry.DEFAULT_INSTANCE_NAME)
+
+        // When
+        testedCore.setupRemoteConfiguration(rcConfiguration(rcId = fakeRcId.toString(), storeOnly = true))
+
+        // Then
+        assertThat(recordFile(null)).exists()
+    }
+
+    // endregion
+
+    private fun initializedCoreWithInlineUploadExecutor(instanceName: String): DatadogCore {
+        whenever(mockUploadExecutor.execute(any())) doAnswer {
+            it.getArgument<Runnable>(0).run()
+        }
+        return DatadogCore(
+            appContext.mockInstance,
+            fakeStorageInstanceId,
+            instanceName,
+            executorServiceFactory = mockExecutorServiceFactory,
+            remoteConfigServiceFactory = mockRemoteConfigServiceFactory
+        ).apply {
+            initialize(fakeConfiguration)
+            coreFeature.uploadExecutorService.shutdownNow()
+            coreFeature.uploadExecutorService = mockUploadExecutor
+        }
+    }
+
+    private fun rcConfiguration(
+        rcId: String?,
+        storeOnly: Boolean,
+        site: DatadogSite = fakeConfiguration.coreConfig.site
+    ): Configuration {
+        return fakeConfiguration.copy(
+            coreConfig = fakeConfiguration.coreConfig.copy(
+                remoteConfigurationId = rcId,
+                remoteConfigurationMode = if (storeOnly) {
+                    Configuration.RemoteConfigurationMode.StoreOnly(applied = false)
+                } else {
+                    Configuration.RemoteConfigurationMode.FetchAndApply
+                },
+                site = site
+            )
+        )
+    }
+
+    private fun recordFile(instanceName: String?): File {
+        val fileName = if (instanceName ==
+            null
+        ) {
+            "default"
+        } else {
+            checkNotNull(Sha256HashGenerator().generate(instanceName))
+        }
+        return File(File(appContext.fakeCacheDir, "datadog-rc"), "$fileName.json")
+    }
+
+    private fun writeRecord(instanceName: String?, content: String) {
+        val file = recordFile(instanceName)
+        file.parentFile?.mkdirs()
+        file.writeText(content)
+    }
+
     companion object {
+        private const val STALE_RECORD = "{\"id\":\"stale-id\",\"site\":\"stale-site\"}"
+
         val appContext = ApplicationContextTestConfiguration(Application::class.java)
 
         @TestConfigurationsProvider
