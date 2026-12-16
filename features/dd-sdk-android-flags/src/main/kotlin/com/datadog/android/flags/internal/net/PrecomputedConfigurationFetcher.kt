@@ -64,9 +64,7 @@ internal class PrecomputedConfigurationFetcher(
         // Like the browser, check, send and save one copy, so the assignments stay bound to the context that the
         // server evaluated. The browser copies nested values only for signed responses; this copy always does.
         val snapshot = context.deepCopy()
-        // The request needs a string targeting key, and a saved configuration with another one cannot be read back.
-        val targetingKey = snapshot.get(TARGETING_KEY)
-        if ((targetingKey != null && !isString(targetingKey)) || hasInvalidOptOut(snapshot)) {
+        if (isInvalidContext(snapshot)) {
             return failure(PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT)
         }
         // Fresh instances: the fetch must not share request state with any client.
@@ -201,6 +199,25 @@ internal class PrecomputedConfigurationFetcher(
 
     private fun isString(value: JsonElement): Boolean = value.isJsonPrimitive && value.asJsonPrimitive.isString
 
+    /**
+     * The request needs a string targeting key, and a saved configuration with another one cannot be read back. A
+     * number that is not finite has no JSON form, so the request would send another value than the context that the
+     * configuration saves, and NaN never equals itself: that configuration would never match its own context.
+     */
+    private fun isInvalidContext(context: JsonObject): Boolean {
+        val targetingKey = context.get(TARGETING_KEY)
+        return (targetingKey != null && !isString(targetingKey)) || hasInvalidOptOut(context) ||
+            hasNonFiniteNumber(context)
+    }
+
+    // Recursive like Gson's own deepCopy(). A decoded context has at most 255 levels.
+    private fun hasNonFiniteNumber(value: JsonElement): Boolean = when {
+        value.isJsonObject -> value.asJsonObject.entrySet().any { (_, member) -> hasNonFiniteNumber(member) }
+        value.isJsonArray -> value.asJsonArray.any { hasNonFiniteNumber(it) }
+        value.isJsonPrimitive && value.asJsonPrimitive.isNumber -> !value.asDouble.isFinite()
+        else -> false
+    }
+
     private fun failure(reason: PrecomputedConfigurationFetchResult.Reason) =
         PrecomputedConfigurationFetchResult.Failure(reason)
 
@@ -231,8 +248,8 @@ internal sealed interface PrecomputedConfigurationFetchResult {
 
     enum class Reason {
         /**
-         * The targeting key is not a string, or the experimentation opt-out attribute is not a valid timestamp. No
-         * request was sent.
+         * The targeting key is not a string, the experimentation opt-out attribute is not a valid timestamp, or a
+         * number is not finite. No request was sent.
          */
         INVALID_CONTEXT,
 

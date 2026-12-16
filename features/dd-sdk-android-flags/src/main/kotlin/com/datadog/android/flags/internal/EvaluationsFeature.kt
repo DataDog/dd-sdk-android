@@ -19,6 +19,7 @@ import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
 import com.datadog.android.flags.internal.net.EvaluationsRequestFactory
 import com.datadog.android.flags.internal.storage.EvaluationEventRecordWriter
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.internal.data.DataClearable
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.rumContext
 import com.datadog.android.privacy.TrackingConsent
@@ -43,7 +44,8 @@ internal class EvaluationsFeature(
     internal val flagsConfiguration: FlagsConfiguration
 ) : StorageBackedFeature,
     FeatureContextUpdateReceiver,
-    TrackingConsentProviderCallback {
+    TrackingConsentProviderCallback,
+    DataClearable {
 
     internal val initialized = AtomicBoolean(false)
 
@@ -137,6 +139,15 @@ internal class EvaluationsFeature(
     override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
         trackingConsent = newConsent
         if (previousConsent == TrackingConsent.NOT_GRANTED) evaluationProcessor?.discard()
+    }
+
+    // endregion
+
+    // region DataClearable
+
+    /** Drops the aggregate, so that a later flush cannot write the evaluations of the cleared data. */
+    override fun clearAllData() {
+        evaluationProcessor?.discard()
     }
 
     // endregion
