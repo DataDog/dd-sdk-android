@@ -218,6 +218,8 @@ Also flag anything else you would catch in a normal review: null-deref risks, in
 
 Also check that the project's agent docs (`AGENTS.md`, `ai/skills/*`) are still accurate after the change — especially when Gradle tasks, build scripts, or module layout change. Flag any skill or doc that references a renamed, removed, or changed task, command, file, or path.
 
+Flag module README changes that go outside the [module README scope](../../../CONTRIBUTING.md#module-readme-scope): implementation details, edge-case state transitions, race behavior, change history, or contributor procedures. Suggest the KDoc of the related public API or a code comment instead.
+
 ## Step 3 — Present all findings
 
 Do **not** ask the user about each finding individually. Instead, present the full list of findings in one pass:

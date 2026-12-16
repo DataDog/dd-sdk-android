@@ -13,6 +13,12 @@ for affected documentation. Do not require diagrams, design documents, or a pros
 review exercise for an internal code or test fix. Literate conventions apply only
 after explicit adoption.
 
+Keep module READMEs in the [module README scope](CONTRIBUTING.md#module-readme-scope):
+a short customer overview with setup, configuration, one example for each main option,
+and the main usage rules. Do not write a README section as an implementation log.
+Put edge cases, state transitions, race behavior and change history in the KDoc of the
+related public API or in code comments, not in the README.
+
 Record actual validation evidence in task output or reports. Include validation in
 PR descriptions only when relevant to review, following the
 [PR preparation skill](ai/skills/sdk-pr-prepare/SKILL.md).

@@ -33,6 +33,9 @@ enum class ErrorCode {
     /** The evaluation context contains an invalid attribute. */
     INVALID_CONTEXT,
 
-    /** A general error prevented the flag from being resolved. */
+    /**
+     * A general error prevented the flag from being resolved. Subject authorization also returns this code
+     * when it withholds retained assignments for a different targeting key.
+     */
     GENERAL
 }
