@@ -666,6 +666,131 @@ internal class FlagsCoreEvaluatorTest {
         )
     }
 
+    @Test
+    fun `M return the prerequisites W evaluate() {served flag with dependency evaluations}`() {
+        // Given
+        // The browser binds them: each prerequisite with its top-level assignment, in the server's order.
+        val root = booleanFlag().apply {
+            add(
+                "dependencyEvaluations",
+                JsonParser.parseString(
+                    """[{"flagKey":"parent","isPresentInAssignment":true},
+                    {"flagKey":"other","isPresentInAssignment":false}]"""
+                )
+            )
+        }
+        val flags = mapOf("root" to root, "parent" to booleanFlag(), "other" to booleanFlag())
+        testedEvaluator.setConfiguration(wire(flags, fakeContext))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val evaluation = testedEvaluator.evaluate("root", false)
+
+        // Then
+        assertThat(evaluation.details.value).isTrue()
+        assertThat(evaluation.dependencies.map { it.flagKey to it.isSelected })
+            .containsExactly("parent" to true, "other" to false)
+        assertThat(evaluation.dependencies.map { it.flag?.variationKey }).containsExactly("on", "on")
+        assertThat(evaluation.dependencies.map { it.errorCode }).containsOnlyNulls()
+    }
+
+    @Test
+    fun `M return PARSE_ERROR W evaluate() {served flag with a failed dependency}`() {
+        // Given
+        val root = booleanFlag().apply {
+            add(
+                "dependencyEvaluations",
+                JsonParser.parseString("""[{"flagKey":"parent","reason":"ERROR","errorCode":"GENERAL"}]""")
+            )
+        }
+        testedEvaluator.setConfiguration(wire(mapOf("root" to root), fakeContext))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val result = testedEvaluator.resolve("root", false)
+
+        // Then
+        assertThat(result).isEqualTo(
+            errorResult(
+                false,
+                ErrorCode.PARSE_ERROR,
+                "Successful root assignment contains a failed dependency evaluation",
+                flagKey = "root"
+            )
+        )
+    }
+
+    @Test
+    fun `M return PARSE_ERROR W evaluate() {successful dependency without its top-level assignment}`() {
+        // Given
+        val root = booleanFlag().apply {
+            add(
+                "dependencyEvaluations",
+                JsonParser.parseString("""[{"flagKey":"missing","isPresentInAssignment":true}]""")
+            )
+        }
+        testedEvaluator.setConfiguration(wire(mapOf("root" to root), fakeContext))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val result = testedEvaluator.resolve("root", false)
+
+        // Then
+        assertThat(result).isEqualTo(
+            errorResult(
+                false,
+                ErrorCode.PARSE_ERROR,
+                "Successful dependency evaluation is missing its top-level assignment",
+                flagKey = "root"
+            )
+        )
+    }
+
+    @Test
+    fun `M return the failed prerequisites W evaluate() {server error record with dependency evaluations}`() {
+        // Given
+        val errors = JsonParser.parseString(
+            """{"root":{"reason":"ERROR","errorCode":"GENERAL","dependencyEvaluations":[
+                {"flagKey":"parent","isPresentInAssignment":true},
+                {"flagKey":"no-assignment-parent","reason":"ERROR","errorCode":"GENERAL"}]}}"""
+        ).asJsonObject
+        testedEvaluator.setConfiguration(
+            wire(mapOf("parent" to booleanFlag()), fakeContext, attributes = errorsAttributes(errors))
+        )
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val evaluation = testedEvaluator.evaluate("root", false)
+
+        // Then
+        // A server error record serves no value, so no prerequisite is on the served path.
+        assertThat(evaluation.errorCode).isEqualTo("GENERAL")
+        assertThat(evaluation.dependencies.map { Triple(it.flagKey, it.errorCode, it.isSelected) }).containsExactly(
+            Triple("parent", null, false),
+            Triple("no-assignment-parent", "GENERAL", false)
+        )
+    }
+
+    @Test
+    fun `M return PARSE_ERROR W evaluate() {dependency with an invalid top-level error record}`() {
+        // Given
+        val errors = JsonParser.parseString(
+            """{"root":{"reason":"ERROR","errorCode":"GENERAL","dependencyEvaluations":[
+                {"flagKey":"broken","reason":"ERROR","errorCode":"GENERAL"}]},
+                "broken":{"reason":"ERROR","errorCode":"FLAG_NOT_FOUND"}}"""
+        ).asJsonObject
+        testedEvaluator.setConfiguration(wire(emptyMap(), fakeContext, attributes = errorsAttributes(errors)))
+        testedEvaluator.setContext(fakeContext)
+
+        // When
+        val result = testedEvaluator.resolve("root", false)
+
+        // Then
+        assertThat(result).isEqualTo(
+            errorResult(false, ErrorCode.PARSE_ERROR, "Invalid precomputed flag evaluation error", flagKey = "root")
+        )
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [

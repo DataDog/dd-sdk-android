@@ -32,6 +32,7 @@ import com.datadog.android.internal.time.TimeProvider
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import org.json.JSONObject
+import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.DependencyEvaluation as SavedDependency
 
 /**
  * Evaluates a portable configuration that the application provides, like the browser SDK's `DatadogCoreProvider`.
@@ -243,15 +244,105 @@ internal class FlagsCoreEvaluator(
         val flagError = key?.let { precomputed.flagErrors[it] }
         val evaluationError = key?.let { precomputed.evaluationErrors[it] }
         val flag = key?.let { assignments.flags[it] }
+        val savedDependencies = key?.let { precomputed.dependencyEvaluations[it] }.orEmpty()
         return when {
             flagError != null -> failure(flagKey, defaultValue, ErrorCode.PARSE_ERROR, flagError, consent)
 
-            evaluationError != null -> serverError(flagKey, defaultValue, evaluationError, consent)
+            evaluationError != null ->
+                when (val binding = bindDependencies(precomputed, evaluationError.dependencyEvaluations, false)) {
+                    is DependencyBinding.Invalid ->
+                        failure(flagKey, defaultValue, ErrorCode.PARSE_ERROR, binding.message, consent)
+
+                    is DependencyBinding.Bound -> serverError(flagKey, defaultValue, evaluationError, consent)
+                        .copy(dependencies = binding.dependencies)
+                }
 
             flag == null -> failure(flagKey, defaultValue, ErrorCode.FLAG_NOT_FOUND, NOT_FOUND, consent)
 
-            else -> served(flagKey, defaultValue, flag, consent)
+            else -> {
+                when (val binding = bindDependencies(precomputed, savedDependencies, true)) {
+                    is DependencyBinding.Invalid ->
+                        failure(flagKey, defaultValue, ErrorCode.PARSE_ERROR, binding.message, consent)
+
+                    is DependencyBinding.Bound -> served(flagKey, defaultValue, flag, consent).let { result ->
+                        // A type mismatch serves no value, so no prerequisite is on the served path.
+                        val onServedPath = result.errorCode == null
+                        val dependencies = binding.dependencies.map {
+                            it.copy(isSelected = it.isSelected && onServedPath)
+                        }
+                        result.copy(dependencies = dependencies)
+                    }
+                }
+            }
         }
+    }
+
+    /**
+     * The browser's `bindPrecomputedDependencyEvaluations`, as the iOS core does: the prerequisites of a flag, in the
+     * server's order, each with its top-level assignment or its error code. When the dependency evaluations do not
+     * agree with the other flags, the flag reads as a parse error with the browser's message:
+     * - a dependency must not have an invalid top-level error record;
+     * - a successful dependency must have its own top-level assignment;
+     * - a flag that serves a value ([isServed]) cannot have a failed dependency.
+     *
+     * A server error record serves no value, so none of its prerequisites is on the served path. In an obfuscated
+     * configuration, a dependency key is encrypted with the key of its root flag, which the core does not decrypt: only
+     * the last rule applies, and the flag has no prerequisites to track.
+     */
+    private fun bindDependencies(
+        precomputed: Precomputed,
+        evaluations: List<SavedDependency>,
+        isServed: Boolean
+    ): DependencyBinding {
+        val obfuscated = precomputed.assignments.obfuscation != null
+        val error = evaluations.firstNotNullOfOrNull { evaluation ->
+            val keyError = if (obfuscated) null else bindingError(precomputed, evaluation)
+            keyError ?: FAILED_DEPENDENCY.takeIf { evaluation is SavedDependency.Error && isServed }
+        }
+        return when {
+            error != null -> DependencyBinding.Invalid(error)
+            obfuscated -> DependencyBinding.Bound(emptyList())
+            else -> DependencyBinding.Bound(evaluations.map { boundDependency(precomputed, it, isServed) })
+        }
+    }
+
+    private fun bindingError(precomputed: Precomputed, evaluation: SavedDependency): String? {
+        val flagKey = evaluation.flagKey
+        val flagError = precomputed.flagErrors[flagKey]
+        return when {
+            flagKey in precomputed.invalidEvaluationErrorKeys -> INVALID_SERVER_ERROR
+            evaluation is SavedDependency.Error -> null
+            flagError != null -> flagError.ifEmpty { INVALID_FLAG }
+            flagKey in precomputed.evaluationErrors || precomputed.assignments.flags[flagKey] == null ->
+                MISSING_DEPENDENCY_ASSIGNMENT
+            else -> null
+        }
+    }
+
+    private fun boundDependency(
+        precomputed: Precomputed,
+        evaluation: SavedDependency,
+        isServed: Boolean
+    ): DependencyEvaluation = when (evaluation) {
+        is SavedDependency.Error -> DependencyEvaluation(
+            flagKey = evaluation.flagKey,
+            flag = null,
+            errorCode = evaluation.errorCode,
+            isSelected = false
+        )
+
+        is SavedDependency.Success -> DependencyEvaluation(
+            flagKey = evaluation.flagKey,
+            flag = precomputed.assignments.flags[evaluation.flagKey],
+            errorCode = null,
+            isSelected = evaluation.isPresentInAssignment && isServed
+        )
+    }
+
+    /** The outcome of [bindDependencies]. */
+    private sealed interface DependencyBinding {
+        data class Bound(val dependencies: List<DependencyEvaluation>) : DependencyBinding
+        data class Invalid(val message: String) : DependencyBinding
     }
 
     /**
@@ -410,8 +501,9 @@ internal class FlagsCoreEvaluator(
      * `TARGETING_KEY_MISSING`, so for that code [details] has [ErrorCode.INVALID_CONTEXT], the closest code.
      * @param reason the exact reason, as the browser reports it. [ResolutionReason] has no case for an unknown or
      * future reason, such as the `UNKNOWN` of a rules split without a known reason, so [details] has none then.
-     * @param dependencies the prerequisite flags that the rules evaluation reached, in the order their evaluation
-     * completed. Empty for the precomputed entry.
+     * @param dependencies the prerequisite flags of the evaluation: for the rules entry, the ones that the evaluation
+     * reached, in the order their evaluation completed; for the precomputed entry, the server's `dependencyEvaluations`
+     * of the flag, in the server's order.
      * @param configurationId the ID of the installed configuration, also when [details] does not carry it: a
      * prerequisite that logs exposures needs it when the requested flag does not.
      */
@@ -425,7 +517,7 @@ internal class FlagsCoreEvaluator(
     )
 
     /**
-     * One prerequisite flag of a rules evaluation, as the browser's dependency evaluations describe it.
+     * One prerequisite flag of an evaluation, as the browser's dependency evaluations describe it.
      *
      * @param flagKey the key of the prerequisite flag.
      * @param flag its assignment, or null when it failed or no allocation served it.
@@ -497,6 +589,12 @@ internal class FlagsCoreEvaluator(
         private const val NOT_FOUND = "Flag not found"
         private const val SERVER_ERROR = "The server could not evaluate the flag"
         private const val INVALID_SERVER_ERROR = "Invalid precomputed flag evaluation error"
+
+        // The browser's messages of dependency evaluations that do not bind.
+        private const val INVALID_FLAG = "Invalid precomputed flag configuration"
+        private const val FAILED_DEPENDENCY = "Successful root assignment contains a failed dependency evaluation"
+        private const val MISSING_DEPENDENCY_ASSIGNMENT =
+            "Successful dependency evaluation is missing its top-level assignment"
         private val INVALID_OPT_OUT =
             ConfigurationError(ErrorCode.INVALID_CONTEXT, ExperimentationOptOut.INVALID_CONTEXT_MESSAGE)
         private val OPT_OUT_MISMATCH = ConfigurationError(

@@ -21,6 +21,10 @@ internal class DependentFlagsJson(attributes: JsonObject, private val obfuscated
         ?.let { it.get("dependencyKeyEncryption") as? JsonObject }
         ?.let { stringOrNull(it.get("scheme")) } == DEPENDENCY_KEY_ENCRYPTION_SCHEME
 
+    /** Returns the dependency evaluations of a valid assignment, in the server's order (empty when absent). */
+    fun dependencies(flag: JsonObject): List<DependencyEvaluation> =
+        readDependencies(flag.get(DEPENDENCY_EVALUATIONS)).orEmpty()
+
     /** Error results belong in `flagEvaluationErrors`, not in assignments. */
     fun isValidAssignment(flag: JsonObject): Boolean =
         stringOrNull(flag.get(REASON)) != ERROR && readDependencies(flag.get(DEPENDENCY_EVALUATIONS)) != null

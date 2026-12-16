@@ -157,6 +157,7 @@ internal class PortableFlagsConfigurationCodec {
             val dependentFlags = DependentFlagsJson(attributes, obfuscated = obfuscation != null)
             val consent = FlagsJson.readConsent(attributes)
             val assignments = mutableMapOf<String, PrecomputedFlag>()
+            val dependencies = mutableMapOf<String, List<PortableFlagsConfiguration.DependencyEvaluation>>()
             val errors = mutableMapOf<String, String>()
             flags.entrySet().forEach { (key, value) ->
                 val assignment = readFlag(value, dependentFlags)
@@ -164,14 +165,18 @@ internal class PortableFlagsConfigurationCodec {
                     errors[key] = "Invalid precomputed flag configuration"
                 } else {
                     assignments[key] = assignment.copy(observeFullEvaluationData = consent)
+                    // readFlag checked the list, so the core can bind it as the browser does.
+                    dependencies[key] = dependentFlags.dependencies(value.asJsonObject)
                 }
             }
             // Like the browser, keep each valid server error record, so the flag evaluates with the server's code.
             val errorRecords = mutableMapOf<String, PortableFlagsConfiguration.EvaluationError>()
+            val invalidRecords = mutableSetOf<String>()
             evaluationErrors.entrySet().forEach { (key, value) ->
                 val record = dependentFlags.readEvaluationError(value)
                 if (record == null) {
                     errors[key] = "Invalid precomputed flag evaluation error"
+                    invalidRecords.add(key)
                 } else {
                     errorRecords[key] = record
                 }
@@ -183,7 +188,9 @@ internal class PortableFlagsConfigurationCodec {
                 etag,
                 PrecomputedAssignments(assignments, obfuscation, consent),
                 errors,
-                errorRecords
+                errorRecords,
+                dependencies.filterValues { it.isNotEmpty() },
+                invalidRecords
             )
         } else {
             null

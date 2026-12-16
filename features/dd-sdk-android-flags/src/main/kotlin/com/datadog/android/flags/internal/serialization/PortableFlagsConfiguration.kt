@@ -88,7 +88,11 @@ internal class PortableFlagsConfiguration(
      * @param assignments the flags that the codec could read, by stored key.
      * @param flagErrors the flags that the codec could not read, by stored key, with the error message.
      * @param evaluationErrors the flags that the server could not evaluate (`flagEvaluationErrors`), by stored key.
+     * @param dependencyEvaluations the `dependencyEvaluations` of the assignments that have some, by stored key, in
+     * the server's order.
+     * @param invalidEvaluationErrorKeys the stored keys of the server error records that the codec could not read.
      */
+    @Suppress("LongParameterList") // The fields of the browser's precomputed entry.
     class Precomputed(
         val response: String,
         context: JsonObject?,
@@ -96,7 +100,9 @@ internal class PortableFlagsConfiguration(
         val etag: String?,
         val assignments: PrecomputedAssignments,
         val flagErrors: Map<String, String>,
-        val evaluationErrors: Map<String, EvaluationError> = emptyMap()
+        val evaluationErrors: Map<String, EvaluationError> = emptyMap(),
+        val dependencyEvaluations: Map<String, List<DependencyEvaluation>> = emptyMap(),
+        val invalidEvaluationErrorKeys: Set<String> = emptySet()
     ) {
         private val storedContext = context?.let(PortableContext::withoutAssignmentToken)
         val context: JsonObject? get() = storedContext?.deepCopy()
