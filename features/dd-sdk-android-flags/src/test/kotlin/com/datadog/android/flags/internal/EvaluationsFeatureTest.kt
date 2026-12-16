@@ -226,6 +226,24 @@ internal class EvaluationsFeatureTest {
     }
 
     @Test
+    fun `M keep the newer consent W onConsentUpdated() {before the first context read completes}`() {
+        // Given
+        val testedFeature = initializedFeature(null)
+        val firstRead = argumentCaptor<(DatadogContext) -> Unit>()
+        verify(mockEvaluationsFeatureScope).withContext(any(), firstRead.capture())
+        testedFeature.onConsentUpdated(TrackingConsent.NOT_GRANTED, TrackingConsent.GRANTED)
+
+        // When
+        // The first read reports the consent of the moment it started, which the change has replaced.
+        firstRead.firstValue.invoke(fakeDatadogContext.copy(trackingConsent = TrackingConsent.NOT_GRANTED))
+        testedFeature.processEvaluationAt(fakeFlagKey)
+        testedFeature.onStop()
+
+        // Then
+        assertThat(writtenFlagKeys()).containsExactly(fakeFlagKey)
+    }
+
+    @Test
     fun `M write nothing W clearAllData() {pending evaluations}`() {
         // Given
         val testedFeature = initializedFeature(TrackingConsent.GRANTED)
