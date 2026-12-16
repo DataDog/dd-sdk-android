@@ -4,6 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:OptIn(ExperimentalFlagsApi::class)
+
 package com.datadog.android.flags.integration
 
 import com.datadog.android.DatadogSite
@@ -11,13 +13,14 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.storage.datastore.DataStoreHandler
 import com.datadog.android.core.stub.StubDataStoreHandler
 import com.datadog.android.core.stub.StubSDKCore
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.Flags
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
+import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.integration.FlagsClientTest.Companion.createStubSdkCore
 import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeConfigurator
 import com.datadog.android.flags.integration.tests.utils.CanonicalFixtureMatcher
-import com.datadog.android.flags.integration.tests.utils.SigningMode
 import com.datadog.android.flags.integration.tests.utils.httpResponse
 import com.datadog.android.flags.integration.tests.utils.responseSigningWithTestRoots
 import com.datadog.android.flags.model.EvaluationContext
@@ -135,7 +138,7 @@ internal class CanonicalPrecomputedTest {
             FlagsConfiguration.Builder().useCustomFlagEndpoint("https://fixture.test/precompute-assignments")
                 .apply {
                     if (signed) {
-                        responseSigningWithTestRoots(SigningMode.REQUIRED, listOf(CanonicalResponseSigner.root))
+                        responseSigningWithTestRoots(ResponseSigningMode.REQUIRED, listOf(CanonicalResponseSigner.root))
                     }
                 }.build(),
             core

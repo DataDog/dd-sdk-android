@@ -4,8 +4,11 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:OptIn(ExperimentalFlagsApi::class)
+
 package com.datadog.android.flags.internal.signing
 
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.internal.signing.rfc9421.ResponseSigningV1
 import com.google.gson.JsonObject
@@ -140,7 +143,7 @@ internal class ResponseSigningVerificationTest {
         val result = verify(request, sign(request))
 
         // Then
-        assertFailure(result, ResponseSigningFailureReason.EXPIRED_PROOF, CertificateChainVerifier.CERTIFICATE_TIME)
+        assertFailure(result, ResponseSigningFailureReason.EXPIRED_PROOF, SigningRule.CERTIFICATE_TIME.code)
     }
 
     @Test
@@ -371,7 +374,7 @@ internal class ResponseSigningVerificationTest {
     }
 
     private fun environment(origin: String? = null): ResponseSigningEnvironment =
-        ResponseSigningEnvironment(origin, listOf(root()), ResponseSigningTrustRoots.STAGING.leafHost)
+        ResponseSigningEnvironment(origin, listOf(pinnedRoot(root())), ResponseSigningTrustRoots.STAGING.leafHost)
 
     private fun root(): String =
         chainBytes("root-a.pem").toString(Charsets.US_ASCII).lines()

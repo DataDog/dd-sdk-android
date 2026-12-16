@@ -4,9 +4,12 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:OptIn(ExperimentalFlagsApi::class)
+
 package com.datadog.android.flags.internal.signing
 
 import com.datadog.android.DatadogSite
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.ResponseSigningMode
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -58,12 +61,12 @@ internal class ResponseSigningConfigurationTest {
             ResponseSigningConfiguration(ResponseSigningMode.REQUIRED).environment(DatadogSite.STAGING, null)
         )
         // Then
-        assertThat(environment.roots).containsExactly(ResponseSigningTrustRoots.STAGING_ROOT)
-        assertThat(environment.origin).isEqualTo("https://preview.ff-cdn.datad0g.com")
+        assertThat(environment.roots.map { it.certificate }).containsExactly(ResponseSigningTrustRoots.STAGING_ROOT)
+        assertThat(environment.origin).isEqualTo("https://compute.ff-cdn.datad0g.com")
         assertThat(environment.leafHost).isEqualTo("ff-cdn.datad0g.com")
-        val der = checkNotNull(environment.roots.single().decodeBase64())
+        val der = checkNotNull(environment.roots.single().certificate.decodeBase64())
         assertThat(der.sha256().hex()).isEqualTo(STAGING_ROOT_SHA256)
-        assertThat(der.base64()).isEqualTo(environment.roots.single())
+        assertThat(der.base64()).isEqualTo(environment.roots.single().certificate)
     }
 
     @Test
@@ -94,7 +97,7 @@ internal class ResponseSigningConfigurationTest {
         roots.clear()
         // Then
         checkNotNull(environment)
-        assertThat(environment.roots).hasSize(1).doesNotContain(ResponseSigningTrustRoots.STAGING_ROOT)
+        assertThat(environment.roots.map { it.certificate }).hasSize(1).doesNotContain(ResponseSigningTrustRoots.STAGING_ROOT)
         assertThat(environment.origin).isNull()
         assertThat(environment.leafHost).isEqualTo(ResponseSigningTrustRoots.STAGING.leafHost)
         assertThat(configuration.environment(DatadogSite.US1, null)).isNull()
