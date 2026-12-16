@@ -43,6 +43,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -139,18 +140,24 @@ internal class PrecomputedConfigurationFetcherRequestTest {
     }
 
     @Test
-    fun `M send no number that is not finite W fetch() { context with NaN }`() {
-        // Given
-        val context = context().apply { addProperty("score", Double.NaN) }
+    fun `M return INVALID_CONTEXT with no request W fetch() { context with a number that is not finite }`() {
+        // A number that is not finite has no JSON form, and a saved NaN never matches its own context.
+        listOf(
+            context().apply { addProperty("score", Double.NaN) },
+            context().apply { addProperty("score", Double.POSITIVE_INFINITY) },
+            context().apply { add("nested", JsonParser.parseString("""{"items":[1]}""")) }.apply {
+                getAsJsonObject("nested").getAsJsonArray("items").add(Double.NEGATIVE_INFINITY)
+            }
+        ).forEach { context ->
+            // When
+            val result = fetcher(ExperimentationOptOutMode.DISABLED).fetch(context)
 
-        // When
-        val result = fetcher(ExperimentationOptOutMode.DISABLED).fetch(context)
-
-        // Then
-        assertThat(result).isInstanceOf(PrecomputedConfigurationFetchResult.Success::class.java)
-        val subject = body(sentRequest()).getAsJsonObject("data").getAsJsonObject("attributes")
-            .getAsJsonObject("subject")
-        assertThat(subject.getAsJsonObject("targeting_attributes").get("score").isJsonNull).isTrue()
+            // Then
+            assertThat(result).isInstanceOf(PrecomputedConfigurationFetchResult.Failure::class.java)
+            assertThat((result as PrecomputedConfigurationFetchResult.Failure).reason)
+                .isEqualTo(PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT)
+        }
+        verify(mockCallFactory, never()).newCall(any())
     }
 
     @ParameterizedTest
