@@ -336,7 +336,7 @@ internal class RasterizerBitmapTest {
     }
 
     @Test
-    fun `M scale, then apply scroll and clip, then draw W rasterize()`() {
+    fun `M apply the view-local clip before scrolling the content W rasterize()`() {
         // Given
         val mockView = drawnView(100, 40)
         val fakeClipBounds = Rect()
@@ -355,8 +355,8 @@ internal class RasterizerBitmapTest {
                 val canvas = canvases.constructed().single()
                 inOrder(canvas, mockView) {
                     verify(canvas).scale(1f, 1f)
-                    verify(canvas).translate(-12f, -34f)
                     verify(canvas).clipRect(fakeClipBounds)
+                    verify(canvas).translate(-12f, -34f)
                     verify(mockView).draw(canvas)
                 }
             }

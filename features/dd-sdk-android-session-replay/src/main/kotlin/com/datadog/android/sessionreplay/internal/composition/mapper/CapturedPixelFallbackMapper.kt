@@ -17,6 +17,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.AbsListView
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -218,6 +219,8 @@ internal class DefaultViewRasterizer(
     private fun draw(view: View, transform: ViewTransform?, clipToBounds: Boolean): Bitmap? {
         var bitmap: Bitmap? = null
         return try {
+            val outlineProvider = if (view.clipToOutline) view.outlineProvider else null
+            val outlineClip = outlineProvider?.let { resolveOutlineClip(view, it) ?: return null }
             val sourceWidth = transform?.pixelBounds?.width?.toInt() ?: view.width
             val sourceHeight = transform?.pixelBounds?.height?.toInt() ?: view.height
             // A view over the raster budget is drawn smaller rather than allocated at full resolution.
@@ -230,10 +233,10 @@ internal class DefaultViewRasterizer(
                 canvas.concat(Matrix().apply { setValues(transform.matrix) })
                 if (clipToBounds) canvas.clipRect(0, 0, view.width, view.height)
             }
-            clipToOutline(canvas, view)
-            // Match the scroll translation normally applied by the parent before View.draw.
-            canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+            outlineClip?.let { canvas.clipPath(it) }
             view.clipBounds?.let(canvas::clipRect)
+            // Scroll moves the content inside the view-local clips.
+            canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
             view.draw(canvas)
             bitmap
         } catch (e: Exception) {
@@ -250,22 +253,20 @@ internal class DefaultViewRasterizer(
     }
 
     /**
-     * Only a hardware render node applies the outline clip, so a software canvas would draw the corners that Android
-     * clips away. Android clips to a rectangle or rounded rectangle outline, which is also all that can be read back,
-     * and not to any other shape. The outline is local to the view, so it clips before the scroll translation.
+     * The software canvas needs a copy of the RenderNode's view-local clip. Only rectangular outlines,
+     * including rounded rectangles, can be read back from API 24. A missing clip rejects the raster.
      */
     @UiThread
     @Suppress("UnsafeThirdPartyFunctionCall") // Outline reads take owned values; app code is caught by the caller.
-    private fun clipToOutline(canvas: Canvas, view: View) {
-        val provider = view.outlineProvider
-        if (!buildSdkVersionProvider.isAtLeastN || !view.clipToOutline || provider == null) return
+    private fun resolveOutlineClip(view: View, provider: ViewOutlineProvider): Path? {
+        if (!buildSdkVersionProvider.isAtLeastN) return null
         val outline = Outline()
         provider.getOutline(view, outline)
         val bounds = Rect()
-        if (outline.getRect(bounds)) {
-            val path = Path()
-            path.addRoundRect(RectF(bounds), outline.radius, outline.radius, Path.Direction.CW)
-            canvas.clipPath(path)
+        return if (outline.getRect(bounds)) {
+            Path().apply { addRoundRect(RectF(bounds), outline.radius, outline.radius, Path.Direction.CW) }
+        } else {
+            null
         }
     }
 }
