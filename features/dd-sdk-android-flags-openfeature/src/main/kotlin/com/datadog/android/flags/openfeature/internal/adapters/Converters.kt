@@ -176,7 +176,7 @@ internal fun ErrorCode.toOpenFeatureErrorCode(): OpenFeatureErrorCode = when (th
         OpenFeatureErrorCode.TYPE_MISMATCH
 }
 
-private const val ASSIGNMENT_TOKEN_ATTRIBUTE = "dd_assignment_token"
+internal const val ASSIGNMENT_TOKEN_ATTRIBUTE: String = "dd_assignment_token"
 private const val TARGETING_KEY_ATTRIBUTE = "targetingKey"
 private const val EXPERIMENTATION_OPT_OUT_ATTRIBUTE = "dd_experimentation_opt_out_at"
 private const val INVALID_ASSIGNMENT_TOKEN_SENTINEL = "\u0000"

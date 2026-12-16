@@ -7,6 +7,7 @@
 package com.datadog.android.flags.openfeature
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.flags.openfeature.internal.adapters.ASSIGNMENT_TOKEN_ATTRIBUTE
 import com.datadog.android.flags.openfeature.internal.exposure.DatadogProviderMetadata
 import com.datadog.android.flags.openfeature.internal.exposure.ExposureMetadata
 import dev.openfeature.kotlin.sdk.FlagEvaluationDetails
@@ -94,7 +95,8 @@ class ExposureHook internal constructor(
         val context = if (subject != null) {
             ImmutableContext(subject.targetingKey, subject.attributes.mapValues { Value.String(it.value) })
         } else {
-            openFeatureContext?.let { ImmutableContext(it.getTargetingKey(), it.asMap()) }
+            // The callback can log or save the context, so it never gets the assignment token.
+            openFeatureContext?.let { ImmutableContext(it.getTargetingKey(), it.asMap() - ASSIGNMENT_TOKEN_ATTRIBUTE) }
         }
         val targetingKey = (subject?.targetingKey ?: openFeatureContext?.getTargetingKey())?.takeIf { it.isNotEmpty() }
         val isServed = details.errorCode == null && details.reason != Reason.ERROR.name && details.variant != null

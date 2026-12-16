@@ -251,6 +251,23 @@ internal class ExposureHookTest {
     }
 
     @Test
+    fun `M leave the assignment token out of the context W finallyAfter() {no exposure decision}`(
+        @StringForgery fakeToken: String
+    ) {
+        // Given
+        // A callback that logs or saves the evaluation must not get the credential.
+        fakeContext.attributes["dd_assignment_token"] = Value.String(fakeToken)
+
+        // When
+        testedHook.finallyAfter(hookContext(), exposureDetails(isRecorded = false), emptyMap())
+
+        // Then
+        val context = checkNotNull(evaluations.single().evaluationContext)
+        assertThat(context.asMap()).doesNotContainKey("dd_assignment_token")
+        assertThat(context.getValue(fakeAttributeKey)).isEqualTo(Value.String(fakeAttributeValue))
+    }
+
+    @Test
     fun `M ignore the evaluation W finallyAfter() {not a Datadog provider}`(@StringForgery fakeProviderName: String) {
         // Given
         val otherProvider = object : ProviderMetadata {
