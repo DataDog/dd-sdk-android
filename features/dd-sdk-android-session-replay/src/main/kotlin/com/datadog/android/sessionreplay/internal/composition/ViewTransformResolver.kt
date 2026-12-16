@@ -48,6 +48,13 @@ internal class ViewTransform(val matrix: FloatArray, val pixelBounds: GlobalBoun
     fun mapBoundingBox(bounds: GlobalBounds): GlobalBounds? =
         if (bounds.width <= 0 || bounds.height <= 0) GlobalBounds(0, 0, 0, 0) else projectedBounds(matrix, bounds)
 
+    /** Screen pixels whose entire touch-coordinate cell is inside an axis-aligned view. */
+    fun showTouchBounds(width: Int, height: Int): GlobalBounds? {
+        if (!isAxisAligned || width <= 0 || height <= 0) return null
+        return projectedBounds(matrix, GlobalBounds(0, 0, width.toLong(), height.toLong()), roundInward = true)
+            ?.takeIf { it.width > 0 && it.height > 0 }
+    }
+
     val isAxisAligned: Boolean
         get() = matrix[Matrix.MPERSP_0] == 0f && matrix[Matrix.MPERSP_1] == 0f &&
             (
@@ -179,7 +186,11 @@ internal object ViewTransformResolver {
 
 /** The box around the corners [matrix] maps the local [bounds] to, or null when they cannot be bounded. */
 @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall") // Owned arrays; invalid matrices fail closed.
-private fun projectedBounds(matrix: FloatArray, bounds: GlobalBounds): GlobalBounds? {
+private fun projectedBounds(
+    matrix: FloatArray,
+    bounds: GlobalBounds,
+    roundInward: Boolean = false
+): GlobalBounds? {
     val right = (bounds.x + bounds.width).toDouble()
     val bottom = (bounds.y + bounds.height).toDouble()
     val xs = doubleArrayOf(bounds.x.toDouble(), right, right, bounds.x.toDouble())
@@ -193,14 +204,25 @@ private fun projectedBounds(matrix: FloatArray, bounds: GlobalBounds): GlobalBou
         xs[index] = (matrix[Matrix.MSCALE_X] * x + matrix[Matrix.MSKEW_X] * y + matrix[Matrix.MTRANS_X]) / w
         ys[index] = (matrix[Matrix.MSKEW_Y] * x + matrix[Matrix.MSCALE_Y] * y + matrix[Matrix.MTRANS_Y]) / w
     }
-    val left = floor(xs.min()).toLong()
-    val top = floor(ys.min()).toLong()
-    val projectedRight = ceil(xs.max()).toLong()
-    val projectedBottom = ceil(ys.max()).toLong()
+    val minX = xs.min()
+    val minY = ys.min()
+    val maxX = xs.max()
+    val maxY = ys.max()
+    val left = if (roundInward) touchStart(minX) else floor(minX).toLong()
+    val top = if (roundInward) touchStart(minY) else floor(minY).toLong()
+    val projectedRight = if (roundInward) floor(maxX).toLong() else ceil(maxX).toLong()
+    val projectedBottom = if (roundInward) floor(maxY).toLong() else ceil(maxY).toLong()
     val fitsHorizontally = left >= Int.MIN_VALUE && projectedRight <= Int.MAX_VALUE
     val fitsVertically = top >= Int.MIN_VALUE && projectedBottom <= Int.MAX_VALUE
     if (!fitsHorizontally || !fitsVertically) return null
     return GlobalBounds(left, top, projectedRight - left, projectedBottom - top)
+}
+
+// Touch coordinates truncate toward zero. Negative cells also include points below the integer coordinate.
+@Suppress("UnsafeThirdPartyFunctionCall") // Finite primitive arithmetic.
+private fun touchStart(coordinate: Double): Long {
+    val start = ceil(coordinate).toLong()
+    return if (coordinate < 0.0) start + 1 else start
 }
 
 private const val MATRIX_DIMENSION = 3

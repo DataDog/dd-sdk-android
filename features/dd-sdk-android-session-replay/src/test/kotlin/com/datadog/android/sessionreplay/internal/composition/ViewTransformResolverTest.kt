@@ -124,6 +124,21 @@ internal class ViewTransformResolverTest {
     }
 
     @Test
+    fun `M round fractional edges inward W showTouchBounds()`() {
+        // Given
+        val fakeTransform = ViewTransform(
+            floatArrayOf(1.25f, 0f, 100.5f, 0f, 1.25f, -3.5f, 0f, 0f, 1f),
+            GlobalBounds(100, -4, 14, 14)
+        )
+
+        // When
+        val result = fakeTransform.showTouchBounds(width = 10, height = 10)
+
+        // Then
+        assertThat(result).isEqualTo(GlobalBounds(101, -2, 12, 11))
+    }
+
+    @Test
     fun `M reject unbounded perspective W resolve`() {
         // Given: the plane crosses the camera inside the view's rectangle.
         val stubView = view(100, 50, 0, 0, floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, -0.02f, 0f, 1f))
