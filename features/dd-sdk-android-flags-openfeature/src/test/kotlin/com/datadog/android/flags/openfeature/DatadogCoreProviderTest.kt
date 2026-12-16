@@ -422,7 +422,7 @@ internal class DatadogCoreProviderTest {
         val json = provider.getObjectEvaluation("json-flag", Value.Null, null)
         val defaultObject = provider.getObjectEvaluation("missing-flag", Value.String("default"), null)
         val mismatch = provider.getStringEvaluation("integer-flag", "default", null)
-        val saved = checkNotNull(provider.getConfiguration()).toString()
+        val saved = checkNotNull(provider.getConfiguration()).toConfigurationString()
 
         // Then
         assertThat(integer.value).isEqualTo(42)

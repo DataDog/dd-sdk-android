@@ -53,7 +53,9 @@ internal class DatadogCoreProviderTest {
     }
 
     @Test
-    fun `M serve the saved rules W fetchRules() + toString() + fromString() + setProviderAndWait()`(forge: Forge) {
+    fun `M serve the saved rules W fetchRules() + toConfigurationString() + fromString() + setProviderAndWait()`(
+        forge: Forge
+    ) {
         // Given
         fixture = FlagsTelemetryTestFixture(forge)
         fixture.stubCore.stubNetworkResponses { request ->
@@ -68,7 +70,8 @@ internal class DatadogCoreProviderTest {
         }
 
         // When
-        val saved = runBlocking { PortableFlagsConfiguration.fetchRules(sdkCore = fixture.core) }.toString()
+        val fetched = runBlocking { PortableFlagsConfiguration.fetchRules(sdkCore = fixture.core) }
+        val saved = fetched.toConfigurationString()
         val provider = DatadogCoreProvider.Builder(fixture.core).build()
         provider.setConfiguration(PortableFlagsConfiguration.fromString(saved))
         runBlocking {

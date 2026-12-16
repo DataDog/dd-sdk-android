@@ -40,6 +40,7 @@ class com.datadog.android.flags.openfeature.ExposureHook : dev.openfeature.kotli
   override fun finallyAfter(ctx: dev.openfeature.kotlin.sdk.HookContext<Any>, details: dev.openfeature.kotlin.sdk.FlagEvaluationDetails<Any>, hints: Map<String, Any>)
 fun com.datadog.android.flags.FlagsClient.asOpenFeatureProvider(): dev.openfeature.kotlin.sdk.FeatureProvider
 class com.datadog.android.flags.openfeature.PortableFlagsConfiguration
+  fun toConfigurationString(): String
   override fun toString(): String
   companion object 
     fun fromString(string: String): PortableFlagsConfiguration

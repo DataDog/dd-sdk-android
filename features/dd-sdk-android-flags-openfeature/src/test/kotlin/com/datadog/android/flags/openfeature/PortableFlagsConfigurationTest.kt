@@ -53,14 +53,25 @@ internal class PortableFlagsConfigurationTest {
     }
 
     @Test
-    fun `M write the string again W fromString() + toString()`() {
+    fun `M write the string again W fromString() + toConfigurationString()`() {
         // When
-        val rules = PortableFlagsConfiguration.fromString(RULES_WIRE).toString()
-        val precomputed = PortableFlagsConfiguration.fromString(PRECOMPUTED_WIRE).toString()
+        val rules = PortableFlagsConfiguration.fromString(RULES_WIRE).toConfigurationString()
+        val precomputed = PortableFlagsConfiguration.fromString(PRECOMPUTED_WIRE).toConfigurationString()
 
         // Then
         assertThat(jsonValue(JSONObject(rules))).isEqualTo(jsonValue(JSONObject(RULES_WIRE)))
         assertThat(jsonValue(JSONObject(precomputed))).isEqualTo(jsonValue(JSONObject(PRECOMPUTED_WIRE)))
+    }
+
+    @Test
+    fun `M write no context W toString()`() {
+        // When
+        val configuration = PortableFlagsConfiguration.fromString(PRECOMPUTED_WIRE)
+
+        // Then
+        // Logging a configuration, or a string template, must not write the saved context.
+        assertThat(configuration.toString()).isEqualTo("PortableFlagsConfiguration")
+        assertThat("installed $configuration").isEqualTo("installed PortableFlagsConfiguration")
     }
 
     @Test

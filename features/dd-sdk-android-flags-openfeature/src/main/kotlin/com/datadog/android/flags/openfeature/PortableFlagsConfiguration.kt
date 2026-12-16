@@ -22,8 +22,8 @@ import kotlinx.coroutines.withContext
  * A flags configuration that [DatadogCoreProvider] evaluates, like the browser SDK's portable `FlagsConfiguration`:
  * assignments that Datadog precomputed for one context, rules that serve any context, or both.
  *
- * Get one with [fetchPrecomputed] or [fetchRules], or read one that you saved with [toString]. Reading a configuration
- * makes no request, so a saved configuration serves flags at the next application start, offline too.
+ * Get one with [fetchPrecomputed] or [fetchRules], or read one that you saved with [toConfigurationString]. Reading a
+ * configuration makes no request, so a saved configuration serves flags at the next application start, offline too.
  */
 class PortableFlagsConfiguration internal constructor(
     internal val configuration: _FlagsCoreInternalProxy.Configuration
@@ -36,18 +36,24 @@ class PortableFlagsConfiguration internal constructor(
      *
      * @return the string.
      */
-    override fun toString(): String = _FlagsCoreInternalProxy.configurationToString(configuration)
+    fun toConfigurationString(): String = _FlagsCoreInternalProxy.configurationToString(configuration)
+
+    /**
+     * Names the type only, so that logging a configuration, or putting it in a string template, writes no context.
+     * Save a configuration with [toConfigurationString].
+     */
+    override fun toString(): String = "PortableFlagsConfiguration"
 
     /** Reads, writes and fetches configurations. */
     companion object {
 
         /**
-         * Reads a configuration that [toString] wrote, like the browser's `configurationFromString`.
+         * Reads a configuration that [toConfigurationString] wrote, like the browser's `configurationFromString`.
          *
          * It never fails. The configuration of a string that cannot be read carries the error: [DatadogCoreProvider]
          * reports it as a `PARSE_ERROR`, and each evaluation returns the default value with that error.
          *
-         * @param string a string that [toString] wrote.
+         * @param string a string that [toConfigurationString] wrote.
          * @return the configuration.
          */
         @JvmStatic

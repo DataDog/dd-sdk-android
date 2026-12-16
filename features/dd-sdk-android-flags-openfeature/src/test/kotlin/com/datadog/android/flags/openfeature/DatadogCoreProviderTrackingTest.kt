@@ -285,7 +285,7 @@ internal class DatadogCoreProviderTrackingTest {
         assertThat(refetched.metadata.getBoolean("__dd_exposure_cache_hit")).isTrue()
         assertThat(refetched.metadata.getString("__dd_core_configuration_id"))
             .isEqualTo(first.metadata.getString("__dd_core_configuration_id"))
-        assertThat(checkNotNull(provider.getConfiguration()).toString()).contains("\"etag\":\"second\"")
+        assertThat(checkNotNull(provider.getConfiguration()).toConfigurationString()).contains("\"etag\":\"second\"")
         assertThat(sentExposures).hasSize(1)
     }
 
