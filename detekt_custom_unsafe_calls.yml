@@ -176,8 +176,6 @@ datadog:
       - "java.lang.System.loadLibrary(kotlin.String?):java.lang.SecurityException,java.lang.UnsatisfiedLinkError,java.lang.NullPointerException"
       - "java.lang.reflect.Field.get(kotlin.Any):java.lang.IllegalAccessException,java.lang.IllegalArgumentException,java.lang.NullPointerException,java.lang.ExceptionInInitializerError"
       - "java.lang.reflect.Field.get(kotlin.Any?):java.lang.IllegalAccessException,java.lang.IllegalArgumentException,java.lang.NullPointerException,java.lang.ExceptionInInitializerError"
-      - "java.math.BigDecimal.constructor(kotlin.Double):java.lang.NumberFormatException"
-      - "java.math.BigDecimal.stripTrailingZeros():java.lang.ArithmeticException"
       - "java.math.BigInteger.and(java.math.BigInteger?):java.lang.NumberFormatException,java.lang.ArithmeticException"
       - "java.math.BigInteger.constructor(kotlin.String?, kotlin.Int):java.lang.NumberFormatException,java.lang.ArithmeticException"
       - "java.math.BigInteger.shiftRight(kotlin.Int):java.lang.NumberFormatException,java.lang.ArithmeticException"
@@ -188,7 +186,6 @@ datadog:
       - "java.text.SimpleDateFormat.format(java.util.Date?):java.lang.NullPointerException"
       - "java.text.SimpleDateFormat.format(kotlin.Any):java.lang.IllegalArgumentException,java.lang.NullPointerException"
       - "java.text.SimpleDateFormat.parse(kotlin.String):java.text.ParseException,java.lang.NullPointerException"
-      - "java.text.SimpleDateFormat.parse(kotlin.String?, java.text.ParsePosition?):java.lang.NullPointerException"
       - "java.util.TimeZone.getTimeZone(kotlin.String?):java.lang.NullPointerException"
       # endregion
       # region Java Collections
@@ -206,7 +203,6 @@ datadog:
       - "java.util.zip.Deflater.deflate(kotlin.ByteArray, kotlin.Int, kotlin.Int, kotlin.Int):java.lang.IllegalArgumentException"
       # endregion
       # region Kotlin primitives
-      - "kotlin.ByteArray.constructor(kotlin.Int, kotlin.Function1):java.lang.NegativeArraySizeException"
       - "kotlin.ByteArray.copyInto(kotlin.ByteArray, kotlin.Int, kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException"
       - "kotlin.ByteArray.copyOf(kotlin.Int):java.lang.NegativeArraySizeException"
       - "kotlin.ByteArray.copyOfRange(kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
@@ -216,15 +212,12 @@ datadog:
       - "kotlin.DoubleArray.copyOf(kotlin.Int):java.lang.NegativeArraySizeException"
       - "kotlin.DoubleArray.copyInto(kotlin.DoubleArray, kotlin.Int, kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException"
       - "kotlin.DoubleArray.fill(kotlin.Double, kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
-      - "kotlin.String.encodeToByteArray(kotlin.Int, kotlin.Int, kotlin.Boolean):java.nio.charset.CharacterCodingException,java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
       - "kotlin.String.format(kotlin.Array):java.util.IllegalFormatException"
       - "kotlin.String.get(kotlin.Int):java.lang.IndexOutOfBoundsException"
       - "kotlin.String.substring(kotlin.Int):java.lang.IndexOutOfBoundsException"
       - "kotlin.String.substring(kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException"
-      - "kotlin.String.take(kotlin.Int):java.lang.IllegalArgumentException"
       - "kotlin.String.takeLast(kotlin.Int):java.lang.IllegalArgumentException"
       - "kotlin.String.takeLast(kotlin.Int):kotlin.IllegalArgumentException"
-      - "kotlin.String.toInt(kotlin.Int):java.lang.NumberFormatException,java.lang.IllegalArgumentException"
       - "kotlin.String.toLong():java.lang.NumberFormatException"
       - "kotlin.collections.MutableSet.first():java.util.NoSuchElementException"
       - "kotlin.String.format(kotlin.Array):java.util.IllegalFormatException"
@@ -294,7 +287,6 @@ datadog:
       - "org.json.JSONObject.getJSONObject(kotlin.String?):org.json.JSONException"
       - "org.json.JSONObject.getString(kotlin.String?):org.json.JSONException"
       - "org.json.JSONObject.put(kotlin.String?, kotlin.Any?):org.json.JSONException"
-      - "org.json.JSONObject.put(kotlin.String?, kotlin.Boolean):org.json.JSONException"
       - "org.json.JSONObject.put(kotlin.String?, kotlin.Long):org.json.JSONException"
       # endregion
       # region Gson

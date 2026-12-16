@@ -81,6 +81,11 @@ unMock {
     keepStartingWith("org.json")
 }
 
+detekt {
+    // Calls only the Flags modules make, kept next to them so their owners can review them.
+    config.from(rootProject.file("features/dd-sdk-android-flags/detekt_custom_calls.yml"))
+}
+
 datadogBuild {
     applyKotlinConfig(jvmBytecodeTarget = JvmTarget.JVM_11)
     applyAndroidLibraryConfig()

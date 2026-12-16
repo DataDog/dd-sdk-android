@@ -1,0 +1,100 @@
+datadog:
+  UnsafeThirdPartyFunctionCall:
+    knownSafeModuleCalls:
+      # region Java Concurrency
+      - "java.util.concurrent.atomic.AtomicLong.incrementAndGet()"
+      - "java.util.concurrent.atomic.AtomicReference.compareAndSet(com.datadog.android.flags.internal.repository.DefaultFlagsRepository.FlagsState?, com.datadog.android.flags.internal.repository.DefaultFlagsRepository.FlagsState?)"
+      - "java.util.concurrent.atomic.AtomicReference.constructor(com.datadog.android.flags.internal.repository.DefaultFlagsRepository.FlagsState?)"
+      - "java.util.concurrent.atomic.AtomicReference.constructor(com.datadog.android.flags.model.FlagsClientState?)"
+      - "java.util.concurrent.atomic.AtomicReference.constructor(com.datadog.android.flags.model.ProviderContext?)"
+      - "java.util.concurrent.atomic.AtomicReference.getAndSet(com.datadog.android.flags.internal.repository.DefaultFlagsRepository.FlagsState?)"
+      - "java.util.concurrent.atomic.AtomicReference.set(com.datadog.android.flags.internal.repository.DefaultFlagsRepository.FlagsState?)"
+      - "java.util.concurrent.atomic.AtomicReference.set(com.datadog.android.flags.model.ProviderContext?)"
+      # endregion
+      # region Java misc
+      - "java.math.BigDecimal.compareTo(java.math.BigDecimal?)"
+      - "java.math.BigDecimal.constructor(kotlin.Int)"
+      - "java.math.BigDecimal.scale()"
+      - "java.math.BigDecimal.signum()"
+      - "java.math.BigDecimal.toInt()"
+      - "java.text.ParsePosition.constructor(kotlin.Int)"
+      # endregion
+      # region Kotlin Collections
+      - "kotlin.collections.ArrayDeque.addLast(java.lang.Runnable)"
+      - "kotlin.collections.ArrayDeque.addLast(kotlin.Function0)"
+      - "kotlin.collections.ArrayDeque.constructor()"
+      - "kotlin.collections.ArrayDeque.removeFirstOrNull()"
+      - "kotlin.collections.Collection.any(kotlin.Function1)"
+      - "kotlin.collections.Iterator.forEach(kotlin.Function1)"
+      - "kotlin.collections.MutableMap.mapNotNull(kotlin.Function1)"
+      - "kotlin.collections.MutableSet.iterator()"
+      - "kotlin.collections.listOf(com.datadog.android.flags.model.BatchedFlagEvaluations.FlagEvaluation)"
+      - "kotlin.collections.listOf(com.datadog.android.flags.openfeature.internal.exposure.ExposureAdmissionHook)"
+      - "kotlin.enums.EnumEntries.any(kotlin.Function1)"
+      - "kotlin.enums.EnumEntries.none(kotlin.Function1)"
+      # endregion
+      # region Kotlin Primitives
+      - "kotlin.Char.isHighSurrogate()"
+      - "kotlin.Char.isLowSurrogate()"
+      - "kotlin.Char.isSurrogate()"
+      - "kotlin.Double.isFinite()"
+      - "kotlin.String.toBigDecimalOrNull()"
+      # endregion
+      # region Kotlin String
+      - "kotlin.String.equals(kotlin.String?, kotlin.Boolean)"
+      - "kotlin.String.forEachIndexed(kotlin.Function2)"
+      - "kotlin.String.getOrNull(kotlin.Int)"
+      - "kotlin.String.none(kotlin.Function1)"
+      - "kotlin.String.replaceFirst(kotlin.String, kotlin.String, kotlin.Boolean)"
+      # endregion
+      # region Kotlin Coroutines
+      - "kotlinx.coroutines.channels.ProducerScope.trySend(dev.openfeature.kotlin.sdk.events.OpenFeatureProviderEvents)"
+      # endregion
+      # region OpenFeature
+      - "dev.openfeature.kotlin.sdk.Builder.build()"
+      - "dev.openfeature.kotlin.sdk.Builder.constructor()"
+      - "dev.openfeature.kotlin.sdk.Builder.putBoolean(kotlin.String, kotlin.Boolean)"
+      - "dev.openfeature.kotlin.sdk.Builder.putDouble(kotlin.String, kotlin.Double)"
+      - "dev.openfeature.kotlin.sdk.Builder.putInt(kotlin.String, kotlin.Int)"
+      - "dev.openfeature.kotlin.sdk.Builder.putString(kotlin.String, kotlin.String)"
+      - "dev.openfeature.kotlin.sdk.EvaluationContext.asMap()"
+      - "dev.openfeature.kotlin.sdk.EvaluationContext.getTargetingKey()"
+      - "dev.openfeature.kotlin.sdk.EvaluationMetadata.getBoolean(kotlin.String)"
+      - "dev.openfeature.kotlin.sdk.EvaluationMetadata.getString(kotlin.String)"
+      - "dev.openfeature.kotlin.sdk.events.OpenFeatureProviderEvents.ProviderError.constructor(dev.openfeature.kotlin.sdk.exceptions.OpenFeatureError)"
+      - "dev.openfeature.kotlin.sdk.exceptions.OpenFeatureError.GeneralError.constructor(kotlin.String)"
+      - "dev.openfeature.kotlin.sdk.exceptions.OpenFeatureError.ProviderFatalError.constructor()"
+      - "dev.openfeature.kotlin.sdk.exceptions.OpenFeatureError.ProviderFatalError.constructor(kotlin.String)"
+      - "dev.openfeature.kotlin.sdk.ImmutableContext.constructor(kotlin.String, kotlin.collections.Map)"
+      - "dev.openfeature.kotlin.sdk.ProviderEvaluation.constructor(kotlin.Any, kotlin.String?, kotlin.String?, dev.openfeature.kotlin.sdk.exceptions.ErrorCode?, kotlin.String?)"
+      - "dev.openfeature.kotlin.sdk.ProviderEvaluation.constructor(kotlin.Any, kotlin.String?, kotlin.String?, dev.openfeature.kotlin.sdk.exceptions.ErrorCode?, kotlin.String?, dev.openfeature.kotlin.sdk.EvaluationMetadata)"
+      - "dev.openfeature.kotlin.sdk.ProviderEvaluation.constructor(dev.openfeature.kotlin.sdk.Value, kotlin.String?, kotlin.String?, dev.openfeature.kotlin.sdk.exceptions.ErrorCode?, kotlin.String?, dev.openfeature.kotlin.sdk.EvaluationMetadata)"
+      - "dev.openfeature.kotlin.sdk.Value.Boolean.constructor(kotlin.Boolean)"
+      - "dev.openfeature.kotlin.sdk.Value.Double.constructor(kotlin.Double)"
+      - "dev.openfeature.kotlin.sdk.Value.Integer.constructor(kotlin.Int)"
+      - "dev.openfeature.kotlin.sdk.Value.String.constructor(kotlin.String)"
+      - "dev.openfeature.kotlin.sdk.Value.asBoolean()"
+      - "dev.openfeature.kotlin.sdk.Value.asDouble()"
+      - "dev.openfeature.kotlin.sdk.Value.asInteger()"
+      - "dev.openfeature.kotlin.sdk.Value.asString()"
+      # endregion
+      # region Android APIs
+      - "androidx.collection.LruCache.get(kotlin.String)"
+      - "androidx.collection.LruCache.put(com.datadog.android.flags.internal.ExposureEventsProcessor.CacheKey, kotlin.Boolean)"
+      - "androidx.collection.LruCache.put(kotlin.String, kotlin.String)"
+      # endregion
+    knownThrowingModuleCalls:
+      # region Java misc
+      - "java.math.BigDecimal.constructor(kotlin.Double):java.lang.NumberFormatException"
+      - "java.math.BigDecimal.stripTrailingZeros():java.lang.ArithmeticException"
+      - "java.text.SimpleDateFormat.parse(kotlin.String?, java.text.ParsePosition?):java.lang.NullPointerException"
+      # endregion
+      # region Kotlin primitives
+      - "kotlin.ByteArray.constructor(kotlin.Int, kotlin.Function1):java.lang.NegativeArraySizeException"
+      - "kotlin.String.encodeToByteArray(kotlin.Int, kotlin.Int, kotlin.Boolean):java.nio.charset.CharacterCodingException,java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
+      - "kotlin.String.take(kotlin.Int):java.lang.IllegalArgumentException"
+      - "kotlin.String.toInt(kotlin.Int):java.lang.NumberFormatException,java.lang.IllegalArgumentException"
+      # endregion
+      # region org.json
+      - "org.json.JSONObject.put(kotlin.String?, kotlin.Boolean):org.json.JSONException"
+      # endregion

@@ -44,12 +44,16 @@ class UnsafeThirdPartyFunctionCall(
     private val knownSafeAndroidCalls: List<String> by config(defaultValue = emptyList())
     private val knownSafeThirdPartyCalls: List<String> by config(defaultValue = emptyList())
 
+    // A module's own config file supplies these keys, next to the shared files.
+    private val knownThrowingModuleCalls: List<String> by config(defaultValue = emptyList())
+    private val knownSafeModuleCalls: List<String> by config(defaultValue = emptyList())
+
     private val knownSafeCalls: Set<String> by lazy {
-        (knownSafeAndroidCalls + knownSafeThirdPartyCalls).toSet()
+        (knownSafeAndroidCalls + knownSafeThirdPartyCalls + knownSafeModuleCalls).toSet()
     }
 
     private val knownThrowingCallsMap: Map<String, List<String>> by lazy {
-        knownThrowingCalls.associate {
+        (knownThrowingCalls + knownThrowingModuleCalls).associate {
             val splitColon = it.split(':')
             val key = splitColon.first()
             if (splitColon.size == 1) {

@@ -31,6 +31,8 @@ datadog:
     knownThrowingCalls: []
     knownSafeAndroidCalls: []
     knownSafeThirdPartyCalls: []
+    knownThrowingModuleCalls: []
+    knownSafeModuleCalls: []
 
 datadog-test-pyramid:
   active: false

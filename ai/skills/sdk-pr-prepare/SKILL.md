@@ -96,6 +96,7 @@ On any failure, fix the issues and re-run the failed part. When `lint` is combin
 
 - If the method can throw — add its signature to `detekt_custom_unsafe_calls.yml` with the thrown `Exception` class. Follow the existing file format.
 - If the method never throws — add its signature to `detekt_custom_safe_calls_third_party.yml` (Kotlin stdlib / Java collections) or `detekt_custom_safe_calls_android.yml` (Android APIs).
+- If only the Flags modules make the call — add it to `features/dd-sdk-android-flags/detekt_custom_calls.yml` instead, as described in `AGENTS.md`.
 
 **Do not proceed until all requested checks in this step pass.**
 

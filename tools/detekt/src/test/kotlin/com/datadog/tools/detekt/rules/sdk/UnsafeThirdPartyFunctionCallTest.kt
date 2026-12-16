@@ -682,6 +682,50 @@ internal class UnsafeThirdPartyFunctionCallTest {
     }
 
     @Test
+    fun `detekt call with missing catch on known module throwing function`() {
+        // Given
+        val config = TestConfig(
+            "knownThrowingModuleCalls" to listOf("java.io.File.inputStream():java.io.FileNotFoundException")
+        )
+        val code =
+            """
+                import java.io.File
+
+                fun test(f: File): Any {
+                    return f.inputStream()
+                }
+            """.trimIndent()
+
+        // When
+        val findings = UnsafeThirdPartyFunctionCall(config)
+            .lintWithContext(kotlinEnv, code)
+
+        // Then
+        assertThat(findings).hasSize(1)
+    }
+
+    @Test
+    fun `ignores call on known module safe function`() {
+        // Given
+        val config = TestConfig("knownSafeModuleCalls" to listOf("java.io.File.readBytes()"))
+        val code =
+            """
+                import java.io.File
+
+                fun test(f: File): Any {
+                    return f.readBytes()
+                }
+            """.trimIndent()
+
+        // When
+        val findings = UnsafeThirdPartyFunctionCall(config)
+            .lintWithContext(kotlinEnv, code)
+
+        // Then
+        assertThat(findings).hasSize(0)
+    }
+
+    @Test
     fun `detekt unsafe call on unknown function {treatUnknownFunctionAsThrowing=true}`() {
         // Given
         val config = TestConfig("treatUnknownFunctionAsThrowing" to true)
