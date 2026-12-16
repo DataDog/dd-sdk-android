@@ -46,6 +46,13 @@ internal interface PrecomputedAssignmentsReader {
 
 internal sealed interface PrecomputedAssignmentsResult {
     data object AuthorizationRejected : PrecomputedAssignmentsResult
+
+    /**
+     * The server answered with a status that is not OK. [message] is the browser's error message: "Failed to fetch
+     * flag configuration: ", then the server's error detail. Only the standalone fetch gets it; the other methods
+     * return null for it.
+     */
+    data class Rejected(val message: String) : PrecomputedAssignmentsResult
 }
 
 /**

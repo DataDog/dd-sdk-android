@@ -140,6 +140,12 @@ internal class PrecomputedConfigurationFetcherTest {
         assertThat(configuration.flagErrors).isEmpty()
         assertThat(configuration.evaluationErrors).isEmpty()
         assertThat(result.flagSelectionIgnoredReason).isEqualTo(fakeIgnoredReason)
+        // As for FlagsClient and the rules fetch, an ignored selection is reported.
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            "flagSelection was ignored by the server ($fakeIgnoredReason). Loaded the full flag configuration."
+        )
     }
 
     @Test
@@ -575,6 +581,25 @@ internal class PrecomputedConfigurationFetcherTest {
 
         // Then
         assertThat(result).isEqualTo(failure(PrecomputedConfigurationFetchResult.Reason.NETWORK_ERROR))
+    }
+
+    @Test
+    fun `M return NETWORK_ERROR with the server's message W fetch() { status not OK }`() {
+        // Given
+        val message = "Failed to fetch flag configuration: Environment not found"
+        whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any(), anyOrNull(), any())) doReturn
+            PrecomputedAssignmentsResult.Rejected(message)
+
+        // When
+        val result = testedFetcher.fetch(context())
+
+        // Then
+        assertThat(result).isEqualTo(
+            PrecomputedConfigurationFetchResult.Failure(
+                PrecomputedConfigurationFetchResult.Reason.NETWORK_ERROR,
+                message
+            )
+        )
     }
 
     @Test

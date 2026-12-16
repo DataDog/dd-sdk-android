@@ -292,6 +292,28 @@ internal class FlagsCoreInternalProxyTest {
     }
 
     @Test
+    fun `M fail with the browser's message W fetchPrecomputedConfiguration() {status not OK}`() {
+        // Given
+        stubResponse(
+            status = 404,
+            body = """{"errors":[{"detail":"Environment not found"}]}""".toByteArray(),
+            headers = mapOf("Content-Type" to "application/json")
+        )
+
+        // When
+        val result = _FlagsCoreInternalProxy.fetchPrecomputedConfiguration(
+            mockSdkCore,
+            mapOf("targetingKey" to fakeTargetingKey),
+            ExperimentationOptOutMode.DISABLED
+        )
+
+        // Then
+        val failure = (result as _FlagsCoreInternalProxy.FetchResult.Error).failure
+        assertThat(failure.errorCode).isEqualTo(ErrorCode.GENERAL)
+        assertThat(failure.errorMessage).isEqualTo("Failed to fetch flag configuration: Environment not found")
+    }
+
+    @Test
     fun `M fail with INVALID_CONTEXT W fetchPrecomputedConfiguration() {invalid opt-out timestamp}`() {
         // Given
         stubResponse(body = PRECOMPUTED_RESPONSE.toByteArray())

@@ -270,7 +270,8 @@ class _FlagsCoreInternalProxy(
                 is PrecomputedConfigurationFetchResult.Success ->
                     FetchResult.Success(Configuration(PortableFlagsConfiguration(precomputed = result.configuration)))
 
-                is PrecomputedConfigurationFetchResult.Failure -> FetchResult.Error(failure(result.reason))
+                is PrecomputedConfigurationFetchResult.Failure ->
+                    FetchResult.Error(failure(result.reason, result.message))
             }
         }
 
@@ -316,13 +317,17 @@ class _FlagsCoreInternalProxy(
                 requestFactory = requestFactory
             )
 
-        private fun failure(reason: PrecomputedConfigurationFetchResult.Reason): Failure = when (reason) {
+        private fun failure(
+            reason: PrecomputedConfigurationFetchResult.Reason,
+            message: String?
+        ): Failure = when (reason) {
             PrecomputedConfigurationFetchResult.Reason.INVALID_CONTEXT ->
                 Failure(ErrorCode.INVALID_CONTEXT, ExperimentationOptOut.INVALID_CONTEXT_MESSAGE)
 
             PrecomputedConfigurationFetchResult.Reason.UNAVAILABLE -> FLAGS_NOT_ENABLED
 
-            PrecomputedConfigurationFetchResult.Reason.NETWORK_ERROR -> Failure(ErrorCode.GENERAL, FETCH_FAILED)
+            PrecomputedConfigurationFetchResult.Reason.NETWORK_ERROR ->
+                Failure(ErrorCode.GENERAL, message ?: FETCH_FAILED)
 
             PrecomputedConfigurationFetchResult.Reason.AUTHORIZATION_REJECTED ->
                 Failure(ErrorCode.GENERAL, "$FETCH_FAILED: the server rejected the assignment token")

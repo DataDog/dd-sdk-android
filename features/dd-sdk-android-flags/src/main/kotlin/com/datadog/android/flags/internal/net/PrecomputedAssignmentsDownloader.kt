@@ -42,6 +42,7 @@ internal class PrecomputedAssignmentsDownloader(
         datadogContext: DatadogContext,
         diagnostics: Diagnostics
     ): PrecomputedAssignmentsResult? = readPrecomputedFlagsInternal(context, datadogContext, diagnostics, null)
+        .takeUnless { it is PrecomputedAssignmentsResult.Rejected }
 
     @WorkerThread
     override fun readPrecomputedFlags(
@@ -51,6 +52,7 @@ internal class PrecomputedAssignmentsDownloader(
         assignmentToken: String
     ): PrecomputedAssignmentsResult? =
         readPrecomputedFlagsInternal(context, datadogContext, diagnostics, assignmentToken)
+            .takeUnless { it is PrecomputedAssignmentsResult.Rejected }
 
     @WorkerThread
     override fun readPrecomputedFlags(
@@ -137,14 +139,16 @@ internal class PrecomputedAssignmentsDownloader(
             )
         }
     } else {
-        val authorizationRejected = response.body?.use {
-            if (response.code == HTTP_UNAUTHORIZED) {
-                @Suppress("UnsafeThirdPartyFunctionCall") // Bounded read; malformed JSON is an ordinary failure.
+        // The browser's message for a status that is not OK, as for the rules, or null for a rejected assignment
+        // authorization. Both reads come before the body closes, and the body closes when a read fails.
+        val rejectionMessage = response.body.use { body ->
+            @Suppress("UnsafeThirdPartyFunctionCall") // Bounded read; malformed JSON is an ordinary failure.
+            val isRejection = body != null &&
+                response.code == HTTP_UNAUTHORIZED &&
                 isAuthorizationRejection(response.peekBody(MAX_ERROR_BODY_BYTES).string())
-            } else {
-                false
-            }
-        } ?: false
+            if (isRejection) null else "$FETCH_FAILED_MESSAGE: ${errorMessage(response)}"
+        }
+        val authorizationRejected = rejectionMessage == null
         internalLogger.log(
             InternalLogger.Level.ERROR,
             InternalLogger.Target.MAINTAINER,
@@ -164,7 +168,11 @@ internal class PrecomputedAssignmentsDownloader(
             onlyOnce = true
         )
 
-        if (authorizationRejected) PrecomputedAssignmentsResult.AuthorizationRejected else null
+        if (rejectionMessage == null) {
+            PrecomputedAssignmentsResult.AuthorizationRejected
+        } else {
+            PrecomputedAssignmentsResult.Rejected(rejectionMessage)
+        }
     }
 
     /**
@@ -190,7 +198,7 @@ internal class PrecomputedAssignmentsDownloader(
                     InternalLogger.Target.MAINTAINER,
                     { "Failed to download the rules-based configuration: ${it.code}" }
                 )
-                RulesConfigurationResult.Rejected("Failed to fetch flag configuration: ${errorMessage(it)}")
+                RulesConfigurationResult.Rejected("$FETCH_FAILED_MESSAGE: ${errorMessage(it)}")
             }
         }
 
@@ -247,6 +255,7 @@ internal class PrecomputedAssignmentsDownloader(
         const val MAX_ERROR_BODY_BYTES = 64L * 1024L
         const val REDACTED_REASON = "redacted"
         const val UNKNOWN_ERROR = "Unknown error"
+        const val FETCH_FAILED_MESSAGE = "Failed to fetch flag configuration"
     }
 }
 

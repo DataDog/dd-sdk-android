@@ -21,6 +21,7 @@ import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Di
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Fetch
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Sdk
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Trigger
+import com.datadog.android.flags.internal.selection.logIgnoredFlagSelection
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfiguration.Precomputed
 import com.datadog.android.flags.internal.serialization.PortableFlagsConfigurationCodec
 import com.datadog.android.flags.model.EvaluationContext
@@ -115,15 +116,23 @@ internal class PrecomputedConfigurationFetcher(
                         failure(PrecomputedConfigurationFetchResult.Reason.INVALID_RESPONSE)
                     }
 
-                    else -> PrecomputedConfigurationFetchResult.Success(
-                        configuration = precomputed,
-                        flagSelectionIgnoredReason = result.flagSelectionIgnoredReason
-                    )
+                    else -> {
+                        // As for FlagsClient and the rules fetch, an ignored selection is reported only once the
+                        // configuration is accepted.
+                        result.flagSelectionIgnoredReason?.let { sdkCore.internalLogger.logIgnoredFlagSelection(it) }
+                        PrecomputedConfigurationFetchResult.Success(
+                            configuration = precomputed,
+                            flagSelectionIgnoredReason = result.flagSelectionIgnoredReason
+                        )
+                    }
                 }
             }
 
             PrecomputedAssignmentsResult.AuthorizationRejected ->
                 failure(PrecomputedConfigurationFetchResult.Reason.AUTHORIZATION_REJECTED)
+
+            is PrecomputedAssignmentsResult.Rejected ->
+                failure(PrecomputedConfigurationFetchResult.Reason.NETWORK_ERROR, result.message)
 
             null -> failure(PrecomputedConfigurationFetchResult.Reason.NETWORK_ERROR)
         }
@@ -216,8 +225,8 @@ internal class PrecomputedConfigurationFetcher(
         else -> false
     }
 
-    private fun failure(reason: PrecomputedConfigurationFetchResult.Reason) =
-        PrecomputedConfigurationFetchResult.Failure(reason)
+    private fun failure(reason: PrecomputedConfigurationFetchResult.Reason, message: String? = null) =
+        PrecomputedConfigurationFetchResult.Failure(reason, message)
 
     private companion object {
         const val SOURCE_ANDROID = "android"
@@ -253,7 +262,11 @@ internal sealed interface PrecomputedConfigurationFetchResult {
         val flagSelectionIgnoredReason: String?
     ) : PrecomputedConfigurationFetchResult
 
-    data class Failure(val reason: Reason) : PrecomputedConfigurationFetchResult
+    /**
+     * [message] is the browser's error message, "Failed to fetch flag configuration: " and the server's error detail,
+     * when the server answered with a status that is not OK. Otherwise it is null.
+     */
+    data class Failure(val reason: Reason, val message: String? = null) : PrecomputedConfigurationFetchResult
 
     enum class Reason {
         /**

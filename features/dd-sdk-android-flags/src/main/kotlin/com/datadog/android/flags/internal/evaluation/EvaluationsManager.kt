@@ -272,7 +272,8 @@ internal class EvaluationsManager(
                         authorizationRejected = true
                     )
 
-                    null -> handleRequestFailure(
+                    // The client's reader methods return null for a rejected response.
+                    is PrecomputedAssignmentsResult.Rejected, null -> handleRequestFailure(
                         request,
                         initializationCompletion,
                         callback,
