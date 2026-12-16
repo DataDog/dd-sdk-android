@@ -22,6 +22,7 @@ import org.mockito.Mockito.mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.io.IOException
@@ -72,6 +73,120 @@ internal class AndroidTraceParserTest {
         assertThat(mixedJavaNativeThread.stack).isEqualTo(JAVA_AND_NDK_THREAD_STACK)
         assertThat(mixedJavaNativeThread.state).isEqualTo("native")
         assertThat(mixedJavaNativeThread.crashed).isFalse()
+    }
+
+    @Suppress("RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS")
+    @Test
+    fun `M return threads dump W parse() { debuggerd native-only trace }`() {
+        // Given
+        val traceStream = javaClass.classLoader.getResourceAsStream("anr_native_crash_trace.txt")
+
+        // When
+        val threadsDump = testedParser.parse(traceStream)
+
+        // Then
+        assertThat(threadsDump.map { it.name }).containsExactly(
+            "ndroid.settings",
+            "Signal Catcher",
+            "perfetto_hprof_",
+            "Jit thread pool"
+        )
+        assertThat(threadsDump).allMatch { it.stack.isNotEmpty() }
+        assertThat(threadsDump).allMatch { it.state == "unknown" }
+
+        // the main thread is named after the process comm, it is the one with tid == pid
+        val crashedThreads = threadsDump.filter { it.crashed }
+        assertThat(crashedThreads).hasSize(1)
+        val mainThread = crashedThreads.first()
+        assertThat(mainThread.name).isEqualTo("ndroid.settings")
+        assertThat(mainThread.stack.lines()).hasSize(21)
+        assertThat(mainThread.stack.lines()).allMatch { it.trimStart().startsWith("#") }
+        assertThat(mainThread.stack.lines().first())
+            .contains("#00 pc 00000000000b8658")
+            .contains("(__epoll_pwait+8)")
+        assertThat(mainThread.stack).contains("(android.app.ActivityThread.main+1664)")
+
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M return threads dump W parse() { failed Java dump followed by native-only trace }`() {
+        // Given
+        // when the Java dump fails, the system appends the native backtrace to whatever
+        // the Java dump managed to write
+        val trace = """
+            |----- pid 4321 at 2024-02-13 11:43:44.465960343+0100 -----
+            |Cmd line: com.example.app
+            |
+            |----- pid 4321 at 2024-02-13 11:43:46.465960343+0100 -----
+            |Cmd line: com.example.app
+            |ABI: 'arm64'
+            |
+            |"example.app" sysTid=4321
+            |    #00 pc 0000000000062e1c  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+28)
+            |    #01 pc 0000000000066a1c  /apex/com.android.runtime/lib64/bionic/libc.so (pthread_mutex_lock+152)
+            |
+            |"RenderThread" sysTid=4350
+            |    #00 pc 00000000000b8658  /apex/com.android.runtime/lib64/bionic/libc.so (__epoll_pwait+8)
+            |
+            |----- end 4321 -----
+        """.trimMargin()
+
+        // When
+        val threadsDump = testedParser.parse(trace.byteInputStream())
+
+        // Then
+        assertThat(threadsDump.map { it.name }).containsExactly("example.app", "RenderThread")
+        assertThat(threadsDump.filter { it.crashed }.map { it.name }).containsExactly("example.app")
+        assertThat(threadsDump.first().stack).isEqualTo(
+            "    #00 pc 0000000000062e1c  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+28)\n" +
+                "    #01 pc 0000000000066a1c  /apex/com.android.runtime/lib64/bionic/libc.so (pthread_mutex_lock+152)"
+        )
+    }
+
+    @Test
+    fun `M not mark any thread as crashed W parse() { native-only trace without process header }`() {
+        // Given
+        val trace = """
+            |"example.app" sysTid=4321
+            |    #00 pc 0000000000062e1c  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+28)
+            |
+        """.trimMargin()
+
+        // When
+        val threadsDump = testedParser.parse(trace.byteInputStream())
+
+        // Then
+        assertThat(threadsDump).hasSize(1)
+        assertThat(threadsDump.first().name).isEqualTo("example.app")
+        assertThat(threadsDump.first().crashed).isFalse()
+    }
+
+    @Test
+    fun `M keep the last thread W parse() { trace not ending with a blank line }`() {
+        // Given
+        val trace = """
+            |----- pid 4321 at 2024-02-13 11:43:44.465960343+0100 -----
+            |"main" prio=5 tid=1 Native
+            |  | sysTid=4321 nice=-10 cgrp=top-app sched=0/0 handle=0x7553fa54f8
+            |  native: #00 pc 0000000000062e1c  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+28)
+            |  at android.os.MessageQueue.nativePollOnce(Native method)
+            |"example.app" sysTid=4321
+            |    #00 pc 0000000000062e1c  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+28)
+        """.trimMargin()
+
+        // When
+        val threadsDump = testedParser.parse(trace.byteInputStream())
+
+        // Then
+        assertThat(threadsDump.map { it.name }).containsExactly("main", "example.app")
+        assertThat(threadsDump.first().stack).isEqualTo(
+            "  native: #00 pc 0000000000062e1c  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+28)\n" +
+                "  at android.os.MessageQueue.nativePollOnce(Native method)"
+        )
+        assertThat(threadsDump.first().state).isEqualTo("native")
+        assertThat(threadsDump[1].stack)
+            .isEqualTo("    #00 pc 0000000000062e1c  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+28)")
     }
 
     @Test

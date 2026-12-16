@@ -42,10 +42,6 @@ internal class RecorderWindowCallback(
     private val privacy: TextAndInputPrivacy,
     private val imagePrivacy: ImagePrivacy,
     private val touchPrivacyManager: TouchPrivacyManager,
-    private val copyEvent: (MotionEvent) -> MotionEvent = {
-        @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
-        MotionEvent.obtain(it)
-    },
     private val motionEventUtils: MotionEventUtils = MotionEventUtils,
     private val motionUpdateThresholdInNs: Long = MOTION_UPDATE_DELAY_THRESHOLD_NS,
     private val flushPositionBufferThresholdInNs: Long = FLUSH_BUFFER_THRESHOLD_NS,
@@ -79,14 +75,9 @@ internal class RecorderWindowCallback(
             }
 
             if (shouldRecordMotion) {
-                // we copy it and delegate it to the gesture detector for analysis
-                @Suppress("UnsafeThirdPartyFunctionCall") // internal safe call
-                val copy = copyEvent(event)
-                try {
-                    handleEvent(copy)
-                } finally {
-                    copy.recycle()
-                }
+                // no copy needed: handleEvent reads the event synchronously and doesn't retain it.
+                // Copy it again if it is ever handed to code that keeps or mutates it.
+                handleEvent(event)
             }
         } else {
             internalLogger.log(
@@ -267,12 +258,14 @@ internal class RecorderWindowCallback(
 
         val item = recordedDataQueueHandler.addTouchEventItem(
             ArrayList(pointerInteractions)
-        ) ?: return
+        )
 
-        if (item.isReady()) {
+        if (item?.isReady() == true) {
             recordedDataQueueHandler.tryToConsumeItems()
         }
 
+        // a null item means the RUM context is invalid: drop the records instead of keeping them,
+        // otherwise the buffer grows on every touch and is later flushed into an unrelated view.
         pointerInteractions.clear()
         lastPerformedFlushTimeInNs = timeProvider.getDeviceElapsedTimeNanos()
     }

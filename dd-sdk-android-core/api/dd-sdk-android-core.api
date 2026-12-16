@@ -84,6 +84,14 @@ public final class com/datadog/android/_InternalProxy {
 
 public final class com/datadog/android/_InternalProxy$Companion {
 	public final fun allowClearTextHttp (Lcom/datadog/android/core/configuration/Configuration$Builder;)Lcom/datadog/android/core/configuration/Configuration$Builder;
+	public final fun readLastUsedRemoteConfiguration (Landroid/content/Context;Ljava/lang/String;)Lcom/datadog/android/_InternalProxy$_RemoteConfigurationSnapshot;
+	public final fun setRemoteConfigurationStoreOnly (Lcom/datadog/android/core/configuration/Configuration$Builder;Z)Lcom/datadog/android/core/configuration/Configuration$Builder;
+}
+
+public final class com/datadog/android/_InternalProxy$_RemoteConfigurationSnapshot {
+	public final fun getDocument ()Ljava/lang/String;
+	public final fun getRemoteConfigurationId ()Ljava/lang/String;
+	public final fun getSite ()Ljava/lang/String;
 }
 
 public final class com/datadog/android/_InternalProxy$_TelemetryProxy {
@@ -497,6 +505,54 @@ public final class com/datadog/android/api/instrumentation/network/HttpBodySnaps
 }
 
 public final class com/datadog/android/api/instrumentation/network/HttpBodySnapshot$Companion {
+}
+
+public abstract interface class com/datadog/android/api/instrumentation/network/HttpCacheDelivery {
+}
+
+public final class com/datadog/android/api/instrumentation/network/HttpCacheDelivery$CachedUnknownReason : com/datadog/android/api/instrumentation/network/HttpCacheDelivery {
+	public static final field INSTANCE Lcom/datadog/android/api/instrumentation/network/HttpCacheDelivery$CachedUnknownReason;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/api/instrumentation/network/HttpCacheDelivery$LocalHit : com/datadog/android/api/instrumentation/network/HttpCacheDelivery {
+	public static final field INSTANCE Lcom/datadog/android/api/instrumentation/network/HttpCacheDelivery$LocalHit;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/api/instrumentation/network/HttpCacheDelivery$NetworkLoad : com/datadog/android/api/instrumentation/network/HttpCacheDelivery {
+	public fun <init> (Ljava/lang/Long;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getNetworkBytes ()Ljava/lang/Long;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/api/instrumentation/network/HttpCacheDelivery$Unknown : com/datadog/android/api/instrumentation/network/HttpCacheDelivery {
+	public static final field INSTANCE Lcom/datadog/android/api/instrumentation/network/HttpCacheDelivery$Unknown;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/datadog/android/api/instrumentation/network/HttpCacheDelivery$ValidatedHit : com/datadog/android/api/instrumentation/network/HttpCacheDelivery {
+	public fun <init> (Ljava/lang/Long;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getNetworkBytes ()Ljava/lang/Long;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/datadog/android/api/instrumentation/network/HttpCacheInfo {
+	public abstract fun getCacheDelivery ()Lcom/datadog/android/api/instrumentation/network/HttpCacheDelivery;
+}
+
+public final class com/datadog/android/api/instrumentation/network/HttpCacheInfoKt {
+	public static final fun getCacheDelivery (Lcom/datadog/android/api/instrumentation/network/HttpResponseInfo;)Lcom/datadog/android/api/instrumentation/network/HttpCacheDelivery;
 }
 
 public abstract interface class com/datadog/android/api/instrumentation/network/HttpRequestBody {

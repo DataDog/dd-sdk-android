@@ -6,13 +6,13 @@
 package com.datadog.android.rum.internal.metric.slowframes
 
 import androidx.metrics.performance.FrameData
-import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.rum.configuration.SlowFramesConfiguration
 import com.datadog.android.rum.internal.domain.state.SlowFrameRecord
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
 import com.datadog.android.rum.utils.forge.Configurator
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -29,10 +29,12 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.quality.Strictness
+import java.util.UUID
 import java.util.stream.Stream
 
 @Extensions(
@@ -283,10 +285,9 @@ internal class DefaultSlowFramesListenerTest {
             minViewLifetimeThresholdNs = 0
         ),
         metricDispatcher: UISlownessMetricDispatcher = mockMetricDispatcher,
-        insightsCollector: InsightsCollector = mock(),
-        timeProvider: TimeProvider = mock()
+        insightsCollector: InsightsCollector = mock()
     ): DefaultSlowFramesListener {
-        return DefaultSlowFramesListener(configuration, metricDispatcher, insightsCollector, timeProvider)
+        return DefaultSlowFramesListener(configuration, metricDispatcher, insightsCollector)
     }
 
     @Test
@@ -571,6 +572,88 @@ internal class DefaultSlowFramesListenerTest {
 
         // Then
         verify(mockMetricDispatcher).sendMetric(viewId, fakeViewDurationNs)
+    }
+
+    @Test
+    fun `M discard metric W resolveReport { isViewCompleted = true, no frames }`() {
+        // Given
+        testedListener.onViewCreated(viewId, viewCreatedTimestampNs)
+
+        // When
+        testedListener.resolveReport(viewId, isViewCompleted = true, fakeViewDurationNs)
+
+        // Then
+        verify(mockMetricDispatcher).discardMetric(viewId)
+        verify(mockMetricDispatcher, never()).sendMetric(any(), any())
+    }
+
+    @Test
+    fun `M return null W resolveReport { no frames }`(
+        @BoolForgery fakeIsViewCompleted: Boolean
+    ) {
+        // Given
+        testedListener.onViewCreated(viewId, viewCreatedTimestampNs)
+
+        // When
+        val report = testedListener.resolveReport(viewId, fakeIsViewCompleted, fakeViewDurationNs)
+
+        // Then
+        assertThat(report).isNull()
+    }
+
+    @Test
+    fun `M not record frame W onFrame + resolveReport { view completed }`(forge: Forge) {
+        // Given
+        testedListener.onViewCreated(viewId, viewCreatedTimestampNs)
+        testedListener.onFrame(forge.aFrameData())
+        testedListener.resolveReport(viewId, isViewCompleted = true, fakeViewDurationNs)
+
+        // When
+        testedListener.onFrame(forge.aFrameData())
+        val report = testedListener.resolveReport(viewId, isViewCompleted = false, fakeViewDurationNs)
+
+        // Then
+        assertThat(report).isNull()
+        verify(mockMetricDispatcher).incrementSlowFrameCount(viewId)
+    }
+
+    @Test
+    fun `M not record freeze W onAddLongTask + resolveReport { view completed }`(
+        @LongForgery(min = 1L, max = MAX_DURATION_NS) fakeLongTaskDurationNs: Long
+    ) {
+        // Given
+        val testedListener = stubSlowFramesListener(
+            SlowFramesConfiguration(freezeDurationThresholdNs = 0L)
+        )
+        testedListener.onViewCreated(viewId, viewCreatedTimestampNs)
+        testedListener.resolveReport(viewId, isViewCompleted = true, fakeViewDurationNs)
+
+        // When
+        testedListener.onAddLongTask(fakeLongTaskDurationNs)
+        val report = testedListener.resolveReport(viewId, isViewCompleted = false, fakeViewDurationNs)
+
+        // Then
+        assertThat(report).isNull()
+    }
+
+    @Test
+    fun `M record frames on new view W resolveReport(previousViewId, true) + onFrame`(forge: Forge) {
+        // Given
+        val fakeNextViewId = forge.getForgery<UUID>().toString()
+        val previousViewFrame = forge.aFrameData()
+        testedListener.onViewCreated(viewId, viewCreatedTimestampNs)
+        testedListener.onFrame(previousViewFrame)
+        testedListener.onViewCreated(fakeNextViewId, viewCreatedTimestampNs)
+
+        // When
+        val previousReport = testedListener.resolveReport(viewId, isViewCompleted = true, fakeViewDurationNs)
+        val nextViewFrame = forge.aFrameData()
+        testedListener.onFrame(nextViewFrame)
+        val nextReport = testedListener.resolveReport(fakeNextViewId, isViewCompleted = false, fakeViewDurationNs)
+
+        // Then
+        assertThat(checkNotNull(previousReport).slowFramesRecords).containsExactly(previousViewFrame.toSlowFrame())
+        assertThat(checkNotNull(nextReport).slowFramesRecords).containsExactly(nextViewFrame.toSlowFrame())
     }
 
     @Test

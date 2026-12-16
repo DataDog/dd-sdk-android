@@ -1713,9 +1713,53 @@ internal class CoreFeatureTest {
         testedFeature.createOkHttpCallFactory {
             connectionSpecs(listOf(ConnectionSpec.RESTRICTED_TLS))
             specs = build().connectionSpecs
-        }
+        }.newCall(fakeRequest())
 
         assertThat(specs).containsExactly(ConnectionSpec.RESTRICTED_TLS)
+    }
+
+    @Test
+    fun `M keep cleartext policy W newCall() {stop() after createOkHttpCallFactory()}`() {
+        // Given
+        initializeWithCleartextPolicy(true)
+        lateinit var specs: List<ConnectionSpec>
+        val callFactory = testedFeature.createOkHttpCallFactory { specs = build().connectionSpecs }
+        testedFeature.stop()
+
+        // When
+        callFactory.newCall(fakeRequest())
+
+        // Then
+        assertThat(specs).contains(ConnectionSpec.CLEARTEXT)
+    }
+
+    @Test
+    fun `M not apply configuration W createOkHttpCallFactory()`() {
+        // Given
+        initializeWithCleartextPolicy(false)
+        var configurationCount = 0
+
+        // When
+        testedFeature.createOkHttpCallFactory { configurationCount++ }
+
+        // Then
+        assertThat(configurationCount).isZero()
+    }
+
+    @Test
+    fun `M apply configuration once W newCall() {multiple calls}`(
+        @IntForgery(min = 2, max = 10) fakeCallCount: Int
+    ) {
+        // Given
+        initializeWithCleartextPolicy(false)
+        var configurationCount = 0
+        val callFactory = testedFeature.createOkHttpCallFactory { configurationCount++ }
+
+        // When
+        repeat(fakeCallCount) { callFactory.newCall(fakeRequest()) }
+
+        // Then
+        assertThat(configurationCount).isEqualTo(1)
     }
 
     private fun initializeWithCleartextPolicy(enabled: Boolean) {
@@ -1729,8 +1773,12 @@ internal class CoreFeatureTest {
 
     private fun captureFactoryConnectionSpecs(core: CoreFeature): List<ConnectionSpec> {
         lateinit var specs: List<ConnectionSpec>
-        core.createOkHttpCallFactory { specs = build().connectionSpecs }
+        core.createOkHttpCallFactory { specs = build().connectionSpecs }.newCall(fakeRequest())
         return specs
+    }
+
+    private fun fakeRequest(): Request {
+        return Request.Builder().url("https://example.com").build()
     }
 
     @Test

@@ -12,6 +12,9 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableContainer
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
 import android.util.DisplayMetrics
 import android.view.View
 import androidx.annotation.MainThread
@@ -104,6 +107,7 @@ internal class ResourceResolver(
                 isAlpha8 = isAlpha8,
                 isHardware = isHardware
             ),
+            bitmaps = emptySet(),
             callback = resourceResolverCallback,
             findPublishedResource = { bitmapCachesManager.getFromResourceCache(resourceKey) }
         ) ?: return
@@ -205,9 +209,9 @@ internal class ResourceResolver(
         }
 
         // Queued work holds a drawable attached to a view weakly, so work for a drawable the application has since
-        // replaced is skipped, unless the copier itself holds the drawable or its view. A detached drawable, such as one
-        // a custom mapper creates for the capture, or the child of one, has nothing else holding it, so it is held
-        // strongly, and the number of those held is limited.
+        // replaced is skipped, unless the copier itself holds the drawable or its view, and it reserves nothing. A
+        // detached drawable, such as one a custom mapper creates for the capture, or the child of one, has nothing else
+        // holding it, so it is held strongly and reserves the bitmaps it holds, and the number of those held is limited.
         val isAttached = isAttachedToView(originalDrawable)
         // The worker reads the drawable when it starts, so a capture joins queued work only until then, and only when
         // the work holds and copies the same drawable the same way, at the same size.
@@ -223,6 +227,7 @@ internal class ResourceResolver(
                 holdsDrawableStrongly = !isAttached
             ),
             reservedBytes = 0L,
+            bitmaps = if (isAttached) emptySet() else heldBitmapsOf(originalDrawable),
             callback = resourceResolverCallback,
             findPublishedResource = { bitmapCachesManager.getFromResourceCache(resourceKey) }
         ) ?: return
@@ -750,6 +755,40 @@ internal class ResourceResolver(
             drawable.bitmap.height > 0
     }
 
+    // The bitmaps a detached drawable holds when its capture is admitted, which its capture keeps alive while it waits:
+    // its own when it is a bitmap drawable, and those of the wrappers and layers in it and of the state a container has
+    // selected, nearest first. Other drawables, such as the other states of a container, a nine-patch or a custom
+    // drawable, are not walked, nor are those past the first [MAX_WALKED_DRAWABLES] entered, so the bitmaps they hold
+    // are limited only by the number of detached drawables held.
+    private fun heldBitmapsOf(drawable: Drawable): Set<Bitmap> {
+        val bitmaps = mutableSetOf<Bitmap>()
+        val pending = ArrayDeque<Drawable>()
+        pending.add(drawable)
+        var remainingDrawables = MAX_WALKED_DRAWABLES
+        while (remainingDrawables > 0) {
+            val current = pending.removeFirstOrNull() ?: break
+            remainingDrawables--
+            when (current) {
+                is BitmapDrawable -> {
+                    val bitmap = current.bitmap
+                    if (bitmap != null && !bitmap.isRecycled) bitmaps.add(bitmap)
+                }
+                is DrawableContainer -> enqueue(pending, current.current)
+                is DrawableWrapper -> enqueue(pending, current.drawable)
+                is LayerDrawable -> repeat(current.numberOfLayers) { index ->
+                    @Suppress("UnsafeThirdPartyFunctionCall") // The index is within the layers.
+                    enqueue(pending, current.getDrawable(index))
+                }
+            }
+        }
+        return bitmaps
+    }
+
+    // No more drawables are queued than the walk can still enter.
+    private fun enqueue(pending: ArrayDeque<Drawable>, drawable: Drawable?) {
+        if (drawable != null && pending.size < MAX_WALKED_DRAWABLES) pending.add(drawable)
+    }
+
     // A wrapper such as a LayerDrawable or an InsetDrawable is the callback of the drawables it holds, and the drawable
     // captured can be one of those, so a drawable is attached to a view only when its callbacks, followed through the
     // drawables holding it, end at a view.
@@ -776,7 +815,11 @@ internal class ResourceResolver(
 
     // endregion
 
-    private companion object {
+    internal companion object {
+        // The walk for the bitmaps a detached drawable holds enters at most this many drawables, so that one that holds
+        // itself, or shares drawables between its layers, which are entered again for each of them, ends the walk.
+        internal const val MAX_WALKED_DRAWABLES = 256
+
         private const val THREAD_POOL_MAX_KEEP_ALIVE_MS = 5000L
         private const val CORE_DEFAULT_POOL_SIZE = 1
         private const val MAX_THREAD_COUNT = 10

@@ -42,58 +42,49 @@ internal class SpanEventSerializer(
     // region Internal
 
     private fun sanitizeKeys(model: SpanEvent): SpanEvent {
-        val newUserObject = sanitizeUserAttributes(model.meta.usr)
-        val newAccountObject = model.meta.account?.let {
-            sanitizeAccountAttributes(it)
+        val user = model.meta.usr
+        val sanitizedUser = user.copy(
+            additionalProperties = sanitizeMetaAttributes(user.additionalProperties, META_USR_KEY_PREFIX)
+        )
+        val sanitizedAccount = model.meta.account?.let {
+            it.copy(additionalProperties = sanitizeMetaAttributes(it.additionalProperties, META_ACCOUNT_KEY_PREFIX))
         }
         val newMetricsObject = sanitizeMetrics(model.metrics)
         return model.copy(
-            meta = model.meta.copy(usr = newUserObject, account = newAccountObject),
+            meta = model.meta.copy(usr = sanitizedUser, account = sanitizedAccount),
             metrics = newMetricsObject
         )
     }
 
-    private fun sanitizeUserAttributes(usr: SpanEvent.Usr): SpanEvent.Usr {
-        val transformedAttributes = dataConstraints.validateAttributes(
-            usr.additionalProperties,
-            META_USR_KEY_PREFIX
-        )
-            .mapValues { it.valueToMetaStringOrNull() }
-            .filterValues { it != null }
-        return usr.copy(
-            additionalProperties = transformedAttributes.toMutableMap()
-        )
-    }
-
-    private fun sanitizeAccountAttributes(account: SpanEvent.Account): SpanEvent.Account {
-        val transformedAttributes = dataConstraints.validateAttributes(
-            account.additionalProperties,
-            META_ACCOUNT_KEY_PREFIX
-        )
-            .mapValues { it.valueToMetaStringOrNull() }
-            .filterValues { it != null }
-        return account.copy(
-            additionalProperties = transformedAttributes.toMutableMap()
-        )
-    }
-
-    private fun Map.Entry<String, Any?>.valueToMetaStringOrNull(): String? {
-        return try {
-            toMetaString(value)
-        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-            internalLogger.log(
-                level = InternalLogger.Level.ERROR,
-                targets = listOf(
-                    InternalLogger.Target.USER,
-                    InternalLogger.Target.TELEMETRY
-                ),
-                messageBuilder = {
-                    "Error converting value for key $key to meta string, it will be dropped."
-                },
-                throwable = e
-            )
-            null
+    private fun sanitizeMetaAttributes(
+        attributes: Map<String, Any?>,
+        keyPrefix: String
+    ): MutableMap<String, Any?> {
+        val sanitized = dataConstraints.validateAttributes(attributes, keyPrefix)
+        val result = mutableMapOf<String, Any?>()
+        for ((key, value) in sanitized) {
+            try {
+                if (value == NULL_MAP_VALUE || value == null) continue
+                result[key] = when (value) {
+                    is Date -> value.time.toString()
+                    is JsonPrimitive -> value.asString
+                    else -> value.toString()
+                }
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                internalLogger.log(
+                    level = InternalLogger.Level.ERROR,
+                    targets = listOf(
+                        InternalLogger.Target.USER,
+                        InternalLogger.Target.TELEMETRY
+                    ),
+                    messageBuilder = {
+                        "Error converting value for key $key to meta string, it will be dropped."
+                    },
+                    throwable = e
+                )
+            }
         }
+        return result
     }
 
     private fun sanitizeMetrics(metrics: SpanEvent.Metrics): SpanEvent.Metrics {
@@ -106,15 +97,6 @@ internal class SpanEventSerializer(
         )
     }
 
-    private fun toMetaString(element: Any?): String? {
-        return when (element) {
-            NULL_MAP_VALUE -> null
-            null -> null
-            is Date -> element.time.toString()
-            is JsonPrimitive -> element.asString
-            else -> element.toString()
-        }
-    }
     // endregion
 
     companion object {

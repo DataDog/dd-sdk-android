@@ -16,12 +16,12 @@ import com.datadog.android.core.internal.DatadogCore
 import com.datadog.android.core.internal.metrics.MethodCalledTelemetry
 import com.datadog.android.core.metrics.PerformanceMetric
 import com.datadog.android.core.metrics.TelemetryMetricType
-import com.datadog.android.core.sampling.RateBasedSampler
 import com.datadog.android.internal.attributes.LocalAttribute
 import com.datadog.android.internal.attributes.enrichWithNonNullAttribute
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.internal.time.DefaultTimeProvider
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ThreadLocalRandom
 
 internal class SdkInternalLogger(
     private val sdkCore: FeatureSdkCore?,
@@ -174,8 +174,20 @@ internal class SdkInternalLogger(
 
     // region Internal
 
-    fun sample(samplingRate: Float): Boolean {
-        return RateBasedSampler<Unit>(samplingRate).sample(Unit)
+    private fun sample(samplingRate: Float): Boolean {
+        if (samplingRate !in 0f..SAMPLE_ALL_RATE) {
+            logToMaintainer(
+                level = InternalLogger.Level.WARN,
+                messageBuilder = { "Sampling rate value provided $samplingRate is out of [0;100] range." },
+                error = null,
+                onlyOnce = true
+            )
+        }
+        return when {
+            samplingRate <= 0f -> false
+            samplingRate >= SAMPLE_ALL_RATE -> true
+            else -> ThreadLocalRandom.current().nextFloat() * SAMPLE_ALL_RATE <= samplingRate
+        }
     }
 
     private fun logToUser(
@@ -290,6 +302,7 @@ internal class SdkInternalLogger(
     companion object {
         internal const val SDK_LOG_TAG = "DD_LOG"
         internal const val DEV_LOG_TAG = "Datadog"
+        private const val SAMPLE_ALL_RATE = 100f
     }
 
     // endregion

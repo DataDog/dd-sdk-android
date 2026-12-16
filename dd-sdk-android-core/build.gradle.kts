@@ -13,9 +13,6 @@ import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     id("com.google.devtools.ksp")
@@ -27,6 +24,7 @@ plugins {
     id("org.jetbrains.dokka-javadoc")
 
     // Analysis tools
+    id("ktlint")
     id("detekt-conventions")
 
     // Tests
@@ -46,8 +44,17 @@ plugins {
 createJsonModelsGenerationTask("generateRemoteConfigModelsFromJson") {
     inputDirPath = "src/main/json/rc"
     targetPackageName = "com.datadog.android.core.internal.remote.model"
-    ignoredFiles = listOf("mobile.json")
+    ignoredFiles = listOf("mobile.json", "last_used_record.json")
     inputNameMapping = mapOf("android.json" to "RemoteConfiguration")
+}
+
+// Separate task: only this model is internal, RemoteConfiguration is used by other modules.
+createJsonModelsGenerationTask("generateRemoteConfigLastUsedRecordModelFromJson") {
+    inputDirPath = "src/main/json/rc"
+    targetPackageName = "com.datadog.android.core.internal.remote.model"
+    ignoredFiles = listOf("android.json", "mobile.json")
+    inputNameMapping = mapOf("last_used_record.json" to "RemoteConfigLastUsedRecord")
+    internalModels.set(true)
 }
 
 /**

@@ -169,41 +169,17 @@ internal class ResourceRequestBodyFactory(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun addResourceRequestBody(
         builder: MultipartBody.Builder,
         filename: String,
         resourceData: ByteArray,
         mimeType: String? = null
     ) {
-        val body = try {
-            resourceData.toRequestBody(mimeType?.toMediaTypeOrNull() ?: CONTENT_TYPE_IMAGE)
-        } catch (e: ArrayIndexOutOfBoundsException) {
-            // this should never happen because we aren't specifying an offset
-            internalLogger.log(
-                level = InternalLogger.Level.ERROR,
-                target = InternalLogger.Target.MAINTAINER,
-                messageBuilder = { ERROR_CREATING_REQUEST_BODY },
-                throwable = e
-            )
-            null
-        } catch (e: IOException) {
-            internalLogger.log(
-                level = InternalLogger.Level.ERROR,
-                target = InternalLogger.Target.MAINTAINER,
-                messageBuilder = { ERROR_CREATING_REQUEST_BODY },
-                throwable = e
-            )
-            null
-        }
-
-        if (body != null) {
-            builder.addFormDataPart(
-                name = NAME_IMAGE,
-                filename = filename,
-                body = body
-            )
-        }
+        builder.addFormDataPart(
+            name = NAME_IMAGE,
+            filename = filename,
+            body = resourceData.toRequestBodyWithBoundedWrites(mimeType?.toMediaTypeOrNull() ?: CONTENT_TYPE_IMAGE)
+        )
     }
 
     companion object {

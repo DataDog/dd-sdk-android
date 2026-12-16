@@ -72,20 +72,19 @@ Sample app requires a flavor name:
 ./gradlew :sample:kotlin:assembleUs1Debug   # us1 is the default flavor
 ```
 
-Code formatting:
-```bash
-./gradlew <module_name>:ktlintFormat
+Kotlin style checks and formatting
 
-# or for all modules, with included build
-./gradlew ktlintFormatAll
+```bash
+./gradlew ktlintCheckAll          # check all modules and included builds
+./gradlew ktlintFormatAll         # format all modules and included builds
+./gradlew :<module>:ktlintFormat  # format one module
 ```
 
-Detekt checks:
-```bash
-./gradlew <module_name>:detekt
+Detekt checks
 
-# or for all modules
-./gradlew detekt
+```bash
+./gradlew detekt --continue  # check all modules with Detekt configured
+./gradlew :<module>:detekt   # check one module
 ```
 
 # Before You Finish
@@ -186,6 +185,7 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Prefer an explicit call over function references in chains: `x?.let { foo(it) }` or a block body, not `x?.let(::foo)`.
 - Use named arguments when the meaning of a value isn't clear at the call site (e.g. several booleans or numbers in a row).
 - Reuse an existing helper instead of writing another copy; extract a shared utility when a second copy appears.
+- Read a computed property once per function and keep it in a local `val`. Check the getter before reading it again, including in a loop: some getters build a new object on every call, e.g. `HttpRequestInfo.headers` (OkHttp `toMultimap()`, Cronet `toMap()`), `DDSpan.tags`, `OtelSpan.spanContext` and `TextView.compoundDrawables`. Re-reading a plain field, or a value that may change between reads, is fine.
 
 # Testing
 

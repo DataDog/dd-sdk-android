@@ -8,11 +8,12 @@ package com.datadog.android.trace.internal.net
 
 import com.datadog.android.lint.InternalApi
 
+// TODO RUM-13441: this class should be internal after refactor of TracingInterceptor.
+
 /**
  * The context of a trace to be propagated through HTTP requests for Datadog tracing.
  */
 @InternalApi
-// TODO RUM-13441: this class should be internal after refactor of TracingInterceptor.
 data class TraceContext(
     /**
      * The trace id.

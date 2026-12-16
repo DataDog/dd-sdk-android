@@ -31,6 +31,7 @@ import com.datadog.android.rum.internal.metric.networksettled.InternalResourceCo
 import com.datadog.android.rum.internal.metric.networksettled.NetworkSettledMetricResolver
 import com.datadog.android.rum.internal.monitor.AdvancedRumMonitor
 import com.datadog.android.rum.internal.monitor.StorageEvent
+import com.datadog.android.rum.internal.net.ResourceCacheDelivery
 import com.datadog.android.rum.internal.toError
 import com.datadog.android.rum.internal.toResource
 import com.datadog.android.rum.model.ErrorEvent
@@ -280,7 +281,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -357,7 +366,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -450,7 +467,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -532,7 +557,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -608,7 +641,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -705,7 +746,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -774,7 +823,15 @@ internal class RumResourceScopeTest {
     ) {
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, emptyMap(), timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -841,7 +898,15 @@ internal class RumResourceScopeTest {
     ) {
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, emptyMap(), timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -899,7 +964,15 @@ internal class RumResourceScopeTest {
     ) {
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, emptyMap(), timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -919,7 +992,15 @@ internal class RumResourceScopeTest {
     ) {
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, null, size, kind, emptyMap(), timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                null,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -967,7 +1048,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, emptyMap(), timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -1044,7 +1133,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, emptyMap(), timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -1121,7 +1218,15 @@ internal class RumResourceScopeTest {
         mockEvent = RumRawEvent.AddResourceTiming(fakeKey, timing, eventTime = fakeEventTime)
         val resultTiming = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -1200,7 +1305,15 @@ internal class RumResourceScopeTest {
         mockEvent = RumRawEvent.AddResourceTiming("not_the_$fakeKey", timing, eventTime = fakeEventTime)
         val resultTiming = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val result = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -2469,6 +2582,7 @@ internal class RumResourceScopeTest {
             statusCode,
             size,
             kind,
+            cacheDelivery = null,
             attributes,
             timeWithOffset(RESOURCE_DURATION_MS)
         )
@@ -2556,7 +2670,15 @@ internal class RumResourceScopeTest {
         val resultWaitForTiming =
             testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val resultStop = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         verify(mockParentScope, atMost(1)).getRumContext()
@@ -2584,7 +2706,15 @@ internal class RumResourceScopeTest {
         val resultWaitForTiming =
             testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val resultStop = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         argumentCaptor<ResourceEvent> {
@@ -2658,7 +2788,15 @@ internal class RumResourceScopeTest {
         mockEvent = RumRawEvent.AddResourceTiming(fakeKey, timing, eventTime = fakeEventTime)
         val resultTiming = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         val resultStop = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         argumentCaptor<ResourceEvent> {
@@ -2730,7 +2868,16 @@ internal class RumResourceScopeTest {
         mockEvent = RumRawEvent.WaitForResourceTiming(fakeKey, eventTime = fakeEventTime)
         val resultWaitForTiming =
             testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
-        mockEvent = RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, eventTime = fakeEventTime)
+        mockEvent =
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                eventTime = fakeEventTime
+            )
         val resultStop = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         mockEvent = RumRawEvent.AddResourceTiming(fakeKey, timing, timeWithOffset(RESOURCE_DURATION_MS))
         val resultTiming = testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -2805,7 +2952,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope
@@ -2837,7 +2992,15 @@ internal class RumResourceScopeTest {
             mapOf("_dd.resource_timings" to timing.asTimingsPayload())
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -2861,6 +3024,7 @@ internal class RumResourceScopeTest {
             fakeStatusCode,
             fakeSize,
             fakeKind,
+            cacheDelivery = null,
             emptyMap(),
             Time(0, 0)
         )
@@ -2934,6 +3098,7 @@ internal class RumResourceScopeTest {
             fakeStatusCode,
             fakeSize,
             fakeKind,
+            cacheDelivery = null,
             emptyMap(),
             fakeEventTime
         )
@@ -3016,7 +3181,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3051,7 +3224,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3090,7 +3271,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3132,7 +3321,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3166,7 +3363,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3204,7 +3409,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3243,7 +3456,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3293,7 +3514,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3360,7 +3589,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3439,7 +3676,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3498,7 +3743,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3534,7 +3787,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3577,7 +3838,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3614,7 +3883,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3647,7 +3924,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3680,7 +3965,15 @@ internal class RumResourceScopeTest {
             )
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3708,7 +4001,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -3732,7 +4033,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -3758,7 +4067,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -3887,6 +4204,7 @@ internal class RumResourceScopeTest {
             statusCode = statusCode,
             size = size,
             kind = kind,
+            cacheDelivery = null,
             attributes = emptyMap(),
             eventTime = timeWithOffset(RESOURCE_DURATION_MS)
         )
@@ -3950,7 +4268,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, emptyMap(), timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -3975,7 +4301,15 @@ internal class RumResourceScopeTest {
 
         // When
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, emptyMap(), timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                emptyMap(),
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
         // Then
@@ -4002,7 +4336,15 @@ internal class RumResourceScopeTest {
         val attributes = forge.exhaustiveAttributes(excludedKeys = fakeResourceAttributes.keys)
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -4088,7 +4430,15 @@ internal class RumResourceScopeTest {
         }
 
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -4120,7 +4470,15 @@ internal class RumResourceScopeTest {
                 RumAttributes.RESPONSE_HEADERS to responseHeaders
             )
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -4144,7 +4502,15 @@ internal class RumResourceScopeTest {
         // Given
         val attributes = forge.exhaustiveAttributes(excludedKeys = fakeResourceAttributes.keys)
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -4174,7 +4540,15 @@ internal class RumResourceScopeTest {
                 RumAttributes.RESPONSE_HEADERS to responseHeaders
             )
         mockEvent =
-            RumRawEvent.StopResource(fakeKey, statusCode, size, kind, attributes, timeWithOffset(RESOURCE_DURATION_MS))
+            RumRawEvent.StopResource(
+                fakeKey,
+                statusCode,
+                size,
+                kind,
+                cacheDelivery = null,
+                attributes,
+                timeWithOffset(RESOURCE_DURATION_MS)
+            )
 
         // When
         testedScope.handleEvent(mockEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -4186,6 +4560,96 @@ internal class RumResourceScopeTest {
             assertThat(contextProperties).doesNotContainKey(RumAttributes.REQUEST_HEADERS)
             assertThat(contextProperties).doesNotContainKey(RumAttributes.RESPONSE_HEADERS)
         }
+    }
+
+    // endregion
+
+    // region Cache delivery
+
+    @Test
+    fun `M use cache delivery W handleEvent { StopResource }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeCacheDelivery = forge.aCacheDelivery()
+        val fakeEvent = forge.fakeStopResource(fakeCacheDelivery)
+
+        // When
+        testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        val event = captureWrittenResourceEvent()
+        assertThat(event.resource.deliveryType).isEqualTo(fakeCacheDelivery.deliveryType)
+        assertThat(event.resource.transferSize).isEqualTo(fakeCacheDelivery.transferSize)
+    }
+
+    @Test
+    fun `M use cache delivery W handleEvent { StopResource then AddResourceTiming }`(
+        @Forgery fakeTiming: ResourceTiming,
+        forge: Forge
+    ) {
+        // Given
+        val fakeCacheDelivery = forge.aCacheDelivery()
+        testedScope.handleEvent(
+            RumRawEvent.WaitForResourceTiming(fakeKey, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+        testedScope.handleEvent(
+            forge.fakeStopResource(fakeCacheDelivery),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.AddResourceTiming(fakeKey, fakeTiming, eventTime = timeWithOffset(RESOURCE_DURATION_MS)),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        val event = captureWrittenResourceEvent()
+        assertThat(event.resource.deliveryType).isEqualTo(fakeCacheDelivery.deliveryType)
+        assertThat(event.resource.transferSize).isEqualTo(fakeCacheDelivery.transferSize)
+    }
+
+    @Test
+    fun `M not set cache delivery W handleEvent { StopResource without cache delivery }`(forge: Forge) {
+        // Given
+        val fakeEvent = forge.fakeStopResource(cacheDelivery = null)
+
+        // When
+        testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        val event = captureWrittenResourceEvent()
+        assertThat(event.resource.deliveryType).isNull()
+        assertThat(event.resource.transferSize).isNull()
+    }
+
+    private fun Forge.aCacheDelivery() = ResourceCacheDelivery(
+        deliveryType = aValueFrom(ResourceEvent.DeliveryType::class.java),
+        transferSize = aNullable { aPositiveLong(strict = false) }
+    )
+
+    private fun Forge.fakeStopResource(cacheDelivery: ResourceCacheDelivery?) = RumRawEvent.StopResource(
+        key = fakeKey,
+        statusCode = aLong(min = 200, max = 600),
+        size = aLong(min = 0, max = 1024),
+        kind = getForgery(),
+        cacheDelivery = cacheDelivery,
+        attributes = exhaustiveAttributes(excludedKeys = fakeResourceAttributes.keys),
+        eventTime = timeWithOffset(RESOURCE_DURATION_MS)
+    )
+
+    private fun captureWrittenResourceEvent(): ResourceEvent {
+        return argumentCaptor<ResourceEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+        }.firstValue
     }
 
     // endregion
