@@ -637,6 +637,7 @@ python3 ci/test-sync-feature-flags-precomputed-fixtures.py
 ```
 
 The `pullFeatureFlagsFixtures` task runs only before unit-test resources are processed. It fetches the pinned commit and verifies its digests. When the local snapshot already matches the pin, it only verifies, without networking.
+Each module fetches only its own source with `--only`: `pullFeatureFlagsFixtures` in `reliability/single-fit/flags` fetches `precomputed-assignments`, and `pullResponseSigningFixtures` in `features/dd-sdk-android-flags` fetches `response-signing-v1`. Each task declares the pin file and the script as inputs and its folder as the output, so Gradle skips it while they do not change.
 Each fetch attempt has a timeout, and a failed attempt is retried. The task has a 10-minute timeout.
 The snapshot check ignores `.DS_Store` files. Any other file that is not in the snapshot fails the check.
 

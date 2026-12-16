@@ -23,6 +23,8 @@ import com.datadog.android.core.sampling.DeterministicSampler
 import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.heatmaps.CrossPlatformHeatmapActionData
 import com.datadog.android.internal.FeatureContextKeys
+import com.datadog.android.internal.attributes.LocalAttribute
+import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
@@ -412,6 +414,67 @@ internal class DatadogRumMonitorTest {
             assertThat(event.eventTime.timestamp).isEqualTo(eventTimeMs)
         }
         verifyNoMoreInteractions(mockWriter)
+    }
+
+    @Test
+    fun `M extract native instrumentation type from attributes W startView()`(
+        @StringForgery(type = StringForgeryType.ASCII) key: String,
+        @StringForgery name: String,
+        @Forgery fakeNativeType: ViewScopeInstrumentationType.Native
+    ) {
+        // Given
+        val attributes = fakeAttributes + (NATIVE_INSTRUMENTATION_TYPE_KEY to fakeNativeType)
+
+        // When
+        testedMonitor.startView(key, name, attributes)
+
+        // Then
+        val event = captureStartViewEvent()
+        assertThat(event.instrumentationType).isEqualTo(fakeNativeType)
+        assertThat(event.attributes).isEqualTo(fakeAttributes)
+    }
+
+    @Test
+    fun `M extract cross-platform instrumentation type from attributes W startView()`(
+        @StringForgery(type = StringForgeryType.ASCII) key: String,
+        @StringForgery name: String,
+        @StringForgery(regex = "[a-z_]+") fakeCrossPlatformType: String,
+        @Forgery fakeNativeType: ViewScopeInstrumentationType.Native
+    ) {
+        // Given
+        val attributes = fakeAttributes +
+            (RumAttributes.INTERNAL_INSTRUMENTATION_TYPE to fakeCrossPlatformType) +
+            (NATIVE_INSTRUMENTATION_TYPE_KEY to fakeNativeType)
+
+        // When
+        testedMonitor.startView(key, name, attributes)
+
+        // Then
+        val event = captureStartViewEvent()
+        assertThat(event.instrumentationType).isInstanceOf(ViewScopeInstrumentationType.Custom::class.java)
+        assertThat(event.instrumentationType?.value).isEqualTo(fakeCrossPlatformType)
+        assertThat(event.attributes).isEqualTo(fakeAttributes)
+    }
+
+    @Test
+    fun `M fall back to native instrumentation type W startView() {blank cross-platform type}`(
+        @StringForgery(type = StringForgeryType.ASCII) key: String,
+        @StringForgery name: String,
+        @StringForgery(type = StringForgeryType.WHITESPACE) fakeBlankType: String,
+        @Forgery fakeNativeType: ViewScopeInstrumentationType.Native
+    ) {
+        // Given
+        val attributes = fakeAttributes +
+            (RumAttributes.INTERNAL_INSTRUMENTATION_TYPE to fakeBlankType) +
+            (NATIVE_INSTRUMENTATION_TYPE_KEY to fakeNativeType)
+
+        // When
+        testedMonitor.startView(key, name, attributes)
+
+        // Then
+        val event = captureStartViewEvent()
+        assertThat(event.instrumentationType).isEqualTo(fakeNativeType)
+        assertThat(event.attributes).isEqualTo(fakeAttributes)
     }
 
     @Test
@@ -3257,7 +3320,8 @@ internal class DatadogRumMonitorTest {
                     RumRawEvent.StartView(
                         key = forge.getForgery(),
                         attributes = emptyMap(),
-                        eventTime = forge.getForgery()
+                        eventTime = forge.getForgery(),
+                        instrumentationType = null
                     )
                 )
                 testedMonitor.handleEvent(event)
@@ -4021,10 +4085,22 @@ internal class DatadogRumMonitorTest {
         verifyNoMoreInteractions(mockWriter)
     }
 
+    private fun captureStartViewEvent(): RumRawEvent.StartView {
+        val captor = argumentCaptor<RumRawEvent>()
+        verify(mockApplicationScope).handleEvent(
+            captor.capture(),
+            same(fakeDatadogContext),
+            same(mockEventWriteScope),
+            same(mockWriter)
+        )
+        return captor.firstValue as RumRawEvent.StartView
+    }
+
     companion object {
         const val TIMESTAMP_MIN = 1000000000000
         const val TIMESTAMP_MAX = 2000000000000
         const val PROCESSING_DELAY = 100L
         const val DEFAULT_API_USAGE_SAMPLING_RATE = 15f
+        val NATIVE_INSTRUMENTATION_TYPE_KEY = LocalAttribute.Key.VIEW_SCOPE_INSTRUMENTATION_TYPE.toString()
     }
 }

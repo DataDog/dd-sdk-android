@@ -3650,7 +3650,12 @@ internal class RumActionScopeTest {
     }
 
     private fun startViewEvent() =
-        RumRawEvent.StartView(RumScopeKey.from(Any()), emptyMap(), timeWithOffset(TEST_ACTION_DURATION_MS))
+        RumRawEvent.StartView(
+            RumScopeKey.from(Any()),
+            emptyMap(),
+            timeWithOffset(TEST_ACTION_DURATION_MS),
+            instrumentationType = null
+        )
 
     private fun stopViewEvent() =
         RumRawEvent.StopView(RumScopeKey.from(Any()), emptyMap(), timeWithOffset(TEST_ACTION_DURATION_MS))

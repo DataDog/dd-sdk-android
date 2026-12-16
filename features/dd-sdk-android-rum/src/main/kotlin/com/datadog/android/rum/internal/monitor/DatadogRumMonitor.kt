@@ -28,6 +28,8 @@ import com.datadog.android.core.internal.utils.submitSafe
 import com.datadog.android.core.metrics.MethodCallSamplingRate
 import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.heatmaps.CrossPlatformHeatmapActionData
+import com.datadog.android.internal.attributes.LocalAttribute
+import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.heatmaps.HeatmapIdentifierRegistry
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionState
@@ -216,8 +218,15 @@ internal class DatadogRumMonitor(
 
     override fun startView(key: Any, name: String, attributes: Map<String, Any?>) {
         val eventTime = getEventTime(attributes)
+        val viewAttributes = attributes.toMutableMap()
+        val instrumentationType = viewAttributes.extractInstrumentationType()
         handleEvent(
-            RumRawEvent.StartView(RumScopeKey.from(key, name), attributes.toMap(), eventTime)
+            RumRawEvent.StartView(
+                key = RumScopeKey.from(key, name),
+                attributes = viewAttributes,
+                eventTime = eventTime,
+                instrumentationType = instrumentationType
+            )
         )
     }
 
@@ -1132,6 +1141,17 @@ internal class DatadogRumMonitor(
             ?: now()
 
     private fun now(): Time = Time.now(sdkCore.timeProvider)
+
+    private fun MutableMap<String, Any?>.extractInstrumentationType(): ViewScopeInstrumentationType? {
+        val crossPlatformType = remove(RumAttributes.INTERNAL_INSTRUMENTATION_TYPE) as? String
+        val nativeType = remove(LocalAttribute.Key.VIEW_SCOPE_INSTRUMENTATION_TYPE.toString())
+            as? ViewScopeInstrumentationType
+        return if (crossPlatformType.isNullOrBlank()) {
+            nativeType
+        } else {
+            ViewScopeInstrumentationType.Custom.create(crossPlatformType)
+        }
+    }
 
     private fun getErrorType(attributes: Map<String, Any?>): String? {
         return attributes[RumAttributes.INTERNAL_ERROR_TYPE] as? String
