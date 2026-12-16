@@ -160,6 +160,24 @@ internal class PrecomputedConfigurationFetcherRequestTest {
         verify(mockCallFactory, never()).newCall(any())
     }
 
+    @Test
+    fun `M send the request without a token W fetch() { assignment token that is not finite }`() {
+        // Given
+        // The token is neither a targeting attribute nor saved, and its own check drops a token that is not a string.
+        val context = context().apply { addProperty(AssignmentAuthorization.ATTRIBUTE, Double.NaN) }
+
+        // When
+        val result = fetcher(ExperimentationOptOutMode.DISABLED).fetch(context)
+
+        // Then
+        assertThat(result).isInstanceOf(PrecomputedConfigurationFetchResult.Success::class.java)
+        val request = sentRequest()
+        assertThat(request.header(AssignmentAuthorization.HEADER)).isNull()
+        val subject = body(request).getAsJsonObject("data").getAsJsonObject("attributes").getAsJsonObject("subject")
+        assertThat(subject.getAsJsonObject("targeting_attributes").keySet())
+            .doesNotContain(AssignmentAuthorization.ATTRIBUTE)
+    }
+
     @ParameterizedTest
     @CsvSource("IMMEDIATE, immediate", "FUTURE_EXPERIMENTS_ONLY, future_experiments_only")
     fun `M send the opt-out mode W fetch() { opted-out context }`(

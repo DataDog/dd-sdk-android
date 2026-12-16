@@ -204,8 +204,12 @@ internal class PrecomputedConfigurationFetcher(
      */
     private fun isInvalidContext(context: JsonObject): Boolean {
         val targetingKey = context.get(TARGETING_KEY)
+        // The assignment token is neither sent as an attribute nor saved, and its own check drops one that is not a
+        // string, so it is not checked here.
         return (targetingKey != null && !isString(targetingKey)) || hasInvalidOptOut(context) ||
-            hasNonFiniteNumber(context)
+            context.entrySet().any { (key, value) ->
+                key != AssignmentAuthorization.ATTRIBUTE && hasNonFiniteNumber(value)
+            }
     }
 
     // Recursive like Gson's own deepCopy(). A decoded context has at most 255 levels.
