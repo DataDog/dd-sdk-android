@@ -564,7 +564,7 @@ internal class ViewPixelCaptureTest {
         whenever(stubView.scrollY).thenReturn(9)
 
         // When
-        rasterizeWith(stubView, fakeAtLeastN = true, fakeOutlineIsRect = true, fakeRadius) { canvas, paths, outlines ->
+        rasterizeWith(stubView, fakeAtLeastN = true, fakeRadius) { canvas, paths, outlines ->
             // Then
             val mockPath = paths.constructed().single()
             verify(mockProvider).getOutline(stubView, outlines.constructed().single())
@@ -578,33 +578,53 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
-    fun `M draw unclipped W rasterize { outline is not a rectangle }`(
-        @FloatForgery(min = 1f, max = 50f) fakeRadius: Float
-    ) {
+    fun `M emit a placeholder without drawing W captureTransformed() { path outline }`() {
         // Given
         val mockProvider: ViewOutlineProvider = mock()
         val stubView = outlinedView(mockProvider, fakeClipsToOutline = true)
 
-        // When
-        rasterizeWith(stubView, fakeAtLeastN = true, fakeOutlineIsRect = false, fakeRadius) { canvas, _, _ ->
-            // Then
-            verify(mockProvider).getOutline(eq(stubView), any())
-            verify(canvas, never()).clipPath(any<Path>())
-            verify(stubView).draw(canvas)
+        mockConstruction(Outline::class.java).use { outlines ->
+            mockStatic(Bitmap::class.java).use { mockBitmaps ->
+                // When
+                val result = captureWithOutline(stubView, fakeAtLeastN = true)
+
+                // Then
+                assertOutlinePlaceholder(result)
+                verify(mockProvider).getOutline(stubView, outlines.constructed().single())
+                mockBitmaps.verifyNoInteractions()
+                verify(stubView, never()).draw(any())
+            }
         }
     }
 
     @Test
-    fun `M not read the outline W rasterize { view does not clip to it or API below 24 }`(
-        @BoolForgery fakeClipsToOutline: Boolean,
+    fun `M emit a placeholder without drawing W captureTransformed() { outline clipping on API 23 }`() {
+        // Given
+        val mockProvider: ViewOutlineProvider = mock()
+        val stubView = outlinedView(mockProvider, fakeClipsToOutline = true)
+
+        mockStatic(Bitmap::class.java).use { mockBitmaps ->
+            // When
+            val result = captureWithOutline(stubView, fakeAtLeastN = false)
+
+            // Then
+            assertOutlinePlaceholder(result)
+            mockBitmaps.verifyNoInteractions()
+            verify(stubView, never()).draw(any())
+            verifyNoInteractions(mockProvider)
+        }
+    }
+
+    @Test
+    fun `M draw without reading the outline W rasterize() { outline clipping is disabled }`(
+        @BoolForgery fakeAtLeastN: Boolean,
         @FloatForgery(min = 1f, max = 50f) fakeRadius: Float
     ) {
-        // Given: exactly one of the two conditions holds.
+        // Given
         val mockProvider: ViewOutlineProvider = mock()
-        val stubView = outlinedView(mockProvider, fakeClipsToOutline)
+        val stubView = outlinedView(mockProvider, fakeClipsToOutline = false)
 
-        // When
-        rasterizeWith(stubView, !fakeClipsToOutline, fakeOutlineIsRect = true, fakeRadius) { canvas, _, _ ->
+        rasterizeWith(stubView, fakeAtLeastN, fakeRadius) { canvas, _, _ ->
             // Then
             verifyNoInteractions(mockProvider)
             verify(canvas, never()).clipPath(any<Path>())
@@ -833,12 +853,28 @@ internal class ViewPixelCaptureTest {
             verify(canvas).translate(-50f, -175f)
             verify(canvas).concat(matrix)
             if (clipToBounds) verify(canvas).clipRect(0, 0, 100, 50)
-            verify(canvas).translate(-7f, -9f)
             verify(canvas).clipRect(clip)
+            verify(canvas).translate(-7f, -9f)
             verify(view).draw(canvas)
         }
         if (!clipToBounds) verify(canvas, never()).clipRect(0, 0, 100, 50)
         verify(view, never()).alpha
+    }
+
+    private fun captureWithOutline(view: View, fakeAtLeastN: Boolean): CapturedViewMapperResult.Wireframes {
+        val stubBuildSdkVersionProvider: BuildSdkVersionProvider = mock()
+        whenever(stubBuildSdkVersionProvider.isAtLeastN).thenReturn(fakeAtLeastN)
+        val rasterizer = DefaultViewRasterizer(mock(), stubBuildSdkVersionProvider)
+        testedMapper = ViewPixelCapture(mock(), rasterizer = rasterizer, canMaskText = true)
+        return testedMapper.captureTransformed(view, fakeContext, fakeTransform, clipToBounds = true)
+            as CapturedViewMapperResult.Wireframes
+    }
+
+    private fun assertOutlinePlaceholder(result: CapturedViewMapperResult.Wireframes) {
+        assertThat(result.isTerminal).isTrue()
+        val wireframe = result.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(wireframe.bounds).isEqualTo(CapturedBounds(50, 175, 200, 100))
+        assertThat(fakePending).isEmpty()
     }
 
     private fun outlinedView(provider: ViewOutlineProvider, fakeClipsToOutline: Boolean): View {
@@ -851,7 +887,6 @@ internal class ViewPixelCaptureTest {
     private fun rasterizeWith(
         stubView: View,
         fakeAtLeastN: Boolean,
-        fakeOutlineIsRect: Boolean,
         fakeRadius: Float,
         verifyDrawing: (Canvas, MockedConstruction<Path>, MockedConstruction<Outline>) -> Unit
     ) {
@@ -861,7 +896,7 @@ internal class ViewPixelCaptureTest {
         mockStatic(Bitmap::class.java).use { fakeBitmaps ->
             fakeBitmaps.`when`<Bitmap> { Bitmap.createBitmap(100, 50, Bitmap.Config.ARGB_8888) }.thenReturn(mock())
             mockConstruction(Outline::class.java) { mockOutline, _ ->
-                whenever(mockOutline.getRect(any())).thenReturn(fakeOutlineIsRect)
+                whenever(mockOutline.getRect(any())).thenReturn(true)
                 whenever(mockOutline.radius).thenReturn(fakeRadius)
             }.use { fakeOutlines ->
                 mockConstruction(Path::class.java).use { fakePaths ->
