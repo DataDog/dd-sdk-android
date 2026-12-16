@@ -806,6 +806,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val detector = SwitchableDetector()
         val testedProcessor = createProcessor(detector)
         val first = processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Detected(listOf(fakeRegion)))
+        val cancelledAfterTimeout = checkNotNull(detector.callback).shouldStop()
         var detections = 0
         detector.delegate = textDetector { _, _ -> detections++ }
 
@@ -813,6 +814,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val next = process(fixture, detector, testedProcessor = testedProcessor)
 
         // Then
+        assertThat(cancelledAfterTimeout).isFalse()
         assertThat(first.snapshot.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
         val inOrder = inOrder(mockCanvas, mockResourceResolver)
         inOrder.verify(mockCanvas).drawRect(eq(fakeRegion), any<Paint>())
@@ -1419,9 +1421,12 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
-    fun `M request detection cancellation W process {capture times out}`(@StringForgery fakeScope: String) {
+    fun `M request detection cancellation W process {capture times out without a signature}`(
+        @StringForgery fakeScope: String
+    ) {
         // Given
         val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn null
         lateinit var callback: CancellationAwareCallback<*>
         val detector = textDetector { _, onComplete -> callback = onComplete as CancellationAwareCallback<*> }
         val processed = process(fixture, detector)
@@ -1917,8 +1922,11 @@ internal class PixelFallbackSnapshotProcessorTest {
 
     private class SwitchableDetector : TextDetector {
         var delegate = textDetector { _, _ -> }
+        var callback: CancellationAwareCallback<*>? = null
+            private set
 
         override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
+            callback = onComplete as? CancellationAwareCallback<*>
             delegate.detectTextRegions(bitmap, onComplete)
         }
     }
@@ -1997,14 +2005,6 @@ internal class PixelFallbackSnapshotProcessorTest {
         return WeakReference(owner)
     }
 
-    private fun textDetector(
-        detect: (Bitmap, (TextDetectionOutcome) -> Unit) -> Unit
-    ): TextDetector = object : TextDetector {
-        override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
-            detect(bitmap, onComplete)
-        }
-    }
-
     private fun detectedRegion() = textDetector { _, onComplete ->
         onComplete(TextDetectionOutcome.Detected(listOf(Rect(0, 0, 5, 5))))
     }
@@ -2028,6 +2028,14 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     private companion object {
+        private fun textDetector(
+            detect: (Bitmap, (TextDetectionOutcome) -> Unit) -> Unit
+        ): TextDetector = object : TextDetector {
+            override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
+                detect(bitmap, onComplete)
+            }
+        }
+
         const val FAKE_DEADLINE_NS = 1_000_000_000L
         const val FAKE_NOW_NS = 400_000_000L
         const val GC_ROUNDS = 5
