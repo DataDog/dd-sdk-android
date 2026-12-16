@@ -1,0 +1,1 @@
+../dd-sdk-android-flags/AGENTS.md

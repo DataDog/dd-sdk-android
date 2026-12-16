@@ -13,6 +13,7 @@ SDK users start with the root README and the guide for their product or integrat
 | SDK initialization and multiple instances | [Core SDK guide](../dd-sdk-android-core/README.md) |
 | RUM setup | [RUM guide](../features/dd-sdk-android-rum/README.md) |
 | Log collection | [Logs guide](../features/dd-sdk-android-logs/README.md) |
+| Flags module rules, tests, and shared fixtures | [Flags agent guide](../features/dd-sdk-android-flags/AGENTS.md) |
 | Application examples | [Sample guide](../sample/README.md) |
 | Compilation and runtime problems | [Advanced troubleshooting](advanced_troubleshooting.md) |
 | Measured SDK overhead and measurement conditions | [Performance evidence](sdk_performance.md) |

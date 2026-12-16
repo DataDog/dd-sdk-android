@@ -68,7 +68,7 @@ This project hosts the following modules:
   - `ci/`: CI configuration and scripts (not a Gradle module):
     - `ci/pipelines`: the GitLab pipeline definitions;
     - `ci/scripts`: helper scripts for CI jobs;
-    - `ci/feature-flags-precomputed-fixtures.json`: the pinned commit of the shared feature flags fixtures, with `ci/sync-feature-flags-precomputed-fixtures.py` to fetch them and its tests;
+    - `ci/feature-flags-precomputed-fixtures*` and `ci/*sync-feature-flags-precomputed-fixtures.py`: the Flags fixture pin and its scripts, described in [the Flags agent guide](features/dd-sdk-android-flags/AGENTS.md);
   - `sample/***`: a few sample applications showcasing how to use the library features in production code;
     - `sample/kotlin`: a sample mobile application;
     - `sample/kotlin/sqldelight`: the SQLDelight 1.x sample database, generated in a JVM module;
