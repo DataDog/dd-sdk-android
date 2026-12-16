@@ -7,6 +7,7 @@
 package com.datadog.android.flags.integration.tests.utils
 
 import com.datadog.android.api.feature.Feature
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.stub.StubExecutorService
 import com.datadog.android.flags.Flags
@@ -26,7 +27,13 @@ internal class FlagsTelemetryTestFixture(forge: Forge, private val trackExposure
     val stubCore = createStubSdkCore(forge)
     var pauseAssignments = false
     private val pendingAssignments = ArrayDeque<Runnable>()
+    var wrapFlagsScope: (FeatureScope) -> FeatureScope = { it }
     val core = object : InternalSdkCore by stubCore {
+        override fun getFeature(featureName: String): FeatureScope? {
+            val scope = stubCore.getFeature(featureName) ?: return null
+            return if (featureName == Feature.FLAGS_FEATURE_NAME) wrapFlagsScope(scope) else scope
+        }
+
         override fun createSingleThreadExecutorService(executorContext: String): ExecutorService {
             val executor = StubExecutorService(executorContext)
             return object : ExecutorService by executor {

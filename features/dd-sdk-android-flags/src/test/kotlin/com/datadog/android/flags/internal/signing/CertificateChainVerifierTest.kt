@@ -1,0 +1,713 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.flags.internal.signing
+
+import com.datadog.android.DatadogSite
+import com.datadog.android.flags.internal.getFlagsEndpoint
+import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
+import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.junit5.ForgeConfiguration
+import fr.xgouchet.elmyr.junit5.ForgeExtension
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.decodeHex
+import okio.ByteString.Companion.toByteString
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestFactory
+import org.junit.jupiter.api.extension.ExtendWith
+import java.math.BigInteger
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.security.spec.ECGenParameterSpec
+
+/**
+ * The chain rules on chains that the test mints with the JDK, one profile change for each case. The shared
+ * feature-flags-v1 corpus covers each rule as well (see [CertificateChainFeatureFlagsV1ConformanceTest]).
+ */
+@ExtendWith(ForgeExtension::class)
+@ForgeConfiguration(ForgeConfigurator::class)
+internal class CertificateChainVerifierTest {
+
+    // region Certificate profile (minted chains)
+
+    @TestFactory
+    fun `M apply the certificate profile W verifyChain() {minted chains}`(): List<DynamicTest> = listOf(
+        ProfileCase("control: two intermediates", null),
+        ProfileCase("control: three intermediates", null, pathLengths = listOf(0, 1, 2), rootPathLength = 3),
+        ProfileCase("control: one intermediate", null, pathLengths = listOf(0), rootPathLength = 1),
+        ProfileCase("leaf EKU with sample OID and codeSigning", null, leafEku = listOf(SAMPLE_OID, CODE)),
+        ProfileCase("leaf EKU contains serverAuth", null, leafEku = listOf(SERVER_AUTH, SAMPLE_OID, CODE)),
+        ProfileCase("leaf EKU sample OID only", RULE_LEAF_EKU, leafEku = listOf(SAMPLE_OID)),
+        ProfileCase("leaf EKU critical", null, leafEkuCritical = true),
+        ProfileCase("leaf unknown extension with universal tag 0", null, leafExtra = "0000"),
+        ProfileCase("leaf basicConstraints absent", null, leafBasic = null),
+        ProfileCase("leaf basicConstraints not critical", null, leafBasicCritical = false),
+        ProfileCase("leaf basicConstraints cA TRUE", "leaf-basic-constraints", leafBasic = "30030101ff"),
+        ProfileCase("leaf SAN absent", "leaf-san", leafSan = null),
+        ProfileCase("leaf SAN without the site host", "leaf-site-host", leafSan = listOf("other.datad0g.com")),
+        ProfileCase("leaf SAN host in upper case", null, leafSan = listOf("FF-CDN.DATAD0G.COM")),
+        ProfileCase("leaf EKU other product only", RULE_LEAF_EKU, leafEku = listOf(OTHER_PRODUCT)),
+        ProfileCase("leaf EKU anyExtendedKeyUsage only", RULE_LEAF_EKU, leafEku = listOf(ANY)),
+        ProfileCase("leaf EKU absent", null, leafEku = null),
+        ProfileCase("leaf EKU empty", RULE_LEAF_EKU, leafEku = emptyList()),
+        ProfileCase("leaf keyUsage nonminimal named bits", "leaf-key-usage", leafKeyUsage = "0303008000"),
+        ProfileCase("leaf lifetime 72 h + 5 min + 1 s, now allowed", null, leafNotAfter = "260602000501Z"),
+        ProfileCase("leaf lifetime 120 days + 5 min", null, leafNotAfter = "260927000500Z"),
+        ProfileCase("leaf lifetime 120 days + 5 min + 1 s", "leaf-lifetime", leafNotAfter = "260927000501Z"),
+        ProfileCase(
+            "intermediate EKU with sample OID only",
+            RULE_INTERMEDIATE_EKU,
+            intermediateEku = listOf(SAMPLE_OID)
+        ),
+        ProfileCase(
+            "intermediate EKU with sample OID and codeSigning",
+            null,
+            intermediateEku = listOf(SAMPLE_OID, CODE)
+        ),
+        ProfileCase("intermediate EKU anyExtendedKeyUsage only", RULE_INTERMEDIATE_EKU, intermediateEku = listOf(ANY)),
+        ProfileCase("intermediate EKU serverAuth only", RULE_INTERMEDIATE_EKU, intermediateEku = listOf(SERVER_AUTH)),
+        ProfileCase("intermediate pathLen above index", null, pathLengths = listOf(5, 7)),
+        ProfileCase("intermediate pathLen 255 (two-byte INTEGER)", null, pathLengths = listOf(255, 255)),
+        ProfileCase("intermediate pathLen 300 (above 255)", RULE_PATH_LENGTH, pathLengths = listOf(300, 300)),
+        ProfileCase("intermediate 1 pathLen 0", RULE_PATH_LENGTH, pathLengths = listOf(0, 0)),
+        ProfileCase(
+            "intermediate 2 pathLen 1",
+            RULE_PATH_LENGTH,
+            pathLengths = listOf(0, 1, 1),
+            rootPathLength = 3
+        ),
+        ProfileCase("intermediate pathLen absent", RULE_PATH_LENGTH, pathLengths = listOf(0, null)),
+        ProfileCase(
+            "intermediate basicConstraints not critical",
+            "intermediate-basic-constraints",
+            intermediateBasicCritical = false
+        ),
+        ProfileCase(
+            "intermediate keyUsage adds digitalSignature",
+            "intermediate-key-usage",
+            intermediateKeyUsage = "03020186"
+        ),
+        ProfileCase("root pathLen equals intermediate count", null, rootPathLength = 2),
+        ProfileCase("root pathLen absent", null, rootPathLength = null),
+        ProfileCase("root pathLen below intermediate count", "root-path-length", rootPathLength = 1),
+        ProfileCase("root EKU sample OID only", "root-eku", rootEku = listOf(SAMPLE_OID)),
+        ProfileCase("root EKU with anyExtendedKeyUsage", null, rootEku = listOf(ANY)),
+        ProfileCase("root EKU codeSigning only", null, rootEku = listOf(CODE)),
+        ProfileCase("root EKU other product only", "root-eku", rootEku = listOf(OTHER_PRODUCT)),
+        ProfileCase("four intermediates", null, pathLengths = listOf(0, 1, 2, 3), rootPathLength = 4),
+        ProfileCase("six intermediates", null, pathLengths = listOf(0, 1, 2, 3, 4, 5), rootPathLength = 6),
+        ProfileCase(
+            "seven intermediates",
+            "chain-count",
+            pathLengths = listOf(0, 1, 2, 3, 4, 5, 6),
+            rootPathLength = 7
+        ),
+        ProfileCase("leaf SAN entry with a space", "leaf-san", leafSan = listOf(LEAF_HOST, "a b.datad0g.com")),
+        ProfileCase("nameConstraints control", null, nameConstraints = listOf("datad0g.com")),
+        ProfileCase(
+            "nameConstraints underscore",
+            "name-constraints",
+            nameConstraints = listOf("datad0g.com", "a_b.com")
+        ),
+        ProfileCase("nameConstraints empty label", "name-constraints", nameConstraints = listOf("datad0g.com", "a..b")),
+        ProfileCase("nameConstraints trailing dot", "name-constraints", nameConstraints = listOf("datad0g.com.")),
+        ProfileCase(
+            "nameConstraints 254 characters",
+            "name-constraints",
+            nameConstraints = listOf("datad0g.com", "a".repeat(250) + ".com")
+        ),
+        ProfileCase("nameConstraints hyphen first", "name-constraints", nameConstraints = listOf("-datad0g.com")),
+        ProfileCase(
+            "nameConstraints 253 characters",
+            null,
+            nameConstraints = listOf(
+                "datad0g.com",
+                "${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}"
+            )
+        ),
+        ProfileCase("leaf SAN wildcard", "leaf-san", leafSan = listOf(LEAF_HOST, "*.datad0g.com")),
+        ProfileCase("leaf SAN hyphen last", "leaf-san", leafSan = listOf(LEAF_HOST, "a-.datad0g.com")),
+        ProfileCase("leaf SAN 64-byte label", "leaf-san", leafSan = listOf(LEAF_HOST, "a".repeat(64) + ".datad0g.com")),
+        ProfileCase("leaf SAN 63-byte label", null, leafSan = listOf(LEAF_HOST, "a".repeat(63) + ".datad0g.com")),
+        ProfileCase("intermediate SAN", "intermediate-san", intermediateSan = listOf(LEAF_HOST)),
+        ProfileCase("leaf SAN with an explicit critical FALSE", "certificate-encoding", leafSanExplicitFalse = true)
+    ).map { case ->
+        DynamicTest.dynamicTest(case.name) {
+            // Given
+            val chain = case.mint()
+
+            // When
+            val result = verify(chain)
+
+            // Then
+            assertThat((result as? ChainResult.Rejected)?.rule?.code).isEqualTo(case.expectedRule)
+        }
+    }
+
+    @Test
+    fun `M return the leaf key and the anchor W verifyChain() {valid chain}`() {
+        // Given
+        val chain = ProfileCase("control", null).mint()
+
+        // When
+        val result = verify(chain)
+
+        // Then
+        check(result is ChainResult.Verified) { "Expected a verified chain" }
+        assertThat(result.leafPublicKey.encoded).isEqualTo(chain.leafKey.public.encoded)
+        val rootKey = CertificateFactory.getInstance("X.509").generateCertificate(chain.root.inputStream()).publicKey
+        assertThat(result.anchorId).isEqualTo(sha(rootKey.encoded).toByteString().base64())
+    }
+
+    @TestFactory
+    fun `M apply the validity of every certificate W verifyChain() {proof window}`(): List<DynamicTest> = listOf(
+        Triple("now at the leaf notBefore", LEAF_NOT_BEFORE, null),
+        Triple("now before the leaf notBefore", LEAF_NOT_BEFORE - 1, RULE_CERTIFICATE_TIME),
+        Triple("now at the leaf notAfter", LEAF_NOT_AFTER, RULE_CERTIFICATE_TIME)
+    ).map { (name, now, rule) ->
+        DynamicTest.dynamicTest(name) {
+            // Given
+            val chain = ProfileCase("control", null).mint()
+
+            // When
+            val result = verify(chain, now = now, created = now, expires = now)
+
+            // Then
+            assertThat((result as? ChainResult.Rejected)?.rule?.code).isEqualTo(rule)
+        }
+    } + listOf(
+        Triple("created before the leaf notBefore", LEAF_NOT_BEFORE - 1, MINTED_NOW),
+        Triple("expires after the leaf notAfter", MINTED_NOW, LEAF_NOT_AFTER + 1)
+    ).map { (name, created, expires) ->
+        DynamicTest.dynamicTest(name) {
+            // Given
+            val chain = ProfileCase("control", null).mint()
+
+            // When
+            val result = verify(chain, created = created, expires = expires)
+
+            // Then
+            check(result is ChainResult.Rejected) { "Expected a rejected chain" }
+            assertThat(result.rule.code).isEqualTo(RULE_CERTIFICATE_TIME)
+            assertThat(result.reason).isEqualTo(SigningFailureReason.EXPIRED_PROOF)
+        }
+    }
+
+    // endregion
+
+    // region Pinned roots
+
+    @Test
+    fun `M accept W verifyChain() {chain under the second pinned root}`() {
+        // Given
+        val chain = ProfileCase("control", null).mint()
+        val other = ProfileCase("other root", null).mint()
+
+        // When
+        val result = verify(chain, roots = listOf(other.root, chain.root))
+
+        // Then
+        assertThat(result).isInstanceOf(ChainResult.Verified::class.java)
+    }
+
+    @Test
+    fun `M accept W verifyChain() {root issued the leaf, header with an unrelated certificate}`() {
+        // Given
+        val direct = ProfileCase("root issues the leaf", null, pathLengths = emptyList()).mint()
+        val unrelated = ProfileCase("unrelated chain", null).mint().intermediates.first()
+        val chain = direct.copy(intermediates = listOf(unrelated))
+
+        // When
+        val result = verify(chain)
+
+        // Then
+        check(result is ChainResult.Verified) { "Expected a verified chain" }
+        assertThat(result.leafPublicKey.encoded).isEqualTo(chain.leafKey.public.encoded)
+    }
+
+    @Test
+    fun `M report the issuing root failure W verifyChain() {chain expired under the second root}`() {
+        // Given
+        val chain = ProfileCase("control", null).mint()
+        val other = ProfileCase("other root", null).mint()
+
+        // When
+        val result = verify(chain, roots = listOf(other.root, chain.root), now = LEAF_NOT_AFTER)
+
+        // Then
+        assertThat((result as? ChainResult.Rejected)?.rule?.code).isEqualTo(RULE_CERTIFICATE_TIME)
+    }
+
+    @Test
+    fun `M reject with key-identifier W verifyChain() {chain under an unrelated root}`() {
+        // Given
+        val chain = ProfileCase("control", null).mint()
+        val other = ProfileCase("other root", null).mint()
+
+        // When
+        val result = verify(chain, roots = listOf(other.root))
+
+        // Then
+        check(result is ChainResult.Rejected) { "Expected a rejected chain" }
+        assertThat(result.rule).isEqualTo(SigningRule.KEY_IDENTIFIER)
+        assertThat(result.reason).isEqualTo(SigningFailureReason.INVALID_CERTIFICATE)
+    }
+
+    @Test
+    fun `M reject with missing-anchor W verifyChain() {no pinned root}`() {
+        // Given
+        val chain = ProfileCase("control", null).mint()
+
+        // When
+        val result = verify(chain, roots = emptyList())
+
+        // Then
+        check(result is ChainResult.Rejected) { "Expected a rejected chain" }
+        assertThat(result.rule).isEqualTo(SigningRule.MISSING_ANCHOR)
+        assertThat(result.reason).isEqualTo(SigningFailureReason.MISSING_ANCHOR)
+    }
+
+    @TestFactory
+    fun `M report invalid-proof W verifyChain() {proof structure rules}`(): List<DynamicTest> {
+        val chain = ProfileCase("control", null).mint()
+        return listOf(
+            "chain-count" to verify(chain.copy(intermediates = emptyList())),
+            "certificate-size" to verify(chain.copy(leaf = ByteArray(4097)))
+        ).map { (rule, result) ->
+            DynamicTest.dynamicTest(rule) {
+                // Then
+                check(result is ChainResult.Rejected) { "Expected a rejected chain" }
+                assertThat(result.rule.code).isEqualTo(rule)
+                assertThat(result.reason).isEqualTo(SigningFailureReason.INVALID_PROOF)
+            }
+        }
+    }
+
+    // endregion
+
+    // region Endpoint table
+
+    @TestFactory
+    fun `M match the endpoint origin W environment()`(forge: Forge): List<DynamicTest> {
+        // The scheme, port and userinfo define the behavior; the host casing, path and query do not.
+        val host = forge.aCasing(STAGING_HOST)
+        val path = forge.anEndpointPath()
+        return listOf(
+            "https://$host$path" to true,
+            "https://$host:443$path" to true,
+            "https://${forge.aCasing("ff-cdn.datad0g.com")}$path" to false,
+            "https://$host:8443$path" to false,
+            "http://$host$path" to false,
+            "https://${forge.aCasing("compute.ff-cdn.datadoghq.com")}$path" to false,
+            "https://proxy.example.com$path" to false,
+            "https://user@$host$path" to false,
+            "https://:secret@$host$path" to false,
+            "blob:https://$host$path" to false,
+            "not a url" to false
+        ).map { (endpoint, expected) -> environmentTest(endpoint, expected) }
+    }
+
+    private fun environmentTest(endpoint: String, expected: Boolean): DynamicTest =
+        DynamicTest.dynamicTest(endpoint) {
+            // When
+            val result = ResponseSigningTrustRoots.environment(endpoint)
+
+            // Then
+            assertThat(result).isSameAs(ResponseSigningTrustRoots.STAGING.takeIf { expected })
+        }
+
+    @Test
+    fun `M reject with unsupported-site W verifyChain() {endpoint without an entry}`(forge: Forge) {
+        // Given
+        val chain = ProfileCase("control", null).mint()
+
+        // When
+        val result = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
+            chain.leaf,
+            chain.intermediates,
+            "https://compute.ff-cdn.datadoghq.com${forge.anEndpointPath()}",
+            MINTED_NOW,
+            MINTED_NOW,
+            MINTED_NOW
+        )
+
+        // Then
+        check(result is ChainResult.Rejected) { "Expected a rejected chain" }
+        assertThat(result.rule).isEqualTo(SigningRule.UNSUPPORTED_SITE)
+        assertThat(result.reason).isEqualTo(SigningFailureReason.UNSUPPORTED_SITE)
+    }
+
+    @Test
+    fun `M reject a chain under a test root W verifyChain() {staging endpoint}`(forge: Forge) {
+        // Given
+        val chain = ProfileCase("control", null).mint()
+
+        // When
+        val result = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
+            chain.leaf,
+            chain.intermediates,
+            "https://$STAGING_HOST${forge.anEndpointPath()}",
+            MINTED_NOW,
+            MINTED_NOW,
+            MINTED_NOW
+        )
+
+        // Then
+        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(SigningRule.KEY_IDENTIFIER)
+    }
+
+    @Test
+    fun `M give the profile and the pinned root anchors W header() {staging endpoint}`(forge: Forge) {
+        // When
+        val result = ResponseSigningTrustRoots.header("https://$STAGING_HOST${forge.anEndpointPath()}")
+
+        // Then
+        assertThat(ResponseSigningTrustRoots.HEADER).isEqualTo("x-dd-feature-flags-signing")
+        assertThat(
+            result
+        ).isEqualTo("profiles=(\"feature-flags-v1\"), anchors=(:3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc=:)")
+    }
+
+    @Test
+    fun `M pin the default staging flags origin W STAGING {DatadogSite STAGING with the SDK domain}`() {
+        // Given
+        // The SDK constant, not a literal: the test fails when the default endpoint moves away from the pin.
+        val domain = PrecomputedAssignmentsRequestFactory.COMPUTE_CUSTOMER_DOMAIN
+        val endpoint = checkNotNull(DatadogSite.STAGING.getFlagsEndpoint(domain)).toHttpUrl()
+
+        // When
+        val environment = ResponseSigningTrustRoots.environment(endpoint.toString())
+
+        // Then
+        assertThat(ResponseSigningTrustRoots.STAGING.origin).isEqualTo(ResponseSigningTrustRoots.origin(endpoint))
+        assertThat(environment).isSameAs(ResponseSigningTrustRoots.STAGING)
+    }
+
+    @Test
+    fun `M match the precomputed anchor W anchor() {staging root}`() {
+        // When
+        val anchor = ResponseSigningTrustRoots.anchor(ResponseSigningTrustRoots.STAGING_ROOT)
+
+        // Then
+        assertThat(anchor).isEqualTo(ResponseSigningTrustRoots.STAGING_ROOT_ANCHOR)
+        assertThat(ResponseSigningTrustRoots.STAGING.roots.single().anchor)
+            .isEqualTo(ResponseSigningTrustRoots.STAGING_ROOT_ANCHOR)
+    }
+
+    @Test
+    fun `M parse the root once W parse {repeated reads}`() {
+        // Given
+        val root = ResponseSigningTrustRoots.STAGING.roots.single()
+
+        // When
+        val first = root.parse
+        val second = root.parse
+
+        // Then
+        assertThat(first).isInstanceOf(CertificateParse.Parsed::class.java)
+        assertThat(second).isSameAs(first)
+    }
+
+    @Test
+    fun `M return null W header() {endpoint without an entry}`(forge: Forge) {
+        // When
+        val result = ResponseSigningTrustRoots.header("https://compute.ff-cdn.datadoghq.com${forge.anEndpointPath()}")
+
+        // Then
+        assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M pin only the staging root W STAGING`() {
+        // Given
+        val environment = ResponseSigningTrustRoots.STAGING
+        val der = checkNotNull(environment.roots.single().certificate.decodeBase64())
+
+        // When
+        val root = CertificateFactory.getInstance("X.509")
+            .generateCertificate(der.toByteArray().inputStream()) as X509Certificate
+
+        // Then
+        assertThat(environment.roots.map { it.certificate }).containsExactly(ResponseSigningTrustRoots.STAGING_ROOT)
+        assertThat(environment.origin).isEqualTo("https://compute.ff-cdn.datad0g.com")
+        assertThat(environment.leafHost).isEqualTo("ff-cdn.datad0g.com")
+        assertThat(der.sha256().hex()).isEqualTo(STAGING_ROOT_SHA256)
+        assertThat(der.base64()).isEqualTo(ResponseSigningTrustRoots.STAGING_ROOT)
+        assertThat(root.subjectX500Principal.name).isEqualTo("CN=Datadog Customer Signing Root CA - staging")
+        assertThat(root.basicConstraints).isEqualTo(2)
+    }
+
+    // endregion
+
+    // region DER and time
+
+    @TestFactory
+    fun `M reject constructed universal types other than SEQUENCE and SET W SigningDer read()`(): List<DynamicTest> =
+        listOf("300424020400", "300430022400", "3004a0022c00").map { value ->
+            DynamicTest.dynamicTest(value) {
+                // When / Then
+                assertThatThrownBy { SigningDer.read(SigningBytes.fromHex(value)) }
+                    .isInstanceOf(SigningCheckException::class.java)
+            }
+        } + DynamicTest.dynamicTest("SEQUENCE and SET stay accepted") {
+            // When / Then
+            assertThat(SigningDer.read(SigningBytes.fromHex("3005310302010a")).children).hasSize(1)
+        } + DynamicTest.dynamicTest("universal tag 0 stays accepted") {
+            // When / Then
+            assertThat(SigningDer.read(SigningBytes.fromHex("30020000")).children.single().tag).isEqualTo(0)
+        }
+
+    @TestFactory
+    fun `M decode certificate validity W SigningDer read() {time value}`(): List<DynamicTest> = listOf(
+        Triple(23, "700101000000Z", 0L),
+        Triple(23, "490101000000Z", 2493072000L),
+        Triple(24, "20500101000000Z", 2524608000L)
+    ).map { (tag, value, expected) ->
+        DynamicTest.dynamicTest(value) {
+            // Given
+            val der = byteArrayOf(tag.toByte(), value.length.toByte()) + value.toByteArray(Charsets.US_ASCII)
+
+            // When
+            val actual = SigningDer.read(der).time
+
+            // Then
+            assertThat(actual).isEqualTo(expected)
+        }
+    }
+
+    @TestFactory
+    fun `M reject invalid certificate validity W SigningDer read() {time value}`(): List<DynamicTest> = listOf(
+        24 to "20260229000000Z",
+        24 to "20261301000000Z",
+        24 to "20260101240000Z",
+        24 to "20260101000060Z",
+        24 to "00000101000000Z",
+        24 to "15000229000000Z",
+        24 to "19691231235959Z",
+        23 to "501231235959Z"
+    ).map { (tag, value) ->
+        DynamicTest.dynamicTest(value) {
+            // Given
+            val der = byteArrayOf(tag.toByte(), value.length.toByte()) + value.toByteArray(Charsets.US_ASCII)
+
+            // When / Then
+            assertThatThrownBy { SigningDer.read(der) }.isInstanceOf(SigningCheckException::class.java)
+        }
+    }
+
+    // endregion
+
+    // region helpers
+
+    /** [value] with a random letter case: hosts match without case. */
+    private fun Forge.aCasing(value: String): String =
+        value.map { if (aBool()) it.uppercaseChar() else it }.joinToString("")
+
+    /** A path with an optional query: only the origin selects the environment. */
+    private fun Forge.anEndpointPath(): String = aStringMatching("/[a-z]+(/[a-z]+)?(\\?[a-z]+=[a-z0-9]+)?")
+
+    private fun verify(
+        chain: MintedChain,
+        roots: List<ByteArray> = listOf(chain.root),
+        now: Long = MINTED_NOW,
+        created: Long = now,
+        expires: Long = now
+    ): ChainResult = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
+        leaf = chain.leaf,
+        intermediates = chain.intermediates,
+        environment = ResponseSigningEnvironment(null, roots.map { testRoot(it.toByteString().base64()) }, LEAF_HOST),
+        now = now,
+        created = created,
+        expires = expires
+    )
+
+    private data class MintedChain(
+        val root: ByteArray,
+        val intermediates: List<ByteArray>,
+        val leaf: ByteArray,
+        val leafKey: KeyPair
+    )
+
+    private data class ProfileCase(
+        val name: String,
+        val expectedRule: String?,
+        val pathLengths: List<Int?> = listOf(0, 1),
+        val rootPathLength: Int? = 2,
+        val leafEku: List<String>? = listOf(CODE),
+        val leafEkuCritical: Boolean = false,
+        val leafBasic: String? = "3000",
+        val leafBasicCritical: Boolean = true,
+        val leafSan: List<String>? = listOf(LEAF_HOST),
+        val intermediateEku: List<String>? = null,
+        val intermediateBasicCritical: Boolean = true,
+        val intermediateKeyUsage: String = "03020106",
+        val rootEku: List<String>? = null,
+        val leafKeyUsage: String = "03020780",
+        val leafNotAfter: String = "260602000000Z",
+        val nameConstraints: List<String>? = null,
+        val intermediateSan: List<String>? = null,
+        val leafSanExplicitFalse: Boolean = false,
+        val leafExtra: String? = null
+    ) {
+        fun mint(): MintedChain {
+            val root = Minted.mint("Root", keyPair(), null, caExtensions(rootPathLength, true, "03020106", rootEku))
+            // Mint from the root down; the list order is the reverse (index 0 issued the leaf).
+            var issuer = root
+            val intermediates = pathLengths.indices.reversed().map { index ->
+                Minted.mint(
+                    "Intermediate $index",
+                    keyPair(),
+                    issuer,
+                    caExtensions(pathLengths[index], intermediateBasicCritical, intermediateKeyUsage, intermediateEku) +
+                        listOfNotNull(
+                            nameConstraints?.takeIf { index == 0 }?.let { names ->
+                                val subtrees = names.map { der(0x30, der(0x82, it.toByteArray())) }
+                                extension(NAME_CONSTRAINTS, true, der(0x30, der(0xa0, *subtrees.toTypedArray())))
+                            },
+                            intermediateSan?.takeIf { index == 0 }?.let { extension(SUBJECT_ALT_NAME, false, san(it)) }
+                        )
+                ).also { issuer = it }
+            }.reversed()
+            val leafKey = keyPair()
+            val leafExtensions = listOfNotNull(
+                leafBasic?.let { extension(BASIC_CONSTRAINTS, leafBasicCritical, it.hex()) },
+                extension(KEY_USAGE, true, leafKeyUsage.hex()),
+                leafEku?.let { extension(EKU, leafEkuCritical, eku(it)) },
+                leafSan?.let {
+                    if (leafSanExplicitFalse) {
+                        der(0x30, der(6, SUBJECT_ALT_NAME.hex()), "010100".hex(), der(4, san(it)))
+                    } else {
+                        extension(SUBJECT_ALT_NAME, false, san(it))
+                    }
+                },
+                leafExtra?.let { extension(OTHER_PRODUCT, false, it.hex()) }
+            )
+            val leaf = Minted.mint("ffe-signer", leafKey, issuer, leafExtensions, "260530000000Z", leafNotAfter)
+            return MintedChain(root.der, intermediates.map { it.der }, leaf.der, leafKey)
+        }
+    }
+
+    private class Minted(val der: ByteArray, val name: ByteArray, val keyPair: KeyPair, val keyId: ByteArray) {
+        companion object {
+            @Suppress("LongParameterList") // The fields of one test certificate.
+            fun mint(
+                subject: String,
+                keyPair: KeyPair,
+                issuer: Minted?,
+                extensions: List<ByteArray>,
+                notBefore: String = "260101000000Z",
+                notAfter: String = "270101000000Z"
+            ): Minted {
+                val name = der(0x30, der(0x31, der(0x30, der(6, "550403".hex()), der(12, subject.toByteArray()))))
+                val keyId = sha(keyPair.public.encoded).copyOf(20)
+                val signer = issuer ?: Minted(ByteArray(0), name, keyPair, keyId)
+                val all = extensions + listOfNotNull(
+                    extension(SUBJECT_KEY_ID, false, der(4, keyId)),
+                    issuer?.let { extension(AUTHORITY_KEY_ID, false, der(0x30, der(0x80, it.keyId))) }
+                )
+                val tbs = der(
+                    0x30,
+                    "a003020102".hex(),
+                    der(2, byteArrayOf(0x01) + sha(keyPair.public.encoded).copyOf(8)),
+                    ECDSA_SHA256,
+                    signer.name,
+                    der(0x30, der(23, notBefore.toByteArray()), der(23, notAfter.toByteArray())),
+                    name,
+                    keyPair.public.encoded,
+                    der(0xa3, der(0x30, *all.toTypedArray()))
+                )
+                val signature = Signature.getInstance(SigningAlgorithm.SIGNATURE).apply {
+                    initSign(signer.keyPair.private)
+                    update(tbs)
+                }.sign()
+                return Minted(der(0x30, tbs, ECDSA_SHA256, der(3, byteArrayOf(0) + signature)), name, keyPair, keyId)
+            }
+        }
+    }
+
+    private companion object {
+        // 2026-06-01T00:00:00Z, inside the leaf validity 2026-05-30T00:00:00Z to 2026-06-02T00:00:00Z.
+        const val MINTED_NOW = 1780272000L
+        const val LEAF_NOT_BEFORE = 1780099200L
+        const val LEAF_NOT_AFTER = 1780358400L
+        const val STAGING_ROOT_SHA256 = "0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934"
+        const val STAGING_HOST = "compute.ff-cdn.datad0g.com"
+
+        const val RULE_LEAF_EKU = "leaf-eku"
+        const val RULE_INTERMEDIATE_EKU = "intermediate-eku"
+        const val RULE_PATH_LENGTH = "intermediate-path-length"
+        const val RULE_CERTIFICATE_TIME = "certificate-time"
+
+        const val BASIC_CONSTRAINTS = "551d13"
+        const val KEY_USAGE = "551d0f"
+        const val EKU = "551d25"
+        const val SUBJECT_KEY_ID = "551d0e"
+        const val AUTHORITY_KEY_ID = "551d23"
+        const val SUBJECT_ALT_NAME = "551d11"
+        const val NAME_CONSTRAINTS = "551d1e"
+        const val LEAF_HOST = "ff-cdn.datad0g.com"
+        const val SAMPLE_OID = "2b06010401868d1f0101"
+        const val OTHER_PRODUCT = "2b06010401868d1f0102"
+        const val ANY = "551d2500"
+        const val CODE = "2b06010505070303"
+        const val SERVER_AUTH = "2b06010505070301"
+        val ECDSA_SHA256 = "300a06082a8648ce3d040302".hex()
+
+        fun caExtensions(pathLength: Int?, critical: Boolean, keyUsage: String, eku: List<String>?): List<ByteArray> {
+            val basic = der(
+                0x30,
+                "0101ff".hex(),
+                *listOfNotNull(pathLength?.let { der(2, BigInteger.valueOf(it.toLong()).toByteArray()) })
+                    .toTypedArray()
+            )
+            return listOfNotNull(
+                extension(BASIC_CONSTRAINTS, critical, basic),
+                extension(KEY_USAGE, true, keyUsage.hex()),
+                eku?.let { extension(EKU, false, eku(it)) }
+            )
+        }
+
+        fun san(names: List<String>): ByteArray = der(0x30, *names.map { der(0x82, it.toByteArray()) }.toTypedArray())
+
+        fun eku(oids: List<String>): ByteArray = der(0x30, *oids.map { der(6, it.hex()) }.toTypedArray())
+
+        fun extension(oid: String, critical: Boolean, value: ByteArray): ByteArray = der(
+            0x30,
+            der(6, oid.hex()),
+            *(if (critical) arrayOf("0101ff".hex()) else emptyArray()),
+            der(4, value)
+        )
+
+        fun der(tag: Int, vararg contents: ByteArray): ByteArray {
+            val value = contents.fold(ByteArray(0)) { acc, part -> acc + part }
+            val length = when {
+                value.size < 128 -> byteArrayOf(value.size.toByte())
+                value.size < 256 -> byteArrayOf(0x81.toByte(), value.size.toByte())
+                else -> byteArrayOf(0x82.toByte(), (value.size shr 8).toByte(), value.size.toByte())
+            }
+            return byteArrayOf(tag.toByte()) + length + value
+        }
+
+        fun keyPair(): KeyPair = KeyPairGenerator.getInstance(SigningAlgorithm.KEY).apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+
+        fun sha(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+
+        fun String.hex(): ByteArray = decodeHex().toByteArray()
+    }
+
+    // endregion
+}

@@ -29,6 +29,8 @@ import com.datadog.android.profiling.internal.perfetto.StackSampleDetector
 import com.datadog.android.profiling.internal.telemetry.ProfilingTelemetry
 import com.datadog.android.profiling.internal.time.MutableTimeProvider
 import com.datadog.android.profiling.internal.trigger.ProfilingTriggerRegistrar
+import com.datadog.android.profiling.internal.utils.LOG_PROFILING_MANAGER_UNAVAILABLE
+import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
@@ -38,6 +40,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -50,6 +53,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.isNull
@@ -169,6 +173,51 @@ internal class PerfettoProfilerTest {
         val result = captor.firstValue
         assertThat(result.start).isEqualTo(stubTimeProvider.startTime)
         assertThat(result.resultFilePath).isEqualTo(fakePath)
+    }
+
+    @Test
+    fun `M log warning and not start W start() {ProfilingManager service unavailable}`(
+        @Forgery fakeStartReason: ProfilingStartReason
+    ) {
+        // Given
+        whenever(mockContext.getSystemService(ProfilingManager::class.java)) doReturn null
+        val mockStatusListener = mock<ProfilingStatusListener>()
+        testedProfiler.registerProfilerStatusListener(mockStatusListener)
+
+        // When
+        testedProfiler.start(mockContext, fakeStartReason, emptyMap())
+
+        // Then
+        assertThat(testedProfiler.isRunning()).isFalse()
+        verify(mockStatusListener, never()).onProfilingStatusChange(true)
+        verifyNoInteractions(mockExecutorService)
+        mockInternalLogger.verifyLog(
+            level = InternalLogger.Level.WARN,
+            target = InternalLogger.Target.USER,
+            message = LOG_PROFILING_MANAGER_UNAVAILABLE
+        )
+    }
+
+    @Test
+    fun `M log warning and not start W start() {getSystemService throws LinkageError}`(
+        @Forgery fakeStartReason: ProfilingStartReason
+    ) {
+        // Given
+        val error = NoClassDefFoundError("android.os.ProfilingManager")
+        whenever(mockContext.getSystemService(ProfilingManager::class.java)) doThrow error
+
+        // When
+        assertDoesNotThrow { testedProfiler.start(mockContext, fakeStartReason, emptyMap()) }
+
+        // Then
+        assertThat(testedProfiler.isRunning()).isFalse()
+        verifyNoInteractions(mockExecutorService)
+        mockInternalLogger.verifyLog(
+            level = InternalLogger.Level.WARN,
+            target = InternalLogger.Target.USER,
+            message = LOG_PROFILING_MANAGER_UNAVAILABLE,
+            throwable = error
+        )
     }
 
     @Test
@@ -326,7 +375,6 @@ internal class PerfettoProfilerTest {
         // Given
         stubTimeProvider.startTime = fakeStartTime
         stubTimeProvider.stopTime = fakeStartTime + fakeDuration
-        testedProfiler.internalLogger = null
 
         // When
         testedProfiler.start(mockContext, ProfilingStartReason.APPLICATION_LAUNCH, emptyMap())

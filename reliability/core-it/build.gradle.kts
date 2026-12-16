@@ -5,23 +5,22 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.java17
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.application")
     id("datadogBuildConfig")
 
     // Analysis tools
+    id("ktlint")
     id("test-pyramid-api-usage")
 }
 
 android {
 
-    compileSdk = AndroidConfig.TARGET_SDK
+    configureCompileSdk()
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
     namespace = "com.datadog.android.core.integration"
 

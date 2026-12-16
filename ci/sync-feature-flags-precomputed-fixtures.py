@@ -7,8 +7,10 @@
 ci/feature-flags-precomputed-fixtures.json lists sources. Each source has a repository path prefix, a destination,
 its own upstream commit SHA, a format, an optional file map, and an optional repository (default:
 ffe-system-test-data). This SDK repository commits only those pins.
-The default mode materializes every pin; --update moves each ffe-system-test-data pin. A source in another
-repository keeps its pin: one --ref names a commit of one repository.
+The default mode materializes every pin; --update moves each ffe-system-test-data pin, except a source with
+"update": false. That source keeps its pin until someone repins it by hand (for example a pin to an unmerged
+upstream branch). A source in another repository keeps its pin: one --ref names a commit of one repository.
+--only selects a source, and can repeat, so that each Gradle module fetches only the sources that its tests read.
 """
 import argparse
 import base64
@@ -271,6 +273,8 @@ def sources(config):
                 raise ValueError('A base64-field source must name a JSON field: ' + name)
             if not files or not all(k.startswith(path) for k in files):
                 raise ValueError('A base64-field source must map files under its path: ' + name)
+        if not isinstance(entry.get('update', True), bool):
+            raise ValueError('Source update flag must be a boolean: ' + name)
         if entry['destination'] in destinations:
             raise ValueError('Each source needs its own destination: ' + name)
         names.add(name)
@@ -313,9 +317,9 @@ def sync_source(root, spec, args):
     """Materializes one pin, or with --update moves it; returns the resulting commit and file count."""
     pin = spec['commit']
     # --ref and --source name a commit and a checkout of ffe-system-test-data. A source in another repository keeps
-    # its pin, and a reviewed manifest change moves it.
+    # its pin, and a reviewed manifest change moves it. A source with "update": false keeps its pin too.
     default = repository(spec) == REPOSITORY
-    update = args.update and default
+    update = args.update and default and spec.get('update', True)
     local = args.source if default else None
     destination = checked_destination(root, spec)
     before = read_snapshot(destination)
@@ -394,6 +398,8 @@ def main():
     parser.add_argument('--ref', help='Revision of ffe-system-test-data to pin with --update (default: main)')
     parser.add_argument('--source', type=Path, help='Read a local ffe-system-test-data checkout instead of fetching')
     parser.add_argument('--verify', action='store_true', help='Verify the fetched snapshots against the pins without network access')
+    parser.add_argument('--only', metavar='NAME', action='append',
+                        help='Sync or verify only the source with this name; repeat it to select more sources')
     args = parser.parse_args()
     if args.ref is not None and not args.update:
         parser.error('--ref requires --update; the default run fetches the pins')
@@ -405,7 +411,13 @@ def main():
     changed = []
     summary = []
     counts = []
-    for spec in sources(config):
+    selected = sources(config)
+    if args.only is not None:
+        missing = sorted(set(args.only) - {spec['name'] for spec in selected})
+        if missing:
+            parser.error('--only names no source: ' + ', '.join(missing))
+        selected = [spec for spec in selected if spec['name'] in args.only]
+    for spec in selected:
         commit, count = sync_source(root, spec, args)
         if args.verify:
             continue

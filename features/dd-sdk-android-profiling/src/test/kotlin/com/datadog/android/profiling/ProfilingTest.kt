@@ -33,6 +33,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -43,6 +44,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -176,6 +178,27 @@ class ProfilingTest {
 
         // Then
         verify(mockProfiler).start(mockContext, ProfilingStartReason.APPLICATION_LAUNCH, emptyMap())
+    }
+
+    @Test
+    fun `M remove profiling flag and rethrow W start() {profiler throws}`(
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        val fakeError = IllegalStateException(fakeMessage)
+        val mockProfiler = mock<Profiler> {
+            on { start(any(), any(), any(), any()) } doThrow fakeError
+        }
+        Profiling.profiler = mockProfiler
+        Profiling.isProfilerInitialized.set(true)
+
+        // When
+        assertThatThrownBy {
+            Profiling.start(mockContext, ProfilingStartReason.APPLICATION_LAUNCH, emptyMap())
+        }.isSameAs(fakeError)
+
+        // Then
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PROFILING_ENABLED)
     }
 
     @Test

@@ -349,6 +349,45 @@ internal class RumSessionRenewalAlwaysFullViewTest {
     }
 
     @Test
+    fun `M restart the last view with its current attributes W addViewAttributes() + stopSession() + addAction()`(
+        @StringForgery(StringForgeryType.ALPHABETICAL) fakeAttributeKey: String,
+        @StringForgery fakeAttributeValue: String
+    ) {
+        // Given
+        val rumMonitor = enableRum()
+        rumMonitor.startView(fakeViewKey, fakeViewName)
+        rumMonitor.addViewAttributes(mapOf(fakeAttributeKey to fakeAttributeValue))
+
+        // When
+        rumMonitor.stopSession()
+        rumMonitor.addAction(RumActionType.CUSTOM, fakeActionName)
+
+        // Then
+        val (_, newSessionId) = trackedSessionIds(expectedCount = 2)
+        RumEventAssert.assertThat(lastViewEvent(newSessionId))
+            .hasViewIsActive(true)
+            .hasContextAttribute(fakeAttributeKey, fakeAttributeValue)
+    }
+
+    @Test
+    fun `M not restart a stopped view W stopView() + stopSession() + addAction() {background tracking}`() {
+        // Given
+        val rumMonitor = enableRum { trackBackgroundEvents(true) }
+        rumMonitor.startView(fakeViewKey, fakeViewName)
+        rumMonitor.stopView(fakeViewKey)
+
+        // When
+        rumMonitor.stopSession()
+        rumMonitor.addAction(RumActionType.CUSTOM, fakeActionName)
+
+        // Then
+        val (_, newSessionId) = trackedSessionIds(expectedCount = 2)
+        RumEventAssert.assertThat(singleEvent(type = "action", sessionId = newSessionId))
+            .hasActionName(fakeActionName)
+        assertThat(eventsInSession(newSessionId).map { it.getString("view.url") }).doesNotContain(fakeViewKey)
+    }
+
+    @Test
     fun `M start a single new session W stopSession() + addAction() {pending resource, after inactivity timeout}`(
         @StringForgery fakeResourceKey: String,
         @StringForgery(regex = "https://[a-z]+\\.com/[a-z]+") fakeResourceUrl: String

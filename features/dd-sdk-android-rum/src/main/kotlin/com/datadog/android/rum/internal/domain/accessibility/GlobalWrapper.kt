@@ -8,27 +8,27 @@ package com.datadog.android.rum.internal.domain.accessibility
 
 import android.content.Context
 import android.provider.Settings
-import android.provider.Settings.SettingNotFoundException
 import com.datadog.android.api.InternalLogger
 
 internal class GlobalWrapper {
-    @Suppress("UnsafeThirdPartyFunctionCall")
     internal fun getFloat(
         internalLogger: InternalLogger,
         applicationContext: Context,
         key: String
     ): Float? {
         return try {
-            Settings.Global.getFloat(
+            val value = Settings.Global.getFloat(
                 applicationContext.contentResolver,
-                key
+                key,
+                Float.NaN
             )
-        } catch (e: SettingNotFoundException) {
+            if (value.isNaN()) null else value
+        } catch (e: SecurityException) {
             internalLogger.log(
-                InternalLogger.Level.ERROR,
-                listOf(InternalLogger.Target.MAINTAINER),
-                { "Setting not found $key" },
-                e
+                level = InternalLogger.Level.ERROR,
+                target = InternalLogger.Target.MAINTAINER,
+                messageBuilder = { "Security exception accessing $key" },
+                throwable = e
             )
             null
         }

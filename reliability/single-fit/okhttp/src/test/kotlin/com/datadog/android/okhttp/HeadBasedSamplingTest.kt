@@ -64,6 +64,8 @@ class HeadBasedSamplingTest {
 
     @AutoClose
     private lateinit var stubSdkCore: StubSDKCore
+
+    @AutoClose
     private lateinit var mockServer: MockWebServer
 
     @BeforeEach
@@ -82,7 +84,6 @@ class HeadBasedSamplingTest {
     fun `tear down`() {
         unregisterGlobalTracer()
         Datadog.stopInstance(stubSdkCore.name)
-        mockServer.shutdown()
     }
 
     @Test

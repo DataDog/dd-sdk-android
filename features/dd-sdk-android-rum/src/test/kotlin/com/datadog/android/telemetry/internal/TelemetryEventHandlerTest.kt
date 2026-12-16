@@ -20,6 +20,7 @@ import com.datadog.android.core.internal.remote.model.RemoteConfigSyncMetadata
 import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.attributes.LocalAttribute
+import com.datadog.android.internal.profiling.ProfilingContext
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.internal.telemetry.TracingHeaderTypesSet
@@ -629,9 +630,11 @@ internal class TelemetryEventHandlerTest {
         fakeDatadogContext = fakeDatadogContext.copy(
             featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
                 this[Feature.PROFILING_FEATURE_NAME] = mapOf(
-                    FeatureContextKeys.PROFILING_SAMPLE_RATE to fakeProfilingSampleRate,
-                    FeatureContextKeys.PROFILING_APPLICATION_LAUNCH_SAMPLE_RATE to fakeProfilingAppLaunchSampleRate,
-                    FeatureContextKeys.PROFILING_ANR_ENABLED to fakeProfilingAnrEnabled
+                    FeatureContextKeys.PROFILING_CONTEXT to ProfilingContext(
+                        continuousSampleRate = fakeProfilingSampleRate,
+                        applicationLaunchSampleRate = fakeProfilingAppLaunchSampleRate,
+                        isAnrEnabled = fakeProfilingAnrEnabled
+                    )
                 )
             }
         )
@@ -647,6 +650,29 @@ internal class TelemetryEventHandlerTest {
                 .hasProfilingSampleRate(fakeProfilingSampleRate)
                 .hasProfilingApplicationLaunchSampleRate(fakeProfilingAppLaunchSampleRate)
                 .hasProfilingAnrEnabled(fakeProfilingAnrEnabled)
+        }
+    }
+
+    @Test
+    fun `M not include profiling config W handleEvent() { configuration, without Profiling context }`(
+        @Forgery fakeConfiguration: InternalTelemetryEvent.Configuration
+    ) {
+        // Given
+        fakeDatadogContext = fakeDatadogContext.copy(
+            featuresContext = fakeDatadogContext.featuresContext - Feature.PROFILING_FEATURE_NAME
+        )
+        val configRawEvent = RumRawEvent.TelemetryEventWrapper(fakeConfiguration, eventTime = fakeEventTime)
+
+        // When
+        testedTelemetryHandler.handleEvent(configRawEvent, mockWriter)
+
+        // Then
+        argumentCaptor<TelemetryConfigurationEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.TELEMETRY))
+            assertThat(firstValue)
+                .hasProfilingSampleRate(null)
+                .hasProfilingApplicationLaunchSampleRate(null)
+                .hasProfilingAnrEnabled(null)
         }
     }
 

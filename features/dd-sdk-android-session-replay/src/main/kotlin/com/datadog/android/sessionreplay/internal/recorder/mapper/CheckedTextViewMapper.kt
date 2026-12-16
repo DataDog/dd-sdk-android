@@ -81,5 +81,6 @@ internal open class CheckedTextViewMapper(
 
     // The view declares its tint with the `checkMarkTint` attribute.
     override fun resolveCheckableTint(view: CheckedTextView): ColorStateList? = view.checkMarkTintList
+
     // endregion
 }

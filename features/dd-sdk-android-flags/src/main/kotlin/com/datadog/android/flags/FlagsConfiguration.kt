@@ -25,10 +25,15 @@ data class FlagsConfiguration internal constructor(
     internal val rumIntegrationEnabled: Boolean,
     internal val gracefulModeEnabled: Boolean,
     internal val initializationTimeoutMs: Long?,
-    internal val flagSelection: FlagSelection?
+    internal val flagSelection: FlagSelection?,
+    // The maximum age of served flags from their request; null is no limit.
+    internal val expireAfterMs: Long? = null,
+    // The age from the request after which served flags have reason STALE; null is no limit.
+    internal val staleAfterMs: Long? = null
 ) {
     /**
-     * Copies this configuration and preserves the initialization timeout and the flag selection.
+     * Copies this configuration and preserves the initialization timeout, the flag selection, and the `expireAfter`
+     * and `staleAfter` limits.
      *
      * This overload keeps the public JVM signature that existed before the initialization timeout was added.
      */
@@ -51,12 +56,15 @@ data class FlagsConfiguration internal constructor(
         rumIntegrationEnabled = rumIntegrationEnabled,
         gracefulModeEnabled = gracefulModeEnabled,
         initializationTimeoutMs = initializationTimeoutMs,
-        flagSelection = flagSelection
+        flagSelection = flagSelection,
+        expireAfterMs = expireAfterMs,
+        staleAfterMs = staleAfterMs
     )
 
     /**
      * A Builder class for a [FlagsConfiguration].
      */
+    @Suppress("TooManyFunctions") // Each public option has one builder method.
     class Builder {
         private var trackExposures: Boolean = true
         private var trackEvaluations: Boolean = true
@@ -68,6 +76,8 @@ data class FlagsConfiguration internal constructor(
         private var gracefulModeEnabled: Boolean = true
         private var initializationTimeoutMs: Long? = DEFAULT_INITIALIZATION_TIMEOUT_MS
         private var flagSelection: FlagSelection? = null
+        private var expireAfterMs: Long? = null
+        private var staleAfterMs: Long? = null
 
         /**
          * Sets whether exposures should be logged to the dedicated exposures intake endpoint.
@@ -209,6 +219,55 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
+         * Sets the maximum age of the served flags, measured from the time the SDK sent the request for them.
+         *
+         * When the age reaches the limit, the client stops serving the flags, and its state changes to
+         * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsExpiredException]. Evaluations
+         * return the default value with [ErrorCode.GENERAL]. This limits how long a network attacker, or a proxy
+         * that blocks refreshes, can keep old flags in use.
+         *
+         * The client requests new flags only when the app calls [FlagsClient.setEvaluationContext]. After the limit,
+         * evaluations return the default values until the app calls it again and the request succeeds. Call it more
+         * often than the limit to keep the flags in use.
+         *
+         * For flags in memory, the age is measured on the elapsed-time clock, so a change of the device clock does
+         * not extend it. For flags loaded from the local cache, the age uses the device clock and the request time
+         * stored with the flags.
+         *
+         * By default, there is no limit.
+         *
+         * @param expireAfterMs the maximum age in milliseconds. A negative value becomes 0. With 0, the client
+         * stops serving each response when it arrives.
+         * @return this [Builder] instance for method chaining.
+         */
+        fun expireAfter(expireAfterMs: Long): Builder = apply {
+            this.expireAfterMs = expireAfterMs.coerceAtLeast(0L)
+        }
+
+        /**
+         * Sets the age of the served flags after which they are stale, measured from the time the SDK sent the
+         * request for them.
+         *
+         * When the age reaches the limit, the client still serves the flags. Evaluations return the flag value with
+         * [com.datadog.android.flags.model.ResolutionReason.STALE], and the client state changes from
+         * [com.datadog.android.flags.model.FlagsClientState.Ready] to
+         * [com.datadog.android.flags.model.FlagsClientState.Stale]. A new response that is younger than the limit
+         * returns the client to [com.datadog.android.flags.model.FlagsClientState.Ready].
+         *
+         * Use [expireAfter] for the age after which the client stops serving the flags. If this limit is not less
+         * than the [expireAfter] limit, the flags expire without a stale period, and the SDK logs a warning.
+         *
+         * By default, there is no limit.
+         *
+         * @param staleAfterMs the age in milliseconds. A negative value becomes 0. With 0, every served value has
+         * the reason [com.datadog.android.flags.model.ResolutionReason.STALE].
+         * @return this [Builder] instance for method chaining.
+         */
+        fun staleAfter(staleAfterMs: Long): Builder = apply {
+            this.staleAfterMs = staleAfterMs.coerceAtLeast(0L)
+        }
+
+        /**
          * Sets whether RUM evaluation logging is enabled.
          * This adds the result of evaluating a feature flag to the view.
          * Enabled by default.
@@ -254,7 +313,9 @@ data class FlagsConfiguration internal constructor(
             rumIntegrationEnabled = rumIntegrationEnabled,
             gracefulModeEnabled = gracefulModeEnabled,
             initializationTimeoutMs = initializationTimeoutMs,
-            flagSelection = flagSelection
+            flagSelection = flagSelection,
+            expireAfterMs = expireAfterMs,
+            staleAfterMs = staleAfterMs
         )
 
         internal companion object {

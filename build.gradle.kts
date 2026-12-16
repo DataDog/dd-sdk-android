@@ -128,11 +128,16 @@ registerSubModuleAggregationTask(
     dependsOn(":tools:lint:lint")
 }
 
-tasks.register("ktlintFormatAll") {
-    description = "Runs code formatting with ktlint for the main build and included build logic."
-    dependsOn(allprojects.mapNotNull { it.tasks.named { it == "ktlintFormat" } })
-    dependsOn(gradle.includedBuild("build-logic").task(":ktlintFormat"))
-    dependsOn(gradle.includedBuild("build-logic-settings").task(":ktlintFormat"))
+mapOf(
+    "ktlintCheck" to "Checks Kotlin code style in the main build and included build logic.",
+    "ktlintFormat" to "Applies Kotlin code formatting in the main build and included build logic."
+).forEach { (taskName, taskDescription) ->
+    registerSubModuleAggregationTask("${taskName}All", taskName, subModuleNamePrefix = "") {
+        description = taskDescription
+        dependsOn(tasks.named(taskName))
+        dependsOn(gradle.includedBuild("build-logic").task(":$taskName"))
+        dependsOn(gradle.includedBuild("build-logic-settings").task(":$taskName"))
+    }
 }
 
 registerSubModuleAggregationTask(
@@ -183,6 +188,8 @@ registerSubModuleAggregationTask(
 
 tasks.register("instrumentTestAll") {
     dependsOn(":instrumented:integration:connectedCheck")
+    dependsOn(":features:dd-sdk-android-session-replay-compose:connectedDebugAndroidTest")
+    dependsOn(":reliability:single-fit:session-replay-compose:connectedDebugAndroidTest")
 }
 
 tasks.register("listAllPublishedArtifactIds") {

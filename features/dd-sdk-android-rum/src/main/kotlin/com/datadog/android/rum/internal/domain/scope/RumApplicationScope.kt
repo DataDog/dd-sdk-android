@@ -133,6 +133,11 @@ internal class RumApplicationScope(
             )
         }
 
+        // A view closed with stopView() must not be restarted by a later session
+        if (event is RumRawEvent.StopView && event.key.id == lastActiveViewInfo?.key?.id) {
+            lastActiveViewInfo = null
+        }
+
         val isInteraction = (event is RumRawEvent.StartView) || (event is RumRawEvent.StartAction)
         if (activeSession == null && isInteraction) {
             startNewSession(event, datadogContext, writeScope, writer)
@@ -233,7 +238,8 @@ internal class RumApplicationScope(
                 val startViewEvent = RumRawEvent.StartView(
                     key = it.key,
                     attributes = it.attributes,
-                    eventTime = Time.now(sdkCore.timeProvider)
+                    eventTime = Time.now(sdkCore.timeProvider),
+                    instrumentationType = it.instrumentationType
                 )
                 newSession.handleEvent(startViewEvent, datadogContext, writeScope, writer)
             }

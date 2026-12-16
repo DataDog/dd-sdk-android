@@ -24,7 +24,7 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.json.JSONObject
-import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
@@ -33,16 +33,12 @@ import org.junit.jupiter.params.provider.ValueSource
 @ExtendWith(ForgeExtension::class, TestConfigurationExtension::class)
 @ForgeConfiguration(FlagsIntegrationForgeConfigurator::class)
 internal class FlagsBridgePrivacyTest {
+    @AutoClose
     private lateinit var fixture: FlagsTelemetryTestFixture
 
     @BeforeEach
     fun `set up`(forge: Forge) {
         fixture = FlagsTelemetryTestFixture(forge)
-    }
-
-    @AfterEach
-    fun `tear down`() {
-        fixture.close()
     }
 
     @ParameterizedTest

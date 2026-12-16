@@ -22,6 +22,7 @@ import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.internal.profiling.ProfilerEvent
 import com.datadog.android.internal.profiling.ProfilingAnrDetectedEvent
+import com.datadog.android.internal.profiling.ProfilingContext
 import com.datadog.android.internal.rum.RumSessionConstants
 import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.internal.rum.rumContext
@@ -103,6 +104,13 @@ internal class ProfilingFeature(
     // that depend on it being the current session.
     private val quotaSessionLock = Any()
 
+    @Volatile
+    private var contextState = ProfilingContext(
+        continuousSampleRate = configuration.continuousSampleRate,
+        applicationLaunchSampleRate = configuration.applicationLaunchSampleRate,
+        isAnrEnabled = configuration.anrTriggerEnabled
+    )
+
     override val requestFactory: RequestFactory = ProfilingRequestFactory(
         customEndpointUrl = configuration.customEndpointUrl,
         internalLogger = sdkCore.internalLogger
@@ -135,12 +143,7 @@ internal class ProfilingFeature(
         ProfilingStorage.addProfilingFlag(appContext)
         isLaunchProfilingActive = profiler.isRunning()
         sdkCore.setEventReceiver(name, this)
-        sdkCore.updateFeatureContext(Feature.PROFILING_FEATURE_NAME) { context ->
-            context[FeatureContextKeys.PROFILING_SAMPLE_RATE] = configuration.continuousSampleRate
-            context[FeatureContextKeys.PROFILING_APPLICATION_LAUNCH_SAMPLE_RATE] =
-                configuration.applicationLaunchSampleRate
-            context[FeatureContextKeys.PROFILING_ANR_ENABLED] = configuration.anrTriggerEnabled
-        }
+        updateContextState { it }
 
         val quotaCallFactory = sdkCore.createOkHttpCallFactory {
             callTimeout(QUOTA_CHECK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
@@ -325,9 +328,7 @@ internal class ProfilingFeature(
     }
 
     override fun onProfilingStatusChange(isRunning: Boolean) {
-        sdkCore.updateFeatureContext(Feature.PROFILING_FEATURE_NAME) { context ->
-            context[FeatureContextKeys.PROFILER_IS_RUNNING] = isRunning
-        }
+        updateContextState { it.copy(isProfilerRunning = isRunning) }
     }
 
     @Suppress("ReturnCount")
@@ -360,9 +361,7 @@ internal class ProfilingFeature(
                 }
             }
 
-            else -> {
-                // do nothing for the moment
-            }
+            ProfilingStartReason.RUM_OPERATION, ProfilingStartReason.ANR, ProfilingStartReason.UNKNOWN -> Unit
         }
     }
 
@@ -435,9 +434,9 @@ internal class ProfilingFeature(
                         TriggerProfile(perfettoResult, profilerEvent)
                     )
 
-                    else -> {
-                        // Not a currently supported trigger-match type: nothing to write.
-                    }
+                    ProfilerEvent.TTIDNotTracked,
+                    is ProfilerEvent.RumLongTaskEvent,
+                    is ProfilerEvent.RumVitalEvent -> Unit
                 }
             }
         )
@@ -456,14 +455,12 @@ internal class ProfilingFeature(
             }
             drainTriggerProfilesAwaitingQuota()
         }
-        sdkCore.updateFeatureContext(Feature.PROFILING_FEATURE_NAME) { context ->
-            if (result.decision == QuotaResult.Decision.DENIED) {
-                context[FeatureContextKeys.PROFILING_QUOTA_REASON] = result.reason
-                context[FeatureContextKeys.PROFILING_QUOTA_SESSION_ID] = sessionId
-            } else {
-                context.remove(FeatureContextKeys.PROFILING_QUOTA_REASON)
-                context.remove(FeatureContextKeys.PROFILING_QUOTA_SESSION_ID)
-            }
+        val isDenied = result.decision == QuotaResult.Decision.DENIED
+        updateContextState {
+            it.copy(
+                quotaDeniedReason = result.reason.takeIf { isDenied },
+                quotaDeniedSessionId = sessionId.takeIf { isDenied }
+            )
         }
         tryWritePendingLaunchProfile()
         triggerProfiles.forEach { writeOrDropTriggerProfile(it, result) }
@@ -540,6 +537,13 @@ internal class ProfilingFeature(
     private fun dropTriggerProfile(triggerProfile: TriggerProfile, message: String) {
         logToUser(message)
         fileDeleteSafe(triggerProfile.result.resultFilePath, sdkCore.internalLogger)
+    }
+
+    private fun updateContextState(update: (ProfilingContext) -> ProfilingContext) {
+        sdkCore.updateFeatureContext(Feature.PROFILING_FEATURE_NAME) { context ->
+            contextState = update(contextState)
+            context[FeatureContextKeys.PROFILING_CONTEXT] = contextState
+        }
     }
 
     private fun isRecordingProfile(): Boolean {

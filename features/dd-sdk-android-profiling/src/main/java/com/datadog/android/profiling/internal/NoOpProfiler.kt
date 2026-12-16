@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 
 internal class NoOpProfiler : Profiler {
     override val timeProvider: MutableTimeProvider = MutableTimeProvider.create(DefaultTimeProvider())
-    override var internalLogger: InternalLogger? = null
+    override var internalLogger: InternalLogger = InternalLogger.UNBOUND
     override val scheduledExecutorService: ScheduledExecutorService = NoOpScheduledExecutorService()
 
     override fun start(

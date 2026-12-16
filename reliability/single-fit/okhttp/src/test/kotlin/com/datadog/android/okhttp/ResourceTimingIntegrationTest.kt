@@ -84,6 +84,8 @@ internal class ResourceTimingIntegrationTest {
 
     @AutoClose
     private lateinit var stubSdkCore: StubSDKCore
+
+    @AutoClose
     private lateinit var mockServer: MockWebServer
     private lateinit var okHttpClient: OkHttpClient
     private lateinit var rumMonitor: RumMonitor
@@ -124,7 +126,6 @@ internal class ResourceTimingIntegrationTest {
     fun `tear down`() {
         unregisterGlobalRumMonitor(stubSdkCore)
         Datadog.stopInstance(stubSdkCore.name)
-        mockServer.shutdown()
     }
 
     @Test

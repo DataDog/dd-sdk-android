@@ -68,6 +68,8 @@ class TraceCrossProductSamplingTest {
 
     @AutoClose
     private lateinit var stubSdkCore: StubSDKCore
+
+    @AutoClose
     private lateinit var mockServer: MockWebServer
 
     @Forgery
@@ -88,7 +90,6 @@ class TraceCrossProductSamplingTest {
     @AfterEach
     fun `tear down`() {
         Datadog.stopInstance(stubSdkCore.name)
-        mockServer.shutdown()
     }
 
     // region legacy DatadogInterceptor

@@ -8,15 +8,15 @@ package com.datadog.android.rum.internal.profiling
 
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
-import com.datadog.android.internal.FeatureContextKeys
+import com.datadog.android.internal.profiling.ProfilingContext
+import com.datadog.android.internal.profiling.profilingContext
 import com.datadog.android.internal.profiling.quota.QuotaReason
 
 /**
  * Whether the profiler is currently running, as published by the profiling feature.
  */
 internal fun DatadogContext.isProfilerRunning(): Boolean =
-    featuresContext[Feature.PROFILING_FEATURE_NAME]
-        ?.get(FeatureContextKeys.PROFILER_IS_RUNNING) == true
+    profilingContext()?.isProfilerRunning == true
 
 /**
  * Returns the profiling quota-denied reason only when it applies to [currentSessionId].
@@ -25,10 +25,12 @@ internal fun DatadogContext.isProfilerRunning(): Boolean =
  * left over from a previous session — e.g. published before the current session's quota check has
  * resolved — has a mismatching session id and is treated as absent.
  */
-@Suppress("ReturnCount")
 internal fun DatadogContext.resolveProfilingQuotaReason(currentSessionId: String?): QuotaReason? {
-    val profilingContext = featuresContext[Feature.PROFILING_FEATURE_NAME] ?: return null
-    val reason = profilingContext[FeatureContextKeys.PROFILING_QUOTA_REASON] as? QuotaReason ?: return null
-    val quotaSessionId = profilingContext[FeatureContextKeys.PROFILING_QUOTA_SESSION_ID] as? String
-    return reason.takeIf { quotaSessionId != null && quotaSessionId == currentSessionId }
+    val profilingContext = profilingContext() ?: return null
+    val quotaSessionId = profilingContext.quotaDeniedSessionId
+    return profilingContext.quotaDeniedReason
+        ?.takeIf { quotaSessionId != null && quotaSessionId == currentSessionId }
 }
+
+private fun DatadogContext.profilingContext(): ProfilingContext? =
+    featuresContext[Feature.PROFILING_FEATURE_NAME]?.profilingContext()

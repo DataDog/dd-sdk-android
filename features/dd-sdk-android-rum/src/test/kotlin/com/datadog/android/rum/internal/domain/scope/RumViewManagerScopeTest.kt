@@ -267,7 +267,7 @@ internal class RumViewManagerScopeTest {
     @Test
     fun `M remove children scope W handleEvent child returns null`() {
         // Given
-        val fakeEvent: RumRawEvent = mock()
+        val fakeEvent = RumRawEvent.WebViewEvent(fakeEventTime)
         testedScope.childrenScopes.add(mockChildScope)
         whenever(
             mockChildScope.handleEvent(
@@ -469,6 +469,27 @@ internal class RumViewManagerScopeTest {
                 assertThat(it.frameRateVitalMonitor).isInstanceOf(NoOpVitalMonitor::class.java)
                 assertThat(it.sampleRate).isCloseTo(fakeSampleRate, Assertions.offset(0.001f))
             }
+    }
+
+    @Test
+    fun `M not notify view changed W handleEvent(AddFeatureFlagEvaluation) { bg view }`(
+        forge: Forge
+    ) {
+        // Given
+        testedScope.applicationDisplayed = true
+        testedScope.handleEvent(forge.validBackgroundEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // When
+        testedScope.handleEvent(
+            forge.addFeatureFlagEvaluationEvent(),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertThat(testedScope.childrenScopes.single().type).isEqualTo(RumViewType.BACKGROUND)
+        verifyNoInteractions(mockViewChangedListener)
     }
 
     @Test
@@ -742,6 +763,28 @@ internal class RumViewManagerScopeTest {
     }
 
     @Test
+    fun `M not notify view changed W handleEvent(AddFeatureFlagEvaluation) { AppLaunch view }`(
+        forge: Forge
+    ) {
+        // Given
+        DdRumContentProvider.processImportance = RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        testedScope.applicationDisplayed = false
+        testedScope.handleEvent(forge.applicationStartedEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // When
+        testedScope.handleEvent(
+            forge.addFeatureFlagEvaluationEvent(),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        assertThat(testedScope.childrenScopes.single().type).isEqualTo(RumViewType.APPLICATION_LAUNCH)
+        verifyNoInteractions(mockViewChangedListener)
+    }
+
+    @Test
     fun `M not start an AppLaunch ViewScope W handleEvent { app displayed }`(
         forge: Forge
     ) {
@@ -904,7 +947,7 @@ internal class RumViewManagerScopeTest {
         testedScope.applicationDisplayed = true
         testedScope.childrenScopes.add(mockChildScope)
         val stopEvent = RumRawEvent.StopSession(eventTime = fakeEventTime)
-        val fakeEvent: RumRawEvent = mock()
+        val fakeEvent = RumRawEvent.WebViewEvent(fakeEventTime)
         whenever(
             mockChildScope.handleEvent(
                 stopEvent,

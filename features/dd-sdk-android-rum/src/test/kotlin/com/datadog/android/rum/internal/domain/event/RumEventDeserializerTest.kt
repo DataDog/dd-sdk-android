@@ -12,14 +12,12 @@ import com.datadog.android.rum.model.LongTaskEvent
 import com.datadog.android.rum.model.ResourceEvent
 import com.datadog.android.rum.model.ViewEvent
 import com.datadog.android.rum.model.ViewUpdateEvent
-import com.datadog.android.rum.utils.assertj.DeserializedActionEventAssert.Companion.assertThat
-import com.datadog.android.rum.utils.assertj.DeserializedErrorEventAssert.Companion.assertThat
-import com.datadog.android.rum.utils.assertj.DeserializedLongTaskEventAssert.Companion.assertThat
-import com.datadog.android.rum.utils.assertj.DeserializedResourceEventAssert.Companion.assertThat
+import com.datadog.android.rum.utils.assertj.DeserializedMapAssert
 import com.datadog.android.rum.utils.assertj.DeserializedViewEventAssert.Companion.assertThat
 import com.datadog.android.rum.utils.forge.Configurator
 import com.datadog.android.telemetry.model.TelemetryDebugEvent
 import com.datadog.android.telemetry.model.TelemetryErrorEvent
+import com.datadog.tools.unit.assertj.withGsonIntEqualsForFields
 import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -36,6 +34,8 @@ import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.function.BiPredicate
+import kotlin.math.abs
 import com.datadog.android.rum.utils.assertj.DeserializedViewUpdateEventAssert.Companion.assertThat as assertViewUpdateEvent
 
 @Extensions(
@@ -123,7 +123,9 @@ internal class RumEventDeserializerTest {
         val deserializedEvent = testedDeserializer.deserialize(serializedEvent) as ResourceEvent
 
         // THEN
-        assertThat(deserializedEvent).isEqualTo(fakeResourceEvent)
+        assertDeserializedEventMatches(deserializedEvent, fakeResourceEvent) {
+            listOf(it.context?.additionalProperties, it.usr?.additionalProperties, it.account?.additionalProperties)
+        }
     }
 
     @Test
@@ -139,7 +141,9 @@ internal class RumEventDeserializerTest {
         val deserializedEvent = testedDeserializer.deserialize(serializedEvent) as ActionEvent
 
         // THEN
-        assertThat(deserializedEvent).isEqualTo(fakeActionEvent)
+        assertDeserializedEventMatches(deserializedEvent, fakeActionEvent) {
+            listOf(it.context?.additionalProperties, it.usr?.additionalProperties, it.account?.additionalProperties)
+        }
     }
 
     @Test
@@ -155,7 +159,9 @@ internal class RumEventDeserializerTest {
         val deserializedEvent = testedDeserializer.deserialize(serializedEvent) as ErrorEvent
 
         // THEN
-        assertThat(deserializedEvent).isEqualTo(fakeErrorEvent)
+        assertDeserializedEventMatches(deserializedEvent, fakeErrorEvent) {
+            listOf(it.context?.additionalProperties, it.usr?.additionalProperties, it.account?.additionalProperties)
+        }
     }
 
     @Test
@@ -171,7 +177,9 @@ internal class RumEventDeserializerTest {
         val deserializedEvent = testedDeserializer.deserialize(serializedEvent) as LongTaskEvent
 
         // THEN
-        assertThat(deserializedEvent).isEqualTo(fakeLongTaskEvent)
+        assertDeserializedEventMatches(deserializedEvent, fakeLongTaskEvent) {
+            listOf(it.context?.additionalProperties, it.usr?.additionalProperties, it.account?.additionalProperties)
+        }
     }
 
     @Test
@@ -252,4 +260,28 @@ internal class RumEventDeserializerTest {
     }
 
     // endregion
+
+    private fun <T : Any> assertDeserializedEventMatches(
+        actual: T,
+        expected: T,
+        additionalProperties: (T) -> List<Map<String, Any?>?>
+    ) {
+        val deviceLevelsMatch = BiPredicate<Number?, Number?> { actualLevel, expectedLevel ->
+            if (actualLevel == null || expectedLevel == null) {
+                actualLevel == expectedLevel
+            } else {
+                abs(actualLevel.toDouble() - expectedLevel.toDouble()) <= 0.00001
+            }
+        }
+        assertThat(actual)
+            .usingRecursiveComparison()
+            .ignoringFields("context.additionalProperties", "usr.additionalProperties", "account.additionalProperties")
+            .withGsonIntEqualsForFields("device.totalRam", "device.logicalCpuCount")
+            .withEqualsForFields(deviceLevelsMatch, "device.batteryLevel", "device.brightnessLevel")
+            .isEqualTo(expected)
+
+        additionalProperties(actual).zip(additionalProperties(expected)).forEach { (actualMap, expectedMap) ->
+            DeserializedMapAssert.assertThat(actualMap.orEmpty()).isEqualTo(expectedMap.orEmpty())
+        }
+    }
 }

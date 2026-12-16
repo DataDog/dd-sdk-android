@@ -24,6 +24,8 @@ internal interface UISlownessMetricDispatcher {
     fun incrementMissedFrameCount(viewId: String)
 
     fun sendMetric(viewId: String, viewDurationNs: Long)
+
+    fun discardMetric(viewId: String)
 }
 
 internal class DefaultUISlownessMetricDispatcher(
@@ -82,6 +84,11 @@ internal class DefaultUISlownessMetricDispatcher(
                 viewDurationNs = viewDurationNs
             )
         )
+    }
+
+    // Called from the RUM thread
+    override fun discardMetric(viewId: String) {
+        viewTelemetry.remove(viewId)
     }
 
     private fun buildMetricAttributesMap(

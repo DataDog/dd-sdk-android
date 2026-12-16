@@ -48,14 +48,17 @@ class DdProfilingContentProvider(
     private fun sampleProfiling(context: Context) {
         val appStartInfo = getAppStartInfo(context) ?: return
         val sampleRate = ProfilingStorage.getSampleRate(context)
-        if (RateBasedSampler<Unit>(sampleRate).sample(Unit)) {
-            Profiling.start(
-                context = context,
-                startReason = ProfilingStartReason.APPLICATION_LAUNCH,
-                additionalAttributes = mapOf(PerfettoProfiler.TELEMETRY_KEY_APP_START_INFO to appStartInfo)
-            )
+        try {
+            if (RateBasedSampler<Unit>(sampleRate).sample(Unit)) {
+                Profiling.start(
+                    context = context,
+                    startReason = ProfilingStartReason.APPLICATION_LAUNCH,
+                    additionalAttributes = mapOf(PerfettoProfiler.TELEMETRY_KEY_APP_START_INFO to appStartInfo)
+                )
+            }
+        } finally {
+            ProfilingStorage.removeSampleRate(context)
         }
-        ProfilingStorage.removeSampleRate(context)
     }
 
     /**

@@ -15,9 +15,9 @@ import dev.detekt.api.Finding
 import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.config
 import org.jetbrains.kotlin.analysis.api.KaSession
-import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
@@ -26,7 +26,7 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
 /**
  * A rule to ensure thread safety is ensured.
  * This rule is based on Android's thread information annotations (e.g.: `@MainThread`) to prevent
- * any method call that would cause an operation to be ran on the wrong thread group.
+ * any method call that would cause an operation to be run on the wrong thread group.
  * @active
  */
 class ThreadSafety(
@@ -72,9 +72,9 @@ class ThreadSafety(
     // region Rule
 
     override fun visitNamedFunction(function: KtNamedFunction) {
-        val parentFunGroup: ThreadGroup = function.annotationEntries.mapNotNull {
+        val parentFunGroup: ThreadGroup = function.annotationEntries.firstNotNullOfOrNull {
             it.shortName?.asString()?.toMethodGroup()
-        }.firstOrNull() ?: ThreadGroup.UNKNOWN
+        } ?: ThreadGroup.UNKNOWN
         parentFunGroupStack.add(0, parentFunGroup)
 
         super.visitNamedFunction(function)
@@ -84,11 +84,13 @@ class ThreadSafety(
 
     override fun visitCallExpression(expression: KtCallExpression) {
         val resolvedCall = analyze(expression) {
-            expression.resolveToCall()?.successfulFunctionCallOrNull()?.let { call ->
-                ResolvedThreadCall(
-                    calleeGroup = call.signature.symbol.extractMethodGroup(),
-                    callFullNames = resolveCallFullNames(call)
-                )
+            with(contextOf<KaSession>()) {
+                expression.resolveToCall()?.successfulFunctionCallOrNull()?.let { call ->
+                    ResolvedThreadCall(
+                        calleeGroup = call.signature.symbol.extractMethodGroup(),
+                        callFullNames = resolveCallFullNames(call)
+                    )
+                }
             }
         }
         var wrapCallWith: ThreadGroup? = null

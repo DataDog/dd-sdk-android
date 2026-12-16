@@ -1,8 +1,8 @@
 # Start here
 
 Read and follow all guidance in [CONTRIBUTING.md](CONTRIBUTING.md).
-Use the [documentation map](docs/README.md) to select current SDK guidance and
-Foundation validation commands. Follow the module rules and validation tasks below.
+Use the [documentation map](docs/README.md) to select current SDK guidance.
+Follow the module rules and validation tasks below.
 
 Assess documentation impact from changed behavior and reader needs. Include necessary
 documentation with each implementation change. Code-only or test-only fixes with no
@@ -16,17 +16,6 @@ after explicit adoption.
 Record actual validation evidence in task output or reports. Include validation in
 PR descriptions only when relevant to review, following the
 [PR preparation skill](ai/skills/sdk-pr-prepare/SKILL.md).
-Before a Foundation command, follow the [runtime selection route](docs/README.md#factorykit-runtime).
-Use the verified exact executable without shell activation. For staged documentation validation:
-
-```sh
-"$factorykit_executable" --root . foundation gate \
-  --entry-point ci/scripts/foundation_check.py --snapshot index --against HEAD --format json
-```
-
-Report an unavailable runtime as not-run evidence and follow the same installation
-route. Retain existing installation authority without another permission question.
-This manual gate supplements the existing module validation tasks.
 
 # Module Map
 
@@ -83,20 +72,19 @@ Sample app requires a flavor name:
 ./gradlew :sample:kotlin:assembleUs1Debug   # us1 is the default flavor
 ```
 
-Code formatting:
-```bash
-./gradlew <module_name>:ktlintFormat
+Kotlin style checks and formatting
 
-# or for all modules, with included build
-./gradlew ktlintFormatAll
+```bash
+./gradlew ktlintCheckAll          # check all modules and included builds
+./gradlew ktlintFormatAll         # format all modules and included builds
+./gradlew :<module>:ktlintFormat  # format one module
 ```
 
-Detekt checks:
-```bash
-./gradlew <module_name>:detekt
+Detekt checks
 
-# or for all modules
-./gradlew detekt
+```bash
+./gradlew detekt --continue  # check all modules with Detekt configured
+./gradlew :<module>:detekt   # check one module
 ```
 
 # Before You Finish
@@ -193,10 +181,11 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Names and docs of time values state the clock base and the unit: epoch vs. boot or elapsed time, `Ns` vs. `Ms`.
 - Refer to Android versions by API level (`API 34`), not by release name.
 - Prefer the type system: sealed classes or enums over strings, `T : Any` over `T?`, Kotlin function types over `java.util.function.*`.
-- `when` over a sealed type or enum must be exhaustive, without an `else` branch, so that a new subtype fails to compile instead of being silently ignored.
+- List every enum and sealed-type `when` case explicitly outside type-resolved Detekt coverage.
 - Prefer an explicit call over function references in chains: `x?.let { foo(it) }` or a block body, not `x?.let(::foo)`.
 - Use named arguments when the meaning of a value isn't clear at the call site (e.g. several booleans or numbers in a row).
 - Reuse an existing helper instead of writing another copy; extract a shared utility when a second copy appears.
+- Read a computed property once per function and keep it in a local `val`. Check the getter before reading it again, including in a loop: some getters build a new object on every call, e.g. `HttpRequestInfo.headers` (OkHttp `toMultimap()`, Cronet `toMap()`), `DDSpan.tags`, `OtelSpan.spanContext` and `TextView.compoundDrawables`. Re-reading a plain field, or a value that may change between reads, is fine.
 
 # Testing
 
@@ -210,7 +199,7 @@ Unit test conventions (class boilerplate, naming, test rules, Elmyr Forge config
 
 `instrumented/integration`, `reliability/core-it` and `reliability/with-backend` contain instrumented tests that run on a connected device or emulator.
 
-`reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedReleaseAndroidTest`. Its README documents the exact-AAR option. Its shared conformance fixtures are git-ignored: Gradle runs `ci/sync-feature-flags-precomputed-fixtures.py` to fetch the commit pinned in `ci/feature-flags-precomputed-fixtures.json` before unit tests.
+`reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedDebugAndroidTest`. Its shared conformance fixtures are git-ignored: Gradle runs `ci/sync-feature-flags-precomputed-fixtures.py` to fetch the commit pinned in `ci/feature-flags-precomputed-fixtures.json` before unit tests. The Session Replay Compose recording tests also run on a connected device or emulator: `./gradlew :reliability:single-fit:session-replay-compose:connectedDebugAndroidTest`.
 
 ```bash
 ./gradlew instrumentTestAll                                        # all integration tests
