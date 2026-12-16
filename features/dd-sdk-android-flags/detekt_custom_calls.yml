@@ -1,54 +1,95 @@
+# Calls that only the Flags modules make, for the UnsafeThirdPartyFunctionCall rule.
+# The Flags modules load this file next to the shared detekt_custom_*.yml files. See AGENTS.md.
 datadog:
   UnsafeThirdPartyFunctionCall:
     knownSafeModuleCalls:
       # region Java Concurrency
+      - "java.util.concurrent.ScheduledThreadPoolExecutor.remove(java.lang.Runnable?)"
       - "java.util.concurrent.atomic.AtomicLong.incrementAndGet()"
       - "java.util.concurrent.atomic.AtomicReference.compareAndSet(com.datadog.android.flags.internal.repository.DefaultFlagsRepository.FlagsState?, com.datadog.android.flags.internal.repository.DefaultFlagsRepository.FlagsState?)"
       - "java.util.concurrent.atomic.AtomicReference.constructor(com.datadog.android.flags.internal.repository.DefaultFlagsRepository.FlagsState?)"
-      - "java.util.concurrent.atomic.AtomicReference.constructor(com.datadog.android.flags.model.FlagsClientState?)"
-      - "java.util.concurrent.atomic.AtomicReference.constructor(com.datadog.android.flags.model.ProviderContext?)"
       - "java.util.concurrent.atomic.AtomicReference.getAndSet(com.datadog.android.flags.internal.repository.DefaultFlagsRepository.FlagsState?)"
-      - "java.util.concurrent.atomic.AtomicReference.set(com.datadog.android.flags.internal.repository.DefaultFlagsRepository.FlagsState?)"
-      - "java.util.concurrent.atomic.AtomicReference.set(com.datadog.android.flags.model.ProviderContext?)"
+      - "java.util.concurrent.locks.ReentrantLock.constructor()"
+      - "java.util.concurrent.locks.ReentrantLock.tryLock()"
+      - "java.util.concurrent.locks.ReentrantLock.withLock(kotlin.Function0)"
+      # endregion
+      # region Java Security
+      - "java.security.Security.getProvider(kotlin.String?)"
       # endregion
       # region Java misc
-      - "java.math.BigDecimal.compareTo(java.math.BigDecimal?)"
       - "java.math.BigDecimal.constructor(kotlin.Int)"
       - "java.math.BigDecimal.scale()"
       - "java.math.BigDecimal.signum()"
       - "java.math.BigDecimal.toInt()"
       - "java.text.ParsePosition.constructor(kotlin.Int)"
+      - "java.util.UUID.constructor(kotlin.Long, kotlin.Long)"
       # endregion
       # region Kotlin Collections
       - "kotlin.collections.ArrayDeque.addLast(java.lang.Runnable)"
       - "kotlin.collections.ArrayDeque.addLast(kotlin.Function0)"
-      - "kotlin.collections.ArrayDeque.constructor()"
-      - "kotlin.collections.ArrayDeque.removeFirstOrNull()"
+      - "kotlin.collections.Collection.all(kotlin.Function1)"
       - "kotlin.collections.Collection.any(kotlin.Function1)"
+      - "kotlin.collections.Collection.toList()"
       - "kotlin.collections.Iterator.forEach(kotlin.Function1)"
-      - "kotlin.collections.MutableMap.mapNotNull(kotlin.Function1)"
+      - "kotlin.collections.List.containsAll(kotlin.collections.Collection)"
+      - "kotlin.collections.List.none(kotlin.Function1)"
+      - "kotlin.collections.List.sortedBy(kotlin.Function1)"
+      - "kotlin.collections.List.zipWithNext()"
+      - "kotlin.collections.Map.all(kotlin.Function1)"
+      - "kotlin.collections.MutableIterator.forEach(kotlin.Function1)"
+      - "kotlin.collections.MutableList.add(com.datadog.android.flags.internal.signing.SigningDer)"
+      - "kotlin.collections.MutableList.add(com.datadog.android.flags.internal.signing.rfc9421.SfMember.Item)"
+      - "kotlin.collections.MutableList.add(kotlin.Pair)"
+      - "kotlin.collections.MutableList.removeAt(kotlin.Int)"
       - "kotlin.collections.MutableSet.iterator()"
-      - "kotlin.collections.listOf(com.datadog.android.flags.model.BatchedFlagEvaluations.FlagEvaluation)"
+      - "kotlin.collections.listOf(com.datadog.android.flags.internal.signing.CertificateChainVerifier.ProfiledCertificate)"
+      - "kotlin.collections.listOf(com.datadog.android.flags.internal.signing.PinnedRoot)"
+      - "kotlin.collections.listOf(com.datadog.android.flags.internal.signing.ResponseSigningEnvironment)"
       - "kotlin.collections.listOf(com.datadog.android.flags.openfeature.internal.exposure.ExposureAdmissionHook)"
       - "kotlin.enums.EnumEntries.any(kotlin.Function1)"
-      - "kotlin.enums.EnumEntries.none(kotlin.Function1)"
+      - "kotlin.sequences.Sequence.distinct()"
       # endregion
       # region Kotlin Primitives
+      - "kotlin.Boolean.takeIf(kotlin.Function1)"
+      - "kotlin.ByteArray.any(kotlin.Function1)"
       - "kotlin.Char.isHighSurrogate()"
       - "kotlin.Char.isLowSurrogate()"
       - "kotlin.Char.isSurrogate()"
       - "kotlin.Double.isFinite()"
-      - "kotlin.String.toBigDecimalOrNull()"
+      - "kotlin.Number.toDouble()"
+      - "kotlin.Result.failure(kotlin.Throwable)"
+      - "kotlin.Result.fold(kotlin.Function1, kotlin.Function1)"
       # endregion
       # region Kotlin String
+      - "kotlin.String.any(kotlin.Function1)"
+      - "kotlin.String.decodeBase64()"
+      - "kotlin.String.endsWith(kotlin.Char, kotlin.Boolean)"
       - "kotlin.String.equals(kotlin.String?, kotlin.Boolean)"
       - "kotlin.String.forEachIndexed(kotlin.Function2)"
       - "kotlin.String.getOrNull(kotlin.Int)"
       - "kotlin.String.none(kotlin.Function1)"
+      - "kotlin.String.padEnd(kotlin.Int, kotlin.Char)"
+      - "kotlin.String.replace(kotlin.String, kotlin.String, kotlin.Boolean)"
       - "kotlin.String.replaceFirst(kotlin.String, kotlin.String, kotlin.Boolean)"
+      - "kotlin.String.startsWith(kotlin.Char, kotlin.Boolean)"
+      - "kotlin.String.toBigDecimalOrNull()"
+      - "kotlin.String.toBooleanStrictOrNull()"
+      - "kotlin.String.trimEnd(kotlin.CharArray)"
       # endregion
-      # region Kotlin Coroutines
-      - "kotlinx.coroutines.channels.ProducerScope.trySend(dev.openfeature.kotlin.sdk.events.OpenFeatureProviderEvents)"
+      # region AndroidX
+      - "androidx.collection.LruCache.put(kotlin.String, kotlin.String)"
+      # endregion
+      # region JSON
+      - "org.json.JSONObject.constructor()"
+      # endregion
+      # region OkHttp
+      - "okhttp3.Headers.Builder.build()"
+      - "okhttp3.Headers.Builder.constructor()"
+      - "okhttp3.Headers.values(kotlin.String)"
+      # endregion
+      # region Okio
+      - "okio.ByteString.base64()"
+      - "okio.ByteString.toByteArray()"
       # endregion
       # region OpenFeature
       - "dev.openfeature.kotlin.sdk.Builder.build()"
@@ -59,16 +100,10 @@ datadog:
       - "dev.openfeature.kotlin.sdk.Builder.putString(kotlin.String, kotlin.String)"
       - "dev.openfeature.kotlin.sdk.EvaluationContext.asMap()"
       - "dev.openfeature.kotlin.sdk.EvaluationContext.getTargetingKey()"
-      - "dev.openfeature.kotlin.sdk.EvaluationMetadata.getBoolean(kotlin.String)"
       - "dev.openfeature.kotlin.sdk.EvaluationMetadata.getString(kotlin.String)"
-      - "dev.openfeature.kotlin.sdk.events.OpenFeatureProviderEvents.ProviderError.constructor(dev.openfeature.kotlin.sdk.exceptions.OpenFeatureError)"
-      - "dev.openfeature.kotlin.sdk.exceptions.OpenFeatureError.GeneralError.constructor(kotlin.String)"
-      - "dev.openfeature.kotlin.sdk.exceptions.OpenFeatureError.ProviderFatalError.constructor()"
-      - "dev.openfeature.kotlin.sdk.exceptions.OpenFeatureError.ProviderFatalError.constructor(kotlin.String)"
       - "dev.openfeature.kotlin.sdk.ImmutableContext.constructor(kotlin.String, kotlin.collections.Map)"
-      - "dev.openfeature.kotlin.sdk.ProviderEvaluation.constructor(kotlin.Any, kotlin.String?, kotlin.String?, dev.openfeature.kotlin.sdk.exceptions.ErrorCode?, kotlin.String?)"
-      - "dev.openfeature.kotlin.sdk.ProviderEvaluation.constructor(kotlin.Any, kotlin.String?, kotlin.String?, dev.openfeature.kotlin.sdk.exceptions.ErrorCode?, kotlin.String?, dev.openfeature.kotlin.sdk.EvaluationMetadata)"
       - "dev.openfeature.kotlin.sdk.ProviderEvaluation.constructor(dev.openfeature.kotlin.sdk.Value, kotlin.String?, kotlin.String?, dev.openfeature.kotlin.sdk.exceptions.ErrorCode?, kotlin.String?, dev.openfeature.kotlin.sdk.EvaluationMetadata)"
+      - "dev.openfeature.kotlin.sdk.ProviderEvaluation.constructor(kotlin.Any, kotlin.String?, kotlin.String?, dev.openfeature.kotlin.sdk.exceptions.ErrorCode?, kotlin.String?, dev.openfeature.kotlin.sdk.EvaluationMetadata)"
       - "dev.openfeature.kotlin.sdk.Value.Boolean.constructor(kotlin.Boolean)"
       - "dev.openfeature.kotlin.sdk.Value.Double.constructor(kotlin.Double)"
       - "dev.openfeature.kotlin.sdk.Value.Integer.constructor(kotlin.Int)"
@@ -78,23 +113,24 @@ datadog:
       - "dev.openfeature.kotlin.sdk.Value.asInteger()"
       - "dev.openfeature.kotlin.sdk.Value.asString()"
       # endregion
-      # region Android APIs
-      - "androidx.collection.LruCache.get(kotlin.String)"
-      - "androidx.collection.LruCache.put(com.datadog.android.flags.internal.ExposureEventsProcessor.CacheKey, kotlin.Boolean)"
-      - "androidx.collection.LruCache.put(kotlin.String, kotlin.String)"
-      # endregion
     knownThrowingModuleCalls:
+      # region Java Security
+      - "java.security.KeyFactory.generatePublic(java.security.spec.KeySpec?):java.security.spec.InvalidKeySpecException"
+      - "java.security.KeyFactory.getInstance(kotlin.String?, java.security.Provider?):java.security.NoSuchAlgorithmException"
+      - "java.security.Signature.getInstance(kotlin.String?, java.security.Provider?):java.security.NoSuchAlgorithmException"
+      - "java.security.Signature.initVerify(java.security.PublicKey?):java.security.InvalidKeyException"
+      - "java.security.Signature.update(kotlin.ByteArray?):java.security.SignatureException"
+      - "java.security.Signature.verify(kotlin.ByteArray?):java.security.SignatureException"
+      # endregion
       # region Java misc
-      - "java.math.BigDecimal.constructor(kotlin.Double):java.lang.NumberFormatException"
-      - "java.math.BigDecimal.stripTrailingZeros():java.lang.ArithmeticException"
       - "java.text.SimpleDateFormat.parse(kotlin.String?, java.text.ParsePosition?):java.lang.NullPointerException"
       # endregion
-      # region Kotlin primitives
-      - "kotlin.ByteArray.constructor(kotlin.Int, kotlin.Function1):java.lang.NegativeArraySizeException"
+      # region Kotlin String
+      - "kotlin.String.decodeHex():java.lang.IllegalArgumentException"
       - "kotlin.String.encodeToByteArray(kotlin.Int, kotlin.Int, kotlin.Boolean):java.nio.charset.CharacterCodingException,java.lang.IndexOutOfBoundsException,java.lang.IllegalArgumentException"
+      - "kotlin.String.substring(kotlin.Int, kotlin.Int):java.lang.IndexOutOfBoundsException"
       - "kotlin.String.take(kotlin.Int):java.lang.IllegalArgumentException"
-      - "kotlin.String.toInt(kotlin.Int):java.lang.NumberFormatException,java.lang.IllegalArgumentException"
       # endregion
-      # region org.json
-      - "org.json.JSONObject.put(kotlin.String?, kotlin.Boolean):org.json.JSONException"
+      # region OkHttp
+      - "okhttp3.Headers.Builder.add(kotlin.String, kotlin.String):java.lang.IllegalArgumentException"
       # endregion
