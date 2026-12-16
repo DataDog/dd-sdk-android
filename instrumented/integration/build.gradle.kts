@@ -5,6 +5,7 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.CompileSdk
 import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.java17
 import com.datadog.gradle.config.taskConfig
@@ -23,9 +24,19 @@ plugins {
 
 android {
 
-    configureCompileSdk(
-        providers.gradleProperty("integrationCompileSdk").getOrElse(AndroidConfig.COMPILE_SDK)
-    )
+    val integrationCompileSdk = providers.gradleProperty("integrationCompileSdk")
+        .map { raw ->
+            val parts = raw.split(".")
+            require(parts.size in 1..2) {
+                "Invalid integrationCompileSdk '$raw': expected '<major>' or '<major>.<minor>'."
+            }
+            CompileSdk(
+                major = parts[0].toInt(),
+                minor = parts.getOrNull(1)?.toInt()
+            )
+        }
+        .getOrElse(AndroidConfig.COMPILE_SDK)
+    configureCompileSdk(integrationCompileSdk)
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     @Suppress("MagicNumber")

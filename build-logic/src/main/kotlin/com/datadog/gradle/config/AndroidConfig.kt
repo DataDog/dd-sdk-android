@@ -14,9 +14,14 @@ import com.datadog.gradle.utils.forCi
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 
+data class CompileSdk(
+    val major: Int,
+    val minor: Int? = null
+)
+
 object AndroidConfig {
 
-    const val COMPILE_SDK = "37.2"
+    val COMPILE_SDK = CompileSdk(major = 37, minor = 2)
     const val TARGET_SDK = 37
     const val MIN_SDK = 23
     const val MIN_SDK_FOR_AUTO = 29
@@ -25,42 +30,11 @@ object AndroidConfig {
     val VERSION = Version(3, 18, 0, Version.Type.Snapshot).forCi()
 }
 
-internal data class ParsedCompileSdk(
-    val major: Int,
-    val minor: Int? = null
-)
-
-internal fun parseCompileSdk(compileSdkVersion: String): ParsedCompileSdk {
-    val parts = compileSdkVersion.split(".")
-    require(parts.size in 1..2) {
-        "Invalid compileSdk version '$compileSdkVersion': expected '<major>' or '<major>.<minor>'."
-    }
-    val major = requireNotNull(parts[0].toIntOrNull()) {
-        "Invalid major API level in compileSdk version '$compileSdkVersion'."
-    }
-    require(major > 0) {
-        "Major API level must be positive in compileSdk version '$compileSdkVersion'."
-    }
-    val minor = if (parts.size == 2) {
-        val parsedMinor = requireNotNull(parts[1].toIntOrNull()) {
-            "Invalid minor API level in compileSdk version '$compileSdkVersion'."
-        }
-        require(parsedMinor >= 0) {
-            "Minor API level must be non-negative in compileSdk version '$compileSdkVersion'."
-        }
-        parsedMinor
-    } else {
-        null
-    }
-    return ParsedCompileSdk(major = major, minor = minor)
-}
-
-fun CommonExtension.configureCompileSdk(compileSdkVersion: String = AndroidConfig.COMPILE_SDK) {
-    val (major, minor) = parseCompileSdk(compileSdkVersion)
+fun CommonExtension.configureCompileSdk(compileSdk: CompileSdk = AndroidConfig.COMPILE_SDK) {
     compileSdk {
-        version = release(major) {
-            if (minor != null) {
-                minorApiLevel = minor
+        version = release(compileSdk.major) {
+            if (compileSdk.minor != null) {
+                minorApiLevel = compileSdk.minor
             }
         }
     }
