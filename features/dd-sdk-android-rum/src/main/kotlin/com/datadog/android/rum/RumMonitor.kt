@@ -274,9 +274,10 @@ interface RumMonitor {
     /**
      * Adds a global attribute to all future RUM events.
      * @param key the attribute key (non-null)
-     * @param value the attribute value (or null)
+     * @param value the attribute value
+     * @see removeAttribute
      */
-    fun addAttribute(key: String, value: Any?)
+    fun addAttribute(key: String, value: Any)
 
     /**
      * Removes a global attribute from all future RUM events.

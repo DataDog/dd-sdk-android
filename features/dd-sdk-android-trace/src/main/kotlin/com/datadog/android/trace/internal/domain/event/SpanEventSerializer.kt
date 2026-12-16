@@ -10,7 +10,6 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.core.constraints.DataConstraints
 import com.datadog.android.core.constraints.DatadogDataConstraints
-import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.android.trace.internal.storage.ContextAwareSerializer
 import com.datadog.android.trace.model.SpanEvent
 import com.google.gson.JsonArray
@@ -64,7 +63,7 @@ internal class SpanEventSerializer(
         val result = mutableMapOf<String, Any?>()
         for ((key, value) in sanitized) {
             try {
-                if (value == NULL_MAP_VALUE || value == null) continue
+                if (value == null) continue
                 result[key] = when (value) {
                     is Date -> value.time.toString()
                     is JsonPrimitive -> value.asString

@@ -63,10 +63,11 @@ object Logs {
      * @param value the attribute value
      * @param sdkCore the [SdkCore] instance to add the attribute to. If not provided, the default
      * instance is used.
+     * @see removeAttribute
      */
     @JvmOverloads
     @JvmStatic
-    fun addAttribute(key: String, value: Any?, sdkCore: SdkCore = Datadog.getInstance()) {
+    fun addAttribute(key: String, value: Any, sdkCore: SdkCore = Datadog.getInstance()) {
         val featureCore = sdkCore as FeatureSdkCore
         val logsFeature = featureCore.getFeature(Feature.LOGS_FEATURE_NAME)?.unwrap<LogsFeature>()
         if (logsFeature == null) {

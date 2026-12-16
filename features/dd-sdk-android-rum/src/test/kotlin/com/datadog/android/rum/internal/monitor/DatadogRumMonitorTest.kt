@@ -75,6 +75,7 @@ import com.datadog.android.utils.verifyApiUsage
 import com.datadog.android.utils.verifyLog
 import com.datadog.tools.unit.forge.aThrowable
 import com.datadog.tools.unit.forge.exhaustiveAttributes
+import com.datadog.tools.unit.forge.exhaustiveNonNullAttributes
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.AdvancedForgery
 import fr.xgouchet.elmyr.annotation.BoolForgery
@@ -3070,18 +3071,20 @@ internal class DatadogRumMonitorTest {
     }
 
     @Test
-    fun `M return map with attribute W addAttribute() + getAttributes()`(
-        @StringForgery key: String,
-        @StringForgery value: String
+    fun `M return all attributes W getAttributes()`(
+        forge: Forge
     ) {
         // Given
-        testedMonitor.addAttribute(key, value)
+        val attributes = forge.exhaustiveNonNullAttributes()
+        attributes.forEach { (key, value) ->
+            testedMonitor.addAttribute(key, value)
+        }
 
         // When
         val result = testedMonitor.getAttributes()
 
         // Then
-        assertThat(result).containsEntry(key, value)
+        assertThat(result).isEqualTo(attributes)
     }
 
     @Test
@@ -3099,22 +3102,6 @@ internal class DatadogRumMonitorTest {
 
         // Then
         assertThat(result).containsEntry(key, value2)
-    }
-
-    @Test
-    fun `M return empty map W addAttribute() + addAttribute() {null value} + getAttributes()`(
-        @StringForgery key: String,
-        @StringForgery value: String
-    ) {
-        // Given
-        testedMonitor.addAttribute(key, value)
-
-        // When
-        testedMonitor.addAttribute(key, null)
-        val result = testedMonitor.getAttributes()
-
-        // Then
-        assertThat(result).isEmpty()
     }
 
     @Test
@@ -3138,8 +3125,8 @@ internal class DatadogRumMonitorTest {
         forge: Forge
     ) {
         // Given
-        forge.exhaustiveAttributes().forEach { (k, v) ->
-            testedMonitor.addAttribute(k, v)
+        forge.exhaustiveNonNullAttributes().forEach { (key, value) ->
+            testedMonitor.addAttribute(key, value)
         }
 
         // When
