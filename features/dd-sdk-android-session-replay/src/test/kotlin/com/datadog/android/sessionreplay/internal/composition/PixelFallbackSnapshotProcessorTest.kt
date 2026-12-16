@@ -18,6 +18,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
+import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
@@ -694,6 +695,24 @@ internal class PixelFallbackSnapshotProcessorTest {
         )
         assertPlaceholderWithoutUpload(processed.snapshot)
         verifyNoInteractions(mockCanvasWrapper)
+    }
+
+    @Test
+    fun `M request detection cancellation W process {capture times out}`(@StringForgery fakeScope: String) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        lateinit var callback: CancellationAwareCallback<*>
+        val detector = TextDetector { _, onComplete -> callback = onComplete as CancellationAwareCallback<*> }
+        val processed = process(fixture, detector)
+        val cancelledBeforeTimeout = callback.shouldStop()
+
+        // When
+        fakeScheduler.scheduled.single().second()
+
+        // Then
+        assertThat(cancelledBeforeTimeout).isFalse()
+        assertThat(callback.shouldStop()).isTrue()
+        assertPlaceholderWithoutUpload(processed.snapshot)
     }
 
     @Test

@@ -17,6 +17,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
+import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
@@ -40,9 +41,9 @@ import java.util.concurrent.atomic.AtomicReference
  * the first result a detector reports counts, even if it throws afterwards. A detection that has no
  * chance of being used is not acted on: once the generation has expired or been accepted,
  * [CaptureGenerationContext] invalidates every [CaptureWorkToken] this processor created, and a result
- * arriving then is neither masked nor encoded. A detection already in flight cannot be interrupted, as
- * [TextDetector] has no cancellation handle, and a call that blocks holds the thread processing the
- * snapshot: the timeout still ends it and the captures waiting behind it, but the captures that skip
+ * arriving then is neither masked nor encoded. A cooperative detector can skip stale work or stop
+ * between inference steps. A call that blocks still holds the thread processing the snapshot: the
+ * timeout ends its capture and the captures waiting behind it, but the captures that skip
  * detection start when it returns, and the snapshot is dropped at the generation deadline if that is later.
  */
 internal class PixelFallbackSnapshotProcessor(
@@ -203,10 +204,19 @@ internal class PixelFallbackSnapshotProcessor(
         private fun detect(detector: TextDetector) {
             if (!advance(Stage.PENDING, Stage.DETECTING)) return
             val called = guarded(DETECTION_FAILED_MESSAGE) {
-                detector.detectTextRegions(capture.bitmap) { detection -> onDetection(detection) }
+                val onComplete = object : CancellationAwareCallback<TextDetectionOutcome> {
+                    override fun shouldStop(): Boolean = !needsDetection()
+
+                    override fun invoke(result: TextDetectionOutcome) {
+                        onDetection(result)
+                    }
+                }
+                detector.detectTextRegions(capture.bitmap, onComplete)
             }
             if (called == null) failClosedIfUndetected()
         }
+
+        private fun needsDetection(): Boolean = stage.get() == Stage.DETECTING && token.isValid()
 
         private fun onDetection(detection: TextDetectionOutcome) {
             if (!advance(Stage.DETECTING, Stage.RESOLVING)) {

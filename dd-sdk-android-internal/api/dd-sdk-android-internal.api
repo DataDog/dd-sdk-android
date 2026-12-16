@@ -1469,6 +1469,10 @@ public final class com/datadog/android/internal/utils/ByteArrayExtKt {
 	public static final fun toHexString ([B)Ljava/lang/String;
 }
 
+public abstract interface class com/datadog/android/internal/utils/CancellationAwareCallback : kotlin/jvm/functions/Function1 {
+	public abstract fun shouldStop ()Z
+}
+
 public abstract interface class com/datadog/android/internal/utils/DDCoreStateHolder {
 	public static final field Companion Lcom/datadog/android/internal/utils/DDCoreStateHolder$Companion;
 	public abstract fun addListener (Ljava/lang/Object;)V

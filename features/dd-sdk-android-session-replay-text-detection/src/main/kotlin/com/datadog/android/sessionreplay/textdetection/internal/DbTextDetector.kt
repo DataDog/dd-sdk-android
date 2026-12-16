@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.textdetection.internal
 
 import android.graphics.Bitmap
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
@@ -29,10 +30,9 @@ import java.util.concurrent.TimeUnit
  * ones that follow.
  *
  * Everything after the pixel and in-flight checks runs on [executor], which must run one task at a time. The
- * network runs in the task, tile by tile, so [timeoutMs] is checked between two tiles: a detection that is late
- * stops there. Three results are reported on the calling thread instead: a capture over [maxPixels], one that the
- * in-flight limit turns away, and one that is asked for after [executor] has shut down, as it is once Session Replay
- * stops. The SDK's executors log and silently drop tasks submitted after shutdown. [release] stops admission before
+ * network runs tile by tile. The detector checks whether the capture still needs a result before loading the model
+ * and between tiles, along with its own [timeoutMs] budget. Oversized captures, requests turned away by the
+ * in-flight limit, and requests made after release or shutdown report their outcome on the calling thread. The SDK's executors log and silently drop tasks submitted after shutdown. [release] stops admission before
  * the pipeline shuts down its executor, and submission and release share one lock. At most
  * [maxInFlight] detections are unfinished at once, counted on the calling thread before anything is queued, because
  * a queued request holds its capture, and an executor that stalls would otherwise keep an unbounded number of them.
@@ -112,7 +112,7 @@ internal class DbTextDetector(
 
     private fun detect(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
         val outcome = try {
-            outcomeOf(bitmap)
+            outcomeOf(bitmap, onComplete as? CancellationAwareCallback<*>)
         } finally {
             synchronized(admissionLock) { inFlight-- }
         }
@@ -122,11 +122,11 @@ internal class DbTextDetector(
     // Anything thrown while loading or running the network, a recoverable Error included, only means that text
     // presence can't be verified, so it resolves to Unavailable.
     @Suppress("TooGenericExceptionCaught")
-    private fun outcomeOf(bitmap: Bitmap): TextDetectionOutcome {
+    private fun outcomeOf(bitmap: Bitmap, callback: CancellationAwareCallback<*>?): TextDetectionOutcome {
         if (released || cannotLoad) return TextDetectionOutcome.Unavailable
         return try {
             val deadlineNs = nanoClock() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-            detectReadings(bitmap) { nanoClock() > deadlineNs }
+            detectReadings(bitmap) { released || callback?.shouldStop() == true || nanoClock() - deadlineNs >= 0 }
         } catch (e: LinkageError) {
             cannotLoad = true
             logFailure(NATIVE_LIBRARY_FAILED_MESSAGE, e)
@@ -141,16 +141,20 @@ internal class DbTextDetector(
     }
 
     private fun detectReadings(bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome =
-        obtainFinder()?.let { readWith(it, bitmap, shouldStop) } ?: TextDetectionOutcome.Unavailable
+        if (shouldStop()) {
+            TextDetectionOutcome.Unavailable
+        } else {
+            obtainFinder()?.let { readWith(it, bitmap, shouldStop) } ?: TextDetectionOutcome.Unavailable
+        }
 
     // The capture as it is and, when it is small, with its colors inverted too, with the regions of both.
     private fun readWith(finder: DbRegionFinder, bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome {
         val readings = if (bitmap.isSmall()) AS_IS_AND_INVERTED else AS_IS
-        val regions = readings.map { inverted ->
-            finder.find(bitmap, inverted, shouldStop) ?: return TextDetectionOutcome.Unavailable
+        val found = readings.flatMap { inverted ->
+            val reading = if (shouldStop()) null else finder.find(bitmap, inverted, shouldStop)
+            reading ?: return TextDetectionOutcome.Unavailable
         }
-        val found = regions.flatten()
-        return if (found.isEmpty() && bitmap.isTooSmallToTrust()) {
+        return if (shouldStop() || (found.isEmpty() && bitmap.isTooSmallToTrust())) {
             TextDetectionOutcome.Unavailable
         } else {
             TextDetectionOutcome.Detected(found)

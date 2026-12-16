@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.textdetection.internal
 import android.graphics.Bitmap
 import android.graphics.Rect
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.utils.verifyLog
 import org.assertj.core.api.Assertions.assertThat
@@ -512,6 +513,47 @@ internal class DbTextDetectorTest {
     }
 
     @Test
+    fun `M skip expired queued requests and admit fresh ones W detectTextRegions()`() {
+        // Given
+        givenExecutorQueues()
+        val maxInFlight = 8
+        val testedDetector = createDetector(maxInFlight = maxInFlight)
+        var expired = false
+        repeat(maxInFlight) {
+            testedDetector.detectTextRegions(mockBitmap, detectionCallback { expired })
+        }
+
+        // When
+        expired = true
+        runQueued()
+        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
+        runQueued()
+
+        // Then
+        verify(mockFinder).find(eq(mockBitmap), eq(false), any())
+        assertThat(outcomes.dropLast(1)).containsExactlyElementsOf(
+            List(maxInFlight) { TextDetectionOutcome.Unavailable }
+        )
+        assertThat(outcomes.last()).isInstanceOf(TextDetectionOutcome.Detected::class.java)
+    }
+
+    @Test
+    fun `M report Unavailable W detectTextRegions() {capture expires during the final tile}`() {
+        // Given
+        var expired = false
+        whenever(mockFinder.find(eq(mockBitmap), eq(false), any())) doAnswer {
+            expired = true
+            fakeRegions
+        }
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, detectionCallback { expired })
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+    }
+
+    @Test
     fun `M not make the finder W release() {no detection before}`() {
         // Given
         var made = false
@@ -643,6 +685,15 @@ internal class DbTextDetectorTest {
         // When / Then
         assertDoesNotThrow { createDetector().release() }
     }
+
+    private fun detectionCallback(isExpired: () -> Boolean): CancellationAwareCallback<TextDetectionOutcome> =
+        object : CancellationAwareCallback<TextDetectionOutcome> {
+            override fun shouldStop(): Boolean = isExpired()
+
+            override fun invoke(result: TextDetectionOutcome) {
+                outcomes.add(result)
+            }
+        }
 
     private fun createDetector(
         executor: ScheduledExecutorService = mockExecutor,
