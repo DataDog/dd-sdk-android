@@ -8,11 +8,15 @@ package com.datadog.gradle.plugin.apisurface
 
 import com.datadog.gradle.config.taskConfig
 import com.datadog.gradle.plugin.jsonschema.GenerateJsonSchemaTask
+import com.datadog.gradle.utils.isTestCompileTask
+import com.datadog.gradle.utils.jdkVersion
 import org.gradle.api.NamedDomainObjectProvider
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.artifacts.ResolvableConfiguration
 import org.gradle.api.artifacts.VersionCatalogsExtension
+import org.gradle.jvm.toolchain.JavaLanguageVersion
+import org.gradle.jvm.toolchain.JavaToolchainService
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.withType
@@ -20,8 +24,11 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinJvmCompilerOptions
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompileTool
 import java.nio.file.Paths
+import javax.inject.Inject
 
-class ApiSurfacePlugin : Plugin<Project> {
+abstract class ApiSurfacePlugin @Inject constructor(
+    private val javaToolchains: JavaToolchainService
+) : Plugin<Project> {
 
     override fun apply(target: Project) {
         target.configureBinaryCompatibilityApiValidation()
@@ -57,6 +64,7 @@ class ApiSurfacePlugin : Plugin<Project> {
             }
 
         val kotlinCompilations = target.tasks.withType<KotlinCompilationTask<KotlinJvmCompilerOptions>>()
+        val jdkVersion = target.jdkVersion()
         val generateCompilerMetaTask = target.tasks
             .register<GenerateCompilerMetaTask>(TASK_GEN_COMPILER_METADATA) {
                 compiledClassesDirectory.set(
@@ -64,6 +72,11 @@ class ApiSurfacePlugin : Plugin<Project> {
                         .flatMap { (it as KotlinCompileTool).destinationDirectory }
                 )
                 metadataInfoFile.set(compilerMetaFile)
+                javaLauncher.set(
+                    javaToolchains.launcherFor {
+                        languageVersion.set(JavaLanguageVersion.of(jdkVersion))
+                    }
+                )
             }
 
         target.tasks
@@ -72,6 +85,9 @@ class ApiSurfacePlugin : Plugin<Project> {
             }
 
         target.taskConfig<KotlinCompilationTask<KotlinJvmCompilerOptions>> {
+            if (isTestCompileTask()) {
+                return@taskConfig
+            }
             if (name == "compileDebugKotlin") {
                 finalizedBy(generateCompilerMetaTask)
             }
