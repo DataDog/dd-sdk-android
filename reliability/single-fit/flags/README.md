@@ -47,7 +47,7 @@ With a booted emulator or connected device:
 ANDROID_SERIAL=emulator-5554 ./gradlew :reliability:single-fit:flags:connectedDebugAndroidTest
 ```
 
-CI runs the same Gradle task in `test-pyramid:core-and-features` on Linux KVM runners.
+CI runs the same Gradle task in `test-pyramid:flags-instrumented` (defined in `ci/pipelines/flags.yml`) on Linux KVM runners.
 Each matrix job starts one emulator for Android API 23, 28, or 37.
 Gradle's JUnit reports under `build/outputs/androidTest-results/connected/`
 are available in GitLab and uploaded to Datadog CI Visibility.

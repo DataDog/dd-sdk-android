@@ -19,10 +19,6 @@ import com.datadog.android.core.configuration.BackPressureStrategy
 import com.datadog.android.core.configuration.BatchSize
 import com.datadog.android.core.configuration.Configuration
 import com.datadog.android.core.configuration.UploadFrequency
-import com.datadog.android.flags.Flags
-import com.datadog.android.flags.FlagsClient
-import com.datadog.android.flags.FlagsConfiguration
-import com.datadog.android.flags.openfeature.asOpenFeatureProvider
 import com.datadog.android.insights.enableRumDebugWidget
 import com.datadog.android.log.Logger
 import com.datadog.android.log.Logs
@@ -43,7 +39,7 @@ import com.datadog.android.rum.tracking.NavigationViewTrackingStrategy
 import com.datadog.android.sample.account.AccountFragment
 import com.datadog.android.sample.data.db.LocalDataSource
 import com.datadog.android.sample.data.remote.RemoteDataSource
-import com.datadog.android.sample.flags.logAndEvaluateFirstFlags
+import com.datadog.android.sample.flags.initializeFlags
 import com.datadog.android.sample.image.Coil3ImageLoader
 import com.datadog.android.sample.image.CoilImageLoader
 import com.datadog.android.sample.image.FrescoImageLoader
@@ -70,22 +66,15 @@ import com.facebook.stetho.Stetho
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import dev.openfeature.kotlin.sdk.ImmutableContext
-import dev.openfeature.kotlin.sdk.OpenFeatureAPI
-import dev.openfeature.kotlin.sdk.Value
-import dev.openfeature.kotlin.sdk.events.OpenFeatureProviderEvents
 import io.opentelemetry.api.GlobalOpenTelemetry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
 import retrofit2.converter.gson.GsonConverterFactory
 import timber.log.Timber
 import java.security.SecureRandom
-import java.util.UUID
 
 /**
  * The main [Application] for the sample project.
@@ -179,7 +168,7 @@ class SampleApplication : Application() {
 
         Rum.enable(createRumConfiguration())
 
-        initializeFlags()
+        initializeFlags(this, applicationScope)
 
         GlobalRumMonitor.get().debug = true
 
@@ -235,66 +224,6 @@ class SampleApplication : Application() {
         GlobalOpenTelemetry.set(
             DatadogOpenTelemetry(BuildConfig.APPLICATION_ID)
         )
-    }
-
-    private fun initializeFlags() {
-        // Enable Datadog Flags feature
-        val flagsConfig = FlagsConfiguration.Builder().build()
-        Flags.enable(flagsConfig)
-
-        // Create FlagsClient and convert to OpenFeature provider
-        val flagsClient = FlagsClient.Builder().build()
-        // Application-lifetime callback; lifecycle-scoped callers retain the subscription and call unsubscribe().
-        flagsClient.onFirstFlags { event ->
-            logAndEvaluateFirstFlags(flagsClient, event) { message -> Timber.i(message) }
-        }
-        val provider = flagsClient.asOpenFeatureProvider()
-
-        // Set as OpenFeature provider
-        OpenFeatureAPI.setProvider(provider)
-
-        // Set evaluation context on OpenFeatureAPI (provider forwards to FlagsClient)
-        val preferences = Preferences.defaultPreferences(this)
-        val userId = preferences.getUserId()?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
-        val attributes = buildMap {
-            put("userId", Value.String(userId))
-            preferences.getUserName()?.takeIf { it.isNotBlank() }?.let {
-                put("userName", Value.String(it))
-            }
-            preferences.getUserEmail()?.takeIf { it.isNotBlank() }?.let {
-                put("userEmail", Value.String(it))
-            }
-        }
-
-        // Setting a blank targeting key results in all users being assigned the same bucket where randomization occurs.
-        val context = ImmutableContext(
-            targetingKey = userId,
-            attributes = attributes
-        )
-        OpenFeatureAPI.setEvaluationContext(context)
-
-        // Observe OpenFeature provider state changes
-        applicationScope.launch {
-            provider.observe()
-                .catch { error ->
-                    GlobalRumMonitor.get().addError(
-                        "OpenFeature observer error",
-                        RumErrorSource.SOURCE,
-                        error,
-                        mapOf("component" to "openfeature-observer")
-                    )
-                }
-                .collect { event ->
-                    if (event is OpenFeatureProviderEvents.ProviderError) {
-                        GlobalRumMonitor.get().addError(
-                            "OpenFeature provider error",
-                            RumErrorSource.SOURCE,
-                            event.error,
-                            mapOf("component" to "openfeature-provider")
-                        )
-                    }
-                }
-        }
     }
 
     private fun initializeLogs() {

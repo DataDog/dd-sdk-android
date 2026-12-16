@@ -1,0 +1,13 @@
+# Flags CI jobs. The Feature Flags SDK team owns this file.
+# default-pipeline.yml includes this file, so these jobs can extend the hidden jobs that it defines.
+
+test:single-fit-flags:
+  extends: .single-fit-job
+  script:
+    - DD_TAGS="test.configuration.variant:release" ./gradlew :reliability:single-fit:flags:testReleaseUnitTest
+
+test-pyramid:flags-instrumented:
+  extends: .kvm-instrumented-matrix-job
+  script:
+    - ./gradlew :reliability:single-fit:flags:connectedDebugAndroidTest || test_status=$?
+    - !reference [ .snippets, upload-instrumented-junit ]

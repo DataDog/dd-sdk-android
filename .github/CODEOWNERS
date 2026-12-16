@@ -15,6 +15,7 @@
 /features/dd-sdk-android-flags-openfeature/README.md @DataDog/documentation @DataDog/rum-mobile @DataDog/rum-mobile-android @DataDog/feature-flagging-and-experimentation-sdk
 /reliability/single-fit/flags @DataDog/rum-mobile @DataDog/rum-mobile-android @DataDog/feature-flagging-and-experimentation-sdk
 /sample/kotlin/src/main/kotlin/com/datadog/android/sample/flags/ @DataDog/rum-mobile @DataDog/rum-mobile-android @DataDog/feature-flagging-and-experimentation-sdk
+/ci/pipelines/flags.yml @DataDog/rum-mobile @DataDog/rum-mobile-android @DataDog/feature-flagging-and-experimentation-sdk
 
 # Shared FFE fixture pin and importer. FFE updates the pin without other team approval.
 /ci/feature-flags-precomputed-fixtures.json @DataDog/feature-flagging-and-experimentation-sdk

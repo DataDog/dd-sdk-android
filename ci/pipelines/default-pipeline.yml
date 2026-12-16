@@ -1,5 +1,6 @@
 include:
   - 'https://gitlab-templates.ddbuild.io/slack-notifier/v3-sdm/template.yml'
+  - local: 'ci/pipelines/flags.yml'
 
 # SETUP
 
@@ -316,11 +317,6 @@ test:single-fit-profiling:
   script:
     - DD_TAGS="test.configuration.variant:release" ./gradlew :reliability:single-fit:profiling:testReleaseUnitTest
 
-test:single-fit-flags:
-  extends: .single-fit-job
-  script:
-    - DD_TAGS="test.configuration.variant:release" ./gradlew :reliability:single-fit:flags:testReleaseUnitTest
-
 # TEST PYRAMID
 
 test-pyramid:api-coverage:
@@ -392,7 +388,6 @@ test-pyramid:core-and-features:
   extends: .kvm-instrumented-matrix-job
   script:
     - ./gradlew :reliability:core-it:connectedDebugAndroidTest || test_status=$?
-    - ./gradlew :reliability:single-fit:flags:connectedDebugAndroidTest || test_status=$?
     - ./gradlew :features:dd-sdk-android-session-replay-compose:connectedDebugAndroidTest || test_status=$?
     - ./gradlew :reliability:single-fit:session-replay-compose:connectedDebugAndroidTest || test_status=$?
     - !reference [ .snippets, upload-instrumented-junit ]
