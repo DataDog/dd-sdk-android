@@ -22,6 +22,8 @@ public final class com/datadog/android/flags/openfeature/DatadogCoreProvider$Bui
 	public final fun build ()Lcom/datadog/android/flags/openfeature/DatadogCoreProvider;
 	public final fun enableEvaluationTelemetryOptOutParameter (Z)Lcom/datadog/android/flags/openfeature/DatadogCoreProvider$Builder;
 	public final fun experimentationOptOutMode (Lcom/datadog/android/flags/ExperimentationOptOutMode;)Lcom/datadog/android/flags/openfeature/DatadogCoreProvider$Builder;
+	public final fun recordExposures (Z)Lcom/datadog/android/flags/openfeature/DatadogCoreProvider$Builder;
+	public final fun trackEvaluations (Z)Lcom/datadog/android/flags/openfeature/DatadogCoreProvider$Builder;
 }
 
 public final class com/datadog/android/flags/openfeature/DatadogFlagsProvider : dev/openfeature/kotlin/sdk/FeatureProvider {

@@ -22,7 +22,7 @@ import dev.openfeature.kotlin.sdk.EvaluationContext
  * `holdout.key`. Each value is a [String], [Double] or [Boolean]. Empty when the split has none. Every callback
  * receives the same read-only map.
  * @property isExposure true when the evaluation succeeded and selected an allocation that logs exposures,
- * including repeats for this subject.
+ * including repeats for this subject. False for a [DatadogCoreProvider] that does not record exposures.
  */
 class ExposureEvaluation internal constructor(
     val flagKey: String,

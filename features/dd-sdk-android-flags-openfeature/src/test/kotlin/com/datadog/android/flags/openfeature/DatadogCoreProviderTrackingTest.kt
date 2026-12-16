@@ -618,14 +618,81 @@ internal class DatadogCoreProviderTrackingTest {
 
     // endregion
 
+    // region Per-provider recording options
+
+    @Test
+    fun `M track the evaluation without an exposure W getBooleanDetails() {recordExposures off}`() = runTest {
+        // The browser: "nothing is sent to the exposure intake, the exposure cache is neither read nor written, and
+        // ExposureHook reports isExposure() false". The prerequisite is not an exposure either.
+        start(provider(DEPENDENT_RULES_WIRE, recordExposures = false), usSubject())
+
+        // When
+        val details = OpenFeatureAPI.getClient().getBooleanDetails(GATE, false)
+
+        // Then
+        assertThat(details.value).isTrue()
+        assertThat(details.metadata.getBoolean("__dd_exposure_cache_hit")).isNull()
+        assertThat(sentExposures).isEmpty()
+        assertThat(exposureEvaluations.map { it.flagKey }).containsExactly(LEAF, GATE)
+        assertThat(exposureEvaluations.map { it.isExposure }).containsExactly(false, false)
+        verify(mockTracking, never()).waitForExposureCache(any())
+        verify(mockTracking, never()).isExposureRecorded(any(), any(), any(), anyOrNull())
+        verify(mockTracking, never()).recordExposure(any(), any(), any(), anyOrNull(), any())
+        verify(mockTracking).trackEvaluationEvent(eq(GATE), any(), any(), isNull(), eq(false), eq(fakeNowMs))
+        verify(mockTracking).trackRumEvaluation(GATE, "on")
+    }
+
+    @Test
+    fun `M send only the exposure W getBooleanDetails() {trackEvaluations off}`() = runTest {
+        // The browser: "no flag evaluation events are sent and no RUM feature flag evaluations are added"
+        start(provider(DEPENDENT_RULES_WIRE, trackEvaluations = false), usSubject())
+
+        // When
+        val details = OpenFeatureAPI.getClient().getBooleanDetails(GATE, false)
+
+        // Then
+        assertThat(details.value).isTrue()
+        assertThat(sentExposures.map { it.substringBefore('|') }).containsExactly(LEAF, GATE)
+        assertThat(exposureEvaluations.map { it.shouldSend() }).containsExactly(true, true)
+        verify(mockTracking, never()).trackEvaluationEvent(any(), anyOrNull(), any(), anyOrNull(), any(), any())
+        verify(mockTracking, never()).trackRumEvaluation(any(), any())
+    }
+
+    @Test
+    fun `M record the exposure through the other provider W getBooleanDetails() {one provider records nothing}`() =
+        runTest {
+            // The browser: "A later evaluation of the same flag through another provider still records its exposure."
+            start(provider(RULES_WIRE, recordExposures = false, trackEvaluations = false), usSubject())
+            val silent = OpenFeatureAPI.getClient().getBooleanDetails(TEST_FLAG, false)
+
+            // When
+            val dispatcher = UnconfinedTestDispatcher(testScheduler)
+            OpenFeatureAPI.setProviderAndWait(provider(RULES_WIRE), usSubject(), dispatcher)
+            val tracked = OpenFeatureAPI.getClient().getBooleanDetails(TEST_FLAG, false)
+
+            // Then
+            assertThat(silent.value).isTrue()
+            assertThat(tracked.metadata.getBoolean("__dd_exposure_cache_hit")).isFalse()
+            assertThat(sentExposures).hasSize(1)
+            assertThat(exposureEvaluations.map { it.isExposure }).containsExactly(false, true)
+            verify(mockTracking).trackEvaluationEvent(eq(TEST_FLAG), any(), any(), isNull(), eq(false), eq(fakeNowMs))
+            verify(mockTracking).trackRumEvaluation(TEST_FLAG, "on")
+        }
+
+    // endregion
+
     private fun provider(
         wire: String? = null,
-        telemetryOptOut: Boolean = false
+        telemetryOptOut: Boolean = false,
+        recordExposures: Boolean = true,
+        trackEvaluations: Boolean = true
     ): DatadogCoreProvider {
         val provider = DatadogCoreProvider(
             sdkCore = mockSdkCore,
             enableEvaluationTelemetryOptOutParameter = telemetryOptOut,
             experimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
+            recordExposures = recordExposures,
+            trackEvaluations = trackEvaluations,
             tracking = mockTracking
         )
         wire?.let { provider.setConfiguration(PortableFlagsConfiguration.fromString(it)) }

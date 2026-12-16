@@ -58,9 +58,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * fetches nothing.
  *
  * When the Flags feature of the SDK instance is enabled, the provider sends exposures, evaluation events and RUM flag
- * evaluations, as its [com.datadog.android.flags.FlagsConfiguration] enables them. A repeat exposure follows the
- * browser SDK's rule: it is sent again when the subject, the assignment or the configuration changes. An
- * [ExposureHook] gets the same exposure decisions.
+ * evaluations, as its [com.datadog.android.flags.FlagsConfiguration] enables them. [Builder.recordExposures] and
+ * [Builder.trackEvaluations] turn them off for this provider only. A repeat exposure follows the browser SDK's rule: it
+ * is sent again when the subject, the assignment or the configuration changes. An [ExposureHook] gets the same
+ * exposure decisions.
  *
  * Thread safety: all methods are thread-safe.
  */
@@ -68,6 +69,8 @@ class DatadogCoreProvider internal constructor(
     sdkCore: SdkCore,
     enableEvaluationTelemetryOptOutParameter: Boolean,
     experimentationOptOutMode: ExperimentationOptOutMode,
+    private val recordExposures: Boolean,
+    private val trackEvaluations: Boolean,
     private val tracking: _FlagsTrackingInternalProxy,
     private val exposureCacheDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : FeatureProvider {
@@ -120,7 +123,7 @@ class DatadogCoreProvider internal constructor(
 
     /**
      * Sets the context, as the browser's `initialize` does, then waits until the recorded exposures are loaded, so that
-     * exposures recorded before a restart are repeats.
+     * exposures recorded before a restart are repeats. A provider that does not record exposures does not wait.
      *
      * @throws OpenFeatureError when the configuration cannot serve the context: a parse error for a configuration
      * that cannot be read, an invalid context for a context that it was not computed for, and not ready without a
@@ -129,6 +132,7 @@ class DatadogCoreProvider internal constructor(
     @Throws(OpenFeatureError::class)
     override suspend fun initialize(initialContext: EvaluationContext?) {
         setContext(initialContext)
+        if (!recordExposures) return
         @Suppress("UnsafeThirdPartyFunctionCall") // Cancellation propagates, as for any suspending call.
         withContext(exposureCacheDispatcher) { tracking.waitForExposureCache(EXPOSURE_CACHE_TIMEOUT_MS) }
     }
@@ -204,8 +208,10 @@ class DatadogCoreProvider internal constructor(
      * configuration ID in the flag metadata;
      * 2. register the exposure decision that [hooks] completes, with the verdict of the repeat rule in the metadata, as
      * the browser's `stampExposureCacheVerdict` does. Like the browser, the prerequisites that the served allocation
-     * selected expose with it, first;
-     * 3. send the evaluation events and the RUM flag evaluations, unless the subject opted out of evaluation telemetry.
+     * selected expose with it, first. Without [recordExposures], the decision is not an exposure, and the recorded
+     * exposures are neither read nor written;
+     * 3. send the evaluation events and the RUM flag evaluations, unless [trackEvaluations] is off or the subject opted
+     * out of evaluation telemetry.
      */
     private fun <T : Any, V : Any> resolve(
         key: String,
@@ -218,7 +224,8 @@ class DatadogCoreProvider internal constructor(
         val flag = evaluation.flag
         val evaluationTimestampMs = featureSdkCore?.timeProvider?.getDeviceTimestampMillis() ?: 0L
         val configurationId = details.flagMetadata[CONFIGURATION_ID] as? String
-        val isRecorded = flag?.let { tracking.isExposureRecorded(key, it, evaluation.context, configurationId) }
+        val isRecorded = flag?.takeIf { recordExposures }
+            ?.let { tracking.isExposureRecorded(key, it, evaluation.context, configurationId) }
         val recordExposure: (() -> Boolean?)? = if (flag != null && isRecorded != null) {
             { tracking.recordExposure(key, flag, evaluation.context, configurationId, evaluationTimestampMs) }
         } else {
@@ -232,7 +239,9 @@ class DatadogCoreProvider internal constructor(
         isRecorded?.let { metadata[EXPOSURE_CACHE_HIT] = it }
         // A decision ID makes the metadata unique, so it keys the decision of this evaluation.
         if (hasDecision) metadata[ExposureMetadata.DECISION_ID] = nextDecisionId.incrementAndGet()
-        if (telemetryPolicy.allowsTelemetry(context)) trackEvaluation(key, evaluation, evaluationTimestampMs)
+        if (trackEvaluations && telemetryPolicy.allowsTelemetry(context)) {
+            trackEvaluation(key, evaluation, evaluationTimestampMs)
+        }
         val providerEvaluation = ProviderEvaluation(
             value = value(details.value),
             variant = details.variant,
@@ -265,7 +274,11 @@ class DatadogCoreProvider internal constructor(
         val isServed = evaluation.errorCode == null && evaluation.details.variant != null
         val flag = dependency.flag?.takeIf { isServed && dependency.isSelected } ?: return@mapNotNull null
         val configurationId = evaluation.configurationId?.takeIf { flag.doLog }
-        val isRecorded = tracking.isExposureRecorded(dependency.flagKey, flag, evaluation.context, configurationId)
+        val isRecorded = if (recordExposures) {
+            tracking.isExposureRecorded(dependency.flagKey, flag, evaluation.context, configurationId)
+        } else {
+            null
+        }
         val recordExposure: (() -> Boolean?)? = if (isRecorded != null) {
             {
                 tracking.recordExposure(
@@ -337,6 +350,8 @@ class DatadogCoreProvider internal constructor(
 
         private var enableEvaluationTelemetryOptOutParameter = false
         private var experimentationOptOutMode = ExperimentationOptOutMode.DISABLED
+        private var recordExposures = true
+        private var trackEvaluations = true
 
         /**
          * Enables the per-subject opt-out from evaluation telemetry with `dd_evaluation_telemetry_opt_out`, as
@@ -364,6 +379,33 @@ class DatadogCoreProvider internal constructor(
         }
 
         /**
+         * Sets whether the evaluations of this provider are exposures, as the browser's `recordExposures` does. When
+         * disabled, the provider sends no exposure, neither reads nor writes the recorded exposures, and an
+         * [ExposureHook] gets [ExposureEvaluation.isExposure] false. A later evaluation of the same flag through
+         * another provider still records its exposure. It only narrows what the
+         * [com.datadog.android.flags.FlagsConfiguration] of the SDK instance enables. Enabled by default.
+         *
+         * @param enabled whether the evaluations are exposures.
+         * @return this [Builder] instance for method chaining.
+         */
+        fun recordExposures(enabled: Boolean): Builder = apply {
+            recordExposures = enabled
+        }
+
+        /**
+         * Sets whether this provider sends evaluation events and RUM flag evaluations, as the browser's
+         * `trackEvaluations` does. When disabled, the provider sends neither, and exposures do not change. It only
+         * narrows what the [com.datadog.android.flags.FlagsConfiguration] of the SDK instance enables. Enabled by
+         * default.
+         *
+         * @param enabled whether the evaluations are tracked.
+         * @return this [Builder] instance for method chaining.
+         */
+        fun trackEvaluations(enabled: Boolean): Builder = apply {
+            trackEvaluations = enabled
+        }
+
+        /**
          * Creates the provider, without a configuration.
          *
          * @return the provider.
@@ -372,6 +414,8 @@ class DatadogCoreProvider internal constructor(
             sdkCore,
             enableEvaluationTelemetryOptOutParameter,
             experimentationOptOutMode,
+            recordExposures,
+            trackEvaluations,
             _FlagsTrackingInternalProxy(sdkCore)
         )
     }

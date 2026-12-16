@@ -16,6 +16,8 @@ class com.datadog.android.flags.openfeature.DatadogCoreProvider : dev.openfeatur
     constructor(sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
     fun enableEvaluationTelemetryOptOutParameter(enabled: Boolean): Builder
     fun experimentationOptOutMode(mode: com.datadog.android.flags.ExperimentationOptOutMode): Builder
+    fun recordExposures(enabled: Boolean): Builder
+    fun trackEvaluations(enabled: Boolean): Builder
     fun build(): DatadogCoreProvider
 class com.datadog.android.flags.openfeature.DatadogFlagsProvider : dev.openfeature.kotlin.sdk.FeatureProvider
   override val metadata: dev.openfeature.kotlin.sdk.ProviderMetadata
