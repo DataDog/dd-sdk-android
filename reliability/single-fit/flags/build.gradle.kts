@@ -4,7 +4,7 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-import com.datadog.gradle.utils.fixtureSnapshotMatches
+import com.datadog.gradle.flags.fixtureSnapshotMatches
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.time.Duration
 

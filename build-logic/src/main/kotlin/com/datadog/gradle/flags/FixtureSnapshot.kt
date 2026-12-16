@@ -4,7 +4,7 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-package com.datadog.gradle.utils
+package com.datadog.gradle.flags
 
 import com.google.gson.JsonParser
 import java.io.File
