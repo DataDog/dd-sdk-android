@@ -121,6 +121,7 @@ datadog:
       # endregion
       # region Java Collections
       - "java.util.ArrayList.add(com.datadog.android.rum.internal.timeseries.DataPoint)"
+      - "java.util.ArrayList.add(com.datadog.android.sessionreplay.internal.processor.WireframeBounds)"
       - "java.util.ArrayList.add(com.datadog.android.sessionreplay.model.MobileSegment.Wireframe)"
       - "java.util.ArrayList.clear()"
       - "java.util.ArrayList.forEach(kotlin.Function1)"
@@ -497,10 +498,12 @@ datadog:
       - "kotlin.arrayOf(kotlin.Array)"
       - "kotlin.collections.arrayListOf()"
       - "kotlin.collections.ArrayDeque.add(android.graphics.drawable.Drawable)"
+      - "kotlin.collections.ArrayDeque.addLast(com.datadog.android.sessionreplay.internal.recorder.Node)"
       - "kotlin.collections.ArrayDeque.addLast(java.lang.Runnable)"
       - "kotlin.collections.ArrayDeque.addLast(kotlin.Function0)"
       - "kotlin.collections.ArrayDeque.constructor()"
       - "kotlin.collections.ArrayDeque.removeFirstOrNull()"
+      - "kotlin.collections.ArrayDeque.removeLastOrNull()"
       - "kotlin.collections.ArrayList()"
       - "kotlin.collections.ArrayList(kotlin.Int)"
       - "kotlin.collections.ArrayList(kotlin.collections.MutableCollection?)"
@@ -533,6 +536,7 @@ datadog:
       - "kotlin.collections.LinkedHashMap(kotlin.collections.MutableMap?)"
       - "kotlin.collections.List.all(kotlin.Function1)"
       - "kotlin.collections.List.any(kotlin.Function1)"
+      - "kotlin.collections.List.asReversed()"
       - "kotlin.collections.List.asSequence()"
       - "kotlin.collections.List.associate(kotlin.Function1)"
       - "kotlin.collections.List.associateBy(kotlin.Function1)"
