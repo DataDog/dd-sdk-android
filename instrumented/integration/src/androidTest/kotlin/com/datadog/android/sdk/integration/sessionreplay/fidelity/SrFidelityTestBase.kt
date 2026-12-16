@@ -34,8 +34,10 @@ import java.io.FileOutputStream
 
 /**
  * Takes a screenshot of the screen under test, renders the wireframes Session Replay recorded for it,
- * and reports how close the two are. Reports land in the app's
- * external files directory: `adb pull /sdcard/Android/data/<package>/files/sr-fidelity`.
+ * and reports how close the two are. Run [SrFidelityFixturesSuite] and open its `index.html` for
+ * the four-screen summary. Gradle collects reports under the module's
+ * `build/outputs/connected_android_test_additional_output` directory.
+ * Direct instrumentation runs write to the app's external `files/sr-fidelity` directory.
  *
  * The screen is captured twice, [STABILITY_GAP_MS] apart. Blocks that changed in between (blinking
  * carets, ripples, progress indicators) are reported as unstable and left out of the scores.
@@ -204,8 +206,7 @@ internal abstract class SrFidelityTestBase<R : Activity> : BaseSessionReplayTest
             add("legend", legend)
         }
         Log.i(TAG, report.toString())
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val directory = File(context.getExternalFilesDir(null) ?: context.cacheDir, REPORT_DIRECTORY).apply { mkdirs() }
+        val directory = reportDirectory()
         File(directory, "$screenName.json").writeText(report.toString())
         File(directory, "$screenName.wireframes.json").writeText(
             JsonArray().apply { snapshot.wireframes.forEach(::add) }.toString()
@@ -225,7 +226,6 @@ internal abstract class SrFidelityTestBase<R : Activity> : BaseSessionReplayTest
 
     companion object {
         private const val TAG = "SrFidelity"
-        private const val REPORT_DIRECTORY = "sr-fidelity"
         private const val BLOCK_SIZE_DP = 8
         private const val RESOURCE_WAIT_MS = 10_000L
 
@@ -238,4 +238,11 @@ internal abstract class SrFidelityTestBase<R : Activity> : BaseSessionReplayTest
             "animator_duration_scale"
         )
     }
+}
+
+internal fun reportDirectory(): File {
+    val runnerOutput = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val outputRoot = runnerOutput?.let { File(it) } ?: context.getExternalFilesDir(null) ?: context.cacheDir
+    return File(outputRoot, "sr-fidelity").apply { mkdirs() }
 }
