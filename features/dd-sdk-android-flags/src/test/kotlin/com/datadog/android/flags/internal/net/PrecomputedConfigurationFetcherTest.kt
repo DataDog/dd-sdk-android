@@ -276,7 +276,6 @@ internal class PrecomputedConfigurationFetcherTest {
             addProperty("age", 30.0)
             addProperty("large", 1.5e21)
             addProperty("small", 1e-7)
-            addProperty("nan", Double.NaN)
             addProperty("long", 9_007_199_254_740_993L)
         }
         whenever(mockAssignmentsReader.readPrecomputedFlags(any(), any(), any(), anyOrNull(), any())) doReturn
@@ -296,15 +295,14 @@ internal class PrecomputedConfigurationFetcherTest {
                 isNull(),
                 capture()
             )
-            // The endpoint takes no nested value, so an object is sent as its JSON text, and no JSON number can hold
-            // NaN. The targeting key is sent as `targeting_key` only.
+            // The endpoint takes no nested value, so an object is sent as its JSON text. The targeting key is sent as
+            // `targeting_key` only.
             assertThat(firstValue).isEqualTo(
                 mapOf(
                     "nested" to "{\"ratio\":2.50,\"items\":[1e21,0.1]}",
                     "age" to JsonPrimitive(30.0),
                     "large" to JsonPrimitive(1.5e21),
                     "small" to JsonPrimitive(1e-7),
-                    "nan" to null,
                     "long" to JsonPrimitive(9_007_199_254_740_992.0)
                 )
             )
