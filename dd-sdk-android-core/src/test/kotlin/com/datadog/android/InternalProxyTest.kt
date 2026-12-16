@@ -8,11 +8,13 @@ package com.datadog.android
 
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
+import com.datadog.android.core.configuration.Configuration
 import com.datadog.android.core.internal.CoreFeature
 import com.datadog.android.core.internal.DatadogCore
 import com.datadog.android.core.internal.system.AppVersionProvider
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.utils.forge.Configurator
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -166,6 +168,27 @@ internal class InternalProxyTest {
 
         // Then
         verify(mockCoreFeature).metricTelemetrySampleRateBypass = fakeSampleRate
+    }
+
+    @Test
+    fun `M set store-only mode W setRemoteConfigurationStoreOnly()`(
+        @StringForgery fakeClientToken: String,
+        @StringForgery fakeEnv: String,
+        @BoolForgery fakeApplied: Boolean
+    ) {
+        // Given
+        val builder = Configuration.Builder(fakeClientToken, fakeEnv)
+
+        // When
+        val result = _InternalProxy.setRemoteConfigurationStoreOnly(builder, fakeApplied)
+        val mode = result.build().coreConfig.remoteConfigurationMode
+        val toggledMode = _InternalProxy.setRemoteConfigurationStoreOnly(builder, !fakeApplied)
+            .build().coreConfig.remoteConfigurationMode
+
+        // Then
+        assertThat(result).isSameAs(builder)
+        assertThat(mode).isEqualTo(Configuration.RemoteConfigurationMode.StoreOnly(applied = fakeApplied))
+        assertThat(toggledMode).isEqualTo(Configuration.RemoteConfigurationMode.StoreOnly(applied = !fakeApplied))
     }
 
     @Test
