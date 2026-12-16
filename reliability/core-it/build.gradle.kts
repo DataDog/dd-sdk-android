@@ -5,6 +5,7 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.java17
 
 plugins {
@@ -19,7 +20,7 @@ plugins {
 
 android {
 
-    compileSdk = AndroidConfig.COMPILE_SDK
+    configureCompileSdk()
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
     namespace = "com.datadog.android.core.integration"
 

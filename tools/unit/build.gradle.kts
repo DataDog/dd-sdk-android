@@ -5,6 +5,7 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.java11
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -19,7 +20,7 @@ plugins {
 }
 
 android {
-    compileSdk = AndroidConfig.COMPILE_SDK
+    configureCompileSdk()
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     defaultConfig {
