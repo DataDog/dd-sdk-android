@@ -8,7 +8,6 @@ package com.datadog.android.sessionreplay.internal.processor
 
 import com.datadog.android.sessionreplay.internal.recorder.Node
 import com.datadog.android.sessionreplay.model.MobileSegment
-import java.util.ArrayDeque
 import java.util.IdentityHashMap
 
 internal class NodeFlattener(private val wireframeUtils: WireframeUtils = WireframeUtils()) {
@@ -18,20 +17,25 @@ internal class NodeFlattener(private val wireframeUtils: WireframeUtils = Wirefr
         val list = ArrayList<MobileSegment.Wireframe>()
         // Siblings share one parents list instance, so the parents intersection is resolved once per sibling group.
         val parentsBoundsCache = IdentityHashMap<List<MobileSegment.Wireframe>, WireframeBounds?>()
-        stack.push(root)
-        while (stack.isNotEmpty()) {
-            val node = stack.pop()
-            val parentsBounds = parentsBoundsCache.getOrPut(node.parents) {
-                wireframeUtils.resolveParentsBounds(node.parents)
-            }
-            for (wireframe in node.wireframes.toList()) {
-                val clip = wireframeUtils.resolveWireframeClip(wireframe, parentsBounds)
-                val withClip = wireframe.copy(clip = clip)
-                list.add(node.heatmapIdentifier?.let { withClip.copyWithPermanentId(it.rawValue) } ?: withClip)
+        stack.addLast(root)
+        while (true) {
+            val node = stack.removeLastOrNull() ?: break
+            val wireframes = node.wireframes.toList()
+            if (wireframes.isNotEmpty()) {
+                // The map holds at most one entry per node of a snapshot, far below its capacity limit.
+                @Suppress("UnsafeThirdPartyFunctionCall")
+                val parentsBounds = parentsBoundsCache.getOrPut(node.parents) {
+                    wireframeUtils.resolveParentsBounds(node.parents)
+                }
+                for (wireframe in wireframes) {
+                    val clip = wireframeUtils.resolveWireframeClip(wireframe, parentsBounds)
+                    val withClip = wireframe.copy(clip = clip)
+                    list.add(node.heatmapIdentifier?.let { withClip.copyWithPermanentId(it.rawValue) } ?: withClip)
+                }
             }
             // Children are a LinkedList: iterate a reversed view instead of indexing, which is O(K²).
             for (child in node.children.asReversed()) {
-                stack.push(child)
+                stack.addLast(child)
             }
         }
         return filterOutInvalidWireframes(list)
@@ -41,6 +45,8 @@ internal class NodeFlattener(private val wireframeUtils: WireframeUtils = Wirefr
         // Resolve after clipping and keep this cache local to the pass: wireframe IDs are reused between snapshots.
         val resolvedWireframes = wireframes.map { wireframeUtils.resolveWireframe(it) }
         val opaqueCoverers = OpaqueCoverers()
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // a list size is never negative
         val isKept = BooleanArray(resolvedWireframes.size)
         // Walk from the top-most wireframe down, so each one is checked against the opaque wireframes drawn above it.
         for (index in resolvedWireframes.indices.reversed()) {

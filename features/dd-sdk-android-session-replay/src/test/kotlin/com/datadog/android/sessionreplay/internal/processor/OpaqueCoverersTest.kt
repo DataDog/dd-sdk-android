@@ -16,10 +16,19 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
 
 @Extensions(
+    ExtendWith(MockitoExtension::class),
     ExtendWith(ForgeExtension::class)
 )
+@MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(ForgeConfigurator::class)
 internal class OpaqueCoverersTest {
 
@@ -111,6 +120,26 @@ internal class OpaqueCoverersTest {
 
         // Then
         assertThat(isCovered).isTrue
+    }
+
+    @Test
+    fun `M stop at the first covering bounds W checkCoveredAndAdd() { opaque }`(
+        @Mock mockBoundsUtils: BoundsUtils
+    ) {
+        // Given
+        val fakeOtherBounds = fakeOuterBounds.copy(left = fakeOuterBounds.right, right = fakeOuterBounds.right + 1)
+        testedOpaqueCoverers = OpaqueCoverers(mockBoundsUtils)
+        testedOpaqueCoverers.checkCoveredAndAdd(fakeOuterBounds, isOpaque = true)
+        testedOpaqueCoverers.checkCoveredAndAdd(fakeOtherBounds, isOpaque = true)
+        whenever(mockBoundsUtils.isCovering(fakeOuterBounds, fakeInnerBounds)).thenReturn(true)
+
+        // When
+        val isCovered = testedOpaqueCoverers.checkCoveredAndAdd(fakeInnerBounds, isOpaque = true)
+
+        // Then
+        assertThat(isCovered).isTrue
+        verify(mockBoundsUtils, never()).isCovering(fakeOtherBounds, fakeInnerBounds)
+        verify(mockBoundsUtils, never()).isCovering(fakeInnerBounds, fakeOuterBounds)
     }
 
     private fun bounds(left: Long, top: Long, right: Long, bottom: Long): WireframeBounds {

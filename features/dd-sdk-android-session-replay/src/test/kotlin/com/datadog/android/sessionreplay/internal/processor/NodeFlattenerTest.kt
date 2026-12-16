@@ -30,6 +30,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -305,6 +306,23 @@ internal class NodeFlattenerTest {
 
         // Then
         fakeParents.forEach { verify(mockBoundsUtils).resolveBounds(it) }
+    }
+
+    @Test
+    fun `M not resolve parents bounds W flattenNode() { node without wireframes }`(forge: Forge) {
+        // Given
+        val fakeEmptyNodeParents = listOf(forge.anOpaqueWireframe())
+        val fakeChildParents = listOf(forge.anOpaqueWireframe(), forge.anOpaqueWireframe())
+        val fakeChild = Node(wireframes = listOf(forge.anOpaqueWireframe()), parents = fakeChildParents)
+        val fakeEmptyNode = Node(wireframes = emptyList(), children = listOf(fakeChild), parents = fakeEmptyNodeParents)
+
+        // When
+        val wireframes = testedNodeFlattener.flattenNode(fakeEmptyNode)
+
+        // Then
+        assertThat(wireframes).hasSize(1)
+        verify(mockWireframeUtils).resolveParentsBounds(fakeChildParents)
+        verify(mockWireframeUtils, never()).resolveParentsBounds(fakeEmptyNodeParents)
     }
 
     @Test
