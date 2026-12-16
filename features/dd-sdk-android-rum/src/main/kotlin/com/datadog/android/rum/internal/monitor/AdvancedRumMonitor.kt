@@ -83,4 +83,6 @@ internal interface AdvancedRumMonitor : RumMonitor, AdvancedNetworkRumMonitor {
     fun sendTTIDEvent(info: RumTTIDInfo)
 
     fun sendAppStartEvent(scenario: RumStartupScenario)
+
+    fun reportAppDisplayInitialized(timestampNs: Long)
 }

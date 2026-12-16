@@ -29,6 +29,7 @@ import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollect
 import com.datadog.android.rum.internal.metric.networksettled.InternalResourceContext
 import com.datadog.android.rum.internal.metric.networksettled.NetworkSettledMetricResolver
 import com.datadog.android.rum.internal.monitor.StorageEvent
+import com.datadog.android.rum.internal.net.ResourceCacheDelivery
 import com.datadog.android.rum.internal.profiling.resolveOomErrorProfilingStatus
 import com.datadog.android.rum.internal.toError
 import com.datadog.android.rum.internal.toResource
@@ -77,6 +78,7 @@ internal class RumResourceScope(
     private var kind: RumResourceKind = RumResourceKind.UNKNOWN
     private var statusCode: Long? = null
     private var size: Long? = null
+    private var cacheDelivery: ResourceCacheDelivery? = null
 
     init {
         networkSettledMetricResolver.resourceWasStarted(
@@ -139,6 +141,7 @@ internal class RumResourceScope(
         if (key != event.key) return
         stopped = true
         resourceAttributes.putAll(event.attributes)
+        cacheDelivery = event.cacheDelivery
         kind = event.kind
         statusCode = event.statusCode
         size = event.size
@@ -317,6 +320,8 @@ internal class RumResourceScope(
                     method = method.toResourceMethod(),
                     statusCode = statusCode,
                     size = size,
+                    transferSize = cacheDelivery?.transferSize,
+                    deliveryType = cacheDelivery?.deliveryType,
                     dns = finalTiming?.dns(),
                     connect = finalTiming?.connect(),
                     ssl = finalTiming?.ssl(),

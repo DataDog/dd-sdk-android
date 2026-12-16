@@ -138,7 +138,12 @@ internal constructor(
         @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
         val isFragmentActivity = FragmentActivity::class.java.isAssignableFrom(activity::class.java)
         if (isFragmentActivity) {
-            androidXLifecycleCallbacks.unregister(activity as FragmentActivity)
+            val fragmentActivity = activity as FragmentActivity
+            // A recreated activity starts its own view, which ends the current one
+            if (!fragmentActivity.isChangingConfigurations) {
+                androidXLifecycleCallbacks.stopViews(fragmentActivity)
+            }
+            androidXLifecycleCallbacks.unregister(fragmentActivity)
         } else {
             // old deprecated way
             oreoLifecycleCallbacks.unregister(activity)

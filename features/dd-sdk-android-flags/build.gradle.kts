@@ -8,9 +8,6 @@ import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     id("com.google.devtools.ksp")
@@ -22,6 +19,7 @@ plugins {
     id("org.jetbrains.dokka-javadoc")
 
     // Analysis tools
+    id("ktlint")
     id("detekt-conventions")
 
     // Tests
@@ -90,4 +88,10 @@ datadogBuild {
         "The Feature Flags integration feature to use with the Datadog monitoring " +
             "library for Android applications."
     )
+}
+
+// Shared response-signing fixtures are git-ignored. The single-fit task fetches every pinned source, so one task
+// owns the destinations and parallel builds do not write them twice.
+tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
+    dependsOn(":reliability:single-fit:flags:pullFeatureFlagsFixtures")
 }

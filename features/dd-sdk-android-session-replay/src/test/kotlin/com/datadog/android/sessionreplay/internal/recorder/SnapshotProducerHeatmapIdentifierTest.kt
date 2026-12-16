@@ -168,7 +168,7 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         @StringForgery fakeViewUrl: String
     ) {
         val fakeRoot = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = forge.anAlphabeticalString()
         )
         whenever(mockTreeViewTraversal.traverse(any(), any(), any())).thenReturn(
@@ -234,15 +234,15 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         val child0Name = forge.anAlphabeticalString() + "_0"
         val child1Name = forge.anAlphabeticalString() + "_1"
         val mockChild0 = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = child0Name
         )
         val mockChild1 = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = child1Name
         )
         val mockRoot = forge.aMockViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = rootName,
             children = listOf(mockChild0, mockChild1)
         )
@@ -285,7 +285,7 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         @StringForgery fakeViewUrl: String
     ) {
         val fakeRoot = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = forge.anAlphabeticalString()
         )
         whenever(mockTreeViewTraversal.traverse(any(), any(), any())).thenReturn(
@@ -324,7 +324,7 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         @StringForgery fakeSecondViewUrl: String
     ) {
         val fakeRoot = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = forge.anAlphabeticalString()
         )
         whenever(mockTreeViewTraversal.traverse(any(), any(), any())).thenReturn(
@@ -362,7 +362,7 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         @StringForgery fakeViewUrl: String
     ) {
         val fakeRoot = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = forge.anAlphabeticalString()
         )
         whenever(mockTreeViewTraversal.traverse(any(), any(), any())).thenReturn(
@@ -398,8 +398,8 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         forge: Forge,
         @StringForgery fakeViewUrl: String
     ) {
-        val clickableViewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
-        val transitionViewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val clickableViewId = forge.anAppResourceId()
+        val transitionViewId = forge.anAppResourceId()
         val mockClickable = forge.aMockViewWithResourceId(
             viewId = clickableViewId,
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}",
@@ -411,7 +411,7 @@ internal class SnapshotProducerHeatmapIdentifierTest {
             isClickable = true
         )
         val mockRoot = forge.aMockViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}",
             children = listOf(mockClickable, mockTransition),
             isClickable = false
@@ -466,7 +466,7 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         @StringForgery fakeViewUrl: String
     ) {
         val fakeRoot = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = forge.anAlphabeticalString(),
             isClickable = false
         )
@@ -497,7 +497,7 @@ internal class SnapshotProducerHeatmapIdentifierTest {
     ) {
         val mockResources: Resources = mock()
         val fakeRoot = forge.aMockView<View>().also {
-            whenever(it.id).thenReturn(forge.anInt(min = 1, max = Int.MAX_VALUE))
+            whenever(it.id).thenReturn(forge.anAppResourceId())
             whenever(it.resources).thenReturn(mockResources)
             whenever(it.isClickable).thenReturn(false)
             whenever(it.visibility).thenReturn(View.VISIBLE)
@@ -524,7 +524,7 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         @StringForgery fakeViewUrl: String
     ) {
         val fakeRoot = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = forge.anAlphabeticalString(),
             isClickable = true
         )
@@ -555,7 +555,7 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         @StringForgery fakeViewUrl: String
     ) {
         val fakeRoot = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = forge.anAlphabeticalString(),
             isClickable = true
         )
@@ -588,12 +588,12 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         val parentResourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
         val childResourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
         val mockChild = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = childResourceName,
             isClickable = true
         )
         val mockParent = forge.aMockViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = parentResourceName,
             children = listOf(mockChild),
             isClickable = false
@@ -637,7 +637,7 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         forge: Forge,
         @StringForgery fakeViewUrl: String
     ) {
-        val viewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val viewId = forge.anAppResourceId()
         val resourceName = forge.anAlphabeticalString()
 
         val mockView = forge.aMockViewWithResourceId(viewId = viewId, resourceName = resourceName)
@@ -685,11 +685,11 @@ internal class SnapshotProducerHeatmapIdentifierTest {
         @StringForgery fakeViewUrl: String
     ) {
         val sharedResourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
-        val sharedViewId = forge.anInt(min = 1, max = Int.MAX_VALUE)
+        val sharedViewId = forge.anAppResourceId()
         val mockChild0 = forge.aMockViewWithResourceId(sharedViewId, sharedResourceName)
         val mockChild1 = forge.aMockViewWithResourceId(sharedViewId, sharedResourceName)
         val mockRoot = forge.aMockViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}",
             children = listOf(mockChild0, mockChild1)
         )
@@ -739,27 +739,27 @@ internal class SnapshotProducerHeatmapIdentifierTest {
     ) {
         val sharedContainerName = "com.example.app:id/${forge.anAlphabeticalString()}"
         val mockButtonA = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}_a"
         )
         val mockButtonB = forge.aMockViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}_b"
         )
         val mockContainerA = forge.aMockViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = sharedContainerName,
             children = listOf(mockButtonA),
             isClickable = false
         )
         val mockContainerB = forge.aMockViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = sharedContainerName,
             children = listOf(mockButtonB),
             isClickable = false
         )
         val mockRoot = forge.aMockViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}",
             children = listOf(mockContainerA, mockContainerB),
             isClickable = false

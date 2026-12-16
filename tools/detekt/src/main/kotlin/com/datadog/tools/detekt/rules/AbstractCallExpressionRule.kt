@@ -11,10 +11,10 @@ import com.datadog.tools.detekt.ext.receiverTypeName
 import dev.detekt.api.Config
 import dev.detekt.api.RequiresAnalysisApi
 import org.jetbrains.kotlin.analysis.api.KaSession
-import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaImplicitInvokeCall
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.signatures.KaVariableSignature
 import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaValueParameterSymbol
@@ -23,7 +23,6 @@ import org.jetbrains.kotlin.analysis.api.types.KaFlexibleType
 import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.name.StandardClassIds
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.util.OperatorNameConventions
 
 /**
  * An abstract Detekt rule resolving function calls.
@@ -69,7 +68,7 @@ abstract class AbstractCallExpressionRule(
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
 
-        val resolvedFunctionCall = analyze(expression) { resolveFunctionCall(expression) }
+        val resolvedFunctionCall = analyze(expression) { contextOf<KaSession>().resolveFunctionCall(expression) }
         if (resolvedFunctionCall != null) {
             visitResolvedFunctionCall(expression, resolvedFunctionCall)
         }
@@ -101,7 +100,7 @@ abstract class AbstractCallExpressionRule(
         }
 
         val symbol = call.signature.symbol
-        // Calls to a typealias constructor (e.g. `HashMap()`) are reported as functions in the typealias' package
+        // Calls to a typealias constructor (e.g. `HashMap()`) are reported as functions in the typealias package
         val typeAlias = (expressionType as? KaClassType)?.abbreviation
         val containingPackage = if (symbol is KaConstructorSymbol) {
             (typeAlias?.classId ?: symbol.containingClassId)?.packageFqName?.asString().orEmpty()
@@ -112,7 +111,7 @@ abstract class AbstractCallExpressionRule(
             returnType to "constructor"
         } else {
             val calleeName = if (isImplicitInvoke) {
-                OperatorNameConventions.INVOKE.asString()
+                call.signature.symbol.name.asString()
             } else {
                 expression.calleeExpression?.node?.text ?: "UNKNOWNFUN"
             }

@@ -160,8 +160,9 @@ internal open class RumViewScope(
 
     // region Vitals Fields
 
+    @Volatile
     private var cpuTicks: Double? = null
-    internal var cpuVitalListener: VitalListener = object : VitalListener {
+    internal val cpuVitalListener: VitalListener = object : VitalListener {
         private var initialTickCount: Double = Double.NaN
         override fun onVitalUpdate(info: VitalInfo) {
             // The CPU Ticks will always grow, as it's the total ticks since the app started
@@ -174,16 +175,18 @@ internal open class RumViewScope(
         }
     }
 
+    @Volatile
     private var lastMemoryInfo: VitalInfo? = null
-    internal var memoryVitalListener: VitalListener = object : VitalListener {
+    internal val memoryVitalListener: VitalListener = object : VitalListener {
         override fun onVitalUpdate(info: VitalInfo) {
             lastMemoryInfo = info
             insightsCollector.onMemoryVital(lastMemoryInfo?.meanValue)
         }
     }
 
+    @Volatile
     private var lastFrameRateInfo: VitalInfo? = null
-    internal var frameRateVitalListener: VitalListener = object : VitalListener {
+    internal val frameRateVitalListener: VitalListener = object : VitalListener {
         override fun onVitalUpdate(info: VitalInfo) {
             lastFrameRateInfo = info
         }

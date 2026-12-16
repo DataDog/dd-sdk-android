@@ -29,9 +29,10 @@ class GraphQLExtractor {
      * @return a map of GraphQL attributes decoded from Base64 header values
      */
     fun extractGraphQLAttributes(requestInfo: HttpRequestInfo): Map<String, Any?> {
+        val headers = requestInfo.headers
         return buildMap {
             GRAPHQL_HEADER_TO_ATTRIBUTE.forEach { (header, attribute) ->
-                requestInfo.headers[header.headerValue]?.firstOrNull()?.let {
+                headers[header.headerValue]?.firstOrNull()?.let {
                     put(attribute, it.fromBase64())
                 }
             }

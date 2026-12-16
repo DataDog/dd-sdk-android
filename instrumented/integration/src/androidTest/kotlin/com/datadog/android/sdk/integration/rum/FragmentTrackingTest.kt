@@ -96,9 +96,19 @@ internal abstract class FragmentTrackingTest :
             )
         )
 
+        // fragment A view stopped (again)
+        expectedEvents.add(
+            ExpectedViewUpdateEvent(
+                fragmentAViewUrl,
+                3,
+                currentFragmentExtras(activity)
+            )
+        )
+
         instrumentation.runOnMainSync {
             instrumentation.callActivityOnStop(mockServerRule.activity)
         }
+        waitForPendingRUMEvents()
 
         return expectedEvents
     }

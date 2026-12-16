@@ -6,17 +6,16 @@
 
 import com.datadog.gradle.config.AndroidConfig
 import com.datadog.gradle.config.PublishingDestination
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.java11
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     id("datadogBuildConfig")
+    id("ktlint")
     id("detekt-common")
 
     // Publishing
@@ -25,8 +24,8 @@ plugins {
 }
 
 android {
+    configureCompileSdk()
     defaultConfig {
-        compileSdk = AndroidConfig.COMPILE_SDK
         minSdk = AndroidConfig.MIN_SDK
     }
     namespace = "com.datadog.tools.benchmark"

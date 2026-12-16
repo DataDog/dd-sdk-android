@@ -7,11 +7,14 @@
 package com.datadog.android.flags
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.context.DatadogContext
+import com.datadog.android.api.feature.EventWriteScope
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_EVALUATIONS_FEATURE_NAME
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
 import com.datadog.android.api.feature.Feature.Companion.RUM_FEATURE_NAME
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.datastore.DataStoreHandler
 import com.datadog.android.api.storage.datastore.DataStoreReadCallback
 import com.datadog.android.core.persistence.datastore.DataStoreContent
@@ -26,6 +29,7 @@ import com.datadog.android.flags.internal.storage.RecordWriter
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.internal.flags.RumFlagEvaluationMessage
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.privacy.TrackingConsent
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import okhttp3.Call
@@ -106,6 +110,11 @@ internal class FlagsClientTrackingTest {
         whenever(mockCore.createOkHttpCallFactory(any())).thenReturn(mock<Call.Factory>())
         whenever(mockFlagsScope.dataStore).thenReturn(mockDataStore)
         whenever(mockCore.getFeature(FLAGS_FEATURE_NAME)).thenReturn(mockFlagsScope)
+        val context = mock<DatadogContext>()
+        val batchWriter = mock<EventBatchWriter>()
+        whenever(mockFlagsScope.withWriteContext(any(), any())).thenAnswer {
+            it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(1)(context) { block -> block(batchWriter) }
+        }
         whenever(mockCore.getFeature(RUM_FEATURE_NAME)).thenReturn(mockRumScope)
         whenever(mockCore.getFeature(FLAGS_EVALUATIONS_FEATURE_NAME)).thenReturn(mockEvaluationsScope)
         whenever(mockEvaluationsScope.unwrap<EvaluationsFeature>()).thenReturn(mockEvaluationsFeature)
@@ -190,7 +199,7 @@ internal class FlagsClientTrackingTest {
 
         // Then
         val exposure = argumentCaptor<ExposureEvent> {
-            verify(mockExposureWriter).write(capture())
+            verify(mockExposureWriter).write(capture(), any())
         }.firstValue
         assertThat(exposure.flag.key).isEqualTo(fakeFlagKey)
         assertThat(exposure.subject.id).isEqualTo(fakeTargetingKey)
@@ -416,8 +425,9 @@ internal class FlagsClientTrackingTest {
                 processor = ExposureEventsProcessor(
                     writer = mockExposureWriter,
                     timeProvider = mockTimeProvider,
+                    sdkCore = mockCore,
                     writeEvents = featureConfiguration.trackExposures
-                )
+                ).apply { updateTrackingConsent(null, TrackingConsent.GRANTED) }
             }
         }
     }
@@ -436,7 +446,7 @@ internal class FlagsClientTrackingTest {
     }
 
     private fun verifyExposuresWritten(count: Int) {
-        verify(mockExposureWriter, times(count)).write(any())
+        verify(mockExposureWriter, times(count)).write(any(), any())
     }
 
     private fun verifyEvaluationsTracked(count: Int, flagKey: String = fakeFlagKey) {
