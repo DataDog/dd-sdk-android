@@ -72,17 +72,17 @@ internal class WireframeUtils(private val boundsUtils: BoundsUtils = BoundsUtils
         resolvedWireframe: ResolvedWireframe,
         opaqueCoverers: OpaqueCoverers
     ): Boolean {
-        val isCovered = opaqueCoverers.checkCoveredAndAdd(
-            resolvedWireframe.bounds,
-            isOpaque = resolvedWireframe.hasOpaqueBackground
-        )
         val wireframe = resolvedWireframe.wireframe
+        // Hidden embedded content is never opaque, so it can't cover anything: skip the scan.
         if (wireframe is MobileSegment.Wireframe.EmbeddedContentWireframe &&
             wireframe.isVisible == false
         ) {
             return false
         }
-        return isCovered
+        return opaqueCoverers.checkCoveredAndAdd(
+            resolvedWireframe.bounds,
+            isOpaque = resolvedWireframe.hasOpaqueBackground
+        )
     }
 
     internal fun checkWireframeIsValid(resolvedWireframe: ResolvedWireframe): Boolean {

@@ -21,6 +21,7 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
@@ -729,8 +730,23 @@ internal class WireframeUtilsTest {
     }
 
     @Test
+    fun `M not check coverers W checkWireframeIsCovered { hidden embedded content }`(
+        @Forgery fakeWireframe: MobileSegment.Wireframe.EmbeddedContentWireframe,
+        @Mock mockOpaqueCoverers: OpaqueCoverers
+    ) {
+        // Given
+        val resolvedWireframe = WireframeUtils().resolveWireframe(fakeWireframe.copy(isVisible = false))
+
+        // When
+        testedWireframeUtils.checkWireframeIsCovered(resolvedWireframe, mockOpaqueCoverers)
+
+        // Then
+        verifyNoInteractions(mockOpaqueCoverers)
+    }
+
+    @Test
     fun `M add opaque wireframe to coverers W checkWireframeIsCovered()`(
-        @Forgery fakeWireframe: MobileSegment.Wireframe,
+        @Forgery fakeWireframe: MobileSegment.Wireframe.ShapeWireframe,
         @Forgery fakeTopBounds: WireframeBounds,
         @Forgery fakeWireframeBounds: WireframeBounds
     ) {

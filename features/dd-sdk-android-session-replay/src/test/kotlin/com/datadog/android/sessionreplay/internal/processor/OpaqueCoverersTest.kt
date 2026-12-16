@@ -111,6 +111,25 @@ internal class OpaqueCoverersTest {
     }
 
     @Test
+    fun `M drop contained stored bounds W checkCoveredAndAdd() { opaque }`(
+        @Mock mockBoundsUtils: BoundsUtils
+    ) {
+        // Given
+        val fakeOtherBounds = fakeOuterBounds.copy(left = fakeOuterBounds.right, right = fakeOuterBounds.right + 1)
+        testedOpaqueCoverers = OpaqueCoverers(mockBoundsUtils)
+        whenever(mockBoundsUtils.isCovering(fakeOuterBounds, fakeInnerBounds)).thenReturn(true)
+        testedOpaqueCoverers.checkCoveredAndAdd(fakeInnerBounds, isOpaque = true)
+        testedOpaqueCoverers.checkCoveredAndAdd(fakeOuterBounds, isOpaque = true)
+
+        // When
+        testedOpaqueCoverers.checkCoveredAndAdd(fakeOtherBounds, isOpaque = false)
+
+        // Then
+        verify(mockBoundsUtils).isCovering(fakeOuterBounds, fakeOtherBounds)
+        verify(mockBoundsUtils, never()).isCovering(fakeInnerBounds, fakeOtherBounds)
+    }
+
+    @Test
     fun `M return true W checkCoveredAndAdd() { equal stored bounds }`() {
         // Given
         testedOpaqueCoverers.checkCoveredAndAdd(fakeOuterBounds, isOpaque = true)

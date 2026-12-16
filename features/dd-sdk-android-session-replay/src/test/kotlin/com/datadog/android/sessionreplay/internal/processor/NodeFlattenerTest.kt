@@ -12,6 +12,7 @@ import com.datadog.android.sessionreplay.internal.processor.WireframeUtils.Resol
 import com.datadog.android.sessionreplay.internal.recorder.Node
 import com.datadog.android.sessionreplay.model.MobileSegment
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -323,6 +324,43 @@ internal class NodeFlattenerTest {
         assertThat(wireframes).hasSize(1)
         verify(mockWireframeUtils).resolveParentsBounds(fakeChildParents)
         verify(mockWireframeUtils, never()).resolveParentsBounds(fakeEmptyNodeParents)
+    }
+
+    @Test
+    fun `M not check coverage W flattenNode() { invalid non-opaque wireframe }`(
+        @Forgery fakeWireframe: MobileSegment.Wireframe.ImageWireframe
+    ) {
+        // Given
+        whenever(mockWireframeUtils.checkWireframeIsValid(any())).thenReturn(false)
+
+        // When
+        val wireframes = testedNodeFlattener.flattenNode(Node(wireframes = listOf(fakeWireframe)))
+
+        // Then
+        assertThat(wireframes).isEmpty()
+        verify(mockWireframeUtils, never()).checkWireframeIsCovered(any(), any())
+    }
+
+    @Test
+    fun `M remove wireframes covered by an invalid opaque wireframe W flattenNode()`(forge: Forge) {
+        // Given
+        val fakeBottomWireframe = forge.anOpaqueWireframe()
+        val fakeInvalidTopWireframe = fakeBottomWireframe.copy(id = fakeBottomWireframe.id + 1)
+        val realWireframeUtils = WireframeUtils()
+        whenever(mockWireframeUtils.checkWireframeIsValid(any())).thenAnswer { invocation ->
+            invocation.getArgument<ResolvedWireframe>(0).wireframe != fakeInvalidTopWireframe
+        }
+        whenever(mockWireframeUtils.checkWireframeIsCovered(any(), any())).thenAnswer { invocation ->
+            realWireframeUtils.checkWireframeIsCovered(invocation.getArgument(0), invocation.getArgument(1))
+        }
+
+        // When
+        val wireframes = testedNodeFlattener.flattenNode(
+            Node(wireframes = listOf(fakeBottomWireframe, fakeInvalidTopWireframe))
+        )
+
+        // Then
+        assertThat(wireframes).isEmpty()
     }
 
     @Test

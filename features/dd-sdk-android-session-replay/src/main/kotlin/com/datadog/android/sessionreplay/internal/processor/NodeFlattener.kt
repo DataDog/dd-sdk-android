@@ -51,8 +51,12 @@ internal class NodeFlattener(private val wireframeUtils: WireframeUtils = Wirefr
         // Walk from the top-most wireframe down, so each one is checked against the opaque wireframes drawn above it.
         for (index in resolvedWireframes.indices.reversed()) {
             val wireframe = resolvedWireframes[index]
-            val isCovered = wireframeUtils.checkWireframeIsCovered(wireframe, opaqueCoverers)
-            isKept[index] = wireframeUtils.checkWireframeIsValid(wireframe) && !isCovered
+            val isValid = wireframeUtils.checkWireframeIsValid(wireframe)
+            // Invalid wireframes are dropped anyway: scan only the opaque ones, which can still cover lower ones.
+            if (isValid || wireframe.hasOpaqueBackground) {
+                val isCovered = wireframeUtils.checkWireframeIsCovered(wireframe, opaqueCoverers)
+                isKept[index] = isValid && !isCovered
+            }
         }
         return resolvedWireframes.filterIndexed { index, _ -> isKept[index] }.map { it.wireframe }
     }
