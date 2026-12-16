@@ -337,7 +337,16 @@ internal class RulesConfigurationDecoderProtobufJavaTest {
                 is UfcCondition.Kind.Sha256StringComparison -> kind.condition.let {
                     listOf(it.attributeIndex, it.salt.toList(), it.comparator, it.length, it.sha256.toList(), it.negate)
                 }
-                else -> kind
+                is UfcCondition.Kind.AllOf,
+                is UfcCondition.Kind.AnyOf,
+                is UfcCondition.Kind.Numeric,
+                is UfcCondition.Kind.Regex,
+                is UfcCondition.Kind.StringMembership,
+                is UfcCondition.Kind.AttributePresence,
+                is UfcCondition.Kind.Version,
+                is UfcCondition.Kind.StringComparison,
+                is UfcCondition.Kind.FlagEvaluationStringMembership,
+                null -> kind
             }
         }
 
