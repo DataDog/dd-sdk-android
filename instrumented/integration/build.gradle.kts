@@ -5,6 +5,7 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.java17
 import com.datadog.gradle.config.taskConfig
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
@@ -22,9 +23,9 @@ plugins {
 
 android {
 
-    compileSdk = providers.gradleProperty("integrationCompileSdk")
-        .map { it.toInt() }
-        .getOrElse(AndroidConfig.COMPILE_SDK)
+    configureCompileSdk(
+        providers.gradleProperty("integrationCompileSdk").getOrElse(AndroidConfig.COMPILE_SDK)
+    )
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     @Suppress("MagicNumber")
