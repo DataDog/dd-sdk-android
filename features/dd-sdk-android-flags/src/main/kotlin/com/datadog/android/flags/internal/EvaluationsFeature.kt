@@ -26,6 +26,7 @@ import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.privacy.TrackingConsentProviderCallback
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Flags Evaluations sub-feature class, registered by FlagsFeature.
@@ -65,9 +66,9 @@ internal class EvaluationsFeature(
     @Volatile
     private var rumContext: RumContext? = null
 
-    // Null until the first context read or consent change reports it.
-    @Volatile
-    private var trackingConsent: TrackingConsent? = null
+    // Null until the first context read or consent change reports it. A change can arrive before that read
+    // completes, so the read sets the consent only while it is still null.
+    private val trackingConsent = AtomicReference<TrackingConsent?>(null)
 
     // region Feature
 
@@ -103,7 +104,10 @@ internal class EvaluationsFeature(
         )
 
         // The SDK core reports the later changes with onConsentUpdated.
-        sdkCore.getFeature(name)?.withContext { datadogContext -> trackingConsent = datadogContext.trackingConsent }
+        trackingConsent.set(null)
+        sdkCore.getFeature(name)?.withContext { datadogContext ->
+            trackingConsent.compareAndSet(null, datadogContext.trackingConsent)
+        }
 
         initialized.set(true)
     }
@@ -137,7 +141,7 @@ internal class EvaluationsFeature(
     // region TrackingConsentProviderCallback
 
     override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
-        trackingConsent = newConsent
+        trackingConsent.set(newConsent)
         if (previousConsent == TrackingConsent.NOT_GRANTED) evaluationProcessor?.discard()
     }
 
@@ -169,7 +173,7 @@ internal class EvaluationsFeature(
         preparedTargetingKey: EvaluationTargetingKey? = null,
         features: Map<String, Any> = emptyMap()
     ) {
-        if (trackingConsent == TrackingConsent.NOT_GRANTED) return
+        if (trackingConsent.get() == TrackingConsent.NOT_GRANTED) return
         val processor = evaluationProcessor ?: return
         val currentDdContext = rumContext
 
@@ -203,7 +207,7 @@ internal class EvaluationsFeature(
         observeFullEvaluationData: Boolean,
         features: Map<String, Any>
     ) {
-        if (trackingConsent == TrackingConsent.NOT_GRANTED) return
+        if (trackingConsent.get() == TrackingConsent.NOT_GRANTED) return
         val processor = evaluationProcessor ?: return
         val currentDdContext = rumContext
 
