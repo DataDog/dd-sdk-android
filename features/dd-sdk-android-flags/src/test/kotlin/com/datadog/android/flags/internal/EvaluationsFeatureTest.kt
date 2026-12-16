@@ -226,6 +226,21 @@ internal class EvaluationsFeatureTest {
     }
 
     @Test
+    fun `M write nothing W clearAllData() {pending evaluations}`() {
+        // Given
+        val testedFeature = initializedFeature(TrackingConsent.GRANTED)
+        testedFeature.processEvaluationAt(fakeFlagKey)
+
+        // When
+        testedFeature.clearAllData()
+        testedFeature.onStop()
+
+        // Then
+        // The stop flushes the aggregate: without the clear, it writes the evaluation of the cleared data.
+        verifyNoInteractions(mockBatchWriter)
+    }
+
+    @Test
     fun `M keep the evaluations W onConsentUpdated() {PENDING to GRANTED}`() {
         // Given
         val testedFeature = initializedFeature(TrackingConsent.PENDING)
