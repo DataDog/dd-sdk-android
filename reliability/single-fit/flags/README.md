@@ -29,6 +29,13 @@ processor unit tests cover concurrent recording, draining, periodic flush and sh
 Only precomputed evaluation is supported by this implementation. These tests do not claim a
 rules-based evaluator, live backend acceptance, or transport retry scheduling coverage.
 
+## Stubs
+
+The suite uses `StubSDKCore` from `reliability/stub-core`. All single-fit suites share that module.
+Put core behavior that only Flags tests need in `tests/utils/` of this suite, for example in
+`FlagsTestSdkCore`, which wraps `StubSDKCore` by delegation. Change `reliability/stub-core` only when the
+stub differs from the real core for all features.
+
 ## Run on an Android device or emulator
 
 `FlagsPrivacyInstrumentedTest` runs the SDK and provider on ART with the real SDK core,

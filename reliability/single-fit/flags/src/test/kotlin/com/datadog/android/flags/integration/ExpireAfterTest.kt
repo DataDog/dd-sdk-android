@@ -6,12 +6,9 @@
 
 package com.datadog.android.flags.integration
 
-import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature
-import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.stub.StubDataStoreHandler
 import com.datadog.android.core.stub.StubSDKCore
-import com.datadog.android.core.stub.StubScheduledExecutorService
 import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.Flags
 import com.datadog.android.flags.FlagsClient
@@ -20,11 +17,11 @@ import com.datadog.android.flags.FlagsExpiredException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.integration.FlagsClientTest.Companion.createStubSdkCore
 import com.datadog.android.flags.integration.tests.elmyr.FlagsIntegrationForgeConfigurator
+import com.datadog.android.flags.integration.tests.utils.FlagsTestSdkCore
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionReason
-import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -38,7 +35,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import java.util.concurrent.ScheduledExecutorService
 
 /**
  * Covers [FlagsConfiguration.Builder.expireAfter]: the client stops serving flags that are older than the limit.
@@ -48,14 +44,10 @@ import java.util.concurrent.ScheduledExecutorService
 internal class ExpireAfterTest {
 
     private lateinit var stubCore: StubSDKCore
+    private lateinit var core: FlagsTestSdkCore
     private val store = StubDataStoreHandler()
-    private val scheduledExecutors = mutableListOf<StubScheduledExecutorService>()
-    private val userMessages = mutableListOf<String>()
     private val states = mutableListOf<FlagsClientState>()
-    private var nowMs = 0L
 
-    // The device clock moves by this offset; the elapsed-time clock does not.
-    private var wallOffsetMs = 0L
     private var failRequests = false
     private var onRequest: () -> Unit = {}
     private lateinit var testedClient: FlagsClient
@@ -68,8 +60,8 @@ internal class ExpireAfterTest {
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        nowMs = fakeStartMs
         stubCore = createStubSdkCore(forge)
+        core = FlagsTestSdkCore(stubCore, startElapsedRealtimeMs = fakeStartMs)
         stubCore.stubDataStore(Feature.FLAGS_FEATURE_NAME, store)
         stubCore.stubNetworkResponses { request ->
             onRequest()
@@ -87,11 +79,11 @@ internal class ExpireAfterTest {
         // Given
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        advanceClock(fakeExpireAfterMs - 1)
+        core.advanceClock(fakeExpireAfterMs - 1)
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
 
         // When
-        advanceClock(1)
+        core.advanceClock(1)
 
         // Then
         val state = testedClient.state.getCurrentState()
@@ -99,14 +91,14 @@ internal class ExpireAfterTest {
         assertThat(states).doesNotContain(FlagsClientState.Stale)
         assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isFalse()
         assertThat(testedClient.resolve(FLAG_KEY, false).errorCode).isEqualTo(ErrorCode.GENERAL)
-        assertThat(userMessages).anyMatch { it.contains("The flags expired") }
+        assertThat(core.userMessages).anyMatch { it.contains("The flags expired") }
     }
 
     @Test
     fun `M fail the callback W setEvaluationContext() {response arrives past expireAfter}`() {
         // Given
         create(fakeExpireAfterMs)
-        onRequest = { nowMs += fakeExpireAfterMs }
+        onRequest = { core.elapsedRealtimeMs += fakeExpireAfterMs }
         var succeeded = false
         var failure: Throwable? = null
         val callback = object : EvaluationContextCallback {
@@ -139,7 +131,7 @@ internal class ExpireAfterTest {
         var stateDuringFetch: FlagsClientState? = null
         failRequests = true
         onRequest = {
-            advanceClock(fakeExpireAfterMs)
+            core.advanceClock(fakeExpireAfterMs)
             stateDuringFetch = testedClient.state.getCurrentState()
         }
         create(fakeExpireAfterMs, initTimeoutMs = 0L)
@@ -156,7 +148,7 @@ internal class ExpireAfterTest {
         // Given
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        nowMs += fakeExpireAfterMs
+        core.elapsedRealtimeMs += fakeExpireAfterMs
 
         // When
         val value = testedClient.resolveBooleanValue(FLAG_KEY, false)
@@ -172,7 +164,7 @@ internal class ExpireAfterTest {
         // Given
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        advanceClock(fakeExpireAfterMs)
+        core.advanceClock(fakeExpireAfterMs)
 
         // When
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
@@ -180,9 +172,9 @@ internal class ExpireAfterTest {
         // Then
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
         assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isTrue()
-        advanceClock(fakeExpireAfterMs - 1)
+        core.advanceClock(fakeExpireAfterMs - 1)
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
-        advanceClock(1)
+        core.advanceClock(1)
         assertThat(testedClient.state.getCurrentState()).isInstanceOf(FlagsClientState.Error::class.java)
     }
 
@@ -193,7 +185,7 @@ internal class ExpireAfterTest {
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         stubCore.stopFeatures()
-        nowMs += fakeStoredAgeMs
+        core.elapsedRealtimeMs += fakeStoredAgeMs
         failRequests = true
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
@@ -201,7 +193,7 @@ internal class ExpireAfterTest {
         assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isTrue()
 
         // When
-        advanceClock(fakeExpireAfterMs - fakeStoredAgeMs)
+        core.advanceClock(fakeExpireAfterMs - fakeStoredAgeMs)
 
         // Then
         val state = testedClient.state.getCurrentState()
@@ -216,7 +208,7 @@ internal class ExpireAfterTest {
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
 
         // When
-        advanceClock(fakeExpireAfterMs * 1_000)
+        core.advanceClock(fakeExpireAfterMs * 1_000)
 
         // Then
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
@@ -232,7 +224,7 @@ internal class ExpireAfterTest {
 
         // When
         stubCore.stopFeatures()
-        advanceClock(fakeExpireAfterMs)
+        core.advanceClock(fakeExpireAfterMs)
 
         // Then
         assertThat(states).isEmpty()
@@ -245,7 +237,7 @@ internal class ExpireAfterTest {
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         failRequests = true
-        onRequest = { advanceClock(fakeExpireAfterMs) }
+        onRequest = { core.advanceClock(fakeExpireAfterMs) }
         states.clear()
 
         // When
@@ -264,8 +256,8 @@ internal class ExpireAfterTest {
         val fakeRequestDurationMs = forge.aLong(min = 1L, max = fakeExpireAfterMs / 2)
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        advanceClock(fakeExpireAfterMs - fakeRequestDurationMs)
-        onRequest = { advanceClock(fakeRequestDurationMs) }
+        core.advanceClock(fakeExpireAfterMs - fakeRequestDurationMs)
+        onRequest = { core.advanceClock(fakeRequestDurationMs) }
         states.clear()
 
         // When
@@ -282,14 +274,14 @@ internal class ExpireAfterTest {
         // Given
         val fakeRequestDurationMs = forge.aLong(min = 1L, max = fakeExpireAfterMs / 2)
         create(fakeExpireAfterMs)
-        onRequest = { nowMs += fakeRequestDurationMs }
+        onRequest = { core.elapsedRealtimeMs += fakeRequestDurationMs }
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         onRequest = {}
-        advanceClock(fakeExpireAfterMs - fakeRequestDurationMs - 1)
+        core.advanceClock(fakeExpireAfterMs - fakeRequestDurationMs - 1)
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
 
         // When
-        advanceClock(1)
+        core.advanceClock(1)
 
         // Then
         assertThat(testedClient.state.getCurrentState().isExpiredError()).isTrue()
@@ -300,18 +292,18 @@ internal class ExpireAfterTest {
         // Given
         val fakeRequestDurationMs = forge.aLong(min = 1L, max = fakeExpireAfterMs / 2)
         create(fakeExpireAfterMs)
-        onRequest = { nowMs += fakeRequestDurationMs }
+        onRequest = { core.elapsedRealtimeMs += fakeRequestDurationMs }
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         onRequest = {}
         stubCore.stopFeatures()
         failRequests = true
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        advanceClock(fakeExpireAfterMs - fakeRequestDurationMs - 1)
+        core.advanceClock(fakeExpireAfterMs - fakeRequestDurationMs - 1)
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
 
         // When
-        advanceClock(1)
+        core.advanceClock(1)
 
         // Then
         assertThat(testedClient.state.getCurrentState().isExpiredError()).isTrue()
@@ -322,10 +314,10 @@ internal class ExpireAfterTest {
         // Given
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        wallOffsetMs = -10 * fakeExpireAfterMs
+        core.deviceClockOffsetMs = -10 * fakeExpireAfterMs
 
         // When
-        advanceClock(fakeExpireAfterMs)
+        core.advanceClock(fakeExpireAfterMs)
 
         // Then
         assertThat(testedClient.state.getCurrentState().isExpiredError()).isTrue()
@@ -338,11 +330,11 @@ internal class ExpireAfterTest {
         val fakeRefreshAfterMs = forge.aLong(min = 1L, max = fakeExpireAfterMs)
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        advanceClock(fakeRefreshAfterMs)
+        core.advanceClock(fakeRefreshAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
 
         // When
-        advanceClock(fakeExpireAfterMs - 1)
+        core.advanceClock(fakeExpireAfterMs - 1)
 
         // Then
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
@@ -373,10 +365,10 @@ internal class ExpireAfterTest {
         assertThat(testedClient.resolve(FLAG_KEY, false).reason).isEqualTo(ResolutionReason.TARGETING_MATCH)
 
         // When
-        advanceClock(fakeExpireAfterMs / 2)
+        core.advanceClock(fakeExpireAfterMs / 2)
         val staleDetails = testedClient.resolve(FLAG_KEY, false)
         val staleState = testedClient.state.getCurrentState()
-        advanceClock(fakeExpireAfterMs - fakeExpireAfterMs / 2)
+        core.advanceClock(fakeExpireAfterMs - fakeExpireAfterMs / 2)
 
         // Then
         assertThat(staleDetails.value).isTrue()
@@ -393,7 +385,7 @@ internal class ExpireAfterTest {
         // Given
         create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        nowMs += fakeExpireAfterMs
+        core.elapsedRealtimeMs += fakeExpireAfterMs
 
         // When
         val reasons = List(3) { testedClient.resolve(FLAG_KEY, false).reason }
@@ -402,7 +394,7 @@ internal class ExpireAfterTest {
         assertThat(reasons).containsOnly(ResolutionReason.STALE)
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
         assertThat(states.count { it == FlagsClientState.Stale }).isEqualTo(1)
-        assertThat(userMessages.count { it.contains("Flags reached `staleAfter`") }).isEqualTo(1)
+        assertThat(core.userMessages.count { it.contains("Flags reached `staleAfter`") }).isEqualTo(1)
     }
 
     @Test
@@ -412,19 +404,19 @@ internal class ExpireAfterTest {
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
 
         // When
-        advanceClock(fakeExpireAfterMs)
+        core.advanceClock(fakeExpireAfterMs)
 
         // Then
         assertThat(states).doesNotContain(FlagsClientState.Stale)
         assertThat(testedClient.state.getCurrentState().isExpiredError()).isTrue()
-        assertThat(userMessages.count { it.contains("`staleAfter` is not less than `expireAfter`") }).isEqualTo(1)
+        assertThat(core.userMessages.count { it.contains("`staleAfter` is not less than `expireAfter`") }).isEqualTo(1)
     }
 
     @Test
     fun `M succeed as Stale W setEvaluationContext() {response arrives past staleAfter}`() {
         // Given
         create(expireAfterMs = fakeExpireAfterMs * 2, staleAfterMs = fakeExpireAfterMs)
-        onRequest = { nowMs += fakeExpireAfterMs }
+        onRequest = { core.elapsedRealtimeMs += fakeExpireAfterMs }
         var succeeded = false
         val callback = object : EvaluationContextCallback {
             override fun onSuccess() {
@@ -464,7 +456,7 @@ internal class ExpireAfterTest {
         // Given
         create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        advanceClock(fakeExpireAfterMs)
+        core.advanceClock(fakeExpireAfterMs)
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
 
         // When
@@ -483,7 +475,7 @@ internal class ExpireAfterTest {
         var stateDuringFetch: FlagsClientState? = null
         var reasonDuringFetch: ResolutionReason? = null
         onRequest = {
-            advanceClock(fakeExpireAfterMs)
+            core.advanceClock(fakeExpireAfterMs)
             reasonDuringFetch = testedClient.resolve(FLAG_KEY, false).reason
             stateDuringFetch = testedClient.state.getCurrentState()
         }
@@ -508,7 +500,7 @@ internal class ExpireAfterTest {
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         stubCore.stopFeatures()
-        nowMs += fakeExpireAfterMs
+        core.elapsedRealtimeMs += fakeExpireAfterMs
         create(fakeExpireAfterMs)
 
         // When
@@ -526,7 +518,7 @@ internal class ExpireAfterTest {
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         stubCore.stopFeatures()
-        nowMs += fakeExpireAfterMs
+        core.elapsedRealtimeMs += fakeExpireAfterMs
         create(fakeExpireAfterMs)
         states.clear()
         var errorCodeDuringFetch: ErrorCode? = null
@@ -548,7 +540,7 @@ internal class ExpireAfterTest {
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         stubCore.stopFeatures()
-        nowMs += fakeExpireAfterMs
+        core.elapsedRealtimeMs += fakeExpireAfterMs
         create(fakeExpireAfterMs, initTimeoutMs = 0L)
         var stateDuringFetch: FlagsClientState? = null
         onRequest = { stateDuringFetch = testedClient.state.getCurrentState() }
@@ -566,7 +558,7 @@ internal class ExpireAfterTest {
         create(fakeExpireAfterMs)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         stubCore.stopFeatures()
-        nowMs += fakeExpireAfterMs
+        core.elapsedRealtimeMs += fakeExpireAfterMs
         create(fakeExpireAfterMs, initTimeoutMs = 0L)
         failRequests = true
         testedClient.setEvaluationContext(EvaluationContext(OTHER_TARGETING_KEY), null)
@@ -588,7 +580,7 @@ internal class ExpireAfterTest {
         stubCore.stopFeatures()
         states.clear()
         create(expireAfterMs = fakeExpireAfterMs * 2, initTimeoutMs = 1_000L, staleAfterMs = fakeExpireAfterMs)
-        onRequest = { advanceClock(fakeExpireAfterMs) }
+        onRequest = { core.advanceClock(fakeExpireAfterMs) }
 
         // When
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
@@ -596,7 +588,7 @@ internal class ExpireAfterTest {
         // Then
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
         assertThat(states.count { it == FlagsClientState.Stale }).isEqualTo(1)
-        assertThat(userMessages.count { it.contains("staleAfter") }).isEqualTo(1)
+        assertThat(core.userMessages.count { it.contains("staleAfter") }).isEqualTo(1)
     }
 
     @Test
@@ -604,7 +596,7 @@ internal class ExpireAfterTest {
         // Given
         create(fakeExpireAfterMs, initTimeoutMs = 0L)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        advanceClock(fakeExpireAfterMs)
+        core.advanceClock(fakeExpireAfterMs)
         states.clear()
         var stateDuringFetch: FlagsClientState? = null
         onRequest = {
@@ -624,17 +616,17 @@ internal class ExpireAfterTest {
     fun `M log the expiry once per episode W setEvaluationContext() {responses arrive past expireAfter}`() {
         // Given
         create(fakeExpireAfterMs)
-        onRequest = { nowMs += fakeExpireAfterMs }
+        onRequest = { core.elapsedRealtimeMs += fakeExpireAfterMs }
 
         // When
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         onRequest = {}
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        advanceClock(fakeExpireAfterMs)
+        core.advanceClock(fakeExpireAfterMs)
 
         // Then
-        assertThat(userMessages.count { it.startsWith("The flags expired") }).isEqualTo(2)
+        assertThat(core.userMessages.count { it.startsWith("The flags expired") }).isEqualTo(2)
     }
 
     @Test
@@ -645,53 +637,18 @@ internal class ExpireAfterTest {
         failRequests = true
         testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
         states.clear()
-        userMessages.clear()
+        core.userMessages.clear()
 
         // When
-        advanceClock(fakeExpireAfterMs)
+        core.advanceClock(fakeExpireAfterMs)
         testedClient.resolveBooleanValue(FLAG_KEY, false)
 
         // Then
         assertThat(states).isEmpty()
-        assertThat(userMessages.count { it.contains("staleAfter") }).isEqualTo(1)
-    }
-
-    private fun advanceClock(deltaMs: Long) {
-        nowMs += deltaMs
-        scheduledExecutors.toList().forEach { it.runDueTasks() }
+        assertThat(core.userMessages.count { it.contains("staleAfter") }).isEqualTo(1)
     }
 
     private fun create(expireAfterMs: Long?, initTimeoutMs: Long? = null, staleAfterMs: Long? = null) {
-        val core = object : InternalSdkCore by stubCore {
-            override val internalLogger: InternalLogger = object : InternalLogger by stubCore.internalLogger {
-                override fun log(
-                    level: InternalLogger.Level,
-                    target: InternalLogger.Target,
-                    messageBuilder: () -> String,
-                    throwable: Throwable?,
-                    onlyOnce: Boolean,
-                    additionalProperties: Map<String, Any?>?
-                ) {
-                    if (target == InternalLogger.Target.USER) userMessages += messageBuilder()
-                    stubCore.internalLogger.log(
-                        level,
-                        target,
-                        messageBuilder,
-                        throwable,
-                        onlyOnce,
-                        additionalProperties
-                    )
-                }
-            }
-
-            override val timeProvider = object : TimeProvider by stubCore.timeProvider {
-                override fun getDeviceTimestampMillis() = nowMs + wallOffsetMs
-                override fun getDeviceElapsedRealtimeMillis() = nowMs
-            }
-
-            override fun createScheduledExecutorService(executorContext: String): ScheduledExecutorService =
-                StubScheduledExecutorService(executorContext) { nowMs }.also { scheduledExecutors += it }
-        }
         val builder = FlagsConfiguration.Builder().trackExposures(false).trackEvaluations(false)
             .rumIntegrationEnabled(false).useCustomFlagEndpoint(ENDPOINT)
         expireAfterMs?.let { builder.expireAfter(it) }
