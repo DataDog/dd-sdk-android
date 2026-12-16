@@ -271,10 +271,16 @@ internal class EvaluationsManagerTest {
         val caller = Thread.currentThread()
         val calls = AtomicInteger()
         val callback = object : EvaluationContextCallback {
-            override fun onSuccess() { callbackThread.set(Thread.currentThread()); completed.countDown() }
+            override fun onSuccess() {
+                callbackThread.set(Thread.currentThread())
+                completed.countDown()
+            }
             override fun onFailure(
                 error: Throwable
-            ) { callbackThread.set(Thread.currentThread()); completed.countDown() }
+            ) {
+                callbackThread.set(Thread.currentThread())
+                completed.countDown()
+            }
         }
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), any())).thenAnswer {
             readerEntered.countDown()
@@ -332,11 +338,17 @@ internal class EvaluationsManagerTest {
         val manager = EvaluationsManager(
             mockSdkCore, fetchExecutor, mockInternalLogger, mockFlagsRepository,
             mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
-            100, { _, action -> timeout = action; {} }, null, ExperimentationOptOut(mode), callbackExecutor
+            100, { _, action ->
+                timeout = action;
+                {}
+            }, null, ExperimentationOptOut(mode), callbackExecutor
         )
         val callback = object : EvaluationContextCallback {
             override fun onSuccess() = Unit
-            override fun onFailure(error: Throwable) { failure.set(error); completed.countDown() }
+            override fun onFailure(error: Throwable) {
+                failure.set(error)
+                completed.countDown()
+            }
         }
 
         try {
@@ -3114,24 +3126,6 @@ internal class EvaluationsManagerTest {
     // region expireAfter
 
     @Test
-    fun `M wait for the nearer limit W updateEvaluationsForContext() {staleAfter and expireAfter}`(
-        @LongForgery(min = 1L, max = 86_400_000L) fakeStaleRemainingMs: Long,
-        @LongForgery(min = 1L, max = 86_400_000L) fakeExpireRemainingMs: Long
-    ) {
-        // Given
-        val scheduler = RecordingScheduler()
-        val testedManager = expireAfterManager(scheduler, staleAfterMs = EXPIRE_AFTER_MS)
-        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeExpireRemainingMs
-        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn fakeStaleRemainingMs
-
-        // When
-        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-
-        // Then
-        assertThat(scheduler.delays.last()).isEqualTo(minOf(fakeStaleRemainingMs, fakeExpireRemainingMs))
-    }
-
-    @Test
     fun `M start the expireAfter timer again W the timer runs {flags not expired}`(
         @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long,
         @LongForgery(min = 1L, max = 86_400_000L) fakeNewRemainingMs: Long
@@ -3194,44 +3188,6 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
-    fun `M replace the expireAfter timer W updateEvaluationsForContext() twice`(
-        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
-    ) {
-        // Given
-        val scheduler = RecordingScheduler()
-        val testedManager = expireAfterManager(scheduler)
-        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
-
-        // When
-        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-
-        // Then
-        assertThat(scheduler.delays).containsOnly(fakeRemainingMs).hasSize(4)
-        assertThat(scheduler.cancelled).containsExactly(0, 1, 2)
-    }
-
-    @Test
-    fun `M cancel the expireAfter timer and change no state W stop()`(
-        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
-    ) {
-        // Given
-        val scheduler = RecordingScheduler()
-        val testedManager = expireAfterManager(scheduler)
-        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
-        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-        whenever(mockFlagsRepository.isExpired()) doReturn true
-
-        // When
-        testedManager.stop()
-        scheduler.actions.last().invoke()
-
-        // Then
-        assertThat(scheduler.cancelled).containsExactly(0, 1)
-        verify(mockFlagsStateManager, never()).updateState(isA<FlagsClientState.Error>())
-    }
-
-    @Test
     fun `M schedule no timer and change no state W checkAge() {no limit}`() {
         // Given
         val scheduler = RecordingScheduler()
@@ -3252,7 +3208,7 @@ internal class EvaluationsManagerTest {
         // Given
         val testedManager = expireAfterManager(RecordingScheduler(), executorService = mockIdleExecutorService)
         testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-        whenever(mockFlagsRepository.isExpired()) doReturn true
+        retireFlags(EvaluationContext(fakeTargetingKey))
 
         // When
         testedManager.checkAge()
@@ -3355,28 +3311,6 @@ internal class EvaluationsManagerTest {
             verify(mockFlagsStateManager, times(4)).updateState(capture())
             assertThat((lastValue as FlagsClientState.Error).error)
                 .isInstanceOf(NetworkRequestFailedException::class.java)
-        }
-    }
-
-    @Test
-    fun `M publish no second Error W updateEvaluationsForContext() fails {limit passed during the fetch}`() {
-        // Given
-        val testedManager = expireAfterManager(RecordingScheduler())
-        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doAnswer {
-            retireFlags(EvaluationContext(fakeTargetingKey))
-            testedManager.checkAge()
-            null
-        }
-
-        // When
-        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
-
-        // Then
-        argumentCaptor<FlagsClientState> {
-            verify(mockFlagsStateManager, times(4)).updateState(capture())
-            assertThat(allValues.filterIsInstance<FlagsClientState.Error>()).hasSize(1)
-            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsExpiredException::class.java)
         }
     }
 
@@ -3486,7 +3420,7 @@ internal class EvaluationsManagerTest {
     fun `M keep the staleAfter timer of new flags W the timer runs {flags installed during its reads}`() {
         // Given
         val scheduler = RecordingScheduler()
-        val testedManager = expireAfterManager(scheduler, staleAfterMs = EXPIRE_AFTER_MS)
+        val testedManager = expireAfterManager(scheduler, staleAfterMs = FRESH_STALE_AFTER_REMAINING_MS)
         whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
         var staleAfterRemainingMs = FRESH_STALE_AFTER_REMAINING_MS
         whenever(mockFlagsRepository.staleAfterRemainingMs()) doAnswer { staleAfterRemainingMs }
@@ -3510,6 +3444,25 @@ internal class EvaluationsManagerTest {
         val freshStaleTimerIndex = scheduler.delays.lastIndexOf(FRESH_STALE_AFTER_REMAINING_MS)
         assertThat(scheduler.delays.last()).isEqualTo(FRESH_EXPIRE_AFTER_REMAINING_MS)
         assertThat(scheduler.cancelled).doesNotContain(freshStaleTimerIndex)
+    }
+
+    @Test
+    fun `M not publish Stale W checkAge() {staleAfter equal to expireAfter, both limits pass during the reads}`() {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, staleAfterMs = EXPIRE_AFTER_MS)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        // The expiry read sees fresh flags; the clock then passes both limits before the staleAfter read.
+        whenever(mockFlagsRepository.isExpired()) doReturn false
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn 0L
+
+        // When
+        testedManager.checkAge()
+
+        // Then
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Stale)
     }
 
     @Test

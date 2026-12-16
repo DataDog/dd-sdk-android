@@ -11,9 +11,6 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     alias(libs.plugins.composeCompilerPlugin)
@@ -25,6 +22,7 @@ plugins {
     id("org.jetbrains.dokka-javadoc")
 
     // Analysis tools
+    id("ktlint")
     id("detekt-conventions")
 
     // Tests

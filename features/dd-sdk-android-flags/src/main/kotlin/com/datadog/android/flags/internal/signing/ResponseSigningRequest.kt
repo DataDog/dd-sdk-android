@@ -9,7 +9,11 @@ package com.datadog.android.flags.internal.signing
 import com.datadog.android.flags.internal.signing.rfc9421.ResponseSigningV1
 import com.datadog.android.flags.internal.signing.rfc9421.SfBareItem
 import com.datadog.android.flags.internal.signing.rfc9421.SfMember
+import com.datadog.android.flags.internal.signing.rfc9421.SigningCheckException
 import com.datadog.android.flags.internal.signing.rfc9421.StructuredFields
+import com.datadog.android.flags.internal.signing.rfc9421.v1Check
+import com.datadog.android.flags.internal.signing.rfc9421.v1Failure
+import okio.ByteString.Companion.toByteString
 import okhttp3.Request
 import okio.Buffer
 import java.io.IOException
@@ -46,14 +50,14 @@ internal object ResponseSigningRequest {
      */
     fun prepare(original: Request, nonce: String, signingHeader: String? = null): Request {
         val url = original.url
-        signingCheck(
+        v1Check(
             original.method == "POST" && url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
                 url.fragment == null,
             ResponseSigningV1.REQUEST_SHAPE
         )
         val body = requestBody(original)
-        signingCheck(body.size <= ResponseSigningV1.MAX_REQUEST_BYTES, ResponseSigningV1.REQUEST_SHAPE)
-        val digest = body.signingBytes().sha256().base64()
+        v1Check(body.size <= ResponseSigningV1.MAX_REQUEST_BYTES, ResponseSigningV1.REQUEST_SHAPE)
+        val digest = body.toByteString().sha256().base64()
 
         // The caller handles IllegalStateException as an unsupported request.
         @Suppress("UnsafeThirdPartyFunctionCall")
@@ -83,7 +87,7 @@ internal object ResponseSigningRequest {
         try {
             request.body?.writeTo(body)
         } catch (_: IOException) {
-            signingFailure(ResponseSigningV1.REQUEST_SHAPE)
+            v1Failure(ResponseSigningV1.REQUEST_SHAPE)
         }
         return body.signingBytes()
     }
@@ -112,5 +116,5 @@ internal object ResponseSigningRequest {
 internal fun Buffer.signingBytes(rule: String = ResponseSigningV1.REQUEST_SHAPE): ByteArray = try {
     readByteArray()
 } catch (_: IOException) {
-    signingFailure(rule)
+    v1Failure(rule)
 }

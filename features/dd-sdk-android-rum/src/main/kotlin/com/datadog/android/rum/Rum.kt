@@ -118,6 +118,12 @@ object Rum {
         //  `GlobalRumMonitor`) it is impossible to break cycle dependency.
         rumMonitor.start()
 
+        // A cross-platform SDK that reports the first frame itself needs the app start sent here:
+        // it goes through GlobalRumMonitor, so it must come after registerIfAbsent(), and it must
+        // follow SdkInit so the session exists when the ApplicationLaunch view starts. Otherwise the
+        // session starting on the app start would recreate that view at the SDK init time.
+        rumFeature.sendManualAppStartEvent()
+
         // Reported here and not in RumFeature.onInitialize: telemetry events are dropped while the
         // global RUM monitor is not registered yet (see RumFeature.handleTelemetryEvent).
         if (rumConfiguration.featureConfiguration.isTimeseriesConfigured()) {

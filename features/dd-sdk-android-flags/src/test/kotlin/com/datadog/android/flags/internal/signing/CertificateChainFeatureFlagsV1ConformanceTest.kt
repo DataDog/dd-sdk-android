@@ -44,7 +44,7 @@ internal class CertificateChainFeatureFlagsV1ConformanceTest {
                 val result = verify(case)
 
                 // Then
-                assertThat((result as? ChainResult.Rejected)?.rule).describedAs(id).isEqualTo(wantRule)
+                assertThat((result as? ChainResult.Rejected)?.rule?.code).describedAs(id).isEqualTo(wantRule)
                 assertThat((result as? ChainResult.Rejected)?.reason?.code).describedAs(id)
                     .isEqualTo(wantRule?.let { sdkReason(it) })
             }
@@ -59,12 +59,12 @@ internal class CertificateChainFeatureFlagsV1ConformanceTest {
         else -> "invalid-certificate"
     }
 
-    private fun verify(case: JsonObject): ChainResult = CertificateChainVerifier().verifyChain(
+    private fun verify(case: JsonObject): ChainResult = CertificateChainVerifier(TEST_PROVIDER).verifyChain(
         leaf = bytes(case["leaf_b64"].asString),
         intermediates = case.getAsJsonArray("intermediates_b64").map { bytes(it.asString) },
         environment = ResponseSigningEnvironment(
             origin = null,
-            roots = listOf(case["root_b64"].asString),
+            roots = listOf(testRoot(case["root_b64"].asString)),
             leafHost = "ff-cdn." + case["site"].asString
         ),
         now = case["now"].asLong,
@@ -91,8 +91,8 @@ internal class CertificateChainFeatureFlagsV1ConformanceTest {
     private companion object {
         const val FOLDER = "response-signing-feature-flags-v1"
         const val GROUP_COUNT = 10
-        const val CASE_COUNT = 1135
-        const val ACCEPT_COUNT = 190
+        const val CASE_COUNT = 1152
+        const val ACCEPT_COUNT = 210
         const val PROFILE = "feature-flags-v1"
         const val SIGNATURE_RULE_PREFIX = "signature-"
     }

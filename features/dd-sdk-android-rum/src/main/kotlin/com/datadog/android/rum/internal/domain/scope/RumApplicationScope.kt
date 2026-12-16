@@ -238,7 +238,8 @@ internal class RumApplicationScope(
                 val startViewEvent = RumRawEvent.StartView(
                     key = it.key,
                     attributes = it.attributes,
-                    eventTime = Time.now(sdkCore.timeProvider)
+                    eventTime = Time.now(sdkCore.timeProvider),
+                    instrumentationType = it.instrumentationType
                 )
                 newSession.handleEvent(startViewEvent, datadogContext, writeScope, writer)
             }

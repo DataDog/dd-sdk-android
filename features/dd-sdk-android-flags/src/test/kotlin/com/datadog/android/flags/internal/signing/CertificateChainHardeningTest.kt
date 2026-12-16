@@ -35,41 +35,35 @@ internal class CertificateChainHardeningTest {
     @AfterEach
     fun `tear down`() {
         Security.removeProvider(AcceptAllProvider.NAME)
-        Security.removeProvider(BrokenProvider.NAME)
     }
 
     // region crypto provider
 
     @Test
-    fun `M use the pinned provider W SigningProvider {desktop JVM}`() {
-        // When / Then
-        assertThat(SigningProvider.get(SigningProvider.defaultName).name).isEqualTo(SigningProvider.JVM)
-    }
-
-    @Test
-    fun `M fail closed W verifyChain() {pinned provider missing}`() {
+    fun `M fail closed W verifyChain() {provider without P-256 ECDSA}`() {
         // When
-        val result = verify(CertificateChainVerifier("MissingProvider"), base.leaf, base.chain)
+        val result = verify(CertificateChainVerifier(EmptyProvider()), base.leaf, base.chain)
 
         // Then
         check(result is ChainResult.Rejected) { "Expected a rejected chain" }
         assertThat(result.reason).isEqualTo(SigningFailureReason.UNAVAILABLE_CRYPTO)
-        assertThat(result.rule).isEqualTo(CertificateChainVerifier.CRYPTO_PROVIDER)
+        assertThat(result.rule).isEqualTo(SigningRule.CRYPTO_PROVIDER)
     }
 
     @Test
     fun `M ignore a provider at position 1 W verifyChain() {provider accepts every signature}`() {
         // Given
+        // The one global registration in this class: a provider at position 1 must not be used.
         Security.insertProviderAt(AcceptAllProvider(), 1)
         val tampered = withSignature(base.leaf, BigInteger.ONE, BigInteger.ONE)
 
         // When
-        val valid = verify(CertificateChainVerifier(), base.leaf, base.chain)
-        val rejected = verify(CertificateChainVerifier(), tampered, base.chain)
+        val valid = verify(CertificateChainVerifier(TEST_PROVIDER), base.leaf, base.chain)
+        val rejected = verify(CertificateChainVerifier(TEST_PROVIDER), tampered, base.chain)
 
         // Then
         assertThat(valid).isInstanceOf(ChainResult.Verified::class.java)
-        assertThat((rejected as? ChainResult.Rejected)?.rule).isEqualTo(CertificateChainVerifier.CHAIN_LINK)
+        assertThat((rejected as? ChainResult.Rejected)?.rule).isEqualTo(SigningRule.CHAIN_LINK)
     }
 
     // endregion
@@ -84,19 +78,18 @@ internal class CertificateChainHardeningTest {
         val intermediate = withSignature(base.chain[0], maximum, BigInteger.ONE)
 
         // When
-        val leafResult = verify(CertificateChainVerifier(), leaf, base.chain)
-        val intermediateResult = verify(CertificateChainVerifier(), base.leaf, listOf(intermediate))
+        val leafResult = verify(CertificateChainVerifier(TEST_PROVIDER), leaf, base.chain)
+        val intermediateResult = verify(CertificateChainVerifier(TEST_PROVIDER), base.leaf, listOf(intermediate))
 
         // Then
-        assertThat((leafResult as? ChainResult.Rejected)?.rule).isEqualTo(CertificateChainVerifier.CHAIN_LINK)
-        assertThat((intermediateResult as? ChainResult.Rejected)?.rule).isEqualTo(CertificateChainVerifier.CHAIN_ROOT)
+        assertThat((leafResult as? ChainResult.Rejected)?.rule).isEqualTo(SigningRule.CHAIN_LINK)
+        assertThat((intermediateResult as? ChainResult.Rejected)?.rule).isEqualTo(SigningRule.CHAIN_ROOT)
     }
 
     @Test
     fun `M reject W verifyChain() {certificate signature r = n, provider accepts every signature}`() {
         // Given
-        Security.addProvider(AcceptAllProvider())
-        val verifier = CertificateChainVerifier(AcceptAllProvider.NAME)
+        val verifier = CertificateChainVerifier(AcceptAllProvider())
         val leafAtOrder = withSignature(base.leaf, P256_ORDER, BigInteger.ONE)
         val leafBelowOrder = withSignature(base.leaf, P256_ORDER - BigInteger.ONE, BigInteger.ONE)
 
@@ -105,17 +98,14 @@ internal class CertificateChainHardeningTest {
         val accepted = verify(verifier, leafBelowOrder, base.chain)
 
         // Then
-        assertThat((rejected as? ChainResult.Rejected)?.rule).isEqualTo(CertificateChainVerifier.CHAIN_LINK)
+        assertThat((rejected as? ChainResult.Rejected)?.rule).isEqualTo(SigningRule.CHAIN_LINK)
         assertThat(accepted).isInstanceOf(ChainResult.Verified::class.java)
     }
 
     @Test
     fun `M propagate a programming error W verifyChain() {provider throws IllegalStateException}`() {
-        // Given
-        Security.addProvider(BrokenProvider())
-
         // When / Then
-        assertThatThrownBy { verify(CertificateChainVerifier(BrokenProvider.NAME), base.leaf, base.chain) }
+        assertThatThrownBy { verify(CertificateChainVerifier(BrokenProvider()), base.leaf, base.chain) }
             .isInstanceOf(IllegalStateException::class.java)
     }
 
@@ -144,10 +134,11 @@ internal class CertificateChainHardeningTest {
         val (leaf, chain) = base
 
         // When
-        val result = verify(CertificateChainVerifier(), leaf, listOf(chain[0] + byteArrayOf(0)) + chain.drop(1))
+        val chainWithTrailingByte = listOf(chain[0] + byteArrayOf(0)) + chain.drop(1)
+        val result = verify(CertificateChainVerifier(TEST_PROVIDER), leaf, chainWithTrailingByte)
 
         // Then
-        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(CertificateChainVerifier.CERTIFICATE_ENCODING)
+        assertThat((result as? ChainResult.Rejected)?.rule).isEqualTo(SigningRule.CERTIFICATE_ENCODING)
     }
 
     @Test
@@ -226,20 +217,63 @@ internal class CertificateChainHardeningTest {
             .isInstanceOf(SigningCheckException::class.java)
     }
 
+    @Test
+    fun `M fail only with SigningCheckException W SigningDer read() {every prefix, bit flip and random input}`() {
+        // Given
+        val (leaf, chain) = base
+        val certificates = listOf(leaf) + chain
+        val random = Random(SEED)
+        val inputs = certificates.flatMap { der -> (0..der.size).map { der.copyOf(it) } } +
+            certificates.flatMap { bitFlips(it).toList() } +
+            List(RANDOM_INPUTS) { ByteArray(random.nextInt(MAX_RANDOM_INPUT_BYTES)).also(random::nextBytes) }
+
+        // When / Then
+        // An index error or any other runtime exception from the reader would fail this test.
+        inputs.forEachIndexed { i, bytes ->
+            try {
+                SigningDer.read(bytes)
+            } catch (_: SigningCheckException) {
+                // The only allowed failure.
+            } catch (e: RuntimeException) {
+                throw AssertionError("input $i (${bytes.size} bytes) threw ${e::class.java.name}", e)
+            }
+        }
+    }
+
+    @Test
+    fun `M return null W DerTime {short, long and random content}`() {
+        // Given
+        val random = Random(SEED)
+        val inputs = (0..GENERALIZED_TIME_INPUT_BYTES).map { size -> ByteArray(size) { '9'.code.toByte() } } +
+            List(RANDOM_INPUTS) { ByteArray(random.nextInt(GENERALIZED_TIME_INPUT_BYTES)).also(random::nextBytes) }
+
+        // When / Then
+        // An exception from the parse would fail this test.
+        inputs.forEachIndexed { i, bytes ->
+            val content = bytes.toString(Charsets.US_ASCII)
+            assertThat(DerTime.utcTime(content)).describedAs("UTCTime input $i").isNull()
+            assertThat(DerTime.generalizedTime(content)).describedAs("GeneralizedTime input $i").isNull()
+        }
+    }
+
     // endregion
 
     // region helpers
 
     // Android has only the Double version constructor, which the JDK deprecates.
     @Suppress("DEPRECATION")
+    private class EmptyProvider : Provider("EmptyTestProvider", 1.0, "Test provider without services")
+
+    // Android has only the Double version constructor, which the JDK deprecates.
+    @Suppress("DEPRECATION")
     private class AcceptAllProvider : Provider(NAME, 1.0, "Test provider that accepts every signature") {
         init {
-            put("Signature.SHA256withECDSA", AcceptAll::class.java.name)
-            put("KeyFactory.EC", SunEcKeyFactory::class.java.name)
+            put("Signature.${SigningAlgorithm.SIGNATURE}", AcceptAll::class.java.name)
+            put("KeyFactory.${SigningAlgorithm.KEY}", SunEcKeyFactory::class.java.name)
         }
 
         class SunEcKeyFactory : KeyFactorySpi() {
-            private val delegate = KeyFactory.getInstance("EC", SigningProvider.JVM)
+            private val delegate = KeyFactory.getInstance(SigningAlgorithm.KEY, TEST_PROVIDER)
             override fun engineGeneratePublic(keySpec: KeySpec?): PublicKey = delegate.generatePublic(keySpec)
             override fun engineGeneratePrivate(keySpec: KeySpec?): PrivateKey = delegate.generatePrivate(keySpec)
             override fun <T : KeySpec?> engineGetKeySpec(key: Key?, keySpec: Class<T>?): T =
@@ -270,8 +304,8 @@ internal class CertificateChainHardeningTest {
     @Suppress("DEPRECATION")
     private class BrokenProvider : Provider(NAME, 1.0, "Test provider whose signature check has a bug") {
         init {
-            put("Signature.SHA256withECDSA", Broken::class.java.name)
-            put("KeyFactory.EC", AcceptAllProvider.SunEcKeyFactory::class.java.name)
+            put("Signature.${SigningAlgorithm.SIGNATURE}", Broken::class.java.name)
+            put("KeyFactory.${SigningAlgorithm.KEY}", AcceptAllProvider.SunEcKeyFactory::class.java.name)
         }
 
         class Broken : SignatureSpi() {
@@ -300,14 +334,14 @@ internal class CertificateChainHardeningTest {
         verifier.verifyChain(
             leaf = leaf,
             intermediates = chain,
-            environment = ResponseSigningEnvironment(null, listOf(baseCase["root_b64"].asString), LEAF_HOST),
+            environment = ResponseSigningEnvironment(null, listOf(testRoot(baseCase["root_b64"].asString)), LEAF_HOST),
             now = baseCase["now"].asLong,
             created = baseCase["created"].asLong,
             expires = baseCase["expires"].asLong
         )
 
     private fun rejects(leaf: ByteArray, chain: List<ByteArray>): Boolean =
-        verify(CertificateChainVerifier(), leaf, chain) is ChainResult.Rejected
+        verify(CertificateChainVerifier(TEST_PROVIDER), leaf, chain) is ChainResult.Rejected
 
     private fun bitFlips(b: ByteArray): Sequence<ByteArray> = sequence {
         for (i in b.indices) {
@@ -338,7 +372,7 @@ internal class CertificateChainHardeningTest {
         val parts = SigningDer.read(cert).sequence()
         fun int(v: BigInteger) = der(0x02, v.toByteArray())
         val sig = der(0x30, int(r) + int(s))
-        return der(0x30, parts[0].encoded + parts[1].encoded + der(0x03, byteArrayOf(0) + sig))
+        return der(0x30, parts[0].encoded() + parts[1].encoded() + der(0x03, byteArrayOf(0) + sig))
     }
 
     private fun der(tag: Int, body: ByteArray): ByteArray {
@@ -354,6 +388,9 @@ internal class CertificateChainHardeningTest {
     private companion object {
         const val SEED = 0x5EED_FFE1L
         const val RANDOM_EDITS = 3000
+        const val RANDOM_INPUTS = 5000
+        const val MAX_RANDOM_INPUT_BYTES = 64
+        const val GENERALIZED_TIME_INPUT_BYTES = 16
         const val LEAF_HOST = "ff-cdn.datad0g.com"
         val P256_ORDER = BigInteger("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 16)
 

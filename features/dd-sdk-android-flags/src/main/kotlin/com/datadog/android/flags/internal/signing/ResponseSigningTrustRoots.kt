@@ -11,13 +11,27 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.ByteString.Companion.decodeBase64
 
 /**
- * One signing environment: the flags endpoint [origin] (`https://` + authority, see
- * [ResponseSigningTrustRoots.origin]), its pinned [roots] (padded base64 DER) and the [leafHost] that one leaf SAN
- * dNSName must equal. A null [origin] admits any origin; only test roots use it.
+ * One pinned root: its padded base64 DER [certificate] and its precomputed [anchor] (see [SigningBytes.anchor]). A
+ * unit test checks that each shipped [anchor] matches its [certificate].
  */
-internal data class ResponseSigningEnvironment(
+internal class PinnedRoot(val certificate: String, val anchor: String) {
+    /**
+     * The parse of [certificate], or null if it is not base64. A root is a build constant, so the SDK parses it once,
+     * on the first verification, and not on each response.
+     */
+    val parse: CertificateParse? by lazy {
+        certificate.decodeBase64()?.toByteArray()?.let { SigningCertificateParser.tryParse(it) }
+    }
+}
+
+/**
+ * One signing environment: the flags endpoint [origin] (`https://` + authority, see
+ * [ResponseSigningTrustRoots.origin]), its pinned [roots] and the [leafHost] that one leaf SAN dNSName must equal. A
+ * null [origin] admits any origin; only test roots use it.
+ */
+internal class ResponseSigningEnvironment(
     val origin: String?,
-    val roots: List<String>,
+    val roots: List<PinnedRoot>,
     val leafHost: String
 )
 
@@ -25,7 +39,9 @@ internal data class ResponseSigningEnvironment(
 internal object ResponseSigningTrustRoots {
 
     /**
-     * `CN=Datadog Customer Signing Root CA - staging`, padded base64 DER.
+     * `CN=Datadog Customer Signing Root CA - staging`, padded base64 DER (DER: the X.690 Distinguished Encoding Rules).
+     * A root CA certificate is public data, not a secret: it holds no private key. The chain verifier pins it outside
+     * the system trust store, so that verifyChain returns a leaf key only for a chain that ends at this root.
      * SHA-256 of the DER: `0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934`.
      * Subject key identifier: `aa5e91e52cdb130d175eed1010a501c0ef45d60d`. Valid from 2026-11-19 to 2036-11-16.
      */
@@ -38,10 +54,17 @@ internal object ResponseSigningTrustRoots {
             "EBClAcDvRdYNMAoGCCqGSM49BAMCA0cAMEQCIC6R3Cx6TgUbrKOr+jG2wvrbmNLt97tVUqEOne3nKrdtAiAXfSsjQefOVfiEFg+5" +
             "G3ksGZzZTkfOPxf0Zl1WOqmrgA=="
 
-    /** The staging flags endpoint. Production has no entry yet. */
+    /** The [SigningBytes.anchor] of [STAGING_ROOT], as the request header sends it. */
+    const val STAGING_ROOT_ANCHOR: String = "3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc="
+
+    /**
+     * The FFE staging flags server, which the SDK calls for [com.datadog.android.DatadogSite.STAGING]. [origin] is
+     * the origin of `DatadogSite.STAGING.getFlagsEndpoint("compute")`; a unit test keeps the two equal. The origin is
+     * a literal on purpose: a pin must not change when the endpoint code changes. Production has no entry yet.
+     */
     val STAGING: ResponseSigningEnvironment = ResponseSigningEnvironment(
-        origin = "https://preview.ff-cdn.datad0g.com",
-        roots = listOf(STAGING_ROOT),
+        origin = "https://compute.ff-cdn.datad0g.com",
+        roots = listOf(PinnedRoot(STAGING_ROOT, STAGING_ROOT_ANCHOR)),
         leafHost = "ff-cdn.datad0g.com"
     )
 
@@ -50,13 +73,9 @@ internal object ResponseSigningTrustRoots {
 
     private const val PROFILE = "feature-flags-v1"
 
-    /** The X.509 position of the SubjectPublicKeyInfo in a v3 TBSCertificate. */
-    private const val TBS_SPKI_INDEX = 6
-
     private val ENVIRONMENTS = listOf(STAGING)
 
     private const val HTTPS_PORT = 443
-    private const val HTTP_PORT = 80
 
     /**
      * The environment of the flags [endpoint] URL, by origin, or null: then signing is not available. Only an https
@@ -65,35 +84,45 @@ internal object ResponseSigningTrustRoots {
     fun environment(endpoint: String?): ResponseSigningEnvironment? {
         val url = endpoint?.toHttpUrlOrNull() ?: return null
         val signable = url.isHttps && url.username.isEmpty() && url.password.isEmpty()
-        return ENVIRONMENTS.firstOrNull { signable && it.origin == origin(url) }
+        // One environment for each pinned flags origin: today one, at most a few. No per-request root work.
+        val origin = if (signable) origin(url) else null
+        return ENVIRONMENTS.firstOrNull { origin != null && it.origin == origin }
     }
 
     /**
      * The [HEADER] value for the flags [endpoint], or null if the endpoint has no environment. It is an RFC 9651
-     * dictionary: `profiles` lists the profile tags, and `anchors` lists the [signingAnchor] of each pinned root, in
+     * dictionary: `profiles` lists the profile tags, and `anchors` lists the [PinnedRoot.anchor] of each pinned root, in
      * pin order. The value is the same for every install of one build. It is not a covered signature component.
      */
     fun header(endpoint: String?): String? = environment(endpoint)?.let { header(it) }
 
-    /** The [HEADER] value of [environment], or null if none of its roots can be read. */
+    /** The [HEADER] value of [environment], or null if it has no root that parses. */
     fun header(environment: ResponseSigningEnvironment): String? {
-        val anchors = environment.roots.mapNotNull { anchor(it) }
-        if (anchors.isEmpty()) return null
-        return "profiles=(\"$PROFILE\"), anchors=(" + anchors.joinToString(" ") { ":$it:" } + ")"
+        val roots = usableRoots(environment)
+        if (roots.isEmpty()) return null
+        return "profiles=(\"$PROFILE\"), anchors=(" + roots.joinToString(" ") { ":${it.anchor}:" } + ")"
     }
 
-    /** The scheme, `://`, the lowercase host (IPv6 in brackets) and the port if it is not the default port. */
+    /**
+     * The roots of [environment] that parse, in pin order. The header and the chain verifier skip the same roots, so
+     * the header never names a root that the verifier cannot use.
+     */
+    fun usableRoots(environment: ResponseSigningEnvironment): List<PinnedRoot> =
+        environment.roots.filter { it.parse is CertificateParse.Parsed }
+
+    /**
+     * The origin of an https [url]: `https://`, the lowercase host (IPv6 in brackets) and the port if it is not 443.
+     * Only an https URL has an environment, so this needs no other scheme.
+     */
     fun origin(url: HttpUrl): String {
         val host = if (url.host.contains(':')) "[${url.host}]" else url.host
-        val defaultPort = if (url.isHttps) HTTPS_PORT else HTTP_PORT
-        return url.scheme + "://" + host + if (url.port == defaultPort) "" else ":${url.port}"
+        return url.scheme + "://" + host + if (url.port == HTTPS_PORT) "" else ":${url.port}"
     }
 
-    private fun anchor(root: String): String? = try {
-        val der = root.decodeBase64()?.toByteArray()
-        val tbs = der?.let { SigningDer.read(it).sequence().firstOrNull()?.sequence() }
-        tbs?.getOrNull(TBS_SPKI_INDEX)?.let { signingAnchor(it.encoded) }
-    } catch (_: SigningCheckException) {
-        null
+    /** The [SigningBytes.anchor] of a padded base64 DER [root], or null if it is not a certificate of the profile. */
+    internal fun anchor(root: String): String? {
+        val der = root.decodeBase64()?.toByteArray() ?: return null
+        val parse = SigningCertificateParser.tryParse(der)
+        return (parse as? CertificateParse.Parsed)?.let { SigningBytes.anchor(it.certificate.spki) }
     }
 }

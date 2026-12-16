@@ -6,12 +6,15 @@
 
 package com.datadog.android.flags.internal.signing.rfc9421
 
+import com.datadog.android.internal.utils.toHexString
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.Request
 import okio.Buffer
 import java.io.IOException
+import java.security.Provider
 import java.security.PublicKey
+import java.security.Security
 
 /**
  * Response signing v1: the FFE profile of RFC 9421 HTTP Message Signatures, from the ffe-system-test-data
@@ -25,9 +28,11 @@ import java.security.PublicKey
  *
  * @param providerName the JCA provider of the signature check (see [DEFAULT_SIGNING_PROVIDER]).
  */
-// Rule numbers and wire sizes are frozen protocol constants.
-@Suppress("MagicNumber", "TooManyFunctions")
+@Suppress("TooManyFunctions")
 internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGNING_PROVIDER) {
+
+    // Read once: the provider list does not change for the life of the process.
+    private val provider: Provider? by lazy { Security.getProvider(providerName) }
 
     /** A covered component: [name] is a derived component (`@status`) or a lowercase field name. */
     data class Component(val name: String, val request: Boolean)
@@ -65,19 +70,19 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
     ): ResponseResult<ParsedProof> = result { parse(request, status, headers, body, nowSeconds) }
 
     /**
-     * Corpus steps 10 and 11, after the chain rules: the response `Content-Digest`, the signature encoding, then the
-     * ECDSA P-256 signature check with [leafPublicKey].
+     * Corpus steps 10 and 11, after the chain rules: the response `x-datadog-feature-flags-content-digest`, the
+     * signature encoding, then the ECDSA P-256 signature check with [leafPublicKey].
      *
      * @param proof the result of [checkResponse].
      * @param leafPublicKey the public key of [ParsedProof.leafCertificate].
      */
     fun verifySignature(proof: ParsedProof, leafPublicKey: PublicKey): ResponseResult<ParsedProof> = result {
-        // Step 10: the response body matches its `Content-Digest`.
+        // Step 10: the response body matches its `x-datadog-feature-flags-content-digest`.
         val digest = digest(proof.digestHeader, RESPONSE_DIGEST_SYNTAX)
         v1Check(digest.contentEquals(proof.bodySha256), RESPONSE_DIGEST)
         val signature = der(proof.signature)
         v1Check(
-            verifySignature(providerName, leafPublicKey, proof.signatureBase.toByteArray(Charsets.US_ASCII), signature),
+            verifySignature(provider, leafPublicKey, proof.signatureBase.toByteArray(Charsets.US_ASCII), signature),
             SIGNATURE_MISMATCH
         )
         proof
@@ -89,17 +94,18 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         ResponseResult.Rejected(reason(exception.rule), exception.rule)
     }
 
+    @Throws(SigningCheckException::class)
     private fun parse(request: Request, status: Int, headers: Headers, body: ByteArray, now: Long): ParsedProof {
         v1Check(body.size <= MAX_RESPONSE_BYTES, RESPONSE_TOO_LARGE)
         val sent = signedRequest(request)
         // Step 2: only a 200 response carries a v1 proof.
-        v1Check(status == 200, RESPONSE_STATUS)
+        v1Check(status == HTTP_OK, RESPONSE_STATUS)
         val proof = proof(headers)
         val covered = covered(proof.input, sent, request)
         val parameters = parameters(proof.input, sent.nonce)
         val leaf = certificateBytes(proof.certificate, CERTIFICATE_BASE64)
         val chain = chain(proof.chain)
-        v1Check(parameters.keyid == leaf.sha256().hex(), PARAMETER_KEYID_RULE)
+        v1Check(parameters.keyid == leaf.sha256().toHexString(), PARAMETER_KEYID_RULE)
         val responseValues = responseValues(covered, request, headers)
         val base = signatureBase(covered, proof.input, request, status, responseValues)
         checkProofWindow(now, parameters.created, parameters.expires)
@@ -119,9 +125,9 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
     // Step 3: proof field syntax, presence and uniqueness (rule 7).
     private fun proof(headers: Headers): Proof {
         val inputs = labelMembers(headers.values(SIGNATURE_INPUT_HEADER), SIGNATURE_INPUT_SYNTAX).map { member ->
-            val inner = member as? SfMember.InnerList
-            v1Check(inner?.items?.all { it.value is SfBareItem.Text } == true, SIGNATURE_INPUT_SYNTAX)
-            inner ?: v1Failure(SIGNATURE_INPUT_SYNTAX)
+            val innerList = member as? SfMember.InnerList
+            v1Check(innerList?.items?.all { it.value is SfBareItem.Text } == true, SIGNATURE_INPUT_SYNTAX)
+            innerList ?: v1Failure(SIGNATURE_INPUT_SYNTAX)
         }
         // Rule 6: the signature member has no parameters.
         val signatures = labelMembers(headers.values(SIGNATURE_HEADER), SIGNATURE_SYNTAX).map { member ->
@@ -174,8 +180,9 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
 
     // An oversized entry is `certificate-size` before any decoding work beyond twice the limit.
     private fun certificateBytes(value: String, rule: String): ByteArray {
-        v1Check(value.length <= ((2 * MAX_CERTIFICATE_BYTES + 2) / 3) * 4, CERTIFICATE_SIZE)
-        val bytes = canonicalBase64(value, 2 * MAX_CERTIFICATE_BYTES, rule)
+        v1Check(value.length <= base64Length(2 * MAX_CERTIFICATE_BYTES), CERTIFICATE_SIZE)
+        // The encoded length rounds up to whole 3-byte groups, so a value of that length can decode to 8,193 bytes.
+        val bytes = canonicalBase64(value, 2 * MAX_CERTIFICATE_BYTES + 2, rule)
         v1Check(bytes.size <= MAX_CERTIFICATE_BYTES, CERTIFICATE_SIZE)
         return bytes
     }
@@ -208,7 +215,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
     ): String {
         val lines = covered.map { component ->
             val value = when {
-                component.name == STATUS -> status.toString().padStart(3, '0')
+                component.name == STATUS -> status.toString().padStart(STATUS_DIGITS, '0')
                 component.name.startsWith('@') -> derived(component.name, request)
                 component.request -> request.headers.values(component.name).firstOrNull()
                 else -> responseValues[component.name]
@@ -230,14 +237,14 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
 
     // Step 11: rule 11. JCA verifies DER on every API level; P1363 is not on all of them.
     private fun der(raw: ByteArray): ByteArray {
-        v1Check(raw.size == 64, SIGNATURE_LENGTH)
+        v1Check(raw.size == 2 * SCALAR_BYTES, SIGNATURE_LENGTH)
         val r = half(raw, 0)
-        val s = half(raw, 32)
+        val s = half(raw, SCALAR_BYTES)
         v1Check(inScalarRange(r) && inScalarRange(s), SIGNATURE_ENCODING)
         // Low-s only, so that each proof has one signature encoding.
         v1Check(signingCompare(s, P256_HALF_N) <= 0, SIGNATURE_HIGH_S)
         val integers = derInteger(r) + derInteger(s)
-        return byteArrayOf(0x30, integers.size.toByte()) + integers
+        return byteArrayOf(DER_SEQUENCE, integers.size.toByte()) + integers
     }
 
     @Suppress("TooManyFunctions") // Request checks and Structured Fields helpers stay together.
@@ -252,12 +259,18 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         const val MINIMUM_LEAF_NOT_BEFORE_HEADER = PREFIX + "minimum-leaf-not-before"
         const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
         const val MAX_REQUEST_BYTES = 1024 * 1024
-        const val MAX_INTERMEDIATES = 3
+        const val MAX_INTERMEDIATES = 6
         const val MAX_CERTIFICATE_BYTES = 4096
         private const val MAX_PROOF_SECONDS = 300L
         private const val MAX_CLOCK_SKEW_SECONDS = 30L
         private const val HTTPS_PORT = 443
         private const val HTTP_PORT = 80
+        private const val HTTP_OK = 200
+        private const val STATUS_DIGITS = 3
+        private const val SHA256_BYTES = 32
+        private const val SCALAR_BYTES = 32
+        private const val DER_SEQUENCE: Byte = 0x30
+        private const val DER_SIGN_BIT = 0x80
         private const val SIGNATURE_INPUT_HEADER = "signature-input"
         private const val SIGNATURE_HEADER = "signature"
         private const val SIGNING_CERTIFICATE_HEADER = PREFIX + "signing-certificate"
@@ -444,13 +457,14 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         }
 
         /** Rule 2 for each component: a string, only the bare `;req` parameter, and a name of the allowed set. */
-        private fun components(inner: SfMember.InnerList, rule: String): List<Component> = inner.items.map { item ->
-            val name = (item.value as? SfBareItem.Text)?.value ?: v1Failure(rule)
-            v1Check(item.parameters.all { it == REQ to SfBareItem.Bool(true) }, rule)
-            val request = item.parameters.isNotEmpty()
-            v1Check(name in (if (request) REQUEST_ALLOWED else RESPONSE_ALLOWED), rule)
-            Component(name, request)
-        }
+        private fun components(innerList: SfMember.InnerList, rule: String): List<Component> =
+            innerList.items.map { item ->
+                val name = (item.value as? SfBareItem.Text)?.value ?: v1Failure(rule)
+                v1Check(item.parameters.all { it == REQ to SfBareItem.Bool(true) }, rule)
+                val request = item.parameters.isNotEmpty()
+                v1Check(name in (if (request) REQUEST_ALLOWED else RESPONSE_ALLOWED), rule)
+                Component(name, request)
+            }
 
         /** Every member `feature-flags` of every field line, in order; a syntax error in any line fails. */
         private fun labelMembers(lines: List<String>, rule: String): List<SfMember> =
@@ -463,11 +477,15 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
             v1Check(members.size == 1 && members[0].first == "sha-256", rule)
             val item = members[0].second as? SfMember.Item
             val bytes = (item?.value as? SfBareItem.Bytes)?.value
-            v1Check(item?.parameters?.isEmpty() == true && bytes?.size == 32, rule)
+            v1Check(item?.parameters?.isEmpty() == true && bytes?.size == SHA256_BYTES, rule)
             return bytes ?: v1Failure(rule)
         }
 
-        /** `@method` as sent, `@authority` as v1, `@path` with its escaping, and `@query` as `?` plus the query. */
+        /**
+         * `@method` as sent, `@authority` as v1, and `@path` and `@query` from the parsed request URL (PROFILE.md):
+         * [HttpUrl] removes dot segments and percent-encodes as the WHATWG URL parser does. `@query` is `?` plus the
+         * query, and `?` alone when the query is empty or absent.
+         */
         private fun derived(name: String, request: Request): String = when (name) {
             METHOD -> request.method
             AUTHORITY -> authority(request.url)
@@ -484,8 +502,12 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         }
 
         private fun requestBody(request: Request): ByteArray {
+            // The request was sent: a one-shot body cannot be written again; a duplex body can still be writing.
+            v1Check(request.body?.let { it.isOneShot() || it.isDuplex() } != true, REQUEST_SHAPE)
             val body = Buffer()
             try {
+                // The SDK builds its body from bytes, so the length is known: reject -1 or an oversized body unread.
+                v1Check(request.body?.contentLength()?.let { it in 0L..MAX_REQUEST_BYTES } != false, REQUEST_SHAPE)
                 request.body?.writeTo(body)
             } catch (exception: IOException) {
                 v1Failure(REQUEST_SHAPE, exception)
@@ -498,7 +520,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
 
         // The two 32-byte halves of a 64-byte raw signature.
         @Suppress("UnsafeThirdPartyFunctionCall") // The caller checks that raw has 64 bytes.
-        private fun half(raw: ByteArray, start: Int): ByteArray = raw.copyOfRange(start, start + 32)
+        private fun half(raw: ByteArray, start: Int): ByteArray = raw.copyOfRange(start, start + SCALAR_BYTES)
 
         /** `1 <= x < n` for a 32-byte big-endian scalar. */
         private fun inScalarRange(value: ByteArray): Boolean =
@@ -510,7 +532,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
             while (start < value.size - 1 && value[start] == 0.toByte()) start++
             @Suppress("UnsafeThirdPartyFunctionCall") // start is in 0 until value.size.
             val magnitude = value.copyOfRange(start, value.size)
-            val content = if (magnitude[0].toInt() and 128 != 0) byteArrayOf(0) + magnitude else magnitude
+            val content = if (magnitude[0].toInt() and DER_SIGN_BIT != 0) byteArrayOf(0) + magnitude else magnitude
             return byteArrayOf(2, content.size.toByte()) + content
         }
     }

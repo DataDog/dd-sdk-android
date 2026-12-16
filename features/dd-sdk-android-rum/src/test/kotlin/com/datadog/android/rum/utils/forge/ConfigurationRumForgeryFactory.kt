@@ -78,7 +78,8 @@ internal class ConfigurationRumForgeryFactory :
             insightsCollector = mock(),
             appStartupActivityPredicate = mock(),
             viewEventWriteConfig = ViewEventWriteConfig.FullViewOnlyAtStart,
-            timeseriesConfiguration = forge.aNullable { TimeseriesConfiguration.DEFAULT }
+            timeseriesConfiguration = forge.aNullable { TimeseriesConfiguration.DEFAULT },
+            reportsAppDisplayInitializedManually = false
         )
     }
 }

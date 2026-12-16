@@ -17,7 +17,6 @@ import com.datadog.android.api.storage.EventType
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.internal.utils.DdTagsUtils
-import com.datadog.android.internal.attributes.LocalAttribute
 import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.heatmaps.HeatmapIdentifierRegistry
 import com.datadog.android.internal.profiling.ProfilerEvent
@@ -82,6 +81,7 @@ internal open class RumViewScope(
     internal val key: RumScopeKey,
     eventTime: Time,
     initialAttributes: Map<String, Any?>,
+    internal val instrumentationType: ViewScopeInstrumentationType?,
     private val viewChangedListener: RumViewChangedListener?,
     internal val firstPartyHostHeaderTypeResolver: FirstPartyHostHeaderTypeResolver,
     internal val cpuVitalMonitor: VitalMonitor,
@@ -157,8 +157,9 @@ internal open class RumViewScope(
 
     // region Vitals Fields
 
+    @Volatile
     private var cpuTicks: Double? = null
-    internal var cpuVitalListener: VitalListener = object : VitalListener {
+    internal val cpuVitalListener: VitalListener = object : VitalListener {
         private var initialTickCount: Double = Double.NaN
         override fun onVitalUpdate(info: VitalInfo) {
             // The CPU Ticks will always grow, as it's the total ticks since the app started
@@ -171,16 +172,18 @@ internal open class RumViewScope(
         }
     }
 
+    @Volatile
     private var lastMemoryInfo: VitalInfo? = null
-    internal var memoryVitalListener: VitalListener = object : VitalListener {
+    internal val memoryVitalListener: VitalListener = object : VitalListener {
         override fun onVitalUpdate(info: VitalInfo) {
             lastMemoryInfo = info
             insightsCollector.onMemoryVital(lastMemoryInfo?.meanValue)
         }
     }
 
+    @Volatile
     private var lastFrameRateInfo: VitalInfo? = null
-    internal var frameRateVitalListener: VitalListener = object : VitalListener {
+    internal val frameRateVitalListener: VitalListener = object : VitalListener {
         override fun onVitalUpdate(info: VitalInfo) {
             lastFrameRateInfo = info
         }
@@ -1724,6 +1727,7 @@ internal open class RumViewScope(
             RumViewInfo(
                 key = key,
                 attributes = viewAttributes.toMap(),
+                instrumentationType = instrumentationType,
                 isActive = isActive()
             )
         )
@@ -1889,7 +1893,7 @@ internal open class RumViewScope(
             val viewEndedMetricDispatcher = ViewEndedMetricDispatcher(
                 viewType = viewType,
                 internalLogger = sdkCore.internalLogger,
-                instrumentationType = event.tryResolveInstrumentationType()
+                instrumentationType = event.instrumentationType
             )
 
             return RumViewScope(
@@ -1899,11 +1903,12 @@ internal open class RumViewScope(
                 event.key,
                 event.eventTime,
                 event.attributes,
-                viewChangedListener,
-                firstPartyHostHeaderTypeResolver,
-                cpuVitalMonitor,
-                memoryVitalMonitor,
-                frameRateVitalMonitor,
+                instrumentationType = event.instrumentationType,
+                viewChangedListener = viewChangedListener,
+                firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
+                cpuVitalMonitor = cpuVitalMonitor,
+                memoryVitalMonitor = memoryVitalMonitor,
+                frameRateVitalMonitor = frameRateVitalMonitor,
                 type = viewType,
                 trackFrustrations = trackFrustrations,
                 sampleRate = sampleRate,
@@ -1940,6 +1945,7 @@ internal open class RumViewScope(
                 eventTime = newEventTime,
                 // note: we carry added view attributes as well.
                 initialAttributes = existing.viewAttributes.toMap(),
+                instrumentationType = existing.instrumentationType,
                 viewChangedListener = existing.viewChangedListener,
                 firstPartyHostHeaderTypeResolver = existing.firstPartyHostHeaderTypeResolver,
                 cpuVitalMonitor = existing.cpuVitalMonitor,
@@ -1977,18 +1983,6 @@ internal open class RumViewScope(
                 max = maxValue,
                 average = meanValue
             )
-        }
-
-        private fun RumRawEvent.StartView.tryResolveInstrumentationType(): ViewScopeInstrumentationType? {
-            // First check for cross-platform string attribute (highest priority)
-            val crossPlatformType = attributes[RumAttributes.INTERNAL_INSTRUMENTATION_TYPE] as? String
-            if (!crossPlatformType.isNullOrBlank()) {
-                return ViewScopeInstrumentationType.Custom.create(crossPlatformType)
-            }
-
-            // Fall back to native enum-based instrumentation type
-            return attributes[LocalAttribute.Key.VIEW_SCOPE_INSTRUMENTATION_TYPE.toString()]
-                as? ViewScopeInstrumentationType
         }
 
         /**

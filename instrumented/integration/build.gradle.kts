@@ -5,24 +5,38 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.CompileSdk
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.java17
 import com.datadog.gradle.config.taskConfig
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.application")
     alias(libs.plugins.composeCompilerPlugin)
     id("datadogBuildConfig")
+
+    // Analysis tools
+    id("ktlint")
 }
 
 android {
 
-    compileSdk = AndroidConfig.TARGET_SDK
+    val integrationCompileSdk = providers.gradleProperty("integrationCompileSdk")
+        .map { raw ->
+            val parts = raw.split(".")
+            require(parts.size in 1..2) {
+                "Invalid integrationCompileSdk '$raw': expected '<major>' or '<major>.<minor>'."
+            }
+            CompileSdk(
+                major = parts[0].toInt(),
+                minor = parts.getOrNull(1)?.toInt()
+            )
+        }
+        .getOrElse(AndroidConfig.COMPILE_SDK)
+    configureCompileSdk(integrationCompileSdk)
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     @Suppress("MagicNumber")
@@ -94,6 +108,7 @@ dependencies {
     implementation(project(":features:dd-sdk-android-logs"))
     implementation(project(":features:dd-sdk-android-trace"))
     implementation(project(":features:dd-sdk-android-rum"))
+    releaseImplementation(project(":features:dd-sdk-android-profiling"))
     implementation(project(":dd-sdk-android-internal"))
     implementation(project(":integrations:dd-sdk-android-okhttp"))
     implementation(project(":integrations:dd-sdk-android-cronet"))

@@ -593,7 +593,7 @@ internal class RumViewScopeTest {
 
         // When
         val result = testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -610,7 +610,7 @@ internal class RumViewScopeTest {
     ) {
         // When
         val result = testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime()),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime(), instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -692,13 +692,13 @@ internal class RumViewScopeTest {
     ) {
         // When
         val result = testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime()),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime(), instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
         )
         val result2 = testedScope.handleEvent(
-            RumRawEvent.StartView(key2, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key2, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -6603,7 +6603,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -6629,7 +6629,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -6658,7 +6658,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -6689,7 +6689,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8153,7 +8153,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8222,7 +8222,7 @@ internal class RumViewScopeTest {
             mockWriter
         )
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8267,7 +8267,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8297,13 +8297,13 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey1, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey1, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
         )
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey2, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey2, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8324,7 +8324,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8384,7 +8384,7 @@ internal class RumViewScopeTest {
             mockWriter
         )
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -11033,6 +11033,7 @@ internal class RumViewScopeTest {
         key = key,
         eventTime = eventTime,
         initialAttributes = initialAttributes,
+        instrumentationType = null,
         viewChangedListener = viewChangedListener,
         firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
         cpuVitalMonitor = cpuVitalMonitor,
@@ -11094,7 +11095,8 @@ internal class RumViewScopeTest {
                     RumRawEvent.StartView(
                         key = fakeKey,
                         attributes = emptyMap(),
-                        eventTime = eventTime
+                        eventTime = eventTime,
+                        instrumentationType = null
                     ),
                     fakeKey
                 )

@@ -222,6 +222,23 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(sorted(sync.read_snapshot(self.consumer / 'signing')), ['SOURCE.json', 'case.json'])
         self.assertEqual(self._run('--verify').returncode, 0)
 
+    def test_only_syncs_the_named_source(self):
+        self._run('--only', 'signing', '--source', str(self.upstream)).check_returncode()
+        self.assertTrue((self.consumer / 'signing' / 'SOURCE.json').is_file())
+        self.assertFalse((self.consumer / 'fixtures').exists())
+        self.assertEqual(self._run('--only', 'signing', '--verify').returncode, 0)
+        result = self._run('--only', 'missing', '--verify')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('names no source', result.stderr)
+
+    def test_only_repeats_to_sync_several_sources(self):
+        self._run('--only', 'signing', '--only', sync.PRECOMPUTED['name'], '--source', str(self.upstream)).check_returncode()
+        self.assertTrue((self.consumer / 'signing' / 'SOURCE.json').is_file())
+        self.assertTrue((self.consumer / 'fixtures' / 'SOURCE.json').is_file())
+        result = self._run('--only', 'signing', '--only', 'missing', '--verify')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('names no source: missing', result.stderr)
+
     def test_rejects_invalid_manifest(self):
         for sources in ([], [{'name': 'x', 'format': 'zip', 'path': 'x/', 'destination': 'x', 'commit': '0' * 40}],
                         [dict(sync.PRECOMPUTED, destination='same', commit='0' * 40),

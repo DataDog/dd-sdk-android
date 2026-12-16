@@ -12,9 +12,11 @@ import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.getFlagsEndpoint
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
+import com.datadog.android.flags.internal.signing.rfc9421.SigningCheckException
 import com.datadog.android.flags.model.EvaluationContext
 import okhttp3.Headers
 import okhttp3.Request
+import okio.ByteString.Companion.toByteString
 import java.io.IOException
 import java.security.ProviderException
 import java.security.SecureRandom
@@ -36,9 +38,11 @@ internal data class ResponseSigningConfiguration(
      * signing is not available. Test roots replace the roots of the site environment and admit any origin.
      */
     fun environment(site: DatadogSite?, customFlagEndpoint: String?): ResponseSigningEnvironment? {
-        val siteEndpoint = site?.getFlagsEndpoint(PrecomputedAssignmentsRequestFactory.PREVIEW_CUSTOMER_DOMAIN)
+        val siteEndpoint = site?.getFlagsEndpoint(PrecomputedAssignmentsRequestFactory.COMPUTE_CUSTOMER_DOMAIN)
         if (testTrustedRoots.isEmpty()) return ResponseSigningTrustRoots.environment(customFlagEndpoint ?: siteEndpoint)
-        return ResponseSigningTrustRoots.environment(siteEndpoint)?.copy(origin = null, roots = testTrustedRoots)
+        val site = ResponseSigningTrustRoots.environment(siteEndpoint) ?: return null
+        val roots = testTrustedRoots.map { PinnedRoot(it, ResponseSigningTrustRoots.anchor(it).orEmpty()) }
+        return ResponseSigningEnvironment(origin = null, roots = roots, leafHost = site.leafHost)
     }
 }
 
@@ -163,7 +167,7 @@ internal class ResponseSigningState(
     fun prepare(original: Request, requestGeneration: Long): Preparation = try {
         val nonce = ByteArray(NONCE_BYTES)
         SecureRandom().nextBytes(nonce)
-        val request = ResponseSigningRequest.prepare(original, nonce.signingBytes().hex(), signingHeader)
+        val request = ResponseSigningRequest.prepare(original, nonce.toByteString().hex(), signingHeader)
         val scope = ResponseSigningVerifier.scope(request)
         admit(requestGeneration) { expectedScope = scope }
         Preparation(request, null)

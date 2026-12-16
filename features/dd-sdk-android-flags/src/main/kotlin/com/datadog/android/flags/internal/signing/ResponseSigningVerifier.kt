@@ -7,16 +7,21 @@
 package com.datadog.android.flags.internal.signing
 
 import com.datadog.android.flags.ResponseSigningFailureReason
+import com.datadog.android.flags.internal.signing.rfc9421.DEFAULT_SIGNING_PROVIDER
 import com.datadog.android.flags.internal.signing.rfc9421.ResponseResult
 import com.datadog.android.flags.internal.signing.rfc9421.ResponseSigningV1
+import com.datadog.android.flags.internal.signing.rfc9421.v1Check
+import com.datadog.android.flags.internal.signing.rfc9421.v1Failure
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.Request
 import okio.Buffer
-import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.toByteString
 import java.io.IOException
+import java.security.Provider
+import java.security.Security
 import java.util.Locale
 
 /**
@@ -47,23 +52,24 @@ internal data class VerifiedResponse(
  * verified responses
  * @param buildFloor unix seconds below which the verifier never moves its clock; production passes [BUILD_FLOOR], and
  * 0 turns it off for fixtures that run at older times
- * @param providerName the JCA provider of the Kotlin checks (see [SigningProvider])
+ * @param providerName the JCA provider of the signature and chain checks, by name (see [DEFAULT_SIGNING_PROVIDER])
  * @param report receives [REVOKED_CERTIFICATE] and [MINIMUM_NOT_BEFORE_IGNORED]
  */
 internal class ResponseSigningVerifier(
     private val environment: ResponseSigningEnvironment,
     private val minimumNotBefore: MinimumNotBeforeStore = InMemoryMinimumNotBeforeStore(),
     private val buildFloor: Long = 0L,
-    providerName: String = SigningProvider.defaultName,
+    providerName: String = DEFAULT_SIGNING_PROVIDER,
     private val report: (String) -> Unit = {}
 ) {
     private val v1 = ResponseSigningV1(providerName)
-    private val chainVerifier = CertificateChainVerifier(providerName)
 
-    // The anchor id of each pinned root that decodes, in pin order.
-    private val anchorIds = environment.roots.mapNotNull { root ->
-        root.decodeBase64()?.toByteArray()?.let { anchorId(it) }
-    }
+    // Resolved once, by name; null fails every verification closed with crypto-provider.
+    private val provider: Provider? = Security.getProvider(providerName)
+    private val chainVerifier = provider?.let { CertificateChainVerifier(it) }
+
+    // The anchor id of each pinned root that decodes, in pin order: the roots of the request header.
+    private val anchorIds = ResponseSigningTrustRoots.usableRoots(environment).map { it.anchor }
 
     /**
      * The proof, or the reason that verification failed; exactly one is set. [rule] is the rule code of the failure,
@@ -89,8 +95,10 @@ internal class ResponseSigningVerifier(
         if (anchorIds.isEmpty() ||
             (environment.origin != null && ResponseSigningTrustRoots.origin(request.url) != environment.origin)
         ) {
-            return rejected(ResponseSigningFailureReason.MISSING_ANCHOR, CertificateChainVerifier.MISSING_ANCHOR)
+            return rejected(ResponseSigningFailureReason.MISSING_ANCHOR, SigningRule.MISSING_ANCHOR.code)
         }
+        val chainVerifier = chainVerifier
+            ?: return rejected(ResponseSigningFailureReason.UNAVAILABLE_CRYPTO, SigningRule.CRYPTO_PROVIDER.code)
         // One clock for every check: the device clock, raised to the build floor and the high-water marks.
         val at = anchorIds.map { effectiveNow(it, now) }.maxOrNull() ?: now
         val proof = when (val result = v1.checkResponse(request, status, headers, body, at)) {
@@ -110,7 +118,7 @@ internal class ResponseSigningVerifier(
         )
         val verified = when (chain) {
             is ChainResult.Verified -> chain
-            is ChainResult.Rejected -> return rejected(reason(chain.reason.code), chain.rule)
+            is ChainResult.Rejected -> return rejected(reason(chain.reason.code), chain.rule.code)
         }
         when (val signature = v1.verifySignature(proof, verified.leafPublicKey)) {
             is ResponseResult.Accepted -> Unit
@@ -192,8 +200,6 @@ internal class ResponseSigningVerifier(
         private const val APPLICATION_ID_HEADER = "dd-application-id"
         private const val CONTENT_TYPE_HEADER = "content-type"
         private const val CAPABILITIES_HEADER = "x-dd-feature-flags-capabilities"
-        private const val VALIDITY_INDEX = 4
-        private const val SPKI_INDEX = 6
 
         // The staging-only x-use-cache is not signed, but it still separates cache scopes.
         private val SCOPE_HEADERS =
@@ -208,7 +214,7 @@ internal class ResponseSigningVerifier(
          * Cache and admission scope; omits the RUM application ID, which each signature still covers. A signed request
          * and the unsigned request that it came from share the scope, so it does not depend on the nonce.
          */
-        fun scope(request: Request): String = scopeTranscript(request).signingBytes().signingBytes().sha256().hex()
+        fun scope(request: Request): String = scopeTranscript(request).readByteString().sha256().hex()
 
         fun unverifiedScope(request: Request): String? = try {
             scope(request)
@@ -229,7 +235,7 @@ internal class ResponseSigningVerifier(
             try {
                 request.body?.writeTo(body)
             } catch (_: IOException) {
-                signingFailure(ResponseSigningV1.REQUEST_SHAPE)
+                v1Failure(ResponseSigningV1.REQUEST_SHAPE)
             }
             val result = Buffer().writeUtf8(SCOPE_DOMAIN).writeByte(0)
             listOf(
@@ -240,19 +246,19 @@ internal class ResponseSigningVerifier(
                 url.encodedQuery?.let { "?$it" } ?: ""
             )
                 .forEach { result.lp(it.toByteArray(Charsets.UTF_8)) }
-            result.write(withoutDiagnostics(body.signingBytes()).signingBytes().sha256())
-            result.write(single(request.headers, "dd-client-token").toByteArray(Charsets.UTF_8).signingBytes().sha256())
+            result.write(withoutDiagnostics(body.signingBytes()).toByteString().sha256())
+            result.write(single(request.headers, "dd-client-token").toByteArray(Charsets.UTF_8).toByteString().sha256())
             SCOPE_HEADERS.filter { it != APPLICATION_ID_HEADER }.forEach { name ->
                 val values = request.headers.values(name)
-                signingCheck(values.size <= 1, ResponseSigningV1.DUPLICATE_REQUEST_HEADER)
+                v1Check(values.size <= 1, ResponseSigningV1.DUPLICATE_REQUEST_HEADER)
                 result.writeByte(if (values.isEmpty()) 0 else 1)
                 if (values.isNotEmpty()) result.lp(values[0].toByteArray(Charsets.UTF_8))
             }
             val authorization = request.headers.values("authorization")
-            signingCheck(authorization.size <= 1, ResponseSigningV1.DUPLICATE_REQUEST_HEADER)
+            v1Check(authorization.size <= 1, ResponseSigningV1.DUPLICATE_REQUEST_HEADER)
             result.writeByte(if (authorization.isEmpty()) 0 else 1)
             if (authorization.isNotEmpty()) {
-                result.write(authorization[0].toByteArray(Charsets.UTF_8).signingBytes().sha256())
+                result.write(authorization[0].toByteArray(Charsets.UTF_8).toByteString().sha256())
             }
             return result
         }
@@ -277,7 +283,7 @@ internal class ResponseSigningVerifier(
 
         private fun single(headers: Headers, name: String): String {
             val values = headers.values(name)
-            signingCheck(values.size == 1, ResponseSigningV1.DUPLICATE_REQUEST_HEADER)
+            v1Check(values.size == 1, ResponseSigningV1.DUPLICATE_REQUEST_HEADER)
             return values[0]
         }
 
@@ -285,17 +291,9 @@ internal class ResponseSigningVerifier(
         private fun seconds(value: String): Long? =
             value.takeIf { it.matches(SECONDS) }?.toLongOrNull()?.takeIf { it <= MAX_SAFE_INTEGER }
 
-        // The anchor id of a root, as [CertificateChainVerifier] reports it; null for a root that does not decode.
-        private fun anchorId(root: ByteArray): String? = try {
-            signingAnchor(SigningDer.read(root).sequence()[0].sequence()[SPKI_INDEX].encoded)
-        } catch (_: SigningCheckException) {
-            null
-        } catch (_: IndexOutOfBoundsException) {
-            null
-        }
-
-        // The chain verifier accepted the leaf, so its validity decodes.
+        // The chain verifier accepted the leaf, so it parses; a leaf that does not is treated as the oldest one.
         private fun leafNotBefore(leaf: ByteArray): Long =
-            signingTime(SigningDer.read(leaf).sequence()[0].sequence()[VALIDITY_INDEX].sequence()[0])
+            (SigningCertificateParser.tryParse(leaf) as? CertificateParse.Parsed)?.certificate?.notBefore
+                ?: Long.MIN_VALUE
     }
 }

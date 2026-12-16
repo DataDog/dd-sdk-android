@@ -227,6 +227,15 @@ internal class EvaluationsManager(
     // Counts age timer scheduling calls, so that an older call cannot replace the timer of a newer one.
     private var ageCheckGeneration = 0L
 
+    // Set at the first Ready or Stale state. Before it, expired flags report the expiry only to their own context.
+    private var servedFlags = false
+
+    // Set when an expiry is published, cleared when new flags are installed: one expiry episode, one log.
+    private var expiryPublished = false
+
+    // Set when staleAfter is logged, cleared when new flags are installed: one stale episode, one log.
+    private var staleLogged = false
+
     init {
         // The persisted flags can load after the state that serves them, so their timer starts at the load too.
         if (expireAfterMs != null || staleAfterMs != null) {
@@ -312,6 +321,16 @@ internal class EvaluationsManager(
         }
     }
 
+    /**
+     * Whether expired flags of [expiredContext] report the expiry: after a Ready or Stale state, or for their own
+     * context. Before that, the client is not ready.
+     */
+    fun reportsExpiry(expiredContext: EvaluationContext): Boolean =
+        synchronized(initializationTerminalLock) { reportsExpiryLocked(expiredContext) }
+
+    private fun reportsExpiryLocked(expiredContext: EvaluationContext): Boolean =
+        servedFlags || expiredContext == experimentationOptOut.currentValidRequest()?.context
+
     /** Read-time expireAfter and staleAfter check; the timer does it when no read happens. */
     fun checkAge() {
         if (!checkExpiry()) checkStale()
@@ -322,36 +341,39 @@ internal class EvaluationsManager(
         if (expireAfterMs == null || !flagsRepository.isExpired()) return false
         val changed = synchronized(initializationTerminalLock) {
             // An installation can run between the first check and the lock, so check again under the lock.
+            // While Reconciling, a cache retired before this process served flags reports only to its own context.
+            val reconcilingExpired = currentState == FlagsClientState.Reconciling &&
+                flagsRepository.expiredContext()?.let { reportsExpiryLocked(it) } == true
+            // After the expiry is published, a new stalled request stays Reconciling.
             val serving = !inactiveLocked() && flagsRepository.isExpired() && (
                 currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
-                    currentState == FlagsClientState.Reconciling
+                    (reconcilingExpired && !expiryPublished)
                 )
             if (serving) enqueueState(FlagsClientState.Error(FlagsExpiredException()))
             serving
         }
-        if (changed) {
-            effects.drain()
-            internalLogger.log(
-                InternalLogger.Level.WARN,
-                InternalLogger.Target.USER,
-                { EXPIRED_MESSAGE },
-                onlyOnce = true
-            )
-        }
+        if (changed) effects.drain()
         return true
     }
 
     // Only a Ready client becomes Stale by age: a Stale client already reports it, and Reconciling stays.
     private fun checkStale() {
-        if (staleAfterMs == null || !isStale()) return
-        val changed = synchronized(initializationTerminalLock) {
-            val ready = !inactiveLocked() && currentState == FlagsClientState.Ready && isStale()
-            if (ready) enqueueState(FlagsClientState.Stale)
-            ready
+        if (!isStale()) return
+        var changed = false
+        val log = synchronized(initializationTerminalLock) {
+            changed = !inactiveLocked() && currentState == FlagsClientState.Ready && isStale()
+            if (changed) enqueueState(FlagsClientState.Stale)
+            // A Stale fallback changes no state at staleAfter, but its episode still gets the log.
+            val log = !inactiveLocked() && !staleLogged && isStale() && (changed || currentState == FlagsClientState.Stale)
+            if (log) staleLogged = true
+            log
         }
-        if (!changed) return
-        effects.drain()
-        logStale()
+        if (changed) effects.drain()
+        if (log) logStale()
+    }
+
+    private fun logExpired() {
+        internalLogger.log(InternalLogger.Level.WARN, InternalLogger.Target.USER, { EXPIRED_MESSAGE })
     }
 
     private fun logStale() {
@@ -1059,7 +1081,7 @@ internal class EvaluationsManager(
         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
         if (acceptedTimeoutFallback?.request === request) acceptedTimeoutFallback = null
         retireRetainedDeadlineLocked()
-        // A response whose request is already past expireAfter is cached but not served.
+        // A response whose request is already past expireAfter is neither cached nor served.
         if (flagsRepository.isExpired()) {
             val error = FlagsExpiredException()
             effects.enqueue { installation.complete {} }
@@ -1068,15 +1090,22 @@ internal class EvaluationsManager(
             return
         }
         // A response whose request is already past staleAfter is served, with reason STALE.
-        val ageStale = state == FlagsClientState.Ready && staleAfterMs != null && isStale()
+        val ageStale = state == FlagsClientState.Ready && isStale()
         val installedState = if (ageStale) FlagsClientState.Stale else state
+        // A Stale fallback from the initialization timeout already reported Stale: do not report it twice.
+        val repeatedStale = installedState == FlagsClientState.Stale && currentState == FlagsClientState.Stale
         setStateLocked(installedState)
+        servedFlags = true
+        // New flags start a new expiry and stale episode. The installation logs staleAfter itself.
+        expiryPublished = false
+        staleLogged = ageStale
         effects.enqueue {
             installation.complete {
-                effects.notifySafely { flagStateManager.updateState(installedState) }
+                if (!repeatedStale) effects.notifySafely { flagStateManager.updateState(installedState) }
                 complete(result, installedState)
             }
         }
+        // The timeout fallback does not log, so the installation logs staleAfter even when Stale is repeated.
         if (ageStale) effects.enqueue { logStale() }
         effects.enqueue { scheduleAgeCheck() }
     }
@@ -1172,14 +1201,24 @@ internal class EvaluationsManager(
 
     // Called under the policy lock. State delivery must not acquire the state-holder lock here.
     private fun enqueueState(state: FlagsClientState) {
+        // A cache that the load already retired has no timer: check it when a request starts, unless its expiry is
+        // already published.
+        val checkRetiredCache = state == FlagsClientState.Reconciling && !servedFlags && !isExpiredError(currentState)
         setStateLocked(state)
+        if (state == FlagsClientState.Ready || state == FlagsClientState.Stale) servedFlags = true
         effects.enqueue { flagStateManager.updateState(state) }
+        // Every path that publishes the expiry comes here, so each episode logs it once.
+        if (isExpiredError(state) && !expiryPublished) {
+            expiryPublished = true
+            effects.enqueue { logExpired() }
+        }
         // Reconciling keeps serving the installed flags while a fetch is in flight, so it needs the timer too.
         val servesFlags = state == FlagsClientState.Ready || state == FlagsClientState.Stale ||
             state == FlagsClientState.Reconciling
         if (servesFlags) {
             effects.enqueue { scheduleAgeCheck() }
         }
+        if (checkRetiredCache) effects.enqueue { checkExpiry() }
     }
 
     private fun setStateLocked(state: FlagsClientState) {
@@ -1232,8 +1271,11 @@ internal class EvaluationsManager(
         effects.drain()
     }
 
-    // The remaining time is 0 once the served flags reach staleAfter.
-    private fun isStale(): Boolean = flagsRepository.staleAfterRemainingMs() == 0L
+    // The remaining time is 0 once the served flags reach staleAfter. With staleAfter not less than expireAfter there
+    // is no stale period, even when the clock passes both limits between the expiry read and this read.
+    private fun isStale(): Boolean = staleAfterMs != null &&
+        (expireAfterMs == null || staleAfterMs < expireAfterMs) &&
+        flagsRepository.staleAfterRemainingMs() == 0L
 
     private fun isExpiredError(state: FlagsClientState): Boolean =
         (state as? FlagsClientState.Error)?.error is FlagsExpiredException

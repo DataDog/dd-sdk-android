@@ -69,7 +69,7 @@ internal class ResponseSigningInstrumentedTest {
     private fun environment(anchor: String, vector: JsonObject): ResponseSigningEnvironment =
         ResponseSigningEnvironment(
             origin = null,
-            roots = listOf(anchor),
+            roots = listOf(PinnedRoot(anchor, ResponseSigningTrustRoots.anchor(anchor).orEmpty())),
             leafHost = "ff-cdn." + vector["site"].asString
         )
 

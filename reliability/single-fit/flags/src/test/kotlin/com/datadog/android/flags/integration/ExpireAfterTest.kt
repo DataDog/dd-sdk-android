@@ -210,22 +210,6 @@ internal class ExpireAfterTest {
     }
 
     @Test
-    fun `M not serve cached flags W resolveBooleanValue() {cache older than expireAfter}`() {
-        // Given
-        create(fakeExpireAfterMs)
-        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        stubCore.stopFeatures()
-        nowMs += fakeExpireAfterMs
-        create(fakeExpireAfterMs)
-
-        // When
-        val value = testedClient.resolveBooleanValue(FLAG_KEY, false)
-
-        // Then
-        assertThat(value).isFalse()
-    }
-
-    @Test
     fun `M serve old flags W the clock advances {expireAfter not set}`() {
         // Given
         create(null)
@@ -379,25 +363,6 @@ internal class ExpireAfterTest {
         assertThat(testedClient.state.getCurrentState().isExpiredError()).isTrue()
     }
 
-    @Test
-    fun `M return defaults W resolveBooleanValue() {new context, cached flags older than expireAfter}`() {
-        // Given
-        create(fakeExpireAfterMs)
-        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
-        stubCore.stopFeatures()
-        nowMs += fakeExpireAfterMs
-        create(fakeExpireAfterMs)
-        var valueDuringFetch: Boolean? = null
-        onRequest = { valueDuringFetch = testedClient.resolveBooleanValue(FLAG_KEY, false) }
-
-        // When
-        testedClient.setEvaluationContext(EvaluationContext(OTHER_TARGETING_KEY), null)
-
-        // Then
-        assertThat(valueDuringFetch).isFalse()
-        assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isTrue()
-    }
-
     // region staleAfter
 
     @Test
@@ -536,6 +501,160 @@ internal class ExpireAfterTest {
 
     private fun FlagsClientState.isExpiredError(): Boolean =
         (this as? FlagsClientState.Error)?.error is FlagsExpiredException
+
+    @Test
+    fun `M return PROVIDER_NOT_READY W resolve() {cache older than expireAfter, no context set}`() {
+        // Given
+        create(fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        nowMs += fakeExpireAfterMs
+        create(fakeExpireAfterMs)
+
+        // When
+        val details = testedClient.resolve(FLAG_KEY, false)
+
+        // Then
+        assertThat(details.value).isFalse()
+        assertThat(details.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.NotReady)
+    }
+
+    @Test
+    fun `M not publish an expiry W setEvaluationContext() {another subject, cache older than expireAfter}`() {
+        // Given
+        create(fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        nowMs += fakeExpireAfterMs
+        create(fakeExpireAfterMs)
+        states.clear()
+        var errorCodeDuringFetch: ErrorCode? = null
+        onRequest = { errorCodeDuringFetch = testedClient.resolve(FLAG_KEY, false).errorCode }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(OTHER_TARGETING_KEY), null)
+
+        // Then
+        assertThat(errorCodeDuringFetch).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
+        assertThat(states.filter { it.isExpiredError() }).isEmpty()
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+        assertThat(testedClient.resolveBooleanValue(FLAG_KEY, false)).isTrue()
+    }
+
+    @Test
+    fun `M go to Error W the first fetch stalls {cache older than expireAfter, init timeout disabled}`() {
+        // Given
+        create(fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        nowMs += fakeExpireAfterMs
+        create(fakeExpireAfterMs, initTimeoutMs = 0L)
+        var stateDuringFetch: FlagsClientState? = null
+        onRequest = { stateDuringFetch = testedClient.state.getCurrentState() }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(stateDuringFetch?.isExpiredError()).isTrue()
+    }
+
+    @Test
+    fun `M go to Error W a later request stalls {cache older than expireAfter, earlier request failed}`() {
+        // Given
+        create(fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        nowMs += fakeExpireAfterMs
+        create(fakeExpireAfterMs, initTimeoutMs = 0L)
+        failRequests = true
+        testedClient.setEvaluationContext(EvaluationContext(OTHER_TARGETING_KEY), null)
+        var stateDuringFetch: FlagsClientState? = null
+        onRequest = { stateDuringFetch = testedClient.state.getCurrentState() }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(stateDuringFetch?.isExpiredError()).isTrue()
+    }
+
+    @Test
+    fun `M notify Stale once W setEvaluationContext() {timeout fallback, response past staleAfter}`() {
+        // Given
+        create(expireAfterMs = fakeExpireAfterMs * 2, initTimeoutMs = 1_000L, staleAfterMs = fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        stubCore.stopFeatures()
+        states.clear()
+        create(expireAfterMs = fakeExpireAfterMs * 2, initTimeoutMs = 1_000L, staleAfterMs = fakeExpireAfterMs)
+        onRequest = { advanceClock(fakeExpireAfterMs) }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
+        assertThat(states.count { it == FlagsClientState.Stale }).isEqualTo(1)
+        assertThat(userMessages.count { it.contains("staleAfter") }).isEqualTo(1)
+    }
+
+    @Test
+    fun `M stay Reconciling W a later request stalls {expiry already published}`() {
+        // Given
+        create(fakeExpireAfterMs, initTimeoutMs = 0L)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        advanceClock(fakeExpireAfterMs)
+        states.clear()
+        var stateDuringFetch: FlagsClientState? = null
+        onRequest = {
+            testedClient.resolveBooleanValue(FLAG_KEY, false)
+            stateDuringFetch = testedClient.state.getCurrentState()
+        }
+        failRequests = true
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+
+        // Then
+        assertThat(stateDuringFetch).isEqualTo(FlagsClientState.Reconciling)
+    }
+
+    @Test
+    fun `M log the expiry once per episode W setEvaluationContext() {responses arrive past expireAfter}`() {
+        // Given
+        create(fakeExpireAfterMs)
+        onRequest = { nowMs += fakeExpireAfterMs }
+
+        // When
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        onRequest = {}
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        advanceClock(fakeExpireAfterMs)
+
+        // Then
+        assertThat(userMessages.count { it.startsWith("The flags expired") }).isEqualTo(2)
+    }
+
+    @Test
+    fun `M log staleAfter once W the age passes {Stale after a failed request}`() {
+        // Given
+        create(expireAfterMs = null, staleAfterMs = fakeExpireAfterMs)
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        failRequests = true
+        testedClient.setEvaluationContext(EvaluationContext(TARGETING_KEY), null)
+        states.clear()
+        userMessages.clear()
+
+        // When
+        advanceClock(fakeExpireAfterMs)
+        testedClient.resolveBooleanValue(FLAG_KEY, false)
+
+        // Then
+        assertThat(states).isEmpty()
+        assertThat(userMessages.count { it.contains("staleAfter") }).isEqualTo(1)
+    }
 
     private fun advanceClock(deltaMs: Long) {
         nowMs += deltaMs

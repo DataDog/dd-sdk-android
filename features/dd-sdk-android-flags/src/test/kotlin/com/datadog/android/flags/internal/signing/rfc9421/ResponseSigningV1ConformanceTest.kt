@@ -149,8 +149,8 @@ internal class ResponseSigningV1ConformanceTest {
     }
 
     companion object {
-        private const val CORPUS_CASES = 264
-        private const val CHAIN_CASES = 55
+        private const val CORPUS_CASES = 265
+        private const val CHAIN_CASES = 53
         private const val P256_SPKI_SIZE = 91
         private val P256_SPKI_PREFIX = "3059301306072a8648ce3d020106082a8648ce3d030107034200".decodeHex()
         private val unrelatedKey: PublicKey by lazy { V1TestSigner.keyPair().public }
