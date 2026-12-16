@@ -263,7 +263,8 @@ data class SessionReplayConfiguration internal constructor(
          * source, preserving its structure and rendering effects to improve replay fidelity in
          * Android View and Jetpack Compose applications.
          *
-         * Disabled by default.
+         * Disabled by default. Views that need a whole-view bitmap to represent their transform
+         * appear as placeholders if [ImagePrivacy.MASK_LARGE_ONLY] requires checking overlay image sizes.
          *
          * Heatmap recording ([setHeatmapsEnabled]) is not supported by this pipeline yet; combining
          * the two will log a warning and no heatmap data will be recorded.

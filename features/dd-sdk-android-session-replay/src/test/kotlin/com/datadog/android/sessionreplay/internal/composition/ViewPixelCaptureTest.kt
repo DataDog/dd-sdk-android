@@ -425,29 +425,26 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
-    fun `M rasterize only the view W captureTransformed() { parent does not clip, large views masked }`() {
+    fun `M leave a placeholder W captureTransformed() { large overlay images cannot be inspected }`() {
         // Given
         val stubView = viewInWindow()
-        val mockBitmap: Bitmap = mock()
-        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
         val fakeSmallTransform = ViewTransform(fakeTransform.matrix, GlobalBounds(50, 175, 90, 90))
-        val fakeLargeContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
+        val fakeMaskedContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
 
         // When
         val result = testedMapper.captureTransformed(
             stubView,
-            fakeLargeContext,
+            fakeMaskedContext,
             fakeSmallTransform,
-            false
+            clipToBounds = false
         ) as CapturedViewMapperResult.Wireframes
 
         // Then
-        val fakePixel = result.wireframes.single() as CapturedWireframe.Pixel
-        assertThat(fakePixel.bounds).isEqualTo(CapturedBounds(50, 175, 90, 90))
-        assertThat(fakePending.single().bitmap).isSameAs(mockBitmap)
-        val fakeRaster = argumentCaptor<ViewTransform>()
-        verify(mockRasterizer).rasterize(any(), fakeRaster.capture(), eq(true))
-        assertThat(fakeRaster.firstValue.pixelBounds).isEqualTo(GlobalBounds(50, 175, 90, 90))
+        assertThat(result.isTerminal).isTrue()
+        val placeholder = result.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.bounds).isEqualTo(CapturedBounds(50, 175, 90, 90))
+        assertThat(fakePending).isEmpty()
+        verifyNoInteractions(mockRasterizer)
     }
 
     @Test

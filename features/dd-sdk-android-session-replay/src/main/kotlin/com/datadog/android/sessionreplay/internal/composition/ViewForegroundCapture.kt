@@ -18,6 +18,7 @@ import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedShapeStyle
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
 import com.datadog.android.sessionreplay.internal.composition.mapper.PixelCaptureEligibility
 import com.datadog.android.sessionreplay.utils.ALPHA_SHIFT_ANDROID
@@ -45,11 +46,11 @@ internal class ViewForegroundCapture(
         // A separate owner prevents collisions with the view's background shape or image identity.
         val identity = context.identityFactory.layer(context.ownerIdentity, FOREGROUND_LAYER_ID)
         val paintsViewContent = view.overridesOnDrawForeground()
-        // The view's own painting can sit over the color, and a solid shape would hide it from text detection.
-        // Without a detector that painting is dropped with the raster, which would lose the color as well.
-        val detectsViewContent = paintsViewContent && pixelCapture.canMaskText
+        // Keep the color when privacy rules preclude rasterizing the view's custom foreground painting.
+        val capturesViewContent =
+            paintsViewContent && pixelCapture.canMaskText && context.imagePrivacy == ImagePrivacy.MASK_NONE
         val isSolidColor = foreground.javaClass == ColorDrawable::class.java && view.hasFullBoundsForeground()
-        if (isSolidColor && !detectsViewContent) {
+        if (isSolidColor && !capturesViewContent) {
             val color = colorResolver.resolve(foreground as ColorDrawable) ?: return null
             if (color ushr ALPHA_SHIFT_ANDROID == 0) return null
             return CapturedForeground(
