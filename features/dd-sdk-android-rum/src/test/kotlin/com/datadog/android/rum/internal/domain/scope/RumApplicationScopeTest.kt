@@ -17,6 +17,7 @@ import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.sampling.Sampler
+import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.rum.RumViewType
 import com.datadog.android.rum.DdRumContentProvider
 import com.datadog.android.rum.RumActionType
@@ -237,7 +238,8 @@ internal class RumApplicationScopeTest {
         val fakeStartViewEvent = RumRawEvent.StartView(
             key = RumScopeKey.from(viewKey, viewName),
             attributes = emptyMap(),
-            eventTime = fakeEventTime
+            eventTime = fakeEventTime,
+            instrumentationType = null
         )
         testedScope.handleEvent(fakeStartViewEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
         testedScope.handleEvent(
@@ -417,7 +419,8 @@ internal class RumApplicationScopeTest {
             RumRawEvent.StartView(
                 key = RumScopeKey.from(viewKey, viewName),
                 attributes = mapOf(),
-                eventTime = fakeEventTime
+                eventTime = fakeEventTime,
+                instrumentationType = null
             ),
             fakeDatadogContext,
             mockEventWriteScope,
@@ -442,11 +445,13 @@ internal class RumApplicationScopeTest {
         // Given
         val mockAttributes = forge.exhaustiveAttributes()
         val fakeKey = RumScopeKey.from(viewKey, viewName)
+        val fakeInstrumentationType = forge.getForgery<ViewScopeInstrumentationType.Native>()
         testedScope.handleEvent(
             RumRawEvent.StartView(
                 key = fakeKey,
                 attributes = mockAttributes,
-                eventTime = fakeEventTime
+                eventTime = fakeEventTime,
+                instrumentationType = fakeInstrumentationType
             ),
             fakeDatadogContext,
             mockEventWriteScope,
@@ -482,6 +487,7 @@ internal class RumApplicationScopeTest {
         val viewScope = viewManager.childrenScopes.first()
         assertThat(viewScope.key).isEqualTo(fakeKey)
         assertThat(viewScope.viewAttributes).isEqualTo(mockAttributes)
+        assertThat(viewScope.instrumentationType).isEqualTo(fakeInstrumentationType)
     }
 
     @Test
@@ -491,7 +497,14 @@ internal class RumApplicationScopeTest {
     ) {
         // Given
         val fakeKey = RumScopeKey.from(viewKey, viewName)
-        handleEvent(RumRawEvent.StartView(key = fakeKey, attributes = emptyMap(), eventTime = fakeEventTime))
+        handleEvent(
+            RumRawEvent.StartView(
+                key = fakeKey,
+                attributes = emptyMap(),
+                eventTime = fakeEventTime,
+                instrumentationType = null
+            )
+        )
         handleEvent(RumRawEvent.StopSession(fakeEventTime))
         handleEvent(RumRawEvent.StopView(key = fakeKey, attributes = emptyMap(), eventTime = fakeEventTime))
 
@@ -512,8 +525,22 @@ internal class RumApplicationScopeTest {
         // Given
         val fakeKeyA = RumScopeKey.from(viewKeyA, viewName)
         val fakeKeyB = RumScopeKey.from(viewKeyB, viewName)
-        handleEvent(RumRawEvent.StartView(key = fakeKeyA, attributes = emptyMap(), eventTime = fakeEventTime))
-        handleEvent(RumRawEvent.StartView(key = fakeKeyB, attributes = emptyMap(), eventTime = fakeEventTime))
+        handleEvent(
+            RumRawEvent.StartView(
+                key = fakeKeyA,
+                attributes = emptyMap(),
+                eventTime = fakeEventTime,
+                instrumentationType = null
+            )
+        )
+        handleEvent(
+            RumRawEvent.StartView(
+                key = fakeKeyB,
+                attributes = emptyMap(),
+                eventTime = fakeEventTime,
+                instrumentationType = null
+            )
+        )
         handleEvent(RumRawEvent.StopView(key = fakeKeyA, attributes = emptyMap(), eventTime = fakeEventTime))
         handleEvent(RumRawEvent.StopSession(fakeEventTime))
 

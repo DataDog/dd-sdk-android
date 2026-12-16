@@ -51,9 +51,8 @@ fun configureApiUsageVariant(variant: Variant, bootClasspath: Provider<List<Regu
 
         unitTest.sources.java?.let { source(it.all) }
         unitTest.sources.kotlin?.let { source(it.all) }
-        classpath.setFrom(unitTest.compileClasspath, bootClasspath)
+        libraries.setFrom(unitTest.compileClasspath, bootClasspath)
         jvmTarget = "17"
-        buildUponDefaultConfig = false
         // Only `datadog-test-pyramid` matters here - skip Detekt's bundled default rule sets.
         disableDefaultRuleSets = true
 

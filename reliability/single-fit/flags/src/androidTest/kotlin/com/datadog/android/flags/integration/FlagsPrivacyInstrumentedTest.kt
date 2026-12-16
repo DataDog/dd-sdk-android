@@ -11,6 +11,7 @@ import com.datadog.android.Datadog
 import com.datadog.android._InternalProxy
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.configuration.BatchSize
 import com.datadog.android.core.configuration.Configuration
 import com.datadog.android.core.configuration.UploadFrequency
@@ -24,6 +25,7 @@ import com.datadog.android.privacy.TrackingConsent
 import dev.openfeature.kotlin.sdk.ImmutableContext
 import dev.openfeature.kotlin.sdk.OpenFeatureAPI
 import dev.openfeature.kotlin.sdk.Value
+import fr.xgouchet.elmyr.junit4.ForgeRule
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
@@ -40,6 +42,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -51,16 +54,19 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
-/** Runs the release SDK and provider on ART with real disk storage, scheduling and HTTP uploads. */
+/** Runs the SDK and provider on ART with real disk storage, scheduling and HTTP uploads. */
 @RunWith(Parameterized::class)
 internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean) {
+    @get:Rule
+    val forge = ForgeRule()
+
     private val server = MockWebServer()
     private val assignmentBody = AtomicReference(assignments(false))
     private val assignmentStatus = AtomicInteger(200)
     private val retryUploads = AtomicInteger(0)
     private val uploads = LinkedBlockingQueue<String>()
     private val assignmentRequests = LinkedBlockingQueue<String>()
-    private val exposureCount = AtomicInteger(0)
+    private val exposureUploads = LinkedBlockingQueue<String>()
     private val clientName = UUID.randomUUID().toString()
     private lateinit var sdkCore: FeatureSdkCore
     private lateinit var client: FlagsClient
@@ -78,7 +84,7 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
                     MockResponse().setResponseCode(if (retryUploads.getAndDecrement() > 0) 503 else 202)
                 }
                 "/exposures" -> {
-                    exposureCount.incrementAndGet()
+                    exposureUploads.add(body(request))
                     MockResponse().setResponseCode(202)
                 }
                 else -> MockResponse().setResponseCode(404)
@@ -135,10 +141,57 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         }
         assertFalse(wire.contains(PRIVATE_CONTEXT))
         assertFalse(wire.contains(PRIVATE_ERROR))
-        assertEquals(0, exposureCount.get())
+        assertTrue(exposureUploads.isEmpty())
         val subject = JSONObject(checkNotNull(assignmentRequests.poll()))
             .getJSONObject("data").getJSONObject("attributes").getJSONObject("subject")
         assertEquals(TARGETING_KEY, subject.getString("targeting_key"))
+    }
+
+    @Test
+    fun mustDeliverOneExposure_whenDeniedConsentBecomesGranted() {
+        // Given
+        val exposureFlagKey = startWithExposureFlag(TrackingConsent.NOT_GRANTED)
+        assertTrue(booleanValue(exposureFlagKey))
+
+        // When
+        sdkCore.setTrackingConsent(TrackingConsent.GRANTED)
+        (sdkCore as InternalSdkCore).flushContextThread()
+        repeat(2) { assertTrue(booleanValue(exposureFlagKey)) }
+        flushOnStop()
+
+        // Then
+        assertEquals(listOf(exposureFlagKey), uploadedExposureKeys())
+    }
+
+    @Test
+    fun mustDeliverOneExposure_whenPendingConsentIsDeniedThenGranted() {
+        // Given
+        val exposureFlagKey = startWithExposureFlag(TrackingConsent.PENDING)
+        assertTrue(booleanValue(exposureFlagKey))
+
+        // When
+        sdkCore.setTrackingConsent(TrackingConsent.NOT_GRANTED)
+        sdkCore.setTrackingConsent(TrackingConsent.GRANTED)
+        (sdkCore as InternalSdkCore).flushContextThread()
+        repeat(2) { assertTrue(booleanValue(exposureFlagKey)) }
+        flushOnStop()
+
+        // Then
+        assertEquals(listOf(exposureFlagKey), uploadedExposureKeys())
+    }
+
+    @Test
+    fun mustDeliverBufferedExposure_whenPendingConsentBecomesGranted() {
+        // Given
+        val exposureFlagKey = startWithExposureFlag(TrackingConsent.PENDING)
+
+        // When
+        repeat(2) { assertTrue(booleanValue(exposureFlagKey)) }
+        sdkCore.setTrackingConsent(TrackingConsent.GRANTED)
+        flushOnStop()
+
+        // Then
+        assertEquals(listOf(exposureFlagKey), uploadedExposureKeys())
     }
 
     @Test
@@ -194,7 +247,7 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         )
         assertTrue(events.all { !it.getJSONObject("context").has("evaluation") })
         assertFalse(wire.contains(PRIVATE_CONTEXT))
-        assertEquals(0, exposureCount.get())
+        assertTrue(exposureUploads.isEmpty())
     }
 
     @Test
@@ -212,7 +265,7 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         // Then
         assertNull(sdkCore.getFeature(Feature.FLAGS_EVALUATIONS_FEATURE_NAME))
         assertTrue(uploads.isEmpty())
-        assertEquals(0, exposureCount.get())
+        assertTrue(exposureUploads.isEmpty())
     }
 
     @Test
@@ -234,6 +287,17 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     fun mustOmitMalformedFullCachedKey_whenRestartAndRefreshFails() {
         assertRestoredConsent(true, "\uDC00", null)
     }
+
+    private fun startWithExposureFlag(consent: TrackingConsent): String {
+        val key = forge.anAlphabeticalString()
+        assignmentBody.set(assignments(consent = false, logExposures = true, enabledKey = key))
+        startSdk(consent = consent)
+        refresh()
+        return key
+    }
+
+    private fun uploadedExposureKeys() =
+        exposureUploads.flatMap(::events).map { it.getJSONObject("flag").getString("key") }
 
     private fun assertRestoredConsent(
         consent: Boolean,
@@ -277,7 +341,11 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         assertFalse(wire.contains(PRIVATE_CONTEXT))
     }
 
-    private fun startSdk(trackEvaluations: Boolean = true, flushIntervalMs: Long = 60_000) {
+    private fun startSdk(
+        trackEvaluations: Boolean = true,
+        flushIntervalMs: Long = 60_000,
+        consent: TrackingConsent = TrackingConsent.GRANTED
+    ) {
         val config = Configuration.Builder("pub00000000000000000000000000000000", "instrumented", "privacy")
             .setBatchSize(BatchSize.SMALL)
             .setUploadFrequency(UploadFrequency.FREQUENT)
@@ -286,7 +354,7 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         sdkCore = Datadog.initialize(
             ApplicationProvider.getApplicationContext(),
             config,
-            TrackingConsent.GRANTED
+            consent
         ) as FeatureSdkCore
         Flags.enable(
             FlagsConfiguration.Builder()
@@ -385,13 +453,13 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         @Parameterized.Parameters(name = "openFeature={0}")
         fun parameters(): List<Array<Boolean>> = listOf(arrayOf(false), arrayOf(true))
 
-        private fun assignments(consent: Any?): String {
+        private fun assignments(consent: Any?, logExposures: Boolean = false, enabledKey: String = "enabled"): String {
             fun flag(type: String, value: Any) = JSONObject()
                 .put("variationType", type).put("variationValue", value)
                 .put("variationKey", "variant").put("allocationKey", "allocation")
-                .put("doLog", false).put("reason", "TARGETING_MATCH").put("extraLogging", JSONObject())
+                .put("doLog", logExposures).put("reason", "TARGETING_MATCH").put("extraLogging", JSONObject())
             val flags = JSONObject()
-                .put("enabled", flag("boolean", true))
+                .put(enabledKey, flag("boolean", true))
                 .put("wrong-type", flag("string", PRIVATE_ERROR))
                 .put("broken", flag("integer", PRIVATE_ERROR))
             return JSONObject().put(

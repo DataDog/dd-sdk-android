@@ -67,6 +67,10 @@ internal class OreoFragmentLifecycleCallbacks(
         }
     }
 
+    override fun stopViews(activity: Activity) {
+        // Fragments are stopped before the activity stop callback is dispatched, onFragmentStopped is enough
+    }
+
     // endregion
 
     // region FragmentManager.FragmentLifecycleCallbacks

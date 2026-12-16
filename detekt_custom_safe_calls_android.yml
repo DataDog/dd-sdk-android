@@ -206,6 +206,7 @@ datadog:
       - "android.widget.TextView.setTextColor(kotlin.Int)"
       # endregion
       # region Android Graphics
+      - "android.graphics.Bitmap.asImageBitmap()"
       - "android.graphics.Bitmap.hasAlpha()"
       - "android.graphics.Bitmap.recycle()"
       - "android.graphics.Canvas.drawColor(kotlin.Int)"
@@ -278,6 +279,10 @@ datadog:
       - "androidx.compose.runtime.rememberUpdatedState(com.datadog.android.rum.tracking.ComponentPredicate)"
       - "androidx.compose.runtime.rememberUpdatedState(kotlin.Boolean)"
       - "androidx.compose.runtime.rememberUpdatedState(kotlin.Function0)"
+      - "androidx.compose.runtime.snapshots.ObserverHandle.dispose()"
+      - "androidx.compose.runtime.snapshots.SnapshotStateObserver.clear(kotlin.Any)"
+      - "androidx.compose.runtime.snapshots.SnapshotStateObserver.constructor(kotlin.Function1)"
+      - "androidx.compose.runtime.snapshots.SnapshotStateObserver.stop()"
       - "androidx.compose.runtime.tooling.CompositionGroup.parameters(com.datadog.android.sessionreplay.compose.internal.data.ComposeContext)"
       - "androidx.compose.runtime.tooling.CompositionGroup.stableId()"
       - "androidx.compose.ui.graphics.Color(kotlin.Long)"
@@ -289,6 +294,7 @@ datadog:
       - "androidx.compose.ui.graphics.Matrix.translate(kotlin.Float, kotlin.Float, kotlin.Float)"
       - "androidx.compose.ui.graphics.Path.getBounds()"
       - "androidx.compose.ui.graphics.Path.transform(androidx.compose.ui.graphics.Matrix)"
+      - "androidx.compose.ui.graphics.drawscope.CanvasDrawScope.constructor()"
       - "androidx.compose.ui.layout.LayoutCoordinates.positionInWindow()"
       - "androidx.compose.ui.layout.LayoutInfo.getModifierInfo()"
       - "androidx.compose.ui.unit.Density(kotlin.Float, kotlin.Float)"

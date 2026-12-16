@@ -112,7 +112,7 @@ class DatadogDataConstraints(private val internalLogger: InternalLogger) : DataC
     override fun validateTimings(timings: Map<String, Long>): MutableMap<String, Long> {
         return timings.mapKeys { entry ->
             val sanitizedKey =
-                entry.key.replace(Regex("[^a-zA-Z0-9\\-_.@$]"), "_")
+                entry.key.replace(INVALID_TIMING_KEY_CHARACTER_REGEX, "_")
             if (sanitizedKey != entry.key) {
                 internalLogger.log(
                     InternalLogger.Level.WARN,
@@ -154,7 +154,7 @@ class DatadogDataConstraints(private val internalLogger: InternalLogger) : DataC
         // Tags must start with a letter
         { if (it.getOrNull(0) !in 'a'..'z') null else it },
         // Tags convert illegal characters to underscore
-        { it.replace(Regex("[^a-z0-9_:./-]"), "_") },
+        { it.replace(INVALID_TAG_CHARACTER_REGEX, "_") },
         // Tags cannot end with a colon
         { if (it.endsWith(':')) it.substring(0, it.lastIndex) else it },
         // Tags can be up to 200 characters long
@@ -210,6 +210,9 @@ class DatadogDataConstraints(private val internalLogger: InternalLogger) : DataC
 
         internal const val CUSTOM_TIMING_KEY_REPLACED_WARNING = "Invalid timing name: %s," +
             " sanitized to: %s"
+
+        private val INVALID_TIMING_KEY_CHARACTER_REGEX = Regex("[^a-zA-Z0-9\\-_.@$]")
+        private val INVALID_TAG_CHARACTER_REGEX = Regex("[^a-z0-9_:./-]")
 
         private val reservedTagKeys = setOf(
             "host",

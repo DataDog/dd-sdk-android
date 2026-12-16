@@ -22,8 +22,8 @@ internal class WebPImageCompression(
 
     @WorkerThread
     override fun compressBitmap(bitmap: Bitmap): ByteArray {
-        // preallocate stream size
-        val byteArrayOutputStream = ByteArrayOutputStream(bitmap.allocationByteCount)
+        // The encoded image is much smaller than the bitmap, so the stream starts small rather than at the bitmap size.
+        val byteArrayOutputStream = ByteArrayOutputStream(minOf(bitmap.allocationByteCount, MAX_INITIAL_OUTPUT_BYTES))
         val imageFormat = getImageCompressionFormat()
 
         @Suppress("SwallowedException")
@@ -60,6 +60,8 @@ internal class WebPImageCompression(
         // This is the default compression for webp when writing to the output stream -
         // a lower quality leads to a lower filesize and worse fidelity image
         private const val IMAGE_QUALITY = 75
+
+        private const val MAX_INITIAL_OUTPUT_BYTES = 256 * 1024
 
         private const val IMAGE_COMPRESSION_ERROR = "Error while compressing the image."
     }

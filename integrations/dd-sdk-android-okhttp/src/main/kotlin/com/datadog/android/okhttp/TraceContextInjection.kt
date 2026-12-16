@@ -6,6 +6,8 @@
 
 package com.datadog.android.okhttp
 
+// TODO RUM-13454 Remove with SDK v4 release.
+
 /**
  * Deprecated. Use [com.datadog.android.trace.TraceContextInjection] instead* with the
  * corresponding method in [com.datadog.android.okhttp.trace.TracingInterceptor.Builder]:
@@ -20,7 +22,6 @@ package com.datadog.android.okhttp
         imports = ["com.datadog.android.trace.TraceContextInjection"]
     )
 )
-// TODO RUM-13454 Remove with SDK v4 release.
 enum class TraceContextInjection {
     /**
      * Injects trace context into all requests irrespective of the sampling decision.

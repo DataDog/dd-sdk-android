@@ -65,7 +65,8 @@ interface ImageWireframeHelper {
      * Creates an image wireframe based on a given bitmap.
      * @param id the unique id for the wireframe.
      * @param globalBounds the global bounds of the bitmap.
-     * @param bitmap the bitmap to capture.
+     * @param bitmap the bitmap to capture. A bitmap that was not captured before is copied on the calling thread, or
+     * from API 28 recorded there when it is a hardware bitmap, so the application can change or recycle it afterwards.
      * @param density the density of the screen.
      * @param isContextualImage if the image is contextual.
      * @param imagePrivacy defines which images should be hidden.
@@ -98,8 +99,8 @@ interface ImageWireframeHelper {
      * @param height the width of the image
      * @param usePIIPlaceholder whether to replace the image content with a placeholder when we suspect it contains PII
      * @param drawable the drawable to capture. A drawable attached to a view is held weakly until it is captured, so
-     * its capture is skipped if it is garbage collected first; a detached one is held until it is captured, and when
-     * too many are held the capture is skipped.
+     * its capture is skipped if it is garbage collected first; a detached one is held until it is captured, and its
+     * capture can be skipped when too many are held or when pending captures already hold too much memory.
      * @param drawableCopier the callback to copy the original drawable to a new one, which is kept until the capture
      * completes.
      * @param asyncJobStatusCallback the callback for the async capture process

@@ -11,9 +11,11 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.utils.executeSafe
+import com.datadog.android.flags.EXPIRED_MESSAGE
 import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.FlagsAssignmentAuthorizationException
 import com.datadog.android.flags.FlagsContextSupersededException
+import com.datadog.android.flags.FlagsExpiredException
 import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
 import com.datadog.android.flags.internal.FlagsStateManager
@@ -28,6 +30,7 @@ import com.datadog.android.flags.internal.net.PrecomputedAssignmentsReader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResponse
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResult
 import com.datadog.android.flags.internal.repository.FlagsRepository
+import com.datadog.android.flags.internal.repository.RequestTime
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.internal.selection.logIgnoredFlagSelection
 import com.datadog.android.flags.model.EvaluationContext
@@ -105,6 +108,9 @@ private class InitializationCompletion(private var callback: EvaluationContextCa
  * @param experimentationOptOut validates contexts and prevents superseded installations
  * @param callbackExecutor delivers customer callbacks outside state delivery and network operations
  * @param assignmentAuthorization extracts assignment credentials and enforces subject isolation
+ * @param expireAfterMs the maximum age of served flags from their request; null is no limit
+ * @param ageCheckScheduler schedules the expireAfter and staleAfter checks of the served flags
+ * @param staleAfterMs the age of served flags from their request after which they are stale; null is no limit
  */
 @Suppress("TooManyFunctions") // Each step of the fetch, install and completion lifecycle is a separate function.
 internal class EvaluationsManager(
@@ -120,7 +126,10 @@ internal class EvaluationsManager(
     private val experimentationOptOut: ExperimentationOptOut,
     private val callbackExecutor: Executor = InlineExecutor,
     private val assignmentAuthorization: AssignmentAuthorization =
-        AssignmentAuthorization(internalLogger, experimentationOptOut.stateLock)
+        AssignmentAuthorization(internalLogger, experimentationOptOut.stateLock),
+    private val expireAfterMs: Long? = null,
+    private val ageCheckScheduler: InitializationTimeoutScheduler = initializationTimeoutScheduler,
+    private val staleAfterMs: Long? = null
 ) {
     private val instanceId = UUIDv7Generator.generate(sdkCore.timeProvider.getDeviceTimestampMillis()).toString()
     private val fetchSequence = AtomicLong(0)
@@ -129,6 +138,29 @@ internal class EvaluationsManager(
     private val effects = EvaluationEffects(initializationTerminalLock, internalLogger)
     private var currentState: FlagsClientState = FlagsClientState.NotReady
     private var acceptedTimeoutFallback: AcceptedTimeoutFallback? = null
+    private var cancelAgeCheck: (() -> Unit)? = null
+
+    // Counts age timer scheduling calls, so that an older call cannot replace the timer of a newer one.
+    private var ageCheckGeneration = 0L
+
+    // Set when the Flags feature stops; the expireAfter timer and check then change no state.
+    private var stopped = false
+
+    // Set at the first Ready or Stale state. Before it, expired flags report the expiry only to their own context.
+    private var servedFlags = false
+
+    // Set when an expiry is published, cleared when new flags are installed: one expiry episode, one log.
+    private var expiryPublished = false
+
+    // Set when staleAfter is logged, cleared when new flags are installed: one stale episode, one log.
+    private var staleLogged = false
+
+    init {
+        // The persisted flags can load after the state that serves them, so their timer starts at the load too.
+        if (expireAfterMs != null || staleAfterMs != null) {
+            flagsRepository.setCachedFlagsListener { onCachedFlagsLoaded() }
+        }
+    }
 
     /**
      * Processes a new evaluation context by fetching flags and storing atomically.
@@ -184,6 +216,74 @@ internal class EvaluationsManager(
         fetchEvaluations(request, callback, onFetchFinished)
     }
 
+    /**
+     * Whether expired flags of [expiredContext] report the expiry: after a Ready or Stale state, or for their own
+     * context. Before that, the client is not ready.
+     */
+    fun reportsExpiry(expiredContext: EvaluationContext): Boolean =
+        synchronized(initializationTerminalLock) { reportsExpiryLocked(expiredContext) }
+
+    private fun reportsExpiryLocked(expiredContext: EvaluationContext): Boolean =
+        servedFlags || expiredContext == experimentationOptOut.currentValidRequest()?.context
+
+    /** Read-time expireAfter and staleAfter check; the timer does it when no read happens. */
+    fun checkAge() {
+        if (!checkExpiry()) checkStale()
+    }
+
+    /** Cancels the age timer when the Flags feature stops; the client then changes no state. */
+    fun stop() {
+        val cancel = synchronized(initializationTerminalLock) {
+            stopped = true
+            cancelAgeCheck.also { cancelAgeCheck = null }
+        }
+        cancel?.invoke()
+    }
+
+    // True when the served flags are past expireAfter.
+    private fun checkExpiry(): Boolean {
+        if (expireAfterMs == null || !flagsRepository.isExpired()) return false
+        val changed = synchronized(initializationTerminalLock) {
+            // An installation can run between the first check and the lock, so check again under the lock.
+            // While Reconciling, a cache retired before this process served flags reports only to its own context.
+            val reconcilingExpired = currentState == FlagsClientState.Reconciling &&
+                flagsRepository.expiredContext()?.let { reportsExpiryLocked(it) } == true
+            // After the expiry is published, a new stalled request stays Reconciling.
+            val serving = !stopped && flagsRepository.isExpired() && (
+                currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
+                    (reconcilingExpired && !expiryPublished)
+                )
+            if (serving) enqueueState(FlagsClientState.Error(FlagsExpiredException()))
+            serving
+        }
+        if (changed) effects.drain()
+        return true
+    }
+
+    // Only a Ready client becomes Stale by age: a Stale client already reports it, and Reconciling stays.
+    private fun checkStale() {
+        if (!isStale()) return
+        var changed = false
+        val log = synchronized(initializationTerminalLock) {
+            changed = !stopped && currentState == FlagsClientState.Ready && isStale()
+            if (changed) enqueueState(FlagsClientState.Stale)
+            // A Stale fallback changes no state at staleAfter, but its episode still gets the log.
+            val log = !stopped && !staleLogged && isStale() && (changed || currentState == FlagsClientState.Stale)
+            if (log) staleLogged = true
+            log
+        }
+        if (changed) effects.drain()
+        if (log) logStale()
+    }
+
+    private fun logExpired() {
+        internalLogger.log(InternalLogger.Level.WARN, InternalLogger.Target.USER, { EXPIRED_MESSAGE })
+    }
+
+    private fun logStale() {
+        internalLogger.log(InternalLogger.Level.INFO, InternalLogger.Target.USER, { STALE_MESSAGE })
+    }
+
     @Suppress("LongMethod") // Keep diagnostics and opt-out checks with the fetch lifecycle.
     private fun fetchEvaluations(
         request: ExperimentationOptOut.Request,
@@ -226,6 +326,11 @@ internal class EvaluationsManager(
                 cachedContext.set(
                     if (flagsRepository.hasConfiguration()) flagsRepository.getEvaluationContext() else null
                 )
+                // expireAfter counts the age of the flags from the request, not from their installation.
+                val requestTime = RequestTime(
+                    sdkCore.timeProvider.getDeviceElapsedRealtimeMillis(),
+                    sdkCore.timeProvider.getDeviceTimestampMillis()
+                )
                 val result = datadogContext?.let { datadogContext ->
                     val assignmentToken = request.assignmentAuthorization?.token
                     if (assignmentToken == null) {
@@ -249,7 +354,8 @@ internal class EvaluationsManager(
                                 assignments,
                                 response.flagSelectionIgnoredReason,
                                 initializationCompletion,
-                                callback
+                                callback,
+                                requestTime
                             )
                         } else {
                             handleRequestFailure(
@@ -353,14 +459,21 @@ internal class EvaluationsManager(
                         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
                     }
                 }
-                // The timeout already published Stale for this request. A late failure cannot make that accepted
-                // cache ineligible, but a request that had no timeout fallback still uses the terminal result.
-                if (timeoutFallback == null) {
-                    if (fallback.usable) {
-                        enqueueState(FlagsClientState.Stale)
-                    } else {
-                        enqueueState(FlagsClientState.Error(throwable))
+                // The age stays the cause only for the context of the retired flags. A typed authorization rejection
+                // and a failure for another context report their own error.
+                val retiredContext = flagsRepository.expiredContext()
+                val retiredForRequest = !authorizationRejected && retiredContext == request.context
+                when {
+                    // An Error that already reports the age is not repeated.
+                    retiredForRequest -> if (!isExpiredError(currentState)) {
+                        enqueueState(FlagsClientState.Error(FlagsExpiredException()))
                     }
+                    // The timeout already published Stale for this request. A late failure cannot make that accepted
+                    // cache ineligible, but a request that had no timeout fallback still uses the terminal result.
+                    // After expireAfter retires the accepted cache, the failure reports its own error.
+                    timeoutFallback != null && retiredContext == null -> Unit
+                    fallback.usable -> enqueueState(FlagsClientState.Stale)
+                    else -> enqueueState(FlagsClientState.Error(throwable))
                 }
                 enqueueCompletion(result, throwable)
             }
@@ -376,12 +489,13 @@ internal class EvaluationsManager(
         assignments: PrecomputedAssignments,
         flagSelectionIgnoredReason: String?,
         initializationCompletion: InitializationCompletion?,
-        callback: EvaluationContextCallback?
+        callback: EvaluationContextCallback?,
+        requestTime: RequestTime
     ) {
         val context = request.context
         val installed = synchronized(initializationTerminalLock) {
             val isCurrent = ifCurrent(request) {
-                installCurrentFlags(request, context, assignments, initializationCompletion, callback)
+                installCurrentFlags(request, context, assignments, initializationCompletion, callback, requestTime)
             }
             if (!isCurrent) {
                 enqueueCompletion(
@@ -409,24 +523,49 @@ internal class EvaluationsManager(
         context: EvaluationContext,
         assignments: PrecomputedAssignments,
         initializationCompletion: InitializationCompletion?,
-        callback: EvaluationContextCallback?
+        callback: EvaluationContextCallback?,
+        requestTime: RequestTime
     ) {
         val installation = flagsRepository.installFlagsAndContext(
             context,
             assignments.flags,
             assignments.obfuscation,
-            assignments.observeFullEvaluationData
+            assignments.observeFullEvaluationData,
+            requestTime
         )
         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
         if (acceptedTimeoutFallback?.request === request) acceptedTimeoutFallback = null
         val result = takeCompletion(initializationCompletion, callback)
-        currentState = FlagsClientState.Ready
+        // A response whose request is already past expireAfter is neither cached nor served.
+        if (flagsRepository.isExpired()) {
+            val error = FlagsExpiredException()
+            effects.enqueue { installation.complete {} }
+            if (!isExpiredError(currentState)) enqueueState(FlagsClientState.Error(error))
+            enqueueCompletion(result, error)
+            return
+        }
+        // A response whose request is already past staleAfter is served, with reason STALE.
+        val installedState = if (isStale()) {
+            FlagsClientState.Stale
+        } else {
+            FlagsClientState.Ready
+        }
+        // A Stale fallback from the initialization timeout already reported Stale: do not report it twice.
+        val repeatedStale = installedState == FlagsClientState.Stale && currentState == FlagsClientState.Stale
+        currentState = installedState
+        servedFlags = true
+        // New flags start a new expiry and stale episode. The installation logs staleAfter itself.
+        expiryPublished = false
+        staleLogged = installedState == FlagsClientState.Stale
         effects.enqueue {
             installation.complete {
-                effects.notifySafely { flagStateManager.updateState(FlagsClientState.Ready) }
-                complete(result, FlagsClientState.Ready)
+                if (!repeatedStale) effects.notifySafely { flagStateManager.updateState(installedState) }
+                complete(result, installedState)
             }
         }
+        // The timeout fallback does not log, so the installation logs staleAfter even when Stale is repeated.
+        if (installedState == FlagsClientState.Stale) effects.enqueue { logStale() }
+        effects.enqueue { scheduleAgeCheck() }
     }
 
     // Timeout completion atomically reconciles request, state, and fallback policy.
@@ -475,12 +614,7 @@ internal class EvaluationsManager(
                             if (fallback.authorizationProtected) {
                                 assignmentAuthorization.onAssignmentsAccepted(target.assignmentAuthorization)
                             }
-                            val timeoutState = if (fallback.usable) {
-                                FlagsClientState.Stale
-                            } else {
-                                FlagsClientState.Error(error)
-                            }
-                            enqueueState(timeoutState)
+                            enqueueTimeoutState(target, fallback.usable, error)
                         }
                     }
                     enqueueCompletion(claimedResult, error)
@@ -491,10 +625,28 @@ internal class EvaluationsManager(
         }
     }
 
+    // Called under the policy lock. Like a failed request, the timeout keeps the age as the cause for the context
+    // of the retired flags.
+    private fun enqueueTimeoutState(
+        target: ExperimentationOptOut.Request,
+        fallbackUsable: Boolean,
+        timeoutError: FlagsInitializationTimeoutException
+    ) {
+        when {
+            flagsRepository.expiredContext() == target.context -> if (!isExpiredError(currentState)) {
+                enqueueState(FlagsClientState.Error(FlagsExpiredException()))
+            }
+            fallbackUsable -> enqueueState(FlagsClientState.Stale)
+            else -> enqueueState(FlagsClientState.Error(timeoutError))
+        }
+    }
+
     private fun fallbackContext(
         request: ExperimentationOptOut.Request,
         capturedContext: EvaluationContext?
     ): EvaluationContext? {
+        // Flags retired by expireAfter are not a fallback, even when the fetch captured their context.
+        if (flagsRepository.isExpired()) return null
         val installedContext = flagsRepository.getAssignmentsSnapshot()?.context ?: capturedContext
         return when {
             installedContext != null -> installedContext
@@ -505,9 +657,79 @@ internal class EvaluationsManager(
 
     // Called under the policy lock. State delivery must not acquire the state-holder lock here.
     private fun enqueueState(state: FlagsClientState) {
+        // A cache that the load already retired has no timer: check it when a request starts, unless its expiry is
+        // already published.
+        val checkRetiredCache = state == FlagsClientState.Reconciling && !servedFlags && !isExpiredError(currentState)
         currentState = state
+        if (state == FlagsClientState.Ready || state == FlagsClientState.Stale) servedFlags = true
         effects.enqueue { flagStateManager.updateState(state) }
+        // Every path that publishes the expiry comes here, so each episode logs it once.
+        if (isExpiredError(state) && !expiryPublished) {
+            expiryPublished = true
+            effects.enqueue { logExpired() }
+        }
+        // Reconciling keeps serving the installed flags while a fetch is in flight, so it needs the timer too.
+        val servesFlags = state == FlagsClientState.Ready || state == FlagsClientState.Stale ||
+            state == FlagsClientState.Reconciling
+        if (servesFlags) {
+            effects.enqueue { scheduleAgeCheck() }
+        }
+        if (checkRetiredCache) effects.enqueue { checkExpiry() }
     }
+
+    // One timer for the served flags: each Ready, Stale or Reconciling state replaces it.
+    private fun scheduleAgeCheck() {
+        val noLimit = expireAfterMs == null && staleAfterMs == null
+        // The number comes before the reads. An installation during the reads starts a later call with a newer
+        // number, so a call that mixes the limits of old and new flags cannot replace the timer.
+        val generation = synchronized(initializationTerminalLock) {
+            if (noLimit || stopped) null else ++ageCheckGeneration
+        } ?: return
+        // The next limit decides the delay. A passed staleAfter limit needs an immediate check only while Ready.
+        val staleAfterRemainingMs = staleAfterMs?.let { flagsRepository.staleAfterRemainingMs() }?.takeIf {
+            it > 0L || synchronized(initializationTerminalLock) { currentState == FlagsClientState.Ready }
+        }
+        val delayMs = listOfNotNull(flagsRepository.expireAfterRemainingMs(), staleAfterRemainingMs).minOrNull()
+            ?: return
+        val cancel = ageCheckScheduler.schedule(delayMs) { onAgeTimer() }
+        // The timer can run and schedule the next one before this call publishes its own.
+        val obsolete = synchronized(initializationTerminalLock) {
+            if (stopped || generation != ageCheckGeneration) {
+                cancel
+            } else {
+                cancelAgeCheck.also { cancelAgeCheck = cancel }
+            }
+        }
+        obsolete?.invoke()
+    }
+
+    // After a check, the timer starts again for the next limit of the served flags. This also covers a timer that runs
+    // early, for example when an older scheduling call replaced the timer of newer flags.
+    private fun onAgeTimer() {
+        checkAge()
+        // expireAfter can pass after the check; the second check then publishes the expiry.
+        if (flagsRepository.isExpired()) checkExpiry() else scheduleAgeCheck()
+    }
+
+    // The load runs on the persistence thread, so the timer change goes through the effects like the others.
+    private fun onCachedFlagsLoaded() {
+        checkAge()
+        synchronized(initializationTerminalLock) {
+            val serving = currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
+                currentState == FlagsClientState.Reconciling
+            if (serving) effects.enqueue { scheduleAgeCheck() }
+        }
+        effects.drain()
+    }
+
+    // The remaining time is 0 once the served flags reach staleAfter. With staleAfter not less than expireAfter there
+    // is no stale period, even when the clock passes both limits between the expiry read and this read.
+    private fun isStale(): Boolean = staleAfterMs != null &&
+        (expireAfterMs == null || staleAfterMs < expireAfterMs) &&
+        flagsRepository.staleAfterRemainingMs() == 0L
+
+    private fun isExpiredError(state: FlagsClientState): Boolean =
+        (state as? FlagsClientState.Error)?.error is FlagsExpiredException
 
     private fun takeCompletion(
         initializationCompletion: InitializationCompletion?,
@@ -556,6 +778,8 @@ internal class EvaluationsManager(
 
     companion object {
         private const val SUPERSEDED_MESSAGE = "A newer evaluation context replaced this request."
+        internal const val STALE_MESSAGE =
+            "Flags reached `staleAfter`. The client serves them with reason STALE until a new response arrives."
         private const val FETCH_AND_STORE_OPERATION_NAME = "Fetch and store flags for evaluation context"
         private const val INVALID_RESPONSE_MESSAGE = "Unable to read the feature flags response."
         private const val NETWORK_REQUEST_FAILED_MESSAGE =

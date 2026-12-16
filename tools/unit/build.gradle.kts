@@ -5,21 +5,22 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.java11
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     id("de.mobilej.unmock")
     id("datadogBuildConfig")
+
+    // Analysis tools
+    id("ktlint")
 }
 
 android {
-    compileSdk = AndroidConfig.COMPILE_SDK
+    configureCompileSdk()
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     defaultConfig {

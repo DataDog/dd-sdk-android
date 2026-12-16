@@ -9,6 +9,7 @@ ndk = "28.0.13004108"
 
 # Commons
 gson = "2.10.1"
+jetbrainsAnnotations = "23.0.0"
 # We have 2 different versions of Kotlin: one is for the buildscript classpath - Gradle Plugin,
 # Buildscript runtime dependency; another is for the SDK compile/runtime classpath.
 kotlinBuildscript = "2.4.21"
@@ -70,10 +71,10 @@ kover = "0.9.8"
 kspTesting = "0.12.1"
 
 # Tools
-detekt = "2.0.0-alpha.6"
+detekt = "2.0.0-alpha.8"
 dokka = "2.2.0"
-ktlint = "1.8.0"
-ktlintGradlePlugin = "14.2.0"
+ktlint = "2.0.0"
+ktlintGradlePlugin = "15.0.1"
 s3BuildCache = "1.9.11"
 unmock = "0.11.0"
 robolectric = "4.4_r1-robolectric-r2"
@@ -138,6 +139,7 @@ roomCompiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 
 # Common
 
+jetbrainsAnnotations = { module = "org.jetbrains:annotations", version.ref = "jetbrainsAnnotations" }
 kotlinRuntime = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinRuntime" }
 kotlinBuildscript = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinBuildscript" }
 kotlinxSerializationJson = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }

@@ -10,6 +10,7 @@ import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Bitmap.Config
+import android.graphics.Color
 import androidx.annotation.VisibleForTesting
 import androidx.collection.LruCache
 import com.datadog.android.internal.system.BuildSdkVersionProvider
@@ -91,17 +92,10 @@ internal class BitmapPool(
         }
     }
 
-    @Synchronized
+    // The bitmap is cleared after the lock is released, as onTrimMemory waits for the lock on the main thread. Being
+    // marked as used, it cannot be handed to another caller meanwhile.
     override fun get(key: String): Bitmap? {
-        val bitmapsWithReqDimensions = bitmapsBySize[key] ?: return null
-
-        // find the first unused bitmap, mark it as used and return it
-        return bitmapsWithReqDimensions.find {
-            bitmapPoolHelper.safeCall {
-                @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
-                !usedBitmaps.contains(it)
-            } ?: false
-        }?.apply { markBitmapAsUsed(this) }
+        return takeFreeBitmap(key)?.also { prepareForReuse(it) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {}
@@ -125,10 +119,34 @@ internal class BitmapPool(
         return get(key)
     }
 
+    @Synchronized
+    private fun takeFreeBitmap(key: String): Bitmap? {
+        val bitmapsWithReqDimensions = bitmapsBySize[key] ?: return null
+
+        // find the first unused bitmap, mark it as used and return it
+        return bitmapsWithReqDimensions.find {
+            bitmapPoolHelper.safeCall {
+                @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
+                !usedBitmaps.contains(it)
+            } ?: false
+        }?.apply { markBitmapAsUsed(this) }
+    }
+
     private fun markBitmapAsFree(bitmap: Bitmap) {
         bitmapPoolHelper.safeCall {
             @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
             usedBitmaps.remove(bitmap)
+        }
+    }
+
+    // A pooled bitmap is handed out cleared and flagged as having alpha, whatever its last user drew into it or the
+    // opaque source it was scaled from, so that no earlier image shows through and its transparent pixels stay clear.
+    private fun prepareForReuse(bitmap: Bitmap) {
+        bitmapPoolHelper.safeCall {
+            @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
+            bitmap.setHasAlpha(true)
+            @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
+            bitmap.eraseColor(Color.TRANSPARENT)
         }
     }
 
@@ -143,11 +161,8 @@ internal class BitmapPool(
         val cacheIndex = bitmapIndex.incrementAndGet()
         val cacheKey = "$key-$cacheIndex"
 
-        @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
-        bitmapPoolHelper.safeCall {
-            cache.put(cacheKey, bitmap)
-        }
-
+        // The bitmap is indexed before it enters the cache, so that when the cache evicts and recycles it right away,
+        // as it does for a bitmap larger than the cache, it is removed from the index too.
         if (buildSdkVersionProvider.isAtLeastN) {
             bitmapPoolHelper.safeCall {
                 @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
@@ -160,6 +175,11 @@ internal class BitmapPool(
         bitmapPoolHelper.safeCall {
             @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
             bitmapsBySize[key]?.add(bitmap)
+        }
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
+        bitmapPoolHelper.safeCall {
+            cache.put(cacheKey, bitmap)
         }
     }
 
