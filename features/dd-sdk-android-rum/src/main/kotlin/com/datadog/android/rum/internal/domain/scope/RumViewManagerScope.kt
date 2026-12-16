@@ -331,6 +331,7 @@ internal class RumViewManagerScope(
             RumViewInfo(
                 key = event.key,
                 attributes = event.attributes,
+                instrumentationType = event.instrumentationType,
                 isActive = true
             )
         )
@@ -390,6 +391,7 @@ internal class RumViewManagerScope(
             ),
             eventTime = event.eventTime,
             initialAttributes = emptyMap(),
+            instrumentationType = null,
             // Only foreground views can be restarted in a new session
             viewChangedListener = null,
             firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
@@ -442,6 +444,7 @@ internal class RumViewManagerScope(
             ),
             eventTime = time,
             initialAttributes = emptyMap(),
+            instrumentationType = null,
             // Only foreground views can be restarted in a new session
             viewChangedListener = null,
             firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
