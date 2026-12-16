@@ -26,7 +26,12 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -621,6 +626,77 @@ internal class PrecomputedAssignmentsDownloaderTest {
 
         // Then
         assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M return the message without the error detail W readPrecomputedFlags() {token supplied, typed values}`(
+        @StringForgery(regex = "https://[a-z]+\\.(com|net)/[a-z]+") fakeUrl: String
+    ) {
+        // Given
+        // A proxy can reflect the token in the error detail, and the caller can log the message.
+        val token = "header.payload.signature"
+        val attributeValues = mapOf<String, Any?>("plan" to "pro")
+        val fakeRequest = Request.Builder().url(fakeUrl).build()
+        val fakeResponse = createUnsuccessfulResponse(500, fakeUrl, """{"errors":[{"detail":"bad token $token"}]}""")
+            .newBuilder().header("Content-Type", "application/json").build()
+        whenever(
+            mockRequestFactory.create(
+                fakeEvaluationContext,
+                fakeDatadogContext,
+                fakeDiagnostics,
+                token,
+                attributeValues
+            )
+        ).doReturn(fakeRequest)
+        whenever(mockCallFactory.newCall(fakeRequest)).doReturn(mockCall)
+        whenever(mockCall.execute()).doReturn(fakeResponse)
+
+        // When
+        val result = testedDownloader.readPrecomputedFlags(
+            fakeEvaluationContext,
+            fakeDatadogContext,
+            fakeDiagnostics,
+            token,
+            attributeValues
+        )
+
+        // Then
+        assertThat(result).isEqualTo(PrecomputedAssignmentsResult.Rejected("Failed to fetch flag configuration"))
+    }
+
+    @Test
+    fun `M not read the error body W readPrecomputedFlags() {native refresh, unsuccessful response}`(
+        @StringForgery(regex = "https://[a-z]+\\.(com|net)/[a-z]+") fakeUrl: String
+    ) {
+        // Given
+        // The native refresh drops the message, so a body that never arrives must not delay the failure.
+        var reads = 0
+        val source = object : Source {
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                reads++
+                return -1L
+            }
+
+            override fun timeout(): Timeout = Timeout.NONE
+
+            override fun close() = Unit
+        }.buffer()
+        val fakeRequest = Request.Builder().url(fakeUrl).build()
+        val fakeResponse = createUnsuccessfulResponse(500, fakeUrl).newBuilder()
+            .header("Content-Type", "application/json")
+            .body(source.asResponseBody("application/json".toMediaType()))
+            .build()
+        whenever(mockRequestFactory.create(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics))
+            .doReturn(fakeRequest)
+        whenever(mockCallFactory.newCall(fakeRequest)).doReturn(mockCall)
+        whenever(mockCall.execute()).doReturn(fakeResponse)
+
+        // When
+        val result = testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics)
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(reads).isZero()
     }
 
     @Test

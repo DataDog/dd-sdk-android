@@ -41,8 +41,9 @@ internal class PrecomputedAssignmentsDownloader(
         context: EvaluationContext,
         datadogContext: DatadogContext,
         diagnostics: Diagnostics
-    ): PrecomputedAssignmentsResult? = readPrecomputedFlagsInternal(context, datadogContext, diagnostics, null)
-        .takeUnless { it is PrecomputedAssignmentsResult.Rejected }
+    ): PrecomputedAssignmentsResult? =
+        readPrecomputedFlagsInternal(context, datadogContext, diagnostics, null, readsErrorDetail = false)
+            .takeUnless { it is PrecomputedAssignmentsResult.Rejected }
 
     @WorkerThread
     override fun readPrecomputedFlags(
@@ -51,7 +52,7 @@ internal class PrecomputedAssignmentsDownloader(
         diagnostics: Diagnostics,
         assignmentToken: String
     ): PrecomputedAssignmentsResult? =
-        readPrecomputedFlagsInternal(context, datadogContext, diagnostics, assignmentToken)
+        readPrecomputedFlagsInternal(context, datadogContext, diagnostics, assignmentToken, readsErrorDetail = false)
             .takeUnless { it is PrecomputedAssignmentsResult.Rejected }
 
     @WorkerThread
@@ -62,7 +63,14 @@ internal class PrecomputedAssignmentsDownloader(
         assignmentToken: String?,
         attributeValues: Map<String, Any?>
     ): PrecomputedAssignmentsResult? =
-        readPrecomputedFlagsInternal(context, datadogContext, diagnostics, assignmentToken, attributeValues)
+        readPrecomputedFlagsInternal(
+            context,
+            datadogContext,
+            diagnostics,
+            assignmentToken,
+            readsErrorDetail = true,
+            attributeValues = attributeValues
+        )
 
     /**
      * Downloads the rules-based configuration, as the browser's `fetchRulesConfiguration` does, with the request of
@@ -90,12 +98,13 @@ internal class PrecomputedAssignmentsDownloader(
         datadogContext: DatadogContext,
         diagnostics: Diagnostics,
         assignmentToken: String?,
+        readsErrorDetail: Boolean,
         attributeValues: Map<String, Any?>? = null
     ): PrecomputedAssignmentsResult? {
         val request = requestFactory.create(context, datadogContext, diagnostics, assignmentToken, attributeValues)
             ?: return null
         val credentialUsed = assignmentToken != null
-        return execute(request, credentialUsed) { handleResponse(it, credentialUsed) }
+        return execute(request, credentialUsed) { handleResponse(it, credentialUsed, readsErrorDetail) }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -124,7 +133,8 @@ internal class PrecomputedAssignmentsDownloader(
     @Suppress("UnsafeThirdPartyFunctionCall") // Bounded OkHttp and JSON reads are handled as ordinary request failures.
     private fun handleResponse(
         response: Response,
-        credentialUsed: Boolean
+        credentialUsed: Boolean,
+        readsErrorDetail: Boolean
     ): PrecomputedAssignmentsResult? = if (response.isSuccessful) {
         @Suppress("UnsafeThirdPartyFunctionCall") // Safe: wrapped in outer try-catch
         response.body?.use { it.string() }?.let { body ->
@@ -146,7 +156,13 @@ internal class PrecomputedAssignmentsDownloader(
             val isRejection = body != null &&
                 response.code == HTTP_UNAUTHORIZED &&
                 isAuthorizationRejection(response.peekBody(MAX_ERROR_BODY_BYTES).string())
-            if (isRejection) null else "$FETCH_FAILED_MESSAGE: ${errorMessage(response)}"
+            when {
+                isRejection -> null
+                // A proxy can reflect the assignment token in the detail or the status text, and a native refresh
+                // drops the message, so neither reads it.
+                credentialUsed || !readsErrorDetail -> FETCH_FAILED_MESSAGE
+                else -> "$FETCH_FAILED_MESSAGE: ${errorMessage(response)}"
+            }
         }
         val authorizationRejected = rejectionMessage == null
         internalLogger.log(
