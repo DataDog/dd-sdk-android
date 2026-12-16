@@ -14,7 +14,6 @@ import com.datadog.android.sessionreplay.recorder.MappingContext
 import com.datadog.android.sessionreplay.recorder.mapper.WireframeMapper
 import com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback
 import com.datadog.android.sessionreplay.utils.DefaultViewIdentifierResolver
-import com.datadog.android.sessionreplay.utils.NoOpAsyncJobStatusCallback
 import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
 import java.util.Locale
 
@@ -30,7 +29,7 @@ internal class DecorViewMapper(
         asyncJobStatusCallback: AsyncJobStatusCallback,
         internalLogger: InternalLogger
     ): List<MobileSegment.Wireframe> {
-        val wireframes = viewWireframeMapper.map(view, mappingContext, NoOpAsyncJobStatusCallback(), internalLogger)
+        val wireframes = viewWireframeMapper.map(view, mappingContext, asyncJobStatusCallback, internalLogger)
             .toMutableList()
         if (mappingContext.systemInformation.themeColor != null) {
             // we add the background color from the theme to the decorView

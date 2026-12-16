@@ -34,6 +34,7 @@ import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.recorder.MappingContext
 import com.datadog.android.sessionreplay.recorder.mapper.TraverseAllChildrenMapper
 import com.datadog.android.sessionreplay.recorder.mapper.WireframeMapper
+import com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -47,6 +48,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -340,6 +342,19 @@ internal class TreeViewTraversalTest {
         assertThat(traversedTreeView.mappedWireframes).isEqualTo(fakeViewMappedWireframes)
         assertThat(traversedTreeView.nextActionStrategy)
             .isEqualTo(TraversalStrategy.TRAVERSE_ALL_CHILDREN)
+
+        val callback = argumentCaptor<AsyncJobStatusCallback>()
+        verify(mockDefaultViewMapper).map(
+            eq(mockView),
+            eq(fakeMappingContext),
+            callback.capture(),
+            eq(mockInternalLogger)
+        )
+        callback.firstValue.jobStarted()
+        verify(mockRecordedDataQueueRefs).incrementPendingJobs()
+        callback.firstValue.jobFinished()
+        verify(mockRecordedDataQueueRefs).decrementPendingJobs()
+        verify(mockRecordedDataQueueRefs).tryToConsumeItem()
     }
 
     @Test

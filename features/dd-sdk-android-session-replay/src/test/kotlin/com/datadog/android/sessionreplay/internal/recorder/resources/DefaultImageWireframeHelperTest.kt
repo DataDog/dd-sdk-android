@@ -761,6 +761,45 @@ internal class DefaultImageWireframeHelperTest {
     }
 
     @Test
+    fun `M keep the inset W createImageWireframeByDrawable() { view background }`(
+        @Mock mockInsetDrawable: InsetDrawable,
+        @Mock mockInnerDrawable: GradientDrawable,
+        @IntForgery(min = 1) fakeWidth: Int,
+        @IntForgery(min = 1) fakeHeight: Int
+    ) {
+        // Given
+        whenever(mockView.background).thenReturn(mockInsetDrawable)
+        whenever(mockInsetDrawable.drawable).thenReturn(mockInnerDrawable)
+
+        // When
+        testedHelper.createImageWireframeByDrawable(
+            view = mockView,
+            imagePrivacy = ImagePrivacy.MASK_NONE,
+            currentWireframeIndex = 0,
+            x = 0,
+            y = 0,
+            width = fakeWidth,
+            height = fakeHeight,
+            drawable = mockInsetDrawable,
+            usePIIPlaceholder = false,
+            customResourceIdCacheKey = null,
+            asyncJobStatusCallback = mockAsyncJobStatusCallback
+        )
+
+        // Then
+        verify(mockResourceResolver).resolveResourceIdFromDrawable(
+            resources = any(),
+            displayMetrics = any(),
+            originalDrawable = eq(mockInsetDrawable),
+            drawableCopier = any(),
+            drawableWidth = eq(fakeWidth),
+            drawableHeight = eq(fakeHeight),
+            customResourceIdCacheKey = anyOrNull(),
+            resourceResolverCallback = any()
+        )
+    }
+
+    @Test
     fun `M use intrinsic dimensions W createImageWireframeByBitmap { layerDrawable no layers }`(
         @Mock mockLayerDrawable: LayerDrawable,
         forge: Forge

@@ -85,11 +85,11 @@ internal class TreeViewTraversal(
         } else if (isDecorView(view)) {
             traversalStrategy = TraversalStrategy.TRAVERSE_ALL_CHILDREN
             mapper = decorViewMapper
-            jobStatusCallback = noOpCallback
+            jobStatusCallback = QueueStatusCallback(recordedDataQueueRefs)
         } else if (view is ViewGroup) {
             traversalStrategy = TraversalStrategy.TRAVERSE_ALL_CHILDREN
             mapper = defaultViewMapper
-            jobStatusCallback = noOpCallback
+            jobStatusCallback = QueueStatusCallback(recordedDataQueueRefs)
         } else {
             traversalStrategy = TraversalStrategy.STOP_AND_RETURN_NODE
             mapper = defaultViewMapper

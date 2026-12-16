@@ -374,6 +374,9 @@ internal class DefaultImageWireframeHelper(
             }
 
             is InsetDrawable -> {
+                if (drawable === view.background) {
+                    return DrawableProperties(drawable, width, height)
+                }
                 val internalDrawable = drawable.drawable
                 if (internalDrawable != null) {
                     resolveDrawableProperties(

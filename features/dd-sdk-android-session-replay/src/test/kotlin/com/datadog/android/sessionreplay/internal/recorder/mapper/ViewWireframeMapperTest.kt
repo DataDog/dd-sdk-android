@@ -7,10 +7,14 @@
 package com.datadog.android.sessionreplay.internal.recorder.mapper
 
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.ViewGroup
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.recorder.aMockView
 import com.datadog.android.sessionreplay.model.MobileSegment
+import com.datadog.android.sessionreplay.recorder.mapper.BaseAsyncBackgroundWireframeMapper.Companion.PREFIX_BACKGROUND_DRAWABLE
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
@@ -24,10 +28,15 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
@@ -130,5 +139,47 @@ internal class ViewWireframeMapperTest : LegacyBaseWireframeMapperTest() {
         )
 
         assertThat(shapeWireframes).isEqualTo(listOf(expectedWireframe))
+    }
+
+    @Test
+    fun `M capture a container background W map() { gradient without a solid color }`(
+        @Mock mockView: ViewGroup,
+        @IntForgery(min = 1) fakeWidth: Int,
+        @IntForgery(min = 1) fakeHeight: Int
+    ) {
+        // Given
+        val gradient = GradientDrawable()
+        val mappingContext = fakeMappingContext.copy(imagePrivacy = ImagePrivacy.MASK_ALL)
+        whenever(mockView.background) doReturn gradient
+        whenever(mockView.width) doReturn fakeWidth
+        whenever(mockView.height) doReturn fakeHeight
+        whenever(mockDrawableToColorMapper.mapDrawableToColor(gradient, mockInternalLogger)) doReturn null
+        whenever(
+            mockViewBoundsResolver.resolveViewGlobalBounds(mockView, mappingContext.systemInformation.screenDensity)
+        )
+            .thenReturn(fakeBounds)
+
+        // When
+        testedWireframeMapper.map(mockView, mappingContext, mockAsyncJobStatusCallback, mockInternalLogger)
+
+        // Then
+        verify(mappingContext.imageWireframeHelper).createImageWireframeByDrawable(
+            view = eq(mockView),
+            imagePrivacy = eq(ImagePrivacy.MASK_ALL),
+            currentWireframeIndex = eq(0),
+            x = eq(fakeBounds.x),
+            y = eq(fakeBounds.y),
+            width = eq(fakeWidth),
+            height = eq(fakeHeight),
+            usePIIPlaceholder = eq(false),
+            drawable = eq(gradient),
+            drawableCopier = any(),
+            asyncJobStatusCallback = eq(mockAsyncJobStatusCallback),
+            clipping = eq(MobileSegment.WireframeClip()),
+            shapeStyle = isNull(),
+            border = isNull(),
+            prefix = eq(PREFIX_BACKGROUND_DRAWABLE),
+            customResourceIdCacheKey = isNull()
+        )
     }
 }
