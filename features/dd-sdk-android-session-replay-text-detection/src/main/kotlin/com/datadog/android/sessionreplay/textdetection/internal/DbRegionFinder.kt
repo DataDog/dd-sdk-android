@@ -23,7 +23,7 @@ import kotlin.math.floor
  * beyond the bitmap is that color too, so that a small bitmap stands out from it. Holds buffers for one tile, so it
  * serves one detection at a time, and none of what it reads from the bitmap leaves it but the boxes.
  */
-internal class DbRegionFinder(private val inference: TileInference) {
+internal class DbRegionFinder(private val inference: TileInference) : AutoCloseable {
 
     private val input = directBuffer(FLOAT_BYTES * CHANNELS * TILE_W * TILE_H)
     private val inputFloats: FloatBuffer = input.asFloatBuffer()
@@ -56,7 +56,7 @@ internal class DbRegionFinder(private val inference: TileInference) {
         return regions
     }
 
-    fun close() {
+    override fun close() {
         inference.close()
     }
 
