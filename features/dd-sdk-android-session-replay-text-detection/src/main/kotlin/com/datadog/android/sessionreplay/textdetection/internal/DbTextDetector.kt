@@ -14,7 +14,6 @@ import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSup
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * [TextDetector] backed by an on-device text detection network, run by LiteRT, that finds where text is in any
@@ -33,8 +32,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * network runs in the task, tile by tile, so [timeoutMs] is checked between two tiles: a detection that is late
  * stops there. Three results are reported on the calling thread instead: a capture over [maxPixels], one that the
  * in-flight limit turns away, and one that is asked for after [executor] has shut down, as it is once Session Replay
- * stops. The SDK's executors drop a task that they are given then, and log the drop as an error, instead of throwing,
- * so the detector asks before it queues anything. An executor that does throw is answered the same way. At most
+ * stops. The SDK's executors log and silently drop tasks submitted after shutdown. [release] stops admission before
+ * the pipeline shuts down its executor, and submission and release share one lock. At most
  * [maxInFlight] detections are unfinished at once, counted on the calling thread before anything is queued, because
  * a queued request holds its capture, and an executor that stalls would otherwise keep an unbounded number of them.
  *
@@ -53,11 +52,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * [TextDetectionOutcome.Unavailable]. [TextDetectionExtensionSupport] is built before any SDK core exists, so
  * this is [InternalLogger.UNBOUND] unless the caller passes another.
  *
- * [release] closes the network, if one was made, so that its memory is no longer held. It runs on [executor]
- * after the detections already queued. A [release] is final: a detection that was queued after it resolves to
- * [TextDetectionOutcome.Unavailable] without loading the network again, so that a capture which was still being
- * built when Session Replay stopped cannot load what nothing would close. A [release] that the executor rejects
- * does nothing, as an executor that rejects runs no more detections.
+ * [release] stops accepting work immediately and closes the network on [executor] after previously admitted tasks
+ * have drained. A queued detection that has yet to start resolves to [TextDetectionOutcome.Unavailable].
  */
 @Suppress("TooManyFunctions") // Small steps of one detector: its lifecycle and its failures.
 internal class DbTextDetector(
@@ -70,36 +66,42 @@ internal class DbTextDetector(
     private val nanoClock: () -> Long = System::nanoTime
 ) : TextDetector {
 
-    private val inFlight = AtomicInteger(0)
+    private val admissionLock = Any()
+    private var inFlight = 0
 
-    // Touched only by tasks on executor, which run one at a time. A detection queued after the release finds
-    // released set, however late it was posted, which a flag read on the calling thread could not guarantee.
-    private var finder: DbRegionFinder? = null
+    @Volatile
     private var released = false
+
+    // Touched only by tasks on executor, which run one at a time.
+    private var finder: DbRegionFinder? = null
     private var cannotLoad = false
 
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
-        // A shut down executor is told apart before a slot is taken: it drops the task without a word to the caller,
-        // so the task would never report and would hold the slot for good.
-        if (bitmap.exceedsPixelLimit() || executor.isShutdown || !tryAcquireSlot()) {
-            onComplete(TextDetectionOutcome.Unavailable)
-            return
-        }
-        if (!post { detect(bitmap, onComplete) }) {
-            inFlight.decrementAndGet()
+        if (bitmap.exceedsPixelLimit() || !enqueueDetection(bitmap, onComplete)) {
             onComplete(TextDetectionOutcome.Unavailable)
         }
     }
 
     override fun release() {
-        post {
+        synchronized(admissionLock) {
+            if (released) return
             released = true
-            closeFinder()
+            if (!executor.isShutdown) post { closeFinder() }
         }
     }
 
-    // False when the executor rejects the task by throwing, which the caller then has to report itself. The SDK's
-    // executors drop it instead once they have shut down, which detectTextRegions() asks about first.
+    private fun enqueueDetection(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit): Boolean =
+        synchronized(admissionLock) {
+            if (released || executor.isShutdown || inFlight >= maxInFlight) return@synchronized false
+            inFlight++
+            if (post { detect(bitmap, onComplete) }) {
+                true
+            } else {
+                inFlight--
+                false
+            }
+        }
+
     private fun post(task: () -> Unit): Boolean = try {
         @Suppress("UnsafeThirdPartyFunctionCall") // the task is never null; rejection is handled here
         executor.execute(task)
@@ -108,14 +110,11 @@ internal class DbTextDetector(
         false
     }
 
-    // The slot is released before the result is reported, so that a caller that starts another detection from its
-    // callback finds the slot free. It is also released when an Error that is not caught here ends the task, which
-    // would otherwise keep it for good.
     private fun detect(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
         val outcome = try {
             outcomeOf(bitmap)
         } finally {
-            inFlight.decrementAndGet()
+            synchronized(admissionLock) { inFlight-- }
         }
         onComplete(outcome)
     }
@@ -212,12 +211,6 @@ internal class DbTextDetector(
 
     // Multiplied as Long, because the pixel count of a large bitmap does not fit an Int.
     private fun Bitmap.exceedsPixelLimit(): Boolean = width.toLong() * height > maxPixels
-
-    private fun tryAcquireSlot(): Boolean {
-        if (inFlight.incrementAndGet() <= maxInFlight) return true
-        inFlight.decrementAndGet()
-        return false
-    }
 
     internal companion object {
         internal const val DETECTION_FAILED_MESSAGE =

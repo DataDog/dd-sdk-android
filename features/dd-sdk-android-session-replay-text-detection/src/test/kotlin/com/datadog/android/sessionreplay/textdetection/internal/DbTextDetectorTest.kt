@@ -560,39 +560,37 @@ internal class DbTextDetectorTest {
     }
 
     @Test
-    fun `M close the finder after the detection queued before it W release()`() {
+    fun `M drain queued detections without inference and close the finder W release()`() {
         // Given
-        givenExecutorQueues()
         val testedDetector = createDetector()
-        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
-        testedDetector.release()
-
-        // When
-        runQueued()
-
-        // Then
-        assertThat(outcomes.single()).isInstanceOf(TextDetectionOutcome.Detected::class.java)
-        verify(mockFinder).close()
-    }
-
-    @Test
-    fun `M report Unavailable and make no new finder W release() {a detection was queued after it}`() {
-        // Given
+        testedDetector.detectTextRegions(mockBitmap) {}
         givenExecutorQueues()
-        var made = false
-        val testedDetector = createDetector(finderFactory = {
-            made = true
-            mockFinder
-        })
-        testedDetector.release()
         testedDetector.detectTextRegions(mockBitmap, outcomes::add)
 
         // When
+        testedDetector.release()
         runQueued()
 
         // Then
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
-        assertThat(made).isFalse()
+        verify(mockFinder).find(eq(mockBitmap), eq(false), any())
+        verify(mockFinder).close()
+    }
+
+    @Test
+    fun `M refuse detections before the cleanup task runs W release()`() {
+        // Given
+        givenExecutorQueues()
+        val testedDetector = createDetector()
+
+        // When
+        testedDetector.release()
+        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        assertThat(queue).hasSize(1)
+        verifyNoInteractions(mockFinder)
     }
 
     @Test
