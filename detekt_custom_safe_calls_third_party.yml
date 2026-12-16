@@ -115,6 +115,7 @@ datadog:
       - "com.google.gson.JsonPrimitive.constructor(kotlin.String?)"
       # endregion
       # region Java Collections
+      - "java.util.ArrayList.add(android.graphics.Rect)"
       - "java.util.ArrayList.add(com.datadog.android.rum.internal.timeseries.DataPoint)"
       - "java.util.ArrayList.add(com.datadog.android.sessionreplay.model.MobileSegment.Wireframe)"
       - "java.util.ArrayList.clear()"

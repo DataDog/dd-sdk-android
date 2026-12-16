@@ -35,25 +35,22 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
     private val component = Component()
 
     /**
-     * The text regions of [bitmap], or null when [shouldStop] asked for the work to end between two tiles. With
+     * Returns the text regions of [bitmap] or [FindResult.Cancelled] if [shouldStop] ends the pass. With
      * [inverted] the network is shown the colors inverted, which it reads as dark text on a light background when
      * the bitmap shows light text on a dark one.
      */
-    fun find(bitmap: Bitmap, inverted: Boolean, shouldStop: () -> Boolean): List<Rect>? =
-        findBoxes(bitmap, inverted, shouldStop)?.map { Rect(it.left, it.top, it.right, it.bottom) }
-
-    internal fun findBoxes(bitmap: Bitmap, inverted: Boolean, shouldStop: () -> Boolean): List<Box>? {
+    fun findBoxes(bitmap: Bitmap, inverted: Boolean, shouldStop: () -> Boolean): FindResult {
         val background = backgroundOf(bitmap)
-        val regions = ArrayList<Box>()
+        val regions = ArrayList<Rect>()
         for (top in tileStarts(bitmap.height, TILE_H, STEP_Y)) {
             for (left in tileStarts(bitmap.width, TILE_W, STEP_X)) {
-                if (shouldStop()) return null
+                if (shouldStop()) return FindResult.Cancelled
                 fillInput(bitmap, left, top, background, inverted)
                 readProbabilities()
                 collectRegions(left, top, bitmap.width, bitmap.height, regions)
             }
         }
-        return regions
+        return FindResult.Completed(regions)
     }
 
     override fun close() {
@@ -105,12 +102,12 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
         output.asFloatBuffer().get(probabilities)
     }
 
-    private fun collectRegions(tileLeft: Int, tileTop: Int, width: Int, height: Int, regions: MutableList<Box>) {
+    private fun collectRegions(tileLeft: Int, tileTop: Int, width: Int, height: Int, regions: ArrayList<Rect>) {
         visited.fill(false)
         for (start in probabilities.indices) {
             if (visited[start] || probabilities[start] <= BINARY_THRESHOLD) continue
             explore(start)
-            component.toBox(tileLeft, tileTop, width, height)?.let { regions.add(it) }
+            component.toRect(tileLeft, tileTop, width, height)?.let { regions.add(it) }
         }
     }
 
@@ -173,7 +170,7 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
 
         // Too thin or too unlikely a group is not text. The box is grown by the distance that the network was
         // trained with, in the coordinates of the bitmap, and kept inside it.
-        fun toBox(tileLeft: Int, tileTop: Int, width: Int, height: Int): Box? {
+        fun toRect(tileLeft: Int, tileTop: Int, width: Int, height: Int): Rect? {
             val boxWidth = maxX - minX + 1
             val boxHeight = maxY - minY + 1
             if (minOf(boxWidth, boxHeight) < MIN_BOX_SIDE || sum / count < SCORE_THRESHOLD) return null
@@ -182,12 +179,15 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
             val top = (tileTop + floor(minY - growth).toInt()).coerceIn(0, height)
             val right = (tileLeft + ceil(maxX + 1 + growth).toInt()).coerceIn(0, width)
             val bottom = (tileTop + ceil(maxY + 1 + growth).toInt()).coerceIn(0, height)
-            return if (left < right && top < bottom) Box(left, top, right, bottom) else null
+            return if (left < right && top < bottom) Rect(left, top, right, bottom) else null
         }
     }
 
-    /** A region of the bitmap, in its pixels. */
-    internal data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int)
+    internal sealed interface FindResult {
+        class Completed(val regions: List<Rect>) : FindResult
+
+        object Cancelled : FindResult
+    }
 
     internal companion object {
         // How far apart the tiles start. Their size is the network's, in TileInference.

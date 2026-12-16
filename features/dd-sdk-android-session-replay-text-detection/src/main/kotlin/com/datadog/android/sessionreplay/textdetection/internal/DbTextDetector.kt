@@ -13,6 +13,7 @@ import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
+import com.datadog.android.sessionreplay.textdetection.internal.DbRegionFinder.FindResult
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -155,8 +156,11 @@ internal class DbTextDetector(
     private fun readWith(finder: DbRegionFinder, bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome {
         val readings = if (bitmap.isSmall()) AS_IS_AND_INVERTED else AS_IS
         val found = readings.flatMap { inverted ->
-            val reading = if (shouldStop()) null else finder.find(bitmap, inverted, shouldStop)
-            reading ?: return TextDetectionOutcome.Unavailable
+            val reading = if (shouldStop()) FindResult.Cancelled else finder.findBoxes(bitmap, inverted, shouldStop)
+            when (reading) {
+                is FindResult.Completed -> reading.regions
+                FindResult.Cancelled -> return TextDetectionOutcome.Unavailable
+            }
         }
         return if (shouldStop() || (found.isEmpty() && bitmap.isTooSmallToTrust())) {
             TextDetectionOutcome.Unavailable

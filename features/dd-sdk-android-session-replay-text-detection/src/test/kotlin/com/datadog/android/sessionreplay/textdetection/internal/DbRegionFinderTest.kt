@@ -7,13 +7,17 @@
 package com.datadog.android.sessionreplay.textdetection.internal
 
 import android.graphics.Bitmap
-import com.datadog.android.sessionreplay.textdetection.internal.DbRegionFinder.Box
+import android.graphics.Rect
+import com.datadog.android.sessionreplay.textdetection.internal.DbRegionFinder.FindResult
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.offset
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
+import org.mockito.MockedConstruction
+import org.mockito.Mockito.mockConstruction
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -31,12 +35,20 @@ internal class DbRegionFinderTest {
     @Mock
     lateinit var mockBitmap: Bitmap
 
+    private lateinit var mockRects: MockedConstruction<Rect>
+
     private val fakeInference = FakeInference()
     private val testedFinder = DbRegionFinder(fakeInference)
 
     @BeforeEach
     fun `set up`() {
+        mockRects = mockRectCoordinates()
         givenBitmap(width = TILE_W, height = TILE_H, pixel = 0)
+    }
+
+    @AfterEach
+    fun `tear down`() {
+        mockRects.close()
     }
 
     @Test
@@ -48,7 +60,7 @@ internal class DbRegionFinderTest {
         val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
 
         // Then
-        assertThat(result).containsExactly(Box(86, 36, 155, 85))
+        assertThat(regions(result).map { it.coordinates() }).containsExactly(listOf(86, 36, 155, 85))
     }
 
     @Test
@@ -60,7 +72,7 @@ internal class DbRegionFinderTest {
         val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
 
         // Then
-        assertThat(result).containsExactly(Box(0, 0, 44, 34))
+        assertThat(regions(result).map { it.coordinates() }).containsExactly(listOf(0, 0, 44, 34))
     }
 
     @Test
@@ -72,7 +84,7 @@ internal class DbRegionFinderTest {
         val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
 
         // Then
-        assertThat(result).isEmpty()
+        assertThat(regions(result)).isEmpty()
     }
 
     @Test
@@ -84,7 +96,7 @@ internal class DbRegionFinderTest {
         val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
 
         // Then
-        assertThat(result).isEmpty()
+        assertThat(regions(result)).isEmpty()
     }
 
     @Test
@@ -96,7 +108,7 @@ internal class DbRegionFinderTest {
         val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
 
         // Then
-        assertThat(result).isEmpty()
+        assertThat(regions(result)).isEmpty()
     }
 
     @Test
@@ -111,9 +123,10 @@ internal class DbRegionFinderTest {
         val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
 
         // Then
-        assertThat(result).hasSize(2)
-        assertThat(result!![0].left).isLessThan(60)
-        assertThat(result[1].left).isGreaterThan(150)
+        val found = regions(result)
+        assertThat(found).hasSize(2)
+        assertThat(found[0].left).isLessThan(60)
+        assertThat(found[1].left).isGreaterThan(150)
     }
 
     @Test
@@ -127,7 +140,7 @@ internal class DbRegionFinderTest {
 
         // Then
         assertThat(fakeInference.runs).isEqualTo(3)
-        assertThat(result!!.map { it.left }).containsExactly(86, 342, 402)
+        assertThat(regions(result).map { it.left }).containsExactly(86, 342, 402)
     }
 
     @Test
@@ -143,26 +156,27 @@ internal class DbRegionFinderTest {
     }
 
     @Test
-    fun `M return null without running the network W findBoxes() {asked to stop before the first tile}`() {
+    fun `M report cancellation without running the network W findBoxes() {asked to stop before the first tile}`() {
         // When
         val result = testedFinder.findBoxes(mockBitmap, inverted = false) { true }
 
         // Then
-        assertThat(result).isNull()
+        assertThat(result).isSameAs(FindResult.Cancelled)
         assertThat(fakeInference.runs).isEqualTo(0)
     }
 
     @Test
-    fun `M return null W findBoxes() {asked to stop between two tiles}`() {
+    fun `M report cancellation W findBoxes() {asked to stop between two tiles}`() {
         // Given
         givenBitmap(width = 700, height = TILE_H, pixel = 0)
+        fakeInference.fill { block(100, 50, 140, 70, 0.9f) }
         var asked = 0
 
         // When
         val result = testedFinder.findBoxes(mockBitmap, inverted = false) { ++asked > 1 }
 
         // Then
-        assertThat(result).isNull()
+        assertThat(result).isSameAs(FindResult.Cancelled)
         assertThat(fakeInference.runs).isEqualTo(1)
     }
 
@@ -266,6 +280,10 @@ internal class DbRegionFinderTest {
         assertThat(fakeInference.rowEndInput).isCloseTo((1f - 0.485f) / 0.229f, offset(0.001f))
     }
 
+    private fun regions(result: FindResult): List<Rect> = (result as FindResult.Completed).regions
+
+    private fun Rect.coordinates(): List<Int> = listOf(left, top, right, bottom)
+
     private fun givenBitmap(width: Int, height: Int, pixel: Int) {
         whenever(mockBitmap.width) doReturn width
         whenever(mockBitmap.height) doReturn height
@@ -312,4 +330,11 @@ internal class DbRegionFinderTest {
             }
         }
     }
+}
+
+internal fun mockRectCoordinates() = mockConstruction(Rect::class.java) { rect, construction ->
+    rect.left = construction.arguments()[0] as Int
+    rect.top = construction.arguments()[1] as Int
+    rect.right = construction.arguments()[2] as Int
+    rect.bottom = construction.arguments()[3] as Int
 }
