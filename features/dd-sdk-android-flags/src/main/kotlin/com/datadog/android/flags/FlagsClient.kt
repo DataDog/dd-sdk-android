@@ -611,7 +611,6 @@ interface FlagsClient {
                     rumIntegrationEnabled = configuration.rumIntegrationEnabled && trackEvaluations
                 ),
                 trackExposures = trackExposures,
-                trackEvaluations = trackEvaluations,
                 rumEvaluationLogger = rumEvaluationLogger,
                 exposureProcessor = flagsFeature.processor,
                 evaluationsFeature = evaluationsFeature,

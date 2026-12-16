@@ -388,8 +388,7 @@ internal class FlagsInternalProxyTest {
     private fun newProxy(
         configuration: FlagsConfiguration = fakeConfiguration,
         evaluationsFeature: EvaluationsFeature? = mockEvaluationsFeature,
-        trackExposures: Boolean = true,
-        trackEvaluations: Boolean = true
+        trackExposures: Boolean = true
     ): _FlagsInternalProxy = _FlagsInternalProxy(
         DatadogFlagsClient(
             featureSdkCore = mockFeatureSdkCore,
@@ -402,8 +401,7 @@ internal class FlagsInternalProxyTest {
             flagStateManager = mockFlagsStateManager,
             evaluationTelemetryOptOutParameterEnabled = false,
             experimentationOptOut = ExperimentationOptOut(),
-            trackExposures = trackExposures,
-            trackEvaluations = trackEvaluations
+            trackExposures = trackExposures
         )
     )
 }

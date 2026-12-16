@@ -860,8 +860,7 @@ internal class DatadogFlagsClientTest {
             mockFlagsStateManager,
             evaluationTelemetryOptOutParameterEnabled = false,
             experimentationOptOut = ExperimentationOptOut(),
-            trackExposures = false,
-            trackEvaluations = false
+            trackExposures = false
         )
 
         // When

@@ -63,7 +63,6 @@ import org.json.JSONObject
  * @param experimentationOptOut validates the requested context before assignment resolution
  * @param assignmentAuthorization prevents resolving retained assignments for another authorized subject
  * @param trackExposures false to treat evaluations of this client as non-exposures, without recording them
- * @param trackEvaluations false to suppress evaluation and RUM telemetry for this client
  */
 @Suppress("TooManyFunctions", "LargeClass") // All functions are necessary for flag evaluation lifecycle
 internal class DatadogFlagsClient(
@@ -79,8 +78,7 @@ internal class DatadogFlagsClient(
     internal val experimentationOptOut: ExperimentationOptOut,
     private val assignmentAuthorization: AssignmentAuthorization =
         AssignmentAuthorization(null, experimentationOptOut.stateLock),
-    private val trackExposures: Boolean = true,
-    private val trackEvaluations: Boolean = true
+    private val trackExposures: Boolean = true
 ) : FlagsClient {
 
     private val replayTargetingKeyCache = EvaluationTargetingKeyCache()
@@ -687,7 +685,7 @@ internal class DatadogFlagsClient(
             TelemetryPolicyResolver.resolve(
                 observeFullEvaluationData = observeFullEvaluationData,
                 evaluationTelemetryOptedOut = telemetryOptedOut,
-                trackEvaluations = trackEvaluations,
+                trackEvaluations = flagsConfiguration.trackEvaluations,
                 trackExposures = trackExposures
             )
         )
@@ -722,7 +720,7 @@ internal class DatadogFlagsClient(
                 TelemetryPolicyResolver.resolve(
                     observeFullEvaluationData = observeFullEvaluationData,
                     evaluationTelemetryOptedOut = telemetryOptedOut,
-                    trackEvaluations = trackEvaluations,
+                    trackEvaluations = flagsConfiguration.trackEvaluations,
                     trackExposures = trackExposures
                 )
             )
