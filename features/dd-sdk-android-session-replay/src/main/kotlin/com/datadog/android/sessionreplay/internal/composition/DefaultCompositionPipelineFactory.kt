@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.TextView
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplayInternalCallback
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
@@ -120,9 +121,13 @@ internal class DefaultCompositionPipelineFactory(
         // Detection blocks while it makes the recognizer, so it cannot share the expiry scheduler. Its
         // executor belongs to this pipeline, which shuts it down when it stops.
         val textDetectionExecutor = textDetector?.let {
-            sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
+            val executor = sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
+            val timeProvider = sdkCore.timeProvider
+            // The detector reads the core clock through the existing executor binding.
+            object : ScheduledExecutorService by executor, TimeProvider by timeProvider {}
         }
         val pipelineTextDetector = bindTextDetector(textDetector, textDetectionExecutor, internalLogger)
+        if (pipelineTextDetector == null) textDetectionExecutor?.shutdown()
         val orchestrator = SnapshotCaptureOrchestrator(
             producer = snapshotProducerFactory(windowSource, rumContextProvider),
             processor = ChainedCapturedSnapshotProcessor(
@@ -172,7 +177,7 @@ internal class DefaultCompositionPipelineFactory(
             resourceResolver = resourceResolverBundle.resourceResolver,
             resourceDataQueueHandler = resourceResolverBundle.dataQueueHandler,
             textDetector = pipelineTextDetector,
-            textDetectionExecutor = textDetectionExecutor
+            textDetectionExecutor = textDetectionExecutor.takeIf { pipelineTextDetector != null }
         )
     }
 

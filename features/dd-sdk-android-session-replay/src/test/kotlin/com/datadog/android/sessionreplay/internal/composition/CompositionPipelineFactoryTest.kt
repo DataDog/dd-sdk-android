@@ -59,6 +59,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -67,6 +68,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.stub
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.ExecutorService
@@ -110,7 +112,7 @@ internal class CompositionPipelineFactoryTest {
             on { createScheduledExecutorService(any()) } doReturn mockScheduledExecutor
             on { createScheduledExecutorService("sr-text-detection") } doReturn mockTextDetectionExecutor
         }
-        whenever(mockTextDetector.withExecutor(mockTextDetectionExecutor)) doReturn mockBoundTextDetector
+        whenever(mockTextDetector.withExecutor(any())) doReturn mockBoundTextDetector
     }
 
     @Test
@@ -278,8 +280,10 @@ internal class CompositionPipelineFactoryTest {
     }
 
     @Test
-    fun `M give the text detector an executor of the core W create { text detector configured }`() {
+    fun `M give the text detector an executor of the core W create { text detector configured }`(forge: Forge) {
         // Given
+        val fakeElapsedTimeNs = forge.aLong(min = 1L)
+        whenever(mockSdkCore.timeProvider.getDeviceElapsedTimeNanos()) doReturn fakeElapsedTimeNs
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 
         // When
@@ -294,7 +298,11 @@ internal class CompositionPipelineFactoryTest {
 
         // Then
         verify(mockSdkCore).createScheduledExecutorService("sr-text-detection")
-        verify(mockTextDetector).withExecutor(mockTextDetectionExecutor)
+        argumentCaptor<ScheduledExecutorService> {
+            verify(mockTextDetector).withExecutor(capture())
+            val timeProvider = firstValue as TimeProvider
+            assertThat(timeProvider.getDeviceElapsedTimeNanos()).isEqualTo(fakeElapsedTimeNs)
+        }
     }
 
     @Test
@@ -304,7 +312,8 @@ internal class CompositionPipelineFactoryTest {
         val mockOtherBoundTextDetector = mock<TextDetector>()
         whenever(mockSdkCore.createScheduledExecutorService("sr-text-detection"))
             .thenReturn(mockTextDetectionExecutor, mockOtherExecutor)
-        whenever(mockTextDetector.withExecutor(mockOtherExecutor)) doReturn mockOtherBoundTextDetector
+        whenever(mockTextDetector.withExecutor(any()))
+            .thenReturn(mockBoundTextDetector, mockOtherBoundTextDetector)
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 
         // When
@@ -348,14 +357,13 @@ internal class CompositionPipelineFactoryTest {
     }
 
     @Test
-    fun `M create the pipeline and log W create { binding the text detector throws }`() {
+    fun `M shut down the detection executor and log W create { binding fails }`() {
         // Given
-        whenever(mockTextDetector.withExecutor(mockTextDetectionExecutor)) doThrow IllegalStateException()
+        whenever(mockTextDetector.withExecutor(any())) doThrow IllegalStateException()
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 
         // When
         val result = testedFactory.createPipeline()
-        result.stopProcessingRecords()
 
         // Then
         assertThat(result).isInstanceOf(CompositionCapturePipeline::class.java)
@@ -367,6 +375,9 @@ internal class CompositionPipelineFactoryTest {
             onlyOnce = true
         )
         verify(mockTextDetectionExecutor).shutdown()
+        clearInvocations(mockTextDetectionExecutor)
+        result.stopProcessingRecords()
+        verifyNoInteractions(mockTextDetectionExecutor)
     }
 
     private fun DefaultCompositionPipelineFactory.createPipeline() = create(

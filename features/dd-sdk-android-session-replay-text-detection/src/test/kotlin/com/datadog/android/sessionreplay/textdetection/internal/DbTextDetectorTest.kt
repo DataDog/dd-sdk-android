@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.textdetection.internal
 import android.graphics.Bitmap
 import android.graphics.Rect
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.utils.verifyLog
@@ -54,6 +55,9 @@ internal class DbTextDetectorTest {
     @Mock
     lateinit var mockInternalLogger: InternalLogger
 
+    @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
     private val outcomes = mutableListOf<TextDetectionOutcome>()
     private val queue = ArrayDeque<Runnable>()
     private val fakeRegions = listOf<Rect>(mock(), mock())
@@ -61,6 +65,7 @@ internal class DbTextDetectorTest {
 
     @BeforeEach
     fun `set up`() {
+        whenever(mockTimeProvider.getDeviceElapsedTimeNanos()) doAnswer { fakeNowNs }
         whenever(mockExecutor.execute(any())) doAnswer { (it.arguments[0] as Runnable).run() }
         whenever(mockFinder.find(any(), any(), any())) doReturn fakeRegions
         givenBitmapSize(width = 100, height = 100)
@@ -708,7 +713,7 @@ internal class DbTextDetectorTest {
         maxPixels = maxPixels,
         finderFactory = finderFactory,
         internalLogger = mockInternalLogger,
-        nanoClock = { fakeNowNs }
+        timeProvider = mockTimeProvider
     )
 
     private fun givenBitmapSize(width: Int, height: Int) {

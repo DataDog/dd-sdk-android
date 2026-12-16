@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.textdetection.internal
 
 import android.graphics.Bitmap
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
@@ -63,7 +64,7 @@ internal class DbTextDetector(
     private val maxPixels: Long = DEFAULT_MAX_PIXELS,
     private val finderFactory: () -> DbRegionFinder = { DbRegionFinder(LiteRtTileInference.load()) },
     private val internalLogger: InternalLogger = InternalLogger.UNBOUND,
-    private val nanoClock: () -> Long = System::nanoTime
+    private val timeProvider: TimeProvider
 ) : TextDetector {
 
     private val admissionLock = Any()
@@ -125,8 +126,11 @@ internal class DbTextDetector(
     private fun outcomeOf(bitmap: Bitmap, callback: CancellationAwareCallback<*>?): TextDetectionOutcome {
         if (released || cannotLoad) return TextDetectionOutcome.Unavailable
         return try {
-            val deadlineNs = nanoClock() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-            detectReadings(bitmap) { released || callback?.shouldStop() == true || nanoClock() - deadlineNs >= 0 }
+            val deadlineNs = timeProvider.getDeviceElapsedTimeNanos() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+            detectReadings(bitmap) {
+                released || callback?.shouldStop() == true ||
+                    timeProvider.getDeviceElapsedTimeNanos() - deadlineNs >= 0
+            }
         } catch (e: LinkageError) {
             cannotLoad = true
             logFailure(NATIVE_LIBRARY_FAILED_MESSAGE, e)

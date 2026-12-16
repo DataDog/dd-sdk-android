@@ -7,6 +7,8 @@
 package com.datadog.android.sessionreplay.textdetection.internal
 
 import android.graphics.Bitmap
+import com.datadog.android.internal.time.DefaultTimeProvider
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import java.util.concurrent.ScheduledExecutorService
@@ -25,5 +27,9 @@ internal class UnboundDbTextDetector : TextDetector {
         onComplete(TextDetectionOutcome.Unavailable)
     }
 
-    override fun withExecutor(executor: ScheduledExecutorService): TextDetector = DbTextDetector(executor)
+    override fun withExecutor(executor: ScheduledExecutorService): TextDetector =
+        DbTextDetector(
+            executor = executor,
+            timeProvider = executor as? TimeProvider ?: DefaultTimeProvider()
+        )
 }
