@@ -26,6 +26,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.sessionreplay.ImagePrivacy
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -58,6 +59,7 @@ internal class ViewForegroundCaptureTest {
         2f,
         bounds = CapturedBounds(10, 20, 50, 40),
         imagePrivacy = ImagePrivacy.MASK_NONE,
+        textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
         pendingPixelCaptureSink = PendingPixelCaptureSink(fakePending::add)
     )
     private val mockInternalLogger: InternalLogger = mock()
@@ -129,6 +131,66 @@ internal class ViewForegroundCaptureTest {
             )
         )
         verifyNoInteractions(mockColorResolver)
+    }
+
+    @Test
+    fun `M omit an arbitrary foreground W capture { text is masked and no detector is available }`() {
+        // Given
+        val stubView = view()
+        val fakeMaskedContext = fakeContext.copy(textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL)
+
+        // When
+        val result = testedMapper.capture(stubView, fakeMaskedContext)
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(fakePending).isEmpty()
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
+    fun `M omit custom foreground drawing W capture { large images are masked }`() {
+        // Given
+        val testedDetectingMapper = ViewForegroundCapture(
+            mock(),
+            mockRasterizer,
+            mockColorResolver,
+            pixelCapture = ViewPixelCapture(mock(), canMaskText = true)
+        )
+        val stubDrawable: ColorDrawable = mock()
+        val stubView = stubbed(mock<ForegroundPaintingView>(), stubDrawable)
+        val fakeMaskedContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
+        whenever(mockColorResolver.resolve(stubDrawable)).thenReturn(0x80112233.toInt())
+
+        // When
+        val result = testedDetectingMapper.capture(stubView, fakeMaskedContext)
+
+        // Then
+        val shape = checkNotNull(result).wireframe as CapturedWireframe.Shape
+        assertThat(shape.style?.backgroundColor).isEqualTo("#11223380")
+        assertThat(fakePending).isEmpty()
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
+    fun `M omit a custom foreground raster W capture { large images are masked }`() {
+        // Given
+        val testedDetectingMapper = ViewForegroundCapture(
+            mock(),
+            mockRasterizer,
+            mockColorResolver,
+            pixelCapture = ViewPixelCapture(mock(), canMaskText = true)
+        )
+        val stubView = stubbed(mock<ForegroundPaintingView>(), mock())
+        val fakeMaskedContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
+
+        // When
+        val result = testedDetectingMapper.capture(stubView, fakeMaskedContext)
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(fakePending).isEmpty()
+        verifyNoInteractions(mockRasterizer)
     }
 
     @Test
