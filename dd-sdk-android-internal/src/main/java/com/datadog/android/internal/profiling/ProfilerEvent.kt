@@ -47,6 +47,21 @@ sealed class ProfilerEvent {
     ) : ProfilerEvent()
 
     /**
+     * Sent by the RUM feature to the profiling feature when a memory warning (over-budget)
+     * error event has been successfully written. Allows the profiling feature to gate and
+     * correlate memory profiling data with the RUM error event.
+     *
+     * @param id The ID of the corresponding RUM error event.
+     * @param timestampMs Timestamp in milliseconds since epoch (server time-adjusted).
+     * @param rumContext RUM context at the time of the memory warning.
+     */
+    data class RumMemoryWarningEvent(
+        val id: String,
+        val timestampMs: Long,
+        val rumContext: ProfilingRumContext
+    ) : ProfilerEvent()
+
+    /**
      * Sent by the RUM feature to the profiling feature whenever a long task is detected.
      *
      * @param id The ID of the corresponding RUM long task event.

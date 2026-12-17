@@ -251,12 +251,16 @@ internal class PendingTriggerProfileStorage(
     private fun ProfilerEvent.triggerType(): ProfilingStartReason? = when (this) {
         is RumAnrEvent -> ProfilingStartReason.ANR
         is RumOomErrorEvent -> ProfilingStartReason.OUT_OF_MEMORY
-        ProfilerEvent.TTIDNotTracked, is ProfilerEvent.RumLongTaskEvent, is ProfilerEvent.RumVitalEvent -> null
+        is ProfilerEvent.RumMemoryWarningEvent,
+        ProfilerEvent.TTIDNotTracked,
+        is ProfilerEvent.RumLongTaskEvent,
+        is ProfilerEvent.RumVitalEvent -> null
     }
 
     private fun ProfilerEvent.timestampMs(): Long = when (this) {
         is RumAnrEvent -> startMs
         is RumOomErrorEvent -> timestamp
+        is ProfilerEvent.RumMemoryWarningEvent -> timestampMs
         ProfilerEvent.TTIDNotTracked, is ProfilerEvent.RumLongTaskEvent, is ProfilerEvent.RumVitalEvent -> 0L
     }
 

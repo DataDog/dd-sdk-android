@@ -185,6 +185,8 @@ sealed class com.datadog.android.internal.profiling.ProfilerEvent
     constructor(id: String, startMs: Long, durationNs: Long, rumContext: ProfilingRumContext)
   data class RumOomErrorEvent : ProfilerEvent
     constructor(id: String, timestamp: Long, rumContext: ProfilingRumContext)
+  data class RumMemoryWarningEvent : ProfilerEvent
+    constructor(id: String, timestampMs: Long, rumContext: ProfilingRumContext)
   data class RumLongTaskEvent : ProfilerEvent
     constructor(id: String, startMs: Long, durationNs: Long, rumContext: ProfilingRumContext)
   data class RumVitalEvent : ProfilerEvent

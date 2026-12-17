@@ -758,6 +758,7 @@ internal open class RumViewScope(
         )
 
         val errorId = UUID.randomUUID().toString()
+        val errorCategory = ErrorEvent.Category.tryFrom(event)
         val isOomError = event.throwable.isOrIsCausedByOutOfMemoryError()
         // region profiling
         // Fatal ANR comes from last session, in this case we don't attach it to Profiling Event.
@@ -814,7 +815,7 @@ internal open class RumViewScope(
                     fingerprint = errorFingerprint,
                     type = errorType,
                     sourceType = event.sourceType.toSchemaSourceType(),
-                    category = ErrorEvent.Category.tryFrom(event),
+                    category = errorCategory,
                     threads = event.threads.map {
                         ErrorEvent.Thread(
                             name = it.name,
@@ -929,6 +930,19 @@ internal open class RumViewScope(
                             // the next launch) can dedupe against an ANR the in-process watchdog/profiling
                             // trigger already reported. The storage key keeps the legacy "fatal" name.
                             sdkCore.writeLastFatalAnrSent(event.eventTime.timestamp)
+                        } else if (errorCategory == ErrorEvent.Category.MEMORY_WARNING) {
+                            sdkCore.getFeature(Feature.PROFILING_FEATURE_NAME)?.sendEvent(
+                                ProfilerEvent.RumMemoryWarningEvent(
+                                    id = errorId,
+                                    timestampMs = event.eventTime.timestamp + serverTimeOffsetInMs,
+                                    rumContext = ProfilingRumContext(
+                                        applicationId = rumContext.applicationId,
+                                        sessionId = rumContext.sessionId,
+                                        viewId = rumContext.viewId,
+                                        viewName = rumContext.viewName
+                                    )
+                                )
+                            )
                         }
                     }
                 }
