@@ -1053,8 +1053,10 @@ internal class DatadogRumMonitor(
                                     context
                                 }
                             }
-                        )
-                        val rumContext = future?.getSafe("Rum get context", sdkCore.internalLogger)
+                        ) ?: return@withWriteContext
+                        val rumContext = future.getSafe("Rum get context", sdkCore.internalLogger)
+                        // the task was dropped under backpressure and never ran, keep the last known context
+                        if (future.isCancelled) return@withWriteContext
                         // we are on the context thread already, so useContextThread=false
                         sdkCore.updateFeatureContext(Feature.RUM_FEATURE_NAME, useContextThread = false) {
                             it.setRumContext(rumContext)
