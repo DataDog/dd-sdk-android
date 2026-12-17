@@ -30,7 +30,8 @@ internal data class CapturedNativeWindow(
     val screenDensity: Float,
     val views: List<CapturedNativeView>,
     val isDrawingOrderReliable: Boolean = true,
-    val pendingPixelCaptures: List<PendingPixelCapture> = emptyList()
+    val pendingPixelCaptures: List<PendingPixelCapture> = emptyList(),
+    val dimAmount: Double = 0.0
 )
 
 internal data class CapturedNativeView(

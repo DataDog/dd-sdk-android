@@ -55,13 +55,16 @@ internal class CompositionHostCaptureTest {
 
     @Mock lateinit var mockInteropView: View
 
-    @Mock lateinit var mockNativeCopier: (View, CapturedIdentity) -> WindowCopyResult.Present?
+    @Mock lateinit var mockNativeCopier: (View, CapturedIdentity, EffectivePrivacy) -> WindowCopyResult.Present?
 
     private lateinit var fakeMappingContext: CapturedMappingContext
     private lateinit var fakeChildIdentity: CapturedIdentity
     private lateinit var fakeNativeCopy: WindowCopyResult.Present
     private lateinit var testedCapture: CompositionHostCapture
     private val fakeDecomposition = CompositionHostDecomposeResult(emptyList(), emptyList(), emptyList(), emptyMap())
+
+    private val fakeNativePrivacy: EffectivePrivacy
+        get() = EffectivePrivacy(fakeMappingContext.imagePrivacy, fakeMappingContext.textAndInputPrivacy)
 
     @BeforeEach
     fun setUp(
@@ -82,19 +85,25 @@ internal class CompositionHostCaptureTest {
         fakeChildIdentity = fakeContext.identityFactory.composeNode(fakeHostIdentity, fakeNodeName)
         fakeNativeCopy = WindowCopyResult.Present(fakeWindow, emptyMap())
         testedCapture = CompositionHostCapture(mockDecomposer, mockLogger)
-        whenever(mockNativeCopier(mockInteropView, fakeChildIdentity)).thenReturn(fakeNativeCopy)
+        whenever(mockNativeCopier(mockInteropView, fakeChildIdentity, fakeNativePrivacy)).thenReturn(fakeNativeCopy)
     }
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `M report native copy availability W capture()`(fakeCopyAvailable: Boolean) {
         // Given
-        whenever(mockNativeCopier(mockInteropView, fakeChildIdentity))
+        whenever(mockNativeCopier(mockInteropView, fakeChildIdentity, fakeNativePrivacy))
             .thenReturn(if (fakeCopyAvailable) fakeNativeCopy else null)
         var fakeHandoffAccepted: Boolean? = null
         whenever(mockDecomposer.decompose(eq(mockHost), any())).thenAnswer { invocation ->
             val request = invocation.getArgument<CompositionHostDecomposeRequest>(1)
-            fakeHandoffAccepted = request.nativeViewHandoff(mockInteropView, fakeChildIdentity)
+            fakeHandoffAccepted =
+                request.nativeViewHandoff(
+                    mockInteropView,
+                    fakeChildIdentity,
+                    request.imagePrivacy,
+                    request.textAndInputPrivacy
+                )
             fakeDecomposition
         }
 
@@ -106,7 +115,7 @@ internal class CompositionHostCaptureTest {
         assertThat(fakeHandoffAccepted).isEqualTo(fakeCopyAvailable)
         assertThat(capturedHost.nativeCopies).isEqualTo(if (fakeCopyAvailable) listOf(fakeNativeCopy) else emptyList())
         assertThat(capturedHost.decomposition).isSameAs(fakeDecomposition)
-        verify(mockNativeCopier)(mockInteropView, fakeChildIdentity)
+        verify(mockNativeCopier)(mockInteropView, fakeChildIdentity, fakeNativePrivacy)
         val requestCaptor = argumentCaptor<CompositionHostDecomposeRequest>()
         verify(mockDecomposer).decompose(eq(mockHost), requestCaptor.capture())
         assertThat(requestCaptor.firstValue.identityFactory).isSameAs(fakeMappingContext.identityFactory)
@@ -127,7 +136,12 @@ internal class CompositionHostCaptureTest {
         val fakeError = NoSuchMethodError(fakeErrorMessage)
         whenever(mockDecomposer.decompose(eq(mockHost), any())).thenAnswer { invocation ->
             val request = invocation.getArgument<CompositionHostDecomposeRequest>(1)
-            request.nativeViewHandoff(mockInteropView, fakeChildIdentity)
+            request.nativeViewHandoff(
+                mockInteropView,
+                fakeChildIdentity,
+                request.imagePrivacy,
+                request.textAndInputPrivacy
+            )
             if (fakeThrows) throw fakeError
             null
         }
@@ -139,7 +153,7 @@ internal class CompositionHostCaptureTest {
 
         // Then
         assertThat(result).isNull()
-        verify(mockNativeCopier)(mockInteropView, fakeChildIdentity)
+        verify(mockNativeCopier)(mockInteropView, fakeChildIdentity, fakeNativePrivacy)
         if (fakeThrows) {
             mockLogger.verifyLog(
                 InternalLogger.Level.ERROR,
@@ -180,7 +194,12 @@ internal class CompositionHostCaptureTest {
         var fakeRequestAllowed: Boolean? = null
         whenever(mockDecomposer.decompose(eq(mockHost), any())).thenAnswer { invocation ->
             val request = invocation.getArgument<CompositionHostDecomposeRequest>(1)
-            request.nativeViewHandoff(mockInteropView, fakeChildIdentity)
+            request.nativeViewHandoff(
+                mockInteropView,
+                fakeChildIdentity,
+                request.imagePrivacy,
+                request.textAndInputPrivacy
+            )
             fakeAllowed = false
             fakeRequestAllowed = request.shouldContinue()
             fakeDecomposition
@@ -192,7 +211,7 @@ internal class CompositionHostCaptureTest {
         // Then
         assertThat(result).isNull()
         assertThat(fakeRequestAllowed).isFalse()
-        verify(mockNativeCopier)(mockInteropView, fakeChildIdentity)
+        verify(mockNativeCopier)(mockInteropView, fakeChildIdentity, fakeNativePrivacy)
         verifyNoInteractions(mockLogger)
 
         // Given
@@ -218,16 +237,26 @@ internal class CompositionHostCaptureTest {
         val fakeNestedCopy = WindowCopyResult.Present(fakeNestedWindow, emptyMap())
         val fakeNestedIdentity = fakeMappingContext.identityFactory
             .composeNode(fakeMappingContext.ownerIdentity, fakeNestedNodeName)
-        whenever(mockNativeCopier(mockNestedInterop, fakeNestedIdentity)).thenReturn(fakeNestedCopy)
+        whenever(mockNativeCopier(mockNestedInterop, fakeNestedIdentity, fakeNativePrivacy)).thenReturn(fakeNestedCopy)
         whenever(mockDecomposer.decompose(eq(mockNestedHost), any())).thenAnswer { invocation ->
             val request = invocation.getArgument<CompositionHostDecomposeRequest>(1)
-            request.nativeViewHandoff(mockNestedInterop, fakeNestedIdentity)
+            request.nativeViewHandoff(
+                mockNestedInterop,
+                fakeNestedIdentity,
+                request.imagePrivacy,
+                request.textAndInputPrivacy
+            )
             fakeDecomposition
         }
         var fakeNestedCapture: CompositionHostCapture.Result? = null
         whenever(mockDecomposer.decompose(eq(mockHost), any())).thenAnswer { invocation ->
             val request = invocation.getArgument<CompositionHostDecomposeRequest>(1)
-            request.nativeViewHandoff(mockInteropView, fakeChildIdentity)
+            request.nativeViewHandoff(
+                mockInteropView,
+                fakeChildIdentity,
+                request.imagePrivacy,
+                request.textAndInputPrivacy
+            )
             fakeNestedCapture = testedCapture.capture(mockNestedHost, fakeMappingContext, { true }, mockNativeCopier)
             fakeDecomposition
         }

@@ -18,11 +18,13 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.compose.internal.mappers.semantics.TextLayoutInfo
 import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
+import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
 import org.junit.jupiter.api.BeforeEach
@@ -55,12 +57,14 @@ internal abstract class GranularComposeTestFixture {
         whenever(stubIdentityFactory.shapeWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
         whenever(stubIdentityFactory.textWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
         whenever(stubIdentityFactory.placeholderWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
+        whenever(stubIdentityFactory.imageWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
     }
 
     protected fun node(
         children: List<SemanticsNode> = emptyList(),
         bounds: GlobalBounds = GlobalBounds(10, 20, 30, 40),
-        input: Boolean = false
+        input: Boolean = false,
+        boundsInRoot: Rect = Rect(10f, 20f, 40f, 60f)
     ): SemanticsNode {
         val config = SemanticsConfiguration()
         if (input) config[SemanticsProperties.EditableText] = AnnotatedString(forge.anAlphabeticalString())
@@ -75,7 +79,7 @@ internal abstract class GranularComposeTestFixture {
             on { this.children } doReturn children
             on { layoutInfo } doReturn stubLayout
             on { this.config } doReturn config
-            on { boundsInRoot } doReturn Rect(10f, 20f, 40f, 60f)
+            on { this.boundsInRoot } doReturn boundsInRoot
         }
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(node), any())).thenReturn(bounds)
         whenever(mockSemanticsUtils.resolveBackgroundColor(node)).thenReturn(null)
@@ -88,16 +92,25 @@ internal abstract class GranularComposeTestFixture {
         return root
     }
 
-    protected fun request(privacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL) =
+    protected fun request(
+        privacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
+        shouldContinue: () -> Boolean = { true },
+        imagePrivacy: ImagePrivacy = ImagePrivacy.MASK_NONE,
+        pixelCapturePlaceholderLabelFor: (CapturedBounds, ImagePrivacy) -> String? = { _, _ -> null },
+        pendingPixelCaptureSink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp
+    ) =
         CompositionHostDecomposeRequest(
             identityFactory = stubIdentityFactory,
             hostIdentity = fakeHostIdentity,
             screenDensity = 2f,
             hostBounds = CapturedBounds(0, 0, 1000, 1000),
             textAndInputPrivacy = privacy,
+            imagePrivacy = imagePrivacy,
             internalLogger = mockLogger,
-            shouldContinue = { true },
-            nativeViewHandoff = { _, _ -> false }
+            shouldContinue = shouldContinue,
+            pixelCapturePlaceholderLabelFor = pixelCapturePlaceholderLabelFor,
+            pendingPixelCaptureSink = pendingPixelCaptureSink,
+            nativeViewHandoff = { _, _, _, _ -> false }
         )
 
     protected fun text(node: SemanticsNode, text: String): TextLayoutInfo {

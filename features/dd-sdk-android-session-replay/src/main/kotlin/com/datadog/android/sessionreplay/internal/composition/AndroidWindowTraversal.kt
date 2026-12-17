@@ -14,6 +14,7 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
@@ -128,7 +129,8 @@ internal class AndroidWindowTraversal(
                     state.density,
                     state.views,
                     state.isDrawingOrderReliable,
-                    state.pendingPixelCaptures
+                    state.pendingPixelCaptures,
+                    windowRoot.resolveDimAmount()
                 ),
                 state.touchOverrideAreas
             )
@@ -286,12 +288,12 @@ internal class AndroidWindowTraversal(
             view = view,
             mappingContext = mappingContext,
             shouldContinue = { context.shouldContinue() },
-            copyNativeSubtree = { interopView, childIdentity ->
+            copyNativeSubtree = { interopView, childIdentity, privacy ->
                 copyNativeSubtree(
                     interopView,
                     childIdentity,
                     state,
-                    EffectivePrivacy(mappingContext.imagePrivacy, mappingContext.textAndInputPrivacy),
+                    privacy,
                     context
                 )
             }
@@ -299,6 +301,7 @@ internal class AndroidWindowTraversal(
         capturedHost.decomposition.touchOverrideAreas.forEach { (bounds, privacy) ->
             state.touchOverrideAreas.putTouchOverrideArea(bounds, privacy)
         }
+        state.pendingPixelCaptures += capturedHost.pixelCaptures
         for (copy in capturedHost.nativeCopies) {
             copy.touchOverrideAreas.forEach { (bounds, privacy) ->
                 state.touchOverrideAreas.putTouchOverrideArea(bounds, privacy)
@@ -497,3 +500,12 @@ private fun View.hasReliableGeometry(parentIndex: Int): Boolean =
 
 private fun GlobalBounds.paddingClip(view: ViewGroup): GlobalBounds? =
     if (view.clipToPadding && view.hasNonZeroPadding()) paddedBounds(view) else null
+
+private fun View.resolveDimAmount(): Double {
+    val parameters = layoutParams as? WindowManager.LayoutParams ?: return 0.0
+    return if (parameters.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) {
+        parameters.dimAmount.toDouble().coerceIn(0.0, 1.0)
+    } else {
+        0.0
+    }
+}

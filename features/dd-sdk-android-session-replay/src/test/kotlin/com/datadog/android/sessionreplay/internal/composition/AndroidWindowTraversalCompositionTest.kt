@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.view.SurfaceView
 import android.view.TextureView
@@ -21,6 +22,8 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
 import com.datadog.android.internal.sessionreplay.composition.CapturedTextStyle
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.sessionreplay.composition.PixelResource
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.R
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
@@ -111,6 +114,92 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         assertThat((result as WindowCopyResult.Present).window.views).hasSize(2)
         val fakePresent = result.doneValue() as WindowWalkResult.Present
         assertThat(fakePresent.wireframes).hasSize(if (fakeReturnsWireframes) 1 else 0)
+    }
+
+    @Test
+    fun `M give Compose captures the host image privacy W traverseWindow() { view override }`(
+        @Forgery fakeImagePrivacy: ImagePrivacy
+    ) {
+        // When
+        val request = captureComposeRequest(fakeImagePrivacy)
+
+        // Then
+        assertThat(request.imagePrivacy).isEqualTo(fakeImagePrivacy)
+    }
+
+    @Test
+    fun `M judge a Compose capture by the privacy it is given W pixelCapturePlaceholderLabelFor()`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeHostPrivacy = forge.aValueFrom(ImagePrivacy::class.java)
+        val fakeGivenPrivacy = forge.aValueFrom(ImagePrivacy::class.java, exclude = listOf(fakeHostPrivacy))
+        val request = captureComposeRequest(fakeHostPrivacy)
+
+        // When
+        val smallLabel = request.pixelCapturePlaceholderLabelFor(CapturedBounds(0, 0, 50, 50), fakeGivenPrivacy)
+        val largeLabel = request.pixelCapturePlaceholderLabelFor(CapturedBounds(0, 0, 200, 200), fakeGivenPrivacy)
+
+        // Then
+        assertThat(smallLabel != null).isEqualTo(fakeGivenPrivacy == ImagePrivacy.MASK_ALL)
+        assertThat(largeLabel != null).isEqualTo(fakeGivenPrivacy != ImagePrivacy.MASK_NONE)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M surface Compose pixel captures with native ones only W traverseWindow() { decomposition succeeds }`(
+        fakeSucceeds: Boolean,
+        @Forgery fakeRootBounds: GlobalBounds,
+        @Forgery fakeHostBounds: GlobalBounds
+    ) {
+        // Given - a Compose decomposer's pixel captures flow through the same pendingPixelCaptures
+        // list as the native pixel-fallback path, so they get identical downstream treatment (text
+        // masking, resource resolution); like native handoffs, they are dropped with a decomposition
+        // that returns null, since nothing in the snapshot would reference them.
+        val mockRoot = mockViewGroup(fakeRootBounds)
+        val mockComposeHost = mockView(fakeHostBounds)
+        mockRoot.withChildren(mockComposeHost)
+        val mockBitmap: Bitmap = mock()
+        val mockDecomposer: CompositionHostDecomposer = mock()
+        whenever(mockDecomposer.canDecompose(mockComposeHost)).thenReturn(true)
+        whenever(mockDecomposer.decompose(eq(mockComposeHost), any())).thenAnswer {
+            val request = it.getArgument<CompositionHostDecomposeRequest>(1)
+            val fakeNodeIdentity = request.identityFactory.composeNode(request.hostIdentity, "node")
+            val fakePixelIdentity = request.identityFactory.imageWireframe(fakeNodeIdentity)
+            request.pendingPixelCaptureSink.register(
+                PendingPixelCapture(fakePixelIdentity, fakeNodeIdentity, mockBitmap)
+            )
+            val fakeBounds = fakeHostBounds.toCapturedBounds()
+            if (fakeSucceeds) {
+                CompositionHostDecomposeResult(
+                    listOf(CapturedChild.Layer(fakeNodeIdentity)),
+                    listOf(
+                        CapturedLayer(
+                            fakeNodeIdentity,
+                            CapturedLayerKind.COMPOSE_NODE,
+                            fakeBounds,
+                            children = listOf(CapturedChild.Wireframe(fakePixelIdentity))
+                        )
+                    ),
+                    listOf(CapturedWireframe.Pixel(fakePixelIdentity, fakeBounds, resource = PixelResource.Unresolved)),
+                    emptyMap()
+                )
+            } else {
+                null
+            }
+        }
+
+        // When
+        val result = traversal(compositionHostDecomposer = mockDecomposer)
+            .traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext)
+
+        // Then
+        val present = result as WindowCopyResult.Present
+        if (fakeSucceeds) {
+            assertThat(present.window.pendingPixelCaptures.single().bitmap).isSameAs(mockBitmap)
+        } else {
+            assertThat(present.window.pendingPixelCaptures).isEmpty()
+        }
     }
 
     @Test
@@ -246,7 +335,7 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
     }
 
     @Test
-    fun `M copy embedded native views with the host's privacy W traverseWindow { native handoff }`(
+    fun `M copy embedded native views with the Compose node privacy W traverseWindow()`(
         forge: Forge
     ) {
         // Given
@@ -258,6 +347,8 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
             TextAndInputPrivacy::class.java,
             exclude = listOf(fakeHostPrivacy)
         )
+        val fakeInteropPrivacy = TextAndInputPrivacy.MASK_ALL
+        val fakeImagePrivacy = forge.aValueFrom(ImagePrivacy::class.java)
         val root = mockViewGroup(GlobalBounds(0, 0, 100, 100))
         val composeHost = mockView(GlobalBounds(0, 0, 100, 100))
         val interopRoot = mockViewGroup(GlobalBounds(0, 0, 50, 50))
@@ -273,7 +364,7 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         whenever(mockDecomposer.decompose(eq(composeHost), any())).thenAnswer {
             val request = it.getArgument<CompositionHostDecomposeRequest>(1)
             val identity = request.identityFactory.composeNode(request.hostIdentity, "interop")
-            request.nativeViewHandoff(interopRoot, identity)
+            request.nativeViewHandoff(interopRoot, identity, fakeImagePrivacy, fakeInteropPrivacy)
             CompositionHostDecomposeResult(listOf(CapturedChild.Layer(identity)), emptyList(), emptyList(), emptyMap())
         }
         val fakeContexts = mutableMapOf<View, CapturedMappingContext>()
@@ -287,7 +378,8 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
             .traverseWindow(root, identityFactory.window("window"), identityFactory, fakeContext)
 
         // Then
-        assertThat(checkNotNull(fakeContexts[interopRoot]).textAndInputPrivacy).isEqualTo(fakeHostPrivacy)
+        assertThat(checkNotNull(fakeContexts[interopRoot]).textAndInputPrivacy).isEqualTo(fakeInteropPrivacy)
+        assertThat(checkNotNull(fakeContexts[interopRoot]).imagePrivacy).isEqualTo(fakeImagePrivacy)
         assertThat(checkNotNull(fakeContexts[interopChild]).textAndInputPrivacy).isEqualTo(fakeChildPrivacy)
     }
 
@@ -343,7 +435,15 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
                 request: CompositionHostDecomposeRequest
             ): CompositionHostDecomposeResult? {
                 val childIdentity = request.identityFactory.composeNode(request.hostIdentity, "interop")
-                if (!request.nativeViewHandoff(interopView, childIdentity)) return null
+                if (!request.nativeViewHandoff(
+                        interopView,
+                        childIdentity,
+                        request.imagePrivacy,
+                        request.textAndInputPrivacy
+                    )
+                ) {
+                    return null
+                }
                 return CompositionHostDecomposeResult(
                     rootChildren = listOf(CapturedChild.Layer(childIdentity)),
                     nodes = emptyList(),
@@ -500,7 +600,9 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         whenever(decomposer.decompose(eq(composeHost), any())).thenAnswer {
             val request = it.getArgument<CompositionHostDecomposeRequest>(1)
             val identity = request.identityFactory.composeNode(request.hostIdentity, "interop")
-            assertThat(request.nativeViewHandoff(interopView, identity)).isTrue()
+            assertThat(
+                request.nativeViewHandoff(interopView, identity, request.imagePrivacy, request.textAndInputPrivacy)
+            ).isTrue()
             CompositionHostDecomposeResult(listOf(CapturedChild.Layer(identity)), emptyList(), emptyList(), emptyMap())
         }
 
@@ -547,7 +649,9 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         whenever(decomposer.decompose(eq(composeHost), any())).thenAnswer {
             val request = it.getArgument<CompositionHostDecomposeRequest>(1)
             val identity = request.identityFactory.composeNode(request.hostIdentity, "interop")
-            assertThat(request.nativeViewHandoff(nativeChild, identity)).isTrue()
+            assertThat(
+                request.nativeViewHandoff(nativeChild, identity, request.imagePrivacy, request.textAndInputPrivacy)
+            ).isTrue()
             null
         }
 
@@ -667,7 +771,9 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         whenever(mockDecomposer.decompose(eq(mockHost), any())).thenAnswer { invocation ->
             val request = invocation.getArgument<CompositionHostDecomposeRequest>(1)
             val identity = request.identityFactory.composeNode(request.hostIdentity, "interop")
-            assertThat(request.nativeViewHandoff(mockInterop, identity)).isTrue()
+            assertThat(
+                request.nativeViewHandoff(mockInterop, identity, request.imagePrivacy, request.textAndInputPrivacy)
+            ).isTrue()
             CompositionHostDecomposeResult(listOf(CapturedChild.Layer(identity)), emptyList(), emptyList(), emptyMap())
         }
         val testedTraversal = traversal(fallback = mockMapper, compositionHostDecomposer = mockDecomposer)
@@ -762,7 +868,9 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         whenever(mockDecomposer.decompose(eq(mockHost), any())).thenAnswer {
             val request = it.getArgument<CompositionHostDecomposeRequest>(1)
             val identity = request.identityFactory.composeNode(request.hostIdentity, "interop")
-            assertThat(request.nativeViewHandoff(mockInterop, identity)).isTrue()
+            assertThat(
+                request.nativeViewHandoff(mockInterop, identity, request.imagePrivacy, request.textAndInputPrivacy)
+            ).isTrue()
             CompositionHostDecomposeResult(listOf(CapturedChild.Layer(identity)), emptyList(), emptyList(), emptyMap())
         }
         val testedTraversal = AndroidWindowTraversal(
@@ -835,5 +943,22 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         // Then
         val captured = result as WindowCopyResult.Present
         assertThat(captured.touchOverrideAreas).containsEntry(Rect(0, 0, 100, 100), fakeExpected)
+    }
+
+    private fun captureComposeRequest(hostImagePrivacy: ImagePrivacy): CompositionHostDecomposeRequest {
+        val mockRoot = mockViewGroup(GlobalBounds(0, 0, 300, 300))
+        val mockComposeHost = mockView(GlobalBounds(0, 0, 300, 300))
+        mockRoot.withChildren(mockComposeHost)
+        whenever(mockComposeHost.getTag(R.id.datadog_image_privacy)).thenReturn(hostImagePrivacy.name)
+        var fakeRequest: CompositionHostDecomposeRequest? = null
+        val mockDecomposer: CompositionHostDecomposer = mock()
+        whenever(mockDecomposer.canDecompose(mockComposeHost)).thenReturn(true)
+        whenever(mockDecomposer.decompose(eq(mockComposeHost), any())).thenAnswer {
+            fakeRequest = it.getArgument(1)
+            null
+        }
+        traversal(compositionHostDecomposer = mockDecomposer)
+            .traverseWindow(mockRoot, identityFactory.window("window"), identityFactory, fakeContext)
+        return checkNotNull(fakeRequest)
     }
 }
