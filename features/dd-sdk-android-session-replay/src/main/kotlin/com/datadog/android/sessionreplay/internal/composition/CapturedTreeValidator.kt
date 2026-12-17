@@ -23,6 +23,7 @@ internal enum class CaptureValidationErrorCode {
     CYCLE,
     INVALID_BOUNDS,
     UNRESOLVED_PIXEL_RESOURCE,
+    WIREFRAME_TYPE_CHANGED,
     INVALID_MODIFIER,
     INVALID_GRADIENT,
     INVALID_STYLE,

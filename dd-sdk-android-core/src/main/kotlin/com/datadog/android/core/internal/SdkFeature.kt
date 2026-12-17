@@ -36,6 +36,7 @@ import com.datadog.android.core.internal.metrics.NoOpMetricsDispatcher
 import com.datadog.android.core.internal.persistence.AbstractStorage
 import com.datadog.android.core.internal.persistence.ConsentAwareStorage
 import com.datadog.android.core.internal.persistence.NoOpStorage
+import com.datadog.android.core.internal.persistence.OrderedBatchStorage
 import com.datadog.android.core.internal.persistence.Storage
 import com.datadog.android.core.internal.persistence.datastore.DataStoreFileHandler
 import com.datadog.android.core.internal.persistence.datastore.DataStoreFileHelper
@@ -55,6 +56,7 @@ import com.datadog.android.core.internal.utils.getSafe
 import com.datadog.android.core.internal.utils.safeTryWithLock
 import com.datadog.android.core.internal.utils.submitSafe
 import com.datadog.android.core.persistence.PersistenceStrategy
+import com.datadog.android.internal.data.OrderedBatchUpload
 import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.internal.profiler.BenchmarkSdkUploads
 import com.datadog.android.internal.profiler.GlobalBenchmark
@@ -129,6 +131,9 @@ internal class SdkFeature(
             )
 
             wrappedFeature.onInitialize(context)
+            if (wrappedFeature.requestFactory is OrderedBatchUpload) {
+                storage = OrderedBatchStorage(storage)
+            }
 
             setupUploader(wrappedFeature, uploadSchedulerStrategy, dataUploadConfiguration.maxBatchesPerUploadJob)
         } else {

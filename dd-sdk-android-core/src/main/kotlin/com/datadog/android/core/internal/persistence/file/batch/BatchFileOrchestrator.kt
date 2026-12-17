@@ -57,7 +57,14 @@ internal class BatchFileOrchestrator(
     // region FileOrchestrator
 
     @WorkerThread
-    override fun getWritableFile(eventSize: Long): File? {
+    override fun getWritableFile(eventSize: Long): File? = getWritableFile { eventSize }
+
+    @WorkerThread
+    fun getWritableFileForEvent(sizeForBatch: (File) -> Long?): File? = getWritableFile { file ->
+        sizeForBatch(file)?.takeIf { it <= config.maxBatchSize }
+    }
+
+    private fun getWritableFile(sizeForBatch: (File) -> Long?): File? {
         if (!isRootDirValid()) {
             return null
         }
@@ -69,7 +76,9 @@ internal class BatchFileOrchestrator(
             lastCleanupTimestamp = timeProvider.getDeviceTimestampMillis()
         }
 
-        return getReusableWritableFile(eventSize) ?: createNewFile()
+        return getReusableWritableFile(sizeForBatch) ?: nextBatchFile().let { file ->
+            if (sizeForBatch(file) != null) createNewFile(file) else null
+        }
     }
 
     @WorkerThread
@@ -199,9 +208,17 @@ internal class BatchFileOrchestrator(
         }
     }
 
-    private fun createNewFile(): File {
-        val newFileName = timeProvider.getDeviceTimestampMillis().toString()
-        val newFile = File(rootDir, newFileName)
+    private fun nextBatchFile(): File {
+        var timestamp = timeProvider.getDeviceTimestampMillis()
+        var candidate = File(rootDir, timestamp.toString())
+        while (candidate == previousFile || candidate.existsSafe(internalLogger)) {
+            timestamp++
+            candidate = File(rootDir, timestamp.toString())
+        }
+        return candidate
+    }
+
+    private fun createNewFile(newFile: File): File {
         val closedFile = previousFile
         val closedFileLastAccessTimestamp = lastFileAccessTimestamp
         if (closedFile != null) {
@@ -221,7 +238,7 @@ internal class BatchFileOrchestrator(
     }
 
     @Suppress("ReturnCount")
-    private fun getReusableWritableFile(eventSize: Long): File? {
+    private fun getReusableWritableFile(sizeForBatch: (File) -> Long?): File? {
         val files = listBatchFiles()
         val lastFile = files.latestBatchFile ?: return null
 
@@ -236,11 +253,11 @@ internal class BatchFileOrchestrator(
             return null
         }
 
-        val isRecentEnough = isFileRecent(lastFile, recentWriteDelayMs)
-        val hasRoomForMore = lastFile.lengthSafe(internalLogger) + eventSize <= config.maxBatchSize
-        val hasSlotForMore = (lastKnownFileItemCount < config.maxItemsPerBatch)
-
-        return if (isRecentEnough && hasRoomForMore && hasSlotForMore) {
+        if (!isFileRecent(lastFile, recentWriteDelayMs) || lastKnownFileItemCount >= config.maxItemsPerBatch) {
+            return null
+        }
+        val eventSize = sizeForBatch(lastFile) ?: return null
+        return if (lastFile.lengthSafe(internalLogger) + eventSize <= config.maxBatchSize) {
             previousFileItemCount = lastKnownFileItemCount + 1
             lastFileAccessTimestamp = timeProvider.getDeviceTimestampMillis()
             lastFile

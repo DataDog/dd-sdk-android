@@ -1,0 +1,483 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.sessionreplay.internal.composition
+
+import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.sessionreplay.composition.CapturedChild
+import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.sessionreplay.forge.ForgeConfigurator
+import com.datadog.android.sessionreplay.internal.processor.EnrichedRecord
+import com.datadog.android.sessionreplay.internal.storage.RecordWriter
+import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
+import com.datadog.android.sessionreplay.internal.utils.SessionReplayRumContext
+import com.datadog.android.sessionreplay.model.MobileSegment
+import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.StringForgery
+import fr.xgouchet.elmyr.junit5.ForgeConfiguration
+import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+
+@Extensions(
+    ExtendWith(ForgeExtension::class)
+)
+@ForgeConfiguration(ForgeConfigurator::class)
+internal class DefaultSnapshotCompletionProcessorTest {
+
+    @ParameterizedTest
+    @CsvSource("true,false,false", "false,true,false", "true,true,false", "true,false,true")
+    fun `M keep tree references resolvable after each record W process() { wireframes added or removed }`(
+        fakeAdd: Boolean,
+        fakeRemove: Boolean,
+        fakeReorder: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        val fakeTree = forge.aCompositionTestTree()
+        val fakeAddedIdentity = fakeTree.factory.shapeWireframe(fakeTree.factory.layer(fakeTree.window, "added"))
+        val fakeAddedWireframe = (fakeTree.wireframe as CapturedWireframe.Shape).copy(identity = fakeAddedIdentity)
+        val fakeBaseWireframes = buildList {
+            add(fakeTree.wireframe)
+            if (fakeReorder) {
+                val fakeSecondLayer = fakeTree.factory.layer(fakeTree.window, "second")
+                val fakeSecondIdentity = fakeTree.factory.shapeWireframe(fakeSecondLayer)
+                add(fakeTree.wireframe.copy(identity = fakeSecondIdentity))
+            }
+        }
+        val fakeBaseSnapshot = fakeTree.snapshot.copy(
+            layers = listOf(
+                fakeTree.layer.copy(children = fakeBaseWireframes.map { CapturedChild.Wireframe(it.identity) })
+            ),
+            wireframes = fakeBaseWireframes
+        )
+        val fakeWireframes = buildList {
+            if (!fakeRemove) addAll(fakeBaseWireframes)
+            if (fakeAdd) add(fakeAddedWireframe)
+        }.let { if (fakeReorder) it.reversed() else it }
+        val fakeNextSnapshot = fakeTree.snapshot.copy(
+            timestamp = fakeTree.snapshot.timestamp + 1,
+            layers = listOf(
+                fakeTree.layer.copy(children = fakeWireframes.map { CapturedChild.Wireframe(it.identity) })
+            ),
+            wireframes = fakeWireframes
+        )
+        val fixture = Fixture(
+            fakeTree.scope.value,
+            "application",
+            "session",
+            wireMapper = DefaultCapturedTreeWireMapper()
+        )
+
+        // When
+        fixture.processor.process(fixture.capture(fakeBaseSnapshot))
+        fixture.processor.process(fixture.capture(fakeNextSnapshot))
+
+        // Then: a player applying records one at a time never sees a reference to a missing wireframe.
+        val fakeWrites = argumentCaptor<EnrichedRecord>()
+        verify(fixture.writer, times(2)).write(fakeWrites.capture(), any())
+        val fakeRecords = fakeWrites.allValues.last().records
+        val fakeAvailableIds = fakeBaseWireframes.mapTo(mutableSetOf()) { it.identity.wireId }
+        var fakeReferencedIds = fakeAvailableIds.toSet()
+        fakeRecords.forEach { record ->
+            val fakeData = (record as MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord).data
+            when (fakeData) {
+                is MobileSegment.MobileIncrementalData.MobileMutationData -> {
+                    fakeData.removes.forEach { fakeAvailableIds -= it.id }
+                    fakeData.adds.forEach {
+                        fakeAvailableIds += (it.wireframe as MobileSegment.Wireframe.ShapeWireframe).id
+                    }
+                }
+                is MobileSegment.MobileIncrementalData.CompositionTreeMutationData -> {
+                    val fakeChildren = fakeData.updates.orEmpty().lastOrNull()?.children
+                    fakeReferencedIds = fakeChildren?.map { it.id }?.toSet() ?: fakeReferencedIds
+                }
+                else -> error("Unexpected incremental record")
+            }
+            assertThat(fakeAvailableIds).containsAll(fakeReferencedIds)
+        }
+        assertThat(fakeAvailableIds).containsExactlyInAnyOrderElementsOf(fakeWireframes.map { it.identity.wireId })
+        assertThat(fakeReferencedIds).isEqualTo(fakeAvailableIds)
+        assertThat(fakeRecords).hasSize(if (fakeAdd && fakeRemove) 3 else 2)
+    }
+
+    @Test
+    fun `M emit a mutation on the second cycle W process { nothing changed }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        val fullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
+        val incrementalRecord = mock<MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord>()
+        whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
+            .thenReturn(CaptureWireMappingResult.Success(fullRecord))
+        whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
+            .thenReturn(CaptureWireMappingResult.Success(incrementalRecord))
+
+        // When
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.processor.process(fixture.capture(tree.snapshot))
+
+        // Then
+        verify(fixture.wireMapper).mapFullSnapshot(tree.snapshot)
+        verify(fixture.wireMapper).mapMutation(any(), eq(tree.snapshot))
+        verify(fixture.writer).write(
+            EnrichedRecord(
+                fakeApplicationId,
+                fakeSessionId,
+                tree.scope.value,
+                openingRecords(tree.snapshot) + fullRecord
+            )
+        )
+        verify(fixture.writer).write(
+            EnrichedRecord(fakeApplicationId, fakeSessionId, tree.scope.value, listOf(incrementalRecord))
+        )
+    }
+
+    @Test
+    fun `M emit both mutation records W process { layer and wireframe content both changed }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        val layerMutationRecord = mock<MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord>()
+        val wireframeMutationRecord = mock<MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord>()
+        whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
+            .thenReturn(CaptureWireMappingResult.Success(mock()))
+        whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
+            .thenReturn(CaptureWireMappingResult.Success(layerMutationRecord))
+        whenever(fixture.wireMapper.mapWireframeMutation(eq(tree.snapshot), any()))
+            .thenReturn(CaptureWireMappingResult.Success(wireframeMutationRecord))
+
+        // When
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.processor.process(fixture.capture(tree.snapshot))
+
+        // Then: both the layer-structure mutation and the independently-computed wireframe-content
+        // mutation are written together, in the same cycle - neither one forces a full snapshot.
+        verify(fixture.writer).write(
+            EnrichedRecord(
+                fakeApplicationId,
+                fakeSessionId,
+                tree.scope.value,
+                listOf(layerMutationRecord, wireframeMutationRecord)
+            )
+        )
+    }
+
+    @Test
+    fun `M emit only the layer mutation W process { nothing changed at the wireframe level }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        val layerMutationRecord = mock<MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord>()
+        whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
+            .thenReturn(CaptureWireMappingResult.Success(mock()))
+        whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
+            .thenReturn(CaptureWireMappingResult.Success(layerMutationRecord))
+
+        // When
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.processor.process(fixture.capture(tree.snapshot))
+
+        // Then
+        verify(fixture.writer).write(
+            EnrichedRecord(fakeApplicationId, fakeSessionId, tree.scope.value, listOf(layerMutationRecord))
+        )
+    }
+
+    @Test
+    fun `M emit a full snapshot W process { new RUM view since last accepted }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val firstTree = forge.aCompositionTestTree(scopeValue = "view-a")
+        val secondTree = forge.aCompositionTestTree(scopeValue = "view-b")
+        val fixture = Fixture(firstTree.scope.value, fakeApplicationId, fakeSessionId)
+        whenever(fixture.wireMapper.mapFullSnapshot(any()))
+            .thenReturn(CaptureWireMappingResult.Success(mock()))
+
+        // When
+        fixture.processor.process(fixture.capture(firstTree.snapshot))
+        fixture.setCurrentRumView(secondTree.scope.value, fakeApplicationId, fakeSessionId)
+        fixture.processor.process(fixture.capture(secondTree.snapshot))
+
+        // Then
+        verify(fixture.wireMapper).mapFullSnapshot(firstTree.snapshot)
+        verify(fixture.wireMapper).mapFullSnapshot(secondTree.snapshot)
+        verify(fixture.wireMapper, never()).mapMutation(any(), any())
+    }
+
+    @Test
+    fun `M emit a full snapshot W process { periodic checkpoint elapsed }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        whenever(fixture.wireMapper.mapFullSnapshot(any()))
+            .thenReturn(CaptureWireMappingResult.Success(mock()))
+
+        // When
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.timeProvider.elapsedNs += FULL_SNAPSHOT_INTERVAL_NS
+        fixture.processor.process(fixture.capture(tree.snapshot))
+
+        // Then
+        verify(fixture.wireMapper, times(2)).mapFullSnapshot(tree.snapshot)
+        verify(fixture.wireMapper, never()).mapMutation(any(), any())
+    }
+
+    @Test
+    fun `M emit a full snapshot W process { orientation changed since last accepted }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        whenever(fixture.wireMapper.mapFullSnapshot(any()))
+            .thenReturn(CaptureWireMappingResult.Success(mock()))
+
+        // When
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.orientationProvider.orientation = fixture.orientationProvider.orientation + 1
+        fixture.processor.process(fixture.capture(tree.snapshot))
+
+        // Then
+        verify(fixture.wireMapper, times(2)).mapFullSnapshot(tree.snapshot)
+        verify(fixture.wireMapper, never()).mapMutation(any(), any())
+    }
+
+    @Test
+    fun `M emit a viewport resize record ahead of the full snapshot W process { orientation changed }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val rotatedViewport = tree.snapshot.viewportSize.copy(width = tree.snapshot.viewportSize.width + 1)
+        val rotatedSnapshot = tree.snapshot.copy(viewportSize = rotatedViewport)
+        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        val firstFullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
+        val secondFullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
+        whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
+            .thenReturn(CaptureWireMappingResult.Success(firstFullRecord))
+        whenever(fixture.wireMapper.mapFullSnapshot(rotatedSnapshot))
+            .thenReturn(CaptureWireMappingResult.Success(secondFullRecord))
+
+        // When
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.orientationProvider.orientation = fixture.orientationProvider.orientation + 1
+        fixture.processor.process(fixture.capture(rotatedSnapshot))
+
+        // Then
+        verify(fixture.writer).write(
+            EnrichedRecord(
+                fakeApplicationId,
+                fakeSessionId,
+                tree.scope.value,
+                openingRecords(tree.snapshot) + firstFullRecord
+            )
+        )
+        verify(fixture.writer).write(
+            EnrichedRecord(
+                fakeApplicationId,
+                fakeSessionId,
+                tree.scope.value,
+                listOf(
+                    MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
+                        timestamp = rotatedSnapshot.timestamp,
+                        data = MobileSegment.MobileIncrementalData.ViewportResizeData(
+                            width = rotatedViewport.width,
+                            height = rotatedViewport.height
+                        )
+                    ),
+                    secondFullRecord
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `M retry as a full snapshot W process { computed mutation fails validation }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        val fullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
+        whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
+            .thenReturn(CaptureWireMappingResult.Success(fullRecord))
+        whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
+            .thenReturn(CaptureWireMappingResult.Invalid(emptyList()))
+
+        // When
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.processor.process(fixture.capture(tree.snapshot))
+
+        // Then
+        verify(fixture.writer).write(
+            EnrichedRecord(
+                fakeApplicationId,
+                fakeSessionId,
+                tree.scope.value,
+                openingRecords(tree.snapshot) + fullRecord
+            )
+        )
+        verify(fixture.writer).write(
+            EnrichedRecord(fakeApplicationId, fakeSessionId, tree.scope.value, listOf(fullRecord))
+        )
+    }
+
+    @Test
+    fun `M leave retained state untouched W process { generation fails to accept }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val fullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
+        val resizedLayer = tree.layer.copy(bounds = tree.layer.bounds.copy(width = 30, height = 40))
+        val differentSnapshot = tree.snapshot.copy(layers = listOf(resizedLayer))
+        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
+            .thenReturn(CaptureWireMappingResult.Success(fullRecord))
+        whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
+            .thenReturn(CaptureWireMappingResult.Success(mock()))
+
+        // When: first cycle is accepted; the second cycle carries different content but its
+        // generation is already past its deadline and must fail to accept.
+        fixture.processor.process(fixture.capture(tree.snapshot, deadlineNs = 10L))
+        fixture.clock.nowNs = 10L
+        fixture.processor.process(fixture.capture(differentSnapshot, deadlineNs = 10L))
+        fixture.clock.nowNs = 0L
+        fixture.processor.process(fixture.capture(tree.snapshot, deadlineNs = 10L))
+
+        // Then: every diff (the rejected second cycle and the accepted third one) is computed
+        // against the first accepted snapshot as base - proving the rejected cycle never updated
+        // retained state - and the third cycle's own mutation is the fully-unchanged one, since it
+        // is diffing the same content against itself, not against the rejected cycle's content.
+        val mutationCaptor = argumentCaptor<CapturedMutationSet>()
+        verify(fixture.wireMapper, times(2)).mapMutation(mutationCaptor.capture(), eq(tree.snapshot))
+        assertThat(mutationCaptor.allValues.last()).isEqualTo(
+            CapturedMutationSet(timestamp = tree.snapshot.timestamp, scope = tree.scope)
+        )
+        verify(fixture.writer, times(1)).write(
+            EnrichedRecord(
+                fakeApplicationId,
+                fakeSessionId,
+                tree.scope.value,
+                openingRecords(tree.snapshot) + fullRecord
+            )
+        )
+    }
+
+    private fun openingRecords(snapshot: CapturedFullSnapshot): List<MobileSegment.MobileRecord> {
+        val viewportSize = snapshot.viewportSize
+        return listOf(
+            MobileSegment.MobileRecord.MetaRecord(
+                timestamp = snapshot.timestamp,
+                data = MobileSegment.Data1(width = viewportSize.width, height = viewportSize.height)
+            ),
+            MobileSegment.MobileRecord.FocusRecord(
+                timestamp = snapshot.timestamp,
+                data = MobileSegment.Data2(hasFocus = true)
+            )
+        )
+    }
+
+    private class FakeOrientationProvider(var orientation: Int = 1) : OrientationProvider {
+        override fun currentOrientation(): Int = orientation
+    }
+
+    private class FakeTimeProvider(var elapsedNs: Long = 0L) : TimeProvider {
+        override fun getDeviceTimestampMillis(): Long = 0L
+        override fun getServerTimestampMillis(): Long = 0L
+        override fun getDeviceElapsedTimeNanos(): Long = elapsedNs
+        override fun getServerOffsetNanos(): Long = 0L
+        override fun getServerOffsetMillis(): Long = 0L
+        override fun getDeviceElapsedRealtimeMillis(): Long = 0L
+        override fun getDeviceElapsedRealtimeNanos(): Long = 0L
+        override fun getDeviceUptimeMillis(): Long = 0L
+    }
+
+    private class FakeClock(var nowNs: Long = 0L) : CaptureTimeProvider {
+        override fun elapsedRealtimeNanos(): Long = nowNs
+    }
+
+    private class Fixture(
+        initialViewId: String,
+        applicationId: String,
+        sessionId: String,
+        val wireMapper: CapturedTreeWireMapper = mock {
+            on { mapWireframeMutation(any(), any()) } doReturn CaptureWireMappingResult.Success(null)
+        }
+    ) {
+        val writer: RecordWriter = mock()
+        val timeProvider = FakeTimeProvider()
+        val orientationProvider = FakeOrientationProvider()
+        val clock = FakeClock()
+        val rumContextProvider: RumContextProvider = mock()
+        val processor = DefaultSnapshotCompletionProcessor(
+            rumContextProvider = rumContextProvider,
+            recordWriter = writer,
+            internalLogger = mock<InternalLogger>(),
+            timeProvider = timeProvider,
+            orientationProvider = orientationProvider,
+            wireMapper = wireMapper
+        )
+
+        init {
+            setCurrentRumView(initialViewId, applicationId, sessionId)
+        }
+
+        fun setCurrentRumView(viewId: String, applicationId: String, sessionId: String) {
+            whenever(rumContextProvider.getRumContext())
+                .thenReturn(SessionReplayRumContext(applicationId, sessionId, viewId))
+        }
+
+        fun capture(snapshot: CapturedFullSnapshot, deadlineNs: Long = Long.MAX_VALUE / 2): CompletedSnapshotCapture =
+            CompletedSnapshotCapture(CaptureGenerationContext(1L, 0L, deadlineNs, clock), snapshot)
+    }
+
+    private companion object {
+        const val FULL_SNAPSHOT_INTERVAL_NS = 3_000_000_000L
+    }
+}

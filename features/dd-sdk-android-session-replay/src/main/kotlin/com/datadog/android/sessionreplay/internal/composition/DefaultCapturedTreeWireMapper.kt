@@ -8,6 +8,7 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBackgroundGradient
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedClip
@@ -25,10 +26,12 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedTruncation
 import com.datadog.android.internal.sessionreplay.composition.CapturedVerticalAlignment
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
+import com.datadog.android.sessionreplay.internal.processor.MutationResolver
 import com.datadog.android.sessionreplay.model.MobileSegment
 
 internal class DefaultCapturedTreeWireMapper(
-    private val validator: CapturedTreeValidator = DefaultCapturedTreeValidator()
+    private val validator: CapturedTreeValidator = DefaultCapturedTreeValidator(),
+    private val mutationResolver: MutationResolver = MutationResolver(InternalLogger.UNBOUND)
 ) : CapturedTreeWireMapper {
 
     @Suppress("ReturnCount") // Invalid capture data is returned at the point where it is detected.
@@ -84,6 +87,33 @@ internal class DefaultCapturedTreeWireMapper(
                 timestamp = mutation.timestamp,
                 data = data
             )
+        )
+    }
+
+    @Suppress("ReturnCount") // Invalid wireframes cannot participate in a mutation.
+    override fun mapWireframeMutation(
+        previous: CapturedFullSnapshot,
+        current: CapturedFullSnapshot
+    ): CaptureWireMappingResult<MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord?> {
+        val previousWireframes = previous.wireframes.map { captured ->
+            captured.toWireframeOrNull()
+                ?: return invalidMapping(CaptureValidationErrorCode.UNRESOLVED_PIXEL_RESOURCE, captured.identity)
+        }
+        val previousById = previous.wireframes.mapIndexed { index, wireframe ->
+            wireframe.identity.wireId to previousWireframes[index]
+        }.toMap()
+        val currentWireframes = current.wireframes.map { captured ->
+            val wireframe = captured.toWireframeOrNull()
+                ?: return invalidMapping(CaptureValidationErrorCode.UNRESOLVED_PIXEL_RESOURCE, captured.identity)
+            val oldWireframe = previousById[captured.identity.wireId]
+            if (oldWireframe != null && oldWireframe::class != wireframe::class) {
+                return invalidMapping(CaptureValidationErrorCode.WIREFRAME_TYPE_CHANGED, captured.identity)
+            }
+            wireframe
+        }
+        val mutationData = mutationResolver.resolveMutations(previousWireframes, currentWireframes)
+        return CaptureWireMappingResult.Success(
+            mutationData?.let { MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(current.timestamp, it) }
         )
     }
 }
