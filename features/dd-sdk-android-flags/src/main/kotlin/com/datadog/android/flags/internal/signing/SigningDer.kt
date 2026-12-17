@@ -119,32 +119,28 @@ internal class SigningDer private constructor(
          * @param bytes the DER input.
          * @param checkTimes false skips the check of every UTCTime and GeneralizedTime value: libdd-rc does not read
          * the time form inside an extension value or in the pinned root. A time node then has a null [time].
-         * @param lenientSerial true accepts a redundant leading octet in the certificate serial number (the INTEGER
-         * at item 1 of the TBSCertificate), as webpki and x509-parser do. Every other INTEGER is in shortest form.
+         * @param lenientIntegers true accepts an INTEGER with a redundant leading octet, as libdd-rc does in the
+         * serial, in a name attribute and in an extension that it does not read.
          */
-        fun read(bytes: ByteArray, checkTimes: Boolean = true, lenientSerial: Boolean = false): SigningDer {
-            val options = ReadOptions(checkTimes, lenientSerial, NodeBudget(MAX_NODES))
-            val node = parse(bytes, 0, bytes.size, 0, Position.ROOT, options)
+        fun read(bytes: ByteArray, checkTimes: Boolean = true, lenientIntegers: Boolean = false): SigningDer {
+            val options = ReadOptions(checkTimes, lenientIntegers, NodeBudget(MAX_NODES))
+            val node = parse(bytes, 0, bytes.size, 0, options)
             requireDer(node.end == bytes.size)
             return node
         }
 
-        /** The options of one [read]. */
-        private class ReadOptions(val checkTimes: Boolean, val lenientSerial: Boolean, val budget: NodeBudget)
+        /** X.690 §8.3.2: true if [value] has at least one octet and its first 9 bits are not all 0 or all 1. */
+        private fun isShortestInteger(value: ByteArray): Boolean {
+            if (value.size <= 1) return value.size == 1
+            val secondHighBit = value[1].toInt() and HIGH_BIT != 0
+            return !(value[0] == 0.toByte() && !secondHighBit) && !(value[0] == (-1).toByte() && secondHighBit)
+        }
 
-        /** Where a node is in a certificate, for the lenient serial number. */
-        private enum class Position { ROOT, TBS, SERIAL, OTHER }
+        /** The options of one [read]. */
+        private class ReadOptions(val checkTimes: Boolean, val lenientIntegers: Boolean, val budget: NodeBudget)
 
         /** Reads the value that starts at [start] and ends at or before [limit]. */
-        @Suppress("LongParameterList") // One recursive read: bounds, depth, position and the read options.
-        private fun parse(
-            bytes: ByteArray,
-            start: Int,
-            limit: Int,
-            depth: Int,
-            position: Position,
-            options: ReadOptions
-        ): SigningDer {
+        private fun parse(bytes: ByteArray, start: Int, limit: Int, depth: Int, options: ReadOptions): SigningDer {
             val budget = options.budget
             requireDer(depth <= MAX_DEPTH)
             budget.take()
@@ -158,12 +154,19 @@ internal class SigningDer private constructor(
             val end = valueStart + length
             val children = if (tag and DerTag.CONSTRUCTED_BIT != 0) {
                 requireAllowedConstructed(tag)
-                parseChildren(bytes, valueStart, end, depth, position, options)
+                parseChildren(bytes, valueStart, end, depth, options)
             } else {
                 emptyList()
             }
-            val lenientInteger = options.lenientSerial && position == Position.SERIAL
-            val time = requireCanonical(tag, bytes, valueStart, end, children, options.checkTimes, lenientInteger)
+            val time = requireCanonical(
+                tag,
+                bytes,
+                valueStart,
+                end,
+                children,
+                options.checkTimes,
+                options.lenientIntegers
+            )
             return SigningDer(bytes, tag, start, valueStart, end, children, time)
         }
 
@@ -172,7 +175,6 @@ internal class SigningDer private constructor(
             start: Int,
             end: Int,
             depth: Int,
-            parent: Position,
             options: ReadOptions
         ): List<SigningDer> {
             val children = mutableListOf<SigningDer>()
@@ -180,12 +182,7 @@ internal class SigningDer private constructor(
             // The loop ends: each child moves offset forward by at least 2 bytes (tag and length), never past end,
             // and each child uses one unit of the node budget.
             while (offset < end) {
-                val position = when {
-                    parent == Position.ROOT && children.isEmpty() -> Position.TBS
-                    parent == Position.TBS && children.size == 1 -> Position.SERIAL
-                    else -> Position.OTHER
-                }
-                val child = parse(bytes, offset, end, depth + 1, position, options)
+                val child = parse(bytes, offset, end, depth + 1, options)
                 children.add(child)
                 offset = child.end
             }
@@ -238,15 +235,9 @@ internal class SigningDer private constructor(
                 DerTag.BOOLEAN -> requireDer(
                     end - start == 1 && (bytes[start] == BOOLEAN_FALSE || bytes[start] == BOOLEAN_TRUE)
                 )
-                DerTag.INTEGER -> if (lenientInteger) {
-                    requireDer(end > start)
-                } else {
-                    requireCanonicalInteger(
-                        bytes,
-                        start,
-                        end
-                    )
-                }
+                DerTag.INTEGER -> requireDer(
+                    if (lenientInteger) end > start else isShortestInteger(SigningBytes.slice(bytes, start, end))
+                )
                 DerTag.BIT_STRING -> requireCanonicalBitString(bytes, start, end)
                 DerTag.NULL -> requireDer(end == start)
                 DerTag.OID -> requireCanonicalOid(bytes, start, end)
@@ -259,15 +250,6 @@ internal class SigningDer private constructor(
                 DerTag.SET -> requireSortedSet(children)
             }
             return null
-        }
-
-        /** X.690 §8.3.2: at least one octet, and the first 9 bits are not all 0 or all 1 (shortest form). */
-        private fun requireCanonicalInteger(bytes: ByteArray, start: Int, end: Int) {
-            requireDer(end > start)
-            if (end - start == 1) return
-            val secondHighBit = bytes[start + 1].toInt() and HIGH_BIT != 0
-            requireDer(!(bytes[start] == 0.toByte() && !secondHighBit))
-            requireDer(!(bytes[start] == (-1).toByte() && secondHighBit))
         }
 
         /**

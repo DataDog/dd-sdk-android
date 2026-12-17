@@ -55,6 +55,10 @@ internal class CertificateChainVerifierTest {
         ProfileCase("leaf EKU sample OID only", RULE_LEAF_EKU, leafEku = listOf(SAMPLE_OID)),
         ProfileCase("leaf EKU critical", null, leafEkuCritical = true),
         ProfileCase("leaf unknown extension with universal tag 0", null, leafExtra = "0000"),
+        // libdd-rc accepts a redundant leading octet in an INTEGER that it does not read, and webpki rejects it in pathLen.
+        ProfileCase("leaf unknown extension with a nonminimal INTEGER", null, leafExtra = "300402020001"),
+        ProfileCase("leaf basicConstraints pathLen 0", null, leafBasic = "3003020100"),
+        ProfileCase("leaf basicConstraints nonminimal pathLen 0", "certificate-encoding", leafBasic = "300402020000"),
         ProfileCase("leaf basicConstraints absent", null, leafBasic = null),
         ProfileCase("leaf basicConstraints not critical", null, leafBasicCritical = false),
         ProfileCase("leaf basicConstraints cA TRUE", "leaf-basic-constraints", leafBasic = "30030101ff"),
