@@ -4881,6 +4881,52 @@ internal class RumViewScopeTest {
     }
 
     @Test
+    fun `M send event with explicit category and memory attributes W handleEvent(AddError) {Memory Warning}`(
+        @StringForgery message: String,
+        @LongForgery(min = 1L) fakeBudgetBytes: Long,
+        @LongForgery(min = 1L) fakeUsageBytes: Long
+    ) {
+        // Given
+        val attributes = mapOf(
+            RumAttributes.INTERNAL_ERROR_MEMORY_BUDGET_BYTES to fakeBudgetBytes,
+            RumAttributes.INTERNAL_ERROR_MEMORY_USAGE_BYTES to fakeUsageBytes
+        )
+        fakeEvent = RumRawEvent.AddError(
+            message = message,
+            source = RumErrorSource.SOURCE,
+            throwable = null,
+            stacktrace = null,
+            isFatal = false,
+            eventTime = fakeEventTime,
+            threads = emptyList(),
+            attributes = attributes,
+            category = ErrorEvent.Category.MEMORY_WARNING
+        )
+
+        // When
+        val result = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+
+            assertThat(firstValue)
+                .apply {
+                    hasErrorId()
+                    hasTimestamp(resolveExpectedTimestamp(fakeEvent.eventTime.timestamp))
+                    hasMessage(message)
+                    hasErrorSource(RumErrorSource.SOURCE)
+                    hasErrorCategory(ErrorEvent.Category.MEMORY_WARNING)
+                    hasStackTrace(null)
+                    isCrash(false)
+                    containsExactlyContextAttributes(fakeAttributes + attributes)
+                }
+        }
+        verifyNoMoreInteractions(mockWriter)
+        assertThat(result).isSameAs(testedScope)
+    }
+
+    @Test
     fun `M send event W handleEvent(AddError) {throwable=null, stacktrace=null, fatal=true}`(
         @StringForgery message: String,
         @Forgery source: RumErrorSource,

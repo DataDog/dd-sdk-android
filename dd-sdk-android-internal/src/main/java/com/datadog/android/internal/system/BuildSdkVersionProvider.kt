@@ -50,6 +50,9 @@ interface BuildSdkVersionProvider {
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.CINNAMON_BUN)
     val isAtLeastCinnamonBun: Boolean
 
+    @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES_FULL.CINNAMON_BUN_2)
+    val isAtLeastCinnamonBun2: Boolean
+
     companion object {
 
         /**
@@ -92,6 +95,11 @@ interface BuildSdkVersionProvider {
             @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.CINNAMON_BUN)
             override val isAtLeastCinnamonBun: Boolean =
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+
+            @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES_FULL.CINNAMON_BUN_2)
+            override val isAtLeastCinnamonBun2: Boolean =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+                    Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.CINNAMON_BUN_2
         }
     }
 }
