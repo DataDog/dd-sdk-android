@@ -698,6 +698,20 @@ internal open class RumViewScope(
         delegateEventToChildren(event, datadogContext, writeScope, writer)
         if (stopped) return
 
+        val previousResourceScope = activeResourceScopes[event.key]
+        if (previousResourceScope != null) {
+            // the previous scope will never be stopped, so it would keep the view pending forever
+            (previousResourceScope as? RumResourceScope)?.let {
+                networkSettledMetricResolver.resourceWasDropped(it.resourceId)
+            }
+            pendingResourceCount--
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { DUPLICATE_RESOURCE_KEY_WARNING.format(Locale.US, event.url) },
+                onlyOnce = true
+            )
+        }
         activeResourceScopes[event.key] = RumResourceScope.fromEvent(
             parentScope = this,
             sdkCore = sdkCore,
@@ -1847,6 +1861,9 @@ internal open class RumViewScope(
 
         internal const val ACTION_DROPPED_WARNING = "RUM Action (%s on %s) was dropped, because" +
             " another action is still active for the same view"
+
+        internal const val DUPLICATE_RESOURCE_KEY_WARNING = "RUM Resource (%s) was started with a key" +
+            " already used by an active resource. The previous resource was dropped."
 
         internal val FROZEN_FRAME_THRESHOLD_NS = TimeUnit.MILLISECONDS.toNanos(700)
         internal const val SLOW_RENDERED_THRESHOLD_FPS = 55
