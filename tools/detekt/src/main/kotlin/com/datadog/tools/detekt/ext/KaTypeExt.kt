@@ -7,9 +7,11 @@
 package com.datadog.tools.detekt.ext
 
 import org.jetbrains.kotlin.analysis.api.KaSession
+import org.jetbrains.kotlin.analysis.api.types.KaCapturedType
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.analysis.api.types.KaDefinitelyNotNullType
 import org.jetbrains.kotlin.analysis.api.types.KaFlexibleType
+import org.jetbrains.kotlin.analysis.api.types.KaIntersectionType
 import org.jetbrains.kotlin.analysis.api.types.KaStarTypeProjection
 import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.analysis.api.types.KaTypeArgumentWithVariance
@@ -50,11 +52,14 @@ internal fun KaSession.fqTypeName(
             }
         }
 
+        // Captured and intersection types do not have a single qualified class name.
+        is KaCapturedType, is KaIntersectionType -> null
+
         else -> {
             println("Unable to get fqName for ${type.javaClass} $type")
-            return UNKNOWN_TYPE
+            null
         }
-    }
+    } ?: return UNKNOWN_TYPE
     return if (type.isNullable) "$baseName?" else baseName
 }
 

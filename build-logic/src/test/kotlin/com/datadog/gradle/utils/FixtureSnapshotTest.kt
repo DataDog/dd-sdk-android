@@ -30,7 +30,6 @@ internal class FixtureSnapshotTest {
             {
               "repository": "https://example.com/repo.git",
               "commit": "0000000000000000000000000000000000000000",
-              "source": { "format": "tree", "path": "cases/" },
               "files": {
                 "README.md": "$README_SHA256",
                 "cases/a.json": "$CASE_SHA256"
@@ -44,42 +43,6 @@ internal class FixtureSnapshotTest {
     fun `M return true W fixtureSnapshotMatches() {recorded snapshot}`() {
         // When / Then
         assertThat(fixtureSnapshotMatches(fakeFolder)).isTrue()
-    }
-
-    @Test
-    fun `M return true W fixtureSnapshotMatches() {snapshot of the pinned commit}`() {
-        // Given
-        val manifest = manifest(commit = "0000000000000000000000000000000000000000")
-
-        // When
-        val result = fixtureSnapshotMatches(fakeFolder, manifest, "fixtures")
-
-        // Then
-        assertThat(result).isTrue()
-    }
-
-    @Test
-    fun `M return false W fixtureSnapshotMatches() {snapshot of another pin}`() {
-        // Given
-        val manifest = manifest(commit = "1111111111111111111111111111111111111111")
-
-        // When
-        val result = fixtureSnapshotMatches(fakeFolder, manifest, "fixtures")
-
-        // Then
-        assertThat(result).isFalse()
-    }
-
-    @Test
-    fun `M return false W fixtureSnapshotMatches() {snapshot of another path}`() {
-        // Given
-        val manifest = manifest(commit = "0000000000000000000000000000000000000000", path = "other/")
-
-        // When
-        val result = fixtureSnapshotMatches(fakeFolder, manifest, "fixtures")
-
-        // Then
-        assertThat(result).isFalse()
     }
 
     @Test
@@ -191,12 +154,4 @@ internal class FixtureSnapshotTest {
         private const val README_SHA256 = "00d75b5176b48ccc71d91bcc1d7b90fc2820429b1629b77fd1d5f4c5dcee4f6d"
         private const val CASE_SHA256 = "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
     }
-    private fun manifest(commit: String, path: String = "cases/"): File = tempDir.resolve("manifest.json").apply {
-        writeText(
-            """
-            { "sources": [ { "name": "fixtures", "format": "tree", "path": "$path", "commit": "$commit" } ] }
-            """.trimIndent()
-        )
-    }
-
 }

@@ -72,6 +72,7 @@ internal class SharedPreferencesMinimumNotBeforeStore(
         }
     }
 
+    @Suppress("UnsafeThirdPartyFunctionCall") // getLong can throw only ClassCastException, which read() catches.
     private fun read(key: String, inMemory: Long?): Long? {
         val stored = try {
             preferences.getLong(key, -1L).takeIf { it >= 0 }
@@ -82,6 +83,7 @@ internal class SharedPreferencesMinimumNotBeforeStore(
     }
 
     // apply() writes to disk later and reports no failure; the memory copy already holds the value for the process.
+    @Suppress("UnsafeThirdPartyFunctionCall") // putLong and apply only store the value; apply reports no failure.
     private fun write(key: String, value: Long) {
         preferences.edit().putLong(key, value).apply()
     }

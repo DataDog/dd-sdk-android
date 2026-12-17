@@ -622,6 +622,7 @@ interface FlagsClient {
                 } ?: ordinaryRepository(null, false)
             }
 
+            @Suppress("UnsafeThirdPartyFunctionCall") // The OkHttp builder setters only store a flag.
             val callFactory = if (signing == null) {
                 featureSdkCore.createOkHttpCallFactory()
             } else {

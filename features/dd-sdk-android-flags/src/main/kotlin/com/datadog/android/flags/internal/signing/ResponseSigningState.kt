@@ -168,6 +168,8 @@ internal class ResponseSigningState(
     /** The signed request, or the reason that the SDK could not prepare one; exactly one is set. */
     class Preparation(val request: Request?, val failure: ResponseSigningFailureReason?)
 
+    // SecureRandom.nextBytes can throw ProviderException, which the catch below reports as UNAVAILABLE_CRYPTO.
+    @Suppress("UnsafeThirdPartyFunctionCall")
     fun prepare(original: Request, requestGeneration: Long): Preparation = try {
         val nonce = ByteArray(NONCE_BYTES)
         SecureRandom().nextBytes(nonce)

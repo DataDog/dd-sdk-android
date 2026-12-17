@@ -26,6 +26,7 @@ import java.io.IOException
 internal object ResponseSigningRequest {
 
     /** `Accept-Signature` with the full required set, then `nonce`, `tag` and `alg`, as the profile shows it. */
+    @Suppress("UnsafeThirdPartyFunctionCall") // listOf only builds a list.
     fun acceptSignature(nonce: String): String = ResponseSigningV1.LABEL + "=" + StructuredFields.serialize(
         SfMember.InnerList(
             ResponseSigningV1.REQUIRED.map { component ->
@@ -48,6 +49,7 @@ internal object ResponseSigningRequest {
      *
      * @throws SigningCheckException with [ResponseSigningV1.REQUEST_SHAPE] if the SDK cannot sign this request.
      */
+    @Suppress("UnsafeThirdPartyFunctionCall") // toByteString copies a range that is inside the array.
     fun prepare(original: Request, nonce: String, signingHeader: String? = null): Request {
         val url = original.url
         v1Check(

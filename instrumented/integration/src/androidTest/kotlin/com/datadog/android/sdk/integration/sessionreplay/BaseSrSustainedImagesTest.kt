@@ -142,6 +142,8 @@ internal abstract class BaseSrSustainedImagesTest<R : BaseSessionReplaySustained
         val runtime = Runtime.getRuntime()
         repeat(GC_PASSES) {
             runtime.gc()
+            // Give pending finalizers a chance to release memory before sampling.
+            @Suppress("DEPRECATION")
             System.runFinalization()
         }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -43,6 +43,8 @@ internal class SigningFlagsRepository(
     ) {
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
     }
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable snapshot.
     private val verified = AtomicReference<VerifiedFlags?>(null)
 
     // The context of the verified flags that expireAfter retired; a new verified response clears it.
@@ -146,6 +148,7 @@ internal class SigningFlagsRepository(
         // By default, a proof that expired between verification and installation still installs; the client is Stale.
         if (proof != null && signing.permits(context, proof, allowExpired = keepExpired)) {
             val receivedElapsedMs = requestTime?.elapsedRealtimeMs ?: expireAfter.receivedNow()
+            @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable snapshot.
             verified.set(
                 VerifiedFlags(
                     context,

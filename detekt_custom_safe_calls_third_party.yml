@@ -121,6 +121,7 @@ datadog:
       # endregion
       # region Java Collections
       - "java.util.ArrayList.add(com.datadog.android.rum.internal.timeseries.DataPoint)"
+      - "java.util.ArrayList.add(com.datadog.android.sessionreplay.internal.processor.WireframeBounds)"
       - "java.util.ArrayList.add(com.datadog.android.sessionreplay.model.MobileSegment.Wireframe)"
       - "java.util.ArrayList.clear()"
       - "java.util.ArrayList.forEach(kotlin.Function1)"
@@ -486,7 +487,6 @@ datadog:
       - "kotlin.Array.toList()"
       - "kotlin.Array.toSet()"
       - "kotlin.byteArrayOf(kotlin.ByteArray)"
-      - "kotlin.ByteArray.all(kotlin.Function1)"
       - "kotlin.ByteArray.any(kotlin.Function1)"
       - "kotlin.ByteArray.contentEquals(kotlin.ByteArray?)"
       - "kotlin.ByteArray.contentHashCode()"
@@ -495,14 +495,17 @@ datadog:
       - "kotlin.ByteArray.isEmpty()"
       - "kotlin.ByteArray.isNotEmpty()"
       - "kotlin.ByteArray.joinToString(kotlin.CharSequence, kotlin.CharSequence, kotlin.CharSequence, kotlin.Int, kotlin.CharSequence, kotlin.Function1?)"
-      - "kotlin.ByteArray.toByteString(kotlin.Int, kotlin.Int)"
+      - "kotlin.IntArray.contentEquals(kotlin.IntArray?)"
+      - "kotlin.IntArray.contentHashCode()"
       - "kotlin.arrayOf(kotlin.Array)"
       - "kotlin.collections.arrayListOf()"
       - "kotlin.collections.ArrayDeque.add(android.graphics.drawable.Drawable)"
+      - "kotlin.collections.ArrayDeque.addLast(com.datadog.android.sessionreplay.internal.recorder.Node)"
       - "kotlin.collections.ArrayDeque.addLast(java.lang.Runnable)"
       - "kotlin.collections.ArrayDeque.addLast(kotlin.Function0)"
       - "kotlin.collections.ArrayDeque.constructor()"
       - "kotlin.collections.ArrayDeque.removeFirstOrNull()"
+      - "kotlin.collections.ArrayDeque.removeLastOrNull()"
       - "kotlin.collections.ArrayList()"
       - "kotlin.collections.ArrayList(kotlin.Int)"
       - "kotlin.collections.ArrayList(kotlin.collections.MutableCollection?)"
@@ -535,6 +538,7 @@ datadog:
       - "kotlin.collections.LinkedHashMap(kotlin.collections.MutableMap?)"
       - "kotlin.collections.List.all(kotlin.Function1)"
       - "kotlin.collections.List.any(kotlin.Function1)"
+      - "kotlin.collections.List.asReversed()"
       - "kotlin.collections.List.asSequence()"
       - "kotlin.collections.List.associate(kotlin.Function1)"
       - "kotlin.collections.List.associateBy(kotlin.Function1)"
@@ -1242,7 +1246,6 @@ datadog:
       - "okhttp3.ResponseBody.contentLength()"
       - "okhttp3.ResponseBody.contentType()"
       - "okio.Buffer.constructor()"
-      - "okio.Buffer.readByteString()"
       - "okio.ByteString.base64()"
       - "okio.ByteString.hex()"
       - "okio.ByteString.sha256()"
@@ -1316,24 +1319,4 @@ datadog:
       # endregion
       # region SQLDelight
       - "com.squareup.sqldelight.android.AndroidSqliteDriver.Callback.onCorruption(androidx.sqlite.db.SupportSQLiteDatabase)"
-      # endregion
-      # region Response signing v1
-      - "java.util.LinkedHashMap.containsKey(kotlin.String)"
-      - "java.util.concurrent.atomic.AtomicReference.constructor(com.datadog.android.flags.internal.repository.SigningFlagsRepository.VerifiedFlags?)"
-      - "java.util.concurrent.atomic.AtomicReference.set(com.datadog.android.flags.internal.repository.SigningFlagsRepository.VerifiedFlags?)"
-      - "kotlin.collections.MutableSet.sorted()"
-      - "okhttp3.Call.isCanceled()"
-      - "okhttp3.OkHttpClient.Builder.followRedirects(kotlin.Boolean)"
-      - "okhttp3.OkHttpClient.Builder.followSslRedirects(kotlin.Boolean)"
-      - "okhttp3.ResponseBody.source()"
-      - "okio.Buffer.write(kotlin.ByteArray)"
-      - "okio.Buffer.write(okio.ByteString)"
-      - "okio.Buffer.writeByte(kotlin.Int)"
-      - "okio.Buffer.writeInt(kotlin.Int)"
-      - "okio.Buffer.writeLong(kotlin.Long)"
-      - "okio.Buffer.writeShort(kotlin.Int)"
-      - "okio.Buffer.writeUtf8(kotlin.String)"
-      # endregion
-      # region Response signing v2
-      - "kotlin.collections.listOf(kotlin.Pair)"
       # endregion

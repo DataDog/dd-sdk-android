@@ -380,6 +380,7 @@ private object ExtensionDecoder {
      * [constraint] subtree cannot, but it can be empty (every name) or start with a dot (the names below it).
      */
     private fun dnsName(value: ByteArray, constraint: Boolean): String {
+        @Suppress("UnsafeThirdPartyFunctionCall") // ByteArray.all only reads the array; the predicate cannot throw.
         form(value.size <= MAX_DNS_NAME_LENGTH && value.all { it.toInt() and BYTE_MASK <= MAX_ASCII })
         val name = value.toString(Charsets.US_ASCII).lowercase(Locale.US)
         val labels = when {

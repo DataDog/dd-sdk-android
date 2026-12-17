@@ -218,6 +218,7 @@ internal class ResponseSigningVerifier(
          * Cache and admission scope; omits the RUM application ID, which each signature still covers. A signed request
          * and the unsigned request that it came from share the scope, so it does not depend on the nonce.
          */
+        @Suppress("UnsafeThirdPartyFunctionCall") // An in-memory Buffer read cannot fail.
         fun scope(request: Request): String = scopeTranscript(request).readByteString().sha256().hex()
 
         fun unverifiedScope(request: Request): String? = try {
@@ -233,6 +234,7 @@ internal class ResponseSigningVerifier(
             return host + if (url.port == defaultPort) "" else ":${url.port}"
         }
 
+        @Suppress("UnsafeThirdPartyFunctionCall") // In-memory Buffer writes and in-range copies cannot fail.
         private fun scopeTranscript(request: Request): Buffer {
             val url = request.url
             val body = Buffer()
@@ -280,6 +282,7 @@ internal class ResponseSigningVerifier(
             body
         }
 
+        @Suppress("UnsafeThirdPartyFunctionCall") // In-memory Buffer writes cannot fail.
         private fun Buffer.lp(bytes: ByteArray) {
             writeInt(bytes.size)
             write(bytes)

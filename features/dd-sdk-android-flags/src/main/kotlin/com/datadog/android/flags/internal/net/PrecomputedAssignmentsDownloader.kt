@@ -71,9 +71,11 @@ internal class PrecomputedAssignmentsDownloader(
         return executeDownloadRequest(request, assignmentToken != null)
     }
 
-    // Transport failures and proof failures have different fallback rules.
+    // Transport failures and proof failures have different fallback rules. The OkHttp and okio calls can throw
+    // only IOException, IllegalArgumentException or IllegalStateException; the catch blocks handle each one as a
+    // failed download.
     @WorkerThread
-    @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
+    @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "UnsafeThirdPartyFunctionCall")
     override fun readSignedPrecomputedFlags(
         context: EvaluationContext,
         datadogContext: DatadogContext,

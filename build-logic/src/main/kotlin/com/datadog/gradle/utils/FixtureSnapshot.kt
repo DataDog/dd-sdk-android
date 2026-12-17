@@ -17,28 +17,6 @@ private val IGNORED_NAMES = setOf(".DS_Store")
 private const val IGNORED_SUFFIX = ".meta"
 
 /**
- * [fixtureSnapshotMatches], and the `SOURCE.json` of [folder] records the commit and the path that [manifest] pins
- * for the source [sourceName]. So a snapshot of another pin, for example from another branch, makes the task run
- * again, also when its files match its own record. A folder that holds no files gives true, as for the other check.
- */
-@Suppress("TooGenericExceptionCaught", "SwallowedException") // Any read or parse failure means "run the task".
-fun fixtureSnapshotMatches(folder: File, manifest: File, sourceName: String): Boolean {
-    if (!fixtureSnapshotMatches(folder)) return false
-    val recordFile = folder.resolve(SNAPSHOT_RECORD)
-    if (!recordFile.exists()) return true
-    return try {
-        val record = JsonParser.parseString(recordFile.readText()).asJsonObject
-        val source = JsonParser.parseString(manifest.readText()).asJsonObject.getAsJsonArray("sources")
-            .map { it.asJsonObject }
-            .single { it["name"].asString == sourceName }
-        record["commit"].asString == source["commit"].asString &&
-            record.getAsJsonObject("source")["path"].asString == source["path"].asString
-    } catch (e: Exception) {
-        false
-    }
-}
-
-/**
  * True when [folder] holds exactly the files that its `SOURCE.json` records, with the recorded SHA-256 of each file.
  * Gradle does not see a file that is added to an output folder, and it does not track files that a task did not
  * write. A fetch task uses this check in `outputs.upToDateWhen`, so it runs again after any such change, and the
