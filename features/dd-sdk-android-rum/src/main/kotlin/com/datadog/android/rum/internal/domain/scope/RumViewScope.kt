@@ -708,8 +708,7 @@ internal open class RumViewScope(
             sdkCore.internalLogger.log(
                 InternalLogger.Level.WARN,
                 InternalLogger.Target.USER,
-                { DUPLICATE_RESOURCE_KEY_WARNING.format(Locale.US, event.url) },
-                onlyOnce = true
+                { DUPLICATE_RESOURCE_KEY_WARNING.format(Locale.US, event.url) }
             )
         }
         activeResourceScopes[event.key] = RumResourceScope.fromEvent(

@@ -3718,8 +3718,7 @@ internal class RumViewScopeTest {
         mockInternalLogger.verifyLog(
             InternalLogger.Level.WARN,
             InternalLogger.Target.USER,
-            RumViewScope.DUPLICATE_RESOURCE_KEY_WARNING.format(Locale.US, url),
-            onlyOnce = true
+            RumViewScope.DUPLICATE_RESOURCE_KEY_WARNING.format(Locale.US, url)
         )
     }
 
