@@ -379,15 +379,15 @@ internal class CapturedTreeWireMapperTest {
     }
 
     @Test
-    fun `M return null W mapWireframeMutation { nothing changed }`(forge: Forge) {
+    fun `M return a successful no-op W mapWireframeMutation() { nothing changed }`(forge: Forge) {
         // Given
         val tree = forge.aCompositionTestTree()
 
         // When
-        val record = testedMapper.mapWireframeMutation(tree.snapshot, tree.snapshot)
+        val result = testedMapper.mapWireframeMutation(tree.snapshot, tree.snapshot)
 
         // Then
-        assertThat(record).isNull()
+        assertThat(result).isEqualTo(CaptureWireMappingResult.Success(null))
     }
 
     @Test
@@ -407,10 +407,10 @@ internal class CapturedTreeWireMapperTest {
         val current = tree.snapshot.copy(timestamp = fakeTimestamp, wireframes = listOf(changedWireframe))
 
         // When
-        val record = testedMapper.mapWireframeMutation(tree.snapshot, current)
+        val result = testedMapper.mapWireframeMutation(tree.snapshot, current)
 
         // Then
-        checkNotNull(record)
+        val record = checkNotNull((result as CaptureWireMappingResult.Success).value)
         assertThat(record.timestamp).isEqualTo(fakeTimestamp)
         val data = record.data as MobileSegment.MobileIncrementalData.MobileMutationData
         assertThat(data.adds).isEmpty()
@@ -438,17 +438,39 @@ internal class CapturedTreeWireMapperTest {
         val current = tree.snapshot.copy(wireframes = tree.snapshot.wireframes + newWireframe)
 
         // When
-        val record = testedMapper.mapWireframeMutation(tree.snapshot, current)
+        val result = testedMapper.mapWireframeMutation(tree.snapshot, current)
 
         // Then
-        checkNotNull(record)
+        val record = checkNotNull((result as CaptureWireMappingResult.Success).value)
         val data = record.data as MobileSegment.MobileIncrementalData.MobileMutationData
         val addedWireframe = data.adds.single().wireframe as MobileSegment.Wireframe.PlaceholderWireframe
         assertThat(addedWireframe.id).isEqualTo(newIdentity.wireId)
     }
 
     @Test
-    fun `M return null W mapWireframeMutation { a wireframe still has an unresolved pixel resource }`(
+    fun `M report invalid W mapWireframeMutation() { a wireframe changes type with the same id }`() {
+        // Given
+        val replacement = CapturedWireframe.PrivacyPlaceholder(
+            identity = fakeTree.wireframeIdentity,
+            bounds = fakeTree.wireframe.bounds
+        )
+        val current = fakeTree.snapshot.copy(wireframes = listOf(replacement))
+
+        // When
+        val result = testedMapper.mapWireframeMutation(fakeTree.snapshot, current)
+
+        // Then
+        assertThat(result).isEqualTo(
+            CaptureWireMappingResult.Invalid(
+                listOf(
+                    CaptureValidationFailure(CaptureValidationErrorCode.WIREFRAME_TYPE_CHANGED, replacement.identity)
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `M report invalid W mapWireframeMutation() { a wireframe still has an unresolved pixel resource }`(
         @LongForgery fakeX: Long,
         @LongForgery fakeY: Long,
         @LongForgery fakeWidth: Long,
@@ -465,10 +487,19 @@ internal class CapturedTreeWireMapperTest {
         val current = tree.snapshot.copy(wireframes = tree.snapshot.wireframes + unresolvedPixel)
 
         // When
-        val record = testedMapper.mapWireframeMutation(tree.snapshot, current)
+        val result = testedMapper.mapWireframeMutation(tree.snapshot, current)
 
         // Then
-        assertThat(record).isNull()
+        assertThat(result).isEqualTo(
+            CaptureWireMappingResult.Invalid(
+                listOf(
+                    CaptureValidationFailure(
+                        CaptureValidationErrorCode.UNRESOLVED_PIXEL_RESOURCE,
+                        unresolvedPixel.identity
+                    )
+                )
+            )
+        )
     }
 
     @Test
