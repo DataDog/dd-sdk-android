@@ -208,12 +208,12 @@ internal class DbTextDetector(
     private fun hasInFlightRequests(): Boolean = synchronized(admissionLock) { inFlight > 0 }
 
     // Idle work shares the submission guard so it cannot race the pipeline's shutdown.
-    @Suppress("UnsafeThirdPartyFunctionCall") // The task is never null; rejection is handled here.
     private fun queueIdleCheck() {
         synchronized(admissionLock) {
             if (released || executor.isShutdown) return
             val endedWhenQueued = detectionsEnded
             idleCheckQueued = try {
+                @Suppress("UnsafeThirdPartyFunctionCall") // Task and time unit are non-null.
                 executor.schedule({ releaseIfIdle(endedWhenQueued) }, idleReleaseMs, TimeUnit.MILLISECONDS)
                 true
             } catch (@Suppress("SwallowedException") e: RejectedExecutionException) {
