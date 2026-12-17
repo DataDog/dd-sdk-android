@@ -78,7 +78,7 @@ internal class ComposeNavigationObserverTest {
     ) {
         // Given
         val arguments = Bundle()
-        val expectedAttrs = mutableMapOf<String, Any?>(
+        val expectedAttrs = mutableMapOf<String, Any>(
             LocalAttribute.Key.VIEW_SCOPE_INSTRUMENTATION_TYPE.toString() to ViewScopeInstrumentationType.Native.COMPOSE
         )
         repeat(10) {
@@ -112,7 +112,7 @@ internal class ComposeNavigationObserverTest {
         whenever(mockPredicate.getViewName(any())) doReturn fakeViewName
 
         val arguments = Bundle()
-        val expectedAttrs = mutableMapOf<String, Any?>(
+        val expectedAttrs = mutableMapOf<String, Any>(
             LocalAttribute.Key.VIEW_SCOPE_INSTRUMENTATION_TYPE.toString() to ViewScopeInstrumentationType.Native.COMPOSE
         )
         repeat(10) {

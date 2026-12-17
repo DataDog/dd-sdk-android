@@ -1009,7 +1009,7 @@ internal class GesturesListenerTapTest : AbstractGesturesListenerTest() {
             mock { provider ->
                 whenever(provider.extractAttributes(eq(validTarget), any())).thenAnswer { invocation ->
                     @Suppress("UNCHECKED_CAST")
-                    val map = invocation.arguments[1] as MutableMap<String, Any?>
+                    val map = invocation.arguments[1] as MutableMap<String, Any>
                     map[forge.aString()] = forge.aString()
                     expectedAttributes = map
                     null
@@ -1079,7 +1079,7 @@ internal class GesturesListenerTapTest : AbstractGesturesListenerTest() {
             mock { provider ->
                 whenever(provider.extractAttributes(eq(validTarget), any())).thenAnswer { invocation ->
                     @Suppress("UNCHECKED_CAST")
-                    val map = invocation.arguments[1] as MutableMap<String, Any?>
+                    val map = invocation.arguments[1] as MutableMap<String, Any>
                     map[forge.aString()] = forge.aString()
                     expectedAttributes = map
                     null

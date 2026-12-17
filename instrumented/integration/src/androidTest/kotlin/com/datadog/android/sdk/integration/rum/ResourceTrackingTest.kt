@@ -11,6 +11,7 @@ import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.datadog.android.api.instrumentation.network.HttpRequestInfo
 import com.datadog.android.api.instrumentation.network.HttpResponseInfo
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.okhttp.DatadogInterceptor
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.rum.RumResourceAttributesProvider
@@ -65,7 +66,7 @@ internal class ResourceTrackingTest {
                             request: HttpRequestInfo,
                             response: HttpResponseInfo?,
                             throwable: Throwable?
-                        ): Map<String, Any?> = if (useNewApi) extraAttributes else emptyMap()
+                        ): Map<String, Any> = if (useNewApi) extraAttributes.withExplicitJsonNulls() else emptyMap()
                     }).build()
             )
             .build()

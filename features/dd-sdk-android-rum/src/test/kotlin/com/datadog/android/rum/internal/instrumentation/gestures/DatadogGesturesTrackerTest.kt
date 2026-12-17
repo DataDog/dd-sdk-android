@@ -197,7 +197,7 @@ internal class DatadogGesturesTrackerTest : ObjectTest<DatadogGesturesTracker>()
     data class StubViewAttributesProvider(
         val name: String
     ) : ViewAttributesProvider {
-        override fun extractAttributes(view: View, attributes: MutableMap<String, Any?>) {
+        override fun extractAttributes(view: View, attributes: MutableMap<String, Any>) {
             attributes[name] = view.toString()
         }
     }

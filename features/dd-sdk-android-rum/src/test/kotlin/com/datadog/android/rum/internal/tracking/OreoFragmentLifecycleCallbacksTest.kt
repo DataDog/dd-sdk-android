@@ -95,7 +95,7 @@ internal class OreoFragmentLifecycleCallbacksTest {
     @Mock
     lateinit var mockBuildSdkVersionProvider: BuildSdkVersionProvider
 
-    lateinit var fakeAttributes: Map<String, Any?>
+    lateinit var fakeAttributes: Map<String, Any>
 
     @BeforeEach
     fun `set up`(forge: Forge) {

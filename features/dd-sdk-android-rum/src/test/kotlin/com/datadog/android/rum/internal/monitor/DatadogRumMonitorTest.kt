@@ -90,6 +90,7 @@ import fr.xgouchet.elmyr.annotation.StringForgeryType
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
@@ -215,7 +216,7 @@ internal class DatadogRumMonitorTest {
     @StringForgery
     lateinit var fakeApplicationPackageName: String
 
-    lateinit var fakeAttributes: Map<String, Any?>
+    lateinit var fakeAttributes: Map<String, Any>
 
     @FloatForgery(min = 0f, max = 100f)
     var fakeSampleRate: Float = 0f
@@ -303,7 +304,7 @@ internal class DatadogRumMonitorTest {
             true
         }
 
-        fakeAttributes = forge.exhaustiveAttributes()
+        fakeAttributes = forge.exhaustiveNonNullAttributes()
 
         fakeRumSessionType = forge.aNullable { aValueFrom(RumSessionType::class.java) }
 
@@ -2026,7 +2027,7 @@ internal class DatadogRumMonitorTest {
         val sourceType = forge.anElementFrom(sourceTypeExpectations.keys)
 
         val fakeAttributesWithErrorSourceType =
-            fakeAttributes + (RumAttributes.INTERNAL_ERROR_SOURCE_TYPE to sourceType)
+            fakeAttributes + (RumAttributes.INTERNAL_ERROR_SOURCE_TYPE to (sourceType ?: JSONObject.NULL))
         testedMonitor.addErrorWithStacktrace(
             message,
             source,

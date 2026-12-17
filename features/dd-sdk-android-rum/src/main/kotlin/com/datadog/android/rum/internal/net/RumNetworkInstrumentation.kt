@@ -100,13 +100,14 @@ class RumNetworkInstrumentation internal constructor(
      * Stops tracking a network resource with a successful response.
      * @param requestInfo the request information
      * @param responseInfo the response information
-     * @param attributes additional attributes to attach to the resource event
+     * @param attributes additional attributes to attach to the resource event. Use `org.json.JSONObject.NULL`
+     * to send a JSON null.
      */
     @WorkerThread
     fun stopResource(
         requestInfo: HttpRequestInfo,
         responseInfo: HttpResponseInfo,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     ) = ifRumEnabled { sdkCore ->
         val resourceHeaderAttributes = resourceHeadersExtractor?.toResourceAttributes(
             rawRequestHeaders = responseInfo.request?.headers ?: requestInfo.headers,

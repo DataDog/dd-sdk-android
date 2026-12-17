@@ -98,7 +98,7 @@ internal class AndroidXFragmentLifecycleCallbacksTest {
     @Mock
     lateinit var mockPredicate: ComponentPredicate<Fragment>
 
-    lateinit var fakeAttributes: Map<String, Any?>
+    lateinit var fakeAttributes: Map<String, Any>
 
     @BeforeEach
     fun `set up`(forge: Forge) {

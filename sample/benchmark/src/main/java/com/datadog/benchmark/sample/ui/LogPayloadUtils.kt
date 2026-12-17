@@ -17,7 +17,7 @@ internal enum class LogPayloadSize {
     Large
 }
 
-internal fun LogPayloadSize.createLogAttributes(): Map<String, Any?> {
+internal fun LogPayloadSize.createLogAttributes(): Map<String, Any> {
     return when (this) {
         LogPayloadSize.Small -> SMALL_ATTRIBUTES_PAYLOAD
         LogPayloadSize.Medium -> MEDIUM_ATTRIBUTES_PAYLOAD

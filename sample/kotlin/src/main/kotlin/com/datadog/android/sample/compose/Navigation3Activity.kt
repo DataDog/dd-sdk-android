@@ -43,7 +43,7 @@ internal class Navigation3Activity : ComponentActivity() {
         Navigation3TrackingEffect(
             backStack = backStack,
             attributesResolver = object : AttributesResolver<Nav3Page> {
-                override fun resolveAttributes(key: Nav3Page): Map<String, Any?>? {
+                override fun resolveAttributes(key: Nav3Page): Map<String, Any> {
                     return when (key) {
                         is Nav3Page.Home -> mapOf("userId" to "defaultUser")
                         is Nav3Page.Discovery -> mapOf("userId" to key.userId)

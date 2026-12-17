@@ -13,9 +13,12 @@ import androidx.leanback.widget.Action
 import androidx.leanback.widget.ItemBridgeAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.datadog.tools.unit.ObjectTest
+import com.datadog.tools.unit.forge.BaseConfigurator
+import com.datadog.tools.unit.forge.exhaustiveNonNullAttributes
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
+import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -34,6 +37,7 @@ import org.mockito.quality.Strictness
     ExtendWith(MockitoExtension::class)
 )
 @MockitoSettings(strictness = Strictness.LENIENT)
+@ForgeConfiguration(BaseConfigurator::class)
 internal class LeanbackViewAttributesProviderTest : ObjectTest<LeanbackViewAttributesProvider>() {
 
     lateinit var testedAttributesProvider: LeanbackViewAttributesProvider
@@ -59,11 +63,17 @@ internal class LeanbackViewAttributesProviderTest : ObjectTest<LeanbackViewAttri
     lateinit var mockViewHolder: ItemBridgeAdapter.ViewHolder
 
     @Suppress("DoubleMutabilityForCollection") // must stay MutableMap: extractAttributes() mutates it in place
-    lateinit var fakeAttributes: MutableMap<String, Any?>
+    lateinit var fakeAttributes: MutableMap<String, Any>
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        fakeAttributes = forge.exhaustiveAttributes().toMutableMap()
+        fakeAttributes = forge.exhaustiveNonNullAttributes(
+            excludedKeys = setOf(
+                LeanbackViewAttributesProvider.ACTION_TARGET_ACTION_ID,
+                LeanbackViewAttributesProvider.ACTION_TARGET_LABEL1,
+                LeanbackViewAttributesProvider.ACTION_TARGET_LABEL2
+            )
+        )
         fakeAction = Action(fakeActionId, fakeActionLabel1, fakeActionLabel2)
         whenever(mockViewHolder.item).thenReturn(fakeAction)
         testedAttributesProvider =
@@ -298,31 +308,4 @@ internal class LeanbackViewAttributesProviderTest : ObjectTest<LeanbackViewAttri
             LeanbackViewAttributesProvider.ACTION_TARGET_LABEL2
         )
     }
-
-    // region Internal
-
-    private fun Forge.exhaustiveAttributes(): Map<String, Any?> {
-        return listOf(
-            aBool(),
-            anInt(),
-            aLong(),
-            aFloat(),
-            aDouble(),
-            anAsciiString(),
-            aList { anAlphabeticalString() },
-            null
-        ).associateBy { anAlphabeticalString() }.removeActionAttributes()
-    }
-
-    private fun Map<String, Any?>.removeActionAttributes(): Map<String, Any?> {
-        return filter {
-            it.key !in setOf(
-                LeanbackViewAttributesProvider.ACTION_TARGET_ACTION_ID,
-                LeanbackViewAttributesProvider.ACTION_TARGET_LABEL2,
-                LeanbackViewAttributesProvider.ACTION_TARGET_LABEL1
-            )
-        }
-    }
-
-    // endregion
 }

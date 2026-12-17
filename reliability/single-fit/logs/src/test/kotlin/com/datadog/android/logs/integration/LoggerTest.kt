@@ -28,6 +28,7 @@ import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.Forgery
@@ -37,6 +38,7 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.data.Offset.offset
+import org.json.JSONObject
 import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.RepeatedTest
@@ -742,6 +744,7 @@ class LoggerTest {
         val testedLogger = Logger.Builder(stubSdkCore).build()
         val fakeNestedKey = "nested_$fakeKey"
         val fakeExplicitNullKey = "explicit_$fakeKey"
+        val fakeStringKey = "string_$fakeKey"
         Logs.addAttribute(fakeKey, fakeValue, stubSdkCore)
         testedLogger.addAttribute(fakeKey, "logger_$fakeValue")
 
@@ -750,7 +753,8 @@ class LoggerTest {
         testedLogger.i(
             fakeMessage,
             attributes = mapOf(
-                fakeKey to null,
+                fakeKey to JSONObject.NULL,
+                fakeStringKey to "null",
                 fakeNestedKey to mapOf("missing" to null, "values" to listOf(null, fakeValue))
             )
         )
@@ -761,6 +765,7 @@ class LoggerTest {
         val event = JsonParser.parseString(events[0].eventData).asJsonObject
         assertThat(event.get(fakeKey)).isEqualTo(JsonNull.INSTANCE)
         assertThat(event.get(fakeExplicitNullKey)).isEqualTo(JsonNull.INSTANCE)
+        assertThat(event.get(fakeStringKey)).isEqualTo(JsonPrimitive("null"))
         val nested = checkNotNull(event.getAsJsonObject(fakeNestedKey))
         assertThat(nested.get("missing")).isEqualTo(JsonNull.INSTANCE)
         assertThat(nested.getAsJsonArray("values")[0]).isEqualTo(JsonNull.INSTANCE)

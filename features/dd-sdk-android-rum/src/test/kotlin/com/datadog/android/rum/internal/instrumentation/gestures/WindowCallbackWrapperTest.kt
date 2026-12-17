@@ -207,7 +207,7 @@ internal class WindowCallbackWrapperTest {
         testedWrapper.onMenuItemSelected(featureId, menuItem)
 
         // Then
-        val attributesCaptor = argumentCaptor<Map<String, Any?>>()
+        val attributesCaptor = argumentCaptor<Map<String, Any>>()
         inOrder(mockCallback, rumMonitor.mockInstance) {
             verify(rumMonitor.mockInstance).addAction(
                 eq(RumActionType.TAP),
@@ -251,7 +251,7 @@ internal class WindowCallbackWrapperTest {
         testedWrapper.onMenuItemSelected(featureId, menuItem)
 
         // Then
-        val attributesCaptor = argumentCaptor<Map<String, Any?>>()
+        val attributesCaptor = argumentCaptor<Map<String, Any>>()
         inOrder(mockCallback, rumMonitor.mockInstance) {
             verify(rumMonitor.mockInstance).addAction(
                 eq(RumActionType.TAP),
@@ -295,7 +295,7 @@ internal class WindowCallbackWrapperTest {
         testedWrapper.onMenuItemSelected(featureId, menuItem)
 
         // Then
-        val attributesCaptor = argumentCaptor<Map<String, Any?>>()
+        val attributesCaptor = argumentCaptor<Map<String, Any>>()
         inOrder(mockCallback, rumMonitor.mockInstance) {
             verify(rumMonitor.mockInstance).addAction(
                 eq(RumActionType.TAP),
@@ -717,7 +717,7 @@ internal class WindowCallbackWrapperTest {
 
         // Then
         mockAttributesProviders.forEach {
-            argumentCaptor<MutableMap<String, Any?>> {
+            argumentCaptor<MutableMap<String, Any>> {
                 verify(it).extractAttributes(
                     eq(fakeFocusedView),
                     capture()

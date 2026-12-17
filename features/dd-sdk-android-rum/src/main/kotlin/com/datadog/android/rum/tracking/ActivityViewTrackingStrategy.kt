@@ -53,12 +53,7 @@ constructor(
         componentPredicate.runIfValid(activity, internalLogger) {
             val viewName = componentPredicate.resolveViewName(activity)
             val attributes = if (trackExtras) {
-                val intent = it.intent
-                if (intent != null) {
-                    convertToRumAttributes(intent)
-                } else {
-                    emptyMap()
-                }
+                it.intent?.let { intent -> convertToRumAttributes(intent) }.orEmpty()
             } else {
                 emptyMap()
             }
@@ -113,12 +108,10 @@ constructor(
 
     /**
      * Maps the Bundle key - value properties into compatible attributes for the Rum Events.
-     * @param intent the [Intent] we need to transform. Returns an empty Map if this is null.
+     * @param intent the [Intent] to transform.
      */
-    private fun convertToRumAttributes(intent: Intent?): Map<String, Any?> {
-        if (intent == null) return mutableMapOf()
-
-        val attributes = mutableMapOf<String, Any?>()
+    private fun convertToRumAttributes(intent: Intent): Map<String, Any> {
+        val attributes = mutableMapOf<String, Any>()
 
         intent.action?.let {
             attributes[INTENT_ACTION_TAG] = it

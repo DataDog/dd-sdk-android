@@ -11,6 +11,7 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.instrumentation.network.HttpRequestInfo
 import com.datadog.android.api.instrumentation.network.HttpResponseInfo
 import com.datadog.android.core.SdkReference
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.rum.RumResourceAttributesProvider
 import okhttp3.Request
 import okhttp3.Response
@@ -49,14 +50,14 @@ internal class RumResourceAttributesProviderCompatibilityAdapter(
         request: HttpRequestInfo,
         response: HttpResponseInfo?,
         throwable: Throwable?
-    ): Map<String, Any?> {
+    ): Map<String, Any> {
         return delegate.onProvideAttributes(request, response, throwable).ifEmpty {
             @Suppress("DEPRECATION")
             delegate.onProvideAttributes(
                 request = request.toOkHttpRequest() ?: return emptyMap(),
                 response = response?.toOkHttpResponse(),
                 throwable = throwable
-            )
+            ).withExplicitJsonNulls()
         }
     }
 }

@@ -12,6 +12,7 @@ import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.media.MediaBrowserServiceCompat
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.RumActionType
 import timber.log.Timber
@@ -40,14 +41,18 @@ class AutoMediaBrowserService : MediaBrowserServiceCompat() {
                 super.onPlayFromMediaId(mediaId, extras)
                 Timber.i("Playing song with mediaId: $mediaId")
                 GlobalRumMonitor.get()
-                    .addAction(RumActionType.CUSTOM, "Play song", mapOf("media_id" to mediaId))
+                    .addAction(RumActionType.CUSTOM, "Play song", mapOf("media_id" to mediaId).withExplicitJsonNulls())
             }
 
             override fun onPlayFromSearch(query: String?, extras: Bundle?) {
                 super.onPlayFromSearch(query, extras)
                 Timber.i("Playing song from search: $query")
                 GlobalRumMonitor.get()
-                    .addAction(RumActionType.CUSTOM, "Play song from search", mapOf("query" to query))
+                    .addAction(
+                        RumActionType.CUSTOM,
+                        "Play song from search",
+                        mapOf("query" to query).withExplicitJsonNulls()
+                    )
             }
 
             override fun onPause() {

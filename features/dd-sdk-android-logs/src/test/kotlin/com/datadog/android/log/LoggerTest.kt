@@ -708,7 +708,7 @@ internal class LoggerTest {
     @Test
     fun `log message with local attributes (null value)`(forge: Forge) {
         val key = forge.anAlphabeticalString()
-        val value: Any? = null
+        val value = JSONObject.NULL
 
         testedLogger.d(fakeMessage, null, mapOf(key to value))
 

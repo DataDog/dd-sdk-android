@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
 @Suppress("DEPRECATION")
 @RequiresApi(Build.VERSION_CODES.O)
 internal class OreoFragmentLifecycleCallbacks(
-    private val argumentsProvider: (Fragment) -> Map<String, Any?>,
+    private val argumentsProvider: (Fragment) -> Map<String, Any>,
     private val componentPredicate: ComponentPredicate<Fragment>,
     private val rumFeature: RumFeature,
     private val rumMonitor: RumMonitor,
