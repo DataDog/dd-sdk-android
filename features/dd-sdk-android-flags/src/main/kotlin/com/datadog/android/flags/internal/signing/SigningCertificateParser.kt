@@ -186,7 +186,7 @@ internal object SigningCertificateParser {
      */
     fun parse(bytes: ByteArray, anchor: Boolean = false): ParsedCertificate {
         SigningRule.CERTIFICATE_SIZE.enforce(bytes.size in 1..MAX_CERTIFICATE_BYTES)
-        val certificate = SigningDer.read(bytes, checkTimes = !anchor, lenientSerial = true).sequence()
+        val certificate = SigningDer.read(bytes, checkTimes = !anchor, lenientIntegers = true).sequence()
         encoding(certificate.size == CertificateField.COUNT)
         val tbs = certificate[CertificateField.TBS_CERTIFICATE].sequence()
         encoding(
@@ -248,13 +248,15 @@ internal object SigningCertificateParser {
         val critical = count == MAX_EXTENSION_FIELDS
         if (critical) encoding(fields[EXTENSION_CRITICAL].encodedEquals(TRUE))
         val value = fields[count - 1].value()
-        // libdd-rc does not read the time form inside an extension value.
+        val oid = fields[EXTENSION_ID].valueHex()
+        // libdd-rc does not read the time form inside an extension value. As in webpki, pathLen is the one INTEGER in
+        // an extension that must be in shortest form; libdd-rc does not read the INTEGERs of the other extensions.
         val valueNode = try {
-            SigningDer.read(value, checkTimes = false)
+            SigningDer.read(value, checkTimes = false, lenientIntegers = oid != ExtensionOid.BASIC_CONSTRAINTS)
         } catch (_: SigningCheckException) {
             null
         }
-        return CertificateExtension(fields[EXTENSION_ID].valueHex(), critical, value, valueNode)
+        return CertificateExtension(oid, critical, value, valueNode)
     }
 
     private fun validateName(name: SigningDer) {
