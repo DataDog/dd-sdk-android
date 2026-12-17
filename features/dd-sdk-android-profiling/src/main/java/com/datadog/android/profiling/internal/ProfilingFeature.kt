@@ -383,6 +383,7 @@ internal class ProfilingFeature(
                 scheduler.onActiveWindowEnded()
                 perfettoResult = null
                 if (ProfileType.HEAP_PROFILE in result.profileTypes) {
+                    // TODO RUM-21013 Upload continuous heap allocation profiles when gated by memory issue events
                     pendingRumEvents.clear()
                     fileDeleteSafe(result.resultFilePath, sdkCore.internalLogger)
                     logToUser(LOG_CONTINUOUS_HEAP_PROFILING_DISCARDED)
