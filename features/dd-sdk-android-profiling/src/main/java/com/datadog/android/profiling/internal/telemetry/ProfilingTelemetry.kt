@@ -59,6 +59,18 @@ internal class ProfilingTelemetry {
         logger: InternalLogger,
         event: ProfilingTelemetryEvent.SessionEnd
     ) {
+        val configProperties = if (event.samplingFrequencyHz != null) {
+            mapOf(
+                KEY_BUFFER_SIZE to event.bufferSizeKb,
+                KEY_SAMPLING_FREQUENCY to event.samplingFrequencyHz,
+                KEY_PROFILING_PACKAGE_VERSION_CODE to profilingPackageVersionCode
+            )
+        } else {
+            mapOf(
+                KEY_BUFFER_SIZE to event.bufferSizeKb,
+                KEY_PROFILING_PACKAGE_VERSION_CODE to profilingPackageVersionCode
+            )
+        }
         logger.logMetric(
             messageBuilder = { TELEMETRY_MSG_PROFILING_SESSION },
             additionalProperties = mapOf(
@@ -74,11 +86,7 @@ internal class ProfilingTelemetry {
                     KEY_APP_START_INFO to event.appStartInfo,
                     KEY_NO_STACK_SAMPLES to event.hasNoStackSamples
                 ),
-                KEY_PROFILING_CONFIG to mapOf(
-                    KEY_BUFFER_SIZE to event.bufferSizeKb,
-                    KEY_SAMPLING_FREQUENCY to event.samplingFrequencyHz,
-                    KEY_PROFILING_PACKAGE_VERSION_CODE to profilingPackageVersionCode
-                )
+                KEY_PROFILING_CONFIG to configProperties
             ),
             samplingRate = MethodCallSamplingRate.ALL.rate
         )

@@ -109,7 +109,7 @@ internal class PerfettoProfiler(
     private var profilingProfileType: ProfileType = ProfileType.STACK_SAMPLING
 
     @Volatile
-    private var profilingSamplingRateHz: Int? = null
+    private var profilingSamplingRateHz: Int = PROFILING_SAMPLING_RATE_APP_LAUNCH
 
     override val isOomTriggerRegistered: Boolean
         get() = triggerRegistrar.isOomTriggerRegistered
@@ -154,7 +154,11 @@ internal class PerfettoProfiler(
             val resultCallbackDelayMs =
                 if (profilingStopElapsedMs > 0L) resultCallbackElapsedMs - profilingStopElapsedMs else 0L
             val profileType = profilingProfileType
-            val samplingRateHz = profilingSamplingRateHz
+            val samplingRateHz = if (profileType == ProfileType.STACK_SAMPLING) {
+                profilingSamplingRateHz
+            } else {
+                null
+            }
             val startReason = ProfilingStartReason.entries.firstOrNull { it.value == result.tag.orEmpty() }
                 ?: ProfilingStartReason.UNKNOWN
             val resultFilePath = result.resultFilePath
@@ -208,7 +212,6 @@ internal class PerfettoProfiler(
         startReason: ProfilingStartReason,
         durationMs: Int
     ): ProfilingRequest {
-        profilingSamplingRateHz = null
         return CancellationSignal().let {
             this.stopSignal = it
             HeapProfileRequestBuilder()

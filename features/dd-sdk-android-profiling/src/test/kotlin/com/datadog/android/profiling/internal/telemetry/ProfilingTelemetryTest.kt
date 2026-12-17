@@ -114,7 +114,7 @@ internal class ProfilingTelemetryTest {
     }
 
     @Test
-    fun `M dispatch SessionEnd with null sampling frequency W report() {heap profile}`(
+    fun `M omit sampling frequency from SessionEnd W report() {samplingFrequencyHz null}`(
         @LongForgery(min = 0L) fakeDuration: Long
     ) {
         // Given
@@ -151,9 +151,8 @@ internal class ProfilingTelemetryTest {
                 ProfilingTelemetry.KEY_APP_START_INFO to null,
                 ProfilingTelemetry.KEY_NO_STACK_SAMPLES to null
             ),
-            ProfilingTelemetry.KEY_PROFILING_CONFIG to mapOf<String, Any?>(
+            ProfilingTelemetry.KEY_PROFILING_CONFIG to mapOf<String, Any>(
                 ProfilingTelemetry.KEY_BUFFER_SIZE to 5120,
-                ProfilingTelemetry.KEY_SAMPLING_FREQUENCY to null,
                 ProfilingTelemetry.KEY_PROFILING_PACKAGE_VERSION_CODE to fakeProfilingPackageVersionCode
             )
         )

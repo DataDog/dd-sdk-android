@@ -1631,11 +1631,11 @@ internal class PerfettoProfilerTest {
         val sessionProps = propertiesCaptor.firstValue[ProfilingTelemetry.KEY_PROFILING_SESSION] as Map<*, *>
         val configProps = propertiesCaptor.firstValue[ProfilingTelemetry.KEY_PROFILING_CONFIG] as Map<*, *>
         assertThat(sessionProps[ProfilingTelemetry.KEY_NO_STACK_SAMPLES]).isNull()
-        assertThat(configProps[ProfilingTelemetry.KEY_SAMPLING_FREQUENCY]).isNull()
+        assertThat(configProps.keys).doesNotContain(ProfilingTelemetry.KEY_SAMPLING_FREQUENCY)
     }
 
     @Test
-    fun `M report null sampling frequency W HEAP_PROFILE finishes after STACK_SAMPLING`() {
+    fun `M omit sampling frequency W HEAP_PROFILE finishes after STACK_SAMPLING`() {
         // Given — first run a stack sampling session that sets sampling frequency Hz
         testedProfiler.start(
             appContext = mockContext,
@@ -1692,7 +1692,7 @@ internal class PerfettoProfilerTest {
             isNull()
         )
         val configProps = propertiesCaptor.firstValue[ProfilingTelemetry.KEY_PROFILING_CONFIG] as Map<*, *>
-        assertThat(configProps[ProfilingTelemetry.KEY_SAMPLING_FREQUENCY]).isNull()
+        assertThat(configProps.keys).doesNotContain(ProfilingTelemetry.KEY_SAMPLING_FREQUENCY)
     }
 
     @Test
