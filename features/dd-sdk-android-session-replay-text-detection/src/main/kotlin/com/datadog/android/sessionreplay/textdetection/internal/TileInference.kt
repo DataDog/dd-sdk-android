@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.textdetection.internal
 
 import org.tensorflow.lite.Interpreter
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -30,6 +31,36 @@ internal inline fun <T : AutoCloseable, R> T.closeOnFailure(block: (T) -> R): R 
     } finally {
         if (!succeeded) close()
     }
+}
+
+private const val READ_CHUNK_BYTES = 16 * 1024
+
+/**
+ * Reads [stream] to its end into a direct buffer that holds exactly its bytes, in chunks, so that no array of the
+ * whole content is made on the Java heap, where it would stay as garbage until the next collection. [sizeHint] is
+ * what the caller expects the stream to hold: a buffer of that size is filled without growing, one that turns out too
+ * small is grown, and one that turns out too large is copied once into a buffer of the right size, as LiteRT reads
+ * the whole capacity of a model buffer. The buffer is returned rewound. Does not close [stream]. A failure to read
+ * reaches the caller, which is the detector's finder factory, where it resolves to Unavailable.
+ */
+@Suppress("UnsafeThirdPartyFunctionCall")
+internal fun readIntoDirectBuffer(stream: InputStream, sizeHint: Int): ByteBuffer {
+    val chunk = ByteArray(READ_CHUNK_BYTES)
+    var buffer = directBuffer(maxOf(sizeHint, READ_CHUNK_BYTES))
+    while (true) {
+        val read = stream.read(chunk)
+        if (read < 0) break
+        if (buffer.remaining() < read) {
+            val bigger = directBuffer(maxOf(buffer.capacity() * 2, buffer.position() + read))
+            buffer.flip()
+            buffer = bigger.put(buffer)
+        }
+        buffer.put(chunk, 0, read)
+    }
+    if (buffer.position() == buffer.capacity()) return buffer.also { it.rewind() }
+    val exact = directBuffer(buffer.position())
+    buffer.flip()
+    return exact.put(buffer).also { it.rewind() }
 }
 
 /** One forward pass of the text detection network over a tile. */
@@ -73,10 +104,7 @@ internal class LiteRtTileInference private constructor(
         fun load(): LiteRtTileInference {
             val stream = LiteRtTileInference::class.java.getResourceAsStream(MODEL_RESOURCE)
                 ?: error("The text detection model is missing from the artifact")
-            val bytes = stream.use { it.readBytes() }
-            val model = directBuffer(bytes.size)
-            model.put(bytes)
-            model.rewind()
+            val model = stream.use { readIntoDirectBuffer(it, it.available()) }
             return Interpreter(model, Interpreter.Options().setNumThreads(1)).closeOnFailure { interpreter ->
                 interpreter.resizeInput(0, intArrayOf(1, TILE_H, TILE_W, CHANNELS))
                 interpreter.allocateTensors()
