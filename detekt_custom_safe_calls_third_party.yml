@@ -495,6 +495,8 @@ datadog:
       - "kotlin.ByteArray.isEmpty()"
       - "kotlin.ByteArray.isNotEmpty()"
       - "kotlin.ByteArray.joinToString(kotlin.CharSequence, kotlin.CharSequence, kotlin.CharSequence, kotlin.Int, kotlin.CharSequence, kotlin.Function1?)"
+      - "kotlin.IntArray.contentEquals(kotlin.IntArray?)"
+      - "kotlin.IntArray.contentHashCode()"
       - "kotlin.arrayOf(kotlin.Array)"
       - "kotlin.collections.arrayListOf()"
       - "kotlin.collections.ArrayDeque.add(android.graphics.drawable.Drawable)"
