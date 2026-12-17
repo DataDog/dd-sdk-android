@@ -76,10 +76,10 @@ internal class DatadogEvaluationDetailsAdapterTest {
     }
 
     @Test
-    fun `M preserve numeric metadata W native metadata crosses OpenFeature transport`(forge: Forge) {
+    fun `M preserve Long serial W native metadata crosses OpenFeature transport`(forge: Forge) {
         // Given
         val fakeFlagKey = forge.anAlphabeticalString()
-        val serialId = forge.aPositiveInt()
+        val serialId = forge.aLong(min = Int.MAX_VALUE.toLong() + 1)
         val providerEvaluation = ResolutionDetails(
             value = true,
             flagMetadata = mapOf(
@@ -101,18 +101,19 @@ internal class DatadogEvaluationDetailsAdapterTest {
         val result = details.toDatadogFlagEvaluationDetails(fallbackTimestampMs = 1)
 
         // Then
-        assertThat(result.serialId).isEqualTo(serialId.toLong())
+        assertThat(providerEvaluation.metadata.getString(DatadogEvaluationMetadata.SERIAL_ID))
+            .isEqualTo(serialId.toString())
+        assertThat(result.serialId).isEqualTo(serialId)
         assertThat(result.evaluatedAtMs).isEqualTo(MAX_SAFE_INTEGER_LONG)
     }
 
     @Test
-    fun `M preserve integral Float metadata W native metadata crosses OpenFeature transport`(forge: Forge) {
+    fun `M preserve integral Float timestamp W native metadata crosses OpenFeature transport`(forge: Forge) {
         // Given
         val fakeFlagKey = forge.anAlphabeticalString()
         val providerEvaluation = ResolutionDetails(
             value = true,
             flagMetadata = mapOf(
-                DatadogEvaluationMetadata.SERIAL_ID to 42f,
                 DatadogEvaluationMetadata.EVALUATION_TIMESTAMP to 0f
             )
         ).toProviderEvaluation()
@@ -126,7 +127,6 @@ internal class DatadogEvaluationDetailsAdapterTest {
         val result = details.toDatadogFlagEvaluationDetails(fallbackTimestampMs = 99)
 
         // Then
-        assertThat(result.serialId).isEqualTo(42L)
         assertThat(result.evaluatedAtMs).isZero()
     }
 

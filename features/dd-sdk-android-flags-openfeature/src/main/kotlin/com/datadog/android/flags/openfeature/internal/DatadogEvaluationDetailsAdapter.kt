@@ -41,9 +41,7 @@ internal fun <T : Any> FlagEvaluationDetails<T>.toDatadogFlagEvaluationDetails(
         telemetryPolicy = TelemetryPolicyMetadata.readFrom(policyMetadata, warn),
         allocationKey = metadata.getString("allocationKey"),
         targetingRuleKey = metadata.getString("targetingRuleKey"),
-        serialId = DatadogEvaluationMetadata.readSerialId(
-            metadata.numberValue(DatadogEvaluationMetadata.SERIAL_ID)
-        ),
+        serialId = metadata.getString(DatadogEvaluationMetadata.SERIAL_ID)?.toLongOrNull(),
         doLog = metadata.getBoolean(DatadogEvaluationMetadata.DO_LOG) == true,
         isPresentInAssignment = errorCode == null && variant != null,
         exposureCacheHit = metadata.getBoolean(DatadogEvaluationMetadata.EXPOSURE_CACHE_HIT)
