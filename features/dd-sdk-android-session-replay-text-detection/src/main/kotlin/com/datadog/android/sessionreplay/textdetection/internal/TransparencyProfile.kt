@@ -116,11 +116,13 @@ internal class TransparencyProfile private constructor(
         private const val LUMA_DIVISOR = 1000
 
         /** Profiles [bitmap], which reads its pixels, so it throws for one that cannot be read. */
-        @Suppress("UnsafeThirdPartyFunctionCall") // The bitmap is valid and the row is as wide as the bitmap.
         internal fun of(bitmap: Bitmap): TransparencyProfile {
             if (!bitmap.hasAlpha()) return TransparencyProfile(0L, null, null)
             val width = bitmap.width
-            return scan(width, bitmap.height) { y, row -> bitmap.getPixels(row, 0, width, 0, y, width, 1) }
+            return scan(width, bitmap.height) { y, row ->
+                @Suppress("UnsafeThirdPartyFunctionCall") // Rows are in bounds. The detector handles read failures.
+                bitmap.getPixels(row, 0, width, 0, y, width, 1)
+            }
         }
 
         /**
