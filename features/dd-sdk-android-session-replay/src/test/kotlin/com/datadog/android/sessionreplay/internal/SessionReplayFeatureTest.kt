@@ -28,6 +28,7 @@ import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentEvent
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentReceiver
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistration
 import com.datadog.android.sessionreplay.internal.net.SegmentRequestFactory
+import com.datadog.android.sessionreplay.internal.processor.EnrichedRecord
 import com.datadog.android.sessionreplay.internal.recorder.Debouncer
 import com.datadog.android.sessionreplay.internal.recorder.NoOpRecorder
 import com.datadog.android.sessionreplay.internal.recorder.Recorder
@@ -346,9 +347,9 @@ internal class SessionReplayFeatureTest {
                 eventType = eq(EventType.DEFAULT)
             )
             val json = JsonParser.parseString(firstValue.data.toString(Charsets.UTF_8)).asJsonObject
-            assertThat(json[EmbeddedContentReceiver.VIEW_ID_KEY].asString)
+            assertThat(json[EnrichedRecord.VIEW_ID_KEY].asString)
                 .isEqualTo(FAKE_EMBEDDED_VIEW_ID)
-            val records = json[EmbeddedContentReceiver.RECORDS_KEY].asJsonArray
+            val records = json[EnrichedRecord.RECORDS_KEY].asJsonArray
             assertThat(records[0].asJsonObject[EmbeddedContentReceiver.RECORD_SLOT_ID_KEY].asString)
                 .isEqualTo(FAKE_EMBEDDED_SLOT_ID)
         }

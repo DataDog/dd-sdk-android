@@ -16,24 +16,9 @@ object FeatureContextKeys {
     /** Immutable [com.datadog.android.internal.profiling.ProfilingContext] snapshot published by profiling. */
     const val PROFILING_CONTEXT: String = "profiling_context"
 
-    /**
-     * Current RUM session identifier. Written by the RUM feature into its own feature
-     * context on every session renewal; read by other features (e.g. profiling) that
-     * subscribe via [com.datadog.android.api.feature.FeatureContextUpdateReceiver].
-     */
-    const val RUM_SESSION_ID: String = "session_id"
+    /** Whether Session Replay has persisted records for a view, stored in that view's metadata. */
+    const val SESSION_REPLAY_VIEW_HAS_REPLAY: String = "has_replay"
 
-    /**
-     * Sample rate (0..100) of the current RUM session. Written by the RUM feature into
-     * its own feature context; read by other features that need to combine it with their
-     * own sampling.
-     */
-    const val RUM_SESSION_SAMPLE_RATE: String = "session_sample_rate"
-
-    /**
-     * State of the current RUM session (see [com.datadog.android.internal.rum.RumSessionConstants]).
-     * Written by the RUM feature into its own feature context; read by other features that need
-     * to know whether the session is tracked (sampled in).
-     */
-    const val RUM_SESSION_STATE: String = "session_state"
+    /** Number of persisted Session Replay records for a view, stored as a [Long] in its metadata. */
+    const val SESSION_REPLAY_VIEW_RECORDS_COUNT: String = "records_count"
 }
