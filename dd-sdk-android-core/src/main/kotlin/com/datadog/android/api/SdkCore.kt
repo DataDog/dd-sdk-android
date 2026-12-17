@@ -55,13 +55,14 @@ interface SdkCore {
      * @param email (nullable) the user email
      * @param extraInfo additional information. Extra information can be
      * nested up to 8 levels deep. Keys using more than 8 levels will be sanitized by SDK.
+     * Use `org.json.JSONObject.NULL` to send a JSON null in Logs and RUM. Traces omit null-valued properties.
      */
     @AnyThread
     fun setUserInfo(
         id: String,
         name: String? = null,
         email: String? = null,
-        extraInfo: Map<String, Any?> = emptyMap()
+        extraInfo: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -72,9 +73,14 @@ interface SdkCore {
      *
      * @param extraInfo additional information. Extra information can be
      * nested up to 8 levels deep. Keys using more than 8 levels will be sanitized by SDK.
+     * Use `org.json.JSONObject.NULL` to send a JSON null in Logs and RUM. Traces omit null-valued properties.
      */
     @AnyThread
-    fun addUserProperties(extraInfo: Map<String, Any?>)
+    fun addUserProperties(extraInfo: Map<String, Any>)
+
+    /** Removes the given custom properties from the current user's information. */
+    @AnyThread
+    fun removeUserProperties(keys: Collection<String>)
 
     /**
      * Clear the current user information.
@@ -111,12 +117,13 @@ interface SdkCore {
      *
      * @param id Account ID.
      * @param name representing the account, if exists.
-     * @param extraInfo Account custom attributes, if exists.
+     * @param extraInfo Account custom attributes. Use `org.json.JSONObject.NULL` to send a JSON null in Logs
+     * and RUM. Traces omit null-valued properties.
      */
     fun setAccountInfo(
         id: String,
         name: String? = null,
-        extraInfo: Map<String, Any?> = emptyMap()
+        extraInfo: Map<String, Any> = emptyMap()
     )
 
     /**
@@ -125,11 +132,16 @@ interface SdkCore {
      * This extra info will be added to already existing extra info that is added
      * to Logs, Traces and RUM events automatically.
      *
-     * @param extraInfo Account additional custom attributes.
+     * @param extraInfo Account additional custom attributes. Use `org.json.JSONObject.NULL` to send a JSON null
+     * in Logs and RUM. Traces omit null-valued properties.
      */
     fun addAccountExtraInfo(
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     )
+
+    /** Removes the given custom properties from the current account's information. */
+    @AnyThread
+    fun removeAccountExtraInfo(keys: Collection<String>)
 
     /**
      * Clear the current account information.

@@ -15,12 +15,14 @@ internal interface MutableUserInfoProvider : UserInfoProvider {
         id: String,
         name: String?,
         email: String?,
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     )
 
     fun setAnonymousId(id: String?)
 
-    fun addUserProperties(properties: Map<String, Any?>)
+    fun addUserProperties(properties: Map<String, Any>)
+
+    fun removeUserProperties(keys: Collection<String>)
 
     fun clearUserInfo()
 }

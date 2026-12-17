@@ -39,6 +39,7 @@ import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
 import com.datadog.tools.unit.forge.aThrowable
 import com.datadog.tools.unit.forge.exhaustiveAttributes
+import com.datadog.tools.unit.forge.exhaustiveNonNullAttributes
 import com.google.gson.JsonObject
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.AdvancedForgery
@@ -359,7 +360,7 @@ internal class DatadogCoreTest {
         @StringForgery name: String
     ) {
         // Given
-        val fakeExtraProperties = forge.exhaustiveAttributes(excludedKeys = setOf("id", "name"))
+        val fakeExtraProperties = forge.exhaustiveNonNullAttributes(excludedKeys = setOf("id", "name"))
         val mockAccountInfoProvider = mock<MutableAccountInfoProvider>()
         testedCore.coreFeature.accountInfoProvider = mockAccountInfoProvider
 

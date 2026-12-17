@@ -15,6 +15,7 @@ import com.datadog.android.trace.model.SpanEvent
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import org.json.JSONObject
 import java.util.Date
 
 internal class SpanEventSerializer(
@@ -63,7 +64,7 @@ internal class SpanEventSerializer(
         val result = mutableMapOf<String, Any?>()
         for ((key, value) in sanitized) {
             try {
-                if (value == null) continue
+                if (value == null || value === JSONObject.NULL) continue
                 result[key] = when (value) {
                     is Date -> value.time.toString()
                     is JsonPrimitive -> value.asString

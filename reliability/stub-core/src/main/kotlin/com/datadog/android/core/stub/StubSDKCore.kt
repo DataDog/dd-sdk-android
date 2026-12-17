@@ -358,9 +358,14 @@ class StubSDKCore(
         id: String,
         name: String?,
         email: String?,
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     ) {
         stubUserInfo(UserInfo(null, id, name, email, extraInfo))
+    }
+
+    override fun removeUserProperties(keys: Collection<String>) {
+        val userInfo = datadogContext.userInfo
+        stubUserInfo(userInfo.copy(additionalProperties = userInfo.additionalProperties - keys))
     }
 
     override fun clearUserInfo() {
@@ -370,9 +375,14 @@ class StubSDKCore(
     override fun setAccountInfo(
         id: String,
         name: String?,
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     ) {
         stubAccountInfo(AccountInfo(id, name, extraInfo))
+    }
+
+    override fun removeAccountExtraInfo(keys: Collection<String>) {
+        val accountInfo = datadogContext.accountInfo ?: return
+        stubAccountInfo(accountInfo.copy(extraInfo = accountInfo.extraInfo - keys))
     }
 
     override fun clearAccountInfo() {

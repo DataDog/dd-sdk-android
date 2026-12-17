@@ -9,8 +9,9 @@ package com.datadog.android.core.internal.account
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.AccountInfo
 import com.datadog.android.core.internal.account.DatadogAccountInfoProvider.Companion.MSG_ACCOUNT_NULL
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.utils.forge.Configurator
-import com.datadog.tools.unit.forge.exhaustiveAttributes
+import com.datadog.tools.unit.forge.exhaustiveNonNullAttributes
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.AdvancedForgery
 import fr.xgouchet.elmyr.annotation.Forgery
@@ -57,19 +58,37 @@ internal class DatadogAccountInfoProviderTest {
     }
 
     @Test
+    fun `M preserve identity and other properties W removeExtraInfo()`(
+        @StringForgery fakeId: String,
+        @StringForgery fakeKey: String,
+        @StringForgery fakeValue: String
+    ) {
+        // Given
+        val retainedKey = "keep_$fakeKey"
+        testedProvider.setAccountInfo(fakeId, null, mapOf(fakeKey to fakeValue, retainedKey to fakeValue))
+
+        // When
+        testedProvider.removeExtraInfo(listOf(fakeKey))
+
+        // Then
+        val info = checkNotNull(testedProvider.getAccountInfo())
+        assertThat(info.id).isEqualTo(fakeId)
+        assertThat(info.extraInfo).containsExactlyEntriesOf(mapOf(retainedKey to fakeValue))
+    }
+
+    @Test
     fun `M return saved accountInfo W setAccountInfo() and getAccountInfo()`(
         @Forgery accountInfo: AccountInfo
     ) {
+        // Given
+        val properties = accountInfo.extraInfo.withExplicitJsonNulls()
+
         // When
-        testedProvider.setAccountInfo(
-            accountInfo.id,
-            accountInfo.name,
-            accountInfo.extraInfo
-        )
+        testedProvider.setAccountInfo(accountInfo.id, accountInfo.name, properties)
         val result = testedProvider.getAccountInfo()
 
         // Then
-        assertThat(result).isEqualTo(accountInfo)
+        assertThat(result).isEqualTo(accountInfo.copy(extraInfo = properties))
     }
 
     @Test
@@ -78,7 +97,7 @@ internal class DatadogAccountInfoProviderTest {
         @StringForgery forge: Forge
     ) {
         // Given
-        val fakeExtraInfo = forge.exhaustiveAttributes()
+        val fakeExtraInfo = forge.exhaustiveNonNullAttributes()
         testedProvider.setAccountInfo(
             accountInfo.id,
             accountInfo.name,
@@ -98,7 +117,7 @@ internal class DatadogAccountInfoProviderTest {
         @StringForgery name: String
     ) {
         // Given
-        val fakeProperties = forge.exhaustiveAttributes()
+        val fakeProperties = forge.exhaustiveNonNullAttributes()
         val fakeExpectedProperties = fakeProperties.toMap()
         val fakeMutableProperties = fakeProperties.toMutableMap()
         testedProvider.setAccountInfo(id, name, emptyMap())
@@ -122,7 +141,7 @@ internal class DatadogAccountInfoProviderTest {
         @StringForgery name: String
     ) {
         // Given
-        val fakeProperties = forge.exhaustiveAttributes()
+        val fakeProperties = forge.exhaustiveNonNullAttributes()
         val fakeExpectedProperties = fakeProperties.toMap()
         val fakeMutableProperties = fakeProperties.toMutableMap()
         testedProvider.setAccountInfo(id, name, emptyMap())
@@ -146,7 +165,7 @@ internal class DatadogAccountInfoProviderTest {
         @StringForgery name: String
     ) {
         // Given
-        val fakeProperties = forge.exhaustiveAttributes()
+        val fakeProperties = forge.exhaustiveNonNullAttributes()
         val fakeExpectedProperties = fakeProperties.toMap()
         val fakeMutableProperties = fakeProperties.toMutableMap()
         testedProvider.setAccountInfo(id, name, emptyMap())
