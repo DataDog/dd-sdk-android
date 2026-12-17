@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
+import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -38,6 +39,7 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -49,6 +51,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -148,6 +151,24 @@ internal class ResourceResolverTest {
     @Mock
     lateinit var mockCapturedBitmap: CapturedBitmap
 
+    @Mock
+    lateinit var mockPath: Path
+
+    @StringForgery
+    lateinit var fakePathKey: String
+
+    @IntForgery
+    var fakeStrokeColor: Int = 0
+
+    @IntForgery(min = 1, max = 10)
+    var fakeStrokeWidth: Int = 0
+
+    @IntForgery(min = 1, max = 100)
+    var fakePathWidth: Int = 0
+
+    @IntForgery(min = 1, max = 100)
+    var fakePathHeight: Int = 0
+
     private var fakeBitmapWidth: Int = 1
 
     private var fakeBitmapHeight: Int = 1
@@ -207,6 +228,8 @@ internal class ResourceResolverTest {
         whenever(mockBitmap.width).thenReturn(fakeBitmapWidth)
         whenever(mockBitmap.height).thenReturn(fakeBitmapHeight)
         whenever(mockBitmapDrawable.bitmap).thenReturn(mockBitmap)
+        whenever(mockPathUtils.generateKeyForPath(any(), any(), any(), any())).thenReturn(fakePathKey)
+        whenever(mockPathUtils.convertPathToBitmap(any(), any(), any(), any(), any())).thenReturn(mockBitmap)
 
         testedResourceResolver = createResourceResolver()
     }
@@ -1878,6 +1901,96 @@ internal class ResourceResolverTest {
 
     // endregion
 
+    // region path capture
+
+    @Test
+    fun `M key and draw a copy of the path W resolveResourceIdFromPath()`() {
+        // When
+        resolvePath(mockSerializerCallback)
+
+        // Then
+        val keyedPath = argumentCaptor<Path> {
+            verify(mockPathUtils).generateKeyForPath(capture(), any(), any(), any())
+        }.firstValue
+        val drawnPath = argumentCaptor<Path> {
+            verify(mockPathUtils).convertPathToBitmap(capture(), any(), any(), any(), any())
+        }.firstValue
+        assertThat(keyedPath).isNotSameAs(mockPath)
+        assertThat(drawnPath).isSameAs(keyedPath)
+    }
+
+    @Test
+    fun `M cache the resource under a key holding stroke and size W resolveResourceIdFromPath()`() {
+        // When
+        resolvePath(mockSerializerCallback)
+
+        // Then
+        verify(mockBitmapCachesManager).putInResourceCache(
+            "path-$fakePathKey-$fakeStrokeColor-$fakeStrokeWidth-${fakePathWidth}x$fakePathHeight",
+            fakeResourceId
+        )
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M return the cached resource W resolveResourceIdFromPath() twice`() {
+        // Given
+        useFakeResourceCache()
+
+        // When
+        resolvePath(mockSerializerCallback)
+        resolvePath(mockSerializerCallback)
+
+        // Then
+        verify(mockPathUtils).convertPathToBitmap(any(), any(), any(), any(), any())
+        verify(mockWebPImageCompression).compressBitmap(mockBitmap)
+        verify(mockSerializerCallback, times(2)).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M not reuse the cached resource W resolveResourceIdFromPath() { other stroke color }`(
+        @IntForgery fakeOtherStrokeColor: Int
+    ) {
+        // Given
+        assumeTrue(fakeOtherStrokeColor != fakeStrokeColor)
+        useFakeResourceCache()
+
+        // When
+        resolvePath(mockSerializerCallback)
+        resolvePath(mockSerializerCallback, strokeColor = fakeOtherStrokeColor)
+
+        // Then
+        verify(mockPathUtils).convertPathToBitmap(any(), eq(fakeStrokeColor), any(), any(), any())
+        verify(mockPathUtils).convertPathToBitmap(any(), eq(fakeOtherStrokeColor), any(), any(), any())
+    }
+
+    @Test
+    fun `M cache the resource under the custom key W resolveResourceIdFromPath() { key provided }`(
+        @StringForgery fakeCacheKey: String
+    ) {
+        // When
+        resolvePath(mockSerializerCallback, customResourceIdCacheKey = fakeCacheKey)
+
+        // Then
+        verify(mockPathUtils, never()).generateKeyForPath(any(), any(), any(), any())
+        verify(mockBitmapCachesManager).putInResourceCache(fakeCacheKey, fakeResourceId)
+    }
+
+    @Test
+    fun `M not cache the resource W resolveResourceIdFromPath() { no path key }`() {
+        // Given
+        whenever(mockPathUtils.generateKeyForPath(any(), any(), any(), any())).thenReturn(null)
+
+        // When
+        resolvePath(mockSerializerCallback)
+
+        // Then
+        verify(mockBitmapCachesManager, never()).putInResourceCache(any(), any())
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    // endregion
+
     // region Alpha8 bitmap tests
 
     @Test
@@ -2004,6 +2117,22 @@ internal class ResourceResolverTest {
             drawableCopier = drawableCopier,
             drawableWidth = drawableWidth,
             drawableHeight = drawableHeight,
+            customResourceIdCacheKey = customResourceIdCacheKey,
+            resourceResolverCallback = callback
+        )
+    }
+
+    private fun resolvePath(
+        callback: ResourceResolverCallback,
+        strokeColor: Int = fakeStrokeColor,
+        customResourceIdCacheKey: String? = null
+    ) {
+        testedResourceResolver.resolveResourceIdFromPath(
+            path = mockPath,
+            strokeColor = strokeColor,
+            strokeWidth = fakeStrokeWidth,
+            desiredWidth = fakePathWidth,
+            desiredHeight = fakePathHeight,
             customResourceIdCacheKey = customResourceIdCacheKey,
             resourceResolverCallback = callback
         )

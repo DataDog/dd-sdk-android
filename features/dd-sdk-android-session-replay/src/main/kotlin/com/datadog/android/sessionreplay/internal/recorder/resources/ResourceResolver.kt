@@ -136,12 +136,16 @@ internal class ResourceResolver(
         customResourceIdCacheKey: String?,
         resourceResolverCallback: ResourceResolverCallback
     ) {
+        // The caller's path can belong to the UI (e.g. Compose's CheckDrawingCache) and is rebuilt on every draw,
+        // so the worker reads and transforms a copy taken here, on the main thread.
+        val pathCopy = Path(path)
         threadPoolExecutor.executeSafe(RESOURCE_RESOLVER_ALIAS, logger) {
-            val key =
-                customResourceIdCacheKey
-                    ?: path.let {
-                        pathUtils.generateKeyForPath(it)
-                    }
+            // The same path is drawn with different colors, e.g. a checkmark in the fill color when unchecked,
+            // so the key holds everything that changes the bitmap.
+            val key = customResourceIdCacheKey
+                ?: pathUtils.generateKeyForPath(pathCopy)?.let { pathKey ->
+                    "$PATH_KEY_PREFIX$pathKey-$strokeColor-$strokeWidth-${desiredWidth}x$desiredHeight"
+                }
 
             val resourceId = tryToGetResourceFromCache(
                 drawable = null,
@@ -156,7 +160,7 @@ internal class ResourceResolver(
             }
 
             val bitmap = pathUtils.convertPathToBitmap(
-                checkPath = path,
+                checkPath = pathCopy,
                 checkmarkColor = strokeColor,
                 desiredWidth = desiredWidth,
                 desiredHeight = desiredHeight,
@@ -171,7 +175,7 @@ internal class ResourceResolver(
             compressAndCacheBitmap(
                 drawable = null,
                 bitmap = bitmap,
-                customResourceIdCacheKey = customResourceIdCacheKey,
+                customResourceIdCacheKey = key,
                 resolveResourceCallback = object : ResolveResourceCallback {
                     override fun onResolved(resourceId: String, resourceData: ByteArray) {
                         resourceItemCreationHandler.queueItem(resourceId, resourceData)
@@ -833,6 +837,9 @@ internal class ResourceResolver(
         // Built-in drawable keys hold only digits, dashes and drawable states, so they never start with this prefix,
         // and only a custom key made to imitate a bitmap key could.
         private const val BITMAP_KEY_PREFIX = "bitmap-"
+
+        // Keeps generated path keys apart from drawable and bitmap keys in the shared resource cache.
+        private const val PATH_KEY_PREFIX = "path-"
 
         // With an unbounded queue only the core thread ever runs, so captures are processed one at a time, which the
         // reservations in PendingImageRequests rely on.
