@@ -6,9 +6,11 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.recorder.RecordingTimeBank
 import com.datadog.android.sessionreplay.internal.recorder.TimeBank
+import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
@@ -18,6 +20,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
 import java.util.concurrent.TimeUnit
 
 @Extensions(
@@ -149,27 +153,45 @@ internal class SnapshotCaptureOrchestratorTest {
     }
 
     @Test
-    fun `M drop the failed snapshot and process the next W requestCapture() { producer throws a linkage error }`(
-        forge: Forge
+    @ExtendWith(MockitoExtension::class)
+    fun `M report capture failures separately and process the next snapshot W requestCapture()`(
+        forge: Forge,
+        @Mock mockInternalLogger: InternalLogger
     ) {
         // Given
-        var fakeCaptureFails = true
+        val fakeTraversalFailure = IllegalStateException()
+        val fakeLinkageFailure = NoClassDefFoundError()
+        val fakeFailures = listOf(fakeTraversalFailure, fakeLinkageFailure).iterator()
         val fakeFixture = Fixture(
             forge,
-            onProducerCapture = { if (fakeCaptureFails) throw NoClassDefFoundError() }
+            onProducerCapture = { if (fakeFailures.hasNext()) throw fakeFailures.next() },
+            internalLogger = mockInternalLogger
         )
         fakeFixture.testedOrchestrator.start()
 
         // When
-        fakeFixture.testedOrchestrator.requestCapture()
-        fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
-        fakeCaptureFails = false
-        fakeFixture.testedOrchestrator.requestCapture()
-        fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        repeat(3) {
+            fakeFixture.testedOrchestrator.requestCapture()
+            fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        }
 
         // Then
-        assertThat(fakeFixture.producerCaptures).isEqualTo(2)
-        assertThat(fakeFixture.fakeProcessor.pending.map { it.request.generation.id }).containsExactly(2L)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.TELEMETRY,
+            "Composition snapshot producer threw an exception",
+            fakeTraversalFailure,
+            onlyOnce = true
+        )
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.TELEMETRY,
+            "Composition snapshot producer encountered a linkage error",
+            fakeLinkageFailure,
+            onlyOnce = true
+        )
+        assertThat(fakeFixture.producerCaptures).isEqualTo(3)
+        assertThat(fakeFixture.fakeProcessor.pending.map { it.request.generation.id }).containsExactly(3L)
     }
 
     @Test
@@ -800,7 +822,8 @@ internal class SnapshotCaptureOrchestratorTest {
         val fakeStartNs: Long = forge.aLong(min = 0L, max = 1_000_000L),
         val fakeGenerationBudgetNs: Long = forge.aGenerationBudgetNs(),
         onProducerCapture: () -> Unit = {},
-        onFrameSkipped: () -> Unit = {}
+        onFrameSkipped: () -> Unit = {},
+        internalLogger: InternalLogger = InternalLogger.UNBOUND
     ) {
         val fakeSnapshot = snapshotToProduce
         val fakeClock = FakeClock().apply { nowNs = fakeStartNs }
@@ -827,7 +850,8 @@ internal class SnapshotCaptureOrchestratorTest {
             timeBudget = timeBudget,
             captureDelayNs = IMMEDIATE,
             generationBudgetNs = fakeGenerationBudgetNs,
-            onFrameSkipped = onFrameSkipped
+            onFrameSkipped = onFrameSkipped,
+            internalLogger = internalLogger
         )
 
         fun expiryTask(): ScheduledTask = fakeExpiryScheduler.tasks.single { it.delayNs == fakeGenerationBudgetNs }

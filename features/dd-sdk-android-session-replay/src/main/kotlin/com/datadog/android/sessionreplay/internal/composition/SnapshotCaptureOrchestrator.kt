@@ -11,6 +11,7 @@ import com.datadog.android.api.InternalLogger
 import java.util.concurrent.TimeUnit
 
 private const val SNAPSHOT_PRODUCER_FAILED_MESSAGE = "Composition snapshot producer threw an exception"
+private const val SNAPSHOT_LINKAGE_FAILED_MESSAGE = "Composition snapshot producer encountered a linkage error"
 
 /**
  * Serializes snapshot generations and owns their complete lifetime: traversal, asynchronous
@@ -266,11 +267,13 @@ private fun safeCapture(
     } catch (e: LinkageError) {
         e
     }
+    val message = if (failure is LinkageError) SNAPSHOT_LINKAGE_FAILED_MESSAGE else SNAPSHOT_PRODUCER_FAILED_MESSAGE
     internalLogger.log(
         InternalLogger.Level.ERROR,
         InternalLogger.Target.TELEMETRY,
-        { SNAPSHOT_PRODUCER_FAILED_MESSAGE },
-        failure
+        { message },
+        failure,
+        onlyOnce = true
     )
     return null
 }
