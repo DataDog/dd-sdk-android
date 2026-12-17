@@ -148,16 +148,21 @@ internal class PathUtils(
         val sampledPoints = StringBuilder()
         var pointCount = 0
 
-        var distance = 0f
-        while (distance < pathMeasure.length && pointCount < maxPoints) {
-            @Suppress("UnsafeThirdPartyFunctionCall") // pos and tan size not lt 2
-            pathMeasure.getPosTan(distance, pos, tan)
+        // Each contour is sampled along its whole length, up to its end, so that paths sharing a starting point but
+        // not their geometry, such as a checkmark and the dash it morphs into, get different keys.
+        do {
+            val contourLength = pathMeasure.length
+            var distance = 0f
+            while (pointCount < maxPoints) {
+                @Suppress("UnsafeThirdPartyFunctionCall") // pos and tan size not lt 2
+                pathMeasure.getPosTan(minOf(distance, contourLength), pos, tan)
 
-            sampledPoints.append("${pos[0]},${pos[1]};")
-            pointCount++
-            distance += sampleInterval
-            if (!pathMeasure.nextContour()) break
-        }
+                sampledPoints.append("${pos[0]},${pos[1]};")
+                pointCount++
+                if (distance >= contourLength) break
+                distance += sampleInterval
+            }
+        } while (pointCount < maxPoints && pathMeasure.nextContour())
 
         val points = sampledPoints.toString()
 
