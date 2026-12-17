@@ -110,7 +110,7 @@ internal abstract class GranularComposeTestFixture {
             shouldContinue = shouldContinue,
             pixelCapturePlaceholderLabelFor = pixelCapturePlaceholderLabelFor,
             pendingPixelCaptureSink = pendingPixelCaptureSink,
-            nativeViewHandoff = { _, _ -> false }
+            nativeViewHandoff = { _, _, _, _ -> false }
         )
 
     protected fun text(node: SemanticsNode, text: String): TextLayoutInfo {

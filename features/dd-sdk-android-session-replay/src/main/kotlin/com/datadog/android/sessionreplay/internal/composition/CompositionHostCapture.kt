@@ -40,7 +40,7 @@ internal class CompositionHostCapture(
         view: View,
         mappingContext: CapturedMappingContext,
         shouldContinue: () -> Boolean,
-        copyNativeSubtree: (View, CapturedIdentity) -> WindowCopyResult.Present?
+        copyNativeSubtree: (View, CapturedIdentity, EffectivePrivacy) -> WindowCopyResult.Present?
     ): Result? {
         val pendingNativeCopies = mutableListOf<WindowCopyResult.Present>()
         val pendingPixelCaptures = mutableListOf<PendingPixelCapture>()
@@ -60,8 +60,12 @@ internal class CompositionHostCapture(
                 )
             },
             pendingPixelCaptureSink = PendingPixelCaptureSink { pendingPixelCaptures += it },
-            nativeViewHandoff = { interopView, childIdentity ->
-                val copy = if (shouldContinue()) copyNativeSubtree(interopView, childIdentity) else null
+            nativeViewHandoff = { interopView, childIdentity, imagePrivacy, textPrivacy ->
+                val copy = if (shouldContinue()) {
+                    copyNativeSubtree(interopView, childIdentity, EffectivePrivacy(imagePrivacy, textPrivacy))
+                } else {
+                    null
+                }
                 if (copy == null) {
                     false
                 } else {

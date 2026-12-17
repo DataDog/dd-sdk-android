@@ -93,7 +93,7 @@ interface CompositionHostDecomposer {
  * describe structurally, once [pixelCapturePlaceholderLabelFor] has permitted it - mirrors the
  * native path's own `CapturedMappingContext.pendingPixelCaptureSink`. Captures are kept only if the
  * enclosing decomposition succeeds.
- * @param nativeViewHandoff Copies an embedded native View for construction on the processing
+ * @param nativeViewHandoff Copies an embedded native View using the composable's effective image and text privacy for construction on the processing
  * executor. Returns true when the copy succeeds; the decomposer then references `childIdentity`
  * as a child layer in its result. Returns false when the View is filtered out or capture expires.
  * Native subtree construction is deferred. Copies are discarded if the enclosing decomposition
@@ -111,7 +111,12 @@ class CompositionHostDecomposeRequest(
     val shouldContinue: () -> Boolean,
     val pixelCapturePlaceholderLabelFor: (bounds: CapturedBounds, imagePrivacy: ImagePrivacy) -> String?,
     val pendingPixelCaptureSink: PendingPixelCaptureSink,
-    val nativeViewHandoff: (view: View, childIdentity: CapturedIdentity) -> Boolean
+    val nativeViewHandoff: (
+        view: View,
+        childIdentity: CapturedIdentity,
+        imagePrivacy: ImagePrivacy,
+        textPrivacy: TextAndInputPrivacy
+    ) -> Boolean
 )
 
 /**

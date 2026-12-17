@@ -243,7 +243,9 @@ internal class GranularComposeDecomposer(
             val interopView = reflectionUtils.getInteropView(node)
             if (interopView != null) {
                 restrictedRegions += node.boundsInRoot
-                if (!request.nativeViewHandoff(interopView, nodeIdentity)) return null
+                if (!request.nativeViewHandoff(interopView, nodeIdentity, imageScope.imagePrivacy, textPrivacy)) {
+                    return null
+                }
                 return CapturedChild.Layer(nodeIdentity)
             }
 
@@ -626,6 +628,7 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
     private fun cropSafely(bitmap: Bitmap, boundsPx: Rect, internalLogger: InternalLogger): Bitmap? {
         val widthPx = bitmap.width.coerceAtLeast(0)
         val heightPx = bitmap.height.coerceAtLeast(0)
+
         @Suppress("UnsafeThirdPartyFunctionCall") // Each upper bound is non-negative.
         val clamped = Rect(
             boundsPx.left.coerceIn(0, widthPx),
