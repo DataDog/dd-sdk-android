@@ -33,37 +33,40 @@ interface DatadogSpanBuilder {
     fun withOrigin(origin: String?): DatadogSpanBuilder
 
     /**
-     * Adds a tag to the span with the specified key and a nullable double value.
+     * Adds a tag to the span with the specified key and a double value.
      * Tags are used to add contextual information to spans, which can later be
      * used for filtering, grouping, or analyzing spans in trace data.
      *
      * @param key The key identifying the tag. Cannot be null.
-     * @param value The value associated with the tag. Can be null.
+     * @param value The value associated with the tag.
      * @return The current instance of [DatadogSpanBuilder] to allow method chaining.
      */
-    fun withTag(key: String, value: Double?): DatadogSpanBuilder
+    fun withTag(key: String, value: Double): DatadogSpanBuilder
 
     /**
-     * Adds a tag to the span with the specified key and a nullable long value.
+     * Adds a tag to the span with the specified key and a long value.
      * Tags are used to add contextual information to spans, which can later be
      * used for filtering, grouping, or analyzing spans in trace data.
      *
      * @param key The key identifying the tag. Must not be null.
-     * @param value The nullable long value associated with the tag.
+     * @param value The long value associated with the tag.
      * @return The current instance of [DatadogSpanBuilder] to allow method chaining.
      */
-    fun withTag(key: String, value: Long?): DatadogSpanBuilder
+    fun withTag(key: String, value: Long): DatadogSpanBuilder
 
     /**
-     * Adds a tag to the span with the specified key and a nullable value of any type.
+     * Adds a tag to the span with the specified key and value.
      * Tags are used to add contextual information to spans, which can later be
      * used for filtering, grouping, or analyzing spans in trace data.
      *
      * @param key The key identifying the tag. Cannot be null.
-     * @param value The nullable value associated with the tag.
+     * @param value The value associated with the tag.
      * @return The current instance of [DatadogSpanBuilder] to allow method chaining.
      */
-    fun withTag(key: String, value: Any?): DatadogSpanBuilder
+    fun withTag(key: String, value: Any): DatadogSpanBuilder
+
+    /** Removes a tag previously added to this builder. */
+    fun withoutTag(key: String): DatadogSpanBuilder
 
     /**
      * Specifies the resource name of the span.The resource name is used to describe

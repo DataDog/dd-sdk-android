@@ -206,7 +206,7 @@ class ApmNetworkInstrumentation internal constructor(
     fun onResponseFailed(requestTracingState: RequestTracingState, throwable: Throwable) {
         requestTracingState.span?.isError = true
         if (requestTracingState.isSampled) {
-            requestTracingState.span?.setTag(DatadogTracingConstants.Tags.KEY_ERROR_MSG, throwable.message)
+            requestTracingState.span?.setOrRemoveTag(DatadogTracingConstants.Tags.KEY_ERROR_MSG, throwable.message)
             requestTracingState.span?.setTag(DatadogTracingConstants.Tags.KEY_ERROR_TYPE, throwable.javaClass.name)
             requestTracingState.span?.setTag(
                 DatadogTracingConstants.Tags.KEY_ERROR_STACK,

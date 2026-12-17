@@ -78,7 +78,7 @@ class RumContextPropagator(private val sdkCoreProvider: () -> FeatureSdkCore?) {
     private fun Any.setTag(key: String, value: Any?) {
         when (this) {
             is DDSpan -> setTag(key, value)
-            is DatadogSpan -> setTag(key, value)
+            is DatadogSpan -> if (value == null) removeTag(key) else setTag(key, value)
         }
     }
 

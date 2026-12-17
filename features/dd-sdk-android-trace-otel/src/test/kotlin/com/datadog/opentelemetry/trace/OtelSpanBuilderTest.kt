@@ -12,6 +12,7 @@ import com.datadog.android.trace.api.span.DatadogSpan
 import com.datadog.android.trace.api.span.DatadogSpanBuilder
 import com.datadog.android.trace.api.tracer.DatadogTracer
 import com.datadog.android.trace.opentelemetry.utils.forge.Configurator
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import io.opentelemetry.api.common.AttributeKey
@@ -73,6 +74,15 @@ internal class OtelSpanBuilderTest {
         verify(mockDelegateBuilder).withTag("empty_string", "")
         verify(mockDelegateBuilder).withTag("number", 2L)
         verify(mockDelegateBuilder).withTag("boolean", false)
+    }
+
+    @Test
+    fun `M remove tag W setAttribute() { null value }`(@StringForgery fakeKey: String) {
+        // When
+        testedBuilder.setAttribute(fakeKey, null)
+
+        // Then
+        verify(mockDelegateBuilder).withoutTag(fakeKey)
     }
 
     @Test

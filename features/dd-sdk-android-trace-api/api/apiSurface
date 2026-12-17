@@ -72,10 +72,11 @@ interface com.datadog.android.trace.api.span.DatadogSpan
   fun drop()
   fun setErrorMessage(message: String?)
   fun addThrowable(throwable: Throwable)
-  fun setTag(tag: String?, value: String?)
+  fun setTag(tag: String?, value: String)
   fun setTag(tag: String?, value: Boolean)
-  fun setTag(tag: String?, value: Number?)
-  fun setTag(tag: String?, value: Any?)
+  fun setTag(tag: String?, value: Number)
+  fun setTag(tag: String?, value: Any)
+  fun removeTag(tag: String)
   fun getTag(tag: String?): Any?
   fun setMetric(key: String, value: Int)
   fun logThrowable(throwable: Throwable)
@@ -85,9 +86,10 @@ interface com.datadog.android.trace.api.span.DatadogSpan
 interface com.datadog.android.trace.api.span.DatadogSpanBuilder
   fun start(): DatadogSpan
   fun withOrigin(origin: String?): DatadogSpanBuilder
-  fun withTag(key: String, value: Double?): DatadogSpanBuilder
-  fun withTag(key: String, value: Long?): DatadogSpanBuilder
-  fun withTag(key: String, value: Any?): DatadogSpanBuilder
+  fun withTag(key: String, value: Double): DatadogSpanBuilder
+  fun withTag(key: String, value: Long): DatadogSpanBuilder
+  fun withTag(key: String, value: Any): DatadogSpanBuilder
+  fun withoutTag(key: String): DatadogSpanBuilder
   fun withResourceName(resourceName: String?): DatadogSpanBuilder
   fun withParentContext(parentContext: DatadogSpanContext?): DatadogSpanBuilder
   fun withParentSpan(parentSpan: DatadogSpan?): DatadogSpanBuilder
