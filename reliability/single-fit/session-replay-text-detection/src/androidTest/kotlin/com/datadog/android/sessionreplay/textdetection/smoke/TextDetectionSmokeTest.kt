@@ -12,11 +12,9 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.filters.SdkSuppress
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,17 +26,6 @@ import java.util.concurrent.TimeUnit
 class TextDetectionSmokeTest {
 
     @Test
-    @SdkSuppress(maxSdkVersion = 23)
-    fun extensionSuppliesNoDetectorBelowApi24() {
-        // When
-        val detector = TextDetectionExtensionSupport().getTextDetector()
-
-        // Then
-        assertNull(detector)
-    }
-
-    @Test
-    @SdkSuppress(minSdkVersion = 24)
     fun releaseAppDetectsTextWithThePackagedModel() {
         // Given
         val bitmap = Bitmap.createBitmap(320, 120, Bitmap.Config.ARGB_8888)

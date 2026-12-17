@@ -26,10 +26,9 @@ import java.util.concurrent.TimeUnit
  * [finderFactory] makes the finder on the first detection, so that a process that never takes a pixel capture
  * never loads the model or LiteRT's native library. It runs on [executor], not on the thread that called
  * [detectTextRegions] and not on the main thread, where [TextDetectionExtensionSupport] is usually built while
- * the app configures the SDK. A device that cannot load LiteRT's native library, as any below API 24, or on which the
- * network cannot be prepared, fails that once: the failure is logged once and every later detection resolves to
- * [TextDetectionOutcome.Unavailable] without trying again. A failure while reading a capture is not held against the
- * ones that follow.
+ * the app configures the SDK. If LiteRT's native library fails to load or the network cannot be prepared, the
+ * detector logs the failure once and returns [TextDetectionOutcome.Unavailable] on later calls without retrying.
+ * A failure while reading one capture does not affect the next capture.
  *
  * Everything after the pixel and in-flight checks runs on [executor], which must run one task at a time. The
  * network runs tile by tile. The detector checks whether the capture still needs a result before loading the model

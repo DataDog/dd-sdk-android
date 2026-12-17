@@ -26,10 +26,7 @@ def main() -> int:
         instrumentation_package="com.datadog.android.sessionreplay.textdetection.smoke.test",
     )
     return run_instrumented_apks(
-        tuple(
-            emulator_for_api_level(f"api-{api_level}", api_level, (smoke_test,))
-            for api_level in (23, 24)
-        ),
+        (emulator_for_api_level("api-24", 24, (smoke_test,)),),
         dry_run_only=arguments.dry_run,
     )
 

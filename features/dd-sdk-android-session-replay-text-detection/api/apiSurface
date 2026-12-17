@@ -1,5 +1,4 @@
 class com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport : com.datadog.android.sessionreplay.internal.composition.TextDetectorProvider
-  constructor()
   override fun getCustomViewMappers(): List<com.datadog.android.sessionreplay.MapperTypeWrapper<*>>
   override fun getOptionSelectorDetectors(): List<com.datadog.android.sessionreplay.recorder.OptionSelectorDetector>
   override fun getCustomDrawableMapper(): List<com.datadog.android.sessionreplay.utils.DrawableToColorMapper>

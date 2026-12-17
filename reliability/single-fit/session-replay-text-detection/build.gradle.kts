@@ -19,7 +19,7 @@ android {
     testBuildType = "release"
 
     defaultConfig {
-        minSdk = AndroidConfig.MIN_SDK
+        minSdk = 24
         targetSdk = AndroidConfig.TARGET_SDK
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

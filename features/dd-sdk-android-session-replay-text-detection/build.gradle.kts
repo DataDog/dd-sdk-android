@@ -72,3 +72,6 @@ datadogBuild {
             "pixel-fallback captures before upload."
     )
 }
+
+// LiteRT requires API 24. Apply this after the shared library defaults.
+android.defaultConfig.minSdk = 24
