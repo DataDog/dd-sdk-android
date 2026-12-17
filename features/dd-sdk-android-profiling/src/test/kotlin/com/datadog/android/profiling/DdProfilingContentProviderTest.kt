@@ -193,7 +193,7 @@ class DdProfilingContentProviderTest {
         val fakeError = IllegalStateException(fakeMessage)
         whenever(mockApplicationStartInfo.reason)
             .doReturn(ApplicationStartInfo.START_REASON_LAUNCHER)
-        whenever(mockProfiler.start(any(), any(), any(), any())) doThrow fakeError
+        whenever(mockProfiler.start(any(), any(), any(), any(), any())) doThrow fakeError
 
         // When
         assertThatThrownBy { testedProvider.onStart(mockContext) }.isSameAs(fakeError)

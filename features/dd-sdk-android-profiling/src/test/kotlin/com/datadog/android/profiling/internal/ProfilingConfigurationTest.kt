@@ -30,6 +30,7 @@ internal class ProfilingConfigurationTest {
         assertThat(config.applicationLaunchSampleRate).isEqualTo(15f)
         assertThat(config.anrTriggerEnabled).isTrue()
         assertThat(config.oomTriggerEnabled).isTrue()
+        assertThat(config.heapAllocationEnabled).isTrue()
     }
 
     @Test
@@ -105,5 +106,19 @@ internal class ProfilingConfigurationTest {
 
         // Then
         assertThat(copied.oomTriggerEnabled).isFalse()
+    }
+
+    @Test
+    fun `M preserve heap allocation flag W data class copy()`() {
+        // Given
+        val original = ProfilingConfiguration.Builder()
+            .enableHeapAllocation(false)
+            .build()
+
+        // When
+        val copied = original.copy(continuousSampleRate = 50f)
+
+        // Then
+        assertThat(copied.heapAllocationEnabled).isFalse()
     }
 }

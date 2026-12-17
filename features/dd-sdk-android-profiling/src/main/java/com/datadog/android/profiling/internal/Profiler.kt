@@ -8,6 +8,7 @@ package com.datadog.android.profiling.internal
 
 import android.content.Context
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.profiling.internal.perfetto.ProfileType
 import com.datadog.android.profiling.internal.time.MutableTimeProvider
 import java.util.concurrent.ScheduledExecutorService
 
@@ -30,7 +31,8 @@ internal interface Profiler {
         appContext: Context,
         startReason: ProfilingStartReason,
         additionalAttributes: Map<String, String>,
-        durationMs: Int = 0
+        durationMs: Int = 0,
+        profileType: ProfileType = ProfileType.STACK_SAMPLING
     )
 
     fun stop()

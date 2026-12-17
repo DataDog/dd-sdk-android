@@ -85,6 +85,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doNothing
 import org.mockito.kotlin.doReturn
@@ -214,7 +215,8 @@ internal class ProfilingFeatureTest {
         applicationLaunchSampleRate = 100f,
         continuousSampleRate = 100f,
         anrTriggerEnabled = true,
-        oomTriggerEnabled = true
+        oomTriggerEnabled = true,
+        heapAllocationEnabled = true
     )
 
     private val fakeAnrTriggerOnlyConfiguration = ProfilingConfiguration(
@@ -222,7 +224,8 @@ internal class ProfilingFeatureTest {
         applicationLaunchSampleRate = 0f,
         continuousSampleRate = 0f,
         anrTriggerEnabled = true,
-        oomTriggerEnabled = false
+        oomTriggerEnabled = false,
+        heapAllocationEnabled = true
     )
 
     private val fakeOomTriggerOnlyConfiguration = ProfilingConfiguration(
@@ -230,7 +233,8 @@ internal class ProfilingFeatureTest {
         applicationLaunchSampleRate = 0f,
         continuousSampleRate = 0f,
         anrTriggerEnabled = false,
-        oomTriggerEnabled = true
+        oomTriggerEnabled = true,
+        heapAllocationEnabled = true
     )
 
     @BeforeEach
@@ -482,7 +486,8 @@ internal class ProfilingFeatureTest {
                 applicationLaunchSampleRate = 100f,
                 continuousSampleRate = 0f,
                 anrTriggerEnabled = true,
-                oomTriggerEnabled = true
+                oomTriggerEnabled = true,
+                heapAllocationEnabled = true
             ),
             mockProfiler
         )
@@ -562,7 +567,8 @@ internal class ProfilingFeatureTest {
                 applicationLaunchSampleRate = 100f,
                 continuousSampleRate = fakeContinuousRate,
                 anrTriggerEnabled = true,
-                oomTriggerEnabled = true
+                oomTriggerEnabled = true,
+                heapAllocationEnabled = true
             ),
             mockProfiler
         )
@@ -935,7 +941,8 @@ internal class ProfilingFeatureTest {
             appContext = eq(mockContext),
             startReason = eq(ProfilingStartReason.CONTINUOUS),
             additionalAttributes = any(),
-            durationMs = any()
+            durationMs = any(),
+            profileType = any()
         )
     }
 
@@ -967,7 +974,8 @@ internal class ProfilingFeatureTest {
             appContext = eq(mockContext),
             startReason = eq(ProfilingStartReason.CONTINUOUS),
             additionalAttributes = any(),
-            durationMs = any()
+            durationMs = any(),
+            profileType = any()
         )
     }
 
@@ -991,7 +999,8 @@ internal class ProfilingFeatureTest {
             appContext = any(),
             startReason = any(),
             additionalAttributes = any(),
-            durationMs = any()
+            durationMs = any(),
+            profileType = any()
         )
     }
 
@@ -1000,6 +1009,10 @@ internal class ProfilingFeatureTest {
         @Forgery fakePerfettoResult: PerfettoResult
     ) {
         // Given
+        val stackSamplingResult = fakePerfettoResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            profileTypes = listOf(ProfileType.STACK_SAMPLING)
+        )
         testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
         whenever(mockProfiler.isRunning()) doReturn true
         val callbackCaptor = argumentCaptor<ProfilerCallback>()
@@ -1011,13 +1024,11 @@ internal class ProfilingFeatureTest {
         )
 
         // When
-        callbackCaptor.firstValue.onSuccess(
-            fakePerfettoResult.copy(startReason = ProfilingStartReason.CONTINUOUS)
-        )
+        callbackCaptor.firstValue.onSuccess(stackSamplingResult)
 
         // Then
         verify(mockDataWriter).writeManualProfile(
-            profilingResult = fakePerfettoResult.copy(startReason = ProfilingStartReason.CONTINUOUS),
+            profilingResult = stackSamplingResult,
             longTasks = emptyList(),
             anrEvents = emptyList(),
             vitalEvents = emptyList()
@@ -1040,6 +1051,10 @@ internal class ProfilingFeatureTest {
         @Forgery fakePerfettoResult: PerfettoResult
     ) {
         // Given
+        val stackSamplingResult = fakePerfettoResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            profileTypes = listOf(ProfileType.STACK_SAMPLING)
+        )
         testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
         whenever(mockProfiler.isRunning()) doReturn true
         val callbackCaptor = argumentCaptor<ProfilerCallback>()
@@ -1063,13 +1078,11 @@ internal class ProfilingFeatureTest {
         testedFeature.onReceive(fakeRumLongTaskEvent)
 
         // When
-        callbackCaptor.firstValue.onSuccess(
-            fakePerfettoResult.copy(startReason = ProfilingStartReason.CONTINUOUS)
-        )
+        callbackCaptor.firstValue.onSuccess(stackSamplingResult)
 
         // Then
         verify(mockDataWriter).writeManualProfile(
-            profilingResult = fakePerfettoResult.copy(startReason = ProfilingStartReason.CONTINUOUS),
+            profilingResult = stackSamplingResult,
             longTasks = listOf(fakeRumLongTaskEvent),
             anrEvents = emptyList(),
             vitalEvents = emptyList()
@@ -1081,6 +1094,10 @@ internal class ProfilingFeatureTest {
         @Forgery fakePerfettoResult: PerfettoResult
     ) {
         // Given
+        val stackSamplingResult = fakePerfettoResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            profileTypes = listOf(ProfileType.STACK_SAMPLING)
+        )
         testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
         whenever(mockProfiler.isRunning()) doReturn true
         val callbackCaptor = argumentCaptor<ProfilerCallback>()
@@ -1104,16 +1121,136 @@ internal class ProfilingFeatureTest {
         testedFeature.onReceive(fakeRumAnrEvent)
 
         // When
-        callbackCaptor.firstValue.onSuccess(
-            fakePerfettoResult.copy(startReason = ProfilingStartReason.CONTINUOUS)
-        )
+        callbackCaptor.firstValue.onSuccess(stackSamplingResult)
 
         // Then
         verify(mockDataWriter).writeManualProfile(
-            profilingResult = fakePerfettoResult.copy(startReason = ProfilingStartReason.CONTINUOUS),
+            profilingResult = stackSamplingResult,
             longTasks = emptyList(),
             anrEvents = listOf(fakeRumAnrEvent),
             vitalEvents = emptyList()
+        )
+    }
+
+    @Test
+    fun `M discard locally and delete file W continuous heap profile received {no RUM events}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @StringForgery fakeTraceContent: String,
+        @TempDir fakeTempDir: File
+    ) {
+        // Given
+        val traceFile = File(fakeTempDir, "heap_trace.perfetto").apply { writeText(fakeTraceContent) }
+        val heapResult = fakePerfettoResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            resultFilePath = traceFile.absolutePath,
+            profileTypes = listOf(ProfileType.HEAP_PROFILE)
+        )
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn false
+        val callbackCaptor = argumentCaptor<ProfilerCallback>()
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        verify(mockProfiler).registerProfilingCallback(
+            eq(mockContext),
+            callbackCaptor.capture()
+        )
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
+        testedFeature.simulateQuotaAllowed()
+        val runnableCaptor = argumentCaptor<Runnable>()
+        verify(mockSchedulerExecutor).schedule(runnableCaptor.capture(), any(), any())
+        runnableCaptor.firstValue.run()
+        assertThat(testedFeature.continuousProfilingScheduler?.isActive).isTrue()
+        clearInvocations(mockInternalLogger)
+
+        // When
+        callbackCaptor.firstValue.onSuccess(heapResult)
+
+        // Then
+        verifyNoInteractions(mockDataWriter)
+        assertThat(traceFile).doesNotExist()
+        assertThat(testedFeature.continuousProfilingScheduler?.isActive).isFalse()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.USER,
+            ProfilingFeature.LOG_CONTINUOUS_HEAP_PROFILING_DISCARDED
+        )
+    }
+
+    @Test
+    fun `M discard locally and clear pending RUM events W continuous heap profile received {RUM events present}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @Forgery fakeVitalEvent: ProfilerEvent.RumVitalEvent,
+        @StringForgery fakeTraceContent: String,
+        @TempDir fakeTempDir: File
+    ) {
+        // Given
+        val traceFile = File(fakeTempDir, "heap_trace.perfetto").apply { writeText(fakeTraceContent) }
+        val heapResult = fakePerfettoResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            resultFilePath = traceFile.absolutePath,
+            profileTypes = listOf(ProfileType.HEAP_PROFILE)
+        )
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn false
+        val callbackCaptor = argumentCaptor<ProfilerCallback>()
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        verify(mockProfiler).registerProfilingCallback(
+            eq(mockContext),
+            callbackCaptor.capture()
+        )
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
+        testedFeature.simulateQuotaAllowed()
+        val runnableCaptor = argumentCaptor<Runnable>()
+        verify(mockSchedulerExecutor).schedule(runnableCaptor.capture(), any(), any())
+        runnableCaptor.firstValue.run()
+        testedFeature.onReceive(fakeRumLongTaskEvent)
+        testedFeature.onReceive(fakeRumAnrEvent)
+        testedFeature.onReceive(fakeVitalEvent.copy(type = ProfilerEvent.RumVitalEvent.Type.OPERATION))
+        clearInvocations(mockInternalLogger)
+
+        // When
+        callbackCaptor.firstValue.onSuccess(heapResult)
+
+        // Then
+        verifyNoInteractions(mockDataWriter)
+        assertThat(traceFile).doesNotExist()
+        assertThat(testedFeature.pendingRumEvents.pendingLongTasks).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingAnrEvents).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingVitalEvents).isEmpty()
+        assertThat(testedFeature.continuousProfilingScheduler?.isActive).isFalse()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.USER,
+            ProfilingFeature.LOG_CONTINUOUS_HEAP_PROFILING_DISCARDED
+        )
+    }
+
+    @Test
+    fun `M pass heapAllocationEnabled false to scheduler W onInitialize()`() {
+        // Given
+        testedFeature = ProfilingFeature(
+            mockSdkCore,
+            fakeAllSampledConfiguration.copy(heapAllocationEnabled = false),
+            mockProfiler
+        )
+        whenever(mockProfiler.isRunning()) doReturn false
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
+        testedFeature.simulateQuotaAllowed()
+        val runnableCaptor = argumentCaptor<Runnable>()
+        verify(mockSchedulerExecutor).schedule(runnableCaptor.capture(), any(), any())
+
+        // When
+        runnableCaptor.firstValue.run()
+
+        // Then
+        verify(mockProfiler).start(
+            appContext = eq(mockContext),
+            startReason = eq(ProfilingStartReason.CONTINUOUS),
+            additionalAttributes = eq(emptyMap()),
+            durationMs = any(),
+            profileType = eq(ProfileType.STACK_SAMPLING)
         )
     }
 
@@ -1166,7 +1303,8 @@ internal class ProfilingFeatureTest {
                 applicationLaunchSampleRate = 100f,
                 continuousSampleRate = 0f,
                 anrTriggerEnabled = true,
-                oomTriggerEnabled = true
+                oomTriggerEnabled = true,
+                heapAllocationEnabled = true
             ),
             mockProfiler
         )
@@ -1258,7 +1396,8 @@ internal class ProfilingFeatureTest {
                 applicationLaunchSampleRate = 100f,
                 continuousSampleRate = 0f,
                 anrTriggerEnabled = true,
-                oomTriggerEnabled = true
+                oomTriggerEnabled = true,
+                heapAllocationEnabled = true
             ),
             mockProfiler
         )
@@ -1284,7 +1423,8 @@ internal class ProfilingFeatureTest {
                 applicationLaunchSampleRate = 100f,
                 continuousSampleRate = 0f,
                 anrTriggerEnabled = true,
-                oomTriggerEnabled = true
+                oomTriggerEnabled = true,
+                heapAllocationEnabled = true
             ),
             mockProfiler
         )
@@ -1312,7 +1452,8 @@ internal class ProfilingFeatureTest {
                 applicationLaunchSampleRate = 100f,
                 continuousSampleRate = 0f,
                 anrTriggerEnabled = true,
-                oomTriggerEnabled = true
+                oomTriggerEnabled = true,
+                heapAllocationEnabled = true
             ),
             mockProfiler
         )
@@ -1446,7 +1587,10 @@ internal class ProfilingFeatureTest {
 
         // When
         callbackCaptor.firstValue.onSuccess(
-            fakePerfettoResult.copy(startReason = ProfilingStartReason.CONTINUOUS)
+            fakePerfettoResult.copy(
+                startReason = ProfilingStartReason.CONTINUOUS,
+                profileTypes = listOf(ProfileType.STACK_SAMPLING)
+            )
         )
 
         // Then

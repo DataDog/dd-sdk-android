@@ -12,6 +12,7 @@ import android.os.CancellationSignal
 import android.os.ProfilingManager
 import android.os.ProfilingResult
 import androidx.annotation.RequiresApi
+import androidx.core.os.HeapProfileRequestBuilder
 import androidx.core.os.ProfilingRequest
 import androidx.core.os.StackSamplingRequestBuilder
 import com.datadog.android.api.InternalLogger
@@ -35,6 +36,7 @@ import com.datadog.android.profiling.internal.utils.fileSizeSafe
 import com.datadog.android.profiling.internal.utils.getProfilingManagerSafe
 import com.datadog.android.profiling.internal.utils.getProfilingModuleLongVersionCode
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -104,7 +106,10 @@ internal class PerfettoProfiler(
     private var profilingAppStartInfo: String? = null
 
     @Volatile
-    private var profilingSamplingRateHz: Int = PROFILING_SAMPLING_RATE_APP_LAUNCH
+    private var profilingProfileType: ProfileType = ProfileType.STACK_SAMPLING
+
+    @Volatile
+    private var profilingSamplingRateHz: Int? = null
 
     override val isOomTriggerRegistered: Boolean
         get() = triggerRegistrar.isOomTriggerRegistered
@@ -148,6 +153,8 @@ internal class PerfettoProfiler(
             val duration = effectiveStopElapsedMs - profilingStartElapsedMs
             val resultCallbackDelayMs =
                 if (profilingStopElapsedMs > 0L) resultCallbackElapsedMs - profilingStopElapsedMs else 0L
+            val profileType = profilingProfileType
+            val samplingRateHz = profilingSamplingRateHz
             val startReason = ProfilingStartReason.entries.firstOrNull { it.value == result.tag.orEmpty() }
                 ?: ProfilingStartReason.UNKNOWN
             val resultFilePath = result.resultFilePath
@@ -155,7 +162,7 @@ internal class PerfettoProfiler(
             val fileSize = fileSizeSafe(resultFilePath, internalLogger)
             val hasNoStackSamples = if (result.errorCode == ProfilingResult.ERROR_NONE && resultFilePath != null) {
                 // TODO RUM-13679: need to delete the file after it is no longer needed
-                deliverResult(resultFilePath, startReason, resultCallbackTime)
+                deliverResult(resultFilePath, startReason, resultCallbackTime, profileType)
             } else {
                 notifyCallbacks { onFailure(startReason) }
                 null
@@ -172,7 +179,7 @@ internal class PerfettoProfiler(
                     resultCallbackDelayMs = resultCallbackDelayMs,
                     stopReason = resolveStopReason(result.errorCode),
                     bufferSizeKb = BUFFER_SIZE_KB,
-                    samplingFrequencyHz = profilingSamplingRateHz,
+                    samplingFrequencyHz = samplingRateHz,
                     hasNoStackSamples = hasNoStackSamples
                 )
             )
@@ -197,6 +204,33 @@ internal class PerfettoProfiler(
         }
     }
 
+    private fun buildHeapProfileRequest(
+        startReason: ProfilingStartReason,
+        durationMs: Int
+    ): ProfilingRequest {
+        profilingSamplingRateHz = null
+        return CancellationSignal().let {
+            this.stopSignal = it
+            HeapProfileRequestBuilder()
+                .setCancellationSignal(it)
+                .setTag(startReason.value)
+                .setBufferSizeKb(BUFFER_SIZE_KB)
+                .setDurationMs(durationMs)
+                .setTrackJavaAllocations(true)
+                .build()
+        }
+    }
+
+    private fun isSupportedStartProfileType(profileType: ProfileType): Boolean {
+        return when (profileType) {
+            ProfileType.STACK_SAMPLING,
+            ProfileType.HEAP_PROFILE -> true
+
+            ProfileType.SYSTEM_TRACE,
+            ProfileType.HEAP_HISTOGRAM -> false
+        }
+    }
+
     private fun getSamplingRateHz(startReason: ProfilingStartReason): Int {
         return if (startReason == ProfilingStartReason.APPLICATION_LAUNCH) {
             PROFILING_SAMPLING_RATE_APP_LAUNCH
@@ -215,8 +249,17 @@ internal class PerfettoProfiler(
         appContext: Context,
         startReason: ProfilingStartReason,
         additionalAttributes: Map<String, String>,
-        durationMs: Int
+        durationMs: Int,
+        profileType: ProfileType
     ) {
+        if (!isSupportedStartProfileType(profileType)) {
+            internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.MAINTAINER,
+                { LOG_UNSUPPORTED_PROFILE_TYPE.format(Locale.US, profileType.value) }
+            )
+            return
+        }
         val effectiveDurationMs =
             if (durationMs > 0) durationMs else getDefaultDurationMs(startReason)
         val manager = appContext.getProfilingManagerSafe(internalLogger) ?: return
@@ -227,7 +270,12 @@ internal class PerfettoProfiler(
             profilingStopElapsedMs = 0L
             profilingStartReason = startReason
             profilingAppStartInfo = additionalAttributes[ProfilingTelemetry.KEY_APP_START_INFO]
-            val request = buildStackSamplingRequest(startReason, effectiveDurationMs)
+            profilingProfileType = profileType
+            val request = if (profileType == ProfileType.HEAP_PROFILE) {
+                buildHeapProfileRequest(startReason, effectiveDurationMs)
+            } else {
+                buildStackSamplingRequest(startReason, effectiveDurationMs)
+            }
             manager.requestProfiling(
                 request.profilingType,
                 request.params,
@@ -373,9 +421,10 @@ internal class PerfettoProfiler(
     private fun deliverResult(
         resultFilePath: String,
         startReason: ProfilingStartReason,
-        resultCallbackTime: Long
+        resultCallbackTime: Long,
+        profileType: ProfileType
     ): Boolean? {
-        val areStackSamplesMissing = checkHasNoStackSamples(resultFilePath, startReason)
+        val areStackSamplesMissing = checkHasNoStackSamples(resultFilePath, startReason, profileType)
         if (areStackSamplesMissing == true) {
             fileDeleteSafe(resultFilePath, internalLogger)
             notifyCallbacks { onFailure(startReason) }
@@ -387,7 +436,7 @@ internal class PerfettoProfiler(
                         startReason = startReason,
                         end = resultCallbackTime,
                         resultFilePath = resultFilePath,
-                        profileTypes = listOf(ProfileType.STACK_SAMPLING),
+                        profileTypes = listOf(profileType),
                         bootNtpOffsetNs = timeProvider.bootNtpOffsetNs()
                     )
                 )
@@ -400,9 +449,14 @@ internal class PerfettoProfiler(
      * @return true if the trace is expected to hold stack samples but has none, false if it has some, or null if it
      * was not checked.
      */
-    private fun checkHasNoStackSamples(resultFilePath: String, startReason: ProfilingStartReason): Boolean? {
+    private fun checkHasNoStackSamples(
+        resultFilePath: String,
+        startReason: ProfilingStartReason,
+        profileType: ProfileType
+    ): Boolean? {
         // Resolved during the feature initialization: until then, the version is unknown and the trace is not checked.
-        val shouldCheck = startReason in EMPTY_TRACE_CHECKED_START_REASONS &&
+        val shouldCheck = profileType == ProfileType.STACK_SAMPLING &&
+            startReason in EMPTY_TRACE_CHECKED_START_REASONS &&
             canProfilingModuleRecordNoStackSamples(profilingTelemetry.profilingPackageVersionCode)
         return if (shouldCheck) {
             stackSampleDetector.hasNoStackSamples(File(resultFilePath), internalLogger)
@@ -474,5 +528,8 @@ internal class PerfettoProfiler(
             ProfilingStartReason.APPLICATION_LAUNCH,
             ProfilingStartReason.CONTINUOUS
         )
+
+        internal const val LOG_UNSUPPORTED_PROFILE_TYPE =
+            "Unsupported profile type for manual profiling request: %s."
     }
 }

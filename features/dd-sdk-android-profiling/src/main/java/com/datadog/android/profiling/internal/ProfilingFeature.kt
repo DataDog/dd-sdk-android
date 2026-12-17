@@ -170,6 +170,7 @@ internal class ProfilingFeature(
             sdkCore = sdkCore,
             timeProvider = DefaultTimeProvider(),
             sampleRate = configuration.continuousSampleRate,
+            heapAllocationEnabled = configuration.heapAllocationEnabled,
             onActiveWindowStarted = pendingRumEvents::clear
         ).apply {
             start(launchProfilingActive = profiler.isRunning())
@@ -380,24 +381,30 @@ internal class ProfilingFeature(
             ProfilingStartReason.CONTINUOUS -> {
                 val scheduler = continuousProfilingScheduler ?: return
                 scheduler.onActiveWindowEnded()
-                val (longTasks, anrEvents, vitalEvents) = pendingRumEvents.drain()
-                dataWriter.writeManualProfile(
-                    profilingResult = result,
-                    longTasks = longTasks,
-                    anrEvents = anrEvents,
-                    vitalEvents = vitalEvents
-                )
                 perfettoResult = null
-                if (longTasks.isEmpty() && anrEvents.isEmpty() && vitalEvents.isEmpty()) {
-                    logToUser(LOG_CONTINUOUS_PROFILING_NOT_UPLOADED_NO_RUM_EVENTS)
+                if (ProfileType.HEAP_PROFILE in result.profileTypes) {
+                    pendingRumEvents.clear()
+                    fileDeleteSafe(result.resultFilePath, sdkCore.internalLogger)
+                    logToUser(LOG_CONTINUOUS_HEAP_PROFILING_DISCARDED)
                 } else {
-                    logToUser(
-                        LOG_CONTINUOUS_PROFILING_WRITTEN.format(
-                            Locale.US,
-                            longTasks.size,
-                            anrEvents.size
-                        )
+                    val (longTasks, anrEvents, vitalEvents) = pendingRumEvents.drain()
+                    dataWriter.writeManualProfile(
+                        profilingResult = result,
+                        longTasks = longTasks,
+                        anrEvents = anrEvents,
+                        vitalEvents = vitalEvents
                     )
+                    if (longTasks.isEmpty() && anrEvents.isEmpty() && vitalEvents.isEmpty()) {
+                        logToUser(LOG_CONTINUOUS_PROFILING_NOT_UPLOADED_NO_RUM_EVENTS)
+                    } else {
+                        logToUser(
+                            LOG_CONTINUOUS_PROFILING_WRITTEN.format(
+                                Locale.US,
+                                longTasks.size,
+                                anrEvents.size
+                            )
+                        )
+                    }
                 }
             }
 
@@ -676,6 +683,8 @@ internal class ProfilingFeature(
             "Continuous profiling result not uploaded: no pending RUM events."
         private const val LOG_CONTINUOUS_PROFILING_WRITTEN =
             "Continuous profiling result written: %d long task(s), %d ANR event(s)."
+        internal const val LOG_CONTINUOUS_HEAP_PROFILING_DISCARDED =
+            "Continuous heap allocation profiling result discarded locally (upload gating not enabled)."
         internal const val QUOTA_CHECK_TIMEOUT_MS = 5_000L
         private const val QUOTA_EXECUTOR_CONTEXT = "profiling-quota"
         internal const val LOG_LAUNCH_PROFILING_DROPPED_QUOTA_DENIED =

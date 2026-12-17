@@ -45,6 +45,7 @@ internal class ProfilingConfigurationBuilderTest {
         assertThat(configuration.continuousSampleRate).isEqualTo(DEFAULT_CONTINUOUS_SAMPLE_RATE)
         assertThat(configuration.anrTriggerEnabled).isTrue()
         assertThat(configuration.oomTriggerEnabled).isTrue()
+        assertThat(configuration.heapAllocationEnabled).isTrue()
     }
 
     @Test
@@ -97,5 +98,18 @@ internal class ProfilingConfigurationBuilderTest {
 
         // Then
         assertThat(configuration.oomTriggerEnabled).isEqualTo(fakeEnabled)
+    }
+
+    @Test
+    fun `M build config with heap allocation flag W enableHeapAllocation() and build()`(
+        @BoolForgery fakeEnabled: Boolean
+    ) {
+        // When
+        val configuration = testedBuilder
+            .enableHeapAllocation(fakeEnabled)
+            .build()
+
+        // Then
+        assertThat(configuration.heapAllocationEnabled).isEqualTo(fakeEnabled)
     }
 }

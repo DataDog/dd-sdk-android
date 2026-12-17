@@ -25,6 +25,7 @@ import com.datadog.android.profiling.internal.perfetto.PerfettoProfiler.Companio
 import com.datadog.android.profiling.internal.perfetto.PerfettoProfiler.Companion.PROFILING_SAMPLING_RATE_APP_LAUNCH
 import com.datadog.android.profiling.internal.perfetto.PerfettoProfiler.Companion.PROFILING_SAMPLING_RATE_CONTINUOUS
 import com.datadog.android.profiling.internal.perfetto.PerfettoResult
+import com.datadog.android.profiling.internal.perfetto.ProfileType
 import com.datadog.android.profiling.internal.perfetto.StackSampleDetector
 import com.datadog.android.profiling.internal.telemetry.ProfilingTelemetry
 import com.datadog.android.profiling.internal.time.MutableTimeProvider
@@ -69,6 +70,7 @@ import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -1545,6 +1547,180 @@ internal class PerfettoProfilerTest {
         verifyNoInteractions(mockStackSampleDetector)
         assertSuccessNotified(fakeStartReason, traceFile)
         assertNoStackSamplesReported(null)
+    }
+
+    @Test
+    fun `M request Java heap allocation profiling W start() {HEAP_PROFILE}`(
+        @IntForgery(min = 1_000, max = 120_000) fakeDurationMs: Int
+    ) {
+        // When
+        testedProfiler.start(
+            appContext = mockContext,
+            startReason = ProfilingStartReason.CONTINUOUS,
+            additionalAttributes = emptyMap(),
+            durationMs = fakeDurationMs,
+            profileType = ProfileType.HEAP_PROFILE
+        )
+
+        // Then
+        val bundleCaptor = argumentCaptor<Bundle>()
+        val signalCaptor = argumentCaptor<CancellationSignal>()
+        verify(mockService).requestProfiling(
+            eq(ProfilingManager.PROFILING_TYPE_HEAP_PROFILE),
+            bundleCaptor.capture(),
+            eq(ProfilingStartReason.CONTINUOUS.value),
+            signalCaptor.capture(),
+            eq(mockExecutorService),
+            callbackCaptor.capture()
+        )
+        val params = bundleCaptor.firstValue
+        assertThat(params.getBoolean("KEY_TRACK_JAVA_ALLOCATIONS")).isTrue()
+        assertThat(params.getInt("KEY_SIZE_KB")).isEqualTo(5120)
+        assertThat(params.getInt("KEY_DURATION_MS")).isEqualTo(fakeDurationMs)
+        assertThat(signalCaptor.firstValue).isSameAs(testedProfiler.stopSignal)
+        assertThat(testedProfiler.stopSignal).isNotNull()
+    }
+
+    @Test
+    fun `M deliver HEAP_PROFILE result and skip stack sample check W profiling finishes {HEAP_PROFILE}`(
+        @LongForgery(min = 1L, max = FIXED_PROFILING_MODULE_VERSION_CODE - 1L) fakeAffectedVersionCode: Long
+    ) {
+        // Given
+        val traceFile = File(tempDir, fakePath).apply { writeText(fakePath) }
+        stubProfilingModuleVersionCode(fakeAffectedVersionCode)
+        testedProfiler.resolveProfilingPackageVersionCode(mockContext)
+
+        // When
+        testedProfiler.start(
+            appContext = mockContext,
+            startReason = ProfilingStartReason.CONTINUOUS,
+            additionalAttributes = emptyMap(),
+            profileType = ProfileType.HEAP_PROFILE
+        )
+        verify(mockService).requestProfiling(
+            eq(ProfilingManager.PROFILING_TYPE_HEAP_PROFILE),
+            any<Bundle>(),
+            eq(ProfilingStartReason.CONTINUOUS.value),
+            any<CancellationSignal>(),
+            eq(mockExecutorService),
+            callbackCaptor.capture()
+        )
+        val successResult = mock<ProfilingResult> {
+            on { errorCode } doReturn ProfilingResult.ERROR_NONE
+            on { resultFilePath } doReturn traceFile.absolutePath
+            on { tag } doReturn ProfilingStartReason.CONTINUOUS.value
+        }
+        callbackCaptor.firstValue.accept(successResult)
+
+        // Then
+        verifyNoInteractions(mockStackSampleDetector)
+        argumentCaptor<PerfettoResult> {
+            verify(mockProfilerCallback).onSuccess(capture())
+            assertThat(firstValue.startReason).isEqualTo(ProfilingStartReason.CONTINUOUS)
+            assertThat(firstValue.resultFilePath).isEqualTo(traceFile.absolutePath)
+            assertThat(firstValue.profileTypes).containsExactly(ProfileType.HEAP_PROFILE)
+        }
+        assertThat(traceFile).exists()
+        val propertiesCaptor = argumentCaptor<Map<String, Any?>>()
+        verify(mockInternalLogger).logMetric(
+            any(),
+            propertiesCaptor.capture(),
+            eq(MethodCallSamplingRate.ALL.rate),
+            isNull()
+        )
+        val sessionProps = propertiesCaptor.firstValue[ProfilingTelemetry.KEY_PROFILING_SESSION] as Map<*, *>
+        val configProps = propertiesCaptor.firstValue[ProfilingTelemetry.KEY_PROFILING_CONFIG] as Map<*, *>
+        assertThat(sessionProps[ProfilingTelemetry.KEY_NO_STACK_SAMPLES]).isNull()
+        assertThat(configProps[ProfilingTelemetry.KEY_SAMPLING_FREQUENCY]).isNull()
+    }
+
+    @Test
+    fun `M report null sampling frequency W HEAP_PROFILE finishes after STACK_SAMPLING`() {
+        // Given — first run a stack sampling session that sets sampling frequency Hz
+        testedProfiler.start(
+            appContext = mockContext,
+            startReason = ProfilingStartReason.CONTINUOUS,
+            additionalAttributes = emptyMap(),
+            profileType = ProfileType.STACK_SAMPLING
+        )
+        val firstCallbackCaptor = argumentCaptor<Consumer<ProfilingResult>>()
+        verify(mockService).requestProfiling(
+            eq(ProfilingManager.PROFILING_TYPE_STACK_SAMPLING),
+            any<Bundle>(),
+            eq(ProfilingStartReason.CONTINUOUS.value),
+            any<CancellationSignal>(),
+            eq(mockExecutorService),
+            firstCallbackCaptor.capture()
+        )
+        val firstResult = mock<ProfilingResult> {
+            on { errorCode } doReturn ProfilingResult.ERROR_NONE
+            on { resultFilePath } doReturn fakePath
+            on { tag } doReturn ProfilingStartReason.CONTINUOUS.value
+        }
+        firstCallbackCaptor.firstValue.accept(firstResult)
+        reset(mockInternalLogger)
+
+        // When — second session is a heap profile
+        testedProfiler.start(
+            appContext = mockContext,
+            startReason = ProfilingStartReason.CONTINUOUS,
+            additionalAttributes = emptyMap(),
+            profileType = ProfileType.HEAP_PROFILE
+        )
+        val secondCallbackCaptor = argumentCaptor<Consumer<ProfilingResult>>()
+        verify(mockService).requestProfiling(
+            eq(ProfilingManager.PROFILING_TYPE_HEAP_PROFILE),
+            any<Bundle>(),
+            eq(ProfilingStartReason.CONTINUOUS.value),
+            any<CancellationSignal>(),
+            eq(mockExecutorService),
+            secondCallbackCaptor.capture()
+        )
+        val secondResult = mock<ProfilingResult> {
+            on { errorCode } doReturn ProfilingResult.ERROR_NONE
+            on { resultFilePath } doReturn fakePath
+            on { tag } doReturn ProfilingStartReason.CONTINUOUS.value
+        }
+        secondCallbackCaptor.firstValue.accept(secondResult)
+
+        // Then
+        val propertiesCaptor = argumentCaptor<Map<String, Any?>>()
+        verify(mockInternalLogger).logMetric(
+            any(),
+            propertiesCaptor.capture(),
+            eq(MethodCallSamplingRate.ALL.rate),
+            isNull()
+        )
+        val configProps = propertiesCaptor.firstValue[ProfilingTelemetry.KEY_PROFILING_CONFIG] as Map<*, *>
+        assertThat(configProps[ProfilingTelemetry.KEY_SAMPLING_FREQUENCY]).isNull()
+    }
+
+    @Test
+    fun `M log warning and not start W start() {unsupported trigger-only profileType}`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeUnsupportedType = forge.anElementFrom(
+            ProfileType.SYSTEM_TRACE,
+            ProfileType.HEAP_HISTOGRAM
+        )
+
+        // When
+        testedProfiler.start(
+            appContext = mockContext,
+            startReason = ProfilingStartReason.CONTINUOUS,
+            additionalAttributes = emptyMap(),
+            profileType = fakeUnsupportedType
+        )
+
+        // Then
+        verifyNoInteractions(mockService)
+        assertThat(testedProfiler.isRunning()).isFalse()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            PerfettoProfiler.LOG_UNSUPPORTED_PROFILE_TYPE.format(Locale.US, fakeUnsupportedType.value)
+        )
     }
 
     private fun finishProfiling(startReason: ProfilingStartReason, resultFilePath: String) {

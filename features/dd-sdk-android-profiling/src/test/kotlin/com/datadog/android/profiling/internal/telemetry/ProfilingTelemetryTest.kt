@@ -114,6 +114,60 @@ internal class ProfilingTelemetryTest {
     }
 
     @Test
+    fun `M dispatch SessionEnd with null sampling frequency W report() {heap profile}`(
+        @LongForgery(min = 0L) fakeDuration: Long
+    ) {
+        // Given
+        testedTelemetry.internalLogger = mockLogger
+        val event = ProfilingTelemetryEvent.SessionEnd(
+            startReason = ProfilingStartReason.CONTINUOUS.value,
+            appStartInfo = null,
+            errorCode = ProfilingResult.ERROR_NONE,
+            errorMessage = null,
+            fileSize = 0L,
+            durationMs = fakeDuration,
+            resultCallbackDelayMs = 0L,
+            stopReason = ProfilingTelemetry.STOPPED_REASON_TIMEOUT,
+            bufferSizeKb = 5120,
+            samplingFrequencyHz = null,
+            hasNoStackSamples = null
+        )
+
+        // When
+        testedTelemetry.report(event)
+
+        // Then
+        val messageCaptor = argumentCaptor<() -> String>()
+        val expectedProps = mapOf(
+            ProfilingTelemetry.KEY_METRIC_TYPE to ProfilingTelemetry.METRIC_TYPE_PROFILING_SESSION,
+            ProfilingTelemetry.KEY_PROFILING_SESSION to mapOf(
+                ProfilingTelemetry.KEY_ERROR_CODE to ProfilingResult.ERROR_NONE,
+                ProfilingTelemetry.KEY_START_REASON to ProfilingStartReason.CONTINUOUS.value,
+                ProfilingTelemetry.KEY_DURATION to fakeDuration,
+                ProfilingTelemetry.KEY_CALLBACK_DELAY to 0L,
+                ProfilingTelemetry.KEY_ERROR_MESSAGE to null,
+                ProfilingTelemetry.KEY_FILE_SIZE to 0L,
+                ProfilingTelemetry.KEY_STOPPED_REASON to ProfilingTelemetry.STOPPED_REASON_TIMEOUT,
+                ProfilingTelemetry.KEY_APP_START_INFO to null,
+                ProfilingTelemetry.KEY_NO_STACK_SAMPLES to null
+            ),
+            ProfilingTelemetry.KEY_PROFILING_CONFIG to mapOf<String, Any?>(
+                ProfilingTelemetry.KEY_BUFFER_SIZE to 5120,
+                ProfilingTelemetry.KEY_SAMPLING_FREQUENCY to null,
+                ProfilingTelemetry.KEY_PROFILING_PACKAGE_VERSION_CODE to fakeProfilingPackageVersionCode
+            )
+        )
+        verify(mockLogger).logMetric(
+            messageCaptor.capture(),
+            eq(expectedProps),
+            eq(MethodCallSamplingRate.ALL.rate),
+            isNull()
+        )
+        assertThat(messageCaptor.firstValue.invoke())
+            .isEqualTo(ProfilingTelemetry.TELEMETRY_MSG_PROFILING_SESSION)
+    }
+
+    @Test
     fun `M dispatch TriggerResult through logMetric W report() {logger set}`(
         @StringForgery fakeErrorMessage: String,
         @IntForgery(min = 0, max = 8) fakeErrorCode: Int
