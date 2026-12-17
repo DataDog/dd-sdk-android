@@ -59,17 +59,12 @@ internal class ProfilingTelemetry {
         logger: InternalLogger,
         event: ProfilingTelemetryEvent.SessionEnd
     ) {
-        val configProperties = if (event.samplingFrequencyHz != null) {
-            mapOf(
-                KEY_BUFFER_SIZE to event.bufferSizeKb,
-                KEY_SAMPLING_FREQUENCY to event.samplingFrequencyHz,
-                KEY_PROFILING_PACKAGE_VERSION_CODE to profilingPackageVersionCode
-            )
-        } else {
-            mapOf(
-                KEY_BUFFER_SIZE to event.bufferSizeKb,
-                KEY_PROFILING_PACKAGE_VERSION_CODE to profilingPackageVersionCode
-            )
+        val configProperties = mutableMapOf<String, Any>(
+            KEY_BUFFER_SIZE to event.bufferSizeKb,
+            KEY_PROFILING_PACKAGE_VERSION_CODE to profilingPackageVersionCode
+        )
+        if (event.samplingFrequencyHz != null) {
+            configProperties[KEY_SAMPLING_FREQUENCY] = event.samplingFrequencyHz
         }
         logger.logMetric(
             messageBuilder = { TELEMETRY_MSG_PROFILING_SESSION },
