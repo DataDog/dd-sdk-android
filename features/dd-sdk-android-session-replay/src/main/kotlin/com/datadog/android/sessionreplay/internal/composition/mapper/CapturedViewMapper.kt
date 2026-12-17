@@ -34,7 +34,8 @@ internal data class CapturedMappingContext(
     val imagePrivacy: ImagePrivacy = ImagePrivacy.MASK_ALL,
     val textAndInputPrivacy: TextAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
     val pendingPixelCaptureSink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
-    val isCompositionHost: Boolean = false
+    val isCompositionHost: Boolean = false,
+    val viewScale: Float = 1f
 )
 
 internal sealed interface CapturedViewMapperResult {

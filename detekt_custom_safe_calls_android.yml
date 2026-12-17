@@ -236,6 +236,7 @@ datadog:
       - "android.graphics.drawable.Drawable.setBounds(kotlin.Int, kotlin.Int, kotlin.Int, kotlin.Int)"
       - "android.graphics.drawable.Drawable.setState(kotlin.IntArray)"
       - "android.graphics.drawable.Drawable.setTintList(android.content.res.ColorStateList?)"
+      - "android.graphics.drawable.RippleDrawable.findDrawableByLayerId(kotlin.Int)"
       - "android.graphics.drawable.RippleDrawable.findIndexByLayerId(kotlin.Int)"
       - "android.graphics.drawable.DrawableContainer.DrawableContainerState.getChild(kotlin.Int)"
       - "android.graphics.Matrix.constructor()"

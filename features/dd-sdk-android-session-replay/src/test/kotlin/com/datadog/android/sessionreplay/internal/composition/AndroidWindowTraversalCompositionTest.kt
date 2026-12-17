@@ -6,6 +6,8 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.view.SurfaceView
 import android.view.TextureView
@@ -21,6 +23,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
 import com.datadog.android.internal.sessionreplay.composition.CapturedTextStyle
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.R
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
@@ -30,6 +33,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
+import com.datadog.android.sessionreplay.internal.composition.mapper.ViewRasterizer
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -55,6 +59,7 @@ import org.mockito.kotlin.isA
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.Executor
@@ -111,6 +116,90 @@ internal class AndroidWindowTraversalCompositionTest : AndroidWindowTraversalTes
         assertThat((result as WindowCopyResult.Present).window.views).hasSize(2)
         val fakePresent = result.doneValue() as WindowWalkResult.Present
         assertThat(fakePresent.wireframes).hasSize(if (fakeReturnsWireframes) 1 else 0)
+    }
+
+    @Test
+    fun `M emit a placeholder instead of decomposing W traverseWindow {Compose host is transformed}`(
+        @BoolForgery fakeRotated: Boolean
+    ) {
+        // Given
+        val mockRoot = mockViewGroup(GlobalBounds(0, 0, 100, 50))
+        val mockComposeHost: ComposeView = mockViewWithDefaults(GlobalBounds(0, 0, 100, 50))
+        mockRoot.withChildren(mockComposeHost)
+        val fakeValues = if (fakeRotated) {
+            floatArrayOf(0f, -1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+        } else {
+            floatArrayOf(2f, 0f, 0f, 0f, 2f, 0f, 0f, 0f, 1f)
+        }
+        val stubMatrix: Matrix = mock()
+        whenever(stubMatrix.getValues(any())).thenAnswer {
+            fakeValues.copyInto(it.getArgument(0))
+            null
+        }
+        whenever(mockComposeHost.matrix).thenReturn(stubMatrix)
+        val mockDecomposer: CompositionHostDecomposer = mock()
+        whenever(mockDecomposer.canDecompose(mockComposeHost)).thenReturn(true)
+        val mockRasterizer: ViewRasterizer = mock()
+        val mockBitmap: Bitmap = mock()
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+        val testedTraversal = traversal(
+            compositionHostDecomposer = mockDecomposer,
+            pixelCapture = ViewPixelCapture(mock(), rasterizer = mockRasterizer, canMaskText = true),
+            rootImagePrivacy = ImagePrivacy.MASK_NONE
+        )
+
+        // When
+        val fakeCopy = testedTraversal.traverseWindow(
+            mockRoot,
+            identityFactory.window("window"),
+            identityFactory,
+            fakeContext
+        ) as WindowCopyResult.Present
+        val fakeWindow = checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeContext))
+
+        // Then
+        assertThat(fakeWindow.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        verify(mockDecomposer, never()).decompose(any(), any())
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
+    fun `M emit a placeholder for the container W traverseWindow {rotated container holds a Compose host}`() {
+        // Given
+        val mockRoot = mockViewGroup(GlobalBounds(0, 0, 100, 50))
+        val mockContainer = mockViewGroup(GlobalBounds(0, 0, 100, 50))
+        val mockComposeHost: ComposeView = mockViewWithDefaults(GlobalBounds(0, 0, 50, 50))
+        mockRoot.withChildren(mockContainer)
+        mockContainer.withChildren(mockComposeHost)
+        val stubMatrix: Matrix = mock()
+        whenever(stubMatrix.getValues(any())).thenAnswer {
+            floatArrayOf(0f, -1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f).copyInto(it.getArgument(0))
+            null
+        }
+        whenever(mockContainer.matrix).thenReturn(stubMatrix)
+        val mockDecomposer: CompositionHostDecomposer = mock()
+        whenever(mockDecomposer.canDecompose(mockComposeHost)).thenReturn(true)
+        val mockRasterizer: ViewRasterizer = mock()
+        val mockBitmap: Bitmap = mock()
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+        val testedTraversal = traversal(
+            compositionHostDecomposer = mockDecomposer,
+            pixelCapture = ViewPixelCapture(mock(), rasterizer = mockRasterizer, canMaskText = true),
+            rootImagePrivacy = ImagePrivacy.MASK_NONE
+        )
+
+        // When
+        val fakeCopy = testedTraversal.traverseWindow(
+            mockRoot,
+            identityFactory.window("window"),
+            identityFactory,
+            fakeContext
+        ) as WindowCopyResult.Present
+        val fakeWindow = checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeContext))
+
+        // Then
+        assertThat(fakeWindow.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        verifyNoInteractions(mockRasterizer)
     }
 
     @Test

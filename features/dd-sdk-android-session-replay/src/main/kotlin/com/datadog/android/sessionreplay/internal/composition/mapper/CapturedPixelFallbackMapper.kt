@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.internal.composition.mapper
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -20,6 +21,7 @@ import android.widget.ScrollView
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.internal.composition.ViewPixelCapture
+import com.datadog.android.sessionreplay.internal.composition.ViewTransform
 import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
 import com.datadog.android.sessionreplay.utils.DefaultViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
@@ -181,25 +183,42 @@ internal class CapturedPixelFallbackMapper(
     }
 }
 
-/** Draws whole native content. */
+/** Draws whole native content, with an optional copied transform for unsupported geometry. */
 internal fun interface ViewRasterizer {
     @UiThread
     fun rasterize(view: View): Bitmap?
+
+    @UiThread
+    fun rasterize(view: View, transform: ViewTransform, clipToBounds: Boolean): Bitmap? = null
 }
 
 internal class DefaultViewRasterizer(
     private val internalLogger: InternalLogger = InternalLogger.UNBOUND
 ) : ViewRasterizer {
     @UiThread
+    override fun rasterize(view: View): Bitmap? = draw(view, null, false)
+
+    @UiThread
+    override fun rasterize(view: View, transform: ViewTransform, clipToBounds: Boolean): Bitmap? =
+        draw(view, transform, clipToBounds)
+
+    @UiThread
     @Suppress("TooGenericExceptionCaught", "UnsafeThirdPartyFunctionCall") // App drawing failures are isolated.
-    override fun rasterize(view: View): Bitmap? {
+    private fun draw(view: View, transform: ViewTransform?, clipToBounds: Boolean): Bitmap? {
         var bitmap: Bitmap? = null
         return try {
+            val sourceWidth = transform?.pixelBounds?.width?.toInt() ?: view.width
+            val sourceHeight = transform?.pixelBounds?.height?.toInt() ?: view.height
             // A view over the raster budget is drawn smaller rather than allocated at full resolution.
-            val (width, height) = PixelCaptureEligibility.rasterSize(view.width, view.height)
+            val (width, height) = PixelCaptureEligibility.rasterSize(sourceWidth, sourceHeight)
             bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-            canvas.scale(width / view.width.toFloat(), height / view.height.toFloat())
+            canvas.scale(width / sourceWidth.toFloat(), height / sourceHeight.toFloat())
+            if (transform != null) {
+                canvas.translate(-transform.pixelBounds.x.toFloat(), -transform.pixelBounds.y.toFloat())
+                canvas.concat(Matrix().apply { setValues(transform.matrix) })
+                if (clipToBounds) canvas.clipRect(0, 0, view.width, view.height)
+            }
             // Match the scroll translation normally applied by the parent before View.draw.
             canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
             view.clipBounds?.let(canvas::clipRect)
