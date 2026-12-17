@@ -15,6 +15,7 @@ plugins {
 
     // Analysis tools
     id("ktlint")
+    id("detekt-common")
     id("test-pyramid-api-usage")
 
     // Tests
@@ -85,6 +86,7 @@ val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixture
     workingDir = rootDir
     commandLine("python3", "ci/sync-feature-flags-precomputed-fixtures.py", "--only", "precomputed-assignments")
     // The script also bounds each fetch attempt; this bounds the whole task, including retries.
+    @Suppress("MagicNumber")
     timeout.set(Duration.ofMinutes(10))
     // The pin and the script decide the files, so Gradle skips the task or restores it from the build cache.
     inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
