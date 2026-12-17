@@ -28,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -169,7 +170,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
         whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
             .thenReturn(CaptureWireMappingResult.Success(layerMutationRecord))
         whenever(fixture.wireMapper.mapWireframeMutation(eq(tree.snapshot), any()))
-            .thenReturn(wireframeMutationRecord)
+            .thenReturn(CaptureWireMappingResult.Success(wireframeMutationRecord))
 
         // When
         fixture.processor.process(fixture.capture(tree.snapshot))
@@ -201,8 +202,6 @@ internal class DefaultSnapshotCompletionProcessorTest {
             .thenReturn(CaptureWireMappingResult.Success(mock()))
         whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
             .thenReturn(CaptureWireMappingResult.Success(layerMutationRecord))
-        // mapWireframeMutation left unstubbed - a Mockito mock returns null by default, exactly
-        // like the real implementation would when nothing changed at the wireframe level.
 
         // When
         fixture.processor.process(fixture.capture(tree.snapshot))
@@ -288,26 +287,24 @@ internal class DefaultSnapshotCompletionProcessorTest {
         @StringForgery fakeSessionId: String,
         forge: Forge
     ) {
-        // Given: mirrors legacy RecordedDataProcessor, which sends both a ViewportResizeData record
-        // and a full snapshot on an orientation change - the composition pipeline already forced the
-        // full snapshot, it was just missing this record.
+        // Given
         val tree = forge.aCompositionTestTree()
+        val rotatedViewport = tree.snapshot.viewportSize.copy(width = tree.snapshot.viewportSize.width + 1)
+        val rotatedSnapshot = tree.snapshot.copy(viewportSize = rotatedViewport)
         val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
         val firstFullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
         val secondFullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
         whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
-            .thenReturn(
-                CaptureWireMappingResult.Success(firstFullRecord),
-                CaptureWireMappingResult.Success(secondFullRecord)
-            )
+            .thenReturn(CaptureWireMappingResult.Success(firstFullRecord))
+        whenever(fixture.wireMapper.mapFullSnapshot(rotatedSnapshot))
+            .thenReturn(CaptureWireMappingResult.Success(secondFullRecord))
 
         // When
         fixture.processor.process(fixture.capture(tree.snapshot))
         fixture.orientationProvider.orientation = fixture.orientationProvider.orientation + 1
-        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.processor.process(fixture.capture(rotatedSnapshot))
 
-        // Then: no viewport record on the first (baseline) cycle - there is no prior orientation to
-        // have changed from.
+        // Then
         verify(fixture.writer).write(
             EnrichedRecord(
                 fakeApplicationId,
@@ -316,10 +313,6 @@ internal class DefaultSnapshotCompletionProcessorTest {
                 openingRecords(tree.snapshot) + firstFullRecord
             )
         )
-        // Then: the second cycle's orientation change gets a ViewportResizeData record, sized from
-        // the current snapshot's root bounds, ahead of the (still forced) full snapshot.
-        val bounds = tree.snapshot.root?.bounds
-        checkNotNull(bounds)
         verify(fixture.writer).write(
             EnrichedRecord(
                 fakeApplicationId,
@@ -327,10 +320,10 @@ internal class DefaultSnapshotCompletionProcessorTest {
                 tree.scope.value,
                 listOf(
                     MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
-                        timestamp = tree.snapshot.timestamp,
+                        timestamp = rotatedSnapshot.timestamp,
                         data = MobileSegment.MobileIncrementalData.ViewportResizeData(
-                            width = bounds.width,
-                            height = bounds.height
+                            width = rotatedViewport.width,
+                            height = rotatedViewport.height
                         )
                     ),
                     secondFullRecord
@@ -453,7 +446,9 @@ internal class DefaultSnapshotCompletionProcessorTest {
         initialViewId: String,
         applicationId: String,
         sessionId: String,
-        val wireMapper: CapturedTreeWireMapper = mock()
+        val wireMapper: CapturedTreeWireMapper = mock {
+            on { mapWireframeMutation(any(), any()) } doReturn CaptureWireMappingResult.Success(null)
+        }
     ) {
         val writer: RecordWriter = mock()
         val timeProvider = FakeTimeProvider()

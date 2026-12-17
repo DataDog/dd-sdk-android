@@ -424,6 +424,8 @@ internal class SnapshotCompletionQueueTest {
             .thenReturn(CaptureWireMappingResult.Success(mockFirstRecord))
         whenever(stubWireMapper.mapMutation(any(), eq(fakeTree.snapshot)))
             .thenReturn(CaptureWireMappingResult.Success(mockSecondRecord))
+        whenever(stubWireMapper.mapWireframeMutation(fakeTree.snapshot, fakeTree.snapshot))
+            .thenReturn(CaptureWireMappingResult.Success(null))
         val mockRecordWriter: RecordWriter = mock()
         val testedProcessor = DefaultSnapshotCompletionProcessor(
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),

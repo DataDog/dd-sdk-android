@@ -90,24 +90,32 @@ internal class DefaultCapturedTreeWireMapper(
         )
     }
 
-    @Suppress("ReturnCount") // Nothing-to-report is returned at the point where it is detected.
+    @Suppress("ReturnCount") // Invalid wireframes cannot participate in a mutation.
     override fun mapWireframeMutation(
         previous: CapturedFullSnapshot,
         current: CapturedFullSnapshot
-    ): MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord? {
-        val previousWireframes = previous.wireframes.mapToWireOrNull() ?: return null
-        val currentWireframes = current.wireframes.mapToWireOrNull() ?: return null
+    ): CaptureWireMappingResult<MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord?> {
+        val previousWireframes = previous.wireframes.map { captured ->
+            captured.toWireframeOrNull()
+                ?: return invalidMapping(CaptureValidationErrorCode.UNRESOLVED_PIXEL_RESOURCE, captured.identity)
+        }
+        val previousById = previous.wireframes.mapIndexed { index, wireframe ->
+            wireframe.identity.wireId to previousWireframes[index]
+        }.toMap()
+        val currentWireframes = current.wireframes.map { captured ->
+            val wireframe = captured.toWireframeOrNull()
+                ?: return invalidMapping(CaptureValidationErrorCode.UNRESOLVED_PIXEL_RESOURCE, captured.identity)
+            val oldWireframe = previousById[captured.identity.wireId]
+            if (oldWireframe != null && oldWireframe::class != wireframe::class) {
+                return invalidMapping(CaptureValidationErrorCode.WIREFRAME_TYPE_CHANGED, captured.identity)
+            }
+            wireframe
+        }
         val mutationData = mutationResolver.resolveMutations(previousWireframes, currentWireframes)
-            ?: return null
-        return MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
-            timestamp = current.timestamp,
-            data = mutationData
+        return CaptureWireMappingResult.Success(
+            mutationData?.let { MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(current.timestamp, it) }
         )
     }
-
-    /** Null (skip this cycle's wireframe mutation) if any wireframe isn't resolvable yet - e.g. a pending pixel capture. */
-    private fun List<CapturedWireframe>.mapToWireOrNull(): List<MobileSegment.Wireframe>? =
-        map { it.toWireframeOrNull() ?: return null }
 }
 
 private fun CapturedLayer.toWireLayer(): MobileSegment.CompositionLayer =

@@ -196,30 +196,33 @@ internal class DefaultSnapshotCompletionProcessor(
         val mutation = CapturedSnapshotDiffer.diff(retainedState.snapshot, snapshot)
             ?: return wireMapper.mapFullSnapshot(snapshot).asRecordList()
 
-        return when (val mutationMapping = wireMapper.mapMutation(mutation, retainedState.snapshot)) {
-            is CaptureWireMappingResult.Success -> {
-                CaptureWireMappingResult.Success(
-                    orderedMutationRecords(
-                        mutationMapping.value,
-                        wireMapper.mapWireframeMutation(retainedState.snapshot, snapshot),
-                        snapshot
-                    )
-                )
-            }
-            is CaptureWireMappingResult.Invalid -> {
-                val errorCodes = mutationMapping.failures.map { it.code }.distinct().sorted()
-                internalLogger.log(
-                    InternalLogger.Level.WARN,
-                    InternalLogger.Target.TELEMETRY,
-                    { INVALID_MUTATION_MESSAGE },
-                    additionalProperties = mapOf(
-                        VALIDATION_ERROR_CODES_PROPERTY to errorCodes.map { it.name },
-                        VALIDATION_FAILURE_COUNT_PROPERTY to mutationMapping.failures.size
-                    )
-                )
-                wireMapper.mapFullSnapshot(snapshot).asRecordList()
-            }
+        val tree = when (val mapping = wireMapper.mapMutation(mutation, retainedState.snapshot)) {
+            is CaptureWireMappingResult.Success -> mapping.value
+            is CaptureWireMappingResult.Invalid -> return mapFullAfterInvalidMutation(snapshot, mapping)
         }
+        return when (val wireframes = wireMapper.mapWireframeMutation(retainedState.snapshot, snapshot)) {
+            is CaptureWireMappingResult.Success -> CaptureWireMappingResult.Success(
+                orderedMutationRecords(tree, wireframes.value, snapshot)
+            )
+            is CaptureWireMappingResult.Invalid -> mapFullAfterInvalidMutation(snapshot, wireframes)
+        }
+    }
+
+    private fun mapFullAfterInvalidMutation(
+        snapshot: CapturedFullSnapshot,
+        mutation: CaptureWireMappingResult.Invalid
+    ): CaptureWireMappingResult<List<MobileSegment.MobileRecord>> {
+        val errorCodes = mutation.failures.map { it.code }.distinct().sorted()
+        internalLogger.log(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.TELEMETRY,
+            { INVALID_MUTATION_MESSAGE },
+            additionalProperties = mapOf(
+                VALIDATION_ERROR_CODES_PROPERTY to errorCodes.map { it.name },
+                VALIDATION_FAILURE_COUNT_PROPERTY to mutation.failures.size
+            )
+        )
+        return wireMapper.mapFullSnapshot(snapshot).asRecordList()
     }
 
     @Suppress("UnsafeThirdPartyFunctionCall") // Collections contain only this pipeline's immutable wire records.
