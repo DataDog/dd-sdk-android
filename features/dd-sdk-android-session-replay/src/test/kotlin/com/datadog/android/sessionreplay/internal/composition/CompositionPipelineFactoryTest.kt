@@ -40,6 +40,8 @@ import com.datadog.android.sessionreplay.internal.resources.ResourceDataStoreMan
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.storage.ResourcesWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
+import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
+import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -57,12 +59,16 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.stub
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.ExecutorService
@@ -84,6 +90,15 @@ internal class CompositionPipelineFactoryTest {
     @Mock
     lateinit var mockApplication: Application
 
+    @Mock
+    lateinit var mockTextDetector: TextDetector
+
+    @Mock
+    lateinit var mockBoundTextDetector: TextDetector
+
+    @Mock
+    lateinit var mockTextDetectionExecutor: ScheduledExecutorService
+
     @BeforeEach
     fun `set up`() {
         val mockLogger = mock<InternalLogger>()
@@ -95,7 +110,9 @@ internal class CompositionPipelineFactoryTest {
             on { timeProvider } doReturn mockClock
             on { createSingleThreadExecutorService(any()) } doReturn mockExecutor
             on { createScheduledExecutorService(any()) } doReturn mockScheduledExecutor
+            on { createScheduledExecutorService("sr-text-detection") } doReturn mockTextDetectionExecutor
         }
+        whenever(mockTextDetector.withExecutor(any(), any())) doReturn mockBoundTextDetector
     }
 
     @Test
@@ -240,6 +257,139 @@ internal class CompositionPipelineFactoryTest {
         verify(mockConstructionExecutor).shutdownNow()
         verify(mockCompletionExecutor).shutdownNow()
     }
+
+    @Test
+    fun `M release the bound text detector W stopProcessingRecords { text detector configured }`() {
+        // Given
+        val testedPipeline = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
+            .create(
+                mock<ResourceDataStoreManager>(),
+                mock<ResourcesWriter>(),
+                mock<RecordWriter>(),
+                mock<RumContextProvider>(),
+                mockApplication,
+                mock<EmbeddedContentSlotRegistry>()
+            )
+
+        // When
+        testedPipeline.stopProcessingRecords()
+
+        // Then
+        verify(mockBoundTextDetector).release()
+        verify(mockTextDetector, never()).release()
+    }
+
+    @Test
+    fun `M give the text detector an executor of the core W create { text detector configured }`(forge: Forge) {
+        // Given
+        val fakeElapsedTimeNs = forge.aLong(min = 1L)
+        whenever(mockSdkCore.timeProvider.getDeviceElapsedTimeNanos()) doReturn fakeElapsedTimeNs
+        val logger = mockSdkCore.internalLogger
+        val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
+
+        // When
+        testedFactory.create(
+            mock<ResourceDataStoreManager>(),
+            mock<ResourcesWriter>(),
+            mock<RecordWriter>(),
+            mock<RumContextProvider>(),
+            mockApplication,
+            mock<EmbeddedContentSlotRegistry>()
+        )
+
+        // Then
+        verify(mockSdkCore).createScheduledExecutorService("sr-text-detection")
+        argumentCaptor<ScheduledExecutorService> {
+            verify(mockTextDetector).withExecutor(capture(), eq(logger))
+            val timeProvider = firstValue as TimeProvider
+            assertThat(timeProvider.getDeviceElapsedTimeNanos()).isEqualTo(fakeElapsedTimeNs)
+        }
+    }
+
+    @Test
+    fun `M give each pipeline its own text detector W create { twice, one configuration }`() {
+        // Given
+        val mockOtherExecutor = mock<ScheduledExecutorService>()
+        val mockOtherBoundTextDetector = mock<TextDetector>()
+        whenever(mockSdkCore.createScheduledExecutorService("sr-text-detection"))
+            .thenReturn(mockTextDetectionExecutor, mockOtherExecutor)
+        whenever(mockTextDetector.withExecutor(any(), any()))
+            .thenReturn(mockBoundTextDetector, mockOtherBoundTextDetector)
+        val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
+
+        // When
+        val first = testedFactory.createPipeline()
+        val second = testedFactory.createPipeline()
+        first.stopProcessingRecords()
+
+        // Then
+        verify(mockBoundTextDetector).release()
+        verify(mockOtherBoundTextDetector, never()).release()
+        second.stopProcessingRecords()
+        verify(mockOtherBoundTextDetector).release()
+    }
+
+    @Test
+    fun `M not create an executor for text detection W create { no text detector }`() {
+        // Given
+        val testedFactory = createFactory(dynamicOptimizationEnabled = false)
+
+        // When
+        testedFactory.createPipeline()
+
+        // Then
+        verify(mockSdkCore, never()).createScheduledExecutorService("sr-text-detection")
+    }
+
+    @Test
+    fun `M shut down the text detection executor after the release W stopProcessingRecords { text detector }`() {
+        // Given
+        val testedPipeline = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
+            .createPipeline()
+
+        // When
+        testedPipeline.stopProcessingRecords()
+
+        // Then
+        inOrder(mockBoundTextDetector, mockTextDetectionExecutor) {
+            verify(mockBoundTextDetector).release()
+            verify(mockTextDetectionExecutor).shutdown()
+        }
+    }
+
+    @Test
+    fun `M shut down the detection executor and log W create { binding fails }`() {
+        // Given
+        whenever(mockTextDetector.withExecutor(any(), any()))
+            .thenThrow(IllegalStateException())
+        val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
+
+        // When
+        val result = testedFactory.createPipeline()
+
+        // Then
+        assertThat(result).isInstanceOf(CompositionCapturePipeline::class.java)
+        mockSdkCore.internalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            DefaultCompositionPipelineFactory.TEXT_DETECTOR_BIND_FAILED_MESSAGE,
+            throwableClass = IllegalStateException::class.java,
+            onlyOnce = true
+        )
+        verify(mockTextDetectionExecutor).shutdown()
+        clearInvocations(mockTextDetectionExecutor)
+        result.stopProcessingRecords()
+        verifyNoInteractions(mockTextDetectionExecutor)
+    }
+
+    private fun DefaultCompositionPipelineFactory.createPipeline() = create(
+        mock<ResourceDataStoreManager>(),
+        mock<ResourcesWriter>(),
+        mock<RecordWriter>(),
+        mock<RumContextProvider>(),
+        mockApplication,
+        mock<EmbeddedContentSlotRegistry>()
+    )
 
     @Test
     fun `M resolve the input mapper W resolve() { built-in mappers, EditText subclass }`(
@@ -533,6 +683,7 @@ internal class CompositionPipelineFactoryTest {
 
     private fun createFactory(
         dynamicOptimizationEnabled: Boolean,
+        textDetector: TextDetector? = null,
         snapshotProducerFactory: (ActiveWindowSource, RumContextProvider) -> CapturedSnapshotProducer = { _, _ ->
             NoOpCapturedSnapshotProducer()
         },
@@ -543,6 +694,7 @@ internal class CompositionPipelineFactoryTest {
         touchPrivacyManager = mock<TouchPrivacyManager>(),
         imagePrivacy = ImagePrivacy.MASK_ALL,
         textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
+        textDetector = textDetector,
         dynamicOptimizationEnabled = dynamicOptimizationEnabled,
         snapshotProducerFactory = snapshotProducerFactory,
         recordingTimeBankFactory = recordingTimeBankFactory

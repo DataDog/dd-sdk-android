@@ -475,6 +475,8 @@ abstract class com.datadog.android.internal.time.BaseTimeProvider : TimeProvider
   override fun getDeviceElapsedRealtimeNanos(): Long
   override fun getDeviceUptimeMillis(): Long
 fun ByteArray.toHexString(): String
+interface com.datadog.android.internal.utils.CancellationAwareCallback<T> : (T) -> Unit
+  fun shouldStop(): Boolean
 fun <T> android.content.Context.getSystemServiceAs(name: String): T?
 interface com.datadog.android.internal.utils.DDCoreStateHolder<S: Any, L: Any>
   val currentState: S
