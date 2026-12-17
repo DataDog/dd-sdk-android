@@ -18,7 +18,7 @@
       "format": "tree",
       "path": "response-signing/v1/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-v1",
-      "commit": "4fcc202e2517cee4bd05d41e7643047b160e6c24",
+      "commit": "823bc89f6127e34c89d442df485617482cfe8edd",
       "update": false
     },
     {
@@ -26,7 +26,7 @@
       "format": "tree",
       "path": "response-signing/rc-detached/feature-flags-v1/",
       "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-feature-flags-v1",
-      "commit": "ec67f938bca7c3425126062bbbb75212567224bc",
+      "commit": "823bc89f6127e34c89d442df485617482cfe8edd",
       "update": false
     }
   ]

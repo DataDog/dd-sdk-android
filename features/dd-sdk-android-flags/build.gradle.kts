@@ -6,7 +6,9 @@
 
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import com.datadog.gradle.utils.fixtureSnapshotMatches
+import groovy.json.JsonSlurper
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
 import java.time.Duration
 
 plugins {
@@ -92,6 +94,31 @@ datadogBuild {
     )
 }
 
+/**
+ * The pin check of a fixture snapshot. It is an object, so the configuration cache can store the up-to-date check
+ * without a reference to this script.
+ */
+object FixturePin {
+    /**
+     * True when the `SOURCE.json` of [folder] records the commit and the path that [manifest] pins for the source
+     * [sourceName], or when [folder] has no `SOURCE.json`. So a snapshot of another pin, for example from another
+     * branch, makes the fetch run again, also when its files match its own record.
+     */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // Any read or parse failure means "run the task".
+    fun matches(folder: File, manifest: File, sourceName: String): Boolean {
+        val recordFile = folder.resolve("SOURCE.json")
+        if (!recordFile.exists()) return true
+        return try {
+            val record = JsonSlurper().parse(recordFile) as Map<*, *>
+            val sources = (JsonSlurper().parse(manifest) as Map<*, *>)["sources"] as List<*>
+            val source = sources.map { it as Map<*, *> }.single { it["name"] == sourceName }
+            record["commit"] == source["commit"] && (record["source"] as Map<*, *>)["path"] == source["path"]
+        } catch (e: Exception) {
+            false
+        }
+    }
+}
+
 // Shared response-signing fixtures are git-ignored. This task fetches only the sources of this module, so it never
 // writes the folder of another module's task.
 val pullResponseSigningFixturesTask = tasks.register<Exec>("pullResponseSigningFixtures") {
@@ -111,11 +138,18 @@ val pullResponseSigningFixturesTask = tasks.register<Exec>("pullResponseSigningF
     // The pin and the script decide the files, so Gradle skips the task or restores it from the build cache.
     inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
     inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
-    val fixtures = listOf("response-signing-v1", "response-signing-feature-flags-v1")
-        .map { layout.projectDirectory.dir("src/test/resources/$it").asFile }
-    fixtures.forEach { outputs.dir(it) }
+    val manifest = rootDir.resolve("ci/feature-flags-precomputed-fixtures.json")
+    // Each folder has the name of its source in the manifest.
+    val sources = listOf("response-signing-v1", "response-signing-feature-flags-v1")
+    val fixtures = sources.associateWith { layout.projectDirectory.dir("src/test/resources/$it").asFile }
+    fixtures.values.forEach { outputs.dir(it) }
     // Gradle does not see an added file, so the task also runs when a folder differs from its SOURCE.json.
-    outputs.upToDateWhen { fixtures.all { fixtureSnapshotMatches(it) } }
+    // A folder of another pin, for example from another branch, also makes the task run again.
+    outputs.upToDateWhen {
+        fixtures.all { (source, folder) ->
+            fixtureSnapshotMatches(folder) && FixturePin.matches(folder, manifest, source)
+        }
+    }
     outputs.cacheIf { true }
 }
 

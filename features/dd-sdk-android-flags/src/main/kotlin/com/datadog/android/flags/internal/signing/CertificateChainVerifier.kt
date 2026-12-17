@@ -85,7 +85,7 @@ internal class CertificateChainVerifier(
         expires: Long
     ): ChainResult = try {
         SigningRule.CHAIN_COUNT.enforce(intermediates.size in 1..MAX_INTERMEDIATES)
-        val roots = environment.roots.mapNotNull { it.parse }
+        val roots = environment.roots.mapNotNull { root -> root.parse?.let { root to it } }
         SigningRule.MISSING_ANCHOR.enforce(roots.isNotEmpty())
         val window = Window(now, created, expires)
         val host = environment.leafHost.lowercase(Locale.US)
@@ -101,25 +101,35 @@ internal class CertificateChainVerifier(
     private enum class Role { LEAF, INTERMEDIATE, ROOT }
 
     /**
-     * A certificate that passed the profile rules of its role. [subjectKeyId] is the checked SKI. [authorityKeyId] is
-     * the checked AKI; only a root may have none. [names] are the leaf SAN dNSNames, and [permitted] the
-     * nameConstraints of an intermediate.
+     * A certificate that passed the profile rules of its role. [subjectKeyId] and [authorityKeyId] are the checked SKI
+     * and AKI keyIdentifier. [names] are the leaf SAN dNSNames, and [constraints] the nameConstraints of a CA.
      */
     private class ProfiledCertificate(
         val certificate: ParsedCertificate,
         val subjectKeyId: ByteArray,
-        val authorityKeyId: ByteArray?,
+        val authorityKeyId: ByteArray,
         val names: List<String>,
-        val permitted: List<String>?
+        val constraints: NameConstraints?
     )
 
-    /** The intermediates from the leaf to [root], in path order. */
-    private class CertificatePath(val intermediates: List<ProfiledCertificate>, val root: ParsedCertificate)
+    /** The intermediates from the leaf to [root], in path order. [anchorId] is the precomputed anchor of [root]. */
+    private class CertificatePath(
+        val intermediates: List<ProfiledCertificate>,
+        val root: ParsedCertificate,
+        val anchorId: String
+    )
 
+    /** A pinned root that parsed, with its precomputed [anchorId] (see [PinnedRoot.anchor]). */
+    private class Anchor(val certificate: ParsedCertificate, val anchorId: String)
+
+    /**
+     * The chain rules in the order of the corpus reference verifier (`validate_chain` and `check_serials` of
+     * ffe-system-test-data `ci/response_signing_certificates.py`), which models libdd-rc.
+     */
     private fun validate(
         leafBytes: ByteArray,
         chainBytes: List<ByteArray>,
-        roots: List<CertificateParse>,
+        roots: List<Pair<PinnedRoot, CertificateParse>>,
         host: String,
         window: Window
     ): ChainResult.Verified {
@@ -129,11 +139,16 @@ internal class CertificateChainVerifier(
         val root = profile(built.root, Role.ROOT, intermediates.size)
         val path = listOf(leaf) + intermediates + root
         path.zipWithNext().forEach { (child, parent) -> link(child, parent, parent === root) }
-        intermediates.forEach { intermediate ->
-            intermediate.permitted?.let { permitted ->
-                SigningRule.NAME_CONSTRAINTS_PERMITTED.enforce(
-                    leaf.names.all { name -> permitted.any { within(name, it) } }
-                )
+        // RFC 5280 section 4.2.1.10: each leaf dNSName is inside a permitted subtree, and in no excluded subtree, of
+        // each CA with nameConstraints. libdd-rc applies them on each intermediate and on the pinned root.
+        (intermediates + root).forEach { ca ->
+            ca.constraints?.let { constraints ->
+                leaf.names.forEach { name ->
+                    SigningRule.NAME_CONSTRAINTS_PERMITTED.enforce(
+                        constraints.permitted?.any { within(name, it) } ?: true
+                    )
+                    SigningRule.NAME_CONSTRAINTS_PERMITTED.enforce(constraints.excluded.none { within(name, it) })
+                }
             }
         }
         SigningRule.LEAF_SITE_HOST.enforce(host in leaf.names)
@@ -141,23 +156,21 @@ internal class CertificateChainVerifier(
         SigningRule.LEAF_LIFETIME.enforce(
             leafCertificate.notAfter - leafCertificate.notBefore <= MAX_LEAF_LIFETIME_SECONDS
         )
-        path.forEach {
+        // RFC 5280 section 4.1.2.5: the validity includes notAfter. webpki does not check the pinned root validity.
+        (listOf(leaf) + intermediates).forEach {
             val certificate = it.certificate
             SigningRule.CERTIFICATE_TIME.enforce(
-                certificate.notBefore <= window.now && window.now < certificate.notAfter &&
+                certificate.notBefore <= window.now && window.now <= certificate.notAfter &&
                     certificate.notBefore <= window.created && window.expires <= certificate.notAfter
             )
         }
-        // RFC 5280 section 4.1.2.2: a positive serial of 1 to 20 octets.
-        path.forEach {
-            val serial = it.certificate.serial
-            SigningRule.CERTIFICATE_SERIAL.enforce(
-                serial.size <= MAX_SERIAL_BYTES && serial[0] >= 0 && serial.any { byte -> byte != 0.toByte() }
-            )
-        }
+        // libdd-rc accepts a serial of 1 to 20 content octets, also 0, a negative one or one with a redundant leading
+        // octet (RFC 5280 section 4.1.2.2 asks certificate users to tolerate them).
+        path.forEach { SigningRule.CERTIFICATE_SERIAL.enforce(it.certificate.serial.size in 1..MAX_SERIAL_BYTES) }
         val leafKey = SigningCrypto.publicKey(leafCertificate.spki, provider)
             ?: SigningRule.CERTIFICATE_ENCODING.reject()
-        return ChainResult.Verified(leafKey, SigningBytes.anchor(root.certificate.spki))
+        // The precomputed anchor, not a hash here: the verifier never uses the Security provider order.
+        return ChainResult.Verified(leafKey, built.anchorId)
     }
 
     /**
@@ -171,7 +184,7 @@ internal class CertificateChainVerifier(
     private fun buildPath(
         leaf: ProfiledCertificate,
         chainBytes: List<ByteArray>,
-        anchors: List<ParsedCertificate>
+        anchors: List<Anchor>
     ): CertificatePath {
         val cache = mutableMapOf<String, ParsedCertificate>()
         var undecoded: SigningRule? = null
@@ -190,31 +203,33 @@ internal class CertificateChainVerifier(
         var root = anchorFor(current, anchors)
         while (root == null) {
             SigningRule.CHAIN_COUNT.enforce(intermediates.size < MAX_INTERMEDIATES)
-            // profile() requires an AKI on the leaf and on each intermediate.
-            val authorityKeyId = current.authorityKeyId ?: SigningRule.KEY_IDENTIFIER.reject()
-            val issuer = cache[SigningBytes.toHex(authorityKeyId)]
+            val issuer = cache[SigningBytes.toHex(current.authorityKeyId)]
             undecoded?.let { if (issuer == null) it.reject() }
             current = profile(issuer ?: SigningRule.KEY_IDENTIFIER.reject(), Role.INTERMEDIATE, intermediates.size)
             intermediates += current
             root = anchorFor(current, anchors)
         }
-        return CertificatePath(intermediates, root)
+        return CertificatePath(intermediates, root.certificate, root.anchorId)
     }
 
     /**
      * Each pinned root that decodes. A root that does not decode is skipped; when none decodes, the first one's
      * failure is the result, as in the reference verifier.
      */
-    private fun anchors(roots: List<CertificateParse>): List<ParsedCertificate> {
-        val anchors = roots.filterIsInstance<CertificateParse.Parsed>().map { it.certificate }
-        if (anchors.isEmpty()) roots.filterIsInstance<CertificateParse.Failed>().firstOrNull()?.rule?.reject()
+    private fun anchors(roots: List<Pair<PinnedRoot, CertificateParse>>): List<Anchor> {
+        val anchors = roots.mapNotNull { (root, parse) ->
+            (parse as? CertificateParse.Parsed)?.let { Anchor(it.certificate, root.anchor) }
+        }
+        if (anchors.isEmpty()) {
+            roots.firstNotNullOfOrNull { (_, parse) -> parse as? CertificateParse.Failed }?.rule?.reject()
+        }
         return anchors
     }
 
     /** The first of the [anchors] whose SKI is the AKI of [certificate], or null. */
-    private fun anchorFor(certificate: ProfiledCertificate, anchors: List<ParsedCertificate>): ParsedCertificate? =
+    private fun anchorFor(certificate: ProfiledCertificate, anchors: List<Anchor>): Anchor? =
         anchors.firstOrNull { anchor ->
-            val keyId = anchor.extensions.subjectKeyId
+            val keyId = anchor.certificate.extensions.subjectKeyId
             keyId != null && certificate.authorityKeyId.contentEquals(keyId)
         }
 
@@ -230,6 +245,7 @@ internal class CertificateChainVerifier(
         return if (cached) subject else null
     }
 
+    /** The issuer signature, then the names, of one link. The path guarantees that the AKI is the parent SKI. */
     private fun link(child: ProfiledCertificate, parent: ProfiledCertificate, toRoot: Boolean) {
         val rule = if (toRoot) SigningRule.CHAIN_ROOT else SigningRule.CHAIN_LINK
         val childCertificate = child.certificate
@@ -242,15 +258,13 @@ internal class CertificateChainVerifier(
         (if (toRoot) rule else SigningRule.CHAIN_NAME).enforce(
             childCertificate.issuer.contentEquals(parentCertificate.subject)
         )
-        SigningRule.KEY_IDENTIFIER.enforce(child.authorityKeyId.contentEquals(parent.subjectKeyId))
-        SigningRule.VALIDITY_CONTAINMENT.enforce(
-            parentCertificate.notBefore <= childCertificate.notBefore &&
-                childCertificate.notAfter <= parentCertificate.notAfter
-        )
     }
 
-    /** The extension and role rules of [certificate]. [index] is the intermediate index, or the root path size. */
-    @Suppress("CyclomaticComplexMethod", "LongMethod") // The profile of each role, in the corpus check order.
+    /**
+     * The extension and role rules of [certificate], as libdd-rc applies them (`check_profile` of the reference).
+     * [index] is the intermediate index, or the root path size.
+     */
+    @Suppress("CyclomaticComplexMethod") // The profile of each role, in the corpus check order.
     private fun profile(certificate: ParsedCertificate, role: Role, index: Int): ProfiledCertificate {
         val extensions = certificate.extensions
         val seen = mutableSetOf<String>()
@@ -261,7 +275,8 @@ internal class CertificateChainVerifier(
             SigningRule.CERTIFICATE_ENCODING.enforce(
                 extension.oid == ExtensionOid.AUTHORITY_KEY_ID || extension.node != null
             )
-            SigningRule.UNSUPPORTED_CONSTRAINT.enforce(extension.oid !in ExtensionOid.FORBIDDEN)
+            // webpki ignores a policy extension that is not critical, as libdd-rc does.
+            SigningRule.UNSUPPORTED_CONSTRAINT.enforce(extension.oid !in ExtensionOid.FORBIDDEN || !extension.critical)
             SigningRule.CRITICAL_EXTENSION.enforce(extension.oid in ExtensionOid.KNOWN || !extension.critical)
         }
         val subjectKeyId = extensions.subjectKeyId
@@ -269,59 +284,50 @@ internal class CertificateChainVerifier(
             SigningRule.KEY_IDENTIFIER.enforce(subjectKeyId != null && subjectKeyId.size in KEY_ID_BYTES)
         }
         val authorityKeyId = extensions.authorityKeyId
-        val hasAuthorityKeyId = extensions.has(ExtensionOid.AUTHORITY_KEY_ID)
-        if (hasAuthorityKeyId) {
+        if (extensions.has(ExtensionOid.AUTHORITY_KEY_ID)) {
             SigningRule.KEY_IDENTIFIER.enforce(authorityKeyId != null && authorityKeyId.size in KEY_ID_BYTES)
         }
-        val permitted = extensions.nameConstraints?.let {
-            SigningRule.NAME_CONSTRAINTS.enforce(role == Role.INTERMEDIATE && it.extension.critical)
-            it.value ?: SigningRule.NAME_CONSTRAINTS.reject()
+        // libdd-rc applies the nameConstraints of each CA, critical or not, and ignores those of the leaf.
+        val constraints = if (role == Role.LEAF) {
+            null
+        } else {
+            extensions.nameConstraints?.let { it.value ?: SigningRule.NAME_CONSTRAINTS.reject() }
         }
         val names = if (role == Role.LEAF) {
             extensions.subjectAltNames?.value ?: SigningRule.LEAF_SAN.reject()
         } else {
             emptyList()
         }
-        SigningRule.INTERMEDIATE_SAN.enforce(role != Role.INTERMEDIATE || extensions.subjectAltNames == null)
-        val ekuRule = ekuRule(role)
-        val purposes = extensions.extendedKeyUsage?.let { it.value ?: ekuRule.reject() }
+        val purposes = extensions.extendedKeyUsage?.let { it.value ?: ekuRule(role).reject() }
         val basic = extensions.basicConstraints
         when (role) {
             Role.LEAF -> {
                 basic?.let {
                     val constraints = it.value ?: SigningRule.LEAF_BASIC_CONSTRAINTS.reject()
-                    SigningRule.LEAF_BASIC_CONSTRAINTS.enforce(!constraints.isCa && constraints.pathLength == null)
+                    SigningRule.LEAF_BASIC_CONSTRAINTS.enforce(!constraints.isCa)
                 }
-                SigningRule.LEAF_KEY_USAGE.enforce(usage(extensions.keyUsage, LEAF_KEY_USAGE_BITS))
+                // libdd-rc does not check the keyUsage of the leaf.
                 SigningRule.LEAF_EKU.enforce(purposes == null || CODE_SIGNING_EKU in purposes)
             }
             Role.INTERMEDIATE -> {
+                // libdd-rc accepts a basicConstraints that is not critical, no path length, and any keyUsage.
                 val rule = SigningRule.INTERMEDIATE_BASIC_CONSTRAINTS
-                val extension = basic ?: rule.reject()
-                val constraints = extension.value ?: rule.reject()
-                rule.enforce(extension.extension.critical && constraints.isCa)
+                val constraints = basic?.value ?: rule.reject()
+                rule.enforce(constraints.isCa)
                 val pathLength = constraints.pathLength
-                SigningRule.INTERMEDIATE_PATH_LENGTH.enforce(pathLength != null && pathLength in index..MAX_PATH_LENGTH)
-                SigningRule.INTERMEDIATE_KEY_USAGE.enforce(usage(extensions.keyUsage, CA_KEY_USAGE_BITS))
+                SigningRule.INTERMEDIATE_PATH_LENGTH.enforce(pathLength == null || pathLength in index..MAX_PATH_LENGTH)
                 SigningRule.INTERMEDIATE_EKU.enforce(purposes == null || CODE_SIGNING_EKU in purposes)
             }
-            Role.ROOT -> {
-                basic?.let {
-                    val pathLength = (it.value ?: SigningRule.ROOT_PATH_LENGTH.reject()).pathLength
-                    SigningRule.ROOT_PATH_LENGTH.enforce(pathLength == null || pathLength in index..MAX_PATH_LENGTH)
-                }
-                SigningRule.ROOT_EKU.enforce(purposes == null || purposes.any { it in ROOT_EXTENDED_KEY_USAGES })
-            }
+            // libdd-rc does not check the basicConstraints or the EKU of the pinned root.
+            Role.ROOT -> Unit
         }
-        // The pinned root needs an SKI; its AKI is optional (RFC 5280 section 4.2.1.1).
-        val checkedSubjectKeyId = subjectKeyId ?: SigningRule.KEY_IDENTIFIER.reject()
-        SigningRule.KEY_IDENTIFIER.enforce(role == Role.ROOT || hasAuthorityKeyId)
+        // Every certificate, the pinned root included, needs an SKI and an AKI keyIdentifier, as libdd-rc requires.
         return ProfiledCertificate(
             certificate = certificate,
-            subjectKeyId = checkedSubjectKeyId,
-            authorityKeyId = if (hasAuthorityKeyId) authorityKeyId else null,
+            subjectKeyId = subjectKeyId ?: SigningRule.KEY_IDENTIFIER.reject(),
+            authorityKeyId = authorityKeyId ?: SigningRule.KEY_IDENTIFIER.reject(),
             names = names,
-            permitted = permitted
+            constraints = constraints
         )
     }
 
@@ -330,9 +336,6 @@ internal class CertificateChainVerifier(
         Role.INTERMEDIATE -> SigningRule.INTERMEDIATE_EKU
         Role.ROOT -> SigningRule.ROOT_EKU
     }
-
-    private fun usage(extension: CertificateExtension?, bits: ByteArray): Boolean =
-        extension != null && extension.critical && extension.value.contentEquals(bits)
 
     companion object {
         /**
@@ -349,19 +352,17 @@ internal class CertificateChainVerifier(
         private const val MAX_SERIAL_BYTES = 20
         private val KEY_ID_BYTES = 16..64
 
-        private val LEAF_KEY_USAGE_BITS = SigningBytes.fromHex("03020780")
-        private val CA_KEY_USAGE_BITS = SigningBytes.fromHex("03020106")
-
-        // anyExtendedKeyUsage 2.5.29.37.0.
-        private const val ANY_EXTENDED_KEY_USAGE = "551d2500"
-
         // id-kp-codeSigning 1.3.6.1.5.5.7.3.3.
         private const val CODE_SIGNING_EKU = "2b06010505070303"
 
-        // webpki does not read a trust anchor EKU, so the root keeps its own rule.
-        private val ROOT_EXTENDED_KEY_USAGES = setOf(CODE_SIGNING_EKU, ANY_EXTENDED_KEY_USAGE)
-
-        /** [name] equals [subtree] or ends with "." + [subtree]. */
-        private fun within(name: String, subtree: String): Boolean = name == subtree || name.endsWith(".$subtree")
+        /**
+         * [name] is inside [subtree], as webpki reads it: an empty subtree has every name, a subtree that starts with a
+         * dot has the names below it, and another subtree has itself and the names below it.
+         */
+        private fun within(name: String, subtree: String): Boolean = when {
+            subtree.isEmpty() -> true
+            subtree.startsWith(".") -> name.endsWith(subtree)
+            else -> name == subtree || name.endsWith(".$subtree")
+        }
     }
 }
