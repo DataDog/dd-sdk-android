@@ -14,6 +14,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -167,11 +168,20 @@ internal class CapturedSnapshotDifferTest {
     }
 
     @Test
-    fun `M return null W diff { a persisting wireframe's content changed }`(forge: Forge) {
-        // Given
+    fun `M ignore it and diff layers normally W diff { a persisting wireframe's content changed }`(
+        @LongForgery fakeX: Long,
+        @LongForgery fakeY: Long,
+        @LongForgery fakeWidth: Long,
+        @LongForgery fakeHeight: Long,
+        forge: Forge
+    ) {
+        // Given: a wireframe's own content changing is delivered separately by
+        // DefaultCapturedTreeWireMapper#mapWireframeMutation - this differ only cares about layers,
+        // which are untouched here, so the result is the same all-unchanged mutation as if nothing
+        // had changed at all.
         val tree = forge.aCompositionTestTree()
         val changedWireframe = (tree.wireframe as CapturedWireframe.Shape).copy(
-            bounds = CapturedBounds(9, 9, 9, 9)
+            bounds = CapturedBounds(fakeX, fakeY, fakeWidth, fakeHeight)
         )
         val current = tree.snapshot.copy(wireframes = listOf(changedWireframe))
 
@@ -179,21 +189,29 @@ internal class CapturedSnapshotDifferTest {
         val mutation = CapturedSnapshotDiffer.diff(tree.snapshot, current)
 
         // Then
-        assertThat(mutation).isNull()
+        assertThat(mutation).isEqualTo(CapturedMutationSet(timestamp = tree.snapshot.timestamp, scope = tree.scope))
+        assertValidMutation(mutation, tree.snapshot)
     }
 
     @Test
-    fun `M return null W diff { a brand new wireframe appears }`(forge: Forge) {
-        // Given
+    fun `M emit a children update W diff { a brand new wireframe appears }`(
+        @LongForgery fakeX: Long,
+        @LongForgery fakeY: Long,
+        @LongForgery fakeWidth: Long,
+        @LongForgery fakeHeight: Long,
+        forge: Forge
+    ) {
+        // Given: the new wireframe's own definition is delivered separately by
+        // DefaultCapturedTreeWireMapper#mapWireframeMutation - this differ only needs to notice
+        // that the owning layer's children list changed.
         val tree = forge.aCompositionTestTree()
         val newWireframeIdentity = tree.factory.placeholderWireframe(tree.layer.identity)
         val newWireframe = CapturedWireframe.PrivacyPlaceholder(
             identity = newWireframeIdentity,
-            bounds = CapturedBounds(9, 9, 9, 9)
+            bounds = CapturedBounds(fakeX, fakeY, fakeWidth, fakeHeight)
         )
-        val layerWithNewChild = tree.layer.copy(
-            children = tree.layer.children + CapturedChild.Wireframe(newWireframeIdentity)
-        )
+        val newChildren = tree.layer.children + CapturedChild.Wireframe(newWireframeIdentity)
+        val layerWithNewChild = tree.layer.copy(children = newChildren)
         val current = tree.snapshot.copy(
             layers = listOf(layerWithNewChild),
             wireframes = tree.snapshot.wireframes + newWireframe
@@ -203,7 +221,11 @@ internal class CapturedSnapshotDifferTest {
         val mutation = CapturedSnapshotDiffer.diff(tree.snapshot, current)
 
         // Then
-        assertThat(mutation).isNull()
+        checkNotNull(mutation)
+        val update = (mutation.updates as CapturedChange.Set).value.single()
+        assertThat(update.identity).isEqualTo(tree.layer.identity)
+        assertThat(update.children).isEqualTo(CapturedChange.Set(newChildren))
+        assertValidMutation(mutation, tree.snapshot)
     }
 
     @Test

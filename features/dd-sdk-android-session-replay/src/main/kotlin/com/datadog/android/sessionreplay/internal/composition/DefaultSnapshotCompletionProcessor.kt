@@ -175,8 +175,8 @@ internal class DefaultSnapshotCompletionProcessor(
         applicationId == other.applicationId && sessionId == other.sessionId && viewId == other.viewId
 
     /** Only a full snapshot resets the periodic-checkpoint clock; a mutation cycle leaves it running. */
-    private fun lastFullSnapshotAtNs(record: MobileSegment.MobileRecord): Long =
-        if (record is MobileSegment.MobileRecord.MobileFullSnapshotRecord) {
+    private fun lastFullSnapshotAtNs(records: List<MobileSegment.MobileRecord>): Long =
+        if (records.any { it is MobileSegment.MobileRecord.MobileFullSnapshotRecord }) {
             timeProvider.getDeviceElapsedTimeNanos()
         } else {
             retained?.lastFullSnapshotAtNs ?: timeProvider.getDeviceElapsedTimeNanos()
@@ -186,18 +186,22 @@ internal class DefaultSnapshotCompletionProcessor(
     private fun resolveMapping(
         snapshot: CapturedFullSnapshot,
         currentOrientation: Int
-    ): CaptureWireMappingResult<MobileSegment.MobileRecord> {
-        val retainedState = retained ?: return wireMapper.mapFullSnapshot(snapshot)
+    ): CaptureWireMappingResult<List<MobileSegment.MobileRecord>> {
+        val retainedState = retained ?: return wireMapper.mapFullSnapshot(snapshot).asRecordList()
         val fullSnapshotRequired = retainedState.snapshot.scope != snapshot.scope ||
             currentOrientation != retainedState.orientation ||
             isTimeForFullSnapshot(retainedState)
-        if (fullSnapshotRequired) return wireMapper.mapFullSnapshot(snapshot)
+        if (fullSnapshotRequired) return wireMapper.mapFullSnapshot(snapshot).asRecordList()
 
         val mutation = CapturedSnapshotDiffer.diff(retainedState.snapshot, snapshot)
-            ?: return wireMapper.mapFullSnapshot(snapshot)
+            ?: return wireMapper.mapFullSnapshot(snapshot).asRecordList()
 
         return when (val mutationMapping = wireMapper.mapMutation(mutation, retainedState.snapshot)) {
-            is CaptureWireMappingResult.Success -> mutationMapping
+            is CaptureWireMappingResult.Success -> {
+                val records = mutableListOf<MobileSegment.MobileRecord>(mutationMapping.value)
+                wireMapper.mapWireframeMutation(retainedState.snapshot, snapshot)?.let(records::add)
+                CaptureWireMappingResult.Success(records)
+            }
             is CaptureWireMappingResult.Invalid -> {
                 val errorCodes = mutationMapping.failures.map { it.code }.distinct().sorted()
                 internalLogger.log(
@@ -209,9 +213,16 @@ internal class DefaultSnapshotCompletionProcessor(
                         VALIDATION_FAILURE_COUNT_PROPERTY to mutationMapping.failures.size
                     )
                 )
-                wireMapper.mapFullSnapshot(snapshot)
+                wireMapper.mapFullSnapshot(snapshot).asRecordList()
             }
         }
+    }
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // The successfully mapped record is non-null.
+    private fun <T : MobileSegment.MobileRecord> CaptureWireMappingResult<T>.asRecordList():
+        CaptureWireMappingResult<List<MobileSegment.MobileRecord>> = when (this) {
+        is CaptureWireMappingResult.Success -> CaptureWireMappingResult.Success(listOf(value))
+        is CaptureWireMappingResult.Invalid -> this
     }
 
     private fun isTimeForFullSnapshot(retainedState: RetainedSnapshotState): Boolean =
