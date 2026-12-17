@@ -11,6 +11,8 @@ import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsInvalidContextException
 import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags._FlagsInternalProxy
+import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
+import com.datadog.android.flags.internal.model.TelemetryDetailLevel
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.openfeature.internal.ContextUpdateOutcome
@@ -98,7 +100,7 @@ class DatadogFlagsProvider private constructor(
 
     private val contextUpdateAdmission = ContextUpdateAdmission(this)
     private val experimentationOptOutEnabled = _FlagsInternalProxy(flagsClient).isExperimentationOptOutEnabled()
-    private val evaluationTelemetryOptOutParameterEnabled =
+    private var evaluationTelemetryOptOutParameterEnabled =
         _FlagsInternalProxy(flagsClient).isEvaluationTelemetryOptOutParameterEnabled()
 
     private val exposureDecisions = ExposureDecisions()
@@ -350,7 +352,17 @@ class DatadogFlagsProvider private constructor(
             value = defaultValue,
             reason = ResolutionReason.ERROR.name,
             errorCode = OpenFeatureErrorCode.PROVIDER_NOT_READY,
-            errorMessage = "The current OpenFeature context is not ready."
+            errorMessage = "The current OpenFeature context is not ready.",
+            metadata = if (
+                evaluationTelemetryOptOutParameterEnabled &&
+                context?.getValue(EVALUATION_TELEMETRY_OPT_OUT) == Value.Boolean(true)
+            ) {
+                mapOf(
+                    DatadogEvaluationMetadata.EVALUATIONS_POLICY to TelemetryDetailLevel.ANONYMOUS.name
+                ).toEvaluationMetadata()
+            } else {
+                emptyMap<String, Any>().toEvaluationMetadata()
+            }
         )
     }
 
@@ -487,7 +499,12 @@ class DatadogFlagsProvider private constructor(
 
         internal fun wrap(
             flagsClient: FlagsClient,
-            internalLogger: InternalLogger
-        ): DatadogFlagsProvider = DatadogFlagsProvider(flagsClient, internalLogger)
+            internalLogger: InternalLogger,
+            evaluationTelemetryOptOutParameterEnabled: Boolean? = null
+        ): DatadogFlagsProvider = DatadogFlagsProvider(flagsClient, internalLogger).also { provider ->
+            evaluationTelemetryOptOutParameterEnabled?.let {
+                provider.evaluationTelemetryOptOutParameterEnabled = it
+            }
+        }
     }
 }

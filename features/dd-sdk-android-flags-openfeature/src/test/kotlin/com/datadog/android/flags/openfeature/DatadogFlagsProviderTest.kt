@@ -882,7 +882,14 @@ internal class DatadogFlagsProviderTest {
         val conversionStarted = CountDownLatch(1)
         val releaseConversion = CountDownLatch(1)
         val registrationCompleted = CountDownLatch(1)
+        provider = DatadogFlagsProvider.wrap(
+            mockFlagsClient,
+            mockInternalLogger,
+            evaluationTelemetryOptOutParameterEnabled = true
+        )
         whenever(mockDelayedContext.getTargetingKey()).thenReturn("second-subject")
+        whenever(mockDelayedContext.getValue("dd_evaluation_telemetry_opt_out"))
+            .thenReturn(Value.Boolean(true))
         whenever(mockDelayedContext.asMap()).thenAnswer {
             conversionStarted.countDown()
             check(releaseConversion.await(5, TimeUnit.SECONDS))
@@ -932,7 +939,7 @@ internal class DatadogFlagsProviderTest {
             assertThat(pendingDetails.reason).isEqualTo(ResolutionReason.ERROR.name)
             assertThat(pendingDetails.errorCode).isEqualTo(OpenFeatureErrorCode.PROVIDER_NOT_READY)
             val normalizedDetails = pendingDetails.toDatadogFlagEvaluationDetails(fallbackTimestampMs = 1_234)
-            assertThat(normalizedDetails.telemetryPolicy.evaluations).isEqualTo(TelemetryDetailLevel.PSEUDONYMOUS)
+            assertThat(normalizedDetails.telemetryPolicy.evaluations).isEqualTo(TelemetryDetailLevel.ANONYMOUS)
             assertThat(normalizedDetails.telemetryPolicy.exposures).isEqualTo(TelemetryDetailLevel.FULL)
             assertThat(normalizedDetails.evaluatedAtMs).isEqualTo(1_234)
             verify(mockFlagsClient, never()).resolve(flagKey, defaultValue)
