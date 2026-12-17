@@ -14,6 +14,7 @@ import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.core.internal.persistence.BatchId
 import com.datadog.android.core.internal.system.AndroidInfoProvider
+import com.datadog.android.internal.data.OrderedBatchUpload
 import com.datadog.android.internal.profiler.ExecutionTimer
 import com.datadog.android.internal.utils.safeGetThreadId
 import okhttp3.Call
@@ -107,6 +108,9 @@ internal class DataOkHttpUploader(
             attempts = executionContext.attemptNumber,
             requestId = request.id
         )
+        if (uploadStatus is UploadStatus.Success && requestFactory is OrderedBatchUpload) {
+            requestFactory.onBatchAccepted(batch.map { it.metadata })
+        }
         previousUploadStatus = uploadStatus
         return uploadStatus
     }

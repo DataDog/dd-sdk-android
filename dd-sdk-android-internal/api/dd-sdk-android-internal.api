@@ -116,6 +116,14 @@ public final class com/datadog/android/internal/collections/EvictingQueue : java
 	public fun toArray ([Ljava/lang/Object;)[Ljava/lang/Object;
 }
 
+public abstract interface class com/datadog/android/internal/data/BatchScopedEventWriter {
+	public abstract fun writeBatchScoped ([BLkotlin/jvm/functions/Function1;)Z
+}
+
+public abstract interface class com/datadog/android/internal/data/OrderedBatchUpload {
+	public abstract fun onBatchAccepted (Ljava/util/List;)V
+}
+
 public abstract interface class com/datadog/android/internal/data/PreferencesStorage {
 	public abstract fun clear ()V
 	public abstract fun getBoolean (Ljava/lang/String;Z)Z

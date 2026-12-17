@@ -13,8 +13,10 @@ import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.core.internal.persistence.file.FileOrchestrator
 import com.datadog.android.core.internal.persistence.file.FilePersistenceConfig
 import com.datadog.android.core.internal.persistence.file.FileReaderWriter
+import com.datadog.android.core.internal.persistence.file.batch.BatchFileOrchestrator
 import com.datadog.android.core.internal.persistence.file.batch.BatchFileReaderWriter
 import com.datadog.android.core.internal.storage.TelemetryAwareEventBatchWriter
+import com.datadog.android.internal.data.BatchScopedEventWriter
 import com.datadog.android.internal.telemetry.TelemetryContext
 import java.io.File
 import java.util.Locale
@@ -27,7 +29,7 @@ internal class FileEventBatchWriter(
     private val filePersistenceConfig: FilePersistenceConfig,
     private val batchWriteEventListener: BatchWriteEventListener,
     private val internalLogger: InternalLogger
-) : TelemetryAwareEventBatchWriter {
+) : TelemetryAwareEventBatchWriter, BatchScopedEventWriter {
 
     @WorkerThread
     override fun write(
@@ -83,6 +85,24 @@ internal class FileEventBatchWriter(
         } else {
             false
         }
+    }
+
+    @WorkerThread
+    @Suppress("ReturnCount")
+    override fun writeBatchScoped(data: ByteArray, metadataForBatch: (String) -> ByteArray?): Boolean {
+        val context = TelemetryContext(featureName = featureName)
+        if (!checkEventSize(data.size, context)) return false
+        val orchestrator = fileOrchestrator as? BatchFileOrchestrator ?: return false
+        var serializedEvent: ByteArray? = null
+        val file = orchestrator.getWritableFileForEvent { candidate ->
+            val metadata = metadataForBatch(candidate.absolutePath)
+            serializedEvent = metadata?.let { eventsWriter.serializeToBytes(RawBatchEvent(data, it), context) }
+            serializedEvent?.size?.toLong()
+        } ?: return false
+        val encoded = serializedEvent ?: return false
+        if (!eventsWriter.writeBinaryData(file, encoded, true, context)) return false
+        batchWriteEventListener.onWriteEvent(data.size.toLong())
+        return true
     }
 
     private fun checkEventSize(eventSize: Int, telemetryContext: TelemetryContext): Boolean {
