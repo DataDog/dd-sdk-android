@@ -11,7 +11,11 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.internal.utils.scheduleSafe
 import com.datadog.android.internal.profiling.ProfilerEvent
 import com.datadog.android.internal.profiling.ProfilerEvent.RumAnrEvent
+import com.datadog.android.internal.profiling.ProfilerEvent.RumLongTaskEvent
+import com.datadog.android.internal.profiling.ProfilerEvent.RumMemoryWarningEvent
 import com.datadog.android.internal.profiling.ProfilerEvent.RumOomErrorEvent
+import com.datadog.android.internal.profiling.ProfilerEvent.RumVitalEvent
+import com.datadog.android.internal.profiling.ProfilerEvent.TTIDNotTracked
 import com.datadog.android.internal.profiling.ProfilingRumContext
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.profiling.internal.ProfilingStartReason
@@ -251,13 +255,17 @@ internal class PendingTriggerProfileStorage(
     private fun ProfilerEvent.triggerType(): ProfilingStartReason? = when (this) {
         is RumAnrEvent -> ProfilingStartReason.ANR
         is RumOomErrorEvent -> ProfilingStartReason.OUT_OF_MEMORY
-        ProfilerEvent.TTIDNotTracked, is ProfilerEvent.RumLongTaskEvent, is ProfilerEvent.RumVitalEvent -> null
+        is RumMemoryWarningEvent,
+        TTIDNotTracked,
+        is RumLongTaskEvent,
+        is RumVitalEvent -> null
     }
 
     private fun ProfilerEvent.timestampMs(): Long = when (this) {
         is RumAnrEvent -> startMs
         is RumOomErrorEvent -> timestamp
-        ProfilerEvent.TTIDNotTracked, is ProfilerEvent.RumLongTaskEvent, is ProfilerEvent.RumVitalEvent -> 0L
+        is RumMemoryWarningEvent -> timestampMs
+        TTIDNotTracked, is RumLongTaskEvent, is RumVitalEvent -> 0L
     }
 
     internal interface Callback {
