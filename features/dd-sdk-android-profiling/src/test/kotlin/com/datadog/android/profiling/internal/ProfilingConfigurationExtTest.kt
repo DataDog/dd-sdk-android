@@ -209,6 +209,7 @@ internal class ProfilingConfigurationExtTest {
         assertThat(result.applicationLaunchSampleRate).isEqualTo(fakeAppLaunchRate)
         assertThat(result.continuousSampleRate).isEqualTo(fakeContinuousRate)
         assertThat(result.anrTriggerEnabled).isEqualTo(fakeAnrTriggerEnabled)
+        assertThat(result.heapAllocationEnabled).isEqualTo(testedConfiguration.heapAllocationEnabled)
     }
 
     // endregion

@@ -17,6 +17,8 @@ import com.datadog.android.core.sampling.DeterministicSampler
 import com.datadog.android.internal.sampling.DeterministicSampling
 import com.datadog.android.internal.sampling.SessionSamplingIdProvider
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.profiling.ProfilingConfiguration
+import com.datadog.android.profiling.internal.perfetto.ProfileType
 import com.datadog.android.profiling.internal.quota.QuotaResult
 import java.util.Locale
 import java.util.concurrent.ScheduledExecutorService
@@ -33,6 +35,8 @@ internal class ContinuousProfilingScheduler(
     private val sdkCore: FeatureSdkCore,
     private val timeProvider: TimeProvider,
     private val sampleRate: Float,
+    private val heapAllocationEnabled: Boolean = ProfilingConfiguration.DEFAULT_HEAP_ALLOCATION_ENABLED,
+    private val random: Random = Random.Default,
     private val onActiveWindowStarted: () -> Unit = {}
 ) {
 
@@ -254,15 +258,17 @@ internal class ContinuousProfilingScheduler(
                 scheduleCooldown(activeMs)
                 return
             }
+            val profileType = selectProfileType()
             onActiveWindowStarted()
             isActive = true
             state = State.ACTIVE
-            logToUser { LOG_ACTIVE_WINDOW_STARTED.format(Locale.US, activeMs) }
+            logToUser { LOG_ACTIVE_WINDOW_STARTED.format(Locale.US, activeMs, profileType.value) }
             profiler.start(
                 appContext = appContext,
                 startReason = ProfilingStartReason.CONTINUOUS,
                 additionalAttributes = emptyMap(),
-                durationMs = activeMs.toInt()
+                durationMs = activeMs.toInt(),
+                profileType = profileType
             )
         } else {
             logToUser { LOG_ACTIVE_WINDOW_SKIPPED }
@@ -272,6 +278,14 @@ internal class ContinuousProfilingScheduler(
         }
 
         scheduleActiveWindowEnd(activeMs)
+    }
+
+    private fun selectProfileType(): ProfileType {
+        return if (heapAllocationEnabled && random.nextBoolean()) {
+            ProfileType.HEAP_PROFILE
+        } else {
+            ProfileType.STACK_SAMPLING
+        }
     }
 
     private fun scheduleActiveWindowEnd(delayMs: Long) {
@@ -412,7 +426,7 @@ internal class ContinuousProfilingScheduler(
         internal const val LOG_LAUNCH_COMPLETE =
             "App launch profiling complete; starting first continuous cycle."
         internal const val LOG_ACTIVE_WINDOW_STARTED =
-            "Continuous profiling active window started (%sms)."
+            "Continuous profiling active window started (%sms, type=%s)."
         internal const val LOG_ACTIVE_WINDOW_SKIPPED =
             "Continuous profiling active window skipped (RUM session not sampled); cooldown still scheduled."
         internal const val LOG_ACTIVE_WINDOW_ENDED =

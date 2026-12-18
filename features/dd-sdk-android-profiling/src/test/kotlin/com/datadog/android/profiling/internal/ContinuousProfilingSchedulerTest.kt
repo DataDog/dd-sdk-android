@@ -13,6 +13,7 @@ import com.datadog.android.core.sampling.DeterministicSampler
 import com.datadog.android.internal.sampling.SessionSamplingIdProvider
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.profiling.forge.Configurator
+import com.datadog.android.profiling.internal.perfetto.ProfileType
 import com.datadog.android.profiling.internal.quota.QuotaResult
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -44,6 +45,7 @@ import java.util.UUID
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -157,7 +159,8 @@ internal class ContinuousProfilingSchedulerTest {
             appContext = eq(mockApplication),
             startReason = eq(ProfilingStartReason.CONTINUOUS),
             additionalAttributes = eq(emptyMap()),
-            durationMs = durationCaptor.capture()
+            durationMs = durationCaptor.capture(),
+            profileType = any()
         )
         val captured = durationCaptor.firstValue.toLong()
         val windowBase = ContinuousProfilingScheduler.CONTINUOUS_WINDOW_DURATION_MS
@@ -170,7 +173,7 @@ internal class ContinuousProfilingSchedulerTest {
         testedScheduler.start(launchProfilingActive = true)
 
         // Then
-        verify(mockProfiler, never()).start(any(), any(), any(), any())
+        verify(mockProfiler, never()).start(any(), any(), any(), any(), any())
         verifyNoInteractions(mockSchedulerExecutor)
     }
 
@@ -199,7 +202,7 @@ internal class ContinuousProfilingSchedulerTest {
         testedScheduler.start(launchProfilingActive = false)
 
         // Then
-        verify(mockProfiler, never()).start(any(), any(), any(), any())
+        verify(mockProfiler, never()).start(any(), any(), any(), any(), any())
     }
 
     @Test
@@ -240,7 +243,7 @@ internal class ContinuousProfilingSchedulerTest {
         testedScheduler.onAppLaunchProfilingComplete()
 
         // Then
-        verify(mockProfiler, never()).start(any(), any(), any(), any())
+        verify(mockProfiler, never()).start(any(), any(), any(), any(), any())
     }
 
     @Test
@@ -253,7 +256,7 @@ internal class ContinuousProfilingSchedulerTest {
         testedScheduler.onAppLaunchProfilingComplete()
 
         // Then — profiling must not start until the cooldown fires
-        verify(mockProfiler, never()).start(any(), any(), any(), any())
+        verify(mockProfiler, never()).start(any(), any(), any(), any(), any())
     }
 
     @Test
@@ -273,7 +276,8 @@ internal class ContinuousProfilingSchedulerTest {
             appContext = eq(mockApplication),
             startReason = eq(ProfilingStartReason.CONTINUOUS),
             additionalAttributes = eq(emptyMap()),
-            durationMs = any()
+            durationMs = any(),
+            profileType = any()
         )
     }
 
@@ -341,7 +345,7 @@ internal class ContinuousProfilingSchedulerTest {
         runnableCaptor.firstValue.run()
 
         // Then
-        verify(mockProfiler, never()).start(any(), any(), any(), any())
+        verify(mockProfiler, never()).start(any(), any(), any(), any(), any())
     }
 
     @Test
@@ -508,7 +512,7 @@ internal class ContinuousProfilingSchedulerTest {
         runnableCaptor.firstValue.run()
 
         // Then
-        verify(mockProfiler, never()).start(any(), any(), any(), any())
+        verify(mockProfiler, never()).start(any(), any(), any(), any(), any())
         assertThat(testedScheduler.state).isEqualTo(ContinuousProfilingScheduler.State.COOLDOWN)
         assertThat(testedScheduler.isActive).isFalse()
         assertThat(activeWindowStartedCount).isEqualTo(0)
@@ -539,7 +543,7 @@ internal class ContinuousProfilingSchedulerTest {
         runnableCaptor.firstValue.run()
 
         // Then — the window is skipped until the decision lands
-        verify(mockProfiler, never()).start(any(), any(), any(), any())
+        verify(mockProfiler, never()).start(any(), any(), any(), any(), any())
         assertThat(testedScheduler.state).isEqualTo(ContinuousProfilingScheduler.State.COOLDOWN)
         assertThat(testedScheduler.isActive).isFalse()
         assertThat(activeWindowStartedCount).isEqualTo(0)
@@ -573,7 +577,8 @@ internal class ContinuousProfilingSchedulerTest {
             appContext = eq(mockApplication),
             startReason = eq(ProfilingStartReason.CONTINUOUS),
             additionalAttributes = eq(emptyMap()),
-            durationMs = any()
+            durationMs = any(),
+            profileType = any()
         )
         assertThat(testedScheduler.isActive).isTrue()
     }
@@ -624,7 +629,8 @@ internal class ContinuousProfilingSchedulerTest {
             any(),
             any(),
             any(),
-            durationCaptor.capture()
+            durationCaptor.capture(),
+            any()
         )
         assertThat(durationCaptor.firstValue.toLong()).isBetween(
             (windowBase * 0.8).toLong(),
@@ -676,7 +682,7 @@ internal class ContinuousProfilingSchedulerTest {
         runnableCaptor.firstValue.run()
 
         // Then
-        verify(mockProfiler, never()).start(any(), any(), any(), any())
+        verify(mockProfiler, never()).start(any(), any(), any(), any(), any())
         verify(mockSchedulerExecutor).schedule(any<Runnable>(), any(), any<TimeUnit>())
     }
 
@@ -873,7 +879,7 @@ internal class ContinuousProfilingSchedulerTest {
 
         // Then
         assertThat(testedScheduler.state).isEqualTo(ContinuousProfilingScheduler.State.ACTIVE)
-        verify(mockProfiler, never()).start(any(), any(), any(), eq(0))
+        verify(mockProfiler, never()).start(any(), any(), any(), eq(0), any())
     }
 
     @Test
@@ -964,7 +970,7 @@ internal class ContinuousProfilingSchedulerTest {
         testedScheduler.onForeground()
 
         // Then
-        verify(mockProfiler, never()).start(any(), any(), any(), any())
+        verify(mockProfiler, never()).start(any(), any(), any(), any(), any())
         verify(mockSchedulerExecutor, never()).schedule(any<Runnable>(), any(), any())
     }
 
@@ -1020,6 +1026,183 @@ internal class ContinuousProfilingSchedulerTest {
 
         // Then
         assertThat(testedScheduler.state).isEqualTo(ContinuousProfilingScheduler.State.GRACE_PERIOD)
+    }
+
+    // region heap allocation profile type selection
+
+    @Test
+    fun `M always start stack sampling W active windows fire {heapAllocationEnabled false}`() {
+        // Given
+        var randomCalls = 0
+        val trackingRandom = object : Random() {
+            override fun nextBits(bitCount: Int): Int {
+                randomCalls++
+                return 0
+            }
+
+            override fun nextBoolean(): Boolean {
+                randomCalls++
+                return true
+            }
+        }
+        testedScheduler = ContinuousProfilingScheduler(
+            profiler = mockProfiler,
+            appContext = mockApplication,
+            sdkCore = mockSdkCore,
+            timeProvider = mockTimeProvider,
+            sampleRate = 100f,
+            heapAllocationEnabled = false,
+            random = trackingRandom,
+            onActiveWindowStarted = { activeWindowStartedCount++ }
+        ).apply {
+            lastQuotaResult = QuotaResult.FAIL_OPEN
+            onRumSessionRenewed(sessionId = fakeSessionId, rumSessionSampleRate = 100f)
+        }
+        val windowCount = 10
+
+        // When
+        runActiveWindows(windowCount)
+
+        // Then
+        val profileTypeCaptor = argumentCaptor<ProfileType>()
+        verify(mockProfiler, times(windowCount)).start(
+            appContext = eq(mockApplication),
+            startReason = eq(ProfilingStartReason.CONTINUOUS),
+            additionalAttributes = eq(emptyMap()),
+            durationMs = any(),
+            profileType = profileTypeCaptor.capture()
+        )
+        assertThat(profileTypeCaptor.allValues).containsOnly(ProfileType.STACK_SAMPLING)
+        assertThat(randomCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun `M start heap profile W active window fires {heapAllocationEnabled true, random true}`() {
+        // Given
+        val alwaysTrueRandom = fixedBooleanRandom(true)
+        testedScheduler = ContinuousProfilingScheduler(
+            profiler = mockProfiler,
+            appContext = mockApplication,
+            sdkCore = mockSdkCore,
+            timeProvider = mockTimeProvider,
+            sampleRate = 100f,
+            heapAllocationEnabled = true,
+            random = alwaysTrueRandom,
+            onActiveWindowStarted = { activeWindowStartedCount++ }
+        ).apply {
+            lastQuotaResult = QuotaResult.FAIL_OPEN
+            onRumSessionRenewed(sessionId = fakeSessionId, rumSessionSampleRate = 100f)
+        }
+
+        // When
+        runActiveWindows(1)
+
+        // Then
+        verify(mockProfiler).start(
+            appContext = eq(mockApplication),
+            startReason = eq(ProfilingStartReason.CONTINUOUS),
+            additionalAttributes = eq(emptyMap()),
+            durationMs = any(),
+            profileType = eq(ProfileType.HEAP_PROFILE)
+        )
+    }
+
+    @Test
+    fun `M start stack sampling W active window fires {heapAllocationEnabled true, random false}`() {
+        // Given
+        val alwaysFalseRandom = fixedBooleanRandom(false)
+        testedScheduler = ContinuousProfilingScheduler(
+            profiler = mockProfiler,
+            appContext = mockApplication,
+            sdkCore = mockSdkCore,
+            timeProvider = mockTimeProvider,
+            sampleRate = 100f,
+            heapAllocationEnabled = true,
+            random = alwaysFalseRandom,
+            onActiveWindowStarted = { activeWindowStartedCount++ }
+        ).apply {
+            lastQuotaResult = QuotaResult.FAIL_OPEN
+            onRumSessionRenewed(sessionId = fakeSessionId, rumSessionSampleRate = 100f)
+        }
+
+        // When
+        runActiveWindows(1)
+
+        // Then
+        verify(mockProfiler).start(
+            appContext = eq(mockApplication),
+            startReason = eq(ProfilingStartReason.CONTINUOUS),
+            additionalAttributes = eq(emptyMap()),
+            durationMs = any(),
+            profileType = eq(ProfileType.STACK_SAMPLING)
+        )
+    }
+
+    @Test
+    fun `M randomize 50-50 per active window W multiple cycles run {heapAllocationEnabled true}`() {
+        // Given
+        val seed = 42L
+        val windowCount = 200
+        val expectedSequence = Random(seed).let { reference ->
+            List(windowCount) {
+                if (reference.nextBoolean()) ProfileType.HEAP_PROFILE else ProfileType.STACK_SAMPLING
+            }
+        }
+        testedScheduler = ContinuousProfilingScheduler(
+            profiler = mockProfiler,
+            appContext = mockApplication,
+            sdkCore = mockSdkCore,
+            timeProvider = mockTimeProvider,
+            sampleRate = 100f,
+            heapAllocationEnabled = true,
+            random = Random(seed),
+            onActiveWindowStarted = { activeWindowStartedCount++ }
+        ).apply {
+            lastQuotaResult = QuotaResult.FAIL_OPEN
+            onRumSessionRenewed(sessionId = fakeSessionId, rumSessionSampleRate = 100f)
+        }
+
+        // When
+        runActiveWindows(windowCount)
+
+        // Then
+        val profileTypeCaptor = argumentCaptor<ProfileType>()
+        verify(mockProfiler, times(windowCount)).start(
+            appContext = eq(mockApplication),
+            startReason = eq(ProfilingStartReason.CONTINUOUS),
+            additionalAttributes = eq(emptyMap()),
+            durationMs = any(),
+            profileType = profileTypeCaptor.capture()
+        )
+        assertThat(profileTypeCaptor.allValues).isEqualTo(expectedSequence)
+        val heapCount = profileTypeCaptor.allValues.count { it == ProfileType.HEAP_PROFILE }
+        assertThat(heapCount).isBetween(75, 125)
+    }
+
+    // endregion
+
+    private fun runActiveWindows(count: Int) {
+        val scheduledRunnables = mutableListOf<Runnable>()
+        whenever(
+            mockSchedulerExecutor.schedule(any<Runnable>(), any(), any<TimeUnit>())
+        ) doAnswer { invocation ->
+            scheduledRunnables.add(invocation.getArgument(0))
+            mockFuture
+        }
+        testedScheduler.start(launchProfilingActive = false)
+        repeat(count) {
+            // Fire cooldown end -> starts active window and schedules active window end.
+            scheduledRunnables.removeLast().run()
+            // Fire active window end -> schedules next cooldown.
+            scheduledRunnables.removeLast().run()
+        }
+    }
+
+    private fun fixedBooleanRandom(value: Boolean): Random {
+        return object : Random() {
+            override fun nextBits(bitCount: Int): Int = if (value) -1 else 0
+            override fun nextBoolean(): Boolean = value
+        }
     }
 
     private fun openActiveWindow() {

@@ -16,7 +16,8 @@ import com.datadog.android.profiling.internal.ProfilingStartReason
 internal enum class ProfileType(val value: String) {
     STACK_SAMPLING("stack_sampling"),
     SYSTEM_TRACE("system_trace"),
-    HEAP_HISTOGRAM("heap_histogram")
+    HEAP_HISTOGRAM("heap_histogram"),
+    HEAP_PROFILE("heap_profile")
 }
 
 /**

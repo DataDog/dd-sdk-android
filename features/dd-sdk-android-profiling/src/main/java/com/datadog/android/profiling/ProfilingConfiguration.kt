@@ -19,7 +19,8 @@ data class ProfilingConfiguration internal constructor(
     internal val applicationLaunchSampleRate: Float,
     internal val continuousSampleRate: Float,
     internal val anrTriggerEnabled: Boolean,
-    internal val oomTriggerEnabled: Boolean
+    internal val oomTriggerEnabled: Boolean,
+    internal val heapAllocationEnabled: Boolean
 ) {
 
     /**
@@ -32,6 +33,7 @@ data class ProfilingConfiguration internal constructor(
         private var continuousSampleRate: Float = DEFAULT_CONTINUOUS_SAMPLE_RATE
         private var anrTriggerEnabled: Boolean = DEFAULT_ANR_TRIGGER_ENABLED
         private var oomTriggerEnabled: Boolean = DEFAULT_OOM_TRIGGER_ENABLED
+        private var heapAllocationEnabled: Boolean = DEFAULT_HEAP_ALLOCATION_ENABLED
 
         /**
          * Sets the sampling rate for Application Launch profiling. It will be applied on the next application launch.
@@ -100,6 +102,22 @@ data class ProfilingConfiguration internal constructor(
         }
 
         /**
+         * Enables or disables collecting Java/Kotlin heap allocation profiles during continuous
+         * profiling.
+         *
+         * When enabled (default), each continuous profiling active window randomly selects 50/50
+         * between Java/Kotlin heap allocation profiling and CPU stack-sampling profiling. When
+         * disabled, continuous profiling collects CPU stack samples only.
+         *
+         * @param enabled `true` to enable Java/Kotlin heap allocation profiling (default),
+         * `false` to disable it.
+         */
+        fun enableHeapAllocation(enabled: Boolean): Builder {
+            this.heapAllocationEnabled = enabled
+            return this
+        }
+
+        /**
          * Builds a [ProfilingConfiguration] based on the current state of this Builder.
          */
         fun build(): ProfilingConfiguration {
@@ -108,7 +126,8 @@ data class ProfilingConfiguration internal constructor(
                 applicationLaunchSampleRate = applicationLaunchSampleRate,
                 continuousSampleRate = continuousSampleRate,
                 anrTriggerEnabled = anrTriggerEnabled,
-                oomTriggerEnabled = oomTriggerEnabled
+                oomTriggerEnabled = oomTriggerEnabled,
+                heapAllocationEnabled = heapAllocationEnabled
             )
         }
     }
@@ -133,6 +152,12 @@ data class ProfilingConfiguration internal constructor(
          * making this an opt-out capability.
          */
         internal const val DEFAULT_OOM_TRIGGER_ENABLED: Boolean = true
+
+        /**
+         * Heap allocation profiling is enabled by default during continuous profiling,
+         * making this an opt-out capability.
+         */
+        internal const val DEFAULT_HEAP_ALLOCATION_ENABLED: Boolean = true
 
         /**
          * A default configuration for the Profiling feature.

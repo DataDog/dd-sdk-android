@@ -187,7 +187,7 @@ class ProfilingTest {
         // Given
         val fakeError = IllegalStateException(fakeMessage)
         val mockProfiler = mock<Profiler> {
-            on { start(any(), any(), any(), any()) } doThrow fakeError
+            on { start(any(), any(), any(), any(), any()) } doThrow fakeError
         }
         Profiling.profiler = mockProfiler
         Profiling.isProfilerInitialized.set(true)

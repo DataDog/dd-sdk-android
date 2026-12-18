@@ -10,6 +10,7 @@ internal sealed class ProfilingTelemetryEvent {
 
     data class SessionEnd(
         val startReason: String,
+        val profileType: String,
         val appStartInfo: String?,
         val errorCode: Int,
         val errorMessage: String?,
@@ -18,7 +19,7 @@ internal sealed class ProfilingTelemetryEvent {
         val resultCallbackDelayMs: Long,
         val stopReason: String,
         val bufferSizeKb: Int,
-        val samplingFrequencyHz: Int,
+        val samplingFrequencyHz: Int?,
         // Only set when the trace was checked for stack samples.
         val hasNoStackSamples: Boolean? = null
     ) : ProfilingTelemetryEvent()

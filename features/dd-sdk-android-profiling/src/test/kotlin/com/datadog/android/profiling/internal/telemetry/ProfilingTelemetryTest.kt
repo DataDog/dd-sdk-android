@@ -11,6 +11,7 @@ import android.os.ProfilingTrigger
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.metrics.MethodCallSamplingRate
 import com.datadog.android.profiling.internal.ProfilingStartReason
+import com.datadog.android.profiling.internal.perfetto.ProfileType
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
@@ -67,6 +68,7 @@ internal class ProfilingTelemetryTest {
         testedTelemetry.internalLogger = mockLogger
         val event = ProfilingTelemetryEvent.SessionEnd(
             startReason = ProfilingStartReason.APPLICATION_LAUNCH.value,
+            profileType = ProfileType.STACK_SAMPLING.value,
             appStartInfo = null,
             errorCode = fakeErrorCode,
             errorMessage = fakeErrorMessage,
@@ -89,6 +91,7 @@ internal class ProfilingTelemetryTest {
             ProfilingTelemetry.KEY_PROFILING_SESSION to mapOf(
                 ProfilingTelemetry.KEY_ERROR_CODE to fakeErrorCode,
                 ProfilingTelemetry.KEY_START_REASON to ProfilingStartReason.APPLICATION_LAUNCH.value,
+                ProfilingTelemetry.KEY_PROFILE_TYPE to ProfileType.STACK_SAMPLING.value,
                 ProfilingTelemetry.KEY_DURATION to fakeDuration,
                 ProfilingTelemetry.KEY_CALLBACK_DELAY to 0L,
                 ProfilingTelemetry.KEY_ERROR_MESSAGE to fakeErrorMessage,
@@ -100,6 +103,61 @@ internal class ProfilingTelemetryTest {
             ProfilingTelemetry.KEY_PROFILING_CONFIG to mapOf<String, Any>(
                 ProfilingTelemetry.KEY_BUFFER_SIZE to 5120,
                 ProfilingTelemetry.KEY_SAMPLING_FREQUENCY to 201,
+                ProfilingTelemetry.KEY_PROFILING_PACKAGE_VERSION_CODE to fakeProfilingPackageVersionCode
+            )
+        )
+        verify(mockLogger).logMetric(
+            messageCaptor.capture(),
+            eq(expectedProps),
+            eq(MethodCallSamplingRate.ALL.rate),
+            isNull()
+        )
+        assertThat(messageCaptor.firstValue.invoke())
+            .isEqualTo(ProfilingTelemetry.TELEMETRY_MSG_PROFILING_SESSION)
+    }
+
+    @Test
+    fun `M omit sampling frequency from SessionEnd W report() {samplingFrequencyHz null}`(
+        @LongForgery(min = 0L) fakeDuration: Long
+    ) {
+        // Given
+        testedTelemetry.internalLogger = mockLogger
+        val event = ProfilingTelemetryEvent.SessionEnd(
+            startReason = ProfilingStartReason.CONTINUOUS.value,
+            profileType = ProfileType.HEAP_PROFILE.value,
+            appStartInfo = null,
+            errorCode = ProfilingResult.ERROR_NONE,
+            errorMessage = null,
+            fileSize = 0L,
+            durationMs = fakeDuration,
+            resultCallbackDelayMs = 0L,
+            stopReason = ProfilingTelemetry.STOPPED_REASON_TIMEOUT,
+            bufferSizeKb = 5120,
+            samplingFrequencyHz = null,
+            hasNoStackSamples = null
+        )
+
+        // When
+        testedTelemetry.report(event)
+
+        // Then
+        val messageCaptor = argumentCaptor<() -> String>()
+        val expectedProps = mapOf(
+            ProfilingTelemetry.KEY_METRIC_TYPE to ProfilingTelemetry.METRIC_TYPE_PROFILING_SESSION,
+            ProfilingTelemetry.KEY_PROFILING_SESSION to mapOf(
+                ProfilingTelemetry.KEY_ERROR_CODE to ProfilingResult.ERROR_NONE,
+                ProfilingTelemetry.KEY_START_REASON to ProfilingStartReason.CONTINUOUS.value,
+                ProfilingTelemetry.KEY_PROFILE_TYPE to ProfileType.HEAP_PROFILE.value,
+                ProfilingTelemetry.KEY_DURATION to fakeDuration,
+                ProfilingTelemetry.KEY_CALLBACK_DELAY to 0L,
+                ProfilingTelemetry.KEY_ERROR_MESSAGE to null,
+                ProfilingTelemetry.KEY_FILE_SIZE to 0L,
+                ProfilingTelemetry.KEY_STOPPED_REASON to ProfilingTelemetry.STOPPED_REASON_TIMEOUT,
+                ProfilingTelemetry.KEY_APP_START_INFO to null,
+                ProfilingTelemetry.KEY_NO_STACK_SAMPLES to null
+            ),
+            ProfilingTelemetry.KEY_PROFILING_CONFIG to mapOf<String, Any>(
+                ProfilingTelemetry.KEY_BUFFER_SIZE to 5120,
                 ProfilingTelemetry.KEY_PROFILING_PACKAGE_VERSION_CODE to fakeProfilingPackageVersionCode
             )
         )
