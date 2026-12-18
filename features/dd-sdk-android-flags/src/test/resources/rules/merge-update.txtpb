@@ -1,0 +1,17 @@
+# A second configuration that `RulesConfigurationDecoderTest` appends to `all-fields.binpb`. Protobuf decodes
+# concatenated messages as one merged message. To regenerate `merge-update.binpb`, run from
+# `features/dd-sdk-android-flags`:
+#
+#   protoc --proto_path=protos --encode=datadog.ffe.flagging.ufc.v1.FlagsConfiguration ufc.proto \
+#     < src/test/resources/rules/merge-update.txtpb > src/test/resources/rules/merge-update.binpb
+
+created_at { nanos: 5 }
+environment_name: "production"
+strings: "extra"
+evaluator_params {}
+conditions { numeric { comparand: 1.5 } }
+
+flags {
+  key: "all-variations"
+  value { minimum_feature_level: 9 }
+}

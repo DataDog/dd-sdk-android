@@ -108,6 +108,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.isNull
@@ -124,10 +125,13 @@ import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
@@ -3447,21 +3451,27 @@ internal class DatadogRumMonitorTest {
     }
 
     @Test
-    fun `M not update feature context W handleEvent() { event processing failed }`(
-        @Forgery fakeRumEvent: RumRawEvent
+    fun `M clear feature context W handleEvent() { event processing failed }`(
+        @Forgery fakeTime: Time,
+        forge: Forge
     ) {
         // Given
-        val mockFeatureScope = mock<FeatureScope>()
-        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn mockFeatureScope
-        whenever(mockExecutorService.submit(any<Callable<RumContext>>())) doAnswer {
-            mock<Future<RumContext>>().apply { whenever(get()) doReturn null }
+        whenever(mockExecutorService.submit(any<Callable<RumContext?>>())) doAnswer {
+            mock<Future<RumContext?>>().apply {
+                whenever(get()) doThrow ExecutionException(forge.aThrowable())
+            }
         }
 
         // When
-        testedMonitor.handleEvent(fakeRumEvent)
+        testedMonitor.handleEvent(RumRawEvent.StopSession(fakeTime))
 
         // Then
-        verify(mockSdkCore, never()).updateFeatureContext(eq(Feature.RUM_FEATURE_NAME), any(), any())
+        argumentCaptor<(MutableMap<String, Any?>) -> Unit> {
+            verify(mockSdkCore).updateFeatureContext(eq(Feature.RUM_FEATURE_NAME), any(), capture())
+            val acc = mutableMapOf<String, Any?>("stale_key" to "stale_value")
+            firstValue.invoke(acc)
+            assertThat(acc).isEmpty()
+        }
     }
 
     @Test
@@ -3484,6 +3494,39 @@ internal class DatadogRumMonitorTest {
             firstValue.invoke(acc)
             assertThat(acc).isEmpty()
         }
+    }
+
+    @Test
+    fun `M not update feature context W handleEvent() { task dropped under backpressure }`(
+        @Forgery fakeTime: Time
+    ) {
+        // Given
+        whenever(mockExecutorService.submit(any<Callable<RumContext?>>())) doAnswer {
+            mock<Future<RumContext?>>().apply {
+                whenever(get()) doThrow CancellationException()
+                whenever(isCancelled) doReturn true
+            }
+        }
+
+        // When
+        testedMonitor.handleEvent(RumRawEvent.StopSession(fakeTime))
+
+        // Then
+        verify(mockSdkCore, never()).updateFeatureContext(eq(Feature.RUM_FEATURE_NAME), any(), any())
+    }
+
+    @Test
+    fun `M not update feature context W handleEvent() { task rejected }`(
+        @Forgery fakeTime: Time
+    ) {
+        // Given
+        whenever(mockExecutorService.submit(any<Callable<RumContext?>>())) doThrow RejectedExecutionException()
+
+        // When
+        testedMonitor.handleEvent(RumRawEvent.StopSession(fakeTime))
+
+        // Then
+        verify(mockSdkCore, never()).updateFeatureContext(eq(Feature.RUM_FEATURE_NAME), any(), any())
     }
 
     // endregion
