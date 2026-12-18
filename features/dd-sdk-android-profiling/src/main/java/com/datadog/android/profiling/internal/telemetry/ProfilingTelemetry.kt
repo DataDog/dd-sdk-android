@@ -73,6 +73,7 @@ internal class ProfilingTelemetry {
                 KEY_PROFILING_SESSION to mapOf(
                     KEY_ERROR_CODE to event.errorCode,
                     KEY_START_REASON to event.startReason,
+                    KEY_PROFILE_TYPE to event.profileType,
                     KEY_DURATION to event.durationMs,
                     KEY_CALLBACK_DELAY to event.resultCallbackDelayMs,
                     KEY_ERROR_MESSAGE to event.errorMessage,
@@ -128,6 +129,7 @@ internal class ProfilingTelemetry {
         internal const val KEY_ERROR_MESSAGE = "error_message"
         internal const val KEY_FILE_SIZE = "file_size"
         internal const val KEY_START_REASON = "start_reason"
+        internal const val KEY_PROFILE_TYPE = "profile_type"
         internal const val KEY_DURATION = "duration"
         internal const val KEY_CALLBACK_DELAY = "callback_delay_ms"
         internal const val KEY_PROFILING_PACKAGE_VERSION_CODE = "profiling_package_version_code"

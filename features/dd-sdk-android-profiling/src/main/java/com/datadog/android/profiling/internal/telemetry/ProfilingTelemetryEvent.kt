@@ -10,6 +10,7 @@ internal sealed class ProfilingTelemetryEvent {
 
     data class SessionEnd(
         val startReason: String,
+        val profileType: String,
         val appStartInfo: String?,
         val errorCode: Int,
         val errorMessage: String?,

@@ -364,6 +364,7 @@ internal class ProfilingFeatureTest {
         profilingTelemetry.report(
             ProfilingTelemetryEvent.SessionEnd(
                 startReason = ProfilingStartReason.APPLICATION_LAUNCH.value,
+                profileType = ProfileType.STACK_SAMPLING.value,
                 appStartInfo = null,
                 errorCode = fakeErrorCode,
                 errorMessage = fakeErrorMessage,

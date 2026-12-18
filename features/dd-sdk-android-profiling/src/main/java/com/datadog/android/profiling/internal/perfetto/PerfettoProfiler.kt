@@ -175,6 +175,7 @@ internal class PerfettoProfiler(
             profilingTelemetry.report(
                 ProfilingTelemetryEvent.SessionEnd(
                     startReason = profilingStartReason.value,
+                    profileType = profileType.value,
                     appStartInfo = profilingAppStartInfo,
                     errorCode = result.errorCode,
                     errorMessage = result.errorMessage,

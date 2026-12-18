@@ -11,6 +11,7 @@ import android.os.ProfilingTrigger
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.metrics.MethodCallSamplingRate
 import com.datadog.android.profiling.internal.ProfilingStartReason
+import com.datadog.android.profiling.internal.perfetto.ProfileType
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
@@ -67,6 +68,7 @@ internal class ProfilingTelemetryTest {
         testedTelemetry.internalLogger = mockLogger
         val event = ProfilingTelemetryEvent.SessionEnd(
             startReason = ProfilingStartReason.APPLICATION_LAUNCH.value,
+            profileType = ProfileType.STACK_SAMPLING.value,
             appStartInfo = null,
             errorCode = fakeErrorCode,
             errorMessage = fakeErrorMessage,
@@ -89,6 +91,7 @@ internal class ProfilingTelemetryTest {
             ProfilingTelemetry.KEY_PROFILING_SESSION to mapOf(
                 ProfilingTelemetry.KEY_ERROR_CODE to fakeErrorCode,
                 ProfilingTelemetry.KEY_START_REASON to ProfilingStartReason.APPLICATION_LAUNCH.value,
+                ProfilingTelemetry.KEY_PROFILE_TYPE to ProfileType.STACK_SAMPLING.value,
                 ProfilingTelemetry.KEY_DURATION to fakeDuration,
                 ProfilingTelemetry.KEY_CALLBACK_DELAY to 0L,
                 ProfilingTelemetry.KEY_ERROR_MESSAGE to fakeErrorMessage,
@@ -121,6 +124,7 @@ internal class ProfilingTelemetryTest {
         testedTelemetry.internalLogger = mockLogger
         val event = ProfilingTelemetryEvent.SessionEnd(
             startReason = ProfilingStartReason.CONTINUOUS.value,
+            profileType = ProfileType.HEAP_PROFILE.value,
             appStartInfo = null,
             errorCode = ProfilingResult.ERROR_NONE,
             errorMessage = null,
@@ -143,6 +147,7 @@ internal class ProfilingTelemetryTest {
             ProfilingTelemetry.KEY_PROFILING_SESSION to mapOf(
                 ProfilingTelemetry.KEY_ERROR_CODE to ProfilingResult.ERROR_NONE,
                 ProfilingTelemetry.KEY_START_REASON to ProfilingStartReason.CONTINUOUS.value,
+                ProfilingTelemetry.KEY_PROFILE_TYPE to ProfileType.HEAP_PROFILE.value,
                 ProfilingTelemetry.KEY_DURATION to fakeDuration,
                 ProfilingTelemetry.KEY_CALLBACK_DELAY to 0L,
                 ProfilingTelemetry.KEY_ERROR_MESSAGE to null,

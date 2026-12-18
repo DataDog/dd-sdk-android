@@ -282,6 +282,7 @@ internal class PerfettoProfilerTest {
                 "error_code" to ProfilingResult.ERROR_NONE,
                 "error_message" to fakeErrorMessage,
                 "start_reason" to ProfilingStartReason.APPLICATION_LAUNCH.value,
+                "profile_type" to ProfileType.STACK_SAMPLING.value,
                 "duration" to fakeDuration,
                 "callback_delay_ms" to 0L,
                 "file_size" to 0L,
@@ -345,6 +346,7 @@ internal class PerfettoProfilerTest {
             "profiling_session" to mapOf(
                 "error_code" to fakeErrorCode,
                 "start_reason" to ProfilingStartReason.APPLICATION_LAUNCH.value,
+                "profile_type" to ProfileType.STACK_SAMPLING.value,
                 "duration" to fakeDuration,
                 "callback_delay_ms" to 0L,
                 "error_message" to fakeErrorMessage,
@@ -409,6 +411,7 @@ internal class PerfettoProfilerTest {
             "profiling_session" to mapOf(
                 "error_code" to ProfilingResult.ERROR_FAILED_PROFILING_IN_PROGRESS,
                 "start_reason" to ProfilingStartReason.APPLICATION_LAUNCH.value,
+                "profile_type" to ProfileType.STACK_SAMPLING.value,
                 "duration" to fakeDuration,
                 "callback_delay_ms" to 0L,
                 "error_message" to fakeErrorMessage,
@@ -862,6 +865,7 @@ internal class PerfettoProfilerTest {
             "profiling_session" to mapOf(
                 "error_code" to ProfilingResult.ERROR_NONE,
                 "start_reason" to ProfilingStartReason.APPLICATION_LAUNCH.value,
+                "profile_type" to ProfileType.STACK_SAMPLING.value,
                 "duration" to fakeDuration,
                 "callback_delay_ms" to 0L,
                 "error_message" to null,
@@ -927,6 +931,7 @@ internal class PerfettoProfilerTest {
             "profiling_session" to mapOf(
                 "error_code" to ProfilingResult.ERROR_NONE,
                 "start_reason" to fakeStartReason.value,
+                "profile_type" to ProfileType.STACK_SAMPLING.value,
                 "duration" to fakeDuration,
                 "callback_delay_ms" to 0L,
                 "error_message" to null,
@@ -996,6 +1001,7 @@ internal class PerfettoProfilerTest {
                 "error_code" to ProfilingResult.ERROR_NONE,
                 "error_message" to fakeErrorMessage,
                 "start_reason" to ProfilingStartReason.APPLICATION_LAUNCH.value,
+                "profile_type" to ProfileType.STACK_SAMPLING.value,
                 "duration" to fakeStopDelta,
                 "callback_delay_ms" to fakeCallbackDelta,
                 "file_size" to 0L,
@@ -1089,6 +1095,7 @@ internal class PerfettoProfilerTest {
                 "error_code" to ProfilingResult.ERROR_NONE,
                 "error_message" to null,
                 "start_reason" to ProfilingStartReason.CONTINUOUS.value,
+                "profile_type" to ProfileType.STACK_SAMPLING.value,
                 "duration" to fakeDuration2,
                 "callback_delay_ms" to 0L,
                 "file_size" to 0L,
@@ -1630,6 +1637,7 @@ internal class PerfettoProfilerTest {
         )
         val sessionProps = propertiesCaptor.firstValue[ProfilingTelemetry.KEY_PROFILING_SESSION] as Map<*, *>
         val configProps = propertiesCaptor.firstValue[ProfilingTelemetry.KEY_PROFILING_CONFIG] as Map<*, *>
+        assertThat(sessionProps[ProfilingTelemetry.KEY_PROFILE_TYPE]).isEqualTo(ProfileType.HEAP_PROFILE.value)
         assertThat(sessionProps[ProfilingTelemetry.KEY_NO_STACK_SAMPLES]).isNull()
         assertThat(configProps.keys).doesNotContain(ProfilingTelemetry.KEY_SAMPLING_FREQUENCY)
     }
@@ -1691,7 +1699,9 @@ internal class PerfettoProfilerTest {
             eq(MethodCallSamplingRate.ALL.rate),
             isNull()
         )
+        val sessionProps = propertiesCaptor.firstValue[ProfilingTelemetry.KEY_PROFILING_SESSION] as Map<*, *>
         val configProps = propertiesCaptor.firstValue[ProfilingTelemetry.KEY_PROFILING_CONFIG] as Map<*, *>
+        assertThat(sessionProps[ProfilingTelemetry.KEY_PROFILE_TYPE]).isEqualTo(ProfileType.HEAP_PROFILE.value)
         assertThat(configProps.keys).doesNotContain(ProfilingTelemetry.KEY_SAMPLING_FREQUENCY)
     }
 
