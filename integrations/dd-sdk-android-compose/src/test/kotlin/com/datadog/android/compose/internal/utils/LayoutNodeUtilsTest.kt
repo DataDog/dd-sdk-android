@@ -3,7 +3,7 @@
  * This product includes software developed at Datadog (https://www.datadoghq.com/).
  * Copyright 2016-Present Datadog, Inc.
  */
-@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+@file:Suppress("INVISIBLE_REFERENCE")
 
 package com.datadog.android.compose.internal.utils
 
@@ -15,21 +15,24 @@ import androidx.compose.foundation.selection.SelectableElement
 import androidx.compose.foundation.selection.ToggleableElement
 import androidx.compose.foundation.selection.TriStateToggleableElement
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.node.LayoutNode
-import androidx.compose.ui.node.LayoutNodeLayoutDelegate
 import androidx.compose.ui.node.NodeCoordinator
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsModifier
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.IntSize
 import com.datadog.android.Datadog
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.compose.DatadogSemanticsPropertyKey
+import com.datadog.android.utils.verifyLog
 import com.datadog.tools.unit.forge.BaseConfigurator
 import com.datadog.tools.unit.getFieldValue
 import com.datadog.tools.unit.getStaticValue
@@ -39,32 +42,25 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
-import org.mockito.ArgumentMatchers.isA
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.kotlin.any
-import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.never
-import org.mockito.kotlin.same
-import org.mockito.kotlin.spy
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.stream.Stream
 
-// Keep explicit LayoutNode types on helper results: KGP 2.2.10 otherwise emits
-// error.NonExistentClass casts for this suppressed internal Compose type.
 @Extensions(
     ExtendWith(
         MockitoExtension::class,
@@ -73,9 +69,9 @@ import java.util.stream.Stream
 )
 @ForgeConfiguration(value = BaseConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-class LayoutNodeUtilsTest {
+internal class LayoutNodeUtilsTest {
 
-    private val testedLayoutNodeUtils = spy(LayoutNodeUtils())
+    private val testedLayoutNodeUtils = LayoutNodeUtils()
 
     @Mock
     lateinit var mockSdkCore: FeatureSdkCore
@@ -106,7 +102,7 @@ class LayoutNodeUtilsTest {
         val fakeTagName = forge.aString()
         val isClickable = forge.aBool()
         val isScrollable = forge.aBool()
-        val mockNode: LayoutNode = mockLegacyLayoutNode(
+        val mockNode = mockLegacyLayoutInfo(
             fakeTagName,
             isClickable,
             isScrollable
@@ -136,7 +132,7 @@ class LayoutNodeUtilsTest {
         @StringForgery fakeTagName: String
     ) {
         // Given
-        val mockNode: LayoutNode = mockLayoutNodeWithModifiers(fakeTagName, testCase.modifier)
+        val mockNode = mockLayoutInfoWithModifiers(fakeTagName, testCase.modifier)
 
         // When
         val result = testedLayoutNodeUtils.resolveLayoutNode(mockNode)
@@ -159,7 +155,7 @@ class LayoutNodeUtilsTest {
         @StringForgery fakeTagName: String
     ) {
         // Given
-        val mockNode: LayoutNode = mockLayoutNodeWithModifiers(fakeTagName, testCase.modifier)
+        val mockNode = mockLayoutInfoWithModifiers(fakeTagName, testCase.modifier)
 
         // When
         val result = testedLayoutNodeUtils.resolveLayoutNode(mockNode)
@@ -176,10 +172,11 @@ class LayoutNodeUtilsTest {
     // region Error Handling
 
     @Test
-    fun `M log WARN to telemetry W resolveLayoutNode() {getModifierInfo throws}`() {
+    fun `M log WARN to telemetry W resolveLayoutNode() {getModifierInfo throws}`(
+        @Mock mockNode: LayoutInfo
+    ) {
         // Given
         val exception = RuntimeException("test exception")
-        val mockNode = mock<LayoutNode>()
         whenever(mockNode.getModifierInfo()).thenThrow(exception)
 
         // When
@@ -187,333 +184,261 @@ class LayoutNodeUtilsTest {
 
         // Then
         assertThat(result).isNull()
-        argumentCaptor<() -> String> {
-            verify(mockInternalLogger).log(
-                eq(InternalLogger.Level.WARN),
-                eq(listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY)),
-                capture(),
-                same(exception),
-                eq(true),
-                eq(null)
-            )
-            assertThat(firstValue()).isEqualTo("LayoutNodeUtils execution failure in resolveLayoutNode.")
-        }
-    }
-
-    @Test
-    fun `M log WARN to telemetry W getLayoutNodeBoundsInWindow() {layoutDelegate access throws}`() {
-        // Given
-        // mock<LayoutNode>() returns null for unstubbed layoutDelegate, causing NPE when chained
-        val mockNode = mock<LayoutNode>()
-
-        // When
-        val result = testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode)
-
-        // Then
-        assertThat(result).isNull()
-        argumentCaptor<() -> String> {
-            verify(mockInternalLogger).log(
-                eq(InternalLogger.Level.WARN),
-                eq(listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY)),
-                capture(),
-                isA(NullPointerException::class.java),
-                eq(true),
-                eq(null)
-            )
-            assertThat(firstValue())
-                .isEqualTo("LayoutNodeUtils execution failure in getLayoutNodeBoundsInWindow.")
-        }
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            "LayoutNodeUtils execution failure in resolveLayoutNode.",
+            throwable = exception,
+            onlyOnce = true
+        )
     }
 
     // endregion
 
-    // region Reflection Fallback State Machine
+    // region Layout Bounds
 
     @Test
-    fun `M keep skipping reflection path W getLayoutNodeBoundsInWindow() {repeated, internal succeeds}`() {
-        // Given
-        val mockNode: LayoutNode = mockLayoutNodeWithValidInternalPath()
-
-        // When
-        repeat(5) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode) }
-
-        // Then
-        verify(testedLayoutNodeUtils, times(5)).getLayoutNodeBoundsInWindowInternal(mockNode)
-        verify(testedLayoutNodeUtils, never()).getLayoutNodeBoundsInWindowReflection(any<LayoutNode>())
-    }
-
-    @Test
-    fun `M use reflection path only W getLayoutNodeBoundsInWindow() {reflection already activated}`() {
-        // Given
-        testedLayoutNodeUtils.methodResolver().state = LayoutNodeUtils.MethodResolver.State.MANGLING_FAILED
-        val mockNode = mock<LayoutNode>()
-
-        // When
-        repeat(3) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode) }
-
-        // Then
-        verify(testedLayoutNodeUtils, times(3)).getLayoutNodeBoundsInWindowReflection(mockNode)
-        verify(testedLayoutNodeUtils, never()).getLayoutNodeBoundsInWindowInternal(any<LayoutNode>())
-    }
-
-    @Test
-    fun `M activate reflection without giving up W getBoundsInWindow() {internal fails, reflection ok}`() {
-        // Given
-        // mock<LayoutNode>() returns null for layoutDelegate, so internal path fails with NPE
-        // swallowed by runSafe; reflection path then runs against the mock's JVM class
-        // (inherits LayoutNode accessors), so method lookup succeeds and state stays MANGLING_FAILED.
-        val mockNode = mock<LayoutNode>()
-
-        // When
-        testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode)
-
-        // Then
-        val resolver = testedLayoutNodeUtils.methodResolver()
-        assertThat(resolver.state).isEqualTo(LayoutNodeUtils.MethodResolver.State.MANGLING_FAILED)
-        assertThat(resolver.classPrefixMethodsCache)
-            .containsKey(mockNode.javaClass)
-        assertThat(resolver.classPrefixMethodsCache[mockNode.javaClass])
-            .doesNotContainValue(null)
-    }
-
-    @Test
-    fun `M not grow suffix cache W getLayoutNodeBoundsInWindow() {repeated reflection calls}`() {
-        // Given
-        // Force reflection path so all three levels (LayoutNode, LayoutNodeLayoutDelegate,
-        // NodeCoordinator) are traversed and cached — the maximum cache size for this chain.
-        testedLayoutNodeUtils.methodResolver().state = LayoutNodeUtils.MethodResolver.State.MANGLING_FAILED
-        val mockNode: LayoutNode = mockLayoutNodeWithValidInternalPath()
-        testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode)
-        val cache = testedLayoutNodeUtils.methodResolver().classPrefixMethodsCache
-        val sizeAfterFirstCall = cache.size
-
-        // When
-        repeat(10) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode) }
-
-        // Then
-        assertThat(sizeAfterFirstCall).isEqualTo(EXPECTED_REFLECTION_CHAIN_LENGTH)
-        assertThat(cache).hasSize(sizeAfterFirstCall)
-    }
-
-    @Test
-    fun `M transition to REFLECTION_FAILED W findMethod() {no method found}`(
-        @StringForgery fakePrefix: String
+    fun `M use direct accessor W getLayoutNodeBoundsInWindow() repeatedly`(
+        @Mock stubNode: LayoutNode,
+        @Mock stubCoordinator: NodeCoordinator
     ) {
         // Given
-        val methodResolver = LayoutNodeUtils.MethodResolver()
+        val fakeBounds = Rect(0f, 0f, 90f, 80f)
+        whenever(stubNode.outerCoordinator) doReturn stubCoordinator
+        stubBoundsInWindow(stubCoordinator, stubCoordinator, fakeBounds)
 
         // When
-        val result = methodResolver.findMethod(Any::class.java, fakePrefix)
+        val results = List(3) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(stubNode) }
+
+        // Then
+        assertThat(results).containsOnly(fakeBounds)
+        assertThat(testedLayoutNodeUtils.useDirectAccessor).isTrue()
+        assertThat(testedLayoutNodeUtils.outerCoordinatorGetter).isNull()
+        verify(stubNode, times(3)).outerCoordinator
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M cache one getter W getLayoutNodeBoundsInWindow() {direct ABI missing}`(
+        @Mock stubNode: LayoutNode,
+        @Mock stubCoordinator: NodeCoordinator
+    ) {
+        // Given
+        val fakeBounds = Rect(0f, 0f, 90f, 80f)
+        whenever(stubNode.outerCoordinator).thenThrow(NoSuchMethodError()).thenReturn(stubCoordinator)
+        stubBoundsInWindow(stubCoordinator, stubCoordinator, fakeBounds)
+
+        // When
+        val firstBounds = testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(stubNode)
+        val firstGetter = testedLayoutNodeUtils.outerCoordinatorGetter
+        val secondBounds = testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(stubNode)
+
+        // Then
+        assertThat(firstBounds).isEqualTo(fakeBounds)
+        assertThat(secondBounds).isEqualTo(fakeBounds)
+        assertThat(testedLayoutNodeUtils.useDirectAccessor).isFalse()
+        assertThat(firstGetter).isNotNull()
+        assertThat(testedLayoutNodeUtils.outerCoordinatorGetter).isSameAs(firstGetter)
+        verify(stubNode, times(3)).outerCoordinator
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M disable failed reflection W getLayoutNodeBoundsInWindow() repeatedly`(
+        @Mock stubNode: LayoutNode,
+        @Mock stubCoordinates: LayoutCoordinates
+    ) {
+        // Given
+        val fakeBounds = Rect(0f, 0f, 90f, 80f)
+        testedLayoutNodeUtils.useDirectAccessor = false
+        testedLayoutNodeUtils.outerCoordinatorGetter = String::class.java.getMethod("length")
+        whenever(stubNode.coordinates) doReturn stubCoordinates
+        stubBoundsInWindow(stubCoordinates, stubCoordinates, fakeBounds)
+
+        // When
+        val results = List(3) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(stubNode) }
+
+        // Then
+        assertThat(results).containsOnly(fakeBounds)
+        assertThat(testedLayoutNodeUtils.useDirectAccessor).isFalse()
+        assertThat(testedLayoutNodeUtils.outerCoordinatorGetter).isNull()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            "LayoutNodeUtils execution failure in getOuterCoordinator[reflection].",
+            throwableClass = IllegalArgumentException::class.java,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M preserve cached getter W getLayoutNodeBoundsInWindow() {detached coordinates}`(
+        @Mock stubNode: LayoutNode,
+        @Mock stubCoordinator: NodeCoordinator
+    ) {
+        // Given
+        testedLayoutNodeUtils.useDirectAccessor = false
+        val fakeGetter = testedLayoutNodeUtils.findOuterCoordinatorGetter(LayoutNode::class.java)
+        testedLayoutNodeUtils.outerCoordinatorGetter = fakeGetter
+        whenever(stubNode.outerCoordinator) doReturn stubCoordinator
+        whenever(stubCoordinator.parentLayoutCoordinates).thenThrow(IllegalStateException())
+
+        // When
+        val result = testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(stubNode)
 
         // Then
         assertThat(result).isNull()
-        assertThat(methodResolver.state).isEqualTo(LayoutNodeUtils.MethodResolver.State.REFLECTION_FAILED)
+        assertThat(testedLayoutNodeUtils.outerCoordinatorGetter).isSameAs(fakeGetter)
     }
 
     @Test
-    fun `M use internal path only W getLayoutNodeBoundsInWindow() {reflection gave up}`() {
+    fun `M propagate fatal errors W getLayoutNodeBoundsInWindow() {reflective accessor}`(
+        @Mock stubNode: LayoutNode
+    ) {
         // Given
-        testedLayoutNodeUtils.methodResolver().state = LayoutNodeUtils.MethodResolver.State.REFLECTION_FAILED
-        val mockNode = mock<LayoutNode>()
+        testedLayoutNodeUtils.useDirectAccessor = false
+        testedLayoutNodeUtils.outerCoordinatorGetter =
+            testedLayoutNodeUtils.findOuterCoordinatorGetter(LayoutNode::class.java)
+        val fakeError = OutOfMemoryError()
+        whenever(stubNode.outerCoordinator).thenThrow(fakeError)
+
+        // When / Then
+        assertThat(
+            assertThrows(OutOfMemoryError::class.java) {
+                testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(stubNode)
+            }
+        ).isSameAs(fakeError)
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M resolve supported suffix W findOuterCoordinatorGetter()`() {
+        // Given
+        val fakeClasses = listOf(
+            PlainGetter::class.java,
+            ReleaseGetter::class.java,
+            UiGetter::class.java,
+            FullModuleGetter::class.java
+        )
 
         // When
-        repeat(3) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode) }
+        val results = fakeClasses.map { testedLayoutNodeUtils.findOuterCoordinatorGetter(it) }
 
         // Then
-        verify(testedLayoutNodeUtils, times(3)).getLayoutNodeBoundsInWindowInternal(mockNode)
-        verify(testedLayoutNodeUtils, never()).getLayoutNodeBoundsInWindowReflection(any<LayoutNode>())
+        assertThat(results.map { checkNotNull(it).declaringClass }).isEqualTo(fakeClasses)
     }
 
     @Test
-    fun `M stay on internal W getLayoutNodeBoundsInWindow() {first call resolved via internal, repeated}`() {
+    fun `M return null W findOuterCoordinatorGetter() {unknown ABI}`() {
+        // When / Then
+        assertThat(testedLayoutNodeUtils.findOuterCoordinatorGetter(Any::class.java)).isNull()
+    }
+
+    @Test
+    fun `M return content bounds W getLayoutNodeBoundsUsingCoordinates() {no layout modifiers}`(
+        @Mock stubNode: LayoutInfo,
+        @Mock stubCoordinates: LayoutCoordinates,
+        @Mock stubParentCoordinates: LayoutCoordinates
+    ) {
         // Given
-        // First call resolves through the internal path — state stays UNKNOWN, cache stays empty.
-        val mockNode: LayoutNode = mockLayoutNodeWithValidInternalPath()
-        testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode)
+        val fakeBounds = Rect(10f, 20f, 90f, 80f)
+        whenever(stubNode.coordinates) doReturn stubCoordinates
+        whenever(stubCoordinates.parentLayoutCoordinates) doReturn stubParentCoordinates
+        whenever(stubCoordinates.parentCoordinates) doReturn stubParentCoordinates
+        stubBoundsInWindow(stubParentCoordinates, stubCoordinates, fakeBounds)
 
         // When
-        repeat(10) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode) }
+        val result = testedLayoutNodeUtils.getLayoutNodeBoundsUsingCoordinates(stubNode)
 
         // Then
-        // Subsequent calls never fall back to reflection.
-        verify(testedLayoutNodeUtils, times(11)).getLayoutNodeBoundsInWindowInternal(mockNode)
-        verify(testedLayoutNodeUtils, never()).getLayoutNodeBoundsInWindowReflection(any<LayoutNode>())
-        val resolver = testedLayoutNodeUtils.methodResolver()
-        assertThat(resolver.state).isEqualTo(LayoutNodeUtils.MethodResolver.State.UNKNOWN)
-        assertThat(resolver.classPrefixMethodsCache).isEmpty()
+        assertThat(result).isEqualTo(fakeBounds)
     }
 
     @Test
-    fun `M stay on reflection and hit cache W getBoundsInWindow() {first call resolved via reflection, repeated}`() {
+    fun `M include all layout modifiers W getLayoutNodeBoundsUsingCoordinates() {nested layout}`(
+        @Mock stubNode: LayoutInfo,
+        @Mock stubInnerCoordinates: LayoutCoordinates,
+        @Mock stubMiddleCoordinates: LayoutCoordinates,
+        @Mock stubOuterCoordinates: LayoutCoordinates,
+        @Mock stubParentCoordinates: LayoutCoordinates
+    ) {
         // Given
-        // First call: internal fails (mock<LayoutNode> returns null layoutDelegate → NPE swallowed
-        // by runSafe), so getLayoutNodeBoundsInWindow falls back to reflection. Reflection
-        // resolves the mangled accessors via the mock's JVM class and caches them.
-        // State transitions to MANGLING_FAILED.
-        val mockNode = mock<LayoutNode>()
-        testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode)
-        val cacheAfterFirstCall = testedLayoutNodeUtils.methodResolver().classPrefixMethodsCache.toMap()
+        val fakeOuterBounds = Rect(10f, 20f, 90f, 80f)
+        whenever(stubNode.coordinates) doReturn stubInnerCoordinates
+        whenever(stubInnerCoordinates.parentLayoutCoordinates) doReturn stubParentCoordinates
+        whenever(stubInnerCoordinates.parentCoordinates) doReturn stubMiddleCoordinates
+        whenever(stubMiddleCoordinates.parentCoordinates) doReturn stubOuterCoordinates
+        whenever(stubOuterCoordinates.parentCoordinates) doReturn stubParentCoordinates
+        whenever(stubOuterCoordinates.parentLayoutCoordinates) doReturn stubParentCoordinates
+        stubBoundsInWindow(stubParentCoordinates, stubOuterCoordinates, fakeOuterBounds)
 
         // When
-        repeat(10) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode) }
+        val result = testedLayoutNodeUtils.getLayoutNodeBoundsUsingCoordinates(stubNode)
 
         // Then
-        // State=MANGLING_FAILED now routes straight to reflection — internal is not retried.
-        // Reflection wrapper keeps being invoked, but findMethod short-circuits on the cached
-        // entries, so the cache never grows.
-        verify(testedLayoutNodeUtils, times(1)).getLayoutNodeBoundsInWindowInternal(mockNode)
-        verify(testedLayoutNodeUtils, times(11)).getLayoutNodeBoundsInWindowReflection(mockNode)
-        assertThat(testedLayoutNodeUtils.methodResolver().classPrefixMethodsCache)
-            .isEqualTo(cacheAfterFirstCall)
+        assertThat(result).isEqualTo(fakeOuterBounds)
     }
 
     @Test
-    fun `M not downgrade state W MethodResolver#state {REFLECTION_FAILED cannot be lowered}`() {
+    fun `M include root layout modifiers W getLayoutNodeBoundsUsingCoordinates()`(
+        @Mock stubNode: LayoutInfo,
+        @Mock stubInnerCoordinates: LayoutCoordinates,
+        @Mock stubOuterCoordinates: LayoutCoordinates
+    ) {
         // Given
-        val methodResolver = LayoutNodeUtils.MethodResolver()
-        methodResolver.state = LayoutNodeUtils.MethodResolver.State.REFLECTION_FAILED
+        val fakeOuterBounds = Rect(0f, 0f, 90f, 80f)
+        whenever(stubNode.coordinates) doReturn stubInnerCoordinates
+        whenever(stubInnerCoordinates.parentCoordinates) doReturn stubOuterCoordinates
+        stubBoundsInWindow(stubOuterCoordinates, stubOuterCoordinates, fakeOuterBounds)
 
         // When
-        methodResolver.state = LayoutNodeUtils.MethodResolver.State.UNKNOWN
-        methodResolver.state = LayoutNodeUtils.MethodResolver.State.MANGLING_FAILED
+        val result = testedLayoutNodeUtils.getLayoutNodeBoundsUsingCoordinates(stubNode)
 
         // Then
-        assertThat(methodResolver.state)
-            .isEqualTo(LayoutNodeUtils.MethodResolver.State.REFLECTION_FAILED)
+        assertThat(result).isEqualTo(fakeOuterBounds)
     }
 
     @Test
-    fun `M not downgrade state W MethodResolver#state {MANGLING_FAILED cannot revert to UNKNOWN}`() {
+    fun `M return root bounds W getLayoutNodeBoundsUsingCoordinates() {no layout modifiers}`(
+        @Mock stubNode: LayoutInfo,
+        @Mock stubCoordinates: LayoutCoordinates
+    ) {
         // Given
-        val methodResolver = LayoutNodeUtils.MethodResolver()
-        methodResolver.state = LayoutNodeUtils.MethodResolver.State.MANGLING_FAILED
+        val fakeBounds = Rect(0f, 0f, 90f, 80f)
+        whenever(stubNode.coordinates) doReturn stubCoordinates
+        stubBoundsInWindow(stubCoordinates, stubCoordinates, fakeBounds)
 
         // When
-        methodResolver.state = LayoutNodeUtils.MethodResolver.State.UNKNOWN
+        val result = testedLayoutNodeUtils.getLayoutNodeBoundsUsingCoordinates(stubNode)
 
         // Then
-        assertThat(methodResolver.state)
-            .isEqualTo(LayoutNodeUtils.MethodResolver.State.MANGLING_FAILED)
+        assertThat(result).isEqualTo(fakeBounds)
     }
 
     @Test
-    fun `M keep state UNKNOWN W getLayoutNodeBoundsInWindow() {internal path succeeds}`() {
+    fun `M return null W getLayoutNodeBoundsUsingCoordinates() {coordinates detached}`(
+        @Mock stubNode: LayoutInfo,
+        @Mock stubCoordinates: LayoutCoordinates
+    ) {
         // Given
-        val mockNode: LayoutNode = mockLayoutNodeWithValidInternalPath()
+        whenever(stubNode.coordinates) doReturn stubCoordinates
+        whenever(stubCoordinates.parentLayoutCoordinates).thenThrow(IllegalStateException())
 
         // When
-        testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode)
-
-        // Then
-        assertThat(testedLayoutNodeUtils.methodResolver().state)
-            .isEqualTo(LayoutNodeUtils.MethodResolver.State.UNKNOWN)
-    }
-
-    @Test
-    fun `M prefer plain name W findMethod() {plain and mangled variants coexist}`() {
-        // Given
-        // SuffixFixture declares foo(), foo$ui_release() and foo$ui().
-        // Plain is first in SUPPORTED_MANGLING_SUFFIXES, so it must win.
-        val methodResolver = LayoutNodeUtils.MethodResolver()
-
-        // When
-        val result = methodResolver.findMethod(SuffixFixture::class.java, "foo")
-
-        // Then
-        assertThat(result?.name).isEqualTo("foo")
-    }
-
-    @Test
-    fun `M prefer ui_release over ui W findMethod() {no plain variant}`() {
-        // Given
-        // SuffixFixture declares bar$ui_release() and bar$ui() but no plain bar().
-        // $ui_release precedes $ui in SUPPORTED_MANGLING_SUFFIXES, so it must win.
-        val methodResolver = LayoutNodeUtils.MethodResolver()
-
-        // When
-        val result = methodResolver.findMethod(SuffixFixture::class.java, "bar")
-
-        // Then
-        assertThat(result?.name).isEqualTo("bar\$ui_release")
-    }
-
-    @Test
-    fun `M resolve ui suffix W findMethod() {only ui variant exists}`() {
-        // Given
-        // SuffixFixture declares only bazz$ui().
-        val methodResolver = LayoutNodeUtils.MethodResolver()
-
-        // When
-        val result = methodResolver.findMethod(SuffixFixture::class.java, "bazz")
-
-        // Then
-        assertThat(result?.name).isEqualTo("bazz\$ui")
-    }
-
-    @Test
-    fun `M resolve Compose 1_13 suffix W findMethod()`() {
-        // Given
-        val testedMethodResolver = LayoutNodeUtils.MethodResolver()
-
-        // When
-        val result = testedMethodResolver.findMethod(SuffixFixture::class.java, "getLayoutDelegate")
-
-        // Then
-        assertThat(result?.name).isEqualTo("getLayoutDelegate\$androidx_compose_ui_ui")
-        assertThat(testedMethodResolver.state).isEqualTo(LayoutNodeUtils.MethodResolver.State.UNKNOWN)
-    }
-
-    @Test
-    fun `M return cached value W findMethod() {prefix already resolved}`() {
-        // Given
-        // Realistic context: findMethod is always called from the reflection flow which has
-        // already transitioned state to MANGLING_FAILED. Seed the cache with a pre-resolved
-        // method for a prefix ("bogus") that would NOT resolve via reflection — if findMethod
-        // ignored the cache and re-searched, it would return null (and downgrade to
-        // REFLECTION_FAILED).
-        val methodResolver = LayoutNodeUtils.MethodResolver()
-        methodResolver.state = LayoutNodeUtils.MethodResolver.State.MANGLING_FAILED
-        val knownMethod = SuffixFixture::class.java.getMethod("foo")
-        methodResolver.classPrefixMethodsCache[SuffixFixture::class.java] =
-            mutableMapOf("bogus" to knownMethod)
-
-        // When
-        val result = methodResolver.findMethod(SuffixFixture::class.java, "bogus")
-
-        // Then
-        assertThat(result).isSameAs(knownMethod)
-        assertThat(methodResolver.state)
-            .isEqualTo(LayoutNodeUtils.MethodResolver.State.MANGLING_FAILED)
-    }
-
-    @Test
-    fun `M return cached null and flag REFLECTION_FAILED W findMethod() {prefix previously unresolved}`() {
-        // Given
-        // A null cached value means "we already tried and failed" — must not re-run searchManglings,
-        // even when the method actually exists on the class. State still transitions to
-        // REFLECTION_FAILED because findMethod's post-condition fires on any null result.
-        val methodResolver = LayoutNodeUtils.MethodResolver()
-        methodResolver.state = LayoutNodeUtils.MethodResolver.State.MANGLING_FAILED
-        methodResolver.classPrefixMethodsCache[SuffixFixture::class.java] =
-            mutableMapOf("foo" to null)
-
-        // When
-        val result = methodResolver.findMethod(SuffixFixture::class.java, "foo")
+        val result = testedLayoutNodeUtils.getLayoutNodeBoundsUsingCoordinates(stubNode)
 
         // Then
         assertThat(result).isNull()
-        assertThat(methodResolver.state)
-            .isEqualTo(LayoutNodeUtils.MethodResolver.State.REFLECTION_FAILED)
     }
 
     // endregion
 
     // region Private
 
-    private fun mockLayoutNodeWithModifiers(
+    private fun mockLayoutInfoWithModifiers(
         tagName: String,
         vararg modifiers: Modifier.Element
-    ): LayoutNode {
+    ): LayoutInfo {
         val mockLayoutCoordinates = mock<LayoutCoordinates>()
         val mockSemanticsConfiguration = mock<SemanticsConfiguration> {
             whenever(it.getOrNull(DatadogSemanticsPropertyKey)).thenReturn(tagName)
@@ -530,38 +455,33 @@ class LayoutNodeUtilsTest {
             modifierInfoList.add(ModifierInfo(modifier, mockLayoutCoordinates))
         }
 
-        return mock<LayoutNode> {
+        return mock<LayoutInfo> {
             whenever(it.getModifierInfo()) doReturn modifierInfoList
         }
     }
 
-    private fun LayoutNodeUtils.methodResolver(): LayoutNodeUtils.MethodResolver =
-        getFieldValue("methodResolver")
-
-    private fun mockLayoutNodeWithValidInternalPath(): LayoutNode {
-        // Stub the full internal chain so that
-        // node.layoutDelegate.outerCoordinator.coordinates.boundsInWindow() returns a Rect.
-        // With parentLayoutCoordinates defaulting to null and localBoundingBoxOf returning
-        // Rect.Zero, boundsInWindow early-returns Rect.Zero without further chain access.
-        val mockLayoutCoordinates = mock<LayoutCoordinates> {
-            whenever(it.localBoundingBoxOf(any(), any())) doReturn Rect.Zero
-        }
-        val mockOuterCoordinator = mock<NodeCoordinator> {
-            whenever(it.coordinates) doReturn mockLayoutCoordinates
-        }
-        val mockLayoutDelegate = mock<LayoutNodeLayoutDelegate> {
-            whenever(it.outerCoordinator) doReturn mockOuterCoordinator
-        }
-        return mock<LayoutNode> {
-            whenever(it.layoutDelegate) doReturn mockLayoutDelegate
+    private fun stubBoundsInWindow(
+        stubRootCoordinates: LayoutCoordinates,
+        stubCoordinates: LayoutCoordinates,
+        bounds: Rect
+    ) {
+        whenever(stubRootCoordinates.size) doReturn IntSize(100, 100)
+        whenever(stubRootCoordinates.localBoundingBoxOf(stubCoordinates, clipBounds = true)) doReturn bounds
+        listOf(
+            Offset(bounds.left, bounds.top),
+            Offset(bounds.right, bounds.top),
+            Offset(bounds.right, bounds.bottom),
+            Offset(bounds.left, bounds.bottom)
+        ).forEach { offset ->
+            whenever(stubRootCoordinates.localToWindow(offset)) doReturn offset
         }
     }
 
-    private fun mockLegacyLayoutNode(
+    private fun mockLegacyLayoutInfo(
         tagName: String,
-        isClickable: Boolean = false,
-        isScrollable: Boolean = false
-    ): LayoutNode {
+        isClickable: Boolean,
+        isScrollable: Boolean
+    ): LayoutInfo {
         val mockLayoutCoordinates = mock<LayoutCoordinates>()
         val mockSemanticsConfiguration = mock<SemanticsConfiguration> {
             whenever(it.contains(SemanticsActions.OnClick)).thenReturn(isClickable)
@@ -573,12 +493,11 @@ class LayoutNodeUtilsTest {
             whenever(it.semanticsConfiguration).thenReturn(mockSemanticsConfiguration)
         }
 
-        val node = mock<LayoutNode> {
+        return mock<LayoutInfo> {
             whenever(it.getModifierInfo()) doReturn listOf(
                 ModifierInfo(mockSemanticsModifier, mockLayoutCoordinates)
             )
         }
-        return node
     }
 
     // endregion
@@ -590,6 +509,22 @@ class LayoutNodeUtilsTest {
         override fun toString(): String = name
     }
 
+    internal class PlainGetter {
+        fun getOuterCoordinator() = Unit
+    }
+
+    internal class ReleaseGetter {
+        fun `getOuterCoordinator$ui_release`() = Unit
+    }
+
+    internal class UiGetter {
+        fun `getOuterCoordinator$ui`() = Unit
+    }
+
+    internal class FullModuleGetter {
+        fun `getOuterCoordinator$androidx_compose_ui_ui`() = Unit
+    }
+
     companion object {
 
         /**
@@ -597,9 +532,6 @@ class LayoutNodeUtilsTest {
          * register the mocked SDK core with default name from [SdkCoreRegistry.DEFAULT_INSTANCE_NAME].
          */
         private const val DEFAULT_INSTANCE_NAME = "_dd.sdk_core.default"
-
-        // LayoutNode -> LayoutNodeLayoutDelegate -> NodeCoordinator
-        private const val EXPECTED_REFLECTION_CHAIN_LENGTH = 3
 
         @JvmStatic
         fun clickableModifierElements(): Stream<ModifierTestCase> = Stream.of(
@@ -615,18 +547,5 @@ class LayoutNodeUtilsTest {
             ModifierTestCase("ScrollingLayoutElement", ScrollingLayoutElement()),
             ModifierTestCase("ScrollableElement", ScrollableElement())
         )
-    }
-
-    // Method names mirror the JVM-mangled accessors emitted for Kotlin `internal` members
-    // in the androidx.compose.ui module. Used to exercise SUPPORTED_MANGLING_SUFFIXES resolution.
-    @Suppress("unused")
-    internal class SuffixFixture {
-        fun foo() = Unit
-        fun `foo$ui_release`() = Unit
-        fun `foo$ui`() = Unit
-        fun `bar$ui_release`() = Unit
-        fun `bar$ui`() = Unit
-        fun `bazz$ui`() = Unit
-        fun `getLayoutDelegate$androidx_compose_ui_ui`() = Unit
     }
 }
