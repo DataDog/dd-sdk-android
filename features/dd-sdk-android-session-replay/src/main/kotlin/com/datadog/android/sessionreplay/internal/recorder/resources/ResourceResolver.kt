@@ -654,9 +654,9 @@ internal class ResourceResolver(
     // Every pixel is hashed, with the size, since two sizes with the same pixel count can hold the same bytes.
     @WorkerThread
     private fun generatePixelsKey(bitmap: Bitmap): String? {
-        // The buffer holds byteCount bytes, and PathUtils has just drawn into this software ARGB_8888 bitmap, so it
-        // is neither too large for the buffer, recycled nor a hardware bitmap. An allocated buffer has a writable
-        // backing array.
+        // The buffer holds byteCount bytes, and PathUtils has just drawn into this software ARGB_8888 bitmap, which the
+        // pool does not recycle while it is checked out, so it is neither too large for the buffer, recycled nor a
+        // hardware bitmap. An allocated buffer has a writable backing array.
         @Suppress("UnsafeThirdPartyFunctionCall")
         val pixels = ByteBuffer.allocate(bitmap.byteCount).also { bitmap.copyPixelsToBuffer(it) }.array()
         return md5HashGenerator.generate(pixels)?.let { hash ->
