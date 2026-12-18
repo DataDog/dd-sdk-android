@@ -95,10 +95,13 @@ stages:
     GRADLE_OPTS: "-DsdkCommitSha1=$CI_COMMIT_SHA"
 
 .base-gradle-cache-job:
-  variables:
-    CACHE_FALLBACK_KEY: "develop"
   cache:
     key: $CI_COMMIT_REF_SLUG
+    # GitLab appends the `-protected` suffix to `fallback_keys`, so branches restore the `develop-protected`
+    # cache that `test:kover` refreshes on develop. The global `CACHE_FALLBACK_KEY` gets no suffix, and
+    # pointed to a stale `develop` cache that no job updates anymore.
+    fallback_keys:
+      - develop
     paths:
       - cache/caches/
       - cache/wrapper/
