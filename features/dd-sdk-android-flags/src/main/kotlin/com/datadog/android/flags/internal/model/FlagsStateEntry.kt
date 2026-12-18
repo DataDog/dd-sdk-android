@@ -15,5 +15,7 @@ internal data class FlagsStateEntry(
     val lastUpdateTimestamp: Long,
     val observeFullEvaluationData: Boolean = false,
     val obfuscation: FlagKeyObfuscation? = null,
-    val flagSelection: CanonicalFlagSelection? = null
+    val flagSelection: CanonicalFlagSelection? = null,
+    // True when the flags were received with an assignment token; null for entries written before the marker.
+    val assignmentAuthorized: Boolean? = null
 )

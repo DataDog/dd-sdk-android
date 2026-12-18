@@ -171,6 +171,31 @@ val flagsConfig = FlagsConfiguration.Builder()
 
 The client requests new flags only when you call `setEvaluationContext`. It does not poll. After the flags reach the limit, evaluations return the default values until you call `setEvaluationContext` again and the request succeeds. A response whose request is younger than both limits returns the client to `FlagsClientState.Ready`. A response whose request is past `staleAfter` makes the client `FlagsClientState.Stale`. A response whose request is past `expireAfter` fails with `FlagsExpiredException`. To keep the flags in use, call `setEvaluationContext` at intervals shorter than the limit, for example, when the app returns to the foreground.
 
+#### Reuse recent flags without a request
+
+By default, the client requests flags at each `setEvaluationContext` call. Set `refetchAfter` (in milliseconds, default `0`) to use flags that the client already has for the same context until they reach that age. The client checks the flags in memory, or the flags in the local cache when the app starts. If they are younger than `refetchAfter`, the client uses them and sends no request. Apps that start often, or that set the same context again, send fewer flag requests.
+
+```kotlin
+val flagsConfig = FlagsConfiguration.Builder()
+    .refetchAfter(5 * 60 * 1000L)       // 5 minutes: reuse younger flags, request older ones
+    .staleAfter(60 * 60 * 1000L)        // 1 hour
+    .expireAfter(24 * 60 * 60 * 1000L)  // 24 hours
+    .build()
+```
+
+`refetchAfter` rules:
+
+- The age counts from the time the SDK sent the request for the flags.
+- The client checks the age only when you call `setEvaluationContext`. It does not request flags on a timer. Until the stored flags reach `refetchAfter`, a call with the same context does not refresh them. Flag changes on the server reach the app at the first call after that.
+- The context must be equal to the context of the stored flags.
+- Reused flags give the state `FlagsClientState.Ready`, and the `setEvaluationContext` callback receives `onSuccess`. Flags from the local cache keep the reason `ResolutionReason.CACHED`.
+- The client requests flags when the stored flags have no request time, or a request time in the future.
+- The client requests flags when the stored flags are past `staleAfter` or `expireAfter`. Set `refetchAfter` less than both limits. If it is not less, the SDK logs a warning.
+- `Long.MAX_VALUE` reuses stored flags until they reach `staleAfter` or `expireAfter`. Without these limits, the client never requests flags again for the same context, and the SDK logs a warning.
+- Before it sends a request, the client waits for the local cache for at most 100 ms. If the cache does not load in that time, the client sends the request.
+- A context with an assignment token always sends a request. Flags received with an assignment token are not reused. Flags kept after an authorization rejection are not reused while the client keeps them in memory.
+- The local cache of an earlier SDK version does not record whether its flags were received with an assignment token, so the client does not reuse it.
+
 ## Use the Feature Flags SDK
 
 ### Create a Flags client

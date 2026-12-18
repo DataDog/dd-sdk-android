@@ -99,6 +99,9 @@ internal class AssignmentAuthorization(
         }
     }
 
+    /** True while assignments must stay with the subject of the latest request, for example after a rejection. */
+    fun isIsolationActive(): Boolean = synchronized(stateLock) { authorizationIsolationActive }
+
     fun isStaleResponseProtectionEnabled(): Boolean = synchronized(stateLock) { staleResponseProtectionEnabled }
 
     @Suppress("UnsafeThirdPartyFunctionCall") // Regex.matches is safe for the non-null String branch.
