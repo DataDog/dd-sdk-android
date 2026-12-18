@@ -159,6 +159,9 @@ interface com.datadog.android.api.feature.FeatureSdkCore : com.datadog.android.a
 interface com.datadog.android.api.feature.StorageBackedFeature : Feature
   val requestFactory: com.datadog.android.api.net.RequestFactory
   val storageConfiguration: com.datadog.android.api.storage.FeatureStorageConfiguration
+interface com.datadog.android.api.feature.UploadTimingOverride
+  val batchSize: com.datadog.android.core.configuration.BatchSize
+  val uploadFrequency: com.datadog.android.core.configuration.UploadFrequency
 interface com.datadog.android.api.instrumentation.network.ExtendedRequestInfo
   fun <T> tag(type: Class<T>): T?
 fun <T> HttpRequestInfo.tag(type: Class<T>): T?
