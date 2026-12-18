@@ -37,7 +37,7 @@ Edit the source once rather than creating separate copies for each host.
 | Review a branch or PR | [sdk-review](../ai/skills/sdk-review/SKILL.md): assess defects and report actionable findings. |
 | Write commits or PR titles | [sdk-commit](../ai/skills/sdk-commit/SKILL.md): use ticket-based titles and concise commit bodies. |
 | Prepare SDK changes for a PR | [sdk-pr-prepare](../ai/skills/sdk-pr-prepare/SKILL.md): run the selected build, lint, test, and generated-file workflow. |
-| Create or update a Graphite PR stack | [sdk-pr-stack](../ai/skills/sdk-pr-stack/SKILL.md): follow the selected stack workflow and its prerequisites. |
+| Create or update a stacked PR set with gh-stack | [sdk-pr-stack](../ai/skills/sdk-pr-stack/SKILL.md): follow the selected stack workflow and its prerequisites. |
 
 Load only the skills relevant to the task and follow their own decision points.
 Stack operations apply only when a stack is requested. Device-dependent tasks
