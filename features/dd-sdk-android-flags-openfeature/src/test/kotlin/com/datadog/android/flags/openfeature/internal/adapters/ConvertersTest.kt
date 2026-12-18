@@ -380,6 +380,19 @@ internal class ConvertersTest {
         assertThat(result.metadata.getString("count")).isEqualTo("42")
     }
 
+    @Test
+    fun `M preserve Float as numeric metadata W toProviderEvaluation()`() {
+        // When
+        val result = ResolutionDetails(
+            value = true,
+            flagMetadata = mapOf("serial" to 42f, "timestamp" to 0f)
+        ).toProviderEvaluation()
+
+        // Then
+        assertThat(result.metadata.getDouble("serial")).isEqualTo(42.0)
+        assertThat(result.metadata.getDouble("timestamp")).isZero()
+    }
+
     // endregion
 
     // region toDatadogEvaluationContext
@@ -519,6 +532,19 @@ internal class ConvertersTest {
         assertThat(result).isEqualTo(expectedOpenFeatureErrorCode)
     }
 
+    @ParameterizedTest
+    @MethodSource("openFeatureErrorCodeMappings")
+    fun `M map error codes W toDatadogErrorCode() {all error codes}`(
+        openFeatureErrorCode: OpenFeatureErrorCode,
+        expectedDatadogErrorCode: ErrorCode
+    ) {
+        // When
+        val result = openFeatureErrorCode.toDatadogErrorCode()
+
+        // Then
+        assertThat(result).isEqualTo(expectedDatadogErrorCode)
+    }
+
     // endregion
 
     companion object {
@@ -529,6 +555,18 @@ internal class ConvertersTest {
             Arguments.of(ErrorCode.FLAG_NOT_FOUND, OpenFeatureErrorCode.FLAG_NOT_FOUND),
             Arguments.of(ErrorCode.PARSE_ERROR, OpenFeatureErrorCode.PARSE_ERROR),
             Arguments.of(ErrorCode.TYPE_MISMATCH, OpenFeatureErrorCode.TYPE_MISMATCH)
+        )
+
+        @JvmStatic
+        fun openFeatureErrorCodeMappings() = listOf(
+            Arguments.of(OpenFeatureErrorCode.GENERAL, ErrorCode.GENERAL),
+            Arguments.of(OpenFeatureErrorCode.PROVIDER_NOT_READY, ErrorCode.PROVIDER_NOT_READY),
+            Arguments.of(OpenFeatureErrorCode.FLAG_NOT_FOUND, ErrorCode.FLAG_NOT_FOUND),
+            Arguments.of(OpenFeatureErrorCode.PARSE_ERROR, ErrorCode.PARSE_ERROR),
+            Arguments.of(OpenFeatureErrorCode.TYPE_MISMATCH, ErrorCode.TYPE_MISMATCH),
+            Arguments.of(OpenFeatureErrorCode.INVALID_CONTEXT, ErrorCode.INVALID_CONTEXT),
+            Arguments.of(OpenFeatureErrorCode.TARGETING_KEY_MISSING, ErrorCode.GENERAL),
+            Arguments.of(OpenFeatureErrorCode.PROVIDER_FATAL, ErrorCode.GENERAL)
         )
     }
 }

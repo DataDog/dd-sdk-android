@@ -20,6 +20,7 @@ import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.DoubleForgery
@@ -80,6 +81,9 @@ internal class DatadogFlagsClientExposureTest {
     @Mock
     lateinit var mockFlagsStateManager: FlagsStateManager
 
+    @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
     @StringForgery
     lateinit var fakeFlagKey: String
 
@@ -93,6 +97,7 @@ internal class DatadogFlagsClientExposureTest {
     @BeforeEach
     fun `set up`(forge: Forge) {
         whenever(mockFeatureSdkCore.internalLogger) doReturn mockInternalLogger
+        whenever(mockFeatureSdkCore.timeProvider) doReturn mockTimeProvider
         fakeContext = EvaluationContext(forge.anAlphabeticalString())
         fakeFlag = forge.getForgery<PrecomputedFlag>().copy(
             variationType = VariationType.BOOLEAN.value,
@@ -129,19 +134,30 @@ internal class DatadogFlagsClientExposureTest {
         val result = testedClient.resolve(fakeFlagKey, false)
 
         // Then
-        assertThat(result.flagMetadata).isEqualTo(
+        assertThat(result.flagMetadata).containsAllEntriesOf(
             mapOf(
                 "allocationKey" to fakeFlag.allocationKey,
                 "__dd_observe_full_evaluation_data" to false,
                 "__dd_feature.holdout.key" to fakeFeatureValue,
                 "__dd_feature.holdout.should_include_in_holdout_analysis" to false,
-                "__dd_feature.evaluation" to fakeEvaluationValue
+                "__dd_feature.evaluation" to fakeEvaluationValue,
+                "__dd_do_log" to true,
+                "variationType" to fakeFlag.variationType,
+                "__dd_split_serial_id" to checkNotNull(fakeFlag.serialId) {
+                    "The forged flag must have a serial ID"
+                },
+                "__dd_eval_timestamp_ms" to 0.0,
+                "__dd_telemetry_policy.evaluations" to "PSEUDONYMOUS"
             )
+        )
+        assertThat(result.flagMetadata).doesNotContainKeys(
+            "__dd_feature.exposure",
+            "__dd_feature.nowhere"
         )
     }
 
     @Test
-    fun `M add no metadata entries W resolve() {no features}`() {
+    fun `M omit routed feature metadata W resolve() {no features}`() {
         // Given
         install(fakeFlag)
 
@@ -149,9 +165,20 @@ internal class DatadogFlagsClientExposureTest {
         val result = testedClient.resolve(fakeFlagKey, false)
 
         // Then
-        assertThat(result.flagMetadata).isEqualTo(
-            mapOf("allocationKey" to fakeFlag.allocationKey, "__dd_observe_full_evaluation_data" to false)
+        assertThat(result.flagMetadata).containsAllEntriesOf(
+            mapOf(
+                "allocationKey" to fakeFlag.allocationKey,
+                "__dd_observe_full_evaluation_data" to false,
+                "__dd_do_log" to true,
+                "variationType" to fakeFlag.variationType,
+                "__dd_split_serial_id" to checkNotNull(fakeFlag.serialId) {
+                    "The forged flag must have a serial ID"
+                },
+                "__dd_eval_timestamp_ms" to 0.0,
+                "__dd_telemetry_policy.evaluations" to "PSEUDONYMOUS"
+            )
         )
+        assertThat(result.flagMetadata.keys.none { it.startsWith("__dd_feature.") }).isTrue()
     }
 
     @Test
@@ -206,10 +233,12 @@ internal class DatadogFlagsClientExposureTest {
 
         // Then
         assertThat(result.details.value).isTrue()
-        assertThat(result.details.flagMetadata).isEqualTo(
+        assertThat(result.details.flagMetadata).containsAllEntriesOf(
             mapOf(
                 "allocationKey" to fakeFlag.allocationKey,
-                "__dd_observe_full_evaluation_data" to false
+                "__dd_observe_full_evaluation_data" to false,
+                "__dd_do_log" to true,
+                "__dd_telemetry_policy.evaluations" to "PSEUDONYMOUS"
             )
         )
         assertThat(result.recordExposure as Any?).isNotNull()
@@ -262,8 +291,13 @@ internal class DatadogFlagsClientExposureTest {
         val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
 
         // Then
-        assertThat(result.details.flagMetadata).isEqualTo(
-            mapOf("allocationKey" to fakeFlag.allocationKey, "__dd_observe_full_evaluation_data" to fakeConsent)
+        assertThat(result.details.flagMetadata).containsAllEntriesOf(
+            buildMap {
+                put("allocationKey", fakeFlag.allocationKey)
+                put("__dd_observe_full_evaluation_data", fakeConsent)
+                put("__dd_do_log", true)
+                if (!fakeConsent) put("__dd_telemetry_policy.evaluations", "PSEUDONYMOUS")
+            }
         )
         verify(mockEvaluationsFeature).processEvaluation(
             eq(fakeFlagKey),
@@ -328,13 +362,15 @@ internal class DatadogFlagsClientExposureTest {
         val result = testedClient.resolve(fakeFlagKey, false)
 
         // Then
-        assertThat(result.flagMetadata).isEqualTo(
+        assertThat(result.flagMetadata).containsAllEntriesOf(
             mapOf(
                 "allocationKey" to fakeFlag.allocationKey,
                 "__dd_observe_full_evaluation_data" to false,
+                "__dd_do_log" to false,
                 fakeLoggingKey to fakeLoggingValue
             )
         )
+        assertThat(result.flagMetadata).doesNotContainKeys("__dd_exposure_cache_hit", "__dd_feature.holdout.key")
     }
 
     @Test
@@ -347,7 +383,8 @@ internal class DatadogFlagsClientExposureTest {
 
         // Then
         assertThat(result.recordExposure as Any?).isNull()
-        assertThat(result.details.flagMetadata).doesNotContainKeys("__dd_do_log", "__dd_exposure_cache_hit")
+        assertThat(result.details.flagMetadata).containsEntry("__dd_do_log", false)
+        assertThat(result.details.flagMetadata).doesNotContainKey("__dd_exposure_cache_hit")
         verifyNoInteractions(mockProcessor)
     }
 
