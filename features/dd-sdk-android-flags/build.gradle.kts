@@ -76,11 +76,45 @@ dependencies {
     testImplementation(testFixtures(project(":dd-sdk-android-internal")))
     testImplementation(testFixtures(project(":features:dd-sdk-android-rum")))
     testImplementation(libs.okHttpMock)
+    // Only the decoder tests compare with protobuf-java: the SDK has no protobuf dependency.
+    testImplementation(libs.protobufJava)
     unmock(libs.robolectric)
 }
 
 unMock {
     keepStartingWith("org.json")
+}
+
+// The shared decoding vectors of ffe-system-test-data and the rules fixture of the browser SDK are git-ignored; fetch
+// the pinned snapshots before unit test resources are processed. This task fetches only these two sources, so it never
+// writes the folder of another task.
+val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixtures") {
+    group = "verification"
+    description = "Fetches the UFC decoding vectors and the browser rules fixture at the pinned commits."
+    workingDir = rootDir
+    commandLine(
+        "python3",
+        "ci/sync-feature-flags-precomputed-fixtures.py",
+        "--only",
+        "ufc-protobuf-decoding",
+        "--only",
+        "browser-rules"
+    )
+    // The script also bounds each fetch attempt; this bounds the whole task, including retries.
+    timeout.set(Duration.ofMinutes(10))
+    // The pin and the script decide the files, so Gradle skips the task or restores it from the build cache.
+    inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
+    inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
+    val fixtures = listOf("ufc-protobuf-decoding", "browser-rules")
+        .map { layout.projectDirectory.dir("src/test/resources/$it").asFile }
+    fixtures.forEach { outputs.dir(it) }
+    // Gradle does not see an added file, so the task also runs when a folder differs from its SOURCE.json.
+    outputs.upToDateWhen { fixtures.all { fixtureSnapshotMatches(it) } }
+    outputs.cacheIf { true }
+}
+
+tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
+    dependsOn(pullFeatureFlagsFixturesTask)
 }
 
 datadogBuild {
