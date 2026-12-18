@@ -1769,7 +1769,9 @@ internal open class RumViewScope(
     private fun ErrorEvent.Category.Companion.tryFrom(
         event: RumRawEvent.AddError
     ): ErrorEvent.Category? {
-        return if (event.throwable != null) {
+        return if (event.category != null) {
+            event.category
+        } else if (event.throwable != null) {
             if (event.throwable is ANRException) ErrorEvent.Category.ANR else ErrorEvent.Category.EXCEPTION
         } else if (event.stacktrace != null) {
             ErrorEvent.Category.EXCEPTION

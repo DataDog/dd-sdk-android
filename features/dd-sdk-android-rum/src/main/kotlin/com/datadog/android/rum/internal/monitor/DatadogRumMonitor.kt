@@ -78,6 +78,7 @@ import com.datadog.android.rum.internal.timeseries.TimeseriesCollector
 import com.datadog.android.rum.internal.vitals.VitalMonitor
 import com.datadog.android.rum.metric.interactiontonextview.LastInteractionIdentifier
 import com.datadog.android.rum.metric.networksettled.InitialResourceIdentifier
+import com.datadog.android.rum.model.ErrorEvent
 import com.datadog.android.rum.operations.FailureReason
 import com.datadog.android.rum.operations.OperationOptions
 import com.datadog.android.rum.resource.ResourceId
@@ -483,17 +484,19 @@ internal class DatadogRumMonitor(
 
         @Suppress("UNCHECKED_CAST")
         val threads = mutableAttributes.remove(RumAttributes.INTERNAL_ALL_THREADS) as? List<ThreadDump>
+        val category = mutableAttributes.remove(RumAttributes.INTERNAL_ERROR_CATEGORY) as? ErrorEvent.Category
         handleEvent(
             RumRawEvent.AddError(
-                message,
-                source,
-                throwable,
-                null,
-                false,
-                mutableAttributes,
-                threads.orEmpty(),
-                eventTime,
-                errorType
+                message = message,
+                source = source,
+                throwable = throwable,
+                stacktrace = null,
+                isFatal = false,
+                attributes = mutableAttributes,
+                threads = threads.orEmpty(),
+                eventTime = eventTime,
+                type = errorType,
+                category = category
             )
         )
     }

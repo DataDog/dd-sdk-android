@@ -84,6 +84,9 @@ import com.datadog.android.rum.internal.instrumentation.UserActionTrackingStrate
 import com.datadog.android.rum.internal.instrumentation.gestures.DatadogGesturesTracker
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
 import com.datadog.android.rum.internal.instrumentation.insights.NoOpInsightsCollector
+import com.datadog.android.rum.internal.memory.MemoryOverBudgetMonitor
+import com.datadog.android.rum.internal.memory.NoOpMemoryOverBudgetMonitor
+import com.datadog.android.rum.internal.memory.RumMemoryOverBudgetMonitor
 import com.datadog.android.rum.internal.metric.slowframes.DefaultSlowFramesListener
 import com.datadog.android.rum.internal.metric.slowframes.DefaultUISlownessMetricDispatcher
 import com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener
@@ -201,6 +204,7 @@ internal class RumFeature(
     internal var schedulerExecutorService: ScheduledExecutorService = NoOpScheduledExecutorService()
     private var anrDetectorExecutorService: ExecutorService? = null
     internal var anrDetectorRunnable: ANRDetectorRunnable? = null
+    internal var memoryOverBudgetMonitor: MemoryOverBudgetMonitor = NoOpMemoryOverBudgetMonitor()
     internal lateinit var appContext: Context
     internal var initialResourceIdentifier: InitialResourceIdentifier = NoOpInitialResourceIdentifier()
     internal var lastInteractionIdentifier: LastInteractionIdentifier? = NoOpLastInteractionIdentifier()
@@ -287,12 +291,15 @@ internal class RumFeature(
         val frequency = configuration.vitalsMonitorUpdateFrequency
         val vitalsUpdatesRequired = frequency != VitalsUpdateFrequency.NEVER
 
-        // The scheduler executor backs both the CPU/memory vital monitors and timeseries sampling.
-        if (vitalsUpdatesRequired || configuration.timeseriesConfiguration != null) initializeSchedulerExecutorService()
+        // The scheduler executor backs the CPU/memory vital monitors, timeseries sampling,
+        // and memory over-budget callbacks.
+        if (isSchedulerExecutorRequired(vitalsUpdatesRequired)) {
+            initializeSchedulerExecutorService()
+        }
 
         if (vitalsUpdatesRequired) {
             // CPU/memory monitors schedule on the scheduler executor, so they are only set up when vitals
-            // are enabled - the same condition that creates the executor above.
+            // are enabled (the executor is ensured above by isSchedulerExecutorRequired).
             initializeCpuVitalMonitor(frequency)
             initializeMemoryVitalMonitor(frequency)
         }
@@ -311,6 +318,8 @@ internal class RumFeature(
         if (configuration.trackNonFatalAnrs) {
             initializeANRDetector()
         }
+
+        initializeMemoryOverBudgetMonitor(appContext)
 
         registerTrackingStrategies(appContext)
 
@@ -334,6 +343,23 @@ internal class RumFeature(
         sdkCore.setEventReceiver(name, this)
 
         initialized.set(true)
+    }
+
+    private fun isSchedulerExecutorRequired(vitalsUpdatesRequired: Boolean): Boolean {
+        return vitalsUpdatesRequired ||
+            configuration.timeseriesConfiguration != null ||
+            buildSdkVersionProvider.isAtLeastCinnamonBun2
+    }
+
+    private fun initializeMemoryOverBudgetMonitor(appContext: Context) {
+        if (buildSdkVersionProvider.isAtLeastCinnamonBun2) {
+            memoryOverBudgetMonitor = RumMemoryOverBudgetMonitor(
+                sdkCore = sdkCore,
+                callbackLooper = handler.looper,
+                executorService = schedulerExecutorService
+            )
+            memoryOverBudgetMonitor.register(appContext)
+        }
     }
 
     private fun initializeTimeseriesCollection(timeseriesConfiguration: TimeseriesConfiguration) {
@@ -430,6 +456,9 @@ internal class RumFeature(
         }
         rumContextUpdateReceivers.clear()
         insightsCollector.unbindSdkCore(sdkCore)
+
+        memoryOverBudgetMonitor.unregister()
+        memoryOverBudgetMonitor = NoOpMemoryOverBudgetMonitor()
 
         unregisterTrackingStrategies(appContext)
 
