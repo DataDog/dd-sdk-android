@@ -374,6 +374,7 @@ test-pyramid:api-coverage:
     - |
       emulator -avd "ci-api-$ANDROID_API" -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim \
         > /dev/null 2>&1 &
+    - bash ci/scripts/wait_for_emulator.sh
   after_script:
     - timeout 15s adb emu kill || true
   artifacts:
