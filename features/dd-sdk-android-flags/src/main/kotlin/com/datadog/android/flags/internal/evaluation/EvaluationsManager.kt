@@ -11,6 +11,7 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.utils.executeSafe
+import com.datadog.android.flags.ConfigurationLoadingPolicy
 import com.datadog.android.flags.EXPIRED_MESSAGE
 import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.FlagsAssignmentAuthorizationException
@@ -111,8 +112,9 @@ private class InitializationCompletion(private var callback: EvaluationContextCa
  * @param expireAfterMs the maximum age of served flags from their request; null is no limit
  * @param ageCheckScheduler schedules the expireAfter and staleAfter checks of the served flags
  * @param staleAfterMs the age of served flags from their request after which they are stale; null is no limit
+ * @param configurationLoadingPolicy the configuration source that can complete readiness
  */
-@Suppress("TooManyFunctions") // Each step of the fetch, install and completion lifecycle is a separate function.
+@Suppress("TooManyFunctions", "LargeClass") // Keep the coordinated fetch, install and completion state under one lock.
 internal class EvaluationsManager(
     private val sdkCore: FeatureSdkCore,
     private val executorService: ExecutorService,
@@ -129,8 +131,12 @@ internal class EvaluationsManager(
         AssignmentAuthorization(internalLogger, experimentationOptOut.stateLock),
     private val expireAfterMs: Long? = null,
     private val ageCheckScheduler: InitializationTimeoutScheduler = initializationTimeoutScheduler,
-    private val staleAfterMs: Long? = null
+    private val staleAfterMs: Long? = null,
+    configurationLoadingPolicy: ConfigurationLoadingPolicy = ConfigurationLoadingPolicy.DEFAULT
 ) {
+    private val readyOnConfiguration =
+        configurationLoadingPolicy.clientReadyOn == ConfigurationLoadingPolicy.ClientReadyOn.CONFIGURATION
+    private var pendingConfigurationReadiness: Pair<ExperimentationOptOut.Request, InitializationCompletion>? = null
     private val instanceId = UUIDv7Generator.generate(sdkCore.timeProvider.getDeviceTimestampMillis()).toString()
     private val fetchSequence = AtomicLong(0)
     private val didStartInitialization = AtomicBoolean(false)
@@ -157,7 +163,7 @@ internal class EvaluationsManager(
 
     init {
         // The persisted flags can load after the state that serves them, so their timer starts at the load too.
-        if (expireAfterMs != null || staleAfterMs != null) {
+        if (readyOnConfiguration || expireAfterMs != null || staleAfterMs != null) {
             flagsRepository.setCachedFlagsListener { onCachedFlagsLoaded() }
         }
     }
@@ -182,7 +188,16 @@ internal class EvaluationsManager(
         callback: EvaluationContextCallback? = null,
         onFetchFinished: () -> Unit = {}
     ) {
-        updatePreparedEvaluations(prepare(context), callback, onFetchFinished)
+        updateEvaluationsForContext(context, callback, onFetchFinished, {})
+    }
+
+    internal fun updateEvaluationsForContext(
+        context: EvaluationContext,
+        callback: EvaluationContextCallback?,
+        onFetchFinished: () -> Unit,
+        onConfigurationFetched: () -> Unit
+    ) {
+        updatePreparedEvaluations(prepare(context), callback, onFetchFinished, onConfigurationFetched)
     }
 
     internal fun prepare(context: EvaluationContext): ExperimentationOptOut.Request {
@@ -197,7 +212,25 @@ internal class EvaluationsManager(
         request: ExperimentationOptOut.Request,
         callback: EvaluationContextCallback?,
         onFetchFinished: () -> Unit
+    ) = updatePreparedEvaluations(request, callback, onFetchFinished, {})
+
+    internal fun updatePreparedEvaluations(
+        request: ExperimentationOptOut.Request,
+        callback: EvaluationContextCallback?,
+        onFetchFinished: () -> Unit,
+        onConfigurationFetched: () -> Unit
     ) {
+        if (readyOnConfiguration) {
+            synchronized(initializationTerminalLock) {
+                val pending = pendingConfigurationReadiness
+                if (pending != null && pending.first !== request) {
+                    pending.second.take()?.let {
+                        enqueueCompletion(it, FlagsContextSupersededException(SUPERSEDED_MESSAGE))
+                    }
+                }
+                pendingConfigurationReadiness = null
+            }
+        }
         if (request.invalid) {
             val error = FlagsInvalidContextException(ExperimentationOptOut.INVALID_CONTEXT_MESSAGE)
             synchronized(initializationTerminalLock) {
@@ -213,7 +246,7 @@ internal class EvaluationsManager(
             onFetchFinished()
             return
         }
-        fetchEvaluations(request, callback, onFetchFinished)
+        fetchEvaluations(request, callback, onFetchFinished, onConfigurationFetched)
     }
 
     /**
@@ -235,9 +268,14 @@ internal class EvaluationsManager(
     fun stop() {
         val cancel = synchronized(initializationTerminalLock) {
             stopped = true
+            pendingConfigurationReadiness?.second?.take()?.let {
+                enqueueCompletion(it, FlagsContextSupersededException(SUPERSEDED_MESSAGE))
+            }
+            pendingConfigurationReadiness = null
             cancelAgeCheck.also { cancelAgeCheck = null }
         }
         cancel?.invoke()
+        effects.drain()
     }
 
     // True when the served flags are past expireAfter.
@@ -288,7 +326,8 @@ internal class EvaluationsManager(
     private fun fetchEvaluations(
         request: ExperimentationOptOut.Request,
         callback: EvaluationContextCallback?,
-        onFetchFinished: () -> Unit
+        onFetchFinished: () -> Unit,
+        onConfigurationFetched: () -> Unit
     ) {
         val context = request.context
         val sequence = fetchSequence.incrementAndGet()
@@ -303,6 +342,16 @@ internal class EvaluationsManager(
         }
         if (initializationCompletion == null) {
             ifCurrent(request) { enqueueState(FlagsClientState.Reconciling) }
+            effects.drain()
+        }
+
+        if (readyOnConfiguration && initializationCompletion != null) {
+            synchronized(initializationTerminalLock) {
+                ifCurrent(request) {
+                    pendingConfigurationReadiness = request to initializationCompletion
+                    completeFromConfiguration()
+                }
+            }
             effects.drain()
         }
 
@@ -355,7 +404,8 @@ internal class EvaluationsManager(
                                 response.flagSelectionIgnoredReason,
                                 initializationCompletion,
                                 callback,
-                                requestTime
+                                requestTime,
+                                onConfigurationFetched
                             )
                         } else {
                             handleRequestFailure(
@@ -490,12 +540,21 @@ internal class EvaluationsManager(
         flagSelectionIgnoredReason: String?,
         initializationCompletion: InitializationCompletion?,
         callback: EvaluationContextCallback?,
-        requestTime: RequestTime
+        requestTime: RequestTime,
+        onConfigurationFetched: () -> Unit
     ) {
         val context = request.context
         val installed = synchronized(initializationTerminalLock) {
             val isCurrent = ifCurrent(request) {
-                installCurrentFlags(request, context, assignments, initializationCompletion, callback, requestTime)
+                installCurrentFlags(
+                    request,
+                    context,
+                    assignments,
+                    initializationCompletion,
+                    callback,
+                    requestTime,
+                    onConfigurationFetched
+                )
             }
             if (!isCurrent) {
                 enqueueCompletion(
@@ -524,14 +583,16 @@ internal class EvaluationsManager(
         assignments: PrecomputedAssignments,
         initializationCompletion: InitializationCompletion?,
         callback: EvaluationContextCallback?,
-        requestTime: RequestTime
+        requestTime: RequestTime,
+        onConfigurationFetched: () -> Unit
     ) {
         val installation = flagsRepository.installFlagsAndContext(
             context,
             assignments.flags,
             assignments.obfuscation,
             assignments.observeFullEvaluationData,
-            requestTime
+            requestTime,
+            assignmentAuthorized = request.assignmentAuthorization?.token != null
         )
         assignmentAuthorization.onAssignmentsAccepted(request.assignmentAuthorization)
         if (acceptedTimeoutFallback?.request === request) acceptedTimeoutFallback = null
@@ -561,6 +622,7 @@ internal class EvaluationsManager(
             installation.complete {
                 if (!repeatedStale) effects.notifySafely { flagStateManager.updateState(installedState) }
                 complete(result, installedState)
+                effects.notifySafely(onConfigurationFetched)
             }
         }
         // The timeout fallback does not log, so the installation logs staleAfter even when Stale is repeated.
@@ -577,10 +639,14 @@ internal class EvaluationsManager(
         beforeScheduling: () -> Unit
     ): InitializationCompletion? {
         val timeoutMs = initializationTimeoutMs
-        if (!didStartInitialization.compareAndSet(false, true) || timeoutMs == null) return null
+        val completion = if (readyOnConfiguration) InitializationCompletion(callback) else null
+        if (!didStartInitialization.compareAndSet(false, true) || timeoutMs == null) {
+            if (completion != null) beforeScheduling()
+            return completion
+        }
 
         beforeScheduling()
-        return InitializationCompletion(callback).also { completion ->
+        return (completion ?: InitializationCompletion(callback)).also { completion ->
             val cancelTimeout = initializationTimeoutScheduler.schedule(timeoutMs) {
                 val error = FlagsInitializationTimeoutException(timeoutMs)
                 synchronized(initializationTerminalLock) {
@@ -715,11 +781,31 @@ internal class EvaluationsManager(
     private fun onCachedFlagsLoaded() {
         checkAge()
         synchronized(initializationTerminalLock) {
+            completeFromConfiguration()
             val serving = currentState == FlagsClientState.Ready || currentState == FlagsClientState.Stale ||
                 currentState == FlagsClientState.Reconciling
             if (serving) effects.enqueue { scheduleAgeCheck() }
         }
         effects.drain()
+    }
+
+    // Called under the policy lock, using a nonblocking snapshot of configuration and its originating context.
+    private fun completeFromConfiguration() {
+        val (request, completion) = pendingConfigurationReadiness ?: return
+        ifCurrent(request) {
+            if (request.assignmentAuthorization?.token != null ||
+                assignmentAuthorization.isIsolationRequired()
+            ) {
+                return@ifCurrent
+            }
+            val snapshot = flagsRepository.getAssignmentsSnapshot() ?: return@ifCurrent
+            if (snapshot.context != request.context || snapshot.assignmentAuthorized != false) return@ifCurrent
+            val result = completion.take() ?: return@ifCurrent
+            pendingConfigurationReadiness = null
+            val state = if (isStale()) FlagsClientState.Stale else FlagsClientState.Ready
+            enqueueState(state)
+            enqueueCompletion(result, null)
+        }
     }
 
     // The remaining time is 0 once the served flags reach staleAfter. With staleAfter not less than expireAfter there
@@ -734,10 +820,9 @@ internal class EvaluationsManager(
     private fun takeCompletion(
         initializationCompletion: InitializationCompletion?,
         callback: EvaluationContextCallback?
-    ): InitializationResult? = if (initializationCompletion == null) {
-        InitializationResult(callback)
-    } else {
-        initializationCompletion.take()
+    ): InitializationResult? {
+        if (pendingConfigurationReadiness?.second === initializationCompletion) pendingConfigurationReadiness = null
+        return if (initializationCompletion == null) InitializationResult(callback) else initializationCompletion.take()
     }
 
     private fun enqueueCompletion(result: InitializationResult?, error: Throwable?) {
@@ -746,6 +831,7 @@ internal class EvaluationsManager(
     }
 
     private fun ifCurrent(request: ExperimentationOptOut.Request, action: () -> Unit): Boolean {
+        if (readyOnConfiguration && (stopped || experimentationOptOut.currentValidRequest() !== request)) return false
         var authorizationCurrent = false
         val optOutCurrent = experimentationOptOut.ifCurrent(request) {
             authorizationCurrent = assignmentAuthorization.ifCurrent(request.assignmentAuthorization, action)

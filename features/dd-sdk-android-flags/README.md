@@ -129,6 +129,20 @@ val flagsConfig = FlagsConfiguration.Builder()
 - If the server ignores a selection, the SDK loads the full flag configuration and logs an error with the reason. A reason that the SDK does not know is reported as `unknown`.
 - With a custom flag endpoint, the proxy must forward the `DD-Flag-Selection-Ignored` response header. Otherwise, the SDK cannot report a selection that the server ignored.
 
+#### Become ready from cached configuration
+
+By default, context operations wait for the existing fetch and recovery path. To let an eligible cached configuration complete the operation while fetching continues:
+
+```kotlin
+val flagsConfig = FlagsConfiguration.Builder()
+    .configurationLoadingPolicy(
+        ConfigurationLoadingPolicy(ConfigurationLoadingPolicy.ClientReadyOn.CONFIGURATION)
+    )
+    .build()
+```
+
+The cache must match the full effective evaluation context and the existing selection, privacy and age rules. Configuration and its originating context are installed before the callback succeeds. Later successful fetches still update the client. A cache miss, rejection or read failure continues waiting for the fetch. Loading cached flags alone does not make them stale; `staleAfter` and `expireAfter` retain their existing meanings. Token-bound configuration and older caches without authorisation provenance use the fetch path. The default is `ConfigurationLoadingPolicy.DEFAULT`, with `clientReadyOn = FETCH`.
+
 #### Limit the age of served flags
 
 Two optional limits control how long the client serves flags without a fresh response. Both are in milliseconds, and both count from the time the SDK sent the request for the flags:

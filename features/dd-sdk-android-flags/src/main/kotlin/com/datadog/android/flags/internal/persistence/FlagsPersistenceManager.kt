@@ -48,7 +48,8 @@ internal class FlagsPersistenceManager(
         currentTimestamp: Long,
         callback: DataStoreWriteCallback? = null,
         obfuscation: FlagKeyObfuscation? = null,
-        observeFullEvaluationData: Boolean = false
+        observeFullEvaluationData: Boolean = false,
+        assignmentAuthorized: Boolean = false
     ) {
         val entry = FlagsStateEntry(
             evaluationContext = context,
@@ -56,7 +57,8 @@ internal class FlagsPersistenceManager(
             lastUpdateTimestamp = currentTimestamp,
             obfuscation = obfuscation,
             observeFullEvaluationData = observeFullEvaluationData,
-            flagSelection = flagSelection
+            flagSelection = flagSelection,
+            assignmentAuthorized = assignmentAuthorized
         )
 
         dataStore.setValue(

@@ -14,6 +14,7 @@ import com.datadog.android.flags.internal.model.SplitFeature
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.model.EvaluationContext
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -40,6 +41,23 @@ internal class FlagsStateSerializerTest {
     @BeforeEach
     fun `set up`() {
         testedSerializer = FlagsStateSerializer(mockInternalLogger)
+    }
+
+    @Test
+    fun `M retain assignment authorisation provenance W serialize()`(@BoolForgery fakeAuthorized: Boolean) {
+        // Given
+        val state = FlagsStateEntry(
+            EvaluationContext("subject"),
+            emptyMap(),
+            fakeTimestamp,
+            assignmentAuthorized = fakeAuthorized
+        )
+
+        // When
+        val restored = FlagsStateDeserializer(mockInternalLogger).deserialize(testedSerializer.serialize(state))
+
+        // Then
+        assertThat(restored?.assignmentAuthorized).isEqualTo(fakeAuthorized)
     }
 
     @ParameterizedTest

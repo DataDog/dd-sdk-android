@@ -135,11 +135,16 @@ internal class DatadogFlagsClient(
     internal fun setEvaluationContext(
         context: EvaluationContext,
         callback: EvaluationContextCallback?,
-        telemetryOptedOut: Boolean?
+        telemetryOptedOut: Boolean?,
+        onConfigurationFetched: (() -> Unit)? = null
     ) {
         val snapshotContext = context.copy(attributes = context.attributes.toMap())
         if (!evaluationTelemetryOptOutParameterEnabled) {
-            evaluationsManager.updateEvaluationsForContext(snapshotContext, callback)
+            if (onConfigurationFetched == null) {
+                evaluationsManager.updateEvaluationsForContext(snapshotContext, callback)
+            } else {
+                evaluationsManager.updateEvaluationsForContext(snapshotContext, callback, {}, onConfigurationFetched)
+            }
             return
         }
         val request = synchronized(telemetryLock) {
@@ -150,7 +155,7 @@ internal class DatadogFlagsClient(
             val authorization = assignmentAuthorization.prepare(snapshotContext)
             experimentationOptOut.prepare(authorization.context, authorization)
         }
-        evaluationsManager.updatePreparedEvaluations(request, callback) {
+        val onFetchFinished: () -> Unit = {
             synchronized(telemetryLock) {
                 val installedSubject = flagsRepository.getAssignmentsSnapshot()?.context?.targetingKey
                 val remaining = (pendingSubjects[context.targetingKey] ?: 1) - 1
@@ -161,6 +166,11 @@ internal class DatadogFlagsClient(
                 }
                 subjectOptOut.keys.retainAll(pendingSubjects.keys + listOfNotNull(installedSubject, requestedSubject))
             }
+        }
+        if (onConfigurationFetched == null) {
+            evaluationsManager.updatePreparedEvaluations(request, callback, onFetchFinished)
+        } else {
+            evaluationsManager.updatePreparedEvaluations(request, callback, onFetchFinished, onConfigurationFetched)
         }
     }
 

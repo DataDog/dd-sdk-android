@@ -14,6 +14,7 @@ import com.datadog.android.api.storage.datastore.DataStoreHandler
 import com.datadog.android.api.storage.datastore.DataStoreReadCallback
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.persistence.datastore.DataStoreContent
+import com.datadog.android.flags.ConfigurationLoadingPolicy
 import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsAssignmentAuthorizationException
@@ -278,6 +279,9 @@ internal class EvaluationsManagerTest {
     lateinit var mockIdleExecutorService: ExecutorService
 
     @Mock
+    lateinit var mockCallback: EvaluationContextCallback
+
+    @Mock
     lateinit var mockTimeProvider: TimeProvider
 
     @StringForgery
@@ -325,7 +329,9 @@ internal class EvaluationsManagerTest {
             fakeDatadogContext
         }
 
-        whenever(mockFlagsRepository.installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())).thenAnswer {
+        whenever(
+            mockFlagsRepository.installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull(), any())
+        ).thenAnswer {
             FlagsInstallation { onInstalled -> onInstalled() }
         }
 
@@ -707,7 +713,7 @@ internal class EvaluationsManagerTest {
         // Then
         verify(
             mockFlagsRepository
-        ).installFlagsAndContext(eq(context), eq(expectedFlags), isNull(), eq(false), anyOrNull())
+        ).installFlagsAndContext(eq(context), eq(expectedFlags), isNull(), eq(false), anyOrNull(), any())
         verify(mockInternalLogger, times(2)).log(
             eq(InternalLogger.Level.DEBUG),
             eq(InternalLogger.Target.MAINTAINER),
@@ -768,7 +774,14 @@ internal class EvaluationsManagerTest {
         evaluationsManager.updateEvaluationsForContext(context, callback)
 
         // Then
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(
+            any(),
+            any(),
+            anyOrNull(),
+            any(),
+            anyOrNull(),
+            any()
+        )
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
         verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Ready)
         verify(callback).onFailure(any())
@@ -966,7 +979,7 @@ internal class EvaluationsManagerTest {
         // Then
         verify(
             mockFlagsRepository
-        ).installFlagsAndContext(eq(sanitizedContext), eq(emptyMap()), isNull(), eq(false), anyOrNull())
+        ).installFlagsAndContext(eq(sanitizedContext), eq(emptyMap()), isNull(), eq(false), anyOrNull(), any())
     }
 
     @Test
@@ -1051,7 +1064,7 @@ internal class EvaluationsManagerTest {
         verify(mockCallback, never()).onFailure(any())
         verify(
             mockFlagsRepository
-        ).installFlagsAndContext(eq(publicContext), eq(emptyMap()), isNull(), eq(fakeConsent), anyOrNull())
+        ).installFlagsAndContext(eq(publicContext), eq(emptyMap()), isNull(), eq(fakeConsent), anyOrNull(), any())
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -1753,7 +1766,7 @@ internal class EvaluationsManagerTest {
         verify(mockCallback, never()).onSuccess()
         verify(
             mockFlagsRepository
-        ).installFlagsAndContext(eq(context), eq(emptyMap()), isNull(), eq(false), anyOrNull())
+        ).installFlagsAndContext(eq(context), eq(emptyMap()), isNull(), eq(false), anyOrNull(), any())
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -2443,7 +2456,7 @@ internal class EvaluationsManagerTest {
         assertThat(capturedLogMessages()).contains("Successfully processed context $fakeTargetingKey with 0 flags")
         verify(
             mockFlagsRepository
-        ).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false), anyOrNull())
+        ).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false), anyOrNull(), any())
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -2467,7 +2480,14 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(
+            any(),
+            any(),
+            anyOrNull(),
+            any(),
+            anyOrNull(),
+            any()
+        )
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
     }
 
@@ -2492,7 +2512,14 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(
+            any(),
+            any(),
+            anyOrNull(),
+            any(),
+            anyOrNull(),
+            any()
+        )
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
     }
 
@@ -2544,7 +2571,7 @@ internal class EvaluationsManagerTest {
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
         verify(
             mockFlagsRepository
-        ).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false), anyOrNull())
+        ).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false), anyOrNull(), any())
     }
 
     @Test
@@ -2793,6 +2820,210 @@ internal class EvaluationsManagerTest {
         verify(firstCallback).onFailure(isA<FlagsInitializationTimeoutException>())
     }
 
+    @Test
+    fun `M complete once from cache and keep fetching W updateEvaluationsForContext()`() {
+        // Given
+        val tasks = mutableListOf<Runnable>()
+        val context = EvaluationContext(fakeTargetingKey)
+        val manager = configurationReadyManager(tasks)
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
+            FlagsAssignmentsSnapshot(emptyMap(), context, false)
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(eq(context), any(), isA<Diagnostics>()))
+            .thenReturn(EMPTY_FLAGS_RESPONSE)
+        whenever(mockPrecomputeMapper.map(EMPTY_FLAGS_RESPONSE.body)) doReturn PrecomputedAssignments(emptyMap(), null)
+
+        var fetchedUpdates = 0
+
+        // When
+        manager.updateEvaluationsForContext(context, mockCallback, {}, { fetchedUpdates += 1 })
+
+        // Then
+        verify(mockCallback).onSuccess()
+        verifyNoInteractions(mockAssignmentsDownloader)
+        inOrder(mockFlagsStateManager) {
+            verify(mockFlagsStateManager).updateState(FlagsClientState.Reconciling)
+            verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
+        }
+        assertThat(fetchedUpdates).isZero()
+        tasks.single().run()
+        assertThat(fetchedUpdates).isEqualTo(1)
+        verify(mockFlagsRepository).installFlagsAndContext(
+            eq(context),
+            eq(emptyMap()),
+            isNull(),
+            eq(false),
+            any(),
+            eq(false)
+        )
+        verify(mockCallback).onSuccess()
+        verify(mockCallback, never()).onFailure(any())
+    }
+
+    @Test
+    fun `M wait for fetch by default W updateEvaluationsForContext() {matching cache}`() {
+        // Given
+        val tasks = mutableListOf<Runnable>()
+        val context = EvaluationContext(fakeTargetingKey)
+        val manager = configurationReadyManager(tasks, ConfigurationLoadingPolicy.DEFAULT)
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
+            FlagsAssignmentsSnapshot(emptyMap(), context, false)
+
+        // When
+        manager.updateEvaluationsForContext(context, mockCallback)
+
+        // Then
+        verifyNoInteractions(mockCallback)
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Ready)
+        assertThat(tasks).hasSize(1)
+    }
+
+    @Test
+    fun `M complete when matching disk data arrives W updateEvaluationsForContext()`() {
+        // Given
+        val tasks = mutableListOf<Runnable>()
+        val context = EvaluationContext(fakeTargetingKey)
+        val manager = configurationReadyManager(tasks)
+        val listener = argumentCaptor<() -> Unit>()
+        verify(mockFlagsRepository).setCachedFlagsListener(listener.capture())
+        manager.updateEvaluationsForContext(context, mockCallback)
+        verifyNoInteractions(mockCallback)
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
+            FlagsAssignmentsSnapshot(emptyMap(), context, false)
+
+        // When
+        listener.firstValue()
+        listener.firstValue()
+
+        // Then
+        verify(mockCallback).onSuccess()
+        verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
+        verifyNoInteractions(mockAssignmentsDownloader)
+    }
+
+    @Test
+    fun `M require full context W updateEvaluationsForContext() {same targeting key}`() {
+        // Given
+        val context = EvaluationContext(fakeTargetingKey, mapOf(fakeAttributeKey to fakeAttributeValue))
+        val manager = configurationReadyManager(mutableListOf())
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
+            FlagsAssignmentsSnapshot(emptyMap(), context.copy(attributes = emptyMap()), false)
+
+        // When
+        manager.updateEvaluationsForContext(context, mockCallback)
+
+        // Then
+        verifyNoInteractions(mockCallback)
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Ready)
+    }
+
+    @Test
+    fun `M keep fetch path W updateEvaluationsForContext() {token bound or legacy cache}`(forge: Forge) {
+        // Given
+        val context = EvaluationContext(fakeTargetingKey)
+        val manager = configurationReadyManager(mutableListOf())
+        val provenance = forge.anElementFrom<Boolean?>(true, null)
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
+            FlagsAssignmentsSnapshot(emptyMap(), context, provenance)
+
+        // When
+        manager.updateEvaluationsForContext(context, mockCallback)
+
+        // Then
+        verifyNoInteractions(mockCallback)
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Ready)
+    }
+
+    @Test
+    fun `M keep fetch path W updateEvaluationsForContext() {assignment token supplied}`() {
+        // Given
+        val context = EvaluationContext(fakeTargetingKey)
+        val manager = configurationReadyManager(mutableListOf())
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
+            FlagsAssignmentsSnapshot(emptyMap(), context, false)
+
+        // When
+        manager.updateEvaluationsForContext(
+            context.copy(attributes = mapOf(AssignmentAuthorization.ATTRIBUTE to "token")),
+            mockCallback
+        )
+
+        // Then
+        verifyNoInteractions(mockCallback)
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Ready)
+    }
+
+    @Test
+    fun `M reject superseded cache and fetch W updateEvaluationsForContext()`() {
+        // Given
+        val tasks = mutableListOf<Runnable>()
+        val context = EvaluationContext(fakeTargetingKey)
+        val newer = context.copy(attributes = mapOf(fakeAttributeKey to fakeAttributeValue))
+        val manager = configurationReadyManager(tasks)
+        manager.updateEvaluationsForContext(context, mockCallback)
+        manager.updateEvaluationsForContext(newer)
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
+            FlagsAssignmentsSnapshot(emptyMap(), context, false)
+        val listener = argumentCaptor<() -> Unit>()
+        verify(mockFlagsRepository).setCachedFlagsListener(listener.capture())
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(eq(context), any(), isA<Diagnostics>()))
+            .thenReturn(EMPTY_FLAGS_RESPONSE)
+        whenever(mockPrecomputeMapper.map(EMPTY_FLAGS_RESPONSE.body)) doReturn PrecomputedAssignments(emptyMap(), null)
+
+        // When
+        listener.firstValue()
+        tasks.first().run()
+
+        // Then
+        verify(mockCallback).onFailure(isA<FlagsContextSupersededException>())
+        verify(mockCallback, never()).onSuccess()
+        verify(mockFlagsRepository, never()).installFlagsAndContext(
+            any(),
+            any(),
+            anyOrNull(),
+            any(),
+            anyOrNull(),
+            any()
+        )
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Ready)
+    }
+
+    @Test
+    fun `M ignore cache after stopping W stop()`() {
+        // Given
+        val manager = configurationReadyManager(mutableListOf())
+        val context = EvaluationContext(fakeTargetingKey)
+        manager.updateEvaluationsForContext(context, mockCallback)
+        val listener = argumentCaptor<() -> Unit>()
+        verify(mockFlagsRepository).setCachedFlagsListener(listener.capture())
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn
+            FlagsAssignmentsSnapshot(emptyMap(), context, false)
+
+        // When
+        manager.stop()
+        listener.firstValue()
+
+        // Then
+        verify(mockCallback).onFailure(isA<FlagsContextSupersededException>())
+        verify(mockCallback, never()).onSuccess()
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Ready)
+    }
+
+    private fun configurationReadyManager(
+        tasks: MutableList<Runnable>,
+        policy: ConfigurationLoadingPolicy =
+            ConfigurationLoadingPolicy(ConfigurationLoadingPolicy.ClientReadyOn.CONFIGURATION)
+    ): EvaluationsManager {
+        doAnswer {
+            tasks += it.getArgument<Runnable>(0)
+            null
+        }.whenever(mockExecutorService).execute(any())
+        return EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            null, { _, _ -> {} }, ExperimentationOptOut(), configurationLoadingPolicy = policy
+        )
+    }
+
     private fun queuedManager(
         mode: ExperimentationOptOutMode,
         tasks: MutableList<Runnable>,
@@ -2927,7 +3158,14 @@ internal class EvaluationsManagerTest {
         verify(newerCallback).onSuccess()
         verify(firstCallback).onFailure(isA<FlagsContextSupersededException>())
         verify(firstCallback, never()).onSuccess()
-        verify(mockFlagsRepository, never()).installFlagsAndContext(eq(first), any(), anyOrNull(), any(), anyOrNull())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(
+            eq(first),
+            any(),
+            anyOrNull(),
+            any(),
+            anyOrNull(),
+            any()
+        )
     }
 
     @ParameterizedTest
@@ -3190,7 +3428,8 @@ internal class EvaluationsManagerTest {
             any(),
             anyOrNull(),
             any(),
-            eq(RequestTime(fakeElapsedMs, fakeTimestampMs))
+            eq(RequestTime(fakeElapsedMs, fakeTimestampMs)),
+            eq(false)
         )
     }
 

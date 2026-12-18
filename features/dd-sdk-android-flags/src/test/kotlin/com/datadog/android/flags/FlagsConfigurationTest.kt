@@ -18,6 +18,19 @@ import org.junit.jupiter.api.extension.ExtendWith
 @ExtendWith(ForgeExtension::class)
 internal class FlagsConfigurationTest {
 
+    @Test
+    fun `M preserve loading policy W build() + copy()`() {
+        // Given
+        val policy = ConfigurationLoadingPolicy(ConfigurationLoadingPolicy.ClientReadyOn.CONFIGURATION)
+
+        // When
+        val configuration = FlagsConfiguration.Builder().configurationLoadingPolicy(policy).build().copy()
+
+        // Then
+        assertThat(configuration.configurationLoadingPolicy).isSameAs(policy)
+        assertThat(ConfigurationLoadingPolicy().clientReadyOn).isEqualTo(ConfigurationLoadingPolicy.ClientReadyOn.FETCH)
+    }
+
     // region Builder Tests
 
     @Test
@@ -33,6 +46,8 @@ internal class FlagsConfigurationTest {
         assertThat(configuration.gracefulModeEnabled).isTrue()
         assertThat(configuration.initializationTimeoutMs).isEqualTo(5_000L)
         assertThat(configuration.flagSelection).isNull()
+        assertThat(configuration.configurationLoadingPolicy.clientReadyOn)
+            .isEqualTo(ConfigurationLoadingPolicy.ClientReadyOn.FETCH)
     }
 
     @Test

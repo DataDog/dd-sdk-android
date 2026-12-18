@@ -42,7 +42,8 @@ internal class DefaultFlagsRepository(
         val obfuscation: FlagKeyObfuscation?,
         val observeFullEvaluationData: Boolean,
         val receivedElapsedMs: Long,
-        val retired: Boolean = false
+        val retired: Boolean = false,
+        val assignmentAuthorized: Boolean? = null
     ) {
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
 
@@ -113,7 +114,8 @@ internal class DefaultFlagsRepository(
                     expireAfter.receivedAt(
                         it.lastUpdateTimestamp,
                         featureSdkCore.timeProvider.getDeviceTimestampMillis()
-                    )
+                    ),
+                    assignmentAuthorized = it.assignmentAuthorized
                 ).let { state ->
                     // Cached flags already past expireAfter are not installed: the slot is retired instead.
                     val expired = expireAfter.isPast(state.receivedElapsedMs)
@@ -139,10 +141,18 @@ internal class DefaultFlagsRepository(
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
         observeFullEvaluationData: Boolean,
-        requestTime: RequestTime?
+        requestTime: RequestTime?,
+        assignmentAuthorized: Boolean
     ): FlagsInstallation {
         val receivedElapsedMs = requestTime?.elapsedRealtimeMs ?: expireAfter.receivedNow()
-        val newState = FlagsState(context, flags, obfuscation, observeFullEvaluationData, receivedElapsedMs)
+        val newState = FlagsState(
+            context,
+            flags,
+            obfuscation,
+            observeFullEvaluationData,
+            receivedElapsedMs,
+            assignmentAuthorized = assignmentAuthorized
+        )
         // A response whose request is already past expireAfter is neither cached nor announced.
         val expired = expireAfter.isPast(receivedElapsedMs)
 
@@ -154,7 +164,16 @@ internal class DefaultFlagsRepository(
         persistenceLoadedLatch.countDown()
 
         return FlagsInstallation { onInstalled ->
-            if (!expired) persistFlags(context, flags, obfuscation, observeFullEvaluationData, requestTime)
+            if (!expired) {
+                persistFlags(
+                    context,
+                    flags,
+                    obfuscation,
+                    observeFullEvaluationData,
+                    requestTime,
+                    assignmentAuthorized
+                )
+            }
             try {
                 onInstalled()
             } finally {
@@ -168,7 +187,8 @@ internal class DefaultFlagsRepository(
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
         observeFullEvaluationData: Boolean,
-        requestTime: RequestTime?
+        requestTime: RequestTime?,
+        assignmentAuthorized: Boolean
     ) {
         try {
             persistenceManager.saveFlagsState(
@@ -190,7 +210,8 @@ internal class DefaultFlagsRepository(
                     }
                 },
                 obfuscation = obfuscation,
-                observeFullEvaluationData = observeFullEvaluationData
+                observeFullEvaluationData = observeFullEvaluationData,
+                assignmentAuthorized = assignmentAuthorized
             )
         } catch (
             // Storage submission failure must not abort an accepted installation.
@@ -218,7 +239,8 @@ internal class DefaultFlagsRepository(
             } else {
                 flags
             },
-            state.context
+            state.context,
+            state.assignmentAuthorized
         )
     }
 

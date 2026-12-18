@@ -25,7 +25,8 @@ internal interface FlagsRepository {
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation? = null,
         observeFullEvaluationData: Boolean = false,
-        requestTime: RequestTime? = null
+        requestTime: RequestTime? = null,
+        assignmentAuthorized: Boolean = false
     ): FlagsInstallation
 
     /** Waits for initial persistence loading, up to the repository's timeout. Call without holding locks. */
@@ -59,7 +60,11 @@ internal interface FlagsRepository {
     fun setCachedFlagsListener(listener: () -> Unit) = Unit
 }
 
-internal data class FlagsAssignmentsSnapshot(val flags: Map<String, PrecomputedFlag>, val context: EvaluationContext)
+internal data class FlagsAssignmentsSnapshot(
+    val flags: Map<String, PrecomputedFlag>,
+    val context: EvaluationContext,
+    val assignmentAuthorized: Boolean? = null
+)
 
 internal fun interface FlagsInstallation {
     fun complete(onInstalled: () -> Unit)

@@ -63,6 +63,21 @@ class _FlagsInternalProxy(private val client: FlagsClient) {
         }
     }
 
+    /** Delivers readiness once and accepted fetched updates independently for cross-platform caches. */
+    fun setEvaluationContextWithConfigurationUpdates(
+        context: EvaluationContext,
+        callback: EvaluationContextCallback,
+        onConfigurationFetched: (Map<String, UnparsedFlag>) -> Unit
+    ) {
+        if (client is DatadogFlagsClient) {
+            client.setEvaluationContext(context, callback, null) {
+                client.getFlagAssignmentsSnapshot(context)?.let(onConfigurationFetched)
+            }
+        } else {
+            client.setEvaluationContext(context, callback)
+        }
+    }
+
     fun isEvaluationTelemetryOptOutParameterEnabled(): Boolean =
         (client as? DatadogFlagsClient)?.evaluationTelemetryOptOutParameterEnabled == true
 

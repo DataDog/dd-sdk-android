@@ -596,7 +596,8 @@ interface FlagsClient {
                 },
                 assignmentAuthorization = assignmentAuthorization,
                 expireAfterMs = configuration.expireAfterMs,
-                staleAfterMs = configuration.staleAfterMs
+                staleAfterMs = configuration.staleAfterMs,
+                configurationLoadingPolicy = configuration.configurationLoadingPolicy
             )
 
             val rumEvaluationLogger = createRumEvaluationLogger(featureSdkCore)

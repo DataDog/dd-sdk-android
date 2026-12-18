@@ -99,6 +99,8 @@ internal class AssignmentAuthorization(
         }
     }
 
+    fun isIsolationRequired(): Boolean = synchronized(stateLock) { authorizationIsolationActive }
+
     fun isStaleResponseProtectionEnabled(): Boolean = synchronized(stateLock) { staleResponseProtectionEnabled }
 
     @Suppress("UnsafeThirdPartyFunctionCall") // Regex.matches is safe for the non-null String branch.

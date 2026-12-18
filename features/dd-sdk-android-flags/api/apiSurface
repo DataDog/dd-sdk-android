@@ -1,3 +1,10 @@
+class com.datadog.android.flags.ConfigurationLoadingPolicy
+  constructor(clientReadyOn: ClientReadyOn = ClientReadyOn.FETCH)
+  enum ClientReadyOn
+    - FETCH
+    - CONFIGURATION
+  companion object 
+    val DEFAULT: ConfigurationLoadingPolicy
 interface com.datadog.android.flags.EvaluationContextCallback
   fun onSuccess()
   fun onFailure(error: Throwable)
@@ -34,6 +41,7 @@ fun FlagsClient.setEvaluationTelemetryOptOut(optOut: Boolean)
 data class com.datadog.android.flags.FlagsConfiguration
   fun copy(trackExposures: Boolean = this.trackExposures, trackEvaluations: Boolean = this.trackEvaluations, customExposureEndpoint: String? = this.customExposureEndpoint, customEvaluationEndpoint: String? = this.customEvaluationEndpoint, customFlagEndpoint: String? = this.customFlagEndpoint, evaluationFlushIntervalMs: Long = this.evaluationFlushIntervalMs, rumIntegrationEnabled: Boolean = this.rumIntegrationEnabled, gracefulModeEnabled: Boolean = this.gracefulModeEnabled): FlagsConfiguration
   class Builder
+    fun configurationLoadingPolicy(policy: ConfigurationLoadingPolicy): Builder
     fun trackExposures(enabled: Boolean): Builder
     fun trackEvaluations(enabled: Boolean): Builder
     fun useCustomExposureEndpoint(endpoint: String): Builder
@@ -64,6 +72,7 @@ class com.datadog.android.flags._FlagsInternalProxy
   fun getInternalLogger(): com.datadog.android.api.InternalLogger
   fun isExperimentationOptOutEnabled(): Boolean
   fun setEvaluationContextWithOutcome(context: com.datadog.android.flags.model.EvaluationContext, telemetryOptedOut: Boolean?, completion: (com.datadog.android.flags.model.FlagsClientState, Throwable?) -> Unit)
+  fun setEvaluationContextWithConfigurationUpdates(context: com.datadog.android.flags.model.EvaluationContext, callback: EvaluationContextCallback, onConfigurationFetched: (Map<String, com.datadog.android.flags.model.UnparsedFlag>) -> Unit)
   fun isEvaluationTelemetryOptOutParameterEnabled(): Boolean
   fun getFlagAssignmentsSnapshot(context: com.datadog.android.flags.model.EvaluationContext): Map<String, com.datadog.android.flags.model.UnparsedFlag>?
   fun getFlagAssignmentsSnapshot(): Map<String, com.datadog.android.flags.model.UnparsedFlag>

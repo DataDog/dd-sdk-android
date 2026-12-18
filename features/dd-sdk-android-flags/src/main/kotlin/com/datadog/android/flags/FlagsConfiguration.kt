@@ -29,7 +29,8 @@ data class FlagsConfiguration internal constructor(
     // The maximum age of served flags from their request; null is no limit.
     internal val expireAfterMs: Long? = null,
     // The age from the request after which served flags have reason STALE; null is no limit.
-    internal val staleAfterMs: Long? = null
+    internal val staleAfterMs: Long? = null,
+    internal val configurationLoadingPolicy: ConfigurationLoadingPolicy = ConfigurationLoadingPolicy.DEFAULT
 ) {
     /**
      * Copies this configuration and preserves the initialization timeout, the flag selection, and the `expireAfter`
@@ -58,7 +59,8 @@ data class FlagsConfiguration internal constructor(
         initializationTimeoutMs = initializationTimeoutMs,
         flagSelection = flagSelection,
         expireAfterMs = expireAfterMs,
-        staleAfterMs = staleAfterMs
+        staleAfterMs = staleAfterMs,
+        configurationLoadingPolicy = configurationLoadingPolicy
     )
 
     /**
@@ -78,6 +80,22 @@ data class FlagsConfiguration internal constructor(
         private var flagSelection: FlagSelection? = null
         private var expireAfterMs: Long? = null
         private var staleAfterMs: Long? = null
+        private var configurationLoadingPolicy = ConfigurationLoadingPolicy.DEFAULT
+
+        /**
+         * Sets when evaluation context operations complete.
+         *
+         * With [ConfigurationLoadingPolicy.ClientReadyOn.CONFIGURATION], matching eligible cached flags can
+         * make the client ready before the fetch finishes. The fetch still runs and installs later updates.
+         * Loading cached flags alone does not make them stale; [staleAfter] and [expireAfter] still apply.
+         * Token-bound flags and older caches without authorisation provenance keep the fetch path.
+         *
+         * @param policy the loading policy. The default waits for the fetch and recovery path.
+         * @return this [Builder] instance for method chaining.
+         */
+        fun configurationLoadingPolicy(policy: ConfigurationLoadingPolicy): Builder = apply {
+            configurationLoadingPolicy = policy
+        }
 
         /**
          * Sets whether exposures should be logged to the dedicated exposures intake endpoint.
@@ -315,7 +333,8 @@ data class FlagsConfiguration internal constructor(
             initializationTimeoutMs = initializationTimeoutMs,
             flagSelection = flagSelection,
             expireAfterMs = expireAfterMs,
-            staleAfterMs = staleAfterMs
+            staleAfterMs = staleAfterMs,
+            configurationLoadingPolicy = configurationLoadingPolicy
         )
 
         internal companion object {
