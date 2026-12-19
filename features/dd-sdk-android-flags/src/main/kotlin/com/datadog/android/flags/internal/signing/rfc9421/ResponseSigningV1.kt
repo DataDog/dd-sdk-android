@@ -80,12 +80,24 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         // Step 10: the response body matches its `x-datadog-feature-flags-content-digest`.
         val digest = digest(proof.digestHeader, RESPONSE_DIGEST_SYNTAX)
         v1Check(digest.contentEquals(proof.bodySha256), RESPONSE_DIGEST)
-        val signature = der(proof.signature)
-        v1Check(
-            verifySignature(provider, leafPublicKey, proof.signatureBase.toByteArray(Charsets.US_ASCII), signature),
-            SIGNATURE_MISMATCH
-        )
+        checkLeafSignature(leafPublicKey, proof.signatureBase.toByteArray(Charsets.US_ASCII), proof.signature)
         proof
+    }
+
+    /**
+     * Corpus step 11 alone: the P1363 [signature] encoding, then the ECDSA P-256 check of [message] with
+     * [leafPublicKey]. [verifySignature] runs the same check on the signature base.
+     *
+     * @param leafPublicKey the public key of the leaf certificate.
+     * @param message the signed bytes.
+     * @param signature the raw P1363 signature (`r || s`).
+     */
+    fun verifyLeafSignature(leafPublicKey: PublicKey, message: ByteArray, signature: ByteArray): ResponseResult<Unit> =
+        result { checkLeafSignature(leafPublicKey, message, signature) }
+
+    @Throws(SigningCheckException::class)
+    private fun checkLeafSignature(leafPublicKey: PublicKey, message: ByteArray, signature: ByteArray) {
+        v1Check(verifySignature(provider, leafPublicKey, message, der(signature)), SIGNATURE_MISMATCH)
     }
 
     private fun <T : Any> result(check: () -> T): ResponseResult<T> = try {
