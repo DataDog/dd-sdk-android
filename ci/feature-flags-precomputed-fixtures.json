@@ -33,6 +33,13 @@
       "field": "rules.response"
     },
     {
+      "name": "response-signing-chain",
+      "format": "tree",
+      "path": "response-signing/chain/",
+      "destination": "features/dd-sdk-android-flags/src/test/resources/response-signing-chain",
+      "commit": "4d8f2153aa83fe380380cbc393c0181692bda9e2"
+    },
+    {
       "name": "response-signing-v1",
       "format": "tree",
       "path": "response-signing/v1/",

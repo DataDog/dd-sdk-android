@@ -165,7 +165,9 @@ val pullResponseSigningFixturesTask = tasks.register<Exec>("pullResponseSigningF
         "--only",
         "response-signing-v1",
         "--only",
-        "response-signing-feature-flags-v1"
+        "response-signing-feature-flags-v1",
+        "--only",
+        "response-signing-chain"
     )
     // The script also bounds each fetch attempt; this bounds the whole task, including retries.
     timeout.set(Duration.ofMinutes(10))
@@ -174,7 +176,7 @@ val pullResponseSigningFixturesTask = tasks.register<Exec>("pullResponseSigningF
     inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
     val manifest = rootDir.resolve("ci/feature-flags-precomputed-fixtures.json")
     // Each folder has the name of its source in the manifest.
-    val sources = listOf("response-signing-v1", "response-signing-feature-flags-v1")
+    val sources = listOf("response-signing-v1", "response-signing-feature-flags-v1", "response-signing-chain")
     val fixtures = sources.associateWith { layout.projectDirectory.dir("src/test/resources/$it").asFile }
     fixtures.values.forEach { outputs.dir(it) }
     // Gradle does not see an added file, so the task also runs when a folder differs from its SOURCE.json.
