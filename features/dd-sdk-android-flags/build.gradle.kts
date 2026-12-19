@@ -48,6 +48,10 @@ createJsonModelsGenerationTask("generateFlagsInternalModelsFromJson") {
 
 android {
     namespace = "com.datadog.android.flags"
+    defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    sourceSets.getByName("androidTest").assets.srcDir("src/test/resources")
 }
 
 dependencies {
@@ -60,6 +64,10 @@ dependencies {
     implementation(libs.okHttp)
     implementation(libs.androidXAnnotation)
     implementation(libs.androidXCollection)
+
+    androidTestImplementation(libs.androidXTestCore)
+    androidTestImplementation(libs.androidXTestRunner)
+    androidTestImplementation(libs.androidXTestJUnitExt)
 
     // Generate NoOp implementations
     ksp(project(":tools:noopfactory"))
@@ -189,6 +197,9 @@ val pullResponseSigningFixturesTask = tasks.register<Exec>("pullResponseSigningF
     outputs.cacheIf { true }
 }
 
-tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
+tasks.named {
+    (it.startsWith("process") && it.endsWith("UnitTestJavaRes")) ||
+        (it.startsWith("merge") && it.endsWith("AndroidTestAssets"))
+}.configureEach {
     dependsOn(pullResponseSigningFixturesTask)
 }

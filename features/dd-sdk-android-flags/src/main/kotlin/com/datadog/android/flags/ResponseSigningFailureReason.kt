@@ -6,6 +6,8 @@
 
 package com.datadog.android.flags
 
+private const val CONTACT_SUPPORT = "Contact Datadog support"
+
 /**
  * Experimental. Why an assignment response failed verification. [code] is the same kebab-case value in errors, logs
  * and telemetry on the Android, iOS and browser SDKs.
@@ -14,8 +16,8 @@ package com.datadog.android.flags
  * @param failure what failed, for the user log message.
  * @param hint how to fix it, for the user log message.
  */
-@Suppress("PackageNameVisibility") // Internal until the public response signing API ships.
-internal enum class ResponseSigningFailureReason(
+@ExperimentalFlagsApi
+enum class ResponseSigningFailureReason(
     val code: String,
     internal val failure: String,
     internal val hint: String
@@ -34,11 +36,11 @@ internal enum class ResponseSigningFailureReason(
         "Use a supported OS version"
     ),
 
-    /** No trusted root is configured for this site. */
+    /** No trusted root is available to verify the response. */
     MISSING_ANCHOR(
         "missing-anchor",
-        "No trusted root is configured for this site",
-        "Use the default flags endpoint of the Datadog site"
+        "No trusted root is available to verify the response",
+        CONTACT_SUPPORT
     ),
 
     /** The response has no signature headers. */
@@ -59,7 +61,7 @@ internal enum class ResponseSigningFailureReason(
     RESPONSE_TOO_LARGE(
         "response-too-large",
         "The body is larger than the signed size limit",
-        "Contact Datadog support"
+        CONTACT_SUPPORT
     ),
 
     /** The certificate chain does not chain to the pinned root, or a chain rule fails. */
@@ -94,7 +96,7 @@ internal enum class ResponseSigningFailureReason(
     REVOKED_CERTIFICATE(
         "revoked-certificate",
         "The leaf certificate is older than the stored minimum leaf not-before",
-        "Contact Datadog support"
+        CONTACT_SUPPORT
     );
 
     /** `Flag response signing failed (<code>): <what failed>. <fix hint>.` */

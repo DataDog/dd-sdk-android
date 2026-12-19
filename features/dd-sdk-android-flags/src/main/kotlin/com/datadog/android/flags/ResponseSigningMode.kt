@@ -12,8 +12,8 @@ package com.datadog.android.flags
  * Experimental. Response signing is in preview. It works only on the Datadog sites (US1, US3, US5, EU1, AP1, AP2, UK1 and staging) and their default flags endpoint. The API
  * can change or be removed in a minor release, based on customer feedback.
  */
-@Suppress("PackageNameVisibility") // Internal until the public response signing API ships.
-internal enum class ResponseSigningMode {
+@ExperimentalFlagsApi
+enum class ResponseSigningMode {
     /** Preserves the existing transport and cache behavior without cryptographic work. */
     OFF,
 
