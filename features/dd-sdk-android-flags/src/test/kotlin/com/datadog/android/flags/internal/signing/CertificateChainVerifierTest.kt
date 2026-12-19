@@ -124,7 +124,14 @@ internal class CertificateChainVerifierTest {
             pathLengths = listOf(0, 1, 2, 3, 4, 5, 6),
             rootPathLength = 7
         ),
-        ProfileCase("leaf SAN entry with a space", "leaf-san", leafSan = listOf(LEAF_HOST, "a b.datad0g.com")),
+        // webpki skips a malformed leaf SAN entry, except under a dNSName subtree.
+        ProfileCase("leaf SAN entry with a space", null, leafSan = listOf(LEAF_HOST, "a b.datad0g.com")),
+        ProfileCase(
+            "leaf SAN entry with a space under a dNSName subtree",
+            "leaf-san",
+            leafSan = listOf(LEAF_HOST, "a b.datad0g.com"),
+            nameConstraints = listOf("datad0g.com")
+        ),
         ProfileCase("nameConstraints control", null, nameConstraints = listOf("datad0g.com")),
         ProfileCase(
             "nameConstraints underscore (a webpki DNS label can hold it)",
@@ -149,12 +156,34 @@ internal class CertificateChainVerifierTest {
         ),
         // A leaf SAN entry can start with a `*` label; the permitted subtree still contains it.
         ProfileCase("leaf SAN wildcard", null, leafSan = listOf(LEAF_HOST, "*.datad0g.com")),
-        ProfileCase("leaf SAN hyphen last", "leaf-san", leafSan = listOf(LEAF_HOST, "a-.datad0g.com")),
-        ProfileCase("leaf SAN 64-byte label", "leaf-san", leafSan = listOf(LEAF_HOST, "a".repeat(64) + ".datad0g.com")),
+        ProfileCase("leaf SAN hyphen last", null, leafSan = listOf(LEAF_HOST, "a-.datad0g.com")),
+        ProfileCase(
+            "leaf SAN hyphen last under a dNSName subtree",
+            "leaf-san",
+            leafSan = listOf(LEAF_HOST, "a-.datad0g.com"),
+            nameConstraints = listOf("datad0g.com")
+        ),
+        ProfileCase("leaf SAN 64-byte label", null, leafSan = listOf(LEAF_HOST, "a".repeat(64) + ".datad0g.com")),
+        ProfileCase(
+            "leaf SAN 64-byte label under a dNSName subtree",
+            "leaf-san",
+            leafSan = listOf(LEAF_HOST, "a".repeat(64) + ".datad0g.com"),
+            nameConstraints = listOf("datad0g.com")
+        ),
+        // webpki reads a name with a last label of digits only as malformed.
+        ProfileCase("leaf SAN numeric last label", null, leafSan = listOf(LEAF_HOST, "a.123")),
+        ProfileCase(
+            "leaf SAN numeric last label under a dNSName subtree",
+            "leaf-san",
+            leafSan = listOf(LEAF_HOST, "a.123"),
+            nameConstraints = listOf("datad0g.com")
+        ),
+        ProfileCase("leaf SAN only a malformed name", "leaf-site-host", leafSan = listOf("a b.datad0g.com")),
         ProfileCase("leaf SAN 63-byte label", null, leafSan = listOf(LEAF_HOST, "a".repeat(63) + ".datad0g.com")),
         // The SAN of an intermediate is not checked.
         ProfileCase("intermediate SAN", null, intermediateSan = listOf(LEAF_HOST)),
-        ProfileCase("leaf SAN with an explicit critical FALSE", "certificate-encoding", leafSanExplicitFalse = true)
+        // DER leaves out the default FALSE, but webpki accepts it encoded.
+        ProfileCase("leaf SAN with an explicit critical FALSE", null, leafSanExplicitFalse = true)
     ).map { case ->
         DynamicTest.dynamicTest(case.name) {
             // Given
