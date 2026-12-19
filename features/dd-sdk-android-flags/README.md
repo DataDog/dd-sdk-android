@@ -113,7 +113,7 @@ the browser use the same codes, of type `ResponseSigningFailureReason`:
 | `unsupported-request` | The SDK cannot sign this request shape. |
 | `unsupported-site` | Signing is not available on this site or flags endpoint. |
 | `unavailable-crypto` | The platform crypto provider is not available. |
-| `missing-anchor` | No pinned root is configured for this endpoint. |
+| `missing-anchor` | No trusted root is available to verify the response. Contact Datadog support. |
 | `missing-proof` | The response has no signature headers. |
 | `invalid-proof` | The signature headers are present but not valid. |
 | `response-too-large` | The body is larger than the signed size limit. |
