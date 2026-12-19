@@ -6,8 +6,6 @@
 
 package com.datadog.android.flags.internal.signing
 
-import java.util.Locale
-
 /** The field positions of an X.509 Certificate (RFC 5280 §4.1). */
 internal object CertificateField {
     const val TBS_CERTIFICATE: Int = 0
@@ -41,41 +39,64 @@ internal object ExtensionOid {
     const val AUTHORITY_KEY_ID: String = "551d23"
     const val SUBJECT_ALT_NAME: String = "551d11"
     const val NAME_CONSTRAINTS: String = "551d1e"
+    const val CRL_DISTRIBUTION_POINTS: String = "551d1f"
 
-    /** The extensions that the profile reads. A critical extension that is not in this set is a reject. */
-    val KNOWN: Set<String> = setOf(
-        BASIC_CONSTRAINTS,
-        KEY_USAGE,
-        EXTENDED_KEY_USAGE,
+    /** The signed certificate timestamp list (RFC 6962, 1.3.6.1.4.1.11129.2.4.2). */
+    const val SCT_LIST: String = "2b06010401d679020402"
+
+    /**
+     * The extensions whose value libdd-rc reads (webpki and rc-crypto), as strict DER. libdd-rc reads only the start
+     * of the AKI, and only the outer header of a cRLDistributionPoints, so they are not in this set. The value of
+     * another extension is not read: any bytes are accepted there.
+     */
+    val READ: Set<String> = setOf(
         SUBJECT_KEY_ID,
-        AUTHORITY_KEY_ID,
+        KEY_USAGE,
         SUBJECT_ALT_NAME,
-        NAME_CONSTRAINTS
+        BASIC_CONSTRAINTS,
+        NAME_CONSTRAINTS,
+        EXTENDED_KEY_USAGE,
+        SCT_LIST
+    )
+
+    /**
+     * The extensions that webpki accepts critical. Another critical extension is a reject, also a critical SKI or
+     * AKI.
+     */
+    val UNDERSTOOD: Set<String> = setOf(
+        KEY_USAGE,
+        SUBJECT_ALT_NAME,
+        BASIC_CONSTRAINTS,
+        NAME_CONSTRAINTS,
+        CRL_DISTRIBUTION_POINTS,
+        EXTENDED_KEY_USAGE,
+        SCT_LIST
     )
 
     /** Policy mappings, policy constraints and inhibitAnyPolicy. The profile does not allow them. */
     val FORBIDDEN: Set<String> = setOf("551d21", "551d24", "551d36")
 }
 
-/** One extension. [node] is the DER of [value], or null if [value] is not valid DER. */
+/**
+ * One extension. [node] is the DER of [value] for an extension in [ExtensionOid.READ], or null if libdd-rc does not
+ * read it or [value] is not valid DER. [isReadable] is false if libdd-rc cannot read [value].
+ */
 internal class CertificateExtension(
     val oid: String,
     val critical: Boolean,
     val value: ByteArray,
-    val node: SigningDer?
+    val node: SigningDer?,
+    val isReadable: Boolean
 )
 
-/** A decoded [extension]. [value] is null if the extension does not have the form of the profile. */
-internal class Decoded<T : Any>(val extension: CertificateExtension, val value: T?)
+/**
+ * A decoded [extension]. [value] is null if the extension does not have the form of the profile. [isStrictDer] is
+ * false if the value is not strict DER: that is a `certificate-encoding` reject, not the rule of the role.
+ */
+internal class Decoded<T : Any>(val extension: CertificateExtension, val value: T?, val isStrictDer: Boolean = true)
 
 /** A basicConstraints value: cA (DER omits the default FALSE) and the path length, or null without one. */
 internal class BasicConstraints(val isCa: Boolean, val pathLength: Long?)
-
-/**
- * The dNSName subtrees of a nameConstraints, as webpki reads them. [permitted] is null when there is no permitted
- * dNSName subtree. A subtree of another name type does not constrain a DNS name.
- */
-internal class NameConstraints(val permitted: List<String>?, val excluded: List<String>)
 
 /**
  * The extensions of a certificate, each type decoded once. For each type, the decoded field reads the last extension
@@ -92,9 +113,8 @@ internal class CertificateExtensions(
     val keyUsage: CertificateExtension?,
     /** The key purpose OIDs, as hex. */
     val extendedKeyUsage: Decoded<Set<String>>?,
-    /** The SAN dNSNames, lowercased. Entries of another name type are not read. */
-    val subjectAltNames: Decoded<List<String>>?,
-    /** The dNSName subtrees of the nameConstraints, lowercased. */
+    /** The DER of the SAN value. The verifier reads its entries where webpki reads them. */
+    val subjectAltName: SigningDer?,
     val nameConstraints: Decoded<NameConstraints>?
 ) {
     /** True if there is an extension with [oid]. */
@@ -173,6 +193,18 @@ internal object SigningCertificateParser {
 
     private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
 
+    // The [0] EXPLICIT version wrapper, and the place of the validity after the serial in a TBSCertificate.
+    private const val VERSION_TAG = 0xa0
+    private const val CACHE_VALIDITY_OFFSET = 3
+
+    private const val MAX_SERIAL_BYTES = 20
+    private const val MIN_KEY_ID_BYTES = 16
+    private const val MAX_KEY_ID_BYTES = 64
+    private val KEY_ID_BYTES = MIN_KEY_ID_BYTES..MAX_KEY_ID_BYTES
+
+    /** jiff `Timestamp::MAX`, 9999-12-30T22:00:00Z: libdd-rc rejects a later notAfter in a sent certificate. */
+    private const val MAX_NOT_AFTER = 253_402_207_200L
+
     /** [parse], with the failure as a value. */
     fun tryParse(bytes: ByteArray, anchor: Boolean = false): CertificateParse = try {
         CertificateParse.Parsed(parse(bytes, anchor))
@@ -186,7 +218,12 @@ internal object SigningCertificateParser {
      */
     fun parse(bytes: ByteArray, anchor: Boolean = false): ParsedCertificate {
         SigningRule.CERTIFICATE_SIZE.enforce(bytes.size in 1..MAX_CERTIFICATE_BYTES)
-        val certificate = SigningDer.read(bytes, checkTimes = !anchor, lenientIntegers = true).sequence()
+        val certificate = SigningDer.read(
+            bytes,
+            checkTimes = !anchor,
+            lenientIntegers = true,
+            lenientSets = true
+        ).sequence()
         encoding(certificate.size == CertificateField.COUNT)
         val tbs = certificate[CertificateField.TBS_CERTIFICATE].sequence()
         encoding(
@@ -245,18 +282,31 @@ internal object SigningCertificateParser {
             count in MIN_EXTENSION_FIELDS..MAX_EXTENSION_FIELDS && fields[EXTENSION_ID].tag == DerTag.OID &&
                 fields[count - 1].tag == DerTag.OCTET_STRING
         )
-        val critical = count == MAX_EXTENSION_FIELDS
-        if (critical) encoding(fields[EXTENSION_CRITICAL].encodedEquals(TRUE))
+        // webpki accepts an encoded critical FALSE, which DER leaves out.
+        if (count == MAX_EXTENSION_FIELDS) encoding(fields[EXTENSION_CRITICAL].tag == DerTag.BOOLEAN)
+        val critical = count == MAX_EXTENSION_FIELDS && fields[EXTENSION_CRITICAL].encodedEquals(TRUE)
         val value = fields[count - 1].value()
         val oid = fields[EXTENSION_ID].valueHex()
-        // libdd-rc does not read the time form inside an extension value. As in webpki, pathLen is the one INTEGER in
-        // an extension that must be in shortest form; libdd-rc does not read the INTEGERs of the other extensions.
-        val valueNode = try {
-            SigningDer.read(value, checkTimes = false, lenientIntegers = oid != ExtensionOid.BASIC_CONSTRAINTS)
-        } catch (_: SigningCheckException) {
+        // libdd-rc does not read the time form inside an extension value, and webpki does not read the INTEGERs or
+        // the SET OF order inside a SAN entry or a nameConstraints base. The decoders read basicConstraints and the
+        // EKU again as strict DER.
+        val valueNode = if (oid in ExtensionOid.READ) {
+            try {
+                SigningDer.read(value, checkTimes = false, lenientIntegers = true, lenientSets = true)
+            } catch (_: SigningCheckException) {
+                null
+            }
+        } else {
             null
         }
-        return CertificateExtension(oid, critical, value, valueNode)
+        val readable = when (oid) {
+            // webpki checks only that a cRLDistributionPoints value is one SEQUENCE: the inner bytes have no rule.
+            ExtensionOid.CRL_DISTRIBUTION_POINTS ->
+                TlvHeader.content(value, 0, value.size, DerTag.SEQUENCE)?.let { it.last + 1 == value.size } == true
+            in ExtensionOid.READ -> valueNode != null
+            else -> true
+        }
+        return CertificateExtension(oid, critical, value, valueNode, readable)
     }
 
     private fun validateName(name: SigningDer) {
@@ -269,40 +319,94 @@ internal object SigningCertificateParser {
         }
     }
 
+    /**
+     * The SKI under which libdd-rc caches a sent certificate, or null when it has no SKI and AKI keyIdentifier of 16
+     * to 64 bytes. It throws [SigningCheckException] when the certificate fails the read that libdd-rc applies to
+     * every sent certificate (x509-parser and rc-crypto `Certificate::from_der`): strict DER (an SDK-only rule), the
+     * serial size (`certificate-serial`), each extension at most once, a keyUsage BIT STRING and a GeneralizedTime
+     * notAfter of at most [MAX_NOT_AFTER] (`certificate-encoding`). The other profile rules apply only on the path.
+     * The reference is `cache_identifier` of the corpus.
+     */
+    fun cacheKeyId(bytes: ByteArray): ByteArray? {
+        SigningRule.CERTIFICATE_SIZE.enforce(bytes.size in 1..MAX_CERTIFICATE_BYTES)
+        val root = SigningDer.read(bytes, checkTimes = false, lenientIntegers = true, lenientSets = true)
+        val fields = root.children.firstOrNull()?.children.orEmpty()
+        // The version field is optional before libdd-rc reads the serial.
+        val offset = if (fields.firstOrNull()?.tag == VERSION_TAG) 1 else 0
+        encoding(
+            root.tag == DerTag.SEQUENCE && root.children.size == CertificateField.COUNT &&
+                fields.size > offset + CACHE_VALIDITY_OFFSET
+        )
+        val serial = fields[offset]
+        SigningRule.CERTIFICATE_SERIAL.enforce(serial.tag == DerTag.INTEGER && serial.valueSize in 1..MAX_SERIAL_BYTES)
+        cacheNotAfter(fields[offset + CACHE_VALIDITY_OFFSET])
+        val values = fields.lastOrNull()?.let { cacheExtensions(it) } ?: return null
+        values[ExtensionOid.KEY_USAGE]?.let { encoding(strict(it)?.tag == DerTag.BIT_STRING) }
+        val subject = values[ExtensionOid.SUBJECT_KEY_ID]?.let { strict(it) }
+        val authority = values[ExtensionOid.AUTHORITY_KEY_ID]?.let { LenientAuthorityKeyId.read(it) }
+        val cached = subject?.tag == DerTag.OCTET_STRING && subject.valueSize in KEY_ID_BYTES &&
+            authority != null && authority.size in KEY_ID_BYTES
+        return if (cached) subject.value() else null
+    }
+
+    /** A GeneralizedTime notAfter is at most [MAX_NOT_AFTER]: jiff, which libdd-rc uses, cannot hold a later time. */
+    private fun cacheNotAfter(validity: SigningDer) {
+        val notAfter = validity.children.getOrNull(1)
+        if (validity.tag == DerTag.SEQUENCE && validity.children.size == VALIDITY_FIELDS &&
+            notAfter?.tag == DerTag.GENERALIZED_TIME
+        ) {
+            val seconds = DerTime.generalizedTime(notAfter.value().toString(Charsets.US_ASCII))
+            encoding(seconds == null || seconds <= MAX_NOT_AFTER)
+        }
+    }
+
+    /**
+     * The extension values in [field] by OID, as x509-parser reads them, or null when [field] is not the extensions
+     * field. Each extension is at most once.
+     */
+    private fun cacheExtensions(field: SigningDer): Map<String, ByteArray>? {
+        if (field.tag != EXTENSIONS_TAG || field.children.size != 1) return null
+        val values = mutableMapOf<String, ByteArray>()
+        field.children[0].children.forEach { item ->
+            val parts = item.children
+            val value = parts.lastOrNull()
+            encoding(
+                item.tag == DerTag.SEQUENCE && parts.size >= MIN_EXTENSION_FIELDS &&
+                    parts[EXTENSION_ID].tag == DerTag.OID && value?.tag == DerTag.OCTET_STRING
+            )
+            val oid = parts[EXTENSION_ID].valueHex()
+            encoding(oid !in values)
+            values[oid] = value?.value() ?: SigningRule.CERTIFICATE_ENCODING.reject()
+        }
+        return values
+    }
+
+    /** The strict DER of [value], or null. */
+    private fun strict(value: ByteArray): SigningDer? = try {
+        SigningDer.read(value)
+    } catch (_: SigningCheckException) {
+        null
+    }
+
     private fun encoding(condition: Boolean) = SigningRule.CERTIFICATE_ENCODING.enforce(condition)
 }
 
 /** Decodes each extension type of the profile once, for [SigningCertificateParser]. */
 private object ExtensionDecoder {
 
-    private val TRUE = SigningBytes.fromHex("0101ff")
-
-    // Context-specific tags of the profile (X.690 §8.1.2.2, class bits 0x80), as RFC 5280 defines them.
-    private const val DNS_NAME_TAG = 0x82
-    private const val PERMITTED_SUBTREES_TAG = 0xa0
-    private const val EXCLUDED_SUBTREES_TAG = 0xa1
-
     private const val BYTE_MASK = 0xff
-    private const val MAX_ASCII = 0x7f
-    private const val MAX_DNS_NAME_LENGTH = 253
-    private const val WILDCARD_PREFIX = "*."
-
-    // A DNS label as webpki reads it, lowercased: 1 to 63 letters, digits, hyphens and `_`, with no hyphen first or
-    // last. Compiled on the first name check, not when the class loads.
-    private val DNS_LABEL by lazy {
-        Regex("[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?")
-    }
+    private const val TRUE: Byte = -1 // 0xFF
 
     fun decode(extensions: List<CertificateExtension>): CertificateExtensions = CertificateExtensions(
         all = extensions,
         subjectKeyId = last(extensions, ExtensionOid.SUBJECT_KEY_ID)?.node
             ?.let { if (it.tag == DerTag.OCTET_STRING) it.value() else null },
         authorityKeyId = last(extensions, ExtensionOid.AUTHORITY_KEY_ID)?.let { LenientAuthorityKeyId.read(it.value) },
-        basicConstraints = decoded(extensions, ExtensionOid.BASIC_CONSTRAINTS) { basicConstraints(it) },
+        basicConstraints = strictDecoded(extensions, ExtensionOid.BASIC_CONSTRAINTS) { basicConstraints(it) },
         keyUsage = last(extensions, ExtensionOid.KEY_USAGE),
-        extendedKeyUsage = decoded(extensions, ExtensionOid.EXTENDED_KEY_USAGE) { extendedKeyUsages(it) },
-        subjectAltNames = decoded(extensions, ExtensionOid.SUBJECT_ALT_NAME) { dnsNames(it) },
-        nameConstraints = decoded(extensions, ExtensionOid.NAME_CONSTRAINTS) { nameConstraints(it) }
+        extendedKeyUsage = strictDecoded(extensions, ExtensionOid.EXTENDED_KEY_USAGE) { extendedKeyUsages(it) },
+        subjectAltName = last(extensions, ExtensionOid.SUBJECT_ALT_NAME)?.node,
+        nameConstraints = decoded(extensions, ExtensionOid.NAME_CONSTRAINTS) { NameConstraints.read(it) }
     )
 
     private fun last(extensions: List<CertificateExtension>, oid: String): CertificateExtension? =
@@ -322,13 +426,33 @@ private object ExtensionDecoder {
         Decoded(extension, value)
     }
 
+    /**
+     * The last extension with [oid], read again as strict DER and decoded with [decode]. webpki reads basicConstraints
+     * and the EKU as strict DER, so a nonminimal pathLen is a `certificate-encoding` reject.
+     */
+    private fun <T : Any> strictDecoded(
+        extensions: List<CertificateExtension>,
+        oid: String,
+        decode: (SigningDer) -> T
+    ): Decoded<T>? = last(extensions, oid)?.let { extension ->
+        val node = try {
+            SigningDer.read(extension.value)
+        } catch (_: SigningCheckException) {
+            return@let Decoded(extension, null, isStrictDer = false)
+        }
+        val value = try {
+            decode(node)
+        } catch (_: SigningCheckException) {
+            null
+        }
+        Decoded(extension, value)
+    }
+
     private fun basicConstraints(node: SigningDer): BasicConstraints {
         form(node.tag == DerTag.SEQUENCE && node.children.size <= 2)
         val fields = node.children.toMutableList()
-        val isCa = fields.firstOrNull()?.tag == DerTag.BOOLEAN
-        if (isCa) {
-            form(fields.removeAt(0).encodedEquals(TRUE))
-        }
+        // DER leaves out the default FALSE, but webpki accepts it encoded.
+        val isCa = fields.firstOrNull()?.tag == DerTag.BOOLEAN && fields.removeAt(0).valueByte(0) == TRUE
         val pathLength = fields.firstOrNull()?.let { length ->
             form(fields.size == 1 && length.tag == DerTag.INTEGER && length.valueByte(0) >= 0)
             pathLength(length.value())
@@ -342,56 +466,6 @@ private object ExtensionDecoder {
             form(it.tag == DerTag.OID)
             it.valueHex()
         }.toSet()
-    }
-
-    /** At least one name. Each dNSName entry is in the DNS syntax; entries of another name type are not read. */
-    private fun dnsNames(node: SigningDer): List<String> {
-        form(node.tag == DerTag.SEQUENCE && node.children.isNotEmpty())
-        return node.children.filter { it.tag == DNS_NAME_TAG }.map { dnsName(it.value(), constraint = false) }
-    }
-
-    /**
-     * The dNSName subtrees, as webpki reads them: permitted and excluded subtrees can both be present, a subtree
-     * with a minimum or a maximum is not valid, and a subtree of another name type is not read.
-     */
-    private fun nameConstraints(node: SigningDer): NameConstraints {
-        form(
-            node.tag == DerTag.SEQUENCE &&
-                node.children.all { it.tag == PERMITTED_SUBTREES_TAG || it.tag == EXCLUDED_SUBTREES_TAG }
-        )
-        var permitted: List<String>? = null
-        val excluded = mutableListOf<String>()
-        node.children.forEach { part ->
-            val names = part.children.mapNotNull { subtree ->
-                form(subtree.tag == DerTag.SEQUENCE && subtree.children.size == 1)
-                val base = subtree.children[0]
-                if (base.tag == DNS_NAME_TAG) dnsName(base.value(), constraint = true) else null
-            }
-            if (part.tag == PERMITTED_SUBTREES_TAG) {
-                if (names.isNotEmpty()) permitted = permitted.orEmpty() + names
-            } else {
-                excluded += names
-            }
-        }
-        return NameConstraints(permitted, excluded)
-    }
-
-    /**
-     * An IA5String dNSName as webpki reads it, lowercased for the ASCII case-insensitive match: at most 253 ASCII
-     * bytes, and labels in the [DNS_LABEL] syntax separated by dots. A leaf SAN entry can start with a `*` label. A
-     * [constraint] subtree cannot, but it can be empty (every name) or start with a dot (the names below it).
-     */
-    private fun dnsName(value: ByteArray, constraint: Boolean): String {
-        @Suppress("UnsafeThirdPartyFunctionCall") // ByteArray.all only reads the array; the predicate cannot throw.
-        form(value.size <= MAX_DNS_NAME_LENGTH && value.all { it.toInt() and BYTE_MASK <= MAX_ASCII })
-        val name = value.toString(Charsets.US_ASCII).lowercase(Locale.US)
-        val labels = when {
-            constraint && name.isEmpty() -> return name
-            constraint -> name.removePrefix(".")
-            else -> name.removePrefix(WILDCARD_PREFIX)
-        }
-        form(labels.split('.').all { it.matches(DNS_LABEL) })
-        return name
     }
 
     /** A non-negative minimal DER INTEGER, saturated at [Long.MAX_VALUE] above 255; it never overflows. */
@@ -410,25 +484,32 @@ private object ExtensionDecoder {
 }
 
 /**
- * The AKI keyIdentifier as libdd-rc reads it (through x509-parser): a SEQUENCE that starts with `[0]`. It reads a
- * header with a length of up to 3 octets and no zero first octet. It ignores the fields and bytes after `[0]`
- * (authorityCertIssuer, authorityCertSerialNumber, other data), so the AKI value has no other DER rule. It reads
- * through the bounds-checked [DerCursor].
+ * The AKI keyIdentifier as libdd-rc reads it (through x509-parser): a SEQUENCE that starts with `[0]`. It ignores the
+ * fields and bytes after `[0]` (authorityCertIssuer, authorityCertSerialNumber, other data), so the AKI value has no
+ * other DER rule.
  */
 private object LenientAuthorityKeyId {
 
     private const val KEY_ID_TAG = 0x80
-    private const val LENIENT_LENGTH_OCTETS = 3
 
     /** The keyIdentifier of an AKI [value], or null. */
     fun read(value: ByteArray): ByteArray? {
-        val sequence = content(value, 0, value.size, DerTag.SEQUENCE)
-        val keyId = sequence?.let { content(value, it.first, it.last + 1, KEY_ID_TAG) }
+        val sequence = TlvHeader.content(value, 0, value.size, DerTag.SEQUENCE)
+        val keyId = sequence?.let { TlvHeader.content(value, it.first, it.last + 1, KEY_ID_TAG) }
         return keyId?.let { SigningBytes.slice(value, it.first, it.last + 1) }
     }
+}
+
+/**
+ * One TLV header as x509-parser and webpki read it when they do not read the value: a length of up to 3 octets in
+ * the shortest form, and no rule for the content. It reads through the bounds-checked [DerCursor].
+ */
+private object TlvHeader {
+
+    private const val LENIENT_LENGTH_OCTETS = 3
 
     /** The content range of the TLV with [tag] at [offset] inside [limit], or null. */
-    private fun content(bytes: ByteArray, offset: Int, limit: Int, tag: Int): IntRange? = try {
+    fun content(bytes: ByteArray, offset: Int, limit: Int, tag: Int): IntRange? = try {
         val cursor = DerCursor(bytes, offset, limit)
         val matches = cursor.readByte() == tag
         val length = length(cursor)

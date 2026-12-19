@@ -121,9 +121,16 @@ internal class SigningDer private constructor(
          * the time form inside an extension value or in the pinned root. A time node then has a null [time].
          * @param lenientIntegers true accepts an INTEGER with a redundant leading octet, as libdd-rc does in the
          * serial, in a name attribute and in an extension that it does not read.
+         * @param lenientSets true accepts the items of a SET OF in any order, as webpki does in a name RDN, in a SAN
+         * entry and in a nameConstraints base.
          */
-        fun read(bytes: ByteArray, checkTimes: Boolean = true, lenientIntegers: Boolean = false): SigningDer {
-            val options = ReadOptions(checkTimes, lenientIntegers, NodeBudget(MAX_NODES))
+        fun read(
+            bytes: ByteArray,
+            checkTimes: Boolean = true,
+            lenientIntegers: Boolean = false,
+            lenientSets: Boolean = false
+        ): SigningDer {
+            val options = ReadOptions(checkTimes, lenientIntegers, lenientSets, NodeBudget(MAX_NODES))
             val node = parse(bytes, 0, bytes.size, 0, options)
             requireDer(node.end == bytes.size)
             return node
@@ -137,7 +144,12 @@ internal class SigningDer private constructor(
         }
 
         /** The options of one [read]. */
-        private class ReadOptions(val checkTimes: Boolean, val lenientIntegers: Boolean, val budget: NodeBudget)
+        private class ReadOptions(
+            val checkTimes: Boolean,
+            val lenientIntegers: Boolean,
+            val lenientSets: Boolean,
+            val budget: NodeBudget
+        )
 
         /** Reads the value that starts at [start] and ends at or before [limit]. */
         private fun parse(bytes: ByteArray, start: Int, limit: Int, depth: Int, options: ReadOptions): SigningDer {
@@ -158,15 +170,7 @@ internal class SigningDer private constructor(
             } else {
                 emptyList()
             }
-            val time = requireCanonical(
-                tag,
-                bytes,
-                valueStart,
-                end,
-                children,
-                options.checkTimes,
-                options.lenientIntegers
-            )
+            val time = requireCanonical(tag, bytes, valueStart, end, children, options)
             return SigningDer(bytes, tag, start, valueStart, end, children, time)
         }
 
@@ -220,15 +224,14 @@ internal class SigningDer private constructor(
          * Checks the content of `bytes[start until end]`. Returns the unix seconds of a time value when [checkTimes]
          * is true, else null.
          */
-        @Suppress("LongParameterList") // The node content and the two lenient options of the reference reader.
+        @Suppress("LongParameterList") // The node content and the options of the reference reader.
         private fun requireCanonical(
             tag: Int,
             bytes: ByteArray,
             start: Int,
             end: Int,
             children: List<SigningDer>,
-            checkTimes: Boolean,
-            lenientInteger: Boolean
+            options: ReadOptions
         ): Long? {
             when (tag) {
                 // X.690 §11.1: one octet, 0x00 for false and 0xFF for true.
@@ -236,18 +239,24 @@ internal class SigningDer private constructor(
                     end - start == 1 && (bytes[start] == BOOLEAN_FALSE || bytes[start] == BOOLEAN_TRUE)
                 )
                 DerTag.INTEGER -> requireDer(
-                    if (lenientInteger) end > start else isShortestInteger(SigningBytes.slice(bytes, start, end))
+                    if (options.lenientIntegers) {
+                        end > start
+                    } else {
+                        isShortestInteger(
+                            SigningBytes.slice(bytes, start, end)
+                        )
+                    }
                 )
                 DerTag.BIT_STRING -> requireCanonicalBitString(bytes, start, end)
                 DerTag.NULL -> requireDer(end == start)
                 DerTag.OID -> requireCanonicalOid(bytes, start, end)
                 // Every time value is a real date, as in the reference, not only the certificate validity.
-                DerTag.UTC_TIME, DerTag.GENERALIZED_TIME -> if (checkTimes) {
+                DerTag.UTC_TIME, DerTag.GENERALIZED_TIME -> if (options.checkTimes) {
                     val text = SigningBytes.slice(bytes, start, end).toString(Charsets.US_ASCII)
                     val seconds = if (tag == DerTag.UTC_TIME) DerTime.utcTime(text) else DerTime.generalizedTime(text)
                     return seconds ?: SigningRule.CERTIFICATE_ENCODING.reject()
                 }
-                DerTag.SET -> requireSortedSet(children)
+                DerTag.SET -> if (!options.lenientSets) requireSortedSet(children)
             }
             return null
         }
