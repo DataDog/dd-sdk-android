@@ -20,7 +20,7 @@ internal class PinnedRoot(val certificate: String, val anchor: String) {
      * on the first verification, and not on each response.
      */
     val parse: CertificateParse? by lazy {
-        certificate.decodeBase64()?.toByteArray()?.let { SigningCertificateParser.tryParse(it) }
+        certificate.decodeBase64()?.toByteArray()?.let { SigningCertificateParser.tryParse(it, anchor = true) }
     }
 }
 
@@ -96,11 +96,19 @@ internal object ResponseSigningTrustRoots {
      */
     fun header(endpoint: String?): String? = environment(endpoint)?.let { header(it) }
 
-    /** The [HEADER] value of [environment], or null if it has no roots. */
+    /** The [HEADER] value of [environment], or null if it has no root that parses. */
     fun header(environment: ResponseSigningEnvironment): String? {
-        if (environment.roots.isEmpty()) return null
-        return "profiles=(\"$PROFILE\"), anchors=(" + environment.roots.joinToString(" ") { ":${it.anchor}:" } + ")"
+        val roots = usableRoots(environment)
+        if (roots.isEmpty()) return null
+        return "profiles=(\"$PROFILE\"), anchors=(" + roots.joinToString(" ") { ":${it.anchor}:" } + ")"
     }
+
+    /**
+     * The roots of [environment] that parse, in pin order. The header and the chain verifier skip the same roots, so
+     * the header never names a root that the verifier cannot use.
+     */
+    fun usableRoots(environment: ResponseSigningEnvironment): List<PinnedRoot> =
+        environment.roots.filter { it.parse is CertificateParse.Parsed }
 
     /**
      * The origin of an https [url]: `https://`, the lowercase host (IPv6 in brackets) and the port if it is not 443.
@@ -114,7 +122,7 @@ internal object ResponseSigningTrustRoots {
     /** The [SigningBytes.anchor] of a padded base64 DER [root], or null if it is not a certificate of the profile. */
     internal fun anchor(root: String): String? {
         val der = root.decodeBase64()?.toByteArray() ?: return null
-        val parse = SigningCertificateParser.tryParse(der)
+        val parse = SigningCertificateParser.tryParse(der, anchor = true)
         return (parse as? CertificateParse.Parsed)?.let { SigningBytes.anchor(it.certificate.spki) }
     }
 }

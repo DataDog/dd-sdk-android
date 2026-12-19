@@ -113,15 +113,35 @@ internal class SigningDer private constructor(
         private const val BOOLEAN_TRUE: Byte = -1 // 0xFF
         private const val MAX_UNUSED_BITS = 7
 
-        /** Reads one DER value that fills all of [bytes]. */
-        fun read(bytes: ByteArray): SigningDer {
-            val node = parse(bytes, 0, bytes.size, 0, NodeBudget(MAX_NODES))
+        /**
+         * Reads one DER value that fills all of [bytes], as the corpus reference reader does.
+         *
+         * @param bytes the DER input.
+         * @param checkTimes false skips the check of every UTCTime and GeneralizedTime value: libdd-rc does not read
+         * the time form inside an extension value or in the pinned root. A time node then has a null [time].
+         * @param lenientIntegers true accepts an INTEGER with a redundant leading octet, as libdd-rc does in the
+         * serial, in a name attribute and in an extension that it does not read.
+         */
+        fun read(bytes: ByteArray, checkTimes: Boolean = true, lenientIntegers: Boolean = false): SigningDer {
+            val options = ReadOptions(checkTimes, lenientIntegers, NodeBudget(MAX_NODES))
+            val node = parse(bytes, 0, bytes.size, 0, options)
             requireDer(node.end == bytes.size)
             return node
         }
 
+        /** X.690 §8.3.2: true if [value] has at least one octet and its first 9 bits are not all 0 or all 1. */
+        private fun isShortestInteger(value: ByteArray): Boolean {
+            if (value.size <= 1) return value.size == 1
+            val secondHighBit = value[1].toInt() and HIGH_BIT != 0
+            return !(value[0] == 0.toByte() && !secondHighBit) && !(value[0] == (-1).toByte() && secondHighBit)
+        }
+
+        /** The options of one [read]. */
+        private class ReadOptions(val checkTimes: Boolean, val lenientIntegers: Boolean, val budget: NodeBudget)
+
         /** Reads the value that starts at [start] and ends at or before [limit]. */
-        private fun parse(bytes: ByteArray, start: Int, limit: Int, depth: Int, budget: NodeBudget): SigningDer {
+        private fun parse(bytes: ByteArray, start: Int, limit: Int, depth: Int, options: ReadOptions): SigningDer {
+            val budget = options.budget
             requireDer(depth <= MAX_DEPTH)
             budget.take()
             val cursor = DerCursor(bytes, start, limit)
@@ -134,11 +154,19 @@ internal class SigningDer private constructor(
             val end = valueStart + length
             val children = if (tag and DerTag.CONSTRUCTED_BIT != 0) {
                 requireAllowedConstructed(tag)
-                parseChildren(bytes, valueStart, end, depth, budget)
+                parseChildren(bytes, valueStart, end, depth, options)
             } else {
                 emptyList()
             }
-            val time = requireCanonical(tag, bytes, valueStart, end, children)
+            val time = requireCanonical(
+                tag,
+                bytes,
+                valueStart,
+                end,
+                children,
+                options.checkTimes,
+                options.lenientIntegers
+            )
             return SigningDer(bytes, tag, start, valueStart, end, children, time)
         }
 
@@ -147,14 +175,14 @@ internal class SigningDer private constructor(
             start: Int,
             end: Int,
             depth: Int,
-            budget: NodeBudget
+            options: ReadOptions
         ): List<SigningDer> {
             val children = mutableListOf<SigningDer>()
             var offset = start
             // The loop ends: each child moves offset forward by at least 2 bytes (tag and length), never past end,
             // and each child uses one unit of the node budget.
             while (offset < end) {
-                val child = parse(bytes, offset, end, depth + 1, budget)
+                val child = parse(bytes, offset, end, depth + 1, options)
                 children.add(child)
                 offset = child.end
             }
@@ -188,25 +216,33 @@ internal class SigningDer private constructor(
             requireDer(!universal || tag == DerTag.SEQUENCE || tag == DerTag.SET)
         }
 
-        /** Checks the content of `bytes[start until end]`. Returns the unix seconds of a time value, else null. */
+        /**
+         * Checks the content of `bytes[start until end]`. Returns the unix seconds of a time value when [checkTimes]
+         * is true, else null.
+         */
+        @Suppress("LongParameterList") // The node content and the two lenient options of the reference reader.
         private fun requireCanonical(
             tag: Int,
             bytes: ByteArray,
             start: Int,
             end: Int,
-            children: List<SigningDer>
+            children: List<SigningDer>,
+            checkTimes: Boolean,
+            lenientInteger: Boolean
         ): Long? {
             when (tag) {
                 // X.690 §11.1: one octet, 0x00 for false and 0xFF for true.
                 DerTag.BOOLEAN -> requireDer(
                     end - start == 1 && (bytes[start] == BOOLEAN_FALSE || bytes[start] == BOOLEAN_TRUE)
                 )
-                DerTag.INTEGER -> requireCanonicalInteger(bytes, start, end)
+                DerTag.INTEGER -> requireDer(
+                    if (lenientInteger) end > start else isShortestInteger(SigningBytes.slice(bytes, start, end))
+                )
                 DerTag.BIT_STRING -> requireCanonicalBitString(bytes, start, end)
                 DerTag.NULL -> requireDer(end == start)
                 DerTag.OID -> requireCanonicalOid(bytes, start, end)
                 // Every time value is a real date, as in the reference, not only the certificate validity.
-                DerTag.UTC_TIME, DerTag.GENERALIZED_TIME -> {
+                DerTag.UTC_TIME, DerTag.GENERALIZED_TIME -> if (checkTimes) {
                     val text = SigningBytes.slice(bytes, start, end).toString(Charsets.US_ASCII)
                     val seconds = if (tag == DerTag.UTC_TIME) DerTime.utcTime(text) else DerTime.generalizedTime(text)
                     return seconds ?: SigningRule.CERTIFICATE_ENCODING.reject()
@@ -214,15 +250,6 @@ internal class SigningDer private constructor(
                 DerTag.SET -> requireSortedSet(children)
             }
             return null
-        }
-
-        /** X.690 §8.3.2: at least one octet, and the first 9 bits are not all 0 or all 1 (shortest form). */
-        private fun requireCanonicalInteger(bytes: ByteArray, start: Int, end: Int) {
-            requireDer(end > start)
-            if (end - start == 1) return
-            val secondHighBit = bytes[start + 1].toInt() and HIGH_BIT != 0
-            requireDer(!(bytes[start] == 0.toByte() && !secondHighBit))
-            requireDer(!(bytes[start] == (-1).toByte() && secondHighBit))
         }
 
         /**
