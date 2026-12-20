@@ -16,6 +16,7 @@ import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
 import com.datadog.android.sessionreplay.internal.utils.SessionReplayRumContext
 import com.datadog.android.sessionreplay.model.MobileSegment
+import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -26,6 +27,9 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
@@ -36,10 +40,13 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
 
 @Extensions(
-    ExtendWith(ForgeExtension::class)
+    ExtendWith(ForgeExtension::class),
+    ExtendWith(MockitoExtension::class)
 )
+@MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(ForgeConfigurator::class)
 internal class DefaultSnapshotCompletionProcessorTest {
 
@@ -351,13 +358,19 @@ internal class DefaultSnapshotCompletionProcessorTest {
     @CsvSource("false", "true")
     fun `M retry as a full snapshot W process { computed mutation fails validation }`(
         fakeWireframeFailure: Boolean,
+        @Mock mockInternalLogger: InternalLogger,
         @StringForgery fakeApplicationId: String,
         @StringForgery fakeSessionId: String,
         forge: Forge
     ) {
         // Given
         val tree = forge.aCompositionTestTree()
-        val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        val fixture = Fixture(
+            tree.scope.value,
+            fakeApplicationId,
+            fakeSessionId,
+            internalLogger = mockInternalLogger
+        )
         val fullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
         whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
             .thenReturn(CaptureWireMappingResult.Success(fullRecord))
@@ -371,8 +384,20 @@ internal class DefaultSnapshotCompletionProcessorTest {
         // When
         fixture.processor.process(fixture.capture(tree.snapshot))
         fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.processor.process(fixture.capture(tree.snapshot))
 
         // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.TELEMETRY,
+            DefaultSnapshotCompletionProcessor.INVALID_MUTATION_MESSAGE,
+            onlyOnce = true,
+            mode = times(2),
+            additionalProperties = mapOf(
+                DefaultSnapshotCompletionProcessor.VALIDATION_ERROR_CODES_PROPERTY to emptyList<String>(),
+                DefaultSnapshotCompletionProcessor.VALIDATION_FAILURE_COUNT_PROPERTY to 0
+            )
+        )
         verify(fixture.writer).write(
             eq(
                 EnrichedRecord(
@@ -384,7 +409,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
             ),
             any()
         )
-        verify(fixture.writer).write(
+        verify(fixture.writer, times(2)).write(
             eq(EnrichedRecord(fakeApplicationId, fakeSessionId, tree.scope.value, listOf(fullRecord))),
             any()
         )
@@ -547,6 +572,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
         initialViewId: String,
         applicationId: String,
         sessionId: String,
+        internalLogger: InternalLogger = mock(),
         val wireMapper: CapturedTreeWireMapper = mock {
             on { mapFullSnapshot(any()) } doReturn CaptureWireMappingResult.Success(mock())
             on { mapMutation(any(), any()) } doReturn CaptureWireMappingResult.Success(mock())
@@ -570,7 +596,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
         val processor = DefaultSnapshotCompletionProcessor(
             rumContextProvider = rumContextProvider,
             recordWriter = writer,
-            internalLogger = mock<InternalLogger>(),
+            internalLogger = internalLogger,
             timeProvider = timeProvider,
             orientationProvider = orientationProvider,
             wireMapper = wireMapper

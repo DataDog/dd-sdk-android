@@ -224,6 +224,7 @@ internal class DefaultSnapshotCompletionProcessor(
             InternalLogger.Level.WARN,
             InternalLogger.Target.TELEMETRY,
             { INVALID_MUTATION_MESSAGE },
+            onlyOnce = true,
             additionalProperties = mapOf(
                 VALIDATION_ERROR_CODES_PROPERTY to errorCodes.map { it.name },
                 VALIDATION_FAILURE_COUNT_PROPERTY to mutation.failures.size
