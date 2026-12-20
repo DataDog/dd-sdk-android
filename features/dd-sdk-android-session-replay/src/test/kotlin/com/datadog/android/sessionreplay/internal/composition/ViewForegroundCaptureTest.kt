@@ -29,6 +29,7 @@ import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
 import com.datadog.android.utils.verifyLog
+import com.google.android.material.internal.ForegroundLinearLayout
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -455,10 +456,34 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M draw the kept foreground over its own bounds W rasterize {view declares getForeground}`() {
+    fun `M draw the foreground once W rasterize {getter forwards to View}`() {
         // Given
         val stubDrawable: Drawable = mock()
-        val stubView = stubbed(mock<KeptForegroundView>(), stubDrawable)
+        val stubView = stubbed(mock<ForwardingForegroundView>(), stubDrawable)
+        whenever(stubView.onDrawForeground(any())).thenAnswer {
+            stubDrawable.draw(it.getArgument(0))
+            null
+        }
+        val mockBitmap = bitmap(isPainted = true)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+                verify(stubDrawable).draw(canvases.constructed().single())
+            }
+        }
+    }
+
+    @Test
+    fun `M draw the kept foreground over its own bounds W rasterize {Material foreground}`() {
+        // Given
+        val stubDrawable: Drawable = mock()
+        val stubView = stubbed(mock<ForegroundLinearLayout>(), stubDrawable)
         val mockBitmap = bitmap(isPainted = true)
         mockStatic(Bitmap::class.java).use { bitmapFactory ->
             bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
@@ -482,10 +507,10 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M draw the kept ripple on the thumbnail and the full size bitmap W rasterize {view declares getForeground}`() {
+    fun `M draw the kept ripple on the thumbnail and the full size bitmap W rasterize {Material foreground}`() {
         // Given
         val stubRipple = ripple()
-        val stubView = stubbed(mock<KeptForegroundView>(), stubRipple)
+        val stubView = stubbed(mock<ForegroundLinearLayout>(), stubRipple)
         val mockBitmap = bitmap(isPainted = true)
         val mockThumbnail = bitmap(isPainted = true)
         mockStatic(Bitmap::class.java).use { bitmapFactory ->
@@ -513,7 +538,7 @@ internal class ViewForegroundCaptureTest {
         val stubDrawable: Drawable = mock()
         val fakeError = IllegalStateException("draw")
         whenever(stubDrawable.draw(any())).thenThrow(fakeError)
-        val stubView = stubbed(mock<KeptForegroundView>(), stubDrawable)
+        val stubView = stubbed(mock<ForegroundLinearLayout>(), stubDrawable)
         val mockBitmap: Bitmap = mock()
         mockStatic(Bitmap::class.java).use { bitmapFactory ->
             bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
@@ -1073,7 +1098,6 @@ internal class ForegroundPaintingView(context: Context) : View(context) {
     override fun onDrawForeground(canvas: Canvas) = Unit
 }
 
-/** Keeps its foreground itself and paints it in `draw()`, as Material's `ForegroundLinearLayout` does. */
-internal class KeptForegroundView(context: Context) : View(context) {
-    override fun getForeground(): Drawable? = null
+internal class ForwardingForegroundView(context: Context) : View(context) {
+    override fun getForeground(): Drawable? = super.getForeground()
 }

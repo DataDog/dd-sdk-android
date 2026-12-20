@@ -70,6 +70,7 @@ dependencies {
     }
     testImplementation(testFixtures(project(":dd-sdk-android-core")))
     testImplementation(testFixtures(project(":dd-sdk-android-internal")))
+    testImplementation(libs.googleMaterial)
     // Exercise the optional Compose boundary with the real dependency used by the Compose integration.
     testImplementation(platform(libs.androidXComposeBom))
     testImplementation(libs.androidXComposeUi)
