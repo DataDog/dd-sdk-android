@@ -281,8 +281,8 @@ test:build-instrumented-apks:
         :instrumented:integration:assembleDebugAndroidTest
         :features:dd-sdk-android-ndk:assembleDebugAndroidTest
         :reliability:single-fit:flags:assembleReleaseAndroidTest
-        :reliability:single-fit:session-replay-text-detection:assembleRelease
-        :reliability:single-fit:session-replay-text-detection:assembleReleaseAndroidTest
+        :instrumented:session-replay-text-detection:assembleRelease
+        :instrumented:session-replay-text-detection:assembleReleaseAndroidTest
     - >-
         sha256sum build/flags-device-artifacts/*.aar
         reliability/single-fit/flags/build/outputs/apk/androidTest/release/*.apk
@@ -297,8 +297,8 @@ test:build-instrumented-apks:
       - "instrumented/integration/build/outputs/apk/androidTest/debug/*.apk"
       - "features/dd-sdk-android-ndk/build/outputs/apk/androidTest/debug/*.apk"
       - "reliability/single-fit/flags/build/outputs/apk/androidTest/release/*.apk"
-      - "reliability/single-fit/session-replay-text-detection/build/outputs/apk/release/*.apk"
-      - "reliability/single-fit/session-replay-text-detection/build/outputs/apk/androidTest/release/*.apk"
+      - "instrumented/session-replay-text-detection/build/outputs/apk/release/*.apk"
+      - "instrumented/session-replay-text-detection/build/outputs/apk/androidTest/release/*.apk"
       - "build/flags-device-artifacts/"
 
 test:single-fit-logs:
@@ -377,11 +377,6 @@ test-pyramid:core-it-and-ndk:
   script:
     - shasum -a 256 -c build/flags-device-artifacts/SHA256SUMS
     - python3 ci/scripts/run_core_it_and_ndk_apks.py
-
-test-pyramid:session-replay-text-detection-smoke:
-  extends: .instrumented-apk-job
-  script:
-    - python3 ci/scripts/run_session_replay_text_detection_apks.py
 
 test-pyramid:legacy-integration-instrumented-min-api:
   extends: .instrumented-apk-job

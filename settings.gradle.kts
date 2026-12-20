@@ -100,7 +100,7 @@ include(":reliability:single-fit:trace")
 include(":reliability:single-fit:okhttp")
 include(":reliability:single-fit:profiling")
 include(":reliability:single-fit:flags")
-include(":reliability:single-fit:session-replay-text-detection")
+include(":instrumented:session-replay-text-detection")
 
 // CORE INTEGRATION TESTS
 include(":reliability:core-it")
