@@ -357,7 +357,7 @@ data class SessionReplayConfiguration internal constructor(
         private fun textDetector(): TextDetector? {
             if (!compositionTreeRecordingEnabled) return null
 
-            val detectors = extensionSupportSet.mapNotNull { (it as? TextDetectorProvider)?.getTextDetector() }
+            val detectors = extensionSupportSet.mapNotNull { (it as? TextDetectorProvider)?.textDetector }
             if (detectors.size > 1) {
                 logger.log(
                     target = InternalLogger.Target.MAINTAINER,

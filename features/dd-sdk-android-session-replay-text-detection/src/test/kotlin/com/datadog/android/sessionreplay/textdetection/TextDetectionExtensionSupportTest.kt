@@ -13,12 +13,12 @@ import org.junit.jupiter.api.Test
 internal class TextDetectionExtensionSupportTest {
 
     @Test
-    fun `M supply a detector W getTextDetector()`() {
+    fun `M supply a detector W textDetector`() {
         // Given
         val testedSupport = TextDetectionExtensionSupport()
 
         // When
-        val result = testedSupport.getTextDetector()
+        val result = testedSupport.textDetector
 
         // Then
         assertThat(result).isInstanceOf(UnboundDbTextDetector::class.java)

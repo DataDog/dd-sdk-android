@@ -12,7 +12,6 @@ import android.widget.EditText
 import android.widget.TextView
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
-import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplayInternalCallback
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
@@ -121,10 +120,7 @@ internal class DefaultCompositionPipelineFactory(
         // Detection blocks while it makes the recognizer, so it cannot share the expiry scheduler. Its
         // executor belongs to this pipeline, which shuts it down when it stops.
         val textDetectionExecutor = textDetector?.let {
-            val executor = sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
-            val timeProvider = sdkCore.timeProvider
-            // The detector reads the core clock through the existing executor binding.
-            object : ScheduledExecutorService by executor, TimeProvider by timeProvider {}
+            sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
         }
         val pipelineTextDetector = bindTextDetector(textDetector, textDetectionExecutor, internalLogger)
         if (pipelineTextDetector == null) textDetectionExecutor?.shutdown()
@@ -177,7 +173,7 @@ internal class DefaultCompositionPipelineFactory(
             resourceResolver = resourceResolverBundle.resourceResolver,
             resourceDataQueueHandler = resourceResolverBundle.dataQueueHandler,
             textDetector = pipelineTextDetector,
-            textDetectionExecutor = textDetectionExecutor.takeIf { pipelineTextDetector != null }
+            textDetectionExecutor = if (pipelineTextDetector != null) textDetectionExecutor else null
         )
     }
 
@@ -191,15 +187,17 @@ internal class DefaultCompositionPipelineFactory(
     ): TextDetector? {
         if (detector == null || executor == null) return null
         return try {
-            detector.withExecutor(executor, internalLogger)
+            detector.withExecutor(executor, internalLogger, sdkCore.timeProvider)
         } catch (e: Exception) {
             logBindFailure(internalLogger, e)
+            null
         } catch (e: LinkageError) {
             logBindFailure(internalLogger, e)
+            null
         }
     }
 
-    private fun logBindFailure(internalLogger: InternalLogger, error: Throwable): TextDetector? {
+    private fun logBindFailure(internalLogger: InternalLogger, error: Throwable) {
         internalLogger.log(
             level = InternalLogger.Level.WARN,
             target = InternalLogger.Target.MAINTAINER,
@@ -207,7 +205,6 @@ internal class DefaultCompositionPipelineFactory(
             throwable = error,
             onlyOnce = true
         )
-        return null
     }
 
     private fun createWindowSource(internalLogger: InternalLogger): ActiveWindowSource {

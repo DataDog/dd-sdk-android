@@ -33,15 +33,13 @@ internal inline fun <T : AutoCloseable, R> T.closeOnFailure(block: (T) -> R): R 
 }
 
 /** One forward pass of the text detection network over a tile. */
-internal interface TileInference {
+internal interface TileInference : AutoCloseable {
 
     /**
      * Runs the network on [input], [TILE_W] x [TILE_H] x [CHANNELS] floats, and writes [TILE_W] x [TILE_H] text
      * probabilities to [output]. Both are direct buffers.
      */
     fun run(input: ByteBuffer, output: ByteBuffer)
-
-    fun close()
 }
 
 /**

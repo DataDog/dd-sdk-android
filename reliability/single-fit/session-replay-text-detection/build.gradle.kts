@@ -37,6 +37,7 @@ dependencies {
     implementation(project(":features:dd-sdk-android-session-replay-text-detection"))
     implementation(libs.kotlinRuntime)
 
+    androidTestImplementation(project(":dd-sdk-android-internal"))
     androidTestImplementation(libs.androidXTestRunner)
     androidTestImplementation(libs.androidXTestJUnitExt)
 }

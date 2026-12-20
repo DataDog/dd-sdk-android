@@ -69,7 +69,7 @@ internal class UnboundDbTextDetectorTest {
         whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
 
         // When
-        val result = testedDetector.withExecutor(mockExecutor, mockInternalLogger)
+        val result = testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider)
         result.detectTextRegions(mockBitmap) {}
 
         // Then
@@ -84,8 +84,8 @@ internal class UnboundDbTextDetectorTest {
         whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
 
         // When
-        val first = testedDetector.withExecutor(mockExecutor, mockInternalLogger)
-        val second = testedDetector.withExecutor(mockOtherExecutor, mockInternalLogger)
+        val first = testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider)
+        val second = testedDetector.withExecutor(mockOtherExecutor, mockInternalLogger, mockTimeProvider)
         second.detectTextRegions(mockBitmap) {}
 
         // Then
@@ -102,7 +102,7 @@ internal class UnboundDbTextDetectorTest {
         whenever(mockExecutor.execute(any())) doAnswer { (it.arguments[0] as Runnable).run() }
 
         // When
-        testedDetector.withExecutor(mockExecutor, mockInternalLogger).detectTextRegions(mockBitmap) {}
+        testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider).detectTextRegions(mockBitmap) {}
 
         // Then
         mockInternalLogger.verifyLog(
@@ -115,22 +115,22 @@ internal class UnboundDbTextDetectorTest {
     }
 
     @Test
-    fun `M use the core clock W withExecutor() {bound executor}`() {
+    fun `M use the supplied clock W withExecutor() + detectTextRegions() {plain executor}`() {
         // Given
         whenever(mockBitmap.width) doReturn BITMAP_SIZE_PX
         whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
         whenever(mockExecutor.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
         whenever(mockTimeProvider.getDeviceElapsedTimeNanos()).thenReturn(0L, TimeUnit.SECONDS.toNanos(3))
-        val executor = object : ScheduledExecutorService by mockExecutor, TimeProvider by mockTimeProvider {}
         val outcomes = mutableListOf<TextDetectionOutcome>()
 
         // When
-        val result = testedDetector.withExecutor(executor, mockInternalLogger)
+        val result = testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider)
         result.detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
         verify(mockTimeProvider, atLeastOnce()).getDeviceElapsedTimeNanos()
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        verifyNoInteractions(mockInternalLogger)
     }
 
     private companion object {

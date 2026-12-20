@@ -62,7 +62,6 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -112,7 +111,7 @@ internal class CompositionPipelineFactoryTest {
             on { createScheduledExecutorService(any()) } doReturn mockScheduledExecutor
             on { createScheduledExecutorService("sr-text-detection") } doReturn mockTextDetectionExecutor
         }
-        whenever(mockTextDetector.withExecutor(any(), any())) doReturn mockBoundTextDetector
+        whenever(mockTextDetector.withExecutor(any(), any(), any())) doReturn mockBoundTextDetector
     }
 
     @Test
@@ -280,11 +279,8 @@ internal class CompositionPipelineFactoryTest {
     }
 
     @Test
-    fun `M give the text detector an executor of the core W create { text detector configured }`(forge: Forge) {
+    fun `M give the text detector its core dependencies W create { text detector configured }`() {
         // Given
-        val fakeElapsedTimeNs = forge.aLong(min = 1L)
-        whenever(mockSdkCore.timeProvider.getDeviceElapsedTimeNanos()) doReturn fakeElapsedTimeNs
-        val logger = mockSdkCore.internalLogger
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 
         // When
@@ -299,11 +295,11 @@ internal class CompositionPipelineFactoryTest {
 
         // Then
         verify(mockSdkCore).createScheduledExecutorService("sr-text-detection")
-        argumentCaptor<ScheduledExecutorService> {
-            verify(mockTextDetector).withExecutor(capture(), eq(logger))
-            val timeProvider = firstValue as TimeProvider
-            assertThat(timeProvider.getDeviceElapsedTimeNanos()).isEqualTo(fakeElapsedTimeNs)
-        }
+        verify(mockTextDetector).withExecutor(
+            mockTextDetectionExecutor,
+            mockSdkCore.internalLogger,
+            mockSdkCore.timeProvider
+        )
     }
 
     @Test
@@ -313,7 +309,7 @@ internal class CompositionPipelineFactoryTest {
         val mockOtherBoundTextDetector = mock<TextDetector>()
         whenever(mockSdkCore.createScheduledExecutorService("sr-text-detection"))
             .thenReturn(mockTextDetectionExecutor, mockOtherExecutor)
-        whenever(mockTextDetector.withExecutor(any(), any()))
+        whenever(mockTextDetector.withExecutor(any(), any(), any()))
             .thenReturn(mockBoundTextDetector, mockOtherBoundTextDetector)
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 
@@ -360,7 +356,7 @@ internal class CompositionPipelineFactoryTest {
     @Test
     fun `M shut down the detection executor and log W create { binding fails }`() {
         // Given
-        whenever(mockTextDetector.withExecutor(any(), any()))
+        whenever(mockTextDetector.withExecutor(any(), any(), any()))
             .thenThrow(IllegalStateException())
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 

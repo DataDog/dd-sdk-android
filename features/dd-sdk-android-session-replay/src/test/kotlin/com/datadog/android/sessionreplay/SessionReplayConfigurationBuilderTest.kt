@@ -556,7 +556,7 @@ internal class SessionReplayConfigurationBuilderTest {
 
         // Then
         assertThat(config.textDetector).isNull()
-        verify(mockExtension, never()).getTextDetector()
+        verify(mockExtension, never()).textDetector
     }
 
     @Test
@@ -567,7 +567,7 @@ internal class SessionReplayConfigurationBuilderTest {
     ) {
         // Given
         testedBuilder.setCompositionTreeRecordingEnabled(true)
-        whenever(mockExtension.getTextDetector()).thenReturn(mockDetector)
+        whenever(mockExtension.textDetector).thenReturn(mockDetector)
 
         // When
         testedBuilder.addExtensionSupport(mockExtension)
@@ -589,8 +589,8 @@ internal class SessionReplayConfigurationBuilderTest {
         testedBuilder.setCompositionTreeRecordingEnabled(true)
         whenever(mockFirstExtension.name()).thenReturn("firstExtension")
         whenever(mockSecondExtension.name()).thenReturn("secondExtension")
-        whenever(mockFirstExtension.getTextDetector()).thenReturn(mockFirstDetector)
-        whenever(mockSecondExtension.getTextDetector()).thenReturn(mockSecondDetector)
+        whenever(mockFirstExtension.textDetector).thenReturn(mockFirstDetector)
+        whenever(mockSecondExtension.textDetector).thenReturn(mockSecondDetector)
 
         // When
         testedBuilder.addExtensionSupport(mockFirstExtension)
@@ -615,8 +615,8 @@ internal class SessionReplayConfigurationBuilderTest {
         testedBuilder.setCompositionTreeRecordingEnabled(true)
         whenever(mockFirstExtension.name()).thenReturn("firstExtension")
         whenever(mockSecondExtension.name()).thenReturn("secondExtension")
-        whenever(mockFirstExtension.getTextDetector()).thenReturn(mockFirstDetector)
-        whenever(mockSecondExtension.getTextDetector()).thenReturn(mockSecondDetector)
+        whenever(mockFirstExtension.textDetector).thenReturn(mockFirstDetector)
+        whenever(mockSecondExtension.textDetector).thenReturn(mockSecondDetector)
 
         // When
         testedBuilder.addExtensionSupport(mockFirstExtension)

@@ -30,16 +30,14 @@ import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
 class TextDetectionExtensionSupport : TextDetectorProvider {
 
     // Each pipeline binds the detector to its own SDK core before running inference.
-    private val textDetector = UnboundDbTextDetector()
+    @InternalApi
+    override val textDetector: TextDetector = UnboundDbTextDetector()
 
     override fun getCustomViewMappers(): List<MapperTypeWrapper<*>> = emptyList()
 
     override fun getOptionSelectorDetectors(): List<OptionSelectorDetector> = emptyList()
 
     override fun getCustomDrawableMapper(): List<DrawableToColorMapper> = emptyList()
-
-    @InternalApi
-    override fun getTextDetector(): TextDetector? = textDetector
 
     override fun name(): String = TEXT_DETECTION_EXTENSION_SUPPORT_NAME
 

@@ -99,7 +99,7 @@ class com.datadog.android.sessionreplay.internal.composition.CompositionHostDeco
 interface com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposerProvider : com.datadog.android.sessionreplay.ExtensionSupport
   fun getCompositionHostDecomposer(): CompositionHostDecomposer?
 interface com.datadog.android.sessionreplay.internal.composition.TextDetectorProvider : com.datadog.android.sessionreplay.ExtensionSupport
-  fun getTextDetector(): com.datadog.android.sessionreplay.recorder.privacy.TextDetector?
+  val textDetector: com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 interface com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
   fun obfuscate(stringValue: String): String
   companion object 
@@ -142,7 +142,7 @@ interface com.datadog.android.sessionreplay.recorder.mapper.WireframeMapper<T: a
   fun map(view: T, mappingContext: com.datadog.android.sessionreplay.recorder.MappingContext, asyncJobStatusCallback: com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback, internalLogger: com.datadog.android.api.InternalLogger): List<com.datadog.android.sessionreplay.model.MobileSegment.Wireframe>
 interface com.datadog.android.sessionreplay.recorder.privacy.TextDetector
   fun detectTextRegions(bitmap: android.graphics.Bitmap, onComplete: (TextDetectionOutcome) -> Unit)
-  fun withExecutor(executor: java.util.concurrent.ScheduledExecutorService, internalLogger: com.datadog.android.api.InternalLogger): TextDetector
+  fun withExecutor(executor: java.util.concurrent.ScheduledExecutorService, internalLogger: com.datadog.android.api.InternalLogger, timeProvider: com.datadog.android.internal.time.TimeProvider): TextDetector
   fun release()
 sealed interface com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
   class Detected : TextDetectionOutcome

@@ -20,7 +20,7 @@ import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 @Suppress("PackageNameVisibility")
 interface TextDetectorProvider : ExtensionSupport {
 
-    /** Returns the extension's text detector, or null if unavailable. */
+    /** The extension's text detector. */
     @InternalApi
-    fun getTextDetector(): TextDetector?
+    val textDetector: TextDetector
 }
