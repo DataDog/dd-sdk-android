@@ -394,6 +394,23 @@ internal class CapturedTreeValidatorTest {
     }
 
     @Test
+    fun `M report unknown removal target W validate()`() {
+        // Given
+        val fakeUnknownIdentity = fakeTree.factory.layer(fakeTree.window, fakeTree.layer.identity.localId + "-unknown")
+        val fakeMutation = CapturedMutationSet(
+            timestamp = fakeTree.snapshot.timestamp + 1L,
+            scope = fakeTree.scope,
+            removes = CapturedChange.Set(listOf(fakeUnknownIdentity))
+        )
+
+        // When
+        val result = testedValidator.validate(fakeMutation, fakeTree.snapshot)
+
+        // Then
+        assertThat(result.codes()).containsExactly(CaptureValidationErrorCode.UNKNOWN_MUTATION_TARGET)
+    }
+
+    @Test
     fun `M report wrong scope W validate mutation { mutation scope differs from base scope }`() {
         // Given
         val fakeMutation = CapturedMutationSet(

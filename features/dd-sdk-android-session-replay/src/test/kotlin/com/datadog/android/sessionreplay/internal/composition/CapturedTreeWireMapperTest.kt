@@ -26,6 +26,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
@@ -33,7 +34,11 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
@@ -48,7 +53,20 @@ internal class CapturedTreeWireMapperTest {
     @StringForgery(regex = "[0-9a-f]{32}")
     lateinit var fakeResourceId: String
 
-    private val testedMapper = DefaultCapturedTreeWireMapper()
+    private lateinit var testedMapper: DefaultCapturedTreeWireMapper
+
+    @Mock
+    lateinit var mockValidator: CapturedTreeValidator
+
+    @Mock
+    lateinit var mockMutationResolver: MutationResolver
+
+    @BeforeEach
+    fun `set up`() {
+        whenever(mockValidator.validate(any<CapturedFullSnapshot>())).thenReturn(CaptureValidationResult.Valid)
+        whenever(mockValidator.validate(any<CapturedMutationSet>(), any())).thenReturn(CaptureValidationResult.Valid)
+        testedMapper = DefaultCapturedTreeWireMapper(mockValidator, mockMutationResolver)
+    }
 
     @Test
     fun `M preserve wireframes and tree W mapFullSnapshot`() {
@@ -368,10 +386,19 @@ internal class CapturedTreeWireMapperTest {
             removes = CapturedChange.Set(listOf(fakeUnknownIdentity))
         )
 
+        whenever(mockValidator.validate(fakeMutation, fakeTree.snapshot)).thenReturn(
+            CaptureValidationResult.Invalid(
+                listOf(
+                    CaptureValidationFailure(CaptureValidationErrorCode.UNKNOWN_MUTATION_TARGET, fakeUnknownIdentity)
+                )
+            )
+        )
+
         // When
         val result = testedMapper.mapMutation(fakeMutation, fakeTree.snapshot)
 
         // Then
+        verify(mockValidator).validate(fakeMutation, fakeTree.snapshot)
         assertThat(result).isInstanceOf(CaptureWireMappingResult.Invalid::class.java)
         assertThat((result as CaptureWireMappingResult.Invalid).failures.map { it.code })
             .containsExactly(CaptureValidationErrorCode.UNKNOWN_MUTATION_TARGET)
@@ -382,10 +409,15 @@ internal class CapturedTreeWireMapperTest {
         // Given
         val fakeSnapshot = fakeTree.snapshot.copy(root = null)
 
+        whenever(mockValidator.validate(fakeSnapshot)).thenReturn(
+            CaptureValidationResult.Invalid(listOf(CaptureValidationFailure(CaptureValidationErrorCode.MISSING_ROOT)))
+        )
+
         // When
         val result = testedMapper.mapFullSnapshot(fakeSnapshot)
 
         // Then
+        verify(mockValidator).validate(fakeSnapshot)
         assertThat(result).isInstanceOf(CaptureWireMappingResult.Invalid::class.java)
         assertThat((result as CaptureWireMappingResult.Invalid).failures.map { it.code })
             .containsExactly(CaptureValidationErrorCode.MISSING_ROOT)
@@ -395,48 +427,65 @@ internal class CapturedTreeWireMapperTest {
     fun `M return a successful no-op W mapWireframeMutation() { nothing changed }`(forge: Forge) {
         // Given
         val tree = forge.aCompositionTestTree()
+        val fakeShape = tree.wireframe as CapturedWireframe.Shape
+        val fakeWireframe = MobileSegment.Wireframe.ShapeWireframe(
+            id = fakeShape.identity.wireId,
+            x = fakeShape.bounds.x,
+            y = fakeShape.bounds.y,
+            width = fakeShape.bounds.width,
+            height = fakeShape.bounds.height
+        )
 
         // When
         val result = testedMapper.mapWireframeMutation(tree.snapshot, tree.snapshot)
 
         // Then
+        verify(mockMutationResolver).resolveMutations(listOf(fakeWireframe), listOf(fakeWireframe))
         assertThat(result).isEqualTo(CaptureWireMappingResult.Success(null))
     }
 
     @Test
-    fun `M emit a wireframe update W mapWireframeMutation { wireframe content changed }`(
+    fun `M map changed bounds before delegating W mapWireframeMutation()`(
         @LongForgery fakeX: Long,
         @LongForgery fakeY: Long,
         @LongForgery(min = 0L) fakeWidth: Long,
         @LongForgery(min = 0L) fakeHeight: Long,
         @LongForgery fakeTimestamp: Long,
+        @Forgery fakeMutationData: MobileSegment.MobileIncrementalData.MobileMutationData,
         forge: Forge
     ) {
         // Given
         val tree = forge.aCompositionTestTree()
-        val changedWireframe = (tree.wireframe as CapturedWireframe.Shape).copy(
-            bounds = CapturedBounds(fakeX, fakeY, fakeWidth, fakeHeight)
+        val fakeShape = tree.wireframe as CapturedWireframe.Shape
+        val fakeCurrent = tree.snapshot.copy(
+            timestamp = fakeTimestamp,
+            wireframes = listOf(fakeShape.copy(bounds = CapturedBounds(fakeX, fakeY, fakeWidth, fakeHeight)))
         )
-        val current = tree.snapshot.copy(timestamp = fakeTimestamp, wireframes = listOf(changedWireframe))
+        val fakePreviousModel = MobileSegment.Wireframe.ShapeWireframe(
+            id = fakeShape.identity.wireId,
+            x = fakeShape.bounds.x,
+            y = fakeShape.bounds.y,
+            width = fakeShape.bounds.width,
+            height = fakeShape.bounds.height
+        )
+        val fakeCurrentModel = fakePreviousModel.copy(x = fakeX, y = fakeY, width = fakeWidth, height = fakeHeight)
+        whenever(mockMutationResolver.resolveMutations(listOf(fakePreviousModel), listOf(fakeCurrentModel)))
+            .thenReturn(fakeMutationData)
 
         // When
-        val result = testedMapper.mapWireframeMutation(tree.snapshot, current)
+        val result = testedMapper.mapWireframeMutation(tree.snapshot, fakeCurrent)
 
         // Then
-        val record = checkNotNull((result as CaptureWireMappingResult.Success).value)
-        assertThat(record.timestamp).isEqualTo(fakeTimestamp)
-        val data = record.data as MobileSegment.MobileIncrementalData.MobileMutationData
-        assertThat(data.adds).isEmpty()
-        assertThat(data.removes).isEmpty()
-        val update = data.updates.single() as MobileSegment.WireframeUpdateMutation.ShapeWireframeUpdate
-        assertThat(update.id).isEqualTo(tree.wireframeIdentity.wireId)
-        assertThat(update.width).isEqualTo(fakeWidth)
+        verify(mockMutationResolver).resolveMutations(listOf(fakePreviousModel), listOf(fakeCurrentModel))
+        assertThat(result).isEqualTo(
+            CaptureWireMappingResult.Success(
+                MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(fakeTimestamp, fakeMutationData)
+            )
+        )
     }
 
     @Test
     fun `M preserve resolver inputs and result W mapWireframeMutation() { added removed and reordered }`(
-        @Mock mockValidator: CapturedTreeValidator,
-        @Mock mockMutationResolver: MutationResolver,
         @Forgery fakeMutationData: MobileSegment.MobileIncrementalData.MobileMutationData
     ) {
         // Given
@@ -462,7 +511,6 @@ internal class CapturedTreeWireMapperTest {
         val fakeCurrentModels = listOf(fakeWireModels[2], fakeWireModels[3], fakeWireModels[1])
         whenever(mockMutationResolver.resolveMutations(fakePreviousModels, fakeCurrentModels))
             .thenReturn(fakeMutationData)
-        val testedMapper = DefaultCapturedTreeWireMapper(mockValidator, mockMutationResolver)
 
         // When
         val result = testedMapper.mapWireframeMutation(fakePrevious, fakeCurrent)
@@ -477,11 +525,12 @@ internal class CapturedTreeWireMapperTest {
     }
 
     @Test
-    fun `M emit a wireframe add W mapWireframeMutation { new wireframe appears }`(
+    fun `M map added wireframes before delegating W mapWireframeMutation()`(
         @LongForgery fakeX: Long,
         @LongForgery fakeY: Long,
         @LongForgery(min = 0L) fakeWidth: Long,
         @LongForgery(min = 0L) fakeHeight: Long,
+        @Forgery fakeMutationData: MobileSegment.MobileIncrementalData.MobileMutationData,
         forge: Forge
     ) {
         // Given
@@ -492,15 +541,30 @@ internal class CapturedTreeWireMapperTest {
             bounds = CapturedBounds(fakeX, fakeY, fakeWidth, fakeHeight)
         )
         val current = tree.snapshot.copy(wireframes = tree.snapshot.wireframes + newWireframe)
+        whenever(mockMutationResolver.resolveMutations(any(), any())).thenReturn(fakeMutationData)
 
         // When
         val result = testedMapper.mapWireframeMutation(tree.snapshot, current)
 
         // Then
-        val record = checkNotNull((result as CaptureWireMappingResult.Success).value)
-        val data = record.data as MobileSegment.MobileIncrementalData.MobileMutationData
-        val addedWireframe = data.adds.single().wireframe as MobileSegment.Wireframe.PlaceholderWireframe
-        assertThat(addedWireframe.id).isEqualTo(newIdentity.wireId)
+        val fakePreviousModels = argumentCaptor<List<MobileSegment.Wireframe>>()
+        val fakeCurrentModels = argumentCaptor<List<MobileSegment.Wireframe>>()
+        verify(mockMutationResolver).resolveMutations(fakePreviousModels.capture(), fakeCurrentModels.capture())
+        assertThat(fakeCurrentModels.firstValue).containsExactly(
+            fakePreviousModels.firstValue.single(),
+            MobileSegment.Wireframe.PlaceholderWireframe(
+                id = newIdentity.wireId,
+                x = fakeX,
+                y = fakeY,
+                width = fakeWidth,
+                height = fakeHeight
+            )
+        )
+        assertThat(result).isEqualTo(
+            CaptureWireMappingResult.Success(
+                MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(current.timestamp, fakeMutationData)
+            )
+        )
     }
 
     @Test
@@ -523,6 +587,7 @@ internal class CapturedTreeWireMapperTest {
                 )
             )
         )
+        verifyNoInteractions(mockMutationResolver)
     }
 
     @Test
@@ -556,6 +621,7 @@ internal class CapturedTreeWireMapperTest {
                 )
             )
         )
+        verifyNoInteractions(mockMutationResolver)
     }
 
     @Test
@@ -565,16 +631,6 @@ internal class CapturedTreeWireMapperTest {
             identity = fakeTree.wireframeIdentity,
             bounds = CapturedBounds(1, 2, 3, 4),
             resource = PixelResource.Unresolved
-        )
-        val testedMapper = DefaultCapturedTreeWireMapper(
-            validator = object : CapturedTreeValidator {
-                override fun validate(snapshot: CapturedFullSnapshot) = CaptureValidationResult.Valid
-
-                override fun validate(
-                    mutation: CapturedMutationSet,
-                    base: CapturedFullSnapshot
-                ) = CaptureValidationResult.Valid
-            }
         )
 
         // When
@@ -608,6 +664,7 @@ internal class CapturedTreeWireMapperTest {
 
         // Then
         results.forEach { assertThat(it).isInstanceOf(CaptureWireMappingResult.Invalid::class.java) }
+        verifyNoInteractions(mockMutationResolver)
     }
 
     @ParameterizedTest
@@ -649,13 +706,15 @@ internal class CapturedTreeWireMapperTest {
             assertThat(wireframeJson.has("shapeStyle")).isEqualTo(!fakeClearStyle)
             assertThat(wireframeJson.has("border")).isEqualTo(!fakeClearBorder)
         }
+        verifyNoInteractions(mockMutationResolver)
     }
 
     @ParameterizedTest
     @CsvSource("false,false", "false,true", "true,true")
-    fun `M retain incremental support W mapWireframeMutation() { optional properties are not cleared }`(
+    fun `M delegate mapped optional properties W mapWireframeMutation() { properties are not cleared }`(
         fakeHadProperties: Boolean,
         fakeHasProperties: Boolean,
+        @Forgery fakeMutationData: MobileSegment.MobileIncrementalData.MobileMutationData,
         forge: Forge
     ) {
         // Given
@@ -670,25 +729,42 @@ internal class CapturedTreeWireMapperTest {
             if (fakeHasProperties) fakeNewStyle else null,
             if (fakeHasProperties) fakeBorder.copy(width = 2L) else null
         )
-        previous.zip(current).forEach { (oldWireframe, currentWireframe) ->
-            // When
-            val result = testedMapper.mapWireframeMutation(
+        whenever(mockMutationResolver.resolveMutations(any(), any())).thenReturn(fakeMutationData)
+
+        // When
+        val results = previous.zip(current).map { (oldWireframe, currentWireframe) ->
+            testedMapper.mapWireframeMutation(
                 fakeTree.snapshotWithWireframes(oldWireframe),
                 fakeTree.snapshotWithWireframes(currentWireframe)
             )
+        }
 
-            // Then
-            val record = (result as CaptureWireMappingResult.Success).value
+        // Then
+        val fakePreviousModels = argumentCaptor<List<MobileSegment.Wireframe>>()
+        val fakeCurrentModels = argumentCaptor<List<MobileSegment.Wireframe>>()
+        verify(mockMutationResolver, times(current.size))
+            .resolveMutations(fakePreviousModels.capture(), fakeCurrentModels.capture())
+        results.forEachIndexed { index, result ->
+            val fakeOldJson = fakePreviousModels.allValues[index].single().toJson().asJsonObject
+            val fakeNewJson = fakeCurrentModels.allValues[index].single().toJson().asJsonObject
+            assertThat(fakeOldJson.get("id").asLong).isEqualTo(previous[index].identity.wireId)
+            assertThat(fakeNewJson.get("id").asLong).isEqualTo(current[index].identity.wireId)
+            assertThat(fakeOldJson.has("shapeStyle")).isEqualTo(fakeHadProperties)
+            assertThat(fakeOldJson.has("border")).isEqualTo(fakeHadProperties)
+            assertThat(fakeNewJson.has("shapeStyle")).isEqualTo(fakeHasProperties)
+            assertThat(fakeNewJson.has("border")).isEqualTo(fakeHasProperties)
             if (fakeHasProperties) {
-                val data = checkNotNull(record).data as MobileSegment.MobileIncrementalData.MobileMutationData
-                val update = data.updates.single().toJson().asJsonObject
-                assertThat(update.getAsJsonObject("shapeStyle").get("opacity").asDouble).isEqualTo(0.5)
-                assertThat(update.getAsJsonObject("border").get("width").asLong).isEqualTo(2L)
-                assertThat(data.adds).isEmpty()
-                assertThat(data.removes).isEmpty()
-            } else {
-                assertThat(record).isNull()
+                assertThat(fakeNewJson.getAsJsonObject("shapeStyle").get("opacity").asDouble).isEqualTo(0.5)
+                assertThat(fakeNewJson.getAsJsonObject("border").get("width").asLong).isEqualTo(2L)
             }
+            assertThat(result).isEqualTo(
+                CaptureWireMappingResult.Success(
+                    MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
+                        fakeTree.snapshot.timestamp,
+                        fakeMutationData
+                    )
+                )
+            )
         }
     }
 
