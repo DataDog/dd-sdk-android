@@ -11,7 +11,9 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedCompositeOperation
 import com.datadog.android.internal.sessionreplay.composition.CapturedFillRule
 import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
+import com.datadog.android.internal.sessionreplay.composition.CapturedShapeBorder
 import com.datadog.android.internal.sessionreplay.composition.CapturedShapeStyle
+import com.datadog.android.internal.sessionreplay.composition.CapturedTextStyle
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
@@ -25,6 +27,8 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 @ExtendWith(ForgeExtension::class)
 @ForgeConfiguration(ForgeConfigurator::class)
@@ -553,6 +557,116 @@ internal class CapturedTreeWireMapperTest {
 
         // Then
         results.forEach { assertThat(it).isInstanceOf(CaptureWireMappingResult.Invalid::class.java) }
+    }
+
+    @ParameterizedTest
+    @CsvSource("true,false", "false,true", "true,true")
+    fun `M reject optional clears and map full state W mapWireframeMutation() + mapFullSnapshot()`(
+        fakeClearStyle: Boolean,
+        fakeClearBorder: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        val fakeStyle = CapturedShapeStyle(backgroundColor = forge.aStringMatching("#[0-9a-f]{8}"))
+        val fakeBorder = CapturedShapeBorder(forge.aStringMatching("#[0-9a-f]{8}"), 1L)
+        val previous = styledWireframes(fakeStyle, fakeBorder)
+        val current = styledWireframes(
+            if (fakeClearStyle) null else fakeStyle,
+            if (fakeClearBorder) null else fakeBorder
+        )
+        previous.zip(current).forEach { (oldWireframe, currentWireframe) ->
+            val previousSnapshot = fakeTree.snapshotWithWireframes(oldWireframe)
+            val currentSnapshot = fakeTree.snapshotWithWireframes(currentWireframe)
+
+            // When
+            val mutation = testedMapper.mapWireframeMutation(previousSnapshot, currentSnapshot)
+            val full = testedMapper.mapFullSnapshot(currentSnapshot)
+
+            // Then
+            assertThat(mutation).isEqualTo(
+                CaptureWireMappingResult.Invalid(
+                    listOf(
+                        CaptureValidationFailure(
+                            CaptureValidationErrorCode.WIREFRAME_PROPERTY_CLEARED,
+                            currentWireframe.identity
+                        )
+                    )
+                )
+            )
+            val record = (full as CaptureWireMappingResult.Success).value
+            val wireframeJson = record.data.wireframes.single().toJson().asJsonObject
+            assertThat(wireframeJson.has("shapeStyle")).isEqualTo(!fakeClearStyle)
+            assertThat(wireframeJson.has("border")).isEqualTo(!fakeClearBorder)
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource("false,false", "false,true", "true,true")
+    fun `M retain incremental support W mapWireframeMutation() { optional properties are not cleared }`(
+        fakeHadProperties: Boolean,
+        fakeHasProperties: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        val fakeOldStyle = CapturedShapeStyle(backgroundColor = forge.aStringMatching("#[0-9a-f]{8}"))
+        val fakeNewStyle = fakeOldStyle.copy(opacity = 0.5)
+        val fakeBorder = CapturedShapeBorder(forge.aStringMatching("#[0-9a-f]{8}"), 1L)
+        val previous = styledWireframes(
+            if (fakeHadProperties) fakeOldStyle else null,
+            if (fakeHadProperties) fakeBorder else null
+        )
+        val current = styledWireframes(
+            if (fakeHasProperties) fakeNewStyle else null,
+            if (fakeHasProperties) fakeBorder.copy(width = 2L) else null
+        )
+        previous.zip(current).forEach { (oldWireframe, currentWireframe) ->
+            // When
+            val result = testedMapper.mapWireframeMutation(
+                fakeTree.snapshotWithWireframes(oldWireframe),
+                fakeTree.snapshotWithWireframes(currentWireframe)
+            )
+
+            // Then
+            val record = (result as CaptureWireMappingResult.Success).value
+            if (fakeHasProperties) {
+                val data = checkNotNull(record).data as MobileSegment.MobileIncrementalData.MobileMutationData
+                val update = data.updates.single().toJson().asJsonObject
+                assertThat(update.getAsJsonObject("shapeStyle").get("opacity").asDouble).isEqualTo(0.5)
+                assertThat(update.getAsJsonObject("border").get("width").asLong).isEqualTo(2L)
+                assertThat(data.adds).isEmpty()
+                assertThat(data.removes).isEmpty()
+            } else {
+                assertThat(record).isNull()
+            }
+        }
+    }
+
+    private fun styledWireframes(
+        style: CapturedShapeStyle?,
+        border: CapturedShapeBorder?
+    ): List<CapturedWireframe> {
+        val factory = fakeTree.factory
+        val owner = fakeTree.layer.identity
+        val bounds = fakeTree.wireframe.bounds
+        return listOf(
+            CapturedWireframe.Shape(factory.shapeWireframe(owner), bounds, style = style, border = border),
+            CapturedWireframe.Text(
+                factory.textWireframe(owner),
+                bounds,
+                style = style,
+                border = border,
+                text = fakeResourceId,
+                textStyle = CapturedTextStyle("sans-serif", 12L, "#000000FF")
+            ),
+            CapturedWireframe.Pixel(
+                factory.imageWireframe(owner),
+                bounds,
+                style = style,
+                border = border,
+                resource = PixelResource.Resolved(fakeResourceId, "image/webp")
+            ),
+            CapturedWireframe.WebView(factory.webViewWireframe(owner, 42L), bounds, style = style, border = border)
+        )
     }
 
     private fun CompositionTestTree.snapshotWithWireframes(vararg children: CapturedWireframe): CapturedFullSnapshot =

@@ -347,8 +347,10 @@ internal class DefaultSnapshotCompletionProcessorTest {
         )
     }
 
-    @Test
+    @ParameterizedTest
+    @CsvSource("false", "true")
     fun `M retry as a full snapshot W process { computed mutation fails validation }`(
+        fakeWireframeFailure: Boolean,
         @StringForgery fakeApplicationId: String,
         @StringForgery fakeSessionId: String,
         forge: Forge
@@ -359,8 +361,12 @@ internal class DefaultSnapshotCompletionProcessorTest {
         val fullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
         whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
             .thenReturn(CaptureWireMappingResult.Success(fullRecord))
-        whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot)))
-            .thenReturn(CaptureWireMappingResult.Invalid(emptyList()))
+        val failure = CaptureWireMappingResult.Invalid(emptyList())
+        if (fakeWireframeFailure) {
+            whenever(fixture.wireMapper.mapWireframeMutation(eq(tree.snapshot), any())).thenReturn(failure)
+        } else {
+            whenever(fixture.wireMapper.mapMutation(any(), eq(tree.snapshot))).thenReturn(failure)
+        }
 
         // When
         fixture.processor.process(fixture.capture(tree.snapshot))

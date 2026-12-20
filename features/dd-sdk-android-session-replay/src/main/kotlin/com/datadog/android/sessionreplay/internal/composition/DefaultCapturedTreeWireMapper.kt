@@ -27,6 +27,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedVerticalAl
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.sessionreplay.internal.processor.MutationResolver
+import com.datadog.android.sessionreplay.internal.utils.shapeStyle
 import com.datadog.android.sessionreplay.model.MobileSegment
 
 internal class DefaultCapturedTreeWireMapper(
@@ -109,6 +110,11 @@ internal class DefaultCapturedTreeWireMapper(
             if (oldWireframe != null && oldWireframe::class != wireframe::class) {
                 return invalidMapping(CaptureValidationErrorCode.WIREFRAME_TYPE_CHANGED, captured.identity)
             }
+            val clearedStyle = oldWireframe?.shapeStyle() != null && wireframe.shapeStyle() == null
+            val clearedBorder = oldWireframe?.border() != null && wireframe.border() == null
+            if (clearedStyle || clearedBorder) {
+                return invalidMapping(CaptureValidationErrorCode.WIREFRAME_PROPERTY_CLEARED, captured.identity)
+            }
             wireframe
         }
         val validation = CapturedSnapshotValidation(current).validateWireframes()
@@ -120,6 +126,15 @@ internal class DefaultCapturedTreeWireMapper(
             mutationData?.let { MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(current.timestamp, it) }
         )
     }
+}
+
+private fun MobileSegment.Wireframe.border(): MobileSegment.ShapeBorder? = when (this) {
+    is MobileSegment.Wireframe.ShapeWireframe -> border
+    is MobileSegment.Wireframe.TextWireframe -> border
+    is MobileSegment.Wireframe.ImageWireframe -> border
+    is MobileSegment.Wireframe.WebviewWireframe -> border
+    is MobileSegment.Wireframe.EmbeddedContentWireframe -> border
+    is MobileSegment.Wireframe.PlaceholderWireframe -> null
 }
 
 private fun CapturedLayer.toWireLayer(): MobileSegment.CompositionLayer =
