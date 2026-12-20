@@ -12,6 +12,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.ContextThemeWrapper
@@ -52,8 +55,21 @@ internal class ForegroundCaptureTest {
         }
     }
 
-    private fun assertForegroundMatchesDrawing(stubView: View) {
-        stubView.foreground = GradientDrawable().apply { setColor(0x80112233.toInt()) }
+    @Test
+    fun transparentDrawableRetainsCustomForegroundPainting() {
+        // Given
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val stubView = ForegroundPaintingView(instrumentation.targetContext)
+            assertForegroundMatchesDrawing(stubView, ColorDrawable(Color.TRANSPARENT))
+        }
+    }
+
+    private fun assertForegroundMatchesDrawing(
+        stubView: View,
+        foreground: Drawable = GradientDrawable().apply { setColor(0x80112233.toInt()) }
+    ) {
+        stubView.foreground = foreground
         stubView.layout(0, 0, WIDTH_PX, HEIGHT_PX)
         val expected = Bitmap.createBitmap(WIDTH_PX, HEIGHT_PX, Bitmap.Config.ARGB_8888)
         val testedRasterizer = DefaultViewForegroundRasterizer(InternalLogger.UNBOUND)
@@ -80,6 +96,15 @@ internal class ForegroundCaptureTest {
 
     private class ForwardingForegroundView(context: Context) : FrameLayout(context) {
         override fun getForeground(): Drawable? = super.getForeground()
+    }
+
+    private class ForegroundPaintingView(context: Context) : FrameLayout(context) {
+        private val paint = Paint().apply { color = Color.BLUE }
+
+        override fun onDrawForeground(canvas: Canvas) {
+            super.onDrawForeground(canvas)
+            canvas.drawRect(20f, 20f, 80f, 60f, paint)
+        }
     }
 
     private companion object {

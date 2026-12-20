@@ -106,13 +106,14 @@ internal fun interface ViewForegroundRasterizer {
 
 /**
  * Android resolves foreground gravity, padding, layout direction and current drawable state here.
- * A foreground that paints nothing, such as a ripple at rest, yields no bitmap. A view that keeps its foreground
- * itself and paints it in `draw()`, as Material's `ForegroundLinearLayout` does, has the drawable drawn over the
- * bounds that the view gave it, since `onDrawForeground` only paints the foreground that `View` stores.
+ * A foreground that paints nothing, such as a ripple at rest, yields no bitmap. Material's `ForegroundLinearLayout`
+ * stores its foreground itself and paints it in `draw()`, so its drawable is drawn over the bounds that the view
+ * gave it, since `onDrawForeground` only paints the foreground that `View` stores.
  */
 internal class DefaultViewForegroundRasterizer(private val internalLogger: InternalLogger) : ViewForegroundRasterizer {
     // The answer follows from the class alone, and a lookup per view and capture would cost more than it is worth.
     private val keptForegrounds = WeakHashMap<Class<*>, Boolean>()
+    private val customForegrounds = WeakHashMap<Class<*>, Boolean>()
 
     @UiThread
     @Suppress("TooGenericExceptionCaught") // Draw failures caught below.
@@ -152,11 +153,17 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
     // without being so. A ripple without content is judged by a thumbnail: it paints across the whole view or not at
     // all, and one at rest is the common foreground. Any other drawable, and any content layer of a ripple, can paint
     // something a thumbnail skips, such as a nine-patch frame or a bitmap line, so it is judged on its own raster.
+    // Custom view painting can contribute independently of its drawable and must be judged on its own raster too.
     @UiThread
     private fun paintsNothing(current: Drawable?, view: View): Boolean = when (current) {
-        is ColorDrawable -> current.isFullyTransparent()
-        is RippleDrawable -> !current.hasContentLayer() && thumbnailPaintsNothing(view)
+        is ColorDrawable -> current.isFullyTransparent() && !view.drawsCustomForeground()
+        is RippleDrawable -> !current.hasContentLayer() && !view.drawsCustomForeground() && thumbnailPaintsNothing(view)
         else -> false
+    }
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned map accepts a non-null class.
+    private fun View.drawsCustomForeground(): Boolean = customForegrounds.getOrPut(javaClass) {
+        javaClass.declaringViewClass(ON_DRAW_FOREGROUND, Canvas::class.java) != View::class.java
     }
 
     @Suppress("DEPRECATION") // ColorDrawable still reports TRANSPARENT exactly, on every level from API 23 to 37.
@@ -229,6 +236,7 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
         const val THUMBNAIL_SIDE_PX = 64
         const val SCAN_STRIP_ROWS = 32
         const val GET_FOREGROUND = "getForeground"
+        const val ON_DRAW_FOREGROUND = "onDrawForeground"
         const val MATERIAL_FOREGROUND_LAYOUT = "com.google.android.material.internal.ForegroundLinearLayout"
     }
 }
