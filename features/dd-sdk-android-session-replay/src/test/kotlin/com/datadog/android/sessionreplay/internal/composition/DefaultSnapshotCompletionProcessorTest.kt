@@ -87,18 +87,67 @@ internal class DefaultSnapshotCompletionProcessorTest {
             ),
             wireframes = fakeWireframes
         )
-        val fixture = Fixture(
-            fakeTree.scope.value,
-            "application",
-            "session",
-            wireMapper = DefaultCapturedTreeWireMapper()
+        val fixture = Fixture(fakeTree.scope.value, "application", "session")
+        val fakeTreeRecord = MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
+            timestamp = fakeNextSnapshot.timestamp,
+            data = MobileSegment.MobileIncrementalData.CompositionTreeMutationData(
+                updates = listOf(
+                    MobileSegment.CompositionLayerUpdate(
+                        id = fakeTree.layer.identity.wireId,
+                        children = fakeWireframes.map {
+                            MobileSegment.CompositionLayerChild(MobileSegment.Type.WIREFRAME, it.identity.wireId)
+                        }
+                    )
+                )
+            )
         )
+        val fakeWireframeRecord = MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
+            timestamp = fakeNextSnapshot.timestamp,
+            data = MobileSegment.MobileIncrementalData.MobileMutationData(
+                adds = fakeWireframes.mapIndexedNotNull { index, wireframe ->
+                    if (!fakeReorder && wireframe.identity != fakeAddedIdentity) return@mapIndexedNotNull null
+                    MobileSegment.Add(
+                        previousId = fakeWireframes.getOrNull(index - 1)?.identity?.wireId,
+                        wireframe = MobileSegment.Wireframe.ShapeWireframe(
+                            id = wireframe.identity.wireId,
+                            x = wireframe.bounds.x,
+                            y = wireframe.bounds.y,
+                            width = wireframe.bounds.width,
+                            height = wireframe.bounds.height
+                        )
+                    )
+                },
+                removes = if (fakeRemove || fakeReorder) {
+                    fakeBaseWireframes.map { MobileSegment.Remove(it.identity.wireId) }
+                } else {
+                    emptyList()
+                },
+                updates = emptyList()
+            )
+        )
+        whenever(fixture.wireMapper.mapMutation(any(), eq(fakeBaseSnapshot)))
+            .thenReturn(CaptureWireMappingResult.Success(fakeTreeRecord))
+        whenever(fixture.wireMapper.mapWireframeMutation(fakeBaseSnapshot, fakeNextSnapshot))
+            .thenReturn(CaptureWireMappingResult.Success(fakeWireframeRecord))
 
         // When
         fixture.processor.process(fixture.capture(fakeBaseSnapshot))
         fixture.processor.process(fixture.capture(fakeNextSnapshot))
 
-        // Then: a player applying records one at a time never sees a reference to a missing wireframe.
+        // Then
+        val fakeMutation = argumentCaptor<CapturedMutationSet>()
+        verify(fixture.wireMapper).mapMutation(fakeMutation.capture(), eq(fakeBaseSnapshot))
+        assertThat(fakeMutation.firstValue.updates).isEqualTo(
+            CapturedChange.Set(
+                listOf(
+                    CapturedLayerUpdate(
+                        identity = fakeTree.layer.identity,
+                        children = CapturedChange.Set(fakeNextSnapshot.layers.single().children)
+                    )
+                )
+            )
+        )
+        verify(fixture.wireMapper).mapWireframeMutation(fakeBaseSnapshot, fakeNextSnapshot)
         val fakeWrites = argumentCaptor<EnrichedRecord>()
         verify(fixture.writer, times(2)).write(fakeWrites.capture(), any())
         val fakeRecords = fakeWrites.allValues.last().records
@@ -110,6 +159,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
                 is MobileSegment.MobileIncrementalData.MobileMutationData -> {
                     fakeData.removes.forEach { fakeAvailableIds -= it.id }
                     fakeData.adds.forEach {
+                        it.previousId?.let { previousId -> assertThat(fakeAvailableIds).contains(previousId) }
                         fakeAvailableIds += (it.wireframe as MobileSegment.Wireframe.ShapeWireframe).id
                     }
                 }
