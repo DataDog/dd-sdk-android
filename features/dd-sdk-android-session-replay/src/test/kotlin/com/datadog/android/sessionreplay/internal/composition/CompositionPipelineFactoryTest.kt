@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.internal.composition
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.res.AssetManager
 import android.content.res.Resources
 import android.graphics.Rect
 import android.os.Handler
@@ -93,6 +94,9 @@ internal class CompositionPipelineFactoryTest {
     lateinit var mockApplication: Application
 
     @Mock
+    lateinit var mockAssetManager: AssetManager
+
+    @Mock
     lateinit var mockTextDetector: TextDetector
 
     @Mock
@@ -114,7 +118,8 @@ internal class CompositionPipelineFactoryTest {
             on { createScheduledExecutorService(any()) } doReturn mockScheduledExecutor
             on { createScheduledExecutorService("sr-text-detection") } doReturn mockTextDetectionExecutor
         }
-        whenever(mockTextDetector.withExecutor(any(), any(), any())) doReturn mockBoundTextDetector
+        whenever(mockApplication.assets) doReturn mockAssetManager
+        whenever(mockTextDetector.withExecutor(any(), any(), any(), any())) doReturn mockBoundTextDetector
     }
 
     @Test
@@ -301,7 +306,8 @@ internal class CompositionPipelineFactoryTest {
         verify(mockTextDetector).withExecutor(
             mockTextDetectionExecutor,
             mockSdkCore.internalLogger,
-            mockSdkCore.timeProvider
+            mockSdkCore.timeProvider,
+            mockAssetManager
         )
     }
 
@@ -312,7 +318,7 @@ internal class CompositionPipelineFactoryTest {
         val mockOtherBoundTextDetector = mock<TextDetector>()
         whenever(mockSdkCore.createScheduledExecutorService("sr-text-detection"))
             .thenReturn(mockTextDetectionExecutor, mockOtherExecutor)
-        whenever(mockTextDetector.withExecutor(any(), any(), any()))
+        whenever(mockTextDetector.withExecutor(any(), any(), any(), any()))
             .thenReturn(mockBoundTextDetector, mockOtherBoundTextDetector)
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 
@@ -337,6 +343,7 @@ internal class CompositionPipelineFactoryTest {
         testedFactory.createPipeline()
 
         // Then
+        verify(mockApplication, never()).assets
         verify(mockSdkCore, never()).createScheduledExecutorService("sr-text-detection")
     }
 
@@ -359,7 +366,7 @@ internal class CompositionPipelineFactoryTest {
     @Test
     fun `M shut down the detection executor and log W create { binding has a linkage failure }`() {
         // Given
-        whenever(mockTextDetector.withExecutor(any(), any(), any()))
+        whenever(mockTextDetector.withExecutor(any(), any(), any(), any()))
             .thenThrow(NoClassDefFoundError())
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 

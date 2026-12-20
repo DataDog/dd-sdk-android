@@ -44,7 +44,7 @@ internal class DbTextDetector(
     private val maxInFlight: Int = DEFAULT_MAX_IN_FLIGHT,
     private val maxPixels: Long = DEFAULT_MAX_PIXELS,
     private val idleReleaseMs: Long = DEFAULT_IDLE_RELEASE_MS,
-    private val finderFactory: () -> DbRegionFinder = { DbRegionFinder(LiteRtTileInference.load()) },
+    private val finderFactory: () -> DbRegionFinder,
     private val backgroundsOf: (Bitmap) -> List<Int?> = { TransparencyProfile.of(it).backgrounds() },
     private val internalLogger: InternalLogger,
     private val timeProvider: TimeProvider

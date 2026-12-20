@@ -127,7 +127,7 @@ internal class DefaultCompositionPipelineFactory(
         // Inference must not delay expiry tasks. This pipeline owns the detector's executor.
         val (boundTextDetector, textDetectionExecutor) = textDetector?.let { configuredDetector ->
             val executor = sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
-            bindTextDetector(configuredDetector, executor, internalLogger)?.let { boundDetector ->
+            bindTextDetector(configuredDetector, executor, internalLogger, application)?.let { boundDetector ->
                 boundDetector to executor
             }
         } ?: (null to null)
@@ -188,9 +188,10 @@ internal class DefaultCompositionPipelineFactory(
     private fun bindTextDetector(
         detector: TextDetector,
         executor: ScheduledExecutorService,
-        internalLogger: InternalLogger
+        internalLogger: InternalLogger,
+        application: Application
     ): TextDetector? = try {
-        detector.withExecutor(executor, internalLogger, sdkCore.timeProvider)
+        detector.withExecutor(executor, internalLogger, sdkCore.timeProvider, application.assets)
     } catch (e: LinkageError) {
         executor.shutdown()
         logBindFailure(internalLogger, e)

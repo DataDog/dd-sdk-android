@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.time.DefaultTimeProvider
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
@@ -33,7 +34,12 @@ class TextDetectionSmokeTest {
         val bounds = drawText(bitmap)
         val executor = Executors.newSingleThreadScheduledExecutor()
         val detector = TextDetectionExtensionSupport().textDetector
-            .withExecutor(executor, InternalLogger.UNBOUND, DefaultTimeProvider())
+            .withExecutor(
+                executor,
+                InternalLogger.UNBOUND,
+                DefaultTimeProvider(),
+                InstrumentationRegistry.getInstrumentation().targetContext.assets
+            )
         val outcomes = ArrayBlockingQueue<TextDetectionOutcome>(1)
 
         try {
