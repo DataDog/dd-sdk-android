@@ -37,11 +37,19 @@ internal class DefaultCapturedIdentityFactory(
     private val internalLogger: InternalLogger = InternalLogger.UNBOUND
 ) : CapturedIdentityFactory {
 
-    // Concrete traversal implementations are still to come; this factory has no documented
-    // thread-confinement contract, so every access to the cache below is serialized rather than
-    // assumed to happen from one thread.
+    // Traversal uses this factory on the UI thread; screen-root construction can finish on a worker.
     private val lock = Any()
     private val identities = mutableMapOf<IdentityKey, CapturedIdentity>()
+    private val identitiesInUse = mutableSetOf<IdentityKey>()
+
+    /** Keep the preceding attempt's identities until traversal can observe the current tree. */
+    fun beginCapture() {
+        synchronized(lock) {
+            @Suppress("UnsafeThirdPartyFunctionCall") // Owned map keys; predicate only reads kind and set membership.
+            identities.keys.removeAll { it.kind != CapturedIdentityKind.SCREEN_ROOT && it !in identitiesInUse }
+            identitiesInUse.clear()
+        }
+    }
 
     override fun screenRoot(): CapturedIdentity =
         createLayerIdentity(CapturedIdentityKind.SCREEN_ROOT, emptyList(), SCREEN_ROOT_LOCAL_ID)
@@ -138,6 +146,7 @@ internal class DefaultCapturedIdentityFactory(
     // manual identities[key] ?: ... check gave us for free.
     private fun getOrCreateIdentity(key: IdentityKey, wireId: () -> Long): CapturedIdentity =
         synchronized(lock) {
+            identitiesInUse += key
             @Suppress("UnsafeThirdPartyFunctionCall") // plain MutableMap.getOrPut, non-null key/value, cannot throw
             identities.getOrPut(key) {
                 CapturedIdentity(

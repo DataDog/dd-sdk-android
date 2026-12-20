@@ -101,8 +101,10 @@ internal class AndroidCapturedSnapshotProducer(
     }
 
     private fun identityFactoryFor(scope: RumViewIdentityScope): DefaultCapturedIdentityFactory {
-        retainedIdentityFactory?.takeIf { it.scope == scope }?.let { return it }
-        return DefaultCapturedIdentityFactory(scope).also { retainedIdentityFactory = it }
+        val factory = retainedIdentityFactory?.takeIf { it.scope == scope }
+            ?: DefaultCapturedIdentityFactory(scope).also { retainedIdentityFactory = it }
+        factory.beginCapture()
+        return factory
     }
 
     private fun canContinueCapture(
