@@ -11,6 +11,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedCompositeOperation
 import com.datadog.android.internal.sessionreplay.composition.CapturedFillRule
 import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
+import com.datadog.android.internal.sessionreplay.composition.CapturedShapeStyle
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
@@ -394,8 +395,8 @@ internal class CapturedTreeWireMapperTest {
     fun `M emit a wireframe update W mapWireframeMutation { wireframe content changed }`(
         @LongForgery fakeX: Long,
         @LongForgery fakeY: Long,
-        @LongForgery fakeWidth: Long,
-        @LongForgery fakeHeight: Long,
+        @LongForgery(min = 0L) fakeWidth: Long,
+        @LongForgery(min = 0L) fakeHeight: Long,
         @LongForgery fakeTimestamp: Long,
         forge: Forge
     ) {
@@ -424,8 +425,8 @@ internal class CapturedTreeWireMapperTest {
     fun `M emit a wireframe add W mapWireframeMutation { new wireframe appears }`(
         @LongForgery fakeX: Long,
         @LongForgery fakeY: Long,
-        @LongForgery fakeWidth: Long,
-        @LongForgery fakeHeight: Long,
+        @LongForgery(min = 0L) fakeWidth: Long,
+        @LongForgery(min = 0L) fakeHeight: Long,
         forge: Forge
     ) {
         // Given
@@ -473,8 +474,8 @@ internal class CapturedTreeWireMapperTest {
     fun `M report invalid W mapWireframeMutation() { a wireframe still has an unresolved pixel resource }`(
         @LongForgery fakeX: Long,
         @LongForgery fakeY: Long,
-        @LongForgery fakeWidth: Long,
-        @LongForgery fakeHeight: Long,
+        @LongForgery(min = 0L) fakeWidth: Long,
+        @LongForgery(min = 0L) fakeHeight: Long,
         forge: Forge
     ) {
         // Given
@@ -536,6 +537,24 @@ internal class CapturedTreeWireMapperTest {
             )
         )
     }
+
+    @Test
+    fun `M reject invalid current definitions W mapWireframeMutation()`() {
+        // Given
+        val shape = fakeTree.wireframe as CapturedWireframe.Shape
+        val invalidSnapshots = listOf(
+            fakeTree.snapshotWithWireframes(shape.copy(bounds = shape.bounds.copy(width = -1))),
+            fakeTree.snapshotWithWireframes(shape.copy(style = CapturedShapeStyle(opacity = 2.0))),
+            fakeTree.snapshotWithWireframes(shape, shape)
+        )
+
+        // When
+        val results = invalidSnapshots.map { testedMapper.mapWireframeMutation(fakeTree.snapshot, it) }
+
+        // Then
+        results.forEach { assertThat(it).isInstanceOf(CaptureWireMappingResult.Invalid::class.java) }
+    }
+
     private fun CompositionTestTree.snapshotWithWireframes(vararg children: CapturedWireframe): CapturedFullSnapshot =
         snapshot.copy(
             layers = listOf(layer.copy(children = children.map { CapturedChild.Wireframe(it.identity) })),

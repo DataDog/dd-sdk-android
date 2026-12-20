@@ -111,6 +111,10 @@ internal class DefaultCapturedTreeWireMapper(
             }
             wireframe
         }
+        val validation = CapturedSnapshotValidation(current).validateWireframes()
+        if (validation is CaptureValidationResult.Invalid) {
+            return CaptureWireMappingResult.Invalid(validation.failures)
+        }
         val mutationData = mutationResolver.resolveMutations(previousWireframes, currentWireframes)
         return CaptureWireMappingResult.Success(
             mutationData?.let { MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(current.timestamp, it) }
