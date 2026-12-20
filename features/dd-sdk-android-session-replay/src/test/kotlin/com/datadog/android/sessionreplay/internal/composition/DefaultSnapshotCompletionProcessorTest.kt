@@ -28,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -142,15 +143,19 @@ internal class DefaultSnapshotCompletionProcessorTest {
         verify(fixture.wireMapper).mapFullSnapshot(tree.snapshot)
         verify(fixture.wireMapper).mapMutation(any(), eq(tree.snapshot))
         verify(fixture.writer).write(
-            EnrichedRecord(
-                fakeApplicationId,
-                fakeSessionId,
-                tree.scope.value,
-                openingRecords(tree.snapshot) + fullRecord
-            )
+            eq(
+                EnrichedRecord(
+                    fakeApplicationId,
+                    fakeSessionId,
+                    tree.scope.value,
+                    openingRecords(tree.snapshot) + fullRecord
+                )
+            ),
+            any()
         )
         verify(fixture.writer).write(
-            EnrichedRecord(fakeApplicationId, fakeSessionId, tree.scope.value, listOf(incrementalRecord))
+            eq(EnrichedRecord(fakeApplicationId, fakeSessionId, tree.scope.value, listOf(incrementalRecord))),
+            any()
         )
     }
 
@@ -179,12 +184,15 @@ internal class DefaultSnapshotCompletionProcessorTest {
         // Then: both the layer-structure mutation and the independently-computed wireframe-content
         // mutation are written together, in the same cycle - neither one forces a full snapshot.
         verify(fixture.writer).write(
-            EnrichedRecord(
-                fakeApplicationId,
-                fakeSessionId,
-                tree.scope.value,
-                listOf(layerMutationRecord, wireframeMutationRecord)
-            )
+            eq(
+                EnrichedRecord(
+                    fakeApplicationId,
+                    fakeSessionId,
+                    tree.scope.value,
+                    listOf(layerMutationRecord, wireframeMutationRecord)
+                )
+            ),
+            any()
         )
     }
 
@@ -209,7 +217,8 @@ internal class DefaultSnapshotCompletionProcessorTest {
 
         // Then
         verify(fixture.writer).write(
-            EnrichedRecord(fakeApplicationId, fakeSessionId, tree.scope.value, listOf(layerMutationRecord))
+            eq(EnrichedRecord(fakeApplicationId, fakeSessionId, tree.scope.value, listOf(layerMutationRecord))),
+            any()
         )
     }
 
@@ -306,29 +315,35 @@ internal class DefaultSnapshotCompletionProcessorTest {
 
         // Then
         verify(fixture.writer).write(
-            EnrichedRecord(
-                fakeApplicationId,
-                fakeSessionId,
-                tree.scope.value,
-                openingRecords(tree.snapshot) + firstFullRecord
-            )
+            eq(
+                EnrichedRecord(
+                    fakeApplicationId,
+                    fakeSessionId,
+                    tree.scope.value,
+                    openingRecords(tree.snapshot) + firstFullRecord
+                )
+            ),
+            any()
         )
         verify(fixture.writer).write(
-            EnrichedRecord(
-                fakeApplicationId,
-                fakeSessionId,
-                tree.scope.value,
-                listOf(
-                    MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
-                        timestamp = rotatedSnapshot.timestamp,
-                        data = MobileSegment.MobileIncrementalData.ViewportResizeData(
-                            width = rotatedViewport.width,
-                            height = rotatedViewport.height
-                        )
-                    ),
-                    secondFullRecord
+            eq(
+                EnrichedRecord(
+                    fakeApplicationId,
+                    fakeSessionId,
+                    tree.scope.value,
+                    listOf(
+                        MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
+                            timestamp = rotatedSnapshot.timestamp,
+                            data = MobileSegment.MobileIncrementalData.ViewportResizeData(
+                                width = rotatedViewport.width,
+                                height = rotatedViewport.height
+                            )
+                        ),
+                        secondFullRecord
+                    )
                 )
-            )
+            ),
+            any()
         )
     }
 
@@ -353,15 +368,19 @@ internal class DefaultSnapshotCompletionProcessorTest {
 
         // Then
         verify(fixture.writer).write(
-            EnrichedRecord(
-                fakeApplicationId,
-                fakeSessionId,
-                tree.scope.value,
-                openingRecords(tree.snapshot) + fullRecord
-            )
+            eq(
+                EnrichedRecord(
+                    fakeApplicationId,
+                    fakeSessionId,
+                    tree.scope.value,
+                    openingRecords(tree.snapshot) + fullRecord
+                )
+            ),
+            any()
         )
         verify(fixture.writer).write(
-            EnrichedRecord(fakeApplicationId, fakeSessionId, tree.scope.value, listOf(fullRecord))
+            eq(EnrichedRecord(fakeApplicationId, fakeSessionId, tree.scope.value, listOf(fullRecord))),
+            any()
         )
     }
 
@@ -400,13 +419,89 @@ internal class DefaultSnapshotCompletionProcessorTest {
             CapturedMutationSet(timestamp = tree.snapshot.timestamp, scope = tree.scope)
         )
         verify(fixture.writer, times(1)).write(
-            EnrichedRecord(
-                fakeApplicationId,
-                fakeSessionId,
-                tree.scope.value,
-                openingRecords(tree.snapshot) + fullRecord
-            )
+            eq(
+                EnrichedRecord(
+                    fakeApplicationId,
+                    fakeSessionId,
+                    tree.scope.value,
+                    openingRecords(tree.snapshot) + fullRecord
+                )
+            ),
+            any()
         )
+    }
+
+    @Test
+    fun `M retry opening records and a full snapshot W process() { initial persistence is unconfirmed }`(forge: Forge) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val fixture = Fixture(tree.scope.value, "application", "session")
+        fixture.confirmWrites = false
+
+        // When
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.persistenceCallbacks.last().invoke()
+        fixture.processor.process(fixture.capture(tree.snapshot))
+
+        // Then
+        val records = argumentCaptor<EnrichedRecord>()
+        verify(fixture.writer, times(3)).write(records.capture(), any())
+        records.allValues.take(2).forEach {
+            assertThat(it.records.take(2)).isEqualTo(openingRecords(tree.snapshot))
+            assertThat(it.records.last()).isInstanceOf(MobileSegment.MobileRecord.MobileFullSnapshotRecord::class.java)
+        }
+        assertThat(records.lastValue.records).hasSize(1)
+        assertThat(records.lastValue.records.single())
+            .isInstanceOf(MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord::class.java)
+    }
+
+    @Test
+    fun `M recover with a full snapshot W process() { a mutation write is unconfirmed }`(forge: Forge) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val changed = tree.snapshot.copy(
+            layers = listOf(tree.layer.copy(bounds = tree.layer.bounds.copy(width = 42))),
+            viewportSize = tree.snapshot.viewportSize.copy(width = tree.snapshot.viewportSize.width + 1)
+        )
+        val fixture = Fixture(tree.scope.value, "application", "session")
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.confirmWrites = false
+        fixture.processor.process(fixture.capture(changed))
+
+        // When
+        fixture.processor.process(fixture.capture(changed))
+
+        // Then
+        val records = argumentCaptor<EnrichedRecord>()
+        verify(fixture.writer, times(3)).write(records.capture(), any())
+        assertThat(records.secondValue.records.last())
+            .isInstanceOf(MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord::class.java)
+        assertThat(records.lastValue.records.take(2)).isEqualTo(openingRecords(changed))
+        assertThat(
+            records.lastValue.records.last()
+        ).isInstanceOf(MobileSegment.MobileRecord.MobileFullSnapshotRecord::class.java)
+    }
+
+    @Test
+    fun `M ignore older persistence acknowledgements W process() { newer writes remain unconfirmed }`(forge: Forge) {
+        // Given
+        val tree = forge.aCompositionTestTree()
+        val fixture = Fixture(tree.scope.value, "application", "session")
+        fixture.confirmWrites = false
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.processor.process(fixture.capture(tree.snapshot))
+        fixture.persistenceCallbacks.first().invoke()
+
+        // When
+        fixture.processor.process(fixture.capture(tree.snapshot))
+
+        // Then
+        val records = argumentCaptor<EnrichedRecord>()
+        verify(fixture.writer, times(3)).write(records.capture(), any())
+        assertThat(
+            records.lastValue.records.last()
+        ).isInstanceOf(MobileSegment.MobileRecord.MobileFullSnapshotRecord::class.java)
     }
 
     private fun openingRecords(snapshot: CapturedFullSnapshot): List<MobileSegment.MobileRecord> {
@@ -447,10 +542,21 @@ internal class DefaultSnapshotCompletionProcessorTest {
         applicationId: String,
         sessionId: String,
         val wireMapper: CapturedTreeWireMapper = mock {
+            on { mapFullSnapshot(any()) } doReturn CaptureWireMappingResult.Success(mock())
+            on { mapMutation(any(), any()) } doReturn CaptureWireMappingResult.Success(mock())
             on { mapWireframeMutation(any(), any()) } doReturn CaptureWireMappingResult.Success(null)
         }
     ) {
-        val writer: RecordWriter = mock()
+        var confirmWrites = true
+        val persistenceCallbacks = mutableListOf<() -> Unit>()
+        val writer: RecordWriter = mock {
+            on { write(any(), any()) } doAnswer { invocation ->
+                val callback = invocation.getArgument<() -> Unit>(1)
+                persistenceCallbacks += callback
+                if (confirmWrites) callback()
+                Unit
+            }
+        }
         val timeProvider = FakeTimeProvider()
         val orientationProvider = FakeOrientationProvider()
         val clock = FakeClock()

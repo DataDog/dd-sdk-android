@@ -15,12 +15,14 @@ import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
 import com.datadog.android.sessionreplay.internal.utils.SessionReplayRumContext
 import com.datadog.android.sessionreplay.model.MobileSegment
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** The last accepted snapshot a generation can be diffed against, and when it was last a full one. */
+/** The latest submitted snapshot; it becomes a diff base once its write is acknowledged. */
 private data class RetainedSnapshotState(
     val snapshot: CapturedFullSnapshot,
     val orientation: Int,
-    val lastFullSnapshotAtNs: Long
+    val lastFullSnapshotAtNs: Long,
+    val persisted: AtomicBoolean
 )
 
 /**
@@ -41,7 +43,8 @@ private data class RetainedSnapshotState(
  *
  * Diffs each generation against the last accepted snapshot. New RUM views, orientation changes,
  * periodic checkpoints, and unrepresentable or invalid mutations fall back to full snapshots.
- * Rejected generations never advance the retained state.
+ * An unconfirmed write requires a new full snapshot and opening records. Each acknowledgement
+ * belongs to its own capture, so late callbacks cannot confirm newer writes.
  */
 internal class DefaultSnapshotCompletionProcessor(
     private val rumContextProvider: RumContextProvider,
@@ -77,18 +80,21 @@ internal class DefaultSnapshotCompletionProcessor(
             is CaptureWireMappingResult.Success -> {
                 if (capture.generation.tryAccept()) {
                     writeViewEndRecordIfViewChanged(rumContext, capture.snapshot.timestamp)
+                    val persisted = AtomicBoolean(false)
                     recordWriter.write(
                         EnrichedRecord(
                             applicationId = rumContext.applicationId,
                             sessionId = rumContext.sessionId,
                             viewId = rumContext.viewId,
                             records = viewLifecycleRecords(rumContext, capture.snapshot) + mapping.value
-                        )
+                        ),
+                        onSuccess = { persisted.set(true) }
                     )
                     retained = RetainedSnapshotState(
                         snapshot = capture.snapshot,
                         orientation = currentOrientation,
-                        lastFullSnapshotAtNs = lastFullSnapshotAtNs(mapping.value)
+                        lastFullSnapshotAtNs = lastFullSnapshotAtNs(mapping.value),
+                        persisted = persisted
                     )
                 }
             }
@@ -129,7 +135,7 @@ internal class DefaultSnapshotCompletionProcessor(
         snapshot: CapturedFullSnapshot
     ): List<MobileSegment.MobileRecord> {
         val viewportSize = snapshot.viewportSize
-        return if (lastViewContext?.isSameViewAs(rumContext) != true) {
+        return if (lastViewContext?.isSameViewAs(rumContext) != true || retained?.persisted?.get() != true) {
             lastViewContext = rumContext
             lastViewportSize = viewportSize
             viewOpeningRecords(snapshot.timestamp, viewportSize)
@@ -187,7 +193,8 @@ internal class DefaultSnapshotCompletionProcessor(
         snapshot: CapturedFullSnapshot,
         currentOrientation: Int
     ): CaptureWireMappingResult<List<MobileSegment.MobileRecord>> {
-        val retainedState = retained ?: return wireMapper.mapFullSnapshot(snapshot).asRecordList()
+        val retainedState = retained?.takeIf { it.persisted.get() }
+            ?: return wireMapper.mapFullSnapshot(snapshot).asRecordList()
         val fullSnapshotRequired = retainedState.snapshot.scope != snapshot.scope ||
             currentOrientation != retainedState.orientation ||
             isTimeForFullSnapshot(retainedState)

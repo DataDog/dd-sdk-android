@@ -426,7 +426,9 @@ internal class SnapshotCompletionQueueTest {
             .thenReturn(CaptureWireMappingResult.Success(mockSecondRecord))
         whenever(stubWireMapper.mapWireframeMutation(fakeTree.snapshot, fakeTree.snapshot))
             .thenReturn(CaptureWireMappingResult.Success(null))
-        val mockRecordWriter: RecordWriter = mock()
+        val mockRecordWriter: RecordWriter = mock {
+            on { write(any(), any()) } doAnswer { invocation -> invocation.getArgument<() -> Unit>(1).invoke() }
+        }
         val testedProcessor = DefaultSnapshotCompletionProcessor(
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
@@ -467,7 +469,9 @@ internal class SnapshotCompletionQueueTest {
             on { mapFullSnapshot(fakeTree.snapshot) } doReturn CaptureWireMappingResult.Success(mockFirstRecord)
             on { mapFullSnapshot(fakeResizedSnapshot) } doReturn CaptureWireMappingResult.Success(mockResizedRecord)
         }
-        val mockRecordWriter: RecordWriter = mock()
+        val mockRecordWriter: RecordWriter = mock {
+            on { write(any(), any()) } doAnswer { invocation -> invocation.getArgument<() -> Unit>(1).invoke() }
+        }
         val testedProcessor = DefaultSnapshotCompletionProcessor(
             orientationProvider = mock(),
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
@@ -528,7 +532,9 @@ internal class SnapshotCompletionQueueTest {
             on { mapFullSnapshot(fakeTree.snapshot) } doReturn CaptureWireMappingResult.Success(mockFirstRecord)
             on { mapFullSnapshot(fakeResizedRootSnapshot) } doReturn CaptureWireMappingResult.Success(mockSecondRecord)
         }
-        val mockRecordWriter: RecordWriter = mock()
+        val mockRecordWriter: RecordWriter = mock {
+            on { write(any(), any()) } doAnswer { invocation -> invocation.getArgument<() -> Unit>(1).invoke() }
+        }
         val testedProcessor = DefaultSnapshotCompletionProcessor(
             orientationProvider = mock(),
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
