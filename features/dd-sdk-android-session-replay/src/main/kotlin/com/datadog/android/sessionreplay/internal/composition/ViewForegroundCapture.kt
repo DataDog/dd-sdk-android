@@ -81,7 +81,7 @@ internal class ViewForegroundCapture(
     // The raster draws onDrawForeground, which a subclass can override to paint anything, such as its own text.
     @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned map accepts a non-null class.
     private fun View.overridesOnDrawForeground(): Boolean = onDrawForegroundOverrides.getOrPut(javaClass) {
-        javaClass.declaresBeyondView(ON_DRAW_FOREGROUND, Canvas::class.java)
+        javaClass.declaringViewClass(ON_DRAW_FOREGROUND, Canvas::class.java) != View::class.java
     }
 
     private companion object {
@@ -90,14 +90,14 @@ internal class ViewForegroundCapture(
     }
 }
 
-// A failed lookup reads as a declaration, which fails closed.
+// An unknown method owner counts as custom painting for privacy checks.
 @Suppress("UnsafeThirdPartyFunctionCall") // The failures of the lookup are caught.
-private fun Class<out View>.declaresBeyondView(name: String, vararg parameterTypes: Class<*>): Boolean = try {
-    getMethod(name, *parameterTypes).declaringClass != View::class.java
+private fun Class<out View>.declaringViewClass(name: String, vararg parameterTypes: Class<*>): Class<*>? = try {
+    getMethod(name, *parameterTypes).declaringClass
 } catch (_: ReflectiveOperationException) {
-    true
+    null
 } catch (_: SecurityException) {
-    true
+    null
 }
 
 internal fun interface ViewForegroundRasterizer {
@@ -201,10 +201,13 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
         }
     }
 
-    // A class that declares getForeground() keeps the drawable itself, since View's own would not be what it returns.
+    // Material stores this drawable outside View; other getter overrides may just forward to View's own storage.
+    // The existing consumer rules preserve the names of View subclasses.
     @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned map accepts a non-null class.
     private fun View.keepsForeground(): Boolean =
-        keptForegrounds.getOrPut(javaClass) { javaClass.declaresBeyondView(GET_FOREGROUND) }
+        keptForegrounds.getOrPut(javaClass) {
+            javaClass.declaringViewClass(GET_FOREGROUND)?.name == MATERIAL_FOREGROUND_LAYOUT
+        }
 
     // Read in strips, since copying a full-size raster into one array would double its memory.
     private fun Bitmap.isTransparent(width: Int, height: Int): Boolean {
@@ -226,6 +229,7 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
         const val THUMBNAIL_SIDE_PX = 64
         const val SCAN_STRIP_ROWS = 32
         const val GET_FOREGROUND = "getForeground"
+        const val MATERIAL_FOREGROUND_LAYOUT = "com.google.android.material.internal.ForegroundLinearLayout"
     }
 }
 
