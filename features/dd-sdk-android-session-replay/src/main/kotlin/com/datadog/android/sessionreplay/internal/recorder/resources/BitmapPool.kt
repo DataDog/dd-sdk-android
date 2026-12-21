@@ -46,12 +46,15 @@ internal class BitmapPool(
                 bitmapsBySize[dimensionsKey]?.remove(oldValue)
             }
 
-            bitmapPoolHelper.safeCall {
+            val isInUse = bitmapPoolHelper.safeCall {
                 @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
                 usedBitmaps.remove(oldValue)
-            }
+            } ?: false
 
-            oldValue.recycle()
+            // A checked-out bitmap is still being drawn into, hashed or encoded on the worker, and native pixel access
+            // to a recycled bitmap aborts the process, so it is left to its user, who returns it to the pool, and to
+            // the garbage collector.
+            if (!isInUse) oldValue.recycle()
         }
     }
 ) : Cache<String, Bitmap>, ComponentCallbacks2 {

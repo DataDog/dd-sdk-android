@@ -63,9 +63,18 @@ internal class WebViewLogEventConsumer(
 
     private fun addAnonymousId(event: JsonObject, datadogContext: DatadogContext) {
         val anonymousId = datadogContext.userInfo.anonymousId ?: return
-        val usr = event.getAsJsonObject(USR_KEY_NAME) ?: JsonObject()
-        usr.addProperty(ANONYMOUS_ID_KEY_NAME, anonymousId)
-        event.add(USR_KEY_NAME, usr)
+        try {
+            val usr = event.getAsJsonObject(USR_KEY_NAME) ?: JsonObject()
+            usr.addProperty(ANONYMOUS_ID_KEY_NAME, anonymousId)
+            event.add(USR_KEY_NAME, usr)
+        } catch (e: ClassCastException) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.ERROR,
+                listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+                { JSON_PARSING_ERROR_MESSAGE },
+                e
+            )
+        }
     }
 
     private fun correctDate(event: JsonObject, datadogContext: DatadogContext) {

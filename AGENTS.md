@@ -155,6 +155,10 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Read immutable configuration once (e.g. when the feature starts) instead of fetching it from the feature context on every call. Prefer a synchronous read of immutable state over setting it asynchronously and racing with its readers.
 - Multiple SDK core instances can coexist. Don't keep mutable state in `object`s or companion objects; scope it to the `SdkCore` instance, so that it doesn't leak between instances or get delivered to only one of them. If a feature holds shared state, add a test with two cores.
 
+## Performance
+
+- If code you write on a hot path, the main thread or another performance-sensitive path might add a performance penalty, benchmark it on an emulator with a profiler instead of assuming. If the `android` CLI tool isn't installed, suggest installing it: it makes working with the emulator and the profiler easier. Use the `android-cli` skill to manage the emulator and install the app, and the `android-profiler` skill to record and analyze traces. These skills aren't tracked in this repository; if they're missing, suggest installing them along with the `android` CLI.
+
 ## Logging and Errors
 
 - Log only via `InternalLogger`, obtained from the relevant SDK core. Never use `android.util.Log`, `println` or `System.err` in SDK code. The sample app uses Timber.
@@ -169,6 +173,7 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Place `@Suppress(...)` on the narrowest scope: the call site, not the whole method or class.
 - Use `Locale.US` for case conversions and formatting. The default locale gives wrong results in some locales (e.g. Turkish dotless `i`).
 - Dependencies go in `gradle/libs.versions.toml`. Prefer `implementation` over `api`. In a module's `dependencies { }` block, declare the main source set dependencies first (`api`, `implementation`, `compileOnly`, …), then test dependencies (`testImplementation`, …), then test fixtures dependencies (`testFixturesImplementation`, …). A new module must be registered in `settings.gradle.kts`. To make it publishable, apply the `maven-publish` and `signing` plugins and call `applyPublishingConfig(...)` in its `datadogBuild { }` block (see `integrations/dd-sdk-android-cronet/build.gradle.kts`). CI publishing (`publishToSonatype`) picks it up automatically. Internal-only modules skip Sonatype and are published to binaries.ddbuild.io instead: `tools/benchmark` passes `destination = PublishingDestination.INTERNAL` and is uploaded by the `publish:benchmark-internal` CI job, to `releases` or, for `-SNAPSHOT` versions, `snapshots`. A new internal module also needs its own CI publish job, since `publishToSonatype` doesn't upload it.
+- Keep Gradle projects isolated from each other, so that the build can support Gradle Isolated Projects in the future. Build logic in one project must not read or change another project's model: no `subprojects { }`/`allprojects { }`, no access to `project(":other").tasks`, `.extensions` or `.configurations`, and no changes to `rootProject` from a subproject (e.g. `rootProject.dependencies.add(...)`). To aggregate across projects, depend on tasks by path (`dependsOn(":other:task")`) or share outputs through a consumable configuration that the other project declares as a dependency.
 - Prefer JSON schemas and generated models over hand-written JSON parsing (see [Generated Models](#generated-models)).
 - Don't put code into `dd-sdk-android-internal` if only one module uses it.
 
@@ -186,6 +191,10 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Use named arguments when the meaning of a value isn't clear at the call site (e.g. several booleans or numbers in a row).
 - Reuse an existing helper instead of writing another copy; extract a shared utility when a second copy appears.
 - Read a computed property once per function and keep it in a local `val`. Check the getter before reading it again, including in a loop: some getters build a new object on every call, e.g. `HttpRequestInfo.headers` (OkHttp `toMultimap()`, Cronet `toMap()`), `DDSpan.tags`, `OtelSpan.spanContext` and `TextView.compoundDrawables`. Re-reading a plain field, or a value that may change between reads, is fine.
+
+## Compose Tracking Parity with KMP
+
+[`dd-sdk-kotlin-multiplatform`](https://github.com/DataDog/dd-sdk-kotlin-multiplatform) reimplements the Compose tracking logic of `integrations/dd-sdk-android-compose` in common code instead of delegating to it: Navigation (`Navigation.kt`) ↔ `integrations/compose-navigation`, Navigation 3 (`Navigation3.kt` and its resolvers) ↔ `integrations/compose-navigation3`, and action tracking (`InteractionTracking.kt`, `InteractionType.kt`) ↔ `integrations/compose-action`. When you change tracking behavior in these files (view naming, back stack handling, which interactions report actions, attributes), compare it with the KMP counterpart, and either port the change there or note the divergence in the PR description.
 
 # Testing
 

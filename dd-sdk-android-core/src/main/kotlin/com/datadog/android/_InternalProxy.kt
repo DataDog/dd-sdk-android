@@ -6,14 +6,17 @@
 
 package com.datadog.android
 
+import android.content.Context
 import androidx.annotation.FloatRange
 import androidx.annotation.WorkerThread
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.configuration.Configuration
 import com.datadog.android.core.internal.DatadogCore
+import com.datadog.android.core.internal.remote.RemoteConfigCacheReader
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.lint.InternalApi
 
@@ -74,6 +77,12 @@ class _InternalProxy internal constructor(
         }
     }
 
+    class _RemoteConfigurationSnapshot internal constructor(
+        val remoteConfigurationId: String,
+        val site: String,
+        val document: String
+    )
+
     @Suppress("PropertyName")
     val _telemetry: _TelemetryProxy = _TelemetryProxy(sdkCore)
 
@@ -98,6 +107,14 @@ class _InternalProxy internal constructor(
         //  because OkHttp MockWebServer is HTTP based
         fun allowClearTextHttp(builder: Configuration.Builder): Configuration.Builder {
             return builder.allowClearTextHttp()
+        }
+
+        fun setRemoteConfigurationStoreOnly(builder: Configuration.Builder, applied: Boolean): Configuration.Builder {
+            return builder.setRemoteConfigurationStoreOnly(applied)
+        }
+
+        fun readLastUsedRemoteConfiguration(context: Context, instanceName: String?): _RemoteConfigurationSnapshot? {
+            return RemoteConfigCacheReader.readLastUsed(context, instanceName, InternalLogger.UNBOUND)
         }
     }
 }

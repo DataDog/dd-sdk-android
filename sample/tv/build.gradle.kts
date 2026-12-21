@@ -5,6 +5,7 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.configureFlavorForTvApp
 import com.datadog.gradle.config.java17
 import com.datadog.gradle.config.taskConfig
@@ -21,7 +22,7 @@ plugins {
 
 android {
     namespace = "com.datadog.android.tv.sample"
-    compileSdk = AndroidConfig.TARGET_SDK
+    configureCompileSdk()
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     defaultConfig {

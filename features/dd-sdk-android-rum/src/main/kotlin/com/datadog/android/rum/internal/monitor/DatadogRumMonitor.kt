@@ -26,6 +26,8 @@ import com.datadog.android.core.internal.utils.submitSafe
 import com.datadog.android.core.metrics.MethodCallSamplingRate
 import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.heatmaps.CrossPlatformHeatmapActionData
+import com.datadog.android.internal.attributes.LocalAttribute
+import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.heatmaps.HeatmapIdentifierRegistry
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionState
@@ -120,6 +122,9 @@ internal class DatadogRumMonitor(
 
     @Volatile private var cachedViewUrl: String? = null
 
+    // The app start sent to RUM, which reportAppDisplayInitialized measures TTID from.
+    @Volatile private var appStartScenario: RumStartupScenario? = null
+
     internal var rootScope = RumApplicationScope(
         applicationId = applicationId,
         sdkCore = sdkCore,
@@ -209,8 +214,15 @@ internal class DatadogRumMonitor(
 
     override fun startView(key: Any, name: String, attributes: Map<String, Any?>) {
         val eventTime = getEventTime(attributes)
+        val viewAttributes = attributes.toMutableMap()
+        val instrumentationType = viewAttributes.extractInstrumentationType()
         handleEvent(
-            RumRawEvent.StartView(RumScopeKey.from(key, name), attributes.toMap(), eventTime)
+            RumRawEvent.StartView(
+                key = RumScopeKey.from(key, name),
+                attributes = viewAttributes,
+                eventTime = eventTime,
+                instrumentationType = instrumentationType
+            )
         )
     }
 
@@ -767,10 +779,38 @@ internal class DatadogRumMonitor(
     }
 
     override fun sendAppStartEvent(scenario: RumStartupScenario) {
+        appStartScenario = scenario
         handleEvent(
             RumRawEvent.AppStartEvent(
                 scenario = scenario,
                 eventTime = now()
+            )
+        )
+    }
+
+    override fun reportAppDisplayInitialized(timestampNs: Long) {
+        val scenario = appStartScenario
+        if (scenario == null) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { REPORT_APP_DISPLAY_INITIALIZED_WITHOUT_APP_START }
+            )
+            return
+        }
+        val durationNs = timestampNs - scenario.initialTime.nanoTime
+        if (durationNs < 0) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { REPORT_APP_DISPLAY_INITIALIZED_BEFORE_APP_START }
+            )
+            return
+        }
+        sendTTIDEvent(
+            RumTTIDInfo(
+                scenario = scenario,
+                durationNs = durationNs
             )
         )
     }
@@ -976,8 +1016,10 @@ internal class DatadogRumMonitor(
                                     context
                                 }
                             }
-                        )
-                        val rumContext = future?.getSafe("Rum get context", sdkCore.internalLogger)
+                        ) ?: return@withWriteContext
+                        val rumContext = future.getSafe("Rum get context", sdkCore.internalLogger)
+                        // the task was dropped under backpressure and never ran, keep the last known context
+                        if (future.isCancelled) return@withWriteContext
                         // we are on the context thread already, so useContextThread=false
                         sdkCore.updateFeatureContext(Feature.RUM_FEATURE_NAME, useContextThread = false) {
                             it.setRumContext(rumContext)
@@ -1061,6 +1103,17 @@ internal class DatadogRumMonitor(
 
     private fun now(): Time = Time.now(sdkCore.timeProvider)
 
+    private fun MutableMap<String, Any?>.extractInstrumentationType(): ViewScopeInstrumentationType? {
+        val crossPlatformType = remove(RumAttributes.INTERNAL_INSTRUMENTATION_TYPE) as? String
+        val nativeType = remove(LocalAttribute.Key.VIEW_SCOPE_INSTRUMENTATION_TYPE.toString())
+            as? ViewScopeInstrumentationType
+        return if (crossPlatformType.isNullOrBlank()) {
+            nativeType
+        } else {
+            ViewScopeInstrumentationType.Custom.create(crossPlatformType)
+        }
+    }
+
     private fun getErrorType(attributes: Map<String, Any?>): String? {
         return attributes[RumAttributes.INTERNAL_ERROR_TYPE] as? String
     }
@@ -1093,6 +1146,12 @@ internal class DatadogRumMonitor(
 
         internal const val CANNOT_WRITE_CRASH_WRITE_CONTEXT_IS_NOT_AVAILABLE =
             "Cannot write JVM crash, because write context is not available."
+
+        internal const val REPORT_APP_DISPLAY_INITIALIZED_WITHOUT_APP_START =
+            "The app display was reported before an app start was detected, ignoring it."
+
+        internal const val REPORT_APP_DISPLAY_INITIALIZED_BEFORE_APP_START =
+            "The app display was reported with a time before the app start, ignoring it."
 
         internal const val OPERATION_ERROR_INVALID_NAME =
             "Operation name cannot be an empty or blank string but was \"%s\". Vital event won't be sent."

@@ -235,7 +235,7 @@ test:kover:
     - !reference [ .snippets, setup-gradle ]
   script:
     # The init script `gradle-cache-cleanup.init.gradle.kts` runs Gradle cache cleanup AFTER the build.
-    # Cache-entry retention policies: https://docs.gradle.org/9.9.2/userguide/directory_layout.html#dir:gradle_user_home:configure_cache_cleanup
+    # Cache-entry retention policies: https://docs.gradle.org/current/userguide/directory_layout.html#dir:gradle_user_home:configure_cache_cleanup
     # We force the cache cleanup only here because right now only test:kover uploads the new cache to GitLab.
     - >-
       DD_TAGS="test.configuration.variant:release" ./gradlew
@@ -250,6 +250,14 @@ test:kover:
     expire_in: 1 week
     reports:
       junit: "**/build/test-results/testReleaseUnitTest/*.xml"
+
+test:compile-sdk-compatibility:
+  extends: .verification-gradle-job
+  script:
+    - >-
+      "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+      "platforms;android-35"
+    - ./gradlew :instrumented:integration:assembleRelease -PintegrationCompileSdk=35
 
 .single-fit-job:
   extends:

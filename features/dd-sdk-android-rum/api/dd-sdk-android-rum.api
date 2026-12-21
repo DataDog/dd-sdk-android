@@ -278,6 +278,7 @@ public final class com/datadog/android/rum/_RumInternalProxy {
 	public static synthetic fun addLongTask$default (Lcom/datadog/android/rum/_RumInternalProxy;JLjava/lang/String;Ljava/util/Map;ILjava/lang/Object;)V
 	public final fun enableJankStatsTracking (Landroid/app/Activity;)V
 	public final fun getCurrentViewUrl ()Ljava/lang/String;
+	public final fun reportAppDisplayInitialized (J)V
 	public final fun setInternalViewAttribute (Ljava/lang/String;Ljava/lang/Object;)V
 	public final fun setSyntheticsAttribute (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun setSyntheticsAttributeFromIntent (Landroid/content/Intent;)V
@@ -292,6 +293,7 @@ public final class com/datadog/android/rum/_RumInternalProxy$Companion {
 	public final fun setComposeActionTrackingStrategy (Lcom/datadog/android/rum/RumConfiguration$Builder;Lcom/datadog/android/rum/tracking/ActionTrackingStrategy;)Lcom/datadog/android/rum/RumConfiguration$Builder;
 	public final fun setDisableJankStats (Lcom/datadog/android/rum/RumConfiguration$Builder;Z)Lcom/datadog/android/rum/RumConfiguration$Builder;
 	public final fun setInsightsCollector (Lcom/datadog/android/rum/RumConfiguration$Builder;Lcom/datadog/android/rum/internal/instrumentation/insights/InsightsCollector;)Lcom/datadog/android/rum/RumConfiguration$Builder;
+	public final fun setReportsAppDisplayInitializedManually (Lcom/datadog/android/rum/RumConfiguration$Builder;Z)Lcom/datadog/android/rum/RumConfiguration$Builder;
 	public final fun setRumSessionTypeOverride (Lcom/datadog/android/rum/RumConfiguration$Builder;Lcom/datadog/android/rum/RumSessionType;)Lcom/datadog/android/rum/RumConfiguration$Builder;
 	public final fun setTelemetryConfigurationEventMapper (Lcom/datadog/android/rum/RumConfiguration$Builder;Lcom/datadog/android/event/EventMapper;)Lcom/datadog/android/rum/RumConfiguration$Builder;
 	public final fun toResourceAttributes (Lcom/datadog/android/rum/resource/ResourceHeadersExtractor;Ljava/util/Map;Ljava/util/Map;Lcom/datadog/android/api/InternalLogger;)Ljava/util/Map;
@@ -6932,6 +6934,7 @@ public final class com/datadog/android/rum/model/TimeseriesMemoryEvent$Usr$Compa
 public final class com/datadog/android/rum/model/TimeseriesMemoryEvent$Values {
 	public static final field Companion Lcom/datadog/android/rum/model/TimeseriesMemoryEvent$Values$Companion;
 	public fun <init> (Ljava/util/List;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/util/List;
 	public final fun component2 ()Ljava/util/List;
 	public final fun copy (Ljava/util/List;Ljava/util/List;)Lcom/datadog/android/rum/model/TimeseriesMemoryEvent$Values;
@@ -6940,7 +6943,7 @@ public final class com/datadog/android/rum/model/TimeseriesMemoryEvent$Values {
 	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/rum/model/TimeseriesMemoryEvent$Values;
 	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/rum/model/TimeseriesMemoryEvent$Values;
 	public final fun getMemoryFootprint ()Ljava/util/List;
-	public final fun getMemoryPercent ()Ljava/util/List;
+	public final fun getMemoryNonResident ()Ljava/util/List;
 	public fun hashCode ()I
 	public final fun toJson ()Lcom/google/gson/JsonElement;
 	public fun toString ()Ljava/lang/String;

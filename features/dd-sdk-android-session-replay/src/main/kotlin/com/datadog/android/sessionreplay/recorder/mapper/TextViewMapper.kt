@@ -24,6 +24,7 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.OPAQUE_ALPHA_VALUE
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
+import kotlin.math.roundToLong
 
 /**
  * A [WireframeMapper] implementation to map a [TextView] component.
@@ -148,9 +149,21 @@ open class TextViewMapper<in T : TextView>(
     }
 
     private fun resolveTextStyle(textView: T, pixelsDensity: Float): MobileSegment.TextStyle {
+        val reportedTextSizePx = textView.textSize
+        val textSizePx = if (reportedTextSizePx.isNaN()) {
+            textView.paint?.textSize ?: reportedTextSizePx
+        } else {
+            reportedTextSizePx
+        }
+        val normalizedSize = if (pixelsDensity == 0f) textSizePx else textSizePx / pixelsDensity
+        val textSizeDp = when {
+            normalizedSize.isNaN() -> FALLBACK_TEXT_SIZE_DP
+            pixelsDensity == 0f -> normalizedSize.toLong()
+            else -> normalizedSize.roundToLong()
+        }
         return MobileSegment.TextStyle(
             family = resolveFontFamily(textView.typeface),
-            size = textView.textSize.toLong().densityNormalized(pixelsDensity),
+            size = textSizeDp,
             color = resolveTextColor(textView),
             truncationMode = resolveTruncationMode(textView)
         )
@@ -275,5 +288,6 @@ open class TextViewMapper<in T : TextView>(
         internal const val SANS_SERIF_FAMILY_NAME = "roboto, sans-serif"
         internal const val SERIF_FAMILY_NAME = "serif"
         internal const val MONOSPACE_FAMILY_NAME = "monospace"
+        private const val FALLBACK_TEXT_SIZE_DP = 12L
     }
 }
