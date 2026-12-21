@@ -22,6 +22,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
+import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -31,6 +32,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 
 @ExtendWith(ForgeExtension::class)
@@ -44,6 +46,64 @@ internal class CapturedTreeValidatorTest {
     lateinit var fakeResourceId: String
 
     private val testedValidator = DefaultCapturedTreeValidator()
+
+    @ParameterizedTest
+    @EnumSource(MutationContractScenario::class)
+    fun `M accept the expected layer mutation W validate() { snapshot contract }`(
+        scenario: MutationContractScenario,
+        forge: Forge
+    ) {
+        // Given
+        val fakeContract = forge.aMutationContractFixture(scenario)
+
+        // When
+        val result = testedValidator.validate(fakeContract.expected, fakeContract.previous)
+
+        // Then
+        assertThat(result).isEqualTo(CaptureValidationResult.Valid)
+    }
+
+    @Test
+    fun `M accept ordered windows under one synthetic root W validate()`() {
+        // Given
+        val fakeSecondIdentity = fakeTree.factory.window(fakeTree.window.localId + "-second")
+        val fakeSnapshot = windowAssemblyContract(
+            fakeTree.root.identity,
+            listOf(fakeTree.window, fakeSecondIdentity),
+            fakeTree.snapshot.timestamp
+        )
+
+        // When
+        val result = testedValidator.validate(fakeSnapshot)
+
+        // Then
+        assertThat(result).isEqualTo(CaptureValidationResult.Valid)
+    }
+
+    @Test
+    fun `M accept a mixed native and text tree W validate()`(@StringForgery fakeText: String) {
+        // Given
+        val fakeTextIdentity = fakeTree.factory.view(fakeTree.window, "text")
+        val fakeTextWireframe = CapturedWireframe.Text(
+            fakeTree.factory.textWireframe(fakeTextIdentity),
+            CapturedBounds(40, 60, 120, 20),
+            text = fakeText,
+            textStyle = CapturedTextStyle("sans-serif", 12L, "#000000FF")
+        )
+        val fakeSnapshot = mixedTreeContract(
+            fakeTree.root.identity,
+            fakeTree.window,
+            fakeTextIdentity,
+            fakeTextWireframe,
+            fakeTree.snapshot.timestamp
+        )
+
+        // When
+        val result = testedValidator.validate(fakeSnapshot)
+
+        // Then
+        assertThat(result).isEqualTo(CaptureValidationResult.Valid)
+    }
 
     @Test
     fun `M return valid W validate { minimal full snapshot }`() {
