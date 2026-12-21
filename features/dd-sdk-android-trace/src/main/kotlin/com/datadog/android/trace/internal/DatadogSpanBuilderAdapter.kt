@@ -24,11 +24,13 @@ internal class DatadogSpanBuilderAdapter(
 
     override fun withStartTimestamp(micros: Long) = apply { delegate.withStartTimestamp(micros) }
 
-    override fun withTag(key: String, value: Double?): DatadogSpanBuilder = apply { delegate.withTag(key, value) }
+    override fun withTag(key: String, value: Double): DatadogSpanBuilder = apply { delegate.withTag(key, value) }
 
-    override fun withTag(key: String, value: Long?): DatadogSpanBuilder = apply { delegate.withTag(key, value) }
+    override fun withTag(key: String, value: Long): DatadogSpanBuilder = apply { delegate.withTag(key, value) }
 
-    override fun withTag(key: String, value: Any?): DatadogSpanBuilder = apply { delegate.withTag(key, value) }
+    override fun withTag(key: String, value: Any): DatadogSpanBuilder = apply { delegate.withTag(key, value) }
+
+    override fun withoutTag(key: String): DatadogSpanBuilder = apply { delegate.withTag(key, null as Any?) }
 
     override fun withLink(link: DatadogSpanLink): DatadogSpanBuilder = apply {
         delegate.withLink(DatadogSpanLinkAdapter(link))

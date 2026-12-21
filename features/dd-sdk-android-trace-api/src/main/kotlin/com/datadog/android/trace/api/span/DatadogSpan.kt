@@ -122,7 +122,7 @@ interface DatadogSpan {
      * @param tag The name of the tag to associate with the span.
      * @param value The value to associate with the specified tag.
      */
-    fun setTag(tag: String?, value: String?)
+    fun setTag(tag: String?, value: String)
 
     /**
      * Associates a tag with a boolean value for the current span.
@@ -138,7 +138,7 @@ interface DatadogSpan {
      * @param tag The name of the tag to associate with the span.
      * @param value The numerical value to associate with the specified tag.
      */
-    fun setTag(tag: String?, value: Number?)
+    fun setTag(tag: String?, value: Number)
 
     /**
      * Associates a tag with a specified value for the current span.
@@ -146,7 +146,13 @@ interface DatadogSpan {
      * @param tag The name of the tag to associate with the span.
      * @param value The value to associate with the specified tag.
      */
-    fun setTag(tag: String?, value: Any?)
+    fun setTag(tag: String?, value: Any)
+
+    /**
+     * Removes the named entry from the current span's tag map.
+     * Dedicated span fields, such as the HTTP status code, are managed separately.
+     */
+    fun removeTag(tag: String)
 
     /**
      * Retrieves the value associated with the specified tag for the current span.

@@ -753,7 +753,7 @@ internal constructor(
     ) {
         span.isError = true
         if (isSampled) {
-            span.setTag(Tags.KEY_ERROR_MSG, throwable.message)
+            throwable.message?.let { span.setTag(Tags.KEY_ERROR_MSG, it) } ?: span.removeTag(Tags.KEY_ERROR_MSG)
             span.setTag(Tags.KEY_ERROR_TYPE, throwable.javaClass.name)
             span.setTag(Tags.KEY_ERROR_STACK, throwable.loggableStackTrace())
             onRequestIntercepted(sdkCore, request, span, null, throwable)

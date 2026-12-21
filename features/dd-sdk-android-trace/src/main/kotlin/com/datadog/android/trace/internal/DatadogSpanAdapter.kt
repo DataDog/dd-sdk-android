@@ -62,7 +62,7 @@ internal class DatadogSpanAdapter(
 
     override fun context() = DatadogSpanContextAdapter(delegate.context())
 
-    override fun setTag(tag: String?, value: String?) {
+    override fun setTag(tag: String?, value: String) {
         delegate.setTag(tag, value)
     }
 
@@ -70,12 +70,16 @@ internal class DatadogSpanAdapter(
         delegate.setTag(tag, value)
     }
 
-    override fun setTag(tag: String?, value: Number?) {
+    override fun setTag(tag: String?, value: Number) {
         delegate.setTag(tag, value)
     }
 
-    override fun setTag(tag: String?, value: Any?) {
+    override fun setTag(tag: String?, value: Any) {
         delegate.setTag(tag, value)
+    }
+
+    override fun removeTag(tag: String) {
+        delegate.setTag(tag, null as Any?)
     }
 
     override fun getTag(tag: String?): Any? {
@@ -113,4 +117,8 @@ internal class DatadogSpanAdapter(
     internal fun addThrowable(throwable: Throwable, errorPriority: Byte) {
         delegate.addThrowable(throwable, errorPriority)
     }
+}
+
+internal fun DatadogSpan.setOrRemoveTag(key: String, value: String?) {
+    if (value == null) removeTag(key) else setTag(key, value)
 }

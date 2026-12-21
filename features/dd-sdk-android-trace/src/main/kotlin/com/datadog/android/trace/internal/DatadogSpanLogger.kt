@@ -61,8 +61,8 @@ internal class DatadogSpanLogger(
 
             span.isError = true
             span.setTag(DatadogTracingConstants.Tags.KEY_ERROR_TYPE, errorType)
-            span.setTag(DatadogTracingConstants.Tags.KEY_ERROR_MSG, message)
-            span.setTag(DatadogTracingConstants.Tags.KEY_ERROR_STACK, stack)
+            span.setOrRemoveTag(DatadogTracingConstants.Tags.KEY_ERROR_MSG, message)
+            span.setOrRemoveTag(DatadogTracingConstants.Tags.KEY_ERROR_STACK, stack)
         }
     }
 

@@ -905,8 +905,8 @@ internal open class TracingInterceptorNonDdTracerNotSendingSpanTest {
 
         verify(mockSpan).setTag("http.url", fakeUrl)
         verify(mockSpan).setTag("http.method", fakeMethod)
-        verify(mockSpan).setTag("error.type", throwable.javaClass.canonicalName)
-        verify(mockSpan).setTag("error.msg", throwable.message)
+        verify(mockSpan).setTag("error.type", throwable.javaClass.name)
+        verify(mockSpan).setTag("error.msg", checkNotNull(throwable.message))
         verify(mockSpan).setTag("error.stack", throwable.loggableStackTrace())
         verify(mockSpan).setTag("span.kind", "client")
         verify(mockSpan, never()).finish()
@@ -1099,8 +1099,8 @@ internal open class TracingInterceptorNonDdTracerNotSendingSpanTest {
 
         verify(mockSpan).setTag("http.url", fakeUrl)
         verify(mockSpan).setTag("http.method", fakeMethod)
-        verify(mockSpan).setTag("error.type", throwable.javaClass.canonicalName)
-        verify(mockSpan).setTag("error.msg", throwable.message)
+        verify(mockSpan).setTag("error.type", throwable.javaClass.name)
+        verify(mockSpan).setTag("error.msg", checkNotNull(throwable.message))
         verify(mockSpan).setTag("error.stack", throwable.loggableStackTrace())
         verify(mockSpan).setTag("span.kind", "client")
         verify(mockSpan).setTag(tagKey, tagValue)

@@ -108,6 +108,7 @@ public abstract interface class com/datadog/android/trace/api/span/DatadogSpan {
 	public abstract fun logErrorMessage (Ljava/lang/String;)V
 	public abstract fun logMessage (Ljava/lang/String;)V
 	public abstract fun logThrowable (Ljava/lang/Throwable;)V
+	public abstract fun removeTag (Ljava/lang/String;)V
 	public abstract fun setError (Ljava/lang/Boolean;)V
 	public abstract fun setErrorMessage (Ljava/lang/String;)V
 	public abstract fun setMetric (Ljava/lang/String;I)V
@@ -129,9 +130,10 @@ public abstract interface class com/datadog/android/trace/api/span/DatadogSpanBu
 	public abstract fun withParentSpan (Lcom/datadog/android/trace/api/span/DatadogSpan;)Lcom/datadog/android/trace/api/span/DatadogSpanBuilder;
 	public abstract fun withResourceName (Ljava/lang/String;)Lcom/datadog/android/trace/api/span/DatadogSpanBuilder;
 	public abstract fun withStartTimestamp (J)Lcom/datadog/android/trace/api/span/DatadogSpanBuilder;
-	public abstract fun withTag (Ljava/lang/String;Ljava/lang/Double;)Lcom/datadog/android/trace/api/span/DatadogSpanBuilder;
-	public abstract fun withTag (Ljava/lang/String;Ljava/lang/Long;)Lcom/datadog/android/trace/api/span/DatadogSpanBuilder;
+	public abstract fun withTag (Ljava/lang/String;D)Lcom/datadog/android/trace/api/span/DatadogSpanBuilder;
+	public abstract fun withTag (Ljava/lang/String;J)Lcom/datadog/android/trace/api/span/DatadogSpanBuilder;
 	public abstract fun withTag (Ljava/lang/String;Ljava/lang/Object;)Lcom/datadog/android/trace/api/span/DatadogSpanBuilder;
+	public abstract fun withoutTag (Ljava/lang/String;)Lcom/datadog/android/trace/api/span/DatadogSpanBuilder;
 }
 
 public abstract interface class com/datadog/android/trace/api/span/DatadogSpanContext {
