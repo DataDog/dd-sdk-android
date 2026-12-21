@@ -38,10 +38,6 @@
   - Add a pre-init reader for the last-used Remote Configuration document in `_InternalProxy`. See [#4366](https://github.com/DataDog/dd-sdk-android/pull/4366)
 * [MAINTENANCE] Core: Simplify JSON attribute serialization and consolidate attribute test assertions. See [#4342](https://github.com/DataDog/dd-sdk-android/pull/4342)
 * [MAINTENANCE] RUM: Add internal manual TTID reporting APIs in `_RumInternalProxy` for cross-platform SDKs. See [#4345](https://github.com/DataDog/dd-sdk-android/pull/4345)
-* [MAINTENANCE] Flags: Add internal response signing verification and rules configuration decoding primitives:
-  - Add an internal certificate chain verifier for response signing. See [#4296](https://github.com/DataDog/dd-sdk-android/pull/4296)
-  - Add an internal RFC 9421 response verifier for flags. See [#4295](https://github.com/DataDog/dd-sdk-android/pull/4295)
-  - Add an internal hand-written protobuf decoder for rules configuration. See [#4254](https://github.com/DataDog/dd-sdk-android/pull/4254)
 * [MAINTENANCE] Update Android SDK build levels:
   - Bump `TARGET_SDK` to `37`, Build Tools to `37.0.0`, and Gradle to `9.9.4`. See [#4126](https://github.com/DataDog/dd-sdk-android/pull/4126)
   - Bump `COMPILE_SDK` to API `37.2`. See [#4368](https://github.com/DataDog/dd-sdk-android/pull/4368)
