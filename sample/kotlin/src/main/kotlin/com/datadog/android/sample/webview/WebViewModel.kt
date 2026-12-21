@@ -56,10 +56,19 @@ internal class WebViewModel(
         super.onCleared()
     }
 
+    fun isSelectedPageUrl(candidateUrl: String?): Boolean {
+        if (candidateUrl == null) return false
+        return when (selectedPage) {
+            WebPage.PLAYGROUND ->
+                candidateUrl == localServer.getUrl() || candidateUrl.startsWith(PLAYGROUND_BASE_URL)
+            WebPage.SHOPIST -> candidateUrl.startsWith(SHOPIST_URL)
+        }
+    }
+
     private fun ensureLocalServerStarted() {
         if (!isLocalServerRunning) {
             localServer.start(
-                "https://datadoghq.dev/browser-sdk-test-playground/" +
+                PLAYGROUND_BASE_URL +
                     "?client_token=${BuildConfig.DD_CLIENT_TOKEN}" +
                     "&application_id=${BuildConfig.DD_RUM_APPLICATION_ID}" +
                     "&site=${BROWSER_SITE}"
@@ -76,6 +85,8 @@ internal class WebViewModel(
     }
 
     private companion object {
+        const val PLAYGROUND_BASE_URL = "https://datadoghq.dev/browser-sdk-test-playground/"
+
         // Use shopist.io without www: Shopist's RUM config keys on window.location.host
         // and sets profilingSampleRate: 100 specifically for "shopist.io".
         const val SHOPIST_URL = "https://shopist.io/"
