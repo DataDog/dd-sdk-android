@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.datadog.android.internal.utils.toHexString
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.tracking.ViewAttributesProvider
+import org.json.JSONObject
 
 /**
  * Provides extra attributes for the touch target View.
@@ -32,7 +33,7 @@ internal class JetpackViewAttributesProvider :
 
     override fun extractAttributes(
         view: View,
-        attributes: MutableMap<String, Any?>
+        attributes: MutableMap<String, Any>
     ) {
         // traverse the target parents
         var parent = view.parent
@@ -43,7 +44,7 @@ internal class JetpackViewAttributesProvider :
                 attributes[RumAttributes.ACTION_TARGET_PARENT_INDEX] =
                     positionInAdapter
                 attributes[RumAttributes.ACTION_TARGET_PARENT_CLASSNAME] =
-                    parent.javaClass.canonicalName
+                    parent.javaClass.canonicalName ?: JSONObject.NULL
                 attributes[RumAttributes.ACTION_TARGET_PARENT_RESOURCE_ID] =
                     resolveIdOrResourceName(parent)
                 break

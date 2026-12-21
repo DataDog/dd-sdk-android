@@ -93,7 +93,7 @@ internal class DatadogCoilRequestListenerTest {
         testable.onError(mockRequest, mockErrorResult)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogCoilRequestListener.REQUEST_ERROR_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -120,7 +120,7 @@ internal class DatadogCoilRequestListenerTest {
         testable.onError(mockRequest, mockErrorResult)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogCoilRequestListener.REQUEST_ERROR_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -144,7 +144,7 @@ internal class DatadogCoilRequestListenerTest {
         testable.onError(mockRequest, mockErrorResult)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogCoilRequestListener.REQUEST_ERROR_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -168,7 +168,7 @@ internal class DatadogCoilRequestListenerTest {
         testable.onError(mockRequest, mockErrorResult)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogCoilRequestListener.REQUEST_ERROR_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -192,7 +192,7 @@ internal class DatadogCoilRequestListenerTest {
         testable.onError(mockRequest, mockErrorResult)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(DatadogCoilRequestListener.REQUEST_ERROR_MESSAGE),
             eq(RumErrorSource.SOURCE),

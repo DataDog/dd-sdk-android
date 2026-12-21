@@ -1706,8 +1706,7 @@ internal open class RumViewScope(
     ) {
         if (stopped) return
 
-        if (event.value != featureFlags[event.name]) {
-            featureFlags[event.name] = event.value
+        if (updateFeatureFlag(event.name, event.value)) {
             sendViewUpdate(event, datadogContext, writeScope, writer)
             sendViewChanged()
         }
@@ -1722,9 +1721,8 @@ internal open class RumViewScope(
         if (stopped) return
 
         var modified = false
-        event.featureFlags.forEach { (k, v) ->
-            if (v != featureFlags[k]) {
-                featureFlags[k] = v
+        event.featureFlags.forEach { (name, value) ->
+            if (updateFeatureFlag(name, value)) {
                 modified = true
             }
         }
@@ -1733,6 +1731,13 @@ internal open class RumViewScope(
             sendViewUpdate(event, datadogContext, writeScope, writer)
             sendViewChanged()
         }
+    }
+
+    private fun updateFeatureFlag(name: String, value: Any): Boolean {
+        if (featureFlags[name] == value) return false
+
+        featureFlags[name] = value
+        return true
     }
 
     private fun sendViewChanged() {

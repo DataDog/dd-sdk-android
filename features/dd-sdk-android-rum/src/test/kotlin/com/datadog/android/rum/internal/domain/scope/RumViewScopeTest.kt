@@ -95,6 +95,7 @@ import com.datadog.tools.unit.extensions.config.TestConfiguration
 import com.datadog.tools.unit.forge.aFilteredMap
 import com.datadog.tools.unit.forge.anException
 import com.datadog.tools.unit.forge.exhaustiveAttributes
+import com.datadog.tools.unit.forge.exhaustiveNonNullAttributes
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.DoubleForgery
@@ -107,6 +108,7 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions
 import org.assertj.core.api.Assertions.assertThat
+import org.json.JSONObject
 import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
@@ -9058,15 +9060,14 @@ internal class RumViewScopeTest {
     }
 
     @Test
-    fun `M send event only once W handleEvent(AddFeatureFlagEvaluation) on active view {same value}`(
-        @StringForgery flagName: String,
-        @StringForgery flagValue: String
+    fun `M send one update W handleEvent(AddFeatureFlagEvaluation) twice {explicit JSON null}`(
+        @StringForgery flagName: String
     ) {
-        // WHEN
+        // When
         testedScope.handleEvent(
             RumRawEvent.AddFeatureFlagEvaluation(
                 name = flagName,
-                value = flagValue,
+                value = JSONObject.NULL,
                 eventTime = fakeEventTime
             ),
             fakeDatadogContext,
@@ -9076,7 +9077,7 @@ internal class RumViewScopeTest {
         testedScope.handleEvent(
             RumRawEvent.AddFeatureFlagEvaluation(
                 name = flagName,
-                value = flagValue,
+                value = JSONObject.NULL,
                 eventTime = fakeEventTime
             ),
             fakeDatadogContext,
@@ -9084,10 +9085,10 @@ internal class RumViewScopeTest {
             mockWriter
         )
 
-        // THEN
+        // Then
         argumentCaptor<ViewEvent> {
             verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
-            assertThat(lastValue).hasFeatureFlag(flagName, flagValue)
+            assertThat(lastValue).hasFeatureFlag(flagName, JSONObject.NULL)
         }
     }
 
@@ -9231,18 +9232,17 @@ internal class RumViewScopeTest {
     }
 
     @Test
-    fun `M send event only once W handleEvent(AddFeatureFlagEvaluations) on active view {same values}`(
+    fun `M send one update W handleEvent(AddFeatureFlagEvaluations) twice {explicit JSON null}`(
         @StringForgery flagName1: String,
+        @StringForgery jsonNullFlagName: String,
         @StringForgery flagName2: String,
-        @StringForgery flagName3: String,
         @StringForgery flagValue1: String,
-        @StringForgery flagValue2: String,
-        @StringForgery flagValue3: String
+        @StringForgery flagValue2: String
     ) {
-        // WHEN
+        // When
         testedScope.handleEvent(
             RumRawEvent.AddFeatureFlagEvaluations(
-                mapOf(flagName1 to flagValue1, flagName2 to flagValue2, flagName3 to flagValue3),
+                mapOf(flagName1 to flagValue1, jsonNullFlagName to JSONObject.NULL, flagName2 to flagValue2),
                 eventTime = fakeEventTime
             ),
             fakeDatadogContext,
@@ -9251,7 +9251,7 @@ internal class RumViewScopeTest {
         )
         testedScope.handleEvent(
             RumRawEvent.AddFeatureFlagEvaluations(
-                mapOf(flagName1 to flagValue1, flagName2 to flagValue2, flagName3 to flagValue3),
+                mapOf(flagName1 to flagValue1, jsonNullFlagName to JSONObject.NULL, flagName2 to flagValue2),
                 eventTime = fakeEventTime
             ),
             fakeDatadogContext,
@@ -9259,12 +9259,12 @@ internal class RumViewScopeTest {
             mockWriter
         )
 
-        // THEN
+        // Then
         argumentCaptor<ViewEvent> {
             verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
             assertThat(lastValue).hasFeatureFlag(flagName1, flagValue1)
+            assertThat(lastValue).hasFeatureFlag(jsonNullFlagName, JSONObject.NULL)
             assertThat(lastValue).hasFeatureFlag(flagName2, flagValue2)
-            assertThat(lastValue).hasFeatureFlag(flagName3, flagValue3)
         }
     }
 
@@ -9977,7 +9977,8 @@ internal class RumViewScopeTest {
             }
             true
         }
-        whenever(rumMonitorConfiguration.mockInstance.getAttributes()) doReturn forge.exhaustiveAttributes()
+        val globalAttributes = forge.exhaustiveNonNullAttributes()
+        whenever(rumMonitorConfiguration.mockInstance.getAttributes()) doReturn globalAttributes
 
         testedScope = newRumViewScope()
 

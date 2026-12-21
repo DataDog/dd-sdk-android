@@ -44,7 +44,7 @@ internal class LogsFeature(
     private val initialized = AtomicBoolean(false)
     internal var packageName = ""
     private val logGenerator = DatadogLogGenerator(internalLogger = sdkCore.internalLogger)
-    private val attributes = ConcurrentHashMap<String, Any>()
+    private val attributes: MutableMap<String, Any> = ConcurrentHashMap()
 
     // region Context Information (attributes)
 
@@ -68,13 +68,12 @@ internal class LogsFeature(
      * @param key the key of the attribute to remove
      */
     internal fun removeAttribute(key: String) {
-        @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
         attributes.remove(key)
     }
 
-    internal fun getAttributes(): Map<String, Any?> {
-        @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
-        return attributes.toMap()
+    internal fun getAttributes(): Map<String, Any> {
+        // Avoid toMap()'s single-entry shortcut because the entry can be removed concurrently.
+        return attributes.toMutableMap()
     }
 
     // endregion

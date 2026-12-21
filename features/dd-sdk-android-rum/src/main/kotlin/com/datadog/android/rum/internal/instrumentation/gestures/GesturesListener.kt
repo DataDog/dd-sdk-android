@@ -278,7 +278,7 @@ internal class GesturesListener(
     }
 
     private fun sendTapEventWithTarget(target: ViewTarget, touchX: Float, touchY: Float) {
-        val attributes = mutableMapOf<String, Any?>()
+        val attributes = mutableMapOf<String, Any>()
         var nativeHeatmapActionData: NativeHeatmapActionData? = null
         target.viewRef.get()?.let { view ->
             addViewAttributes(view, attributes)
@@ -315,8 +315,8 @@ internal class GesturesListener(
     private fun resolveAttributes(
         scrollTarget: ViewTarget,
         onUpEvent: MotionEvent?
-    ): MutableMap<String, Any?> {
-        val attributes = mutableMapOf<String, Any?>()
+    ): MutableMap<String, Any> {
+        val attributes = mutableMapOf<String, Any>()
         scrollTarget.viewRef.get()?.let { view ->
             addViewAttributes(view, attributes)
         }
@@ -330,7 +330,7 @@ internal class GesturesListener(
         return attributes
     }
 
-    private fun addViewAttributes(view: View, attributes: MutableMap<String, Any?>) {
+    private fun addViewAttributes(view: View, attributes: MutableMap<String, Any>) {
         val targetId: String = contextRef.get().resourceIdName(view.id)
         attributes[RumAttributes.ACTION_TARGET_CLASS_NAME] = view.targetClassName()
         attributes[RumAttributes.ACTION_TARGET_RESOURCE_ID] = targetId

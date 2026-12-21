@@ -38,7 +38,7 @@ import com.datadog.android.rum.utils.forge.Configurator
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
-import com.datadog.tools.unit.forge.exhaustiveAttributes
+import com.datadog.tools.unit.forge.exhaustiveNonNullAttributes
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.FloatForgery
@@ -148,7 +148,7 @@ internal class RumApplicationScopeAttributePropagationTest {
     @Forgery
     lateinit var fakeDatadogContext: DatadogContext
 
-    lateinit var fakeGlobalAttributes: Map<String, Any?>
+    lateinit var fakeGlobalAttributes: Map<String, Any>
 
     @BoolForgery
     var fakeHasReplay: Boolean = false
@@ -169,7 +169,7 @@ internal class RumApplicationScopeAttributePropagationTest {
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        fakeGlobalAttributes = forge.exhaustiveAttributes()
+        fakeGlobalAttributes = forge.exhaustiveNonNullAttributes()
 
         fakeDatadogContext = fakeDatadogContext.copy(
             source = forge.aValueFrom(ViewEvent.ViewEventSource::class.java).toJson().asString

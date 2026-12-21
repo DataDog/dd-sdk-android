@@ -8,17 +8,19 @@ package com.datadog.android.rum.tracking
 
 import android.os.BadParcelableException
 import android.os.Bundle
+import org.json.JSONObject
 
 internal const val ARGUMENT_TAG = "view.arguments"
 
 /**
- * Converts this bundle into a Map of attributes to be included in a RUM View event.
+ * Converts this bundle into attributes for a RUM view event.
+ * A key with a null value is included as JSON null.
  */
-fun Bundle?.convertToRumViewAttributes(): Map<String, Any?> {
+fun Bundle?.convertToRumViewAttributes(): Map<String, Any> {
     if (this == null) return emptyMap()
 
     return try {
-        val attributes = mutableMapOf<String, Any?>()
+        val attributes = mutableMapOf<String, Any>()
 
         // Either keySet() or get(), depending on API version, can throw:
         //   BadParcelableException — IOException/ClassNotFoundException wrapped by Parcel
@@ -28,7 +30,7 @@ fun Bundle?.convertToRumViewAttributes(): Map<String, Any?> {
             // TODO RUM-503 Bundle#get is deprecated, but there is no replacement for it.
             // Issue is opened in the Google Issue Tracker.
             @Suppress("DEPRECATION")
-            attributes["$ARGUMENT_TAG.$it"] = get(it)
+            attributes["$ARGUMENT_TAG.$it"] = get(it) ?: JSONObject.NULL
         }
 
         attributes

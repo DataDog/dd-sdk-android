@@ -23,6 +23,7 @@ import com.datadog.android.api.storage.NoOpDataWriter
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.feature.event.JvmCrash
 import com.datadog.android.core.feature.event.ThreadDump
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.internal.flags.RumFlagEvaluationMessage
 import com.datadog.android.internal.profiling.ProfilingAnrDetectedEvent
 import com.datadog.android.internal.system.BuildSdkVersionProvider
@@ -1446,7 +1447,7 @@ internal class RumFeatureTest {
 
         // Then
         val throwableCaptor = argumentCaptor<Throwable>()
-        val attributesCaptor = argumentCaptor<Map<String, Any?>>()
+        val attributesCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(ANRDetectorRunnable.ANR_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -1490,7 +1491,7 @@ internal class RumFeatureTest {
 
         // Then
         val throwableCaptor = argumentCaptor<Throwable>()
-        val attributesCaptor = argumentCaptor<Map<String, Any?>>()
+        val attributesCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(ANRDetectorRunnable.ANR_MESSAGE),
             eq(RumErrorSource.SOURCE),
@@ -1749,7 +1750,7 @@ internal class RumFeatureTest {
             fakeMessage,
             RumErrorSource.LOGGER,
             fakeThrowable,
-            fakeAttributes?.toMap() ?: emptyMap()
+            fakeAttributes?.withExplicitJsonNulls().orEmpty()
         )
 
         verifySlowFramesListenerLogMessage()
@@ -1805,7 +1806,7 @@ internal class RumFeatureTest {
             fakeMessage,
             RumErrorSource.LOGGER,
             fakeStacktrace,
-            fakeAttributes?.toMap() ?: emptyMap()
+            fakeAttributes?.withExplicitJsonNulls().orEmpty()
         )
 
         verifySlowFramesListenerLogMessage()

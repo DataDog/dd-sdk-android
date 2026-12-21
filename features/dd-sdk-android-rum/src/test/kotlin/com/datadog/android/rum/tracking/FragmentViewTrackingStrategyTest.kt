@@ -33,6 +33,7 @@ import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -749,10 +750,10 @@ internal class FragmentViewTrackingStrategyTest : ObjectTest<FragmentViewTrackin
         return arguments
     }
 
-    private fun Bundle.toRumAttributes(): MutableMap<String, Any?> {
-        val attributes = mutableMapOf<String, Any?>()
+    private fun Bundle.toRumAttributes(): MutableMap<String, Any> {
+        val attributes = mutableMapOf<String, Any>()
         keySet().forEach {
-            attributes["view.arguments.$it"] = get(it)
+            attributes["view.arguments.$it"] = get(it) ?: JSONObject.NULL
         }
         return attributes
     }

@@ -32,6 +32,7 @@ import com.datadog.android.api.storage.NoOpDataWriter
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.feature.event.JvmCrash
 import com.datadog.android.core.feature.event.ThreadDump
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.core.internal.utils.executeSafe
 import com.datadog.android.core.internal.utils.scheduleSafe
 import com.datadog.android.event.EventMapper
@@ -808,7 +809,7 @@ internal class RumFeature(
             message,
             RumErrorSource.LOGGER,
             throwable,
-            attributes ?: emptyMap()
+            attributes?.withExplicitJsonNulls().orEmpty()
         )
     }
 
@@ -832,7 +833,7 @@ internal class RumFeature(
             message,
             RumErrorSource.LOGGER,
             stacktrace,
-            attributes ?: emptyMap()
+            attributes?.withExplicitJsonNulls().orEmpty()
         )
     }
 

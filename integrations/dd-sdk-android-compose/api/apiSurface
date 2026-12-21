@@ -4,7 +4,7 @@ open class com.datadog.android.compose.AcceptAllNavKeyPredicate<T: Any> : com.da
   override fun equals(other: Any?): Boolean
   override fun hashCode(): Int
 interface com.datadog.android.compose.AttributesResolver<T: Any>
-  fun resolveAttributes(key: T): Map<String, Any?>?
+  fun resolveAttributes(key: T): Map<String, Any>?
 interface com.datadog.android.compose.BackStackKeyResolver<T: Any>
   fun getStableKey(item: T): String
 annotation com.datadog.android.compose.ComposeInstrumentation
@@ -12,8 +12,8 @@ fun androidx.compose.ui.Modifier.datadog(name: String, isImage: Boolean = false)
 annotation com.datadog.android.compose.ExperimentalTrackingApi
 class com.datadog.android.compose.HashcodeBackStackKeyResolver<T: Any> : BackStackKeyResolver<T>
   override fun getStableKey(item: T): String
-fun trackClick(targetName: String, attributes: Map<String, Any?> = remember { emptyMap() }, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance(), onClick: () -> Unit): () -> Unit
-fun TrackInteractionEffect(targetName: String, interactionSource: androidx.compose.foundation.interaction.InteractionSource, interactionType: InteractionType, attributes: Map<String, Any?> = emptyMap(), sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
+fun trackClick(targetName: String, attributes: Map<String, Any> = remember { emptyMap() }, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance(), onClick: () -> Unit): () -> Unit
+fun TrackInteractionEffect(targetName: String, interactionSource: androidx.compose.foundation.interaction.InteractionSource, interactionType: InteractionType, attributes: Map<String, Any> = emptyMap(), sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
 sealed class com.datadog.android.compose.InteractionType
   class Swipe<T: Any> : InteractionType
     constructor(swipeableState: androidx.compose.material.SwipeableState<T>, orientation: androidx.compose.foundation.gestures.Orientation, reverseDirection: Boolean = false)

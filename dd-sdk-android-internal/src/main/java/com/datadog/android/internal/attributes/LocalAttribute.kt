@@ -60,20 +60,19 @@ interface LocalAttribute {
 }
 
 /**
- * Adds local attribute to the mutable map.
+ * Adds a local attribute to the mutable map.
  *
- * @param attribute - Constant attribute value that should be added.
- * Key for the attribute will be resolved automatically.
+ * @param M the original map type, preserved in the return value.
+ * @param attribute the constant attribute value to add. The key is resolved automatically.
  */
-fun MutableMap<String, Any?>.enrichWithConstantAttribute(
+fun <M : MutableMap<String, in LocalAttribute.Constant>> M.enrichWithConstantAttribute(
     attribute: LocalAttribute.Constant
-) = enrichWithLocalAttribute(
-    attribute.key,
-    attribute
-)
+): M = apply {
+    this[attribute.key.toString()] = attribute
+}
 
 /**
- * Adds value to the map for specified key if value is not null.
+ * Adds a value to the map under the specified key if the value is non-null.
  *
  * @param key - local attribute key.
  * @param value - attribute value.
@@ -81,17 +80,8 @@ fun MutableMap<String, Any?>.enrichWithConstantAttribute(
 fun MutableMap<String, Any?>.enrichWithNonNullAttribute(
     key: LocalAttribute.Key,
     value: Any?
-) = value?.let { enrichWithLocalAttribute(key, it) } ?: this
-
-/**
- * Adds value to the map for specified key.
- *
- * @param key - local attribute key.
- * @param value - attribute value.
- */
-fun MutableMap<String, Any?>.enrichWithLocalAttribute(
-    key: LocalAttribute.Key,
-    value: Any?
 ) = apply {
-    this[key.toString()] = value
+    if (value != null) {
+        this[key.toString()] = value
+    }
 }

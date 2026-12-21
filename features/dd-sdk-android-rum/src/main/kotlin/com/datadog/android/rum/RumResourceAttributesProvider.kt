@@ -26,6 +26,7 @@ interface RumResourceAttributesProvider {
      * @param request the intercepted [Request]
      * @param response the [Request] response in case of any
      * @param throwable in case an error occurred during the [Request]
+     * @return the resource attributes. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     @Deprecated("Use the variant with HttpRequestInfo/HttpResponseInfo instead")
     fun onProvideAttributes(
@@ -48,10 +49,11 @@ interface RumResourceAttributesProvider {
      * @param request the intercepted [HttpRequestInfo]
      * @param response the [HttpResponseInfo] representing the response in case of any
      * @param throwable in case an error occurred during the request
+     * @return the resource attributes. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     fun onProvideAttributes(
         request: HttpRequestInfo,
         response: HttpResponseInfo?,
         throwable: Throwable?
-    ): Map<String, Any?> = emptyMap()
+    ): Map<String, Any> = emptyMap()
 }

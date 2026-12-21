@@ -8,6 +8,7 @@ package com.datadog.android.rum
 
 import android.app.Activity
 import android.os.Bundle
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.attributes.enrichWithConstantAttribute
 import com.datadog.android.rum.tracking.ActivityViewTrackingStrategy
@@ -144,7 +145,7 @@ internal class ActivityViewTrackingStrategyTest :
         verify(rumMonitor.mockInstance).startView(
             mockActivity,
             mockActivity.resolveViewName(),
-            expectedAttributes
+            expectedAttributes.withExplicitJsonNulls()
         )
     }
 
@@ -161,7 +162,7 @@ internal class ActivityViewTrackingStrategyTest :
         whenever(mockIntent.dataString).thenReturn(uri)
         whenever(mockActivity.intent).thenReturn(mockIntent)
         whenever(mockPredicate.accept(mockActivity)) doReturn true
-        val expectedAttributes = mapOf<String, Any?>(
+        val expectedAttributes = mapOf<String, Any>(
             "view.intent.action" to action,
             "view.intent.uri" to uri,
             ViewScopeInstrumentationType.Native.ACTIVITY.key.toString() to ViewScopeInstrumentationType.Native.ACTIVITY

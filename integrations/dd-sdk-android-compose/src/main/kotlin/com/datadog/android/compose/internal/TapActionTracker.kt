@@ -13,7 +13,7 @@ import com.datadog.android.rum.RumMonitor
 
 internal class TapActionTracker(
     private val targetName: String,
-    private val attributes: Map<String, Any?> = emptyMap(),
+    private val attributes: Map<String, Any> = emptyMap(),
     private val onTap: State<() -> Unit>,
     private val rumMonitor: RumMonitor
 ) : () -> Unit {
@@ -21,9 +21,7 @@ internal class TapActionTracker(
         rumMonitor.addAction(
             RumActionType.TAP,
             targetName,
-            attributes + mapOf(
-                RumAttributes.ACTION_TARGET_TITLE to targetName
-            )
+            attributes + (RumAttributes.ACTION_TARGET_TITLE to targetName)
         )
         // that is user code, not ours
         @Suppress("UnsafeThirdPartyFunctionCall")

@@ -60,7 +60,7 @@ object Logs {
      * using more than 10 levels will be sanitized by SDK.
      *
      * @param key the key for this attribute
-     * @param value the attribute value
+     * @param value the attribute value. Use `org.json.JSONObject.NULL` to send a JSON null.
      * @param sdkCore the [SdkCore] instance to add the attribute to. If not provided, the default
      * instance is used.
      * @see removeAttribute

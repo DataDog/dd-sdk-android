@@ -14,7 +14,7 @@ import com.datadog.android.rum.RumActionType
 internal class RumPlayerListener : Player.Listener {
 
     private var currentMediaItem: MediaItem? = null
-    private val attributes = mutableMapOf<String, Any?>()
+    private val attributes = mutableMapOf<String, Any>()
 
     // region Player.Listener
 

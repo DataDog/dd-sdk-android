@@ -31,13 +31,14 @@ import android.util.Log as AndroidLog
  * will be embedded in all logs sent through this logger.
  *
  * You can have multiple loggers configured in your application, each with their own settings.
- * Per-event attribute maps can contain null values, which are serialized as JSON null.
+ * Per-event attribute maps require non-null top-level values. To send a JSON null, use
+ * `org.json.JSONObject.NULL`.
  */
 @Suppress("TooManyFunctions", "MethodOverloading")
 class Logger
 internal constructor(internal var handler: LogHandler) {
 
-    private val attributes = ConcurrentHashMap<String, Any>()
+    private val attributes: MutableMap<String, Any> = ConcurrentHashMap()
     internal val tags = CopyOnWriteArraySet<String>()
 
     // region Log
@@ -46,15 +47,15 @@ internal constructor(internal var handler: LogHandler) {
      * Sends a VERBOSE log message.
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
-     * @param attributes a map of attributes to include only for this message. If an attribute with
-     * the same key already exist in this logger, it will be overridden (just for this message)
+     * @param attributes custom attributes for this message. Each supplied key overrides the same key
+     * in the logger or shared attributes for this message. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     @Suppress("FunctionNameMinLength")
     @JvmOverloads
     fun v(
         message: String,
         throwable: Throwable? = null,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     ) {
         internalLog(AndroidLog.VERBOSE, message, throwable, attributes)
     }
@@ -63,15 +64,15 @@ internal constructor(internal var handler: LogHandler) {
      * Sends a Debug log message.
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
-     * @param attributes a map of attributes to include only for this message. If an attribute with
-     * the same key already exist in this logger, it will be overridden (just for this message)
+     * @param attributes custom attributes for this message. Each supplied key overrides the same key
+     * in the logger or shared attributes for this message. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     @Suppress("FunctionNameMinLength")
     @JvmOverloads
     fun d(
         message: String,
         throwable: Throwable? = null,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     ) {
         internalLog(AndroidLog.DEBUG, message, throwable, attributes)
     }
@@ -80,15 +81,15 @@ internal constructor(internal var handler: LogHandler) {
      * Sends an Info log message.
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
-     * @param attributes a map of attributes to include only for this message. If an attribute with
-     * the same key already exist in this logger, it will be overridden (just for this message)
+     * @param attributes custom attributes for this message. Each supplied key overrides the same key
+     * in the logger or shared attributes for this message. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     @Suppress("FunctionNameMinLength")
     @JvmOverloads
     fun i(
         message: String,
         throwable: Throwable? = null,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     ) {
         internalLog(AndroidLog.INFO, message, throwable, attributes)
     }
@@ -97,15 +98,15 @@ internal constructor(internal var handler: LogHandler) {
      * Sends a Warning log message.
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
-     * @param attributes a map of attributes to include only for this message. If an attribute with
-     * the same key already exist in this logger, it will be overridden (just for this message)
+     * @param attributes custom attributes for this message. Each supplied key overrides the same key
+     * in the logger or shared attributes for this message. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     @Suppress("FunctionNameMinLength")
     @JvmOverloads
     fun w(
         message: String,
         throwable: Throwable? = null,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     ) {
         internalLog(AndroidLog.WARN, message, throwable, attributes)
     }
@@ -114,15 +115,15 @@ internal constructor(internal var handler: LogHandler) {
      * Sends an Error log message.
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
-     * @param attributes a map of attributes to include only for this message. If an attribute with
-     * the same key already exist in this logger, it will be overridden (just for this message)
+     * @param attributes custom attributes for this message. Each supplied key overrides the same key
+     * in the logger or shared attributes for this message. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     @Suppress("FunctionNameMinLength")
     @JvmOverloads
     fun e(
         message: String,
         throwable: Throwable? = null,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     ) {
         internalLog(AndroidLog.ERROR, message, throwable, attributes)
     }
@@ -131,15 +132,15 @@ internal constructor(internal var handler: LogHandler) {
      * Sends an Assert log message.
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
-     * @param attributes a map of attributes to include only for this message. If an attribute with
-     * the same key already exist in this logger, it will be overridden (just for this message)
+     * @param attributes custom attributes for this message. Each supplied key overrides the same key
+     * in the logger or shared attributes for this message. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     @Suppress("FunctionNameMinLength")
     @JvmOverloads
     fun wtf(
         message: String,
         throwable: Throwable? = null,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     ) {
         internalLog(AndroidLog.ASSERT, message, throwable, attributes)
     }
@@ -150,15 +151,15 @@ internal constructor(internal var handler: LogHandler) {
      * @param priority the priority level (must be one of the Android Log.* constants)
      * @param message the message to be logged
      * @param throwable a (nullable) throwable to be logged with the message
-     * @param attributes a map of attributes to include only for this message. If an attribute with
-     * the same key already exist in this logger, it will be overridden (just for this message)
+     * @param attributes custom attributes for this message. Each supplied key overrides the same key
+     * in the logger or shared attributes for this message. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     @JvmOverloads
     fun log(
         priority: Int,
         message: String,
         throwable: Throwable? = null,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     ) {
         internalLog(priority, message, throwable, attributes)
     }
@@ -175,8 +176,8 @@ internal constructor(internal var handler: LogHandler) {
      * @param errorKind the kind of error to be logged with the message
      * @param errorMessage the message from the error to be logged with this message
      * @param errorStacktrace the stack trace from the error to be logged with this message
-     * @param attributes a map of attributes to include only for this message. If an attribute with
-     * the same key already exist in this logger, it will be overridden (just for this message)
+     * @param attributes custom attributes for this message. Each supplied key overrides the same key
+     * in the logger or shared attributes for this message. Use `org.json.JSONObject.NULL` to send a JSON null.
      */
     @JvmOverloads
     @Suppress("LongParameterList")
@@ -186,7 +187,7 @@ internal constructor(internal var handler: LogHandler) {
         errorKind: String?,
         errorMessage: String?,
         errorStacktrace: String?,
-        attributes: Map<String, Any?> = emptyMap()
+        attributes: Map<String, Any> = emptyMap()
     ) {
         internalLog(priority, message, errorKind, errorMessage, errorStacktrace, attributes)
     }
@@ -371,7 +372,7 @@ internal constructor(internal var handler: LogHandler) {
      * using more than 10 levels will be sanitized by SDK.
      *
      * @param key the key for this attribute
-     * @param value the attribute value
+     * @param value the attribute value. Use `org.json.JSONObject.NULL` to send a JSON null.
      * @see removeAttribute
      */
     fun addAttribute(key: String, value: Any) {
@@ -386,7 +387,6 @@ internal constructor(internal var handler: LogHandler) {
      * @param key the key of the attribute to remove
      */
     fun removeAttribute(key: String) {
-        @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
         attributes.remove(key)
     }
 
@@ -455,12 +455,10 @@ internal constructor(internal var handler: LogHandler) {
         level: Int,
         message: String,
         throwable: Throwable?,
-        localAttributes: Map<String, Any?>,
+        localAttributes: Map<String, Any>,
         timestamp: Long? = null
     ) {
-        val combinedAttributes = mutableMapOf<String, Any?>()
-        combinedAttributes.putAll(attributes)
-        combinedAttributes.putAll(localAttributes)
+        val combinedAttributes = attributes.toMutableMap().apply { putAll(localAttributes) }
         // need to make a copy, because the content will be access on another thread and it
         // can change by then
         val tagsSnapshot = HashSet(tags)
@@ -474,12 +472,10 @@ internal constructor(internal var handler: LogHandler) {
         errorKind: String?,
         errorMessage: String?,
         errorStacktrace: String?,
-        localAttributes: Map<String, Any?>,
+        localAttributes: Map<String, Any>,
         timestamp: Long? = null
     ) {
-        val combinedAttributes = mutableMapOf<String, Any?>()
-        combinedAttributes.putAll(attributes)
-        combinedAttributes.putAll(localAttributes)
+        val combinedAttributes = attributes.toMutableMap().apply { putAll(localAttributes) }
         // need to make a copy, because the content will be access on another thread and it
         // can change by then
         val tagsSnapshot = HashSet(tags)

@@ -12,6 +12,7 @@ import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.datadog.android.Datadog
 import com.datadog.android.api.SdkCore
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumErrorSource
@@ -36,19 +37,20 @@ constructor(
     /** @inheritDoc */
     override fun onCorruption(db: SupportSQLiteDatabase) {
         super.onCorruption(db)
+        val databasePath = db.path
         GlobalRumMonitor.get(sdkCore)
             .addError(
                 String.format(
                     Locale.US,
                     DATABASE_CORRUPTION_ERROR_MESSAGE,
-                    db.path
+                    databasePath
                 ),
                 RumErrorSource.SOURCE,
                 null,
                 mapOf(
-                    RumAttributes.ERROR_DATABASE_PATH to db.path,
+                    RumAttributes.ERROR_DATABASE_PATH to databasePath,
                     RumAttributes.ERROR_DATABASE_VERSION to db.version
-                )
+                ).withExplicitJsonNulls()
             )
     }
 

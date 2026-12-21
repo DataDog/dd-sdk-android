@@ -98,8 +98,14 @@ object JsonSerializer {
             is JsonPrimitive -> item
             is JSONObject -> item.toJsonObject()
             is JSONArray -> item.toJsonArray()
-            else -> JsonPrimitive(item.toString())
+            else -> if (item === JSONObject.NULL) JsonNull.INSTANCE else JsonPrimitive(item.toString())
         }
+    }
+
+    /** Replaces top-level null attribute values with an explicit JSON null. */
+    @InternalApi
+    fun Map<String, Any?>.withExplicitJsonNulls(): Map<String, Any> {
+        return mapValues { (_, value) -> value ?: JSONObject.NULL }
     }
 
     /**

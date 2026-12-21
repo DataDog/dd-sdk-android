@@ -58,7 +58,7 @@ fun RequestTracingState?.toAttributesMap(
     traceIdKey: String,
     spanIdKey: String,
     rulePsrKey: String
-): Map<String, Any?> = this?.span
+): Map<String, Any> = this?.span
     ?.takeIf { isSampled }
     ?.let { span ->
         buildMap {

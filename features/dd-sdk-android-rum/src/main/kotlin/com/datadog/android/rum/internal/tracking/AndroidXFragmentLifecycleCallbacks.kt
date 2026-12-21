@@ -26,7 +26,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 internal open class AndroidXFragmentLifecycleCallbacks(
-    internal val argumentsProvider: (Fragment) -> Map<String, Any?>,
+    internal val argumentsProvider: (Fragment) -> Map<String, Any>,
     private val componentPredicate: ComponentPredicate<Fragment>,
     private val rumFeature: RumFeature,
     private val rumMonitor: RumMonitor

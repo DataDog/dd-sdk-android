@@ -212,7 +212,7 @@ internal class DatadogRumMonitor(
             isDebugEnabled.set(value)
         }
 
-    override fun startView(key: Any, name: String, attributes: Map<String, Any?>) {
+    override fun startView(key: Any, name: String, attributes: Map<String, Any>) {
         val eventTime = getEventTime(attributes)
         val viewAttributes = attributes.toMutableMap()
         val instrumentationType = viewAttributes.extractInstrumentationType()
@@ -226,14 +226,14 @@ internal class DatadogRumMonitor(
         )
     }
 
-    override fun stopView(key: Any, attributes: Map<String, Any?>) {
+    override fun stopView(key: Any, attributes: Map<String, Any>) {
         val eventTime = getEventTime(attributes)
         handleEvent(
             RumRawEvent.StopView(RumScopeKey.from(key), attributes.toMap(), eventTime)
         )
     }
 
-    override fun addAction(type: RumActionType, name: String, attributes: Map<String, Any?>) {
+    override fun addAction(type: RumActionType, name: String, attributes: Map<String, Any>) {
         val eventTime = getEventTime(attributes)
         handleEvent(
             RumRawEvent.StartAction(
@@ -285,7 +285,7 @@ internal class DatadogRumMonitor(
         )
     }
 
-    override fun startAction(type: RumActionType, name: String, attributes: Map<String, Any?>) {
+    override fun startAction(type: RumActionType, name: String, attributes: Map<String, Any>) {
         val eventTime = getEventTime(attributes)
         handleEvent(
             RumRawEvent.StartAction(
@@ -301,7 +301,7 @@ internal class DatadogRumMonitor(
     override fun stopAction(
         type: RumActionType,
         name: String,
-        attributes: Map<String, Any?>
+        attributes: Map<String, Any>
     ) {
         val eventTime = getEventTime(attributes)
         handleEvent(
@@ -313,7 +313,7 @@ internal class DatadogRumMonitor(
         key: String,
         method: RumResourceMethod,
         url: String,
-        attributes: Map<String, Any?>
+        attributes: Map<String, Any>
     ) {
         val eventTime = getEventTime(attributes)
         handleEvent(
@@ -326,7 +326,7 @@ internal class DatadogRumMonitor(
         statusCode: Int?,
         size: Long?,
         kind: RumResourceKind,
-        attributes: Map<String, Any?>
+        attributes: Map<String, Any>
     ) {
         val eventTime = getEventTime(attributes)
         handleEvent(
@@ -348,7 +348,7 @@ internal class DatadogRumMonitor(
         message: String,
         source: RumErrorSource,
         throwable: Throwable,
-        attributes: Map<String, Any?>
+        attributes: Map<String, Any>
     ) {
         val eventTime = getEventTime(attributes)
         handleEvent(
@@ -371,7 +371,7 @@ internal class DatadogRumMonitor(
         source: RumErrorSource,
         stackTrace: String,
         errorType: String?,
-        attributes: Map<String, Any?>
+        attributes: Map<String, Any>
     ) {
         val eventTime = getEventTime(attributes)
         handleEvent(
@@ -471,7 +471,7 @@ internal class DatadogRumMonitor(
         message: String,
         source: RumErrorSource,
         throwable: Throwable?,
-        attributes: Map<String, Any?>
+        attributes: Map<String, Any>
     ) {
         val eventTime = getEventTime(attributes)
         val errorType = getErrorType(attributes)
@@ -498,7 +498,7 @@ internal class DatadogRumMonitor(
         message: String,
         source: RumErrorSource,
         stacktrace: String?,
-        attributes: Map<String, Any?>
+        attributes: Map<String, Any>
     ) {
         val eventTime = getEventTime(attributes)
         val errorType = getErrorType(attributes)
@@ -560,7 +560,7 @@ internal class DatadogRumMonitor(
         globalAttributes.remove(key)
     }
 
-    override fun getAttributes(): Map<String, Any?> {
+    override fun getAttributes(): Map<String, Any> {
         return globalAttributes
     }
 
@@ -635,7 +635,7 @@ internal class DatadogRumMonitor(
         handleEvent(RumRawEvent.AddViewLoadingTime(overwrite = overwrite, now()))
     }
 
-    override fun addViewAttributes(attributes: Map<String, Any?>) {
+    override fun addViewAttributes(attributes: Map<String, Any>) {
         handleEvent(
             RumRawEvent.AddViewAttributes(attributes, now())
         )
@@ -824,7 +824,7 @@ internal class DatadogRumMonitor(
         name: String,
         operationKey: String?,
         options: OperationOptions,
-        attributes: Map<String, Any?>
+        attributes: Map<String, Any>
     ) {
         if (!operationArgumentsValid(name, operationKey)) return
 
@@ -846,7 +846,7 @@ internal class DatadogRumMonitor(
     override fun succeedOperation(
         name: String,
         operationKey: String?,
-        attributes: Map<String, Any?>
+        attributes: Map<String, Any>
     ) {
         if (!operationArgumentsValid(name, operationKey)) return
 
@@ -870,7 +870,7 @@ internal class DatadogRumMonitor(
         name: String,
         operationKey: String?,
         failureReason: FailureReason,
-        attributes: Map<String, Any?>
+        attributes: Map<String, Any>
     ) {
         if (!operationArgumentsValid(name, operationKey)) return
 

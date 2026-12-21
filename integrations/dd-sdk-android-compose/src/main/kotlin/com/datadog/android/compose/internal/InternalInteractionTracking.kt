@@ -27,7 +27,7 @@ internal suspend fun trackSwipe(
     interactionSource: InteractionSource,
     interactionType: InteractionType.Swipe<*>,
     isRtl: Boolean,
-    attributes: Map<String, Any?>
+    attributes: Map<String, Any>
 ) {
     trackDragInteraction(
         interactionSource,
@@ -60,7 +60,7 @@ internal suspend fun trackScroll(
     interactionSource: InteractionSource,
     interactionType: InteractionType.Scroll,
     isRtl: Boolean,
-    attributes: Map<String, Any?>
+    attributes: Map<String, Any>
 ) {
     trackDragInteraction(
         interactionSource,
@@ -167,7 +167,7 @@ private fun resolveSwipeChangeAttributes(
     swipeStartProps: SwipeStartProps,
     interaction: InteractionType.Swipe<*>,
     isRtl: Boolean
-): Map<String, Any?> {
+): Map<String, Any> {
     // normally should use .direction property of SwipeableState, but it is affected by the
     // same bug as described below
     // roundToInt can throw exception for Float.NaN, but we won't get such value
@@ -196,7 +196,7 @@ private fun resolveScrollChangeAttributes(
     orientation: Orientation,
     reverseDirection: Boolean,
     isRtl: Boolean
-): Map<String, Any?> {
+): Map<String, Any> {
     val startOffset = scrollStartProps.position
     val endOffset = scrollableState.currentPosition
 
@@ -244,7 +244,7 @@ private fun reportSwipeInteraction(
     startProps: SwipeStartProps,
     interaction: InteractionType.Swipe<*>,
     isRtl: Boolean,
-    attributes: Map<String, Any?>
+    attributes: Map<String, Any>
 ) {
     rumMonitor.stopAction(
         RumActionType.SWIPE,
@@ -269,7 +269,7 @@ private fun reportScrollInteraction(
     startProps: ScrollStartProps,
     interaction: InteractionType.Scroll,
     isRtl: Boolean,
-    attributes: Map<String, Any?>
+    attributes: Map<String, Any>
 ) {
     rumMonitor.stopAction(
         RumActionType.SCROLL,

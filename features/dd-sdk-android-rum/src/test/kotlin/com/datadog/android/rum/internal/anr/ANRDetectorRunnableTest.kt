@@ -92,7 +92,7 @@ internal class ANRDetectorRunnableTest {
 
         // Then
         Thread.sleep(TEST_ANR_THRESHOLD_MS)
-        argumentCaptor<Map<String, Any?>> {
+        argumentCaptor<Map<String, Any>> {
             val anrExceptionCaptor = argumentCaptor<Throwable>()
             verify(rumMonitor.mockInstance).addError(
                 message = eq("Application Not Responding"),
@@ -155,7 +155,7 @@ internal class ANRDetectorRunnableTest {
 
             // Then
             assertThat(reported).isTrue()
-            argumentCaptor<Map<String, Any?>> {
+            argumentCaptor<Map<String, Any>> {
                 verify(rumMonitor.mockInstance).addError(
                     message = eq("Application Not Responding"),
                     source = eq(RumErrorSource.SOURCE),

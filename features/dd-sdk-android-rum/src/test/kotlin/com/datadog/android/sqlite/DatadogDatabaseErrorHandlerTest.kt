@@ -84,7 +84,7 @@ internal class DatadogDatabaseErrorHandlerTest {
         testedHandler.onCorruption(mockSqliteDatabase)
 
         // THEN
-        val argumentCaptor = argumentCaptor<Map<String, Any?>>()
+        val argumentCaptor = argumentCaptor<Map<String, Any>>()
         verify(mockRumMonitor).addError(
             eq(
                 String.format(

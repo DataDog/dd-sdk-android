@@ -14,6 +14,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.json.JSONObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
@@ -119,18 +120,20 @@ class BundleExtTest {
     }
 
     @Test
-    fun `M return map with String attributes W convertToRumViewAttributes() {bundle}`(
+    fun `M return String and JSON null attributes W convertToRumViewAttributes() {bundle}`(
         forge: Forge
     ) {
         // Given
-        val expectedAttributes = mutableMapOf<String, Any?>()
+        val expectedAttributes = mutableMapOf<String, Any>()
         val bundle = Bundle()
         repeat(forge.aSmallInt()) {
             val key = forge.anAlphabeticalString()
-            val value = forge.aNullable { aString() }
+            val value = forge.aString()
             bundle.putString(key, value)
             expectedAttributes["view.arguments.$key"] = value
         }
+        bundle.putString("nullable_argument", null)
+        expectedAttributes["view.arguments.nullable_argument"] = JSONObject.NULL
 
         // When
         val result = bundle.convertToRumViewAttributes()

@@ -451,7 +451,7 @@ internal class CacheDeliveryIntegrationTest {
             request: HttpRequestInfo,
             response: HttpResponseInfo?,
             throwable: Throwable?
-        ): Map<String, Any?> = attributes
+        ): Map<String, Any> = attributes
     }
 
     enum class NetworkLoadScenario(val requestCount: Int, val statusCode: Int) {
