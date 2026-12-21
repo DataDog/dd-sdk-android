@@ -112,7 +112,8 @@ private fun generateMapWithExhaustiveValues(forge: Forge): MutableMap<String, An
  * Generates a map of random HTTP headers with spec-compliant names and values.
  *
  * Header names follow the HTTP token format (lowercase alphanumeric + hyphens).
- * Header values use printable ASCII characters commonly found in HTTP header values.
+ * Header values use printable ASCII characters commonly found in HTTP header values, without
+ * leading or trailing whitespace (HTTP clients such as OkHttp trim it).
  *
  * @param size Number of headers to generate. If not specified, a random size between 1 and 5
  * will be used.
@@ -120,7 +121,7 @@ private fun generateMapWithExhaustiveValues(forge: Forge): MutableMap<String, An
 fun Forge.anHttpHeaderMap(size: Int = anInt(min = 1, max = 5)): Map<String, String> {
     return aMap(size = size) {
         aStringMatching("[a-z][a-z0-9-]{2,20}") to
-            aList(anInt(min = 1, max = 3)) { anAsciiString().trim() }.joinToString(", ")
+            aList(anInt(min = 1, max = 3)) { anAsciiString().trim() }.joinToString(", ").trim()
     }
 }
 
