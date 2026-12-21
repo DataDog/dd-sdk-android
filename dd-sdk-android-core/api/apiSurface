@@ -7,12 +7,14 @@ object com.datadog.android.Datadog
   fun setVerbosity(level: Int)
   fun getVerbosity(): Int
   fun setTrackingConsent(consent: com.datadog.android.privacy.TrackingConsent, sdkCore: com.datadog.android.api.SdkCore = getInstance())
-  fun setUserInfo(id: String, name: String? = null, email: String? = null, extraInfo: Map<String, Any?> = emptyMap(), sdkCore: com.datadog.android.api.SdkCore = getInstance())
-  fun addUserProperties(extraInfo: Map<String, Any?>, sdkCore: com.datadog.android.api.SdkCore = getInstance())
+  fun setUserInfo(id: String, name: String? = null, email: String? = null, extraInfo: Map<String, Any> = emptyMap(), sdkCore: com.datadog.android.api.SdkCore = getInstance())
+  fun addUserProperties(extraInfo: Map<String, Any>, sdkCore: com.datadog.android.api.SdkCore = getInstance())
+  fun removeUserProperties(keys: Collection<String>, sdkCore: com.datadog.android.api.SdkCore = getInstance())
   fun clearUserInfo(sdkCore: com.datadog.android.api.SdkCore = getInstance())
   fun clearAllData(sdkCore: com.datadog.android.api.SdkCore = getInstance())
-  fun setAccountInfo(id: String, name: String? = null, extraInfo: Map<String, Any?> = emptyMap(), sdkCore: com.datadog.android.api.SdkCore = getInstance())
-  fun addAccountExtraInfo(extraInfo: Map<String, Any?>, sdkCore: com.datadog.android.api.SdkCore = getInstance())
+  fun setAccountInfo(id: String, name: String? = null, extraInfo: Map<String, Any> = emptyMap(), sdkCore: com.datadog.android.api.SdkCore = getInstance())
+  fun addAccountExtraInfo(extraInfo: Map<String, Any>, sdkCore: com.datadog.android.api.SdkCore = getInstance())
+  fun removeAccountExtraInfo(keys: Collection<String>, sdkCore: com.datadog.android.api.SdkCore = getInstance())
   fun clearAccountInfo(sdkCore: com.datadog.android.api.SdkCore = getInstance())
   fun _internalProxy(instanceName: String? = null): _InternalProxy
 enum com.datadog.android.DatadogSite
@@ -66,12 +68,14 @@ interface com.datadog.android.api.SdkCore
   val service: String
   fun isCoreActive(): Boolean
   fun setTrackingConsent(consent: com.datadog.android.privacy.TrackingConsent)
-  fun setUserInfo(id: String, name: String? = null, email: String? = null, extraInfo: Map<String, Any?> = emptyMap())
-  fun addUserProperties(extraInfo: Map<String, Any?>)
+  fun setUserInfo(id: String, name: String? = null, email: String? = null, extraInfo: Map<String, Any> = emptyMap())
+  fun addUserProperties(extraInfo: Map<String, Any>)
+  fun removeUserProperties(keys: Collection<String>)
   fun clearUserInfo()
   fun clearAllData()
-  fun setAccountInfo(id: String, name: String? = null, extraInfo: Map<String, Any?> = emptyMap())
-  fun addAccountExtraInfo(extraInfo: Map<String, Any?>)
+  fun setAccountInfo(id: String, name: String? = null, extraInfo: Map<String, Any> = emptyMap())
+  fun addAccountExtraInfo(extraInfo: Map<String, Any>)
+  fun removeAccountExtraInfo(keys: Collection<String>)
   fun clearAccountInfo()
 data class com.datadog.android.api.context.AccountInfo
   constructor(id: String, name: String? = null, extraInfo: Map<String, Any?> = emptyMap())

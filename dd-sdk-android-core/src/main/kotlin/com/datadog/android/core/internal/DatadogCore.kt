@@ -178,7 +178,7 @@ internal class DatadogCore(
         id: String,
         name: String?,
         email: String?,
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     ) {
         val extraInfoSnapshot = extraInfo.toMap()
         coreFeature.contextExecutorService.executeSafe("DatadogCore.setUserInfo", internalLogger) {
@@ -188,10 +188,19 @@ internal class DatadogCore(
 
     /** @inheritDoc */
     @AnyThread
-    override fun addUserProperties(extraInfo: Map<String, Any?>) {
+    override fun addUserProperties(extraInfo: Map<String, Any>) {
         val extraInfoSnapshot = extraInfo.toMap()
         coreFeature.contextExecutorService.executeSafe("DatadogCore.addUserProperties", internalLogger) {
             coreFeature.userInfoProvider.addUserProperties(extraInfoSnapshot)
+        }
+    }
+
+    /** @inheritDoc */
+    @AnyThread
+    override fun removeUserProperties(keys: Collection<String>) {
+        val keysSnapshot = keys.toList()
+        coreFeature.contextExecutorService.executeSafe("DatadogCore.removeUserProperties", internalLogger) {
+            coreFeature.userInfoProvider.removeUserProperties(keysSnapshot)
         }
     }
 
@@ -219,7 +228,7 @@ internal class DatadogCore(
     override fun setAccountInfo(
         id: String,
         name: String?,
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     ) {
         val extraInfoSnapshot = extraInfo.toMap()
         coreFeature.contextExecutorService.executeSafe("DatadogCore.setAccountInfo", internalLogger) {
@@ -228,11 +237,20 @@ internal class DatadogCore(
     }
 
     override fun addAccountExtraInfo(
-        extraInfo: Map<String, Any?>
+        extraInfo: Map<String, Any>
     ) {
         val extraInfoSnapshot = extraInfo.toMap()
         coreFeature.contextExecutorService.executeSafe("DatadogCore.addAccountExtraInfo", internalLogger) {
             coreFeature.accountInfoProvider.addExtraInfo(extraInfoSnapshot)
+        }
+    }
+
+    /** @inheritDoc */
+    @AnyThread
+    override fun removeAccountExtraInfo(keys: Collection<String>) {
+        val keysSnapshot = keys.toList()
+        coreFeature.contextExecutorService.executeSafe("DatadogCore.removeAccountExtraInfo", internalLogger) {
+            coreFeature.accountInfoProvider.removeExtraInfo(keysSnapshot)
         }
     }
 

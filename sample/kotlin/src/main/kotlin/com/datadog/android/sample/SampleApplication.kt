@@ -80,6 +80,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import org.json.JSONObject
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
 import retrofit2.converter.gson.GsonConverterFactory
@@ -199,7 +200,7 @@ class SampleApplication : Application() {
             name = preferences.getUserName(),
             email = preferences.getUserEmail(),
             extraInfo = mapOf(
-                UserFragment.GENDER_KEY to preferences.getUserGender(),
+                UserFragment.GENDER_KEY to (preferences.getUserGender() ?: JSONObject.NULL),
                 UserFragment.AGE_KEY to preferences.getUserAge()
             )
         )
@@ -211,7 +212,7 @@ class SampleApplication : Application() {
                 id = id,
                 name = preferences.getAccountName(),
                 extraInfo = mapOf(
-                    AccountFragment.ROLE_KEY to preferences.getAccountRole(),
+                    AccountFragment.ROLE_KEY to (preferences.getAccountRole() ?: JSONObject.NULL),
                     AccountFragment.AGE_KEY to preferences.getUserAge()
                 )
             )

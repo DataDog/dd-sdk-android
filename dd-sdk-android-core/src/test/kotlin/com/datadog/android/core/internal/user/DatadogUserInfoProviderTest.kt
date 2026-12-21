@@ -7,8 +7,9 @@
 package com.datadog.android.core.internal.user
 
 import com.datadog.android.api.context.UserInfo
+import com.datadog.android.core.internal.utils.JsonSerializer.withExplicitJsonNulls
 import com.datadog.android.utils.forge.Configurator
-import com.datadog.tools.unit.forge.exhaustiveAttributes
+import com.datadog.tools.unit.forge.exhaustiveNonNullAttributes
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.AdvancedForgery
 import fr.xgouchet.elmyr.annotation.Forgery
@@ -46,17 +47,37 @@ internal class DatadogUserInfoProviderTest {
     }
 
     @Test
+    fun `M preserve identity and other properties W removeUserProperties()`(
+        @StringForgery fakeId: String,
+        @StringForgery fakeKey: String,
+        @StringForgery fakeValue: String
+    ) {
+        // Given
+        val retainedKey = "keep_$fakeKey"
+        testedProvider.setUserInfo(fakeId, null, null, mapOf(fakeKey to fakeValue, retainedKey to fakeValue))
+
+        // When
+        testedProvider.removeUserProperties(listOf(fakeKey))
+
+        // Then
+        val info = testedProvider.getUserInfo()
+        assertThat(info.id).isEqualTo(fakeId)
+        assertThat(info.additionalProperties).containsExactlyEntriesOf(mapOf(retainedKey to fakeValue))
+    }
+
+    @Test
     fun `M return saved userInfo W setUserInfo() and getUserInfo()`(
         @Forgery userInfo: UserInfo,
         @StringForgery userId: String
     ) {
         // Given
         val nonNullUserId = userInfo.id ?: userId
-        val validUserInfo = userInfo.copy(id = nonNullUserId)
+        val properties = userInfo.additionalProperties.withExplicitJsonNulls()
+        val validUserInfo = userInfo.copy(id = nonNullUserId, additionalProperties = properties)
 
         // When
         testedProvider.setAnonymousId(userInfo.anonymousId)
-        testedProvider.setUserInfo(nonNullUserId, userInfo.name, userInfo.email, userInfo.additionalProperties)
+        testedProvider.setUserInfo(nonNullUserId, userInfo.name, userInfo.email, properties)
         val result = testedProvider.getUserInfo()
 
         // Then
@@ -70,7 +91,7 @@ internal class DatadogUserInfoProviderTest {
         forge: Forge
     ) {
         // Given
-        val customProperties = forge.exhaustiveAttributes()
+        val customProperties = forge.exhaustiveNonNullAttributes()
         val nonNullUserId = userInfo.id ?: userId
         testedProvider.setUserInfo(nonNullUserId, userInfo.name, userInfo.email, customProperties)
 
@@ -88,7 +109,7 @@ internal class DatadogUserInfoProviderTest {
         forge: Forge
     ) {
         // Given
-        val fakeProperties = forge.exhaustiveAttributes()
+        val fakeProperties = forge.exhaustiveNonNullAttributes()
         val fakeExpectedProperties = fakeProperties.toMap()
         val fakeMutableProperties = fakeProperties.toMutableMap()
         testedProvider.addUserProperties(fakeMutableProperties)
@@ -109,7 +130,7 @@ internal class DatadogUserInfoProviderTest {
         forge: Forge
     ) {
         // Given
-        val fakeProperties = forge.exhaustiveAttributes()
+        val fakeProperties = forge.exhaustiveNonNullAttributes()
         val fakeExpectedProperties = fakeProperties.toMap()
         val fakeMutableProperties = fakeProperties.toMutableMap()
         testedProvider.addUserProperties(fakeMutableProperties)
@@ -130,7 +151,7 @@ internal class DatadogUserInfoProviderTest {
         forge: Forge
     ) {
         // Given
-        val fakeProperties = forge.exhaustiveAttributes()
+        val fakeProperties = forge.exhaustiveNonNullAttributes()
         val fakeExpectedProperties = fakeProperties.toMap()
         val fakeMutableProperties = fakeProperties.toMutableMap()
         testedProvider.addUserProperties(fakeMutableProperties)
