@@ -110,6 +110,7 @@ internal class PlainBatchFileReaderWriterTest {
         // Then
         assertThat(result).isTrue()
         assertThat(file).exists().hasBinaryContent(encode(event))
+        assertThat(File(file.path + ".tmp")).doesNotExist()
     }
 
     @Test
@@ -232,10 +233,12 @@ internal class PlainBatchFileReaderWriterTest {
         @Forgery event: RawBatchEvent,
         @BoolForgery append: Boolean,
         @LongForgery(min = 0L, max = 1024L) fakeFileLength: Long,
+        @StringForgery previousContent: String,
         @StringForgery errorMessage: String
     ) {
         // Given
         val file = File(fakeRootDirectory, fileName)
+        file.writeText(previousContent)
         val expectedRollbackLength = if (append) fakeFileLength else 0L
         val mockChannel = mock<FileChannel>()
         val mockLock = mock<FileLock>()
@@ -258,6 +261,7 @@ internal class PlainBatchFileReaderWriterTest {
             assertThat(result).isFalse()
             // initial alignment truncate + rollback truncate after IOException
             verify(mockChannel, times(2)).truncate(expectedRollbackLength)
+            assertThat(file).hasBinaryContent(previousContent.toByteArray())
             mockInternalLogger.verifyLog(
                 InternalLogger.Level.ERROR,
                 listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),

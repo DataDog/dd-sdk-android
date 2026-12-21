@@ -24,6 +24,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.Locale
 import kotlin.math.max
 
@@ -144,36 +145,60 @@ internal class PlainBatchFileReaderWriter(
         RandomAccessFile(file, "rw").use { raf ->
             val channel = raf.channel
             channel.lock().use {
-                // Snapshot the pre-write length so a failed write can be rolled back
-                // to the last good record boundary (TLV records would otherwise become
-                // misaligned and corrupt every subsequent append).
-                val rollbackLength = if (append) channel.size() else 0L
-                channel.truncate(rollbackLength)
-                channel.position(rollbackLength)
-
-                val buffer = ByteBuffer.wrap(bytes)
-
-                try {
-                    while (buffer.hasRemaining()) {
-                        channel.write(buffer)
-                    }
-                } catch (e: IOException) {
-                    // Truncating to a smaller size frees blocks rather than allocating,
-                    // so it succeeds even when the failure was ENOSPC.
-                    try {
-                        channel.truncate(rollbackLength)
-                    } catch (fallbackException: IOException) {
-                        internalLogger.log(
-                            level = InternalLogger.Level.ERROR,
-                            target = InternalLogger.Target.USER,
-                            messageBuilder = { ERROR_WRITE_FALLBACK.format(Locale.US, file.path) },
-                            throwable = fallbackException
-                        )
-                    }
-                    @Suppress("ThrowingInternalException") // we are just propagating existing one
-                    throw e
+                if (append) {
+                    writeData(channel, bytes, channel.size(), file.path)
+                } else {
+                    writeDataAtomically(file, bytes)
                 }
             }
+        }
+    }
+
+    @Throws(IOException::class)
+    private fun writeDataAtomically(file: File, bytes: ByteArray) {
+        val temporaryFile = File(file.path + TEMP_FILE_SUFFIX)
+        RandomAccessFile(temporaryFile, "rw").use { temporaryRaf ->
+            writeData(temporaryRaf.channel, bytes, 0L, temporaryFile.path)
+            temporaryRaf.channel.force(true)
+        }
+        if (!temporaryFile.renameTo(file)) {
+            throw IOException("Unable to replace file ${file.path} with its temporary file")
+        }
+    }
+
+    @Throws(IOException::class)
+    private fun writeData(
+        channel: FileChannel,
+        bytes: ByteArray,
+        rollbackLength: Long,
+        rollbackPath: String
+    ) {
+        // Snapshot the pre-write length so a failed write can be rolled back to the last good
+        // record boundary (TLV records would otherwise become misaligned and corrupt every
+        // subsequent append). Overwrites use a temporary file, so the destination is untouched.
+        channel.truncate(rollbackLength)
+        channel.position(rollbackLength)
+
+        val buffer = ByteBuffer.wrap(bytes)
+        try {
+            while (buffer.hasRemaining()) {
+                channel.write(buffer)
+            }
+        } catch (e: IOException) {
+            // Truncating to a smaller size frees blocks rather than allocating, so it succeeds
+            // even when the failure was ENOSPC.
+            try {
+                channel.truncate(rollbackLength)
+            } catch (fallbackException: IOException) {
+                internalLogger.log(
+                    level = InternalLogger.Level.ERROR,
+                    target = InternalLogger.Target.USER,
+                    messageBuilder = { ERROR_WRITE_FALLBACK.format(Locale.US, rollbackPath) },
+                    throwable = fallbackException
+                )
+            }
+            @Suppress("ThrowingInternalException") // we are just propagating existing one
+            throw e
         }
     }
 
@@ -362,6 +387,8 @@ internal class PlainBatchFileReaderWriter(
     // endregion
 
     companion object {
+
+        private const val TEMP_FILE_SUFFIX = ".tmp"
 
         // TLV (Type-Length-Value) constants
         internal const val TYPE_SIZE_BYTES: Int = 2
