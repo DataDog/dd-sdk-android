@@ -53,7 +53,9 @@ internal class DefaultSnapshotCompletionProcessor(
     private val timeProvider: TimeProvider,
     private val orientationProvider: OrientationProvider = DefaultOrientationProvider(),
     private val wireMapper: CapturedTreeWireMapper = DefaultCapturedTreeWireMapper(),
-    private val resourceDataQueueHandler: DataQueueHandler? = null
+    private val resourceDataQueueHandler: DataQueueHandler? = null,
+    private val diffSnapshots: (CapturedFullSnapshot, CapturedFullSnapshot) -> CapturedMutationSet? =
+        { previous, current -> CapturedSnapshotDiffer.diff(previous, current) }
 ) : SnapshotCompletionProcessor {
 
     // Only ever read/written from SnapshotCompletionQueue's single draining thread - same
@@ -200,7 +202,7 @@ internal class DefaultSnapshotCompletionProcessor(
             isTimeForFullSnapshot(retainedState)
         if (fullSnapshotRequired) return wireMapper.mapFullSnapshot(snapshot).asRecordList()
 
-        val mutation = CapturedSnapshotDiffer.diff(retainedState.snapshot, snapshot)
+        val mutation = diffSnapshots(retainedState.snapshot, snapshot)
             ?: return wireMapper.mapFullSnapshot(snapshot).asRecordList()
 
         val tree = when (val mapping = wireMapper.mapMutation(mutation, retainedState.snapshot)) {

@@ -21,6 +21,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 @Extensions(
     ExtendWith(ForgeExtension::class)
@@ -247,6 +249,61 @@ internal class CapturedSnapshotDifferTest {
 
         // Then
         assertThat(mutation).isNull()
+    }
+
+    @ParameterizedTest
+    @CsvSource("true,false,false", "false,true,false", "true,true,false", "true,false,true")
+    fun `M update layer children W diff() { wireframes added removed or reordered }`(
+        fakeAdd: Boolean,
+        fakeRemove: Boolean,
+        fakeReorder: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        val fakeTree = forge.aCompositionTestTree()
+        val fakeShape = fakeTree.wireframe as CapturedWireframe.Shape
+        val fakeSecond = fakeShape.copy(
+            identity = fakeTree.factory.shapeWireframe(fakeTree.factory.layer(fakeTree.window, "second"))
+        )
+        val fakeAdded = fakeShape.copy(
+            identity = fakeTree.factory.shapeWireframe(fakeTree.factory.layer(fakeTree.window, "added"))
+        )
+        val fakePreviousWireframes = if (fakeReorder) listOf(fakeShape, fakeSecond) else listOf(fakeShape)
+        val fakeCurrentWireframes = (
+            fakePreviousWireframes.takeUnless { fakeRemove }.orEmpty() + listOfNotNull(fakeAdded.takeIf { fakeAdd })
+            ).let { if (fakeReorder) it.reversed() else it }
+        val fakePrevious = fakeTree.snapshot.copy(
+            layers = listOf(
+                fakeTree.layer.copy(children = fakePreviousWireframes.map { CapturedChild.Wireframe(it.identity) })
+            ),
+            wireframes = fakePreviousWireframes
+        )
+        val fakeChildren = fakeCurrentWireframes.map { CapturedChild.Wireframe(it.identity) }
+        val fakeCurrent = fakePrevious.copy(
+            timestamp = fakePrevious.timestamp + 1L,
+            layers = listOf(fakeTree.layer.copy(children = fakeChildren)),
+            wireframes = fakeCurrentWireframes
+        )
+
+        // When
+        val mutation = CapturedSnapshotDiffer.diff(fakePrevious, fakeCurrent)
+
+        // Then
+        assertThat(mutation).isEqualTo(
+            CapturedMutationSet(
+                timestamp = fakeCurrent.timestamp,
+                scope = fakeTree.scope,
+                updates = CapturedChange.Set(
+                    listOf(
+                        CapturedLayerUpdate(
+                            identity = fakeTree.layer.identity,
+                            children = CapturedChange.Set(fakeChildren)
+                        )
+                    )
+                )
+            )
+        )
+        assertValidMutation(mutation, fakePrevious)
     }
 
     private fun assertValidMutation(mutation: CapturedMutationSet?, base: CapturedFullSnapshot) {

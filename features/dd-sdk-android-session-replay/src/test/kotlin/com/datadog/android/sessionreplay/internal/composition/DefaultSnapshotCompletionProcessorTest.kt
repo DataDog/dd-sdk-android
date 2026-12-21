@@ -22,6 +22,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
@@ -39,6 +40,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
@@ -49,6 +51,16 @@ import org.mockito.quality.Strictness
 @MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(ForgeConfigurator::class)
 internal class DefaultSnapshotCompletionProcessorTest {
+
+    @Mock lateinit var mockDiffSnapshots: (CapturedFullSnapshot, CapturedFullSnapshot) -> CapturedMutationSet?
+
+    @BeforeEach
+    fun `set up`() {
+        whenever(mockDiffSnapshots.invoke(any(), any())).thenAnswer { invocation ->
+            val fakeCurrent = invocation.getArgument<CapturedFullSnapshot>(1)
+            CapturedMutationSet(timestamp = fakeCurrent.timestamp, scope = fakeCurrent.scope)
+        }
+    }
 
     @ParameterizedTest
     @CsvSource("true,false,false", "false,true,false", "true,true,false", "true,false,true")
@@ -88,6 +100,19 @@ internal class DefaultSnapshotCompletionProcessorTest {
             wireframes = fakeWireframes
         )
         val fixture = Fixture(fakeTree.scope.value, "application", "session")
+        val fakeMutation = CapturedMutationSet(
+            timestamp = fakeNextSnapshot.timestamp,
+            scope = fakeTree.scope,
+            updates = CapturedChange.Set(
+                listOf(
+                    CapturedLayerUpdate(
+                        identity = fakeTree.layer.identity,
+                        children = CapturedChange.Set(fakeNextSnapshot.layers.single().children)
+                    )
+                )
+            )
+        )
+        whenever(mockDiffSnapshots.invoke(fakeBaseSnapshot, fakeNextSnapshot)).thenReturn(fakeMutation)
         val fakeTreeRecord = MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(
             timestamp = fakeNextSnapshot.timestamp,
             data = MobileSegment.MobileIncrementalData.CompositionTreeMutationData(
@@ -135,18 +160,8 @@ internal class DefaultSnapshotCompletionProcessorTest {
         fixture.processor.process(fixture.capture(fakeNextSnapshot))
 
         // Then
-        val fakeMutation = argumentCaptor<CapturedMutationSet>()
-        verify(fixture.wireMapper).mapMutation(fakeMutation.capture(), eq(fakeBaseSnapshot))
-        assertThat(fakeMutation.firstValue.updates).isEqualTo(
-            CapturedChange.Set(
-                listOf(
-                    CapturedLayerUpdate(
-                        identity = fakeTree.layer.identity,
-                        children = CapturedChange.Set(fakeNextSnapshot.layers.single().children)
-                    )
-                )
-            )
-        )
+        verify(mockDiffSnapshots).invoke(fakeBaseSnapshot, fakeNextSnapshot)
+        verify(fixture.wireMapper).mapMutation(fakeMutation, fakeBaseSnapshot)
         verify(fixture.wireMapper).mapWireframeMutation(fakeBaseSnapshot, fakeNextSnapshot)
         val fakeWrites = argumentCaptor<EnrichedRecord>()
         verify(fixture.writer, times(2)).write(fakeWrites.capture(), any())
@@ -185,6 +200,12 @@ internal class DefaultSnapshotCompletionProcessorTest {
         // Given
         val tree = forge.aCompositionTestTree()
         val fixture = Fixture(tree.scope.value, fakeApplicationId, fakeSessionId)
+        val fakeMutation = CapturedMutationSet(
+            timestamp = tree.snapshot.timestamp,
+            scope = tree.scope,
+            root = CapturedChange.Set(tree.root)
+        )
+        whenever(mockDiffSnapshots.invoke(tree.snapshot, tree.snapshot)).thenReturn(fakeMutation)
         val fullRecord = mock<MobileSegment.MobileRecord.MobileFullSnapshotRecord>()
         val incrementalRecord = mock<MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord>()
         whenever(fixture.wireMapper.mapFullSnapshot(tree.snapshot))
@@ -198,7 +219,8 @@ internal class DefaultSnapshotCompletionProcessorTest {
 
         // Then
         verify(fixture.wireMapper).mapFullSnapshot(tree.snapshot)
-        verify(fixture.wireMapper).mapMutation(any(), eq(tree.snapshot))
+        verify(mockDiffSnapshots).invoke(tree.snapshot, tree.snapshot)
+        verify(fixture.wireMapper).mapMutation(fakeMutation, tree.snapshot)
         verify(fixture.writer).write(
             eq(
                 EnrichedRecord(
@@ -301,6 +323,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
         verify(fixture.wireMapper).mapFullSnapshot(firstTree.snapshot)
         verify(fixture.wireMapper).mapFullSnapshot(secondTree.snapshot)
         verify(fixture.wireMapper, never()).mapMutation(any(), any())
+        verifyNoInteractions(mockDiffSnapshots)
     }
 
     @Test
@@ -323,6 +346,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
         // Then
         verify(fixture.wireMapper, times(2)).mapFullSnapshot(tree.snapshot)
         verify(fixture.wireMapper, never()).mapMutation(any(), any())
+        verifyNoInteractions(mockDiffSnapshots)
     }
 
     @Test
@@ -345,6 +369,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
         // Then
         verify(fixture.wireMapper, times(2)).mapFullSnapshot(tree.snapshot)
         verify(fixture.wireMapper, never()).mapMutation(any(), any())
+        verifyNoInteractions(mockDiffSnapshots)
     }
 
     @Test
@@ -490,15 +515,13 @@ internal class DefaultSnapshotCompletionProcessorTest {
         fixture.clock.nowNs = 0L
         fixture.processor.process(fixture.capture(tree.snapshot, deadlineNs = 10L))
 
-        // Then: every diff (the rejected second cycle and the accepted third one) is computed
-        // against the first accepted snapshot as base - proving the rejected cycle never updated
-        // retained state - and the third cycle's own mutation is the fully-unchanged one, since it
-        // is diffing the same content against itself, not against the rejected cycle's content.
-        val mutationCaptor = argumentCaptor<CapturedMutationSet>()
-        verify(fixture.wireMapper, times(2)).mapMutation(mutationCaptor.capture(), eq(tree.snapshot))
-        assertThat(mutationCaptor.allValues.last()).isEqualTo(
-            CapturedMutationSet(timestamp = tree.snapshot.timestamp, scope = tree.scope)
-        )
+        // Then
+        val fakePreviousSnapshots = argumentCaptor<CapturedFullSnapshot>()
+        val fakeCurrentSnapshots = argumentCaptor<CapturedFullSnapshot>()
+        verify(mockDiffSnapshots, times(2)).invoke(fakePreviousSnapshots.capture(), fakeCurrentSnapshots.capture())
+        assertThat(fakePreviousSnapshots.allValues).containsExactly(tree.snapshot, tree.snapshot)
+        assertThat(fakeCurrentSnapshots.allValues).containsExactly(differentSnapshot, tree.snapshot)
+        verify(fixture.wireMapper, times(2)).mapMutation(any(), eq(tree.snapshot))
         verify(fixture.writer, times(1)).write(
             eq(
                 EnrichedRecord(
@@ -585,6 +608,24 @@ internal class DefaultSnapshotCompletionProcessorTest {
         ).isInstanceOf(MobileSegment.MobileRecord.MobileFullSnapshotRecord::class.java)
     }
 
+    @Test
+    fun `M fall back to a full snapshot W process() { diff function returns null }`(forge: Forge) {
+        // Given
+        val fakeTree = forge.aCompositionTestTree()
+        val fixture = Fixture(fakeTree.scope.value, "application", "session")
+        whenever(mockDiffSnapshots.invoke(fakeTree.snapshot, fakeTree.snapshot)).thenReturn(null)
+        fixture.processor.process(fixture.capture(fakeTree.snapshot))
+
+        // When
+        fixture.processor.process(fixture.capture(fakeTree.snapshot))
+
+        // Then
+        verify(mockDiffSnapshots).invoke(fakeTree.snapshot, fakeTree.snapshot)
+        verify(fixture.wireMapper, times(2)).mapFullSnapshot(fakeTree.snapshot)
+        verify(fixture.wireMapper, never()).mapMutation(any(), any())
+        verify(fixture.wireMapper, never()).mapWireframeMutation(any(), any())
+    }
+
     private fun openingRecords(snapshot: CapturedFullSnapshot): List<MobileSegment.MobileRecord> {
         val viewportSize = snapshot.viewportSize
         return listOf(
@@ -618,7 +659,7 @@ internal class DefaultSnapshotCompletionProcessorTest {
         override fun elapsedRealtimeNanos(): Long = nowNs
     }
 
-    private class Fixture(
+    private inner class Fixture(
         initialViewId: String,
         applicationId: String,
         sessionId: String,
@@ -649,7 +690,8 @@ internal class DefaultSnapshotCompletionProcessorTest {
             internalLogger = internalLogger,
             timeProvider = timeProvider,
             orientationProvider = orientationProvider,
-            wireMapper = wireMapper
+            wireMapper = wireMapper,
+            diffSnapshots = mockDiffSnapshots
         )
 
         init {
