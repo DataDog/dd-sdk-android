@@ -32,12 +32,15 @@ class com.datadog.android._InternalProxy
     fun debug(message: String, additionalProperties: Map<String, Any?>? = null)
     fun error(message: String, throwable: Throwable? = null)
     fun error(message: String, stack: String?, kind: String?)
+  class _RemoteConfigurationSnapshot
   val _telemetry: _TelemetryProxy
   fun setMetricTelemetrySampleRateBypass(sampleRate: Float)
   fun setCustomAppVersion(version: String)
   fun flushAndShutdownExecutors()
   companion object 
     fun allowClearTextHttp(builder: com.datadog.android.core.configuration.Configuration.Builder): com.datadog.android.core.configuration.Configuration.Builder
+    fun setRemoteConfigurationStoreOnly(builder: com.datadog.android.core.configuration.Configuration.Builder, applied: Boolean): com.datadog.android.core.configuration.Configuration.Builder
+    fun readLastUsedRemoteConfiguration(context: android.content.Context, instanceName: String?): _RemoteConfigurationSnapshot?
 interface com.datadog.android.api.InternalLogger
   enum Level
     - VERBOSE

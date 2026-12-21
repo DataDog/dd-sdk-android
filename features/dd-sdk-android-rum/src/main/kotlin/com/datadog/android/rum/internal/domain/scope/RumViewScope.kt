@@ -17,7 +17,6 @@ import com.datadog.android.api.storage.EventType
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.internal.utils.DdTagsUtils
-import com.datadog.android.internal.attributes.LocalAttribute
 import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.heatmaps.HeatmapIdentifierRegistry
 import com.datadog.android.internal.profiling.ProfilerEvent
@@ -82,6 +81,7 @@ internal open class RumViewScope(
     internal val key: RumScopeKey,
     eventTime: Time,
     initialAttributes: Map<String, Any?>,
+    internal val instrumentationType: ViewScopeInstrumentationType?,
     private val viewChangedListener: RumViewChangedListener?,
     internal val firstPartyHostHeaderTypeResolver: FirstPartyHostHeaderTypeResolver,
     internal val cpuVitalMonitor: VitalMonitor,
@@ -157,8 +157,9 @@ internal open class RumViewScope(
 
     // region Vitals Fields
 
+    @Volatile
     private var cpuTicks: Double? = null
-    internal var cpuVitalListener: VitalListener = object : VitalListener {
+    internal val cpuVitalListener: VitalListener = object : VitalListener {
         private var initialTickCount: Double = Double.NaN
         override fun onVitalUpdate(info: VitalInfo) {
             // The CPU Ticks will always grow, as it's the total ticks since the app started
@@ -171,16 +172,18 @@ internal open class RumViewScope(
         }
     }
 
+    @Volatile
     private var lastMemoryInfo: VitalInfo? = null
-    internal var memoryVitalListener: VitalListener = object : VitalListener {
+    internal val memoryVitalListener: VitalListener = object : VitalListener {
         override fun onVitalUpdate(info: VitalInfo) {
             lastMemoryInfo = info
             insightsCollector.onMemoryVital(lastMemoryInfo?.meanValue)
         }
     }
 
+    @Volatile
     private var lastFrameRateInfo: VitalInfo? = null
-    internal var frameRateVitalListener: VitalListener = object : VitalListener {
+    internal val frameRateVitalListener: VitalListener = object : VitalListener {
         override fun onVitalUpdate(info: VitalInfo) {
             lastFrameRateInfo = info
         }
@@ -695,6 +698,19 @@ internal open class RumViewScope(
         delegateEventToChildren(event, datadogContext, writeScope, writer)
         if (stopped) return
 
+        val previousResourceScope = activeResourceScopes[event.key]
+        if (previousResourceScope != null) {
+            // the previous scope will never be stopped, so it would keep the view pending forever
+            (previousResourceScope as? RumResourceScope)?.let {
+                networkSettledMetricResolver.resourceWasDropped(it.resourceId)
+            }
+            pendingResourceCount--
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { DUPLICATE_RESOURCE_KEY_WARNING.format(Locale.US, event.url) }
+            )
+        }
         activeResourceScopes[event.key] = RumResourceScope.fromEvent(
             parentScope = this,
             sdkCore = sdkCore,
@@ -1724,6 +1740,7 @@ internal open class RumViewScope(
             RumViewInfo(
                 key = key,
                 attributes = viewAttributes.toMap(),
+                instrumentationType = instrumentationType,
                 isActive = isActive()
             )
         )
@@ -1844,6 +1861,9 @@ internal open class RumViewScope(
         internal const val ACTION_DROPPED_WARNING = "RUM Action (%s on %s) was dropped, because" +
             " another action is still active for the same view"
 
+        internal const val DUPLICATE_RESOURCE_KEY_WARNING = "RUM Resource (%s) was started with a key" +
+            " already used by an active resource. The previous resource was dropped."
+
         internal val FROZEN_FRAME_THRESHOLD_NS = TimeUnit.MILLISECONDS.toNanos(700)
         internal const val SLOW_RENDERED_THRESHOLD_FPS = 55
         internal const val ZERO_DURATION_WARNING_MESSAGE = "The computed duration for the " +
@@ -1889,7 +1909,7 @@ internal open class RumViewScope(
             val viewEndedMetricDispatcher = ViewEndedMetricDispatcher(
                 viewType = viewType,
                 internalLogger = sdkCore.internalLogger,
-                instrumentationType = event.tryResolveInstrumentationType()
+                instrumentationType = event.instrumentationType
             )
 
             return RumViewScope(
@@ -1899,11 +1919,12 @@ internal open class RumViewScope(
                 event.key,
                 event.eventTime,
                 event.attributes,
-                viewChangedListener,
-                firstPartyHostHeaderTypeResolver,
-                cpuVitalMonitor,
-                memoryVitalMonitor,
-                frameRateVitalMonitor,
+                instrumentationType = event.instrumentationType,
+                viewChangedListener = viewChangedListener,
+                firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
+                cpuVitalMonitor = cpuVitalMonitor,
+                memoryVitalMonitor = memoryVitalMonitor,
+                frameRateVitalMonitor = frameRateVitalMonitor,
                 type = viewType,
                 trackFrustrations = trackFrustrations,
                 sampleRate = sampleRate,
@@ -1940,6 +1961,7 @@ internal open class RumViewScope(
                 eventTime = newEventTime,
                 // note: we carry added view attributes as well.
                 initialAttributes = existing.viewAttributes.toMap(),
+                instrumentationType = existing.instrumentationType,
                 viewChangedListener = existing.viewChangedListener,
                 firstPartyHostHeaderTypeResolver = existing.firstPartyHostHeaderTypeResolver,
                 cpuVitalMonitor = existing.cpuVitalMonitor,
@@ -1977,18 +1999,6 @@ internal open class RumViewScope(
                 max = maxValue,
                 average = meanValue
             )
-        }
-
-        private fun RumRawEvent.StartView.tryResolveInstrumentationType(): ViewScopeInstrumentationType? {
-            // First check for cross-platform string attribute (highest priority)
-            val crossPlatformType = attributes[RumAttributes.INTERNAL_INSTRUMENTATION_TYPE] as? String
-            if (!crossPlatformType.isNullOrBlank()) {
-                return ViewScopeInstrumentationType.Custom.create(crossPlatformType)
-            }
-
-            // Fall back to native enum-based instrumentation type
-            return attributes[LocalAttribute.Key.VIEW_SCOPE_INSTRUMENTATION_TYPE.toString()]
-                as? ViewScopeInstrumentationType
         }
 
         /**

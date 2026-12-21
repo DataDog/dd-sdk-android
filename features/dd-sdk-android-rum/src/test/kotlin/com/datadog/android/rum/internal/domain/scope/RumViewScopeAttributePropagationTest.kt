@@ -18,6 +18,7 @@ import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
+import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumViewType
 import com.datadog.android.rum.RumActionType
@@ -680,7 +681,7 @@ internal class RumViewScopeAttributePropagationTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(newViewKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(newViewKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -871,6 +872,30 @@ internal class RumViewScopeAttributePropagationTest {
         }
     }
 
+    @Test
+    fun `M notify instrumentation type W handleEvent(AddViewAttributes)`(
+        @Forgery fakeInstrumentationType: ViewScopeInstrumentationType.Native,
+        forge: Forge
+    ) {
+        // Given
+        testedScope = newRumViewScope(instrumentationType = fakeInstrumentationType)
+        val fakeAddedAttributes = forge.exhaustiveAttributes(excludedKeys = fakeViewAttributes.keys)
+
+        // When
+        testedScope.handleEvent(
+            RumRawEvent.AddViewAttributes(fakeAddedAttributes, eventTime = fakeEventTime),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+
+        // Then
+        argumentCaptor<RumViewInfo> {
+            verify(mockViewChangedListener).onViewChanged(capture())
+            assertThat(firstValue.instrumentationType).isEqualTo(fakeInstrumentationType)
+        }
+    }
+
     // endregion
 
     // region Helper
@@ -904,6 +929,7 @@ internal class RumViewScopeAttributePropagationTest {
         key: RumScopeKey = fakeKey,
         eventTime: Time = fakeEventTime,
         initialAttributes: Map<String, Any?> = fakeViewAttributes,
+        instrumentationType: ViewScopeInstrumentationType? = null,
         viewChangedListener: RumViewChangedListener? = mockViewChangedListener,
         firstPartyHostHeaderTypeResolver: FirstPartyHostHeaderTypeResolver = mockResolver,
         cpuVitalMonitor: VitalMonitor = mockCpuVitalMonitor,
@@ -930,6 +956,7 @@ internal class RumViewScopeAttributePropagationTest {
         key = key,
         eventTime = eventTime,
         initialAttributes = initialAttributes,
+        instrumentationType = instrumentationType,
         viewChangedListener = viewChangedListener,
         firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
         cpuVitalMonitor = cpuVitalMonitor,

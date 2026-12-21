@@ -593,7 +593,7 @@ internal class RumViewScopeTest {
 
         // When
         val result = testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -610,7 +610,7 @@ internal class RumViewScopeTest {
     ) {
         // When
         val result = testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime()),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime(), instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -692,13 +692,13 @@ internal class RumViewScopeTest {
     ) {
         // When
         val result = testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime()),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime(), instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
         )
         val result2 = testedScope.handleEvent(
-            RumRawEvent.StartView(key2, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key2, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -3695,6 +3695,59 @@ internal class RumViewScopeTest {
     }
 
     @Test
+    fun `M drop previous Resource W handleEvent(StartResource) {same key}`(
+        @StringForgery key: String,
+        @Forgery method: RumResourceMethod,
+        @StringForgery(regex = "http(s?)://[a-z]+\\.com/[a-z]+") url: String
+    ) {
+        // Given
+        testedScope.pendingResourceCount = 0
+        val fakeStartResource = RumRawEvent.StartResource(key, url, method, emptyMap(), eventTime = fakeEventTime)
+        testedScope.handleEvent(fakeStartResource, fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val previousResourceScope = testedScope.activeResourceScopes[key] as RumResourceScope
+
+        // When
+        val result = testedScope.handleEvent(fakeStartResource, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        assertThat(result).isSameAs(testedScope)
+        assertThat(testedScope.pendingResourceCount).isEqualTo(1)
+        assertThat(testedScope.activeResourceScopes).hasSize(1)
+        assertThat(testedScope.activeResourceScopes[key]).isNotSameAs(previousResourceScope)
+        verify(mockNetworkSettledMetricResolver).resourceWasDropped(previousResourceScope.resourceId)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            RumViewScope.DUPLICATE_RESOURCE_KEY_WARNING.format(Locale.US, url)
+        )
+    }
+
+    @Test
+    fun `M complete stopped view W handleEvent(ResourceSent) {resource started twice with same key}`(
+        @StringForgery key: String,
+        @Forgery method: RumResourceMethod,
+        @StringForgery(regex = "http(s?)://[a-z]+\\.com/[a-z]+") url: String,
+        forge: Forge
+    ) {
+        // Given
+        testedScope.pendingResourceCount = 0
+        val fakeStartResource = RumRawEvent.StartResource(key, url, method, emptyMap(), eventTime = fakeEventTime)
+        repeat(2) {
+            testedScope.handleEvent(fakeStartResource, fakeDatadogContext, mockEventWriteScope, mockWriter)
+        }
+        testedScope.activeResourceScopes.clear()
+        testedScope.stopped = true
+        val fakeResourceSent = forge.getForgery<RumRawEvent.ResourceSent>().copy(viewId = testedScope.viewId)
+
+        // When
+        val result = testedScope.handleEvent(fakeResourceSent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        assertThat(testedScope.pendingResourceCount).isEqualTo(0)
+        assertThat(result).isNull()
+    }
+
+    @Test
     fun `M decrease pending Resource W handleEvent(ResourceDropped) on active view`(
         @LongForgery(1) pending: Long,
         forge: Forge
@@ -6603,7 +6656,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -6629,7 +6682,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -6658,7 +6711,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -6689,7 +6742,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8153,7 +8206,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8222,7 +8275,7 @@ internal class RumViewScopeTest {
             mockWriter
         )
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8267,7 +8320,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8297,13 +8350,13 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey1, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey1, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
         )
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey2, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey2, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8324,7 +8377,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8384,7 +8437,7 @@ internal class RumViewScopeTest {
             mockWriter
         )
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -11033,6 +11086,7 @@ internal class RumViewScopeTest {
         key = key,
         eventTime = eventTime,
         initialAttributes = initialAttributes,
+        instrumentationType = null,
         viewChangedListener = viewChangedListener,
         firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
         cpuVitalMonitor = cpuVitalMonitor,
@@ -11094,7 +11148,8 @@ internal class RumViewScopeTest {
                     RumRawEvent.StartView(
                         key = fakeKey,
                         attributes = emptyMap(),
-                        eventTime = eventTime
+                        eventTime = eventTime,
+                        instrumentationType = null
                     ),
                     fakeKey
                 )

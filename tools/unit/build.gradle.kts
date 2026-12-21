@@ -5,6 +5,7 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.java11
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -16,10 +17,11 @@ plugins {
 
     // Analysis tools
     id("ktlint")
+    id("detekt-common")
 }
 
 android {
-    compileSdk = AndroidConfig.TARGET_SDK
+    configureCompileSdk()
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     defaultConfig {

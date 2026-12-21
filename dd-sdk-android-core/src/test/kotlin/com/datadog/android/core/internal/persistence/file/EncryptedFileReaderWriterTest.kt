@@ -27,6 +27,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -178,6 +179,50 @@ internal class EncryptedFileReaderWriterTest {
 
         // Then
         assertThat(result).isEqualTo(data.toByteArray())
+    }
+
+    @Test
+    fun `M return empty data without decrypting W readData() { empty delegate data }`() {
+        // Given
+        whenever(
+            mockFileReaderWriterDelegate.readData(mockFile, fakeTelemetryContext)
+        ) doReturn ByteArray(0)
+
+        // When
+        val result = testedReaderWriter.readData(mockFile, fakeTelemetryContext)
+
+        // Then
+        assertThat(result).isEmpty()
+        verifyNoInteractions(mockEncryption)
+        verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M log error and return empty data W readData() { decryption throws }`(
+        @StringForgery data: String,
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        val encryptedData = encrypt(data.toByteArray())
+        val fakeException = IllegalStateException(fakeMessage)
+        whenever(
+            mockFileReaderWriterDelegate.readData(mockFile, fakeTelemetryContext)
+        ) doReturn encryptedData
+        whenever(mockEncryption.decrypt(encryptedData)) doThrow fakeException
+
+        // When
+        val result = testedReaderWriter.readData(mockFile, fakeTelemetryContext)
+
+        // Then
+        assertThat(result).isEmpty()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+            EncryptedFileReaderWriter.DECRYPTION_FAILED_MESSAGE,
+            throwable = fakeException,
+            onlyOnce = true,
+            additionalProperties = fakeTelemetryContext.asAttributesMap(bytesLost = encryptedData.size)
+        )
     }
 
     // endregion

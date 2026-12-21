@@ -8,6 +8,7 @@ package com.datadog.gradle.config
 
 import com.android.build.api.dsl.LibraryExtension
 import com.datadog.gradle.utils.Version
+import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.component.AdhocComponentWithVariants
 import org.gradle.api.publish.PublishingExtension
@@ -87,12 +88,8 @@ internal fun Project.publishingConfig(
         }
     }
 
-    val androidExtension =
-        extensions.findByType(LibraryExtension::class.java)
-    if (androidExtension == null) {
-        logger.error("Missing android library extension for $projectName")
-        return
-    }
+    val androidExtension = extensions.findByType(LibraryExtension::class.java)
+        ?: throw GradleException("Missing android library extension for $projectName")
 
     // The publication inherits these coordinates, and AGP uses them for fixture capabilities.
     group = MavenConfig.GROUP_ID
@@ -109,11 +106,9 @@ internal fun Project.publishingConfig(
 
     afterEvaluate {
         val publishingExtension = extensions.findByType(PublishingExtension::class)
+            ?: throw GradleException("Missing publishing extension for $projectName")
         val signingExtension = extensions.findByType(SigningExtension::class)
-        if (publishingExtension == null || signingExtension == null) {
-            logger.error("Missing publishing or signing extension for $projectName")
-            return@afterEvaluate
-        }
+            ?: throw GradleException("Missing signing extension for $projectName")
 
         val releaseComponent = components.getByName(MavenConfig.PUBLICATION)
         if (publishesTestFixtures) {

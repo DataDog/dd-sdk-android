@@ -7,6 +7,7 @@
 package com.datadog.gradle.plugin.transdeps
 
 import com.datadog.gradle.config.taskConfig
+import com.datadog.gradle.utils.isTestCompileTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
@@ -35,7 +36,9 @@ class TransitiveDependenciesPlugin : Plugin<Project> {
         }
 
         target.taskConfig<KotlinCompilationTask<KotlinJvmCompilerOptions>> {
-            finalizedBy(TASK_GEN_TRANSITIVE_DEPS)
+            if (!isTestCompileTask()) {
+                finalizedBy(TASK_GEN_TRANSITIVE_DEPS)
+            }
         }
     }
 

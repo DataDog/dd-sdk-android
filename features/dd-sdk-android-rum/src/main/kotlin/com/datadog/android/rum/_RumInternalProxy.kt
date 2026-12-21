@@ -68,6 +68,17 @@ class _RumInternalProxy internal constructor(private val rumMonitor: AdvancedRum
         rumMonitor.updateExternalRefreshRate(frameTimeSeconds)
     }
 
+    /**
+     * Reports the time the app's first frame was displayed, used to compute Time to Initial
+     * Display (TTID) from the process start. Cross-platform SDKs call this when
+     * [setReportsAppDisplayInitializedManually] is enabled.
+     *
+     * @param timestampNs the time the first frame was displayed, on the [System.nanoTime] clock.
+     */
+    fun reportAppDisplayInitialized(timestampNs: Long) {
+        rumMonitor.reportAppDisplayInitialized(timestampNs)
+    }
+
     fun setInternalViewAttribute(key: String, value: Any?) {
         rumMonitor.setInternalViewAttribute(key, value)
     }
@@ -148,6 +159,13 @@ class _RumInternalProxy internal constructor(private val rumMonitor: AdvancedRum
             disable: Boolean
         ): Builder {
             return builder.setDisableJankStats(disable)
+        }
+
+        fun setReportsAppDisplayInitializedManually(
+            builder: Builder,
+            enabled: Boolean
+        ): Builder {
+            return builder.setReportsAppDisplayInitializedManually(enabled)
         }
 
         fun setInsightsCollector(

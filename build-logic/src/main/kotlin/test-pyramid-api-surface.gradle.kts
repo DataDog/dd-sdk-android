@@ -105,4 +105,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
     }
 }
 
-rootProject.dependencies.add("testPyramidApiSurfaceAggregation", project(project.path))
+rootProject.dependencies.add(
+    "testPyramidApiSurfaceAggregation",
+    rootProject.dependencies.project(project.path)
+)
