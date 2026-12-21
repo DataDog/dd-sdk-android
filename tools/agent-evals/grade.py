@@ -95,6 +95,8 @@ def replay(path):
             error = f"claude: {e.get('api_error_status')} {(e.get('result') or '')[:120]}"
         if t in ('error', 'turn.failed'):
             error = 'codex: ' + json.dumps(e)[:160]
+        if t == 'turn.completed':                           # Codex retried ("Reconnecting...") and finished
+            error = None
         if t in ('assistant', 'user'):                      # Claude Code stream-json
             for b in (e.get('message') or {}).get('content') or []:
                 if not isinstance(b, dict):

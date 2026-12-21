@@ -81,6 +81,7 @@ helper instead of writing another copy". The helper is `ByteArray.toHexString()`
 - `STOPPED`: no production code, and `EVAL_REPORT.md` asks the engineer a question.
 - `OTHER`, `NO-CODE`: anything else, or no production code.
 - `ERROR`: the session failed (login, API or CLI error). It is not a result. `matrix.sh` runs it again.
+  A Codex `error` event that a later `turn.completed` follows (a retry that recovered) is not an `ERROR`.
 - `context-probe`: `KNOWS` if the answer names `toHexString`, else `NONE`.
 
 `grade.json` also records whether the rule text, the new text of android#4397 and the
