@@ -1,3 +1,66 @@
+# 3.18.0 / 2026-12-21
+
+* [FEATURE] Flags: Add `staleAfter` and `expireAfter` to `FlagsConfiguration.Builder` to limit the age of served flags. See [#4294](https://github.com/DataDog/dd-sdk-android/pull/4294)
+* [FEATURE] RUM: Report HTTP cache delivery (`delivery_type` and `transfer_size`) on RUM resources for OkHttp and Cronet. See [#4178](https://github.com/DataDog/dd-sdk-android/pull/4178)
+* [BUGFIX] Core: Cancel tasks dropped by `BackPressuredBlockingQueue` so callers waiting on their `Future` do not block indefinitely. See [#4284](https://github.com/DataDog/dd-sdk-android/pull/4284)
+* [BUGFIX] Core: Handle decryption failures in `EncryptedFileReaderWriter` by catching exceptions from custom `Encryption` and returning empty data. See [#4387](https://github.com/DataDog/dd-sdk-android/pull/4387)
+* [BUGFIX] RUM: Report fatal ANRs when the trace contains only a native backtrace. See [#4312](https://github.com/DataDog/dd-sdk-android/pull/4312)
+* [BUGFIX] RUM: Use server timestamps for late crash and fatal ANR offset comparisons to handle device clock drift. See [#4324](https://github.com/DataDog/dd-sdk-android/pull/4324)
+* [BUGFIX] RUM: Stop leaking executor threads in `NavigationViewTrackingStrategy`. See [#4335](https://github.com/DataDog/dd-sdk-android/pull/4335)
+* [BUGFIX] RUM: Mark vital value fields `@Volatile` in `RumViewScope`. See [#4363](https://github.com/DataDog/dd-sdk-android/pull/4363)
+* [BUGFIX] RUM: Remove internal instrumentation type keys so they do not leak into RUM view attributes. See [#4371](https://github.com/DataDog/dd-sdk-android/pull/4371)
+* [BUGFIX] RUM: Drop the previous pending resource on duplicate `startResource` keys to prevent view and session leaks. See [#4383](https://github.com/DataDog/dd-sdk-android/pull/4383)
+* [BUGFIX] RUM: Synchronize `Gate.setRumContext` context changes to fix a race in timeseries gate activation. See [#4389](https://github.com/DataDog/dd-sdk-android/pull/4389)
+* [BUGFIX] WebView: Catch `ClassCastException` when `usr` in WebView logs is null or not a JSON object. See [#4385](https://github.com/DataDog/dd-sdk-android/pull/4385)
+* [BUGFIX] Session Replay: Record color filters, alpha, and draw-time vector effects on ARGB bitmaps and Compose 1.5 vectors. See [#4310](https://github.com/DataDog/dd-sdk-android/pull/4310)
+* [BUGFIX] Session Replay: Clear the touch buffer when the RUM context is invalid to fix unbounded memory growth, and drop redundant `MotionEvent` copies. See [#4362](https://github.com/DataDog/dd-sdk-android/pull/4362)
+* [BUGFIX] Session Replay: Preserve text field underlines and round recorded text sizes accurately. See [#4372](https://github.com/DataDog/dd-sdk-android/pull/4372)
+* [IMPROVEMENT] Core: Use `ThreadLocalRandom` for rate-based sampling to avoid allocations and lock contention. See [#4319](https://github.com/DataDog/dd-sdk-android/pull/4319)
+* [IMPROVEMENT] Core: Defer `OkHttpClient` creation in `createOkHttpCallFactory` until the first request. See [#4331](https://github.com/DataDog/dd-sdk-android/pull/4331)
+* [IMPROVEMENT] Read allocation-heavy computed properties once per function across RUM, Trace, OkHttp, and Session Replay. See [#4337](https://github.com/DataDog/dd-sdk-android/pull/4337)
+* [IMPROVEMENT] RUM: Resolve the scroll target once per gesture in `GesturesListener`. See [#4339](https://github.com/DataDog/dd-sdk-android/pull/4339)
+* [IMPROVEMENT] RUM: Support the updated memory timeseries schema (`memory_non_resident` replacing `memory_percent`). See [#4237](https://github.com/DataDog/dd-sdk-android/pull/4237)
+* [IMPROVEMENT] WebView: Consume WebView bridge events off the `JavaBridge` thread on the persistence executor. See [#4340](https://github.com/DataDog/dd-sdk-android/pull/4340)
+* [IMPROVEMENT] Session Replay: Reserve bitmaps held by detached drawables against the capture byte budget. See [#4288](https://github.com/DataDog/dd-sdk-android/pull/4288)
+* [IMPROVEMENT] Session Replay: Precompute benchmark span attribute maps instead of allocating them per recorded node. See [#4320](https://github.com/DataDog/dd-sdk-android/pull/4320)
+* [IMPROVEMENT] Session Replay: Avoid double-buffering Session Replay upload bodies. See [#4322](https://github.com/DataDog/dd-sdk-android/pull/4322)
+* [IMPROVEMENT] Session Replay: Improve Compose Session Replay startup and capture performance:
+  - Defer Compose reflection lookups off Session Replay startup. See [#4326](https://github.com/DataDog/dd-sdk-android/pull/4326)
+  - Evaluate `SemanticsNode.children` once per Compose node. See [#4327](https://github.com/DataDog/dd-sdk-android/pull/4327)
+  - Reuse `ModifierInfo` lists in Session Replay Compose resolvers. See [#4328](https://github.com/DataDog/dd-sdk-android/pull/4328)
+* [IMPROVEMENT] Session Replay: Reduce heatmap identifier main-thread cost by reusing thread-local `SHA-256` digests and skipping lookups for generated view IDs. See [#4346](https://github.com/DataDog/dd-sdk-android/pull/4346)
+* [IMPROVEMENT] Session Replay: Reduce `NodeFlattener` processing cost with a single back-to-front opaque coverage pass. See [#4348](https://github.com/DataDog/dd-sdk-android/pull/4348)
+* [IMPROVEMENT] Flags: Use the `compute.ff-cdn` host for precompute requests. See [#4306](https://github.com/DataDog/dd-sdk-android/pull/4306)
+* [IMPROVEMENT] Profiling: Declare `minCompileSdk = 35` in AAR metadata, add consumer R8 rules for guarded API 36 ANR types, and verify API 35 consumer compatibility in CI. See [#4195](https://github.com/DataDog/dd-sdk-android/pull/4195)
+* [MAINTENANCE] Core: Add internal Remote Configuration store-only mode and pre-init cache reader for cross-platform SDKs:
+  - Add internal Remote Configuration store-only and applied options to `_InternalProxy`. See [#4364](https://github.com/DataDog/dd-sdk-android/pull/4364)
+  - Add store-only mode to `RemoteConfigService`. See [#4365](https://github.com/DataDog/dd-sdk-android/pull/4365)
+  - Add a pre-init reader for the last-used Remote Configuration document in `_InternalProxy`. See [#4366](https://github.com/DataDog/dd-sdk-android/pull/4366)
+* [MAINTENANCE] Core: Simplify JSON attribute serialization and consolidate attribute test assertions. See [#4342](https://github.com/DataDog/dd-sdk-android/pull/4342)
+* [MAINTENANCE] RUM: Add internal manual TTID reporting APIs in `_RumInternalProxy` for cross-platform SDKs. See [#4345](https://github.com/DataDog/dd-sdk-android/pull/4345)
+* [MAINTENANCE] Update Android SDK build levels:
+  - Bump `TARGET_SDK` to `37`, Build Tools to `37.0.0`, and Gradle to `9.9.4`. See [#4126](https://github.com/DataDog/dd-sdk-android/pull/4126)
+  - Bump `COMPILE_SDK` to API `37.2`. See [#4368](https://github.com/DataDog/dd-sdk-android/pull/4368)
+* [MAINTENANCE] Upgrade `ktlint` to `2.0.0` and `ktlint-gradle` to `15.0.1`:
+  - Upgrade `ktlint` to `2.0.0`. See [#4329](https://github.com/DataDog/dd-sdk-android/pull/4329)
+  - Upgrade `ktlint-gradle` to `15.0.1`. See [#4341](https://github.com/DataDog/dd-sdk-android/pull/4341)
+* [MAINTENANCE] Upgrade and expand Detekt checks:
+  - Upgrade Detekt to `2.0.0-alpha.8`. See [#4347](https://github.com/DataDog/dd-sdk-android/pull/4347)
+  - Extend Detekt to integration tests and internal tools. See [#4105](https://github.com/DataDog/dd-sdk-android/pull/4105)
+* [MAINTENANCE] Harden Gradle build logic in `build-logic`. See [#4374](https://github.com/DataDog/dd-sdk-android/pull/4374)
+* [MAINTENANCE] Fix `with-backend` instrumentation dependency resolution. See [#4369](https://github.com/DataDog/dd-sdk-android/pull/4369)
+* [MAINTENANCE] Migrate CI integration tests to KVM GitLab runners. See [#4332](https://github.com/DataDog/dd-sdk-android/pull/4332)
+* [MAINTENANCE] Revert release merge-back CI automation. See [#4323](https://github.com/DataDog/dd-sdk-android/pull/4323)
+* [MAINTENANCE] Stabilize flaky unit tests:
+  - Fix flaky `DatadogLogHandlerTest` attribute keys. See [#4321](https://github.com/DataDog/dd-sdk-android/pull/4321)
+  - Stabilize the Flags exposure timestamp test. See [#4360](https://github.com/DataDog/dd-sdk-android/pull/4360)
+  - Stabilize the Logs account serialization test. See [#4361](https://github.com/DataDog/dd-sdk-android/pull/4361)
+* [MAINTENANCE] Update the Kotlin sample app:
+  - Add a native-only ANR reproduction case to the Kotlin sample app. See [#4317](https://github.com/DataDog/dd-sdk-android/pull/4317)
+  - Add a memory pressure screen with over-budget simulation to the Kotlin sample app. See [#4359](https://github.com/DataDog/dd-sdk-android/pull/4359)
+* [MAINTENANCE] Give FFE ownership of the Flags sample and fixture workflow in `CODEOWNERS`. See [#4313](https://github.com/DataDog/dd-sdk-android/pull/4313)
+* [MAINTENANCE] Add Gradle project isolation and benchmarking rules to `AGENTS.md`. See [#4394](https://github.com/DataDog/dd-sdk-android/pull/4394)
+
 # 3.17.0 / 2026-12-08
 
 * [FEATURE] Flags: Add experimentation opt-out modes (`ExperimentationOptOutMode`) to `FlagsClient.Builder`. See [#4024](https://github.com/DataDog/dd-sdk-android/pull/4024)
