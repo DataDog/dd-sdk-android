@@ -192,6 +192,10 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Reuse an existing helper instead of writing another copy; extract a shared utility when a second copy appears.
 - Read a computed property once per function and keep it in a local `val`. Check the getter before reading it again, including in a loop: some getters build a new object on every call, e.g. `HttpRequestInfo.headers` (OkHttp `toMultimap()`, Cronet `toMap()`), `DDSpan.tags`, `OtelSpan.spanContext` and `TextView.compoundDrawables`. Re-reading a plain field, or a value that may change between reads, is fine.
 
+## Compose Tracking Parity with KMP
+
+[`dd-sdk-kotlin-multiplatform`](https://github.com/DataDog/dd-sdk-kotlin-multiplatform) reimplements the Compose tracking logic of `integrations/dd-sdk-android-compose` in common code instead of delegating to it: Navigation (`Navigation.kt`) ↔ `integrations/compose-navigation`, Navigation 3 (`Navigation3.kt` and its resolvers) ↔ `integrations/compose-navigation3`, and action tracking (`InteractionTracking.kt`, `InteractionType.kt`) ↔ `integrations/compose-action`. When you change tracking behavior in these files (view naming, back stack handling, which interactions report actions, attributes), compare it with the KMP counterpart, and either port the change there or note the divergence in the PR description.
+
 # Testing
 
 Before creating, editing, or reviewing test code, load and follow the project `sdk-tests` skill from `.agents/skills/sdk-tests/SKILL.md`.
