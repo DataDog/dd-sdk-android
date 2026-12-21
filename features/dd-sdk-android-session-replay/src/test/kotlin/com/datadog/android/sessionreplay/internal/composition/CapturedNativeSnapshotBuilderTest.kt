@@ -13,6 +13,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
+import com.datadog.android.internal.sessionreplay.composition.CapturedTextStyle
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
@@ -27,6 +28,7 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
@@ -38,6 +40,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.isA
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -219,6 +222,65 @@ internal class CapturedNativeSnapshotBuilderTest {
         } else {
             assertThat(result).isNull()
             verifyNoInteractions(mockNativeData)
+        }
+    }
+
+    @Test
+    fun `M retain supplied root and copied content W build() { repeated input }`(
+        @Mock mockSnapshotFactory: CapturedIdentityFactory,
+        @Mock mockOcclusionDetector: CapturedNativeViewOcclusionDetector,
+        @LongForgery fakeTimestamp: Long
+    ) {
+        // Given
+        val fakeRoot = fakeFactory.screenRoot()
+        val fakeText = CapturedWireframe.Text(
+            identity = fakeFactory.textWireframe(fakeWindowIdentity),
+            bounds = fakeContentBounds,
+            text = "unchanged text",
+            textStyle = CapturedTextStyle("sans-serif", 12L, "#000000FF")
+        )
+        val fakeView = CapturedNativeView(
+            identity = fakeWindowIdentity,
+            parentIndex = -1,
+            bounds = fakeContentBounds,
+            alpha = 1.0,
+            viewData = mockNativeData,
+            clipToBounds = false,
+            explicitClip = null,
+            childPaddingClip = null
+        )
+        val fakeWindow = CapturedNativeWindow(fakeDensity, listOf(fakeView))
+        val fakeInput = CapturedNativeSnapshot(
+            timestamp = fakeTimestamp,
+            scope = fakeFactory.scope,
+            windows = listOf(fakeWindow),
+            viewportSize = CapturedViewportSize(fakeContentBounds.width, fakeContentBounds.height),
+            identityFactory = mockSnapshotFactory
+        )
+        whenever(mockSnapshotFactory.screenRoot()).thenReturn(fakeRoot)
+        whenever(mockNativeData.map(any())).thenReturn(CapturedViewMapperResult.Wireframes(fakeText))
+        whenever(mockOcclusionDetector.occludedViews(fakeWindow, fakeGeneration)).thenReturn(booleanArrayOf(false))
+        val testedBuilder = CapturedNativeSnapshotBuilder(mockOcclusionDetector)
+
+        // When
+        val firstResult = testedBuilder.build(fakeInput, fakeGeneration)
+        val secondResult = testedBuilder.build(fakeInput, fakeGeneration)
+
+        // Then
+        val first = checkNotNull(firstResult)
+        val second = checkNotNull(secondResult)
+        verify(mockSnapshotFactory, times(2)).screenRoot()
+        assertThat(first.root?.identity).isEqualTo(fakeRoot)
+        assertThat(first.layers.single().identity).isEqualTo(fakeWindowIdentity)
+        assertThat(first.layers.single().children).containsExactly(CapturedChild.Wireframe(fakeText.identity))
+        assertThat(first.wireframes).containsExactly(fakeText)
+        assertThat(second).isEqualTo(first)
+        val fakeMappingContexts = argumentCaptor<CapturedMappingContext>()
+        verify(mockNativeData, times(2)).map(fakeMappingContexts.capture())
+        fakeMappingContexts.allValues.forEach {
+            assertThat(it.ownerIdentity).isEqualTo(fakeWindowIdentity)
+            assertThat(it.identityFactory.scope).isEqualTo(fakeFactory.scope)
+            assertThat(it.screenDensity).isEqualTo(fakeDensity)
         }
     }
 

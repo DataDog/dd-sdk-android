@@ -11,6 +11,7 @@ import android.util.DisplayMetrics
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.internal.time.TimeProvider
@@ -38,11 +39,15 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -60,6 +65,16 @@ internal class AndroidCapturedSnapshotProducerTest {
     private val mockViewBoundsResolver: ViewBoundsResolver = mock()
     private val mockViewIdentifierResolver: ViewIdentifierResolver = mock()
     private val mockTouchPrivacyManager: TouchPrivacyManager = mock()
+
+    @Mock lateinit var mockIdentityWindowSource: ActiveWindowSource
+
+    @Mock lateinit var mockIdentityScopeProvider: RumViewScopeProvider
+
+    @Mock lateinit var mockIdentityTimeProvider: TimeProvider
+
+    @Mock lateinit var mockIdentityTraversal: AndroidWindowTraversal
+
+    @Mock lateinit var mockIdentityRoot: View
     private lateinit var nextViewId: AtomicLong
     private lateinit var fakeContext: CaptureGenerationContext
     private var fakeDensity: Float = 1f
@@ -339,81 +354,109 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @Test
-    fun `M keep the same wire id across generations W capture { same RUM view scope }`(
-        @Forgery fakeBounds: GlobalBounds,
+    fun `M reuse the identity factory W capture() { same RUM view scope }`(
+        @Forgery fakeCopiedWindow: CapturedNativeWindow,
         @StringForgery fakeViewId: String,
         @LongForgery(min = 0L) fakeOffset: Long,
         @LongForgery fakeTimestamp: Long
     ) {
         // Given
-        val window = mockWindow(fakeBounds)
-        val mockTextView: TextView = mock()
-        whenever(mockTextView.isShown).thenReturn(true)
-        whenever(mockTextView.width).thenReturn(fakeBounds.width.toInt())
-        whenever(mockTextView.height).thenReturn(fakeBounds.height.toInt())
-        whenever(mockTextView.text).thenReturn("unchanged text")
-        whenever(mockTextView.compoundDrawables).thenReturn(arrayOfNulls(4))
-        whenever(mockViewIdentifierResolver.resolveViewId(mockTextView)).thenReturn(nextViewId.getAndIncrement())
-        whenever(mockViewBoundsResolver.resolveViewGlobalBounds(mockTextView, fakeDensity)).thenReturn(fakeBounds)
-        whenever(window.childCount).thenReturn(1)
-        whenever(window.getChildAt(0)).thenReturn(mockTextView)
-        val testedProducer = producer(
-            windows = listOf(window),
-            scope = CapturedRumViewScope(RumViewIdentityScope(fakeViewId), fakeOffset),
-            fakeDeviceTimestampMs = fakeTimestamp
-        )
+        val fakeScope = CapturedRumViewScope(RumViewIdentityScope(fakeViewId), fakeOffset)
+        val testedProducer = isolatedIdentityProducer(fakeCopiedWindow, fakeScope, fakeTimestamp)
 
         // When
-        val firstSnapshot = testedProducer.capture(fakeContext).doneValue()
-        val secondSnapshot = testedProducer.capture(fakeContext).doneValue()
+        val firstResult = testedProducer.capture(fakeContext)
+        val secondResult = testedProducer.capture(fakeContext)
 
         // Then
-        val firstWindowLayerId = firstSnapshot!!.layers
-            .single { it.kind == CapturedLayerKind.WINDOW_ROOT }.identity.wireId
-        val secondWindowLayerId = secondSnapshot!!.layers
-            .single { it.kind == CapturedLayerKind.WINDOW_ROOT }.identity.wireId
-        assertThat(secondWindowLayerId).isEqualTo(firstWindowLayerId)
-        assertThat(secondSnapshot.root?.identity).isEqualTo(firstSnapshot.root?.identity)
-        assertThat(firstSnapshot.wireframes).isNotEmpty()
-        assertThat(secondSnapshot.wireframes).isEqualTo(firstSnapshot.wireframes)
-        assertThat(CapturedSnapshotDiffer.diff(firstSnapshot, secondSnapshot)).isEqualTo(
-            CapturedMutationSet(timestamp = secondSnapshot.timestamp, scope = secondSnapshot.scope)
+        val first = checkNotNull(firstResult) as CapturedNativeSnapshot
+        val second = checkNotNull(secondResult) as CapturedNativeSnapshot
+        val fakeIdentities = argumentCaptor<CapturedIdentity>()
+        val fakeFactories = argumentCaptor<CapturedIdentityFactory>()
+        verify(mockIdentityTraversal, times(2)).traverseWindow(
+            eq(mockIdentityRoot),
+            fakeIdentities.capture(),
+            fakeFactories.capture(),
+            eq(fakeContext)
         )
+        assertThat(fakeFactories.secondValue).isSameAs(fakeFactories.firstValue)
+        assertThat(first.identityFactory).isSameAs(fakeFactories.firstValue)
+        assertThat(second.identityFactory).isSameAs(fakeFactories.secondValue)
+        assertThat(fakeIdentities.secondValue).isEqualTo(fakeIdentities.firstValue)
+        assertThat(second.windows).isEqualTo(first.windows)
+        assertThat(first.scope).isEqualTo(fakeScope.scope)
+        assertThat(second.scope).isEqualTo(fakeScope.scope)
+        assertThat(first.timestamp).isEqualTo(fakeTimestamp + fakeOffset)
+        assertThat(second.timestamp).isEqualTo(first.timestamp)
     }
 
     @Test
-    fun `M start a fresh identity space W capture { RUM view scope changes }`(
-        @Forgery fakeBounds: GlobalBounds,
+    fun `M start a fresh identity space W capture() { RUM view scope changes }`(
+        @Forgery fakeCopiedWindow: CapturedNativeWindow,
         @StringForgery fakeViewId: String,
         @StringForgery fakeOtherViewId: String,
         @LongForgery(min = 0L) fakeOffset: Long,
         @LongForgery fakeTimestamp: Long
     ) {
         // Given
-        val window = mockWindow(fakeBounds)
-        var scope: CapturedRumViewScope? = CapturedRumViewScope(RumViewIdentityScope(fakeViewId), fakeOffset)
-        val timeProvider: TimeProvider = mock()
-        whenever(timeProvider.getDeviceTimestampMillis()).thenReturn(fakeTimestamp)
-        val testedProducer = AndroidCapturedSnapshotProducer(
-            windowSource = ActiveWindowSource(refreshTouchPrivacyAfterCapture = false).apply {
-                update(listOf(window))
-            },
-            scopeProvider = RumViewScopeProvider { scope },
-            timeProvider = timeProvider,
-            traversal = traversal(),
-            touchPrivacyManager = mockTouchPrivacyManager,
-            isMainThreadWindow = { true },
-            viewIdentifierResolver = mockViewIdentifierResolver,
-            resolveViewportSize = { CapturedViewportSize(0L, 0L) }
-        )
+        val fakeFirstScope = CapturedRumViewScope(RumViewIdentityScope(fakeViewId), fakeOffset)
+        val fakeSecondScope = CapturedRumViewScope(RumViewIdentityScope(fakeOtherViewId), fakeOffset)
+        val testedProducer = isolatedIdentityProducer(fakeCopiedWindow, fakeFirstScope, fakeTimestamp)
 
         // When
-        val firstSnapshot = testedProducer.capture(fakeContext).doneValue()
-        scope = CapturedRumViewScope(RumViewIdentityScope(fakeOtherViewId), fakeOffset)
-        val secondSnapshot = testedProducer.capture(fakeContext).doneValue()
+        val firstResult = testedProducer.capture(fakeContext)
+        whenever(mockIdentityScopeProvider.currentScope()).thenReturn(fakeSecondScope)
+        val secondResult = testedProducer.capture(fakeContext)
 
         // Then
-        assertThat(firstSnapshot!!.scope).isEqualTo(RumViewIdentityScope(fakeViewId))
-        assertThat(secondSnapshot!!.scope).isEqualTo(RumViewIdentityScope(fakeOtherViewId))
+        val first = checkNotNull(firstResult) as CapturedNativeSnapshot
+        val second = checkNotNull(secondResult) as CapturedNativeSnapshot
+        val fakeIdentities = argumentCaptor<CapturedIdentity>()
+        val fakeFactories = argumentCaptor<CapturedIdentityFactory>()
+        verify(mockIdentityTraversal, times(2)).traverseWindow(
+            eq(mockIdentityRoot),
+            fakeIdentities.capture(),
+            fakeFactories.capture(),
+            eq(fakeContext)
+        )
+        assertThat(fakeFactories.secondValue).isNotSameAs(fakeFactories.firstValue)
+        assertThat(first.identityFactory).isSameAs(fakeFactories.firstValue)
+        assertThat(second.identityFactory).isSameAs(fakeFactories.secondValue)
+        assertThat(fakeIdentities.firstValue.scope).isEqualTo(fakeFirstScope.scope)
+        assertThat(fakeIdentities.secondValue.scope).isEqualTo(fakeSecondScope.scope)
+        assertThat(fakeIdentities.secondValue.wireId).isNotEqualTo(fakeIdentities.firstValue.wireId)
+        assertThat(first.scope).isEqualTo(fakeFirstScope.scope)
+        assertThat(second.scope).isEqualTo(fakeSecondScope.scope)
+    }
+
+    private fun isolatedIdentityProducer(
+        fakeCopiedWindow: CapturedNativeWindow,
+        fakeScope: CapturedRumViewScope,
+        fakeTimestamp: Long
+    ): AndroidCapturedSnapshotProducer {
+        val fakeWindows = ActiveWindowSource.Snapshot(listOf(mockIdentityRoot), 0L, 0L, 0L)
+        whenever(mockIdentityWindowSource.snapshot()).thenReturn(fakeWindows)
+        whenever(mockIdentityWindowSource.isCurrent(fakeWindows)).thenReturn(true)
+        whenever(mockIdentityScopeProvider.currentScope()).thenReturn(fakeScope)
+        whenever(mockIdentityTimeProvider.getDeviceTimestampMillis()).thenReturn(fakeTimestamp)
+        whenever(mockViewIdentifierResolver.resolveViewId(mockIdentityRoot)).thenReturn(nextViewId.getAndIncrement())
+        whenever(mockIdentityTraversal.traverseWindow(eq(mockIdentityRoot), any(), any(), eq(fakeContext)))
+            .thenAnswer { invocation ->
+                val fakeRoot = fakeCopiedWindow.views.first().copy(
+                    identity = invocation.getArgument<CapturedIdentity>(1),
+                    parentIndex = -1
+                )
+                WindowCopyResult.Present(fakeCopiedWindow.copy(views = listOf(fakeRoot)), emptyMap())
+            }
+        return AndroidCapturedSnapshotProducer(
+            windowSource = mockIdentityWindowSource,
+            scopeProvider = mockIdentityScopeProvider,
+            timeProvider = mockIdentityTimeProvider,
+            traversal = mockIdentityTraversal,
+            touchPrivacyManager = mockTouchPrivacyManager,
+            viewIdentifierResolver = mockViewIdentifierResolver,
+            isMainThreadWindow = { true },
+            resolveViewportSize = { CapturedViewportSize(0L, 0L) }
+        )
     }
 }

@@ -33,8 +33,16 @@ internal class CapturedSnapshotDifferTest {
         // Given
         val tree = forge.aCompositionTestTree()
 
+        val equivalent = tree.snapshot.copy(
+            root = tree.root.copy(children = tree.root.children.toList()),
+            layers = tree.snapshot.layers.map {
+                it.copy(children = it.children.toList(), modifiers = it.modifiers.toList())
+            },
+            wireframes = tree.snapshot.wireframes.map { (it as CapturedWireframe.Shape).copy() }
+        )
+
         // When
-        val mutation = CapturedSnapshotDiffer.diff(tree.snapshot, tree.snapshot)
+        val mutation = CapturedSnapshotDiffer.diff(tree.snapshot, equivalent)
 
         // Then
         assertThat(mutation).isEqualTo(
