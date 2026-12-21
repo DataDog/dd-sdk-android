@@ -28,7 +28,6 @@ internal class ViewTransform(val matrix: FloatArray, val pixelBounds: GlobalBoun
         }
 
     /** Projects local rectangular clips for the uniform-scale semantic path. */
-    @Suppress("UnsafeThirdPartyFunctionCall") // Finite primitive arithmetic over a validated uniform matrix.
     fun mapBounds(bounds: GlobalBounds): GlobalBounds {
         val scale = matrix[Matrix.MSCALE_X].toDouble()
         val left = floor(matrix[Matrix.MTRANS_X] + bounds.x * scale).toLong()
@@ -53,7 +52,6 @@ internal class ViewTransform(val matrix: FloatArray, val pixelBounds: GlobalBoun
                 )
 }
 
-@Suppress("UnsafeThirdPartyFunctionCall") // floor/ceil on primitive doubles cannot throw.
 internal fun GlobalBounds.toTransformedReplayBounds(density: Float): CapturedBounds {
     val scale = if (density == 0f) 1.0 else 1.0 / density
     val left = floor(x * scale).toLong()
