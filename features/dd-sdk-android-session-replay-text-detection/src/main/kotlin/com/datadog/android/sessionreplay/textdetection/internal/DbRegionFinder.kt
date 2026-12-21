@@ -53,8 +53,45 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
         return FindResult.Completed(regions)
     }
 
+    /** Whether masking one of [regions] leaves only a flat background, with no visible detail left to find. */
+    fun hasUniformRemainder(bitmap: Bitmap, regions: List<Rect>): Boolean {
+        val largest = regions.maxByOrNull { (it.right - it.left) * (it.bottom - it.top) } ?: return false
+        val width = bitmap.width
+        val height = bitmap.height
+        val spansWidth = largest.left <= 0 && largest.right >= width
+        return when {
+            spansWidth && largest.top <= 0 && largest.bottom >= height -> true
+            width > TILE_W || height > TILE_H -> false
+            else -> hasUniformPixelsOutside(bitmap, largest)
+        }
+    }
+
     override fun close() {
         inference.close()
+    }
+
+    private fun hasUniformPixelsOutside(bitmap: Bitmap, mask: Rect): Boolean {
+        val width = bitmap.width
+        val height = bitmap.height
+        @Suppress("UnsafeThirdPartyFunctionCall") // The bounds and stride fit the bitmap and the reused tile buffer.
+        bitmap.getPixels(pixels, 0, TILE_W, 0, 0, width, height)
+        var background = 0
+        var hasBackground = false
+        for (y in 0 until height) {
+            val maskedRow = y >= mask.top && y < mask.bottom
+            for (x in 0 until width) {
+                if (maskedRow && x >= mask.left && x < mask.right) continue
+                val pixel = pixels[y * TILE_W + x]
+                val visible = if (pixel ushr ALPHA_SHIFT == 0) 0 else pixel
+                if (!hasBackground) {
+                    background = visible
+                    hasBackground = true
+                } else if (visible != background) {
+                    return false
+                }
+            }
+        }
+        return true
     }
 
     // What a tile does not cover of the bitmap is background.

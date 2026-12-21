@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.textdetection.internal
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.internal.utils.CancellationAwareCallback
@@ -44,9 +45,10 @@ import java.util.concurrent.TimeUnit
  *
  * The network finds light text on a dark or colored background less well than dark text on a light one when the
  * capture is small, a single character most often, and then finds nothing at all. So a capture with a side under 64
- * pixels is read twice, as it is and with its colors inverted, and the regions of both are reported. One with a
- * side under 24 pixels in which the network finds no region resolves to [TextDetectionOutcome.Unavailable]: even
- * read both ways, it still misses text that small.
+ * pixels is also read with its colors inverted, unless masking a region from the first reading already leaves
+ * only a flat background. The regions of the readings are reported. A capture with a side under 24 pixels in which
+ * the network finds no region resolves to [TextDetectionOutcome.Unavailable]: even read both ways, it still misses
+ * text that small.
  *
  * A failure while loading or running the network is logged to [internalLogger], once, before it resolves to
  * [TextDetectionOutcome.Unavailable]. That is the logger of the SDK core that owns the pipeline, so that the
@@ -143,13 +145,15 @@ internal class DbTextDetector(
             obtainFinder()?.let { readWith(it, bitmap, shouldStop) } ?: TextDetectionOutcome.Unavailable
         }
 
-    // The capture as it is and, when it is small, with its colors inverted too, with the regions of both.
+    // Read both polarities for small captures unless a first-pass mask already removes every visible detail.
     private fun readWith(finder: DbRegionFinder, bitmap: Bitmap, shouldStop: () -> Boolean): TextDetectionOutcome {
         val readings = if (bitmap.isSmall()) AS_IS_AND_INVERTED else AS_IS
-        val found = readings.flatMap { inverted ->
+        val found = mutableListOf<Rect>()
+        for (inverted in readings) {
+            if (inverted && !shouldStop() && finder.hasUniformRemainder(bitmap, found)) break
             val reading = if (shouldStop()) FindResult.Cancelled else finder.findBoxes(bitmap, inverted, shouldStop)
             when (reading) {
-                is FindResult.Completed -> reading.regions
+                is FindResult.Completed -> found.addAll(reading.regions)
                 FindResult.Cancelled -> return TextDetectionOutcome.Unavailable
             }
         }

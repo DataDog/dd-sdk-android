@@ -140,6 +140,60 @@ internal class DbTextDetectorTest {
     }
 
     @Test
+    fun `M skip inversion W detectTextRegions() {a first-pass mask leaves only a flat background}`() {
+        // Given
+        givenBitmapSize(width = 200, height = 30)
+        whenever(mockFinder.hasUniformRemainder(mockBitmap, fakeRegions)) doReturn true
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat((outcomes.single() as TextDetectionOutcome.Detected).regions).isEqualTo(fakeRegions)
+        verify(mockFinder, never()).findBoxes(eq(mockBitmap), eq(true), any())
+    }
+
+    @Test
+    fun `M fail closed and admit a fresh request W detectTextRegions() {timeout during the remainder scan}`() {
+        // Given
+        givenBitmapSize(width = 200, height = 30)
+        whenever(mockFinder.hasUniformRemainder(mockBitmap, fakeRegions)) doAnswer {
+            fakeNowNs += TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS) + 1
+            true
+        }
+        val testedDetector = createDetector(maxInFlight = 1)
+
+        // When
+        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
+        whenever(mockFinder.hasUniformRemainder(mockBitmap, fakeRegions)) doReturn true
+        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes.first()).isSameAs(TextDetectionOutcome.Unavailable)
+        assertThat((outcomes.last() as TextDetectionOutcome.Detected).regions).isEqualTo(fakeRegions)
+        assertThat(outcomes).hasSize(2)
+        verify(mockFinder, never()).findBoxes(eq(mockBitmap), eq(true), any())
+    }
+
+    @Test
+    fun `M fail closed W detectTextRegions() {cancelled during the remainder scan}`() {
+        // Given
+        givenBitmapSize(width = 200, height = 30)
+        var expired = false
+        whenever(mockFinder.hasUniformRemainder(mockBitmap, fakeRegions)) doAnswer {
+            expired = true
+            true
+        }
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, detectionCallback { expired })
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+        verify(mockFinder, never()).findBoxes(eq(mockBitmap), eq(true), any())
+    }
+
+    @Test
     fun `M report the regions of the inverted reading W detectTextRegions() {only it finds any}`() {
         // Given
         givenBitmapSize(width = 200, height = 30)

@@ -280,6 +280,86 @@ internal class DbRegionFinderTest {
         assertThat(fakeInference.rowEndInput).isCloseTo((1f - 0.485f) / 0.229f, offset(0.001f))
     }
 
+    @Test
+    fun `M confirm a flat remainder W hasUniformRemainder() {all variation inside one mask}`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, y ->
+            if (x in 8 until 16 && y in 8 until 16) 0xFF123456.toInt() else 0xFFFFFFFF.toInt()
+        }
+        val fakeMask = Rect(8, 8, 16, 16)
+
+        // When / Then
+        assertThat(testedFinder.hasUniformRemainder(mockBitmap, listOf(fakeMask))).isTrue()
+    }
+
+    @Test
+    fun `M reject visible variation W hasUniformRemainder() {faint pixel at the last corner}`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, y -> if (x == 23 && y == 23) 0x01000000 else 0 }
+        val fakeMask = Rect(8, 8, 16, 16)
+
+        // When / Then
+        assertThat(testedFinder.hasUniformRemainder(mockBitmap, listOf(fakeMask))).isFalse()
+    }
+
+    @Test
+    fun `M inspect the right edge W hasUniformRemainder() {pixel just outside the mask}`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, y -> if (x == 16 && y == 15) 0xFF000000.toInt() else 0 }
+        val fakeMask = Rect(8, 8, 16, 16)
+
+        // When / Then
+        assertThat(testedFinder.hasUniformRemainder(mockBitmap, listOf(fakeMask))).isFalse()
+    }
+
+    @Test
+    fun `M ignore hidden RGB W hasUniformRemainder() {transparent remainder}`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, y -> x * 24 + y }
+        val fakeMask = Rect(8, 8, 16, 16)
+
+        // When / Then
+        assertThat(testedFinder.hasUniformRemainder(mockBitmap, listOf(fakeMask))).isTrue()
+    }
+
+    @Test
+    fun `M reject an empty result W hasUniformRemainder()`() {
+        // When / Then
+        assertThat(testedFinder.hasUniformRemainder(mockBitmap, emptyList())).isFalse()
+    }
+
+    @Test
+    fun `M confirm a complete mask W hasUniformRemainder() {bitmap larger than a tile}`() {
+        // Given
+        givenBitmap(width = 700, height = 32, pixel = 0)
+        val fakeMask = Rect(0, 0, 700, 32)
+
+        // When / Then
+        assertThat(testedFinder.hasUniformRemainder(mockBitmap, listOf(fakeMask))).isTrue()
+    }
+
+    @Test
+    fun `M keep both readings W hasUniformRemainder() {partial mask on a bitmap larger than a tile}`() {
+        // Given
+        givenBitmap(width = TILE_W + 1, height = 32, pixel = 0)
+        val fakeMask = Rect(0, 0, 24, 24)
+
+        // When / Then
+        assertThat(testedFinder.hasUniformRemainder(mockBitmap, listOf(fakeMask))).isFalse()
+    }
+
+    private fun givenPixels(width: Int, height: Int, pixelAt: (Int, Int) -> Int) {
+        givenBitmap(width, height, pixel = 0)
+        whenever(mockBitmap.getPixels(any(), any(), any(), any(), any(), any(), any())) doAnswer {
+            val buffer = it.arguments[0] as IntArray
+            val stride = it.arguments[2] as Int
+            for (y in 0 until height) {
+                for (x in 0 until width) buffer[y * stride + x] = pixelAt(x, y)
+            }
+            Unit
+        }
+    }
+
     private fun regions(result: FindResult): List<Rect> = (result as FindResult.Completed).regions
 
     private fun Rect.coordinates(): List<Int> = listOf(left, top, right, bottom)
