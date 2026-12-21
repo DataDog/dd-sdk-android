@@ -24,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -45,6 +46,8 @@ import java.util.concurrent.TimeUnit
 @ForgeConfiguration(ForgeConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 internal class CompositionProcessingIsolationTest {
+
+    @Mock lateinit var mockOrientationProvider: OrientationProvider
 
     @Test
     fun `M construct another capture W runCompletion() { preceding completion still busy }`(forge: Forge) {
@@ -144,7 +147,7 @@ internal class CompositionProcessingIsolationTest {
         verifyNoInteractions(fakeFixture.mockWriter)
     }
 
-    private class ProcessingFixture(forge: Forge) {
+    private inner class ProcessingFixture(forge: Forge) {
         var fakeNowNs = 0L
         var fakeConstructedCount = 0
         var fakeCompletedCount = 0
@@ -191,6 +194,7 @@ internal class CompositionProcessingIsolationTest {
             val completionQueue = SnapshotCompletionQueue(
                 mockCompletionExecutor,
                 DefaultSnapshotCompletionProcessor(
+                    orientationProvider = mockOrientationProvider,
                     rumContextProvider = mockRumContextProvider,
                     recordWriter = mockWriter,
                     internalLogger = mock(),

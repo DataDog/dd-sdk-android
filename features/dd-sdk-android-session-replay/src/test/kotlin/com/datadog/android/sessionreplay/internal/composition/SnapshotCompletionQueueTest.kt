@@ -27,6 +27,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -55,6 +56,8 @@ import java.util.concurrent.TimeUnit
 @ForgeConfiguration(ForgeConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 internal class SnapshotCompletionQueueTest {
+
+    @Mock lateinit var mockOrientationProvider: OrientationProvider
 
     @Test
     fun `M process completed capture W consume() { generation remains valid }`(forge: Forge) {
@@ -367,6 +370,7 @@ internal class SnapshotCompletionQueueTest {
         }
         val mockResourceDataQueueHandler: DataQueueHandler = mock()
         val testedProcessor = DefaultSnapshotCompletionProcessor(
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mock(),
             internalLogger = mock(),
@@ -395,6 +399,7 @@ internal class SnapshotCompletionQueueTest {
         }
         val mockResourceDataQueueHandler: DataQueueHandler = mock()
         val testedProcessor = DefaultSnapshotCompletionProcessor(
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = stubRumContextProvider,
             recordWriter = mock(),
             internalLogger = mock(),
@@ -430,6 +435,7 @@ internal class SnapshotCompletionQueueTest {
             on { write(any(), any()) } doAnswer { invocation -> invocation.getArgument<() -> Unit>(1).invoke() }
         }
         val testedProcessor = DefaultSnapshotCompletionProcessor(
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
@@ -473,7 +479,7 @@ internal class SnapshotCompletionQueueTest {
             on { write(any(), any()) } doAnswer { invocation -> invocation.getArgument<() -> Unit>(1).invoke() }
         }
         val testedProcessor = DefaultSnapshotCompletionProcessor(
-            orientationProvider = mock(),
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
@@ -536,7 +542,7 @@ internal class SnapshotCompletionQueueTest {
             on { write(any(), any()) } doAnswer { invocation -> invocation.getArgument<() -> Unit>(1).invoke() }
         }
         val testedProcessor = DefaultSnapshotCompletionProcessor(
-            orientationProvider = mock(),
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
@@ -578,6 +584,7 @@ internal class SnapshotCompletionQueueTest {
         val mockRecordWriter: RecordWriter = mock()
         val stubRumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value)
         val testedProcessor = DefaultSnapshotCompletionProcessor(
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = stubRumContextProvider,
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
@@ -629,7 +636,7 @@ internal class SnapshotCompletionQueueTest {
             fakeViewId.toString()
         )
         val testedProcessor = DefaultSnapshotCompletionProcessor(
-            orientationProvider = mock(),
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = stubRumContextProvider,
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
@@ -681,7 +688,7 @@ internal class SnapshotCompletionQueueTest {
             fakeViewId.toString()
         )
         val testedProcessor = DefaultSnapshotCompletionProcessor(
-            orientationProvider = mock(),
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = stubRumContextProvider,
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
@@ -775,6 +782,7 @@ internal class SnapshotCompletionQueueTest {
         val mockRecordWriter = mock<RecordWriter>()
         val mockWireMapper = mock<CapturedTreeWireMapper>()
         val testedProcessor = DefaultSnapshotCompletionProcessor(
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeOtherViewId),
             recordWriter = mockRecordWriter,
             internalLogger = mock(),
@@ -813,6 +821,7 @@ internal class SnapshotCompletionQueueTest {
         val mockRecordWriter = mock<RecordWriter>()
         val mockInternalLogger = mock<InternalLogger>()
         val testedProcessor = DefaultSnapshotCompletionProcessor(
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = mockRumContextProvider(fakeApplicationId, fakeSessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
             internalLogger = mockInternalLogger,
@@ -855,6 +864,7 @@ internal class SnapshotCompletionQueueTest {
         private val fakeClock = FakeClock().apply { this.nowNs = nowNs }
         val fakeCapture = CompletedSnapshotCapture(generation(fakeClock, deadlineNs = deadlineNs), fakeTree.snapshot)
         val testedProcessor = DefaultSnapshotCompletionProcessor(
+            orientationProvider = mockOrientationProvider,
             rumContextProvider = mockRumContextProvider(applicationId, sessionId, fakeTree.scope.value),
             recordWriter = mockRecordWriter,
             internalLogger = mock(),

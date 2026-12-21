@@ -284,6 +284,108 @@ internal class CapturedNativeSnapshotBuilderTest {
         }
     }
 
+    @Test
+    fun `M assemble windows under one synthetic root in order W build()`(
+        @Mock mockOcclusionDetector: CapturedNativeViewOcclusionDetector
+    ) {
+        // Given
+        val fakeFirstIdentity = fakeWindowIdentity
+        val fakeSecondIdentity = fakeFactory.window(fakeWindowIdentity.localId + "-second")
+        val fakeFirstWindow = copiedWindow(fakeFirstIdentity)
+        val fakeSecondWindow = copiedWindow(fakeSecondIdentity)
+        val fakeInput = CapturedNativeSnapshot(
+            fakeGeneration.id,
+            fakeFactory.scope,
+            listOf(fakeFirstWindow, fakeSecondWindow),
+            CapturedViewportSize(300L, 300L)
+        )
+        whenever(mockNativeData.map(any())).thenReturn(CapturedViewMapperResult.None)
+        whenever(mockOcclusionDetector.occludedViews(fakeFirstWindow, fakeGeneration)).thenReturn(booleanArrayOf(false))
+        whenever(
+            mockOcclusionDetector.occludedViews(fakeSecondWindow, fakeGeneration)
+        ).thenReturn(booleanArrayOf(false))
+        val testedBuilder = CapturedNativeSnapshotBuilder(mockOcclusionDetector)
+
+        // When
+        val result = testedBuilder.build(fakeInput, fakeGeneration)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        val root = checkNotNull(snapshot.root)
+        assertThat(root.kind).isEqualTo(CapturedLayerKind.SYNTHETIC_SCREEN_ROOT)
+        assertThat(root.children).containsExactly(
+            CapturedChild.Layer(fakeFirstIdentity),
+            CapturedChild.Layer(fakeSecondIdentity)
+        )
+        assertThat(snapshot.layers.map { it.identity }).containsExactly(fakeFirstIdentity, fakeSecondIdentity)
+        assertThat(snapshot.layers.map { it.kind }).containsOnly(CapturedLayerKind.WINDOW_ROOT)
+        assertThat(DefaultCapturedTreeValidator().validate(snapshot)).isEqualTo(CaptureValidationResult.Valid)
+    }
+
+    @Test
+    fun `M produce a valid mixed tree W build()`(
+        @Mock mockOcclusionDetector: CapturedNativeViewOcclusionDetector,
+        @Mock mockRootData: CapturedViewData,
+        @StringForgery fakeText: String
+    ) {
+        // Given
+        val fakeTextIdentity = fakeFactory.view(fakeWindowIdentity, "text")
+        val fakeTextWireframe = CapturedWireframe.Text(
+            fakeFactory.textWireframe(fakeTextIdentity),
+            fakeContentBounds,
+            text = fakeText,
+            textStyle = CapturedTextStyle("sans-serif", 12L, "#000000FF")
+        )
+        val fakeRoot = copiedWindow(fakeWindowIdentity).views.single().copy(viewData = mockRootData)
+        val fakeChild = fakeRoot.copy(
+            identity = fakeTextIdentity,
+            parentIndex = 0,
+            bounds = fakeContentBounds,
+            viewData = mockNativeData,
+            kind = CapturedLayerKind.NATIVE_VIEW
+        )
+        val fakeWindow = CapturedNativeWindow(fakeDensity, listOf(fakeRoot, fakeChild))
+        val fakeInput = CapturedNativeSnapshot(
+            fakeGeneration.id,
+            fakeFactory.scope,
+            listOf(fakeWindow),
+            CapturedViewportSize(300L, 300L)
+        )
+        whenever(mockRootData.map(any())).thenReturn(CapturedViewMapperResult.None)
+        whenever(mockNativeData.map(any())).thenReturn(CapturedViewMapperResult.Wireframes(fakeTextWireframe))
+        whenever(mockOcclusionDetector.occludedViews(fakeWindow, fakeGeneration))
+            .thenReturn(booleanArrayOf(false, false))
+        val testedBuilder = CapturedNativeSnapshotBuilder(mockOcclusionDetector)
+
+        // When
+        val result = testedBuilder.build(fakeInput, fakeGeneration)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        assertThat(snapshot.wireframes).containsExactly(fakeTextWireframe)
+        assertThat(snapshot.layers.single { it.identity == fakeWindowIdentity }.children)
+            .containsExactly(CapturedChild.Layer(fakeTextIdentity))
+        assertThat(snapshot.layers.single { it.identity == fakeTextIdentity }.children)
+            .containsExactly(CapturedChild.Wireframe(fakeTextWireframe.identity))
+        assertThat(DefaultCapturedTreeValidator().validate(snapshot)).isEqualTo(CaptureValidationResult.Valid)
+    }
+
+    private fun copiedWindow(identity: CapturedIdentity): CapturedNativeWindow = CapturedNativeWindow(
+        fakeDensity,
+        listOf(
+            CapturedNativeView(
+                identity = identity,
+                parentIndex = -1,
+                bounds = CapturedBounds(0L, 0L, 300L, 300L),
+                alpha = 1.0,
+                viewData = mockNativeData,
+                clipToBounds = false,
+                explicitClip = null,
+                childPaddingClip = null
+            )
+        )
+    )
+
     private fun nestedSnapshotInput(depth: Int): CapturedNativeSnapshot {
         var nested: CapturedNativeWindow? = null
         for (level in depth downTo 0) {
