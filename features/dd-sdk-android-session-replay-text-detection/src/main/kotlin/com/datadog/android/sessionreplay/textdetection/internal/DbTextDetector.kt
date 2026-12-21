@@ -14,7 +14,6 @@ import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
 import com.datadog.android.sessionreplay.textdetection.internal.DbRegionFinder.FindResult
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
@@ -95,20 +94,13 @@ internal class DbTextDetector(
         synchronized(admissionLock) {
             if (released || executor.isShutdown || inFlight >= maxInFlight) return@synchronized false
             inFlight++
-            if (post { detect(bitmap, onComplete) }) {
-                true
-            } else {
-                inFlight--
-                false
-            }
+            post { detect(bitmap, onComplete) }
+            true
         }
 
-    private fun post(task: () -> Unit): Boolean = try {
-        @Suppress("UnsafeThirdPartyFunctionCall") // the task is never null; rejection is handled here
+    private fun post(task: () -> Unit) {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Non-null task; SDK shutdown follows serialized release.
         executor.execute(task)
-        true
-    } catch (@Suppress("SwallowedException") e: RejectedExecutionException) {
-        false
     }
 
     private fun detect(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {

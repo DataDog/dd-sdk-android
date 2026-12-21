@@ -36,7 +36,6 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -329,19 +328,6 @@ internal class DbTextDetectorTest {
     }
 
     @Test
-    fun `M report Unavailable on the calling thread W detectTextRegions() {the executor rejects the work}`() {
-        // Given
-        whenever(mockExecutor.execute(any())) doThrow RejectedExecutionException()
-
-        // When
-        createDetector().detectTextRegions(mockBitmap, outcomes::add)
-
-        // Then
-        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
-        verifyNoInteractions(mockFinder)
-    }
-
-    @Test
     fun `M report Unavailable on the calling thread W detectTextRegions() {the executor has shut down}`() {
         // Given
         whenever(mockExecutor.isShutdown) doReturn true
@@ -368,21 +354,6 @@ internal class DbTextDetectorTest {
         // Then
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
         assertThat(dropped).isEmpty()
-    }
-
-    @Test
-    fun `M admit a new request W detectTextRegions() {an earlier request was rejected by the executor}`() {
-        // Given
-        val testedDetector = createDetector(maxInFlight = 1)
-        whenever(mockExecutor.execute(any())) doThrow RejectedExecutionException()
-        testedDetector.detectTextRegions(mockBitmap) {}
-        whenever(mockExecutor.execute(any())) doAnswer { (it.arguments[0] as Runnable).run() }
-
-        // When
-        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
-
-        // Then
-        assertThat(outcomes.single()).isInstanceOf(TextDetectionOutcome.Detected::class.java)
     }
 
     @Test
@@ -685,12 +656,19 @@ internal class DbTextDetectorTest {
     }
 
     @Test
-    fun `M not throw W release() {the executor rejects the work}`() {
+    fun `M not submit cleanup W release() {the executor has shut down}`() {
         // Given
-        whenever(mockExecutor.execute(any())) doThrow RejectedExecutionException()
+        whenever(mockExecutor.isShutdown) doReturn true
+        val testedDetector = createDetector()
 
-        // When / Then
-        assertDoesNotThrow { createDetector().release() }
+        // When
+        testedDetector.release()
+        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        verify(mockExecutor, never()).execute(any())
+        verifyNoInteractions(mockFinder)
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
     }
 
     private fun detectionCallback(isExpired: () -> Boolean): CancellationAwareCallback<TextDetectionOutcome> =

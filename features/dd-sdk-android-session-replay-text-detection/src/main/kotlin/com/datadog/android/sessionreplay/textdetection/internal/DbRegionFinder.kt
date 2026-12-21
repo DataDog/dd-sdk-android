@@ -238,7 +238,6 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
         }
 
         // White when the opaque pixels that a sample of the bitmap finds are dark, or there are none, black otherwise.
-        @Suppress("UnsafeThirdPartyFunctionCall") // The samples lie inside the bitmap.
         fun backgroundOf(bitmap: Bitmap): Int {
             val stepX = maxOf(1, bitmap.width / SAMPLES)
             val stepY = maxOf(1, bitmap.height / SAMPLES)
@@ -246,6 +245,7 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
             var count = 0
             for (y in 0 until bitmap.height step stepY) {
                 for (x in 0 until bitmap.width step stepX) {
+                    @Suppress("UnsafeThirdPartyFunctionCall") // The samples lie inside the bitmap.
                     val pixel = bitmap.getPixel(x, y)
                     if ((pixel ushr ALPHA_SHIFT) >= OPAQUE_ALPHA) {
                         sum += luma(pixel)
