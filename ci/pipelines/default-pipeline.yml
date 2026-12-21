@@ -106,9 +106,8 @@ stages:
 
 # CI IMAGE
 
-ci-image:
+.ci-image-job:
   stage: ci-image
-  when: manual
   except: [ tags, schedules ]
   tags: [ "arch:amd64" ]
   interruptible: false
@@ -116,18 +115,55 @@ ci-image:
     DDSIGN_ID_TOKEN:
       aud: image-integrity
   image: 486234852809.dkr.ecr.us-east-1.amazonaws.com/docker:24.0.4-jammy
+  variables:
+    CI_EMULATOR_API_LEVELS: "23 28 37"
+    CI_IMAGE_REBUILD: "false"
   script:
+    - |
+      if [ "$CI_IMAGE_REBUILD" != "true" ]; then
+        images="$CI_IMAGE_DOCKER"
+        for api in $CI_EMULATOR_API_LEVELS; do
+          images="$images ${CI_EMULATOR_IMAGE_PREFIX}-api${api}"
+        done
+        missing=false
+        for image in $images; do
+          if inspect_output=$(docker buildx imagetools inspect "$image" 2>&1); then
+            echo "Found $image"
+          elif printf '%s\n' "$inspect_output" | grep -q ': not found'; then
+            echo "Missing $image"
+            missing=true
+          else
+            # Never overwrite published images because the registry could not be checked.
+            echo "Skipping the build, cannot check $image: $inspect_output"
+            exit 0
+          fi
+        done
+        if [ "$missing" = false ]; then
+          echo "Images for CURRENT_CI_IMAGE=$CURRENT_CI_IMAGE are published. Run ci-image:rebuild to overwrite them."
+          exit 0
+        fi
+      fi
     - metadata_file=$(mktemp)
     - docker buildx bake --file ci/docker-bake.gitlab.hcl --push --metadata-file "$metadata_file"
     - target_metadata_file=$(mktemp)
     - jq -e '.ci' "$metadata_file" > "$target_metadata_file"
     - ddsign sign "$CI_IMAGE_DOCKER" --docker-metadata-file "$target_metadata_file"
     - |
-      for api in 23 28 37; do
+      for api in $CI_EMULATOR_API_LEVELS; do
         emulator_image="${CI_EMULATOR_IMAGE_PREFIX}-api${api}"
         jq -e --arg target "emulator-api${api}" '.[$target]' "$metadata_file" > "$target_metadata_file"
         ddsign sign "$emulator_image" --docker-metadata-file "$target_metadata_file"
       done
+
+# Builds missing images for CURRENT_CI_IMAGE before the jobs that use them start.
+ci-image:
+  extends: .ci-image-job
+
+ci-image:rebuild:
+  extends: .ci-image-job
+  when: manual
+  variables:
+    CI_IMAGE_REBUILD: "true"
 
 # SECURITY
 
@@ -266,7 +302,9 @@ test:compile-sdk-compatibility:
   tags: [ "arch:amd64" ]
   image: $CI_IMAGE_DOCKER
   stage: test-pyramid
-  needs: []
+  needs:
+    - job: ci-image
+      optional: true
   timeout: 1h
   cache:
     policy: pull
@@ -330,7 +368,9 @@ test-pyramid:api-coverage:
   tags: [ "arch:amd64" ]
   image: $CI_IMAGE_DOCKER
   stage: test-pyramid
-  needs: []
+  needs:
+    - job: ci-image
+      optional: true
   timeout: 1h
   cache:
     policy: pull
@@ -349,7 +389,9 @@ test-pyramid:api-coverage:
     - .base-gradle-cache-job
     - .cpu-memory-intensive-job
   stage: test-pyramid
-  needs: []
+  needs:
+    - job: ci-image
+      optional: true
   tags: [ "kvm:amd64" ]
   image: "${CI_EMULATOR_IMAGE_PREFIX}-api${ANDROID_API}"
   timeout: 1h
