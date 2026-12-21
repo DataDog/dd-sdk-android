@@ -107,7 +107,7 @@ internal class DefaultCapturedTreeWireMapper(
             val wireframe = captured.toWireframeOrNull()
                 ?: return invalidMapping(CaptureValidationErrorCode.UNRESOLVED_PIXEL_RESOURCE, captured.identity)
             val oldWireframe = previousById[captured.identity.wireId]
-            if (oldWireframe != null && oldWireframe::class != wireframe::class) {
+            if (oldWireframe != null && !oldWireframe.hasSameTypeAs(wireframe)) {
                 return invalidMapping(CaptureValidationErrorCode.WIREFRAME_TYPE_CHANGED, captured.identity)
             }
             val clearedStyle = oldWireframe?.shapeStyle() != null && wireframe.shapeStyle() == null
@@ -125,6 +125,15 @@ internal class DefaultCapturedTreeWireMapper(
         return CaptureWireMappingResult.Success(
             mutationData?.let { MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord(current.timestamp, it) }
         )
+    }
+
+    private fun MobileSegment.Wireframe.hasSameTypeAs(other: MobileSegment.Wireframe): Boolean = when (this) {
+        is MobileSegment.Wireframe.ShapeWireframe -> other is MobileSegment.Wireframe.ShapeWireframe
+        is MobileSegment.Wireframe.TextWireframe -> other is MobileSegment.Wireframe.TextWireframe
+        is MobileSegment.Wireframe.ImageWireframe -> other is MobileSegment.Wireframe.ImageWireframe
+        is MobileSegment.Wireframe.PlaceholderWireframe -> other is MobileSegment.Wireframe.PlaceholderWireframe
+        is MobileSegment.Wireframe.WebviewWireframe -> other is MobileSegment.Wireframe.WebviewWireframe
+        is MobileSegment.Wireframe.EmbeddedContentWireframe -> other is MobileSegment.Wireframe.EmbeddedContentWireframe
     }
 }
 
