@@ -13,6 +13,7 @@ import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
 import com.datadog.android.flags.internal.signing.ResponseSigningConfiguration
 import com.datadog.android.flags.internal.signing.ResponseSigningContext
+import com.datadog.android.flags.internal.signing.ResponseSigningSite
 import com.datadog.android.flags.internal.signing.ResponseSigningState
 import com.datadog.android.flags.internal.signing.ResponseSigningTrustRoots
 import com.datadog.android.flags.model.EvaluationContext
@@ -673,7 +674,7 @@ internal class PrecomputedAssignmentsDownloaderTest {
         val signingContext = ResponseSigningContext()
         val signing = ResponseSigningState(
             ResponseSigningConfiguration(ResponseSigningMode.OBSERVE),
-            ResponseSigningTrustRoots.STAGING,
+            { ResponseSigningSite(ResponseSigningTrustRoots.STAGING, "", "") },
             mockInternalLogger,
             context = signingContext,
             elapsedRealtimeMillis = { 0L }
