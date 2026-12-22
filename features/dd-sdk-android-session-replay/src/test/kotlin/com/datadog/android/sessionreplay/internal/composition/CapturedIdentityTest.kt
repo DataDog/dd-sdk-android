@@ -62,6 +62,48 @@ internal class CapturedIdentityTest {
     }
 
     @Test
+    fun `M retain live identities and prune absent nodes W beginCapture()`() {
+        // Given
+        val testedFactory = factory()
+        val root = testedFactory.screenRoot()
+        val window = testedFactory.window(fakeWindowName)
+        val retained = testedFactory.view(window, fakeLocalId)
+        val removed = testedFactory.view(window, fakeLocalId + "-removed")
+        val removedWireframe = testedFactory.shapeWireframe(removed)
+        testedFactory.beginCapture()
+        testedFactory.window(fakeWindowName)
+        testedFactory.view(window, fakeLocalId)
+
+        // When
+        testedFactory.beginCapture()
+        val repeated = testedFactory.view(window, fakeLocalId)
+        val recreated = testedFactory.view(window, fakeLocalId + "-removed")
+
+        // Then
+        assertThat(repeated).isSameAs(retained)
+        assertThat(testedFactory.window(fakeWindowName)).isSameAs(window)
+        assertThat(testedFactory.screenRoot()).isSameAs(root)
+        assertThat(recreated.wireId).isNotEqualTo(removed.wireId)
+        assertThat(testedFactory.shapeWireframe(recreated).wireId).isNotEqualTo(removedWireframe.wireId)
+    }
+
+    @Test
+    fun `M prune identities after abandoned attempts W beginCapture()`() {
+        // Given
+        val testedFactory = factory()
+        val window = testedFactory.window(fakeWindowName)
+        val removed = testedFactory.view(window, fakeLocalId)
+        testedFactory.beginCapture()
+
+        // When
+        testedFactory.beginCapture()
+        val recreated = testedFactory.view(testedFactory.window(fakeWindowName), fakeLocalId)
+
+        // Then
+        assertThat(recreated.wireId).isNotEqualTo(removed.wireId)
+    }
+
+    @Test
     fun `M allocate new identity W window() { separate factories }`(
         @StringForgery fakeWindowId: String
     ) {

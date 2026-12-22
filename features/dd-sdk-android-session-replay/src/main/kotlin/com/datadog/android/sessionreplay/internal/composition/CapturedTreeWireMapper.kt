@@ -25,4 +25,15 @@ internal interface CapturedTreeWireMapper {
         mutation: CapturedMutationSet,
         base: CapturedFullSnapshot
     ): CaptureWireMappingResult<MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord>
+
+    /**
+     * Diffs [previous] and [current]'s flat wireframe lists - independently of, and in addition
+     * to, [mapMutation]'s layer-only diff - and returns a ready-to-write mutation record for
+     * whatever wireframe content actually changed, or a successful null when nothing changed.
+     * Invalid wireframes require a full snapshot even when the layer-only diff is valid.
+     */
+    fun mapWireframeMutation(
+        previous: CapturedFullSnapshot,
+        current: CapturedFullSnapshot
+    ): CaptureWireMappingResult<MobileSegment.MobileRecord.MobileIncrementalSnapshotRecord?>
 }

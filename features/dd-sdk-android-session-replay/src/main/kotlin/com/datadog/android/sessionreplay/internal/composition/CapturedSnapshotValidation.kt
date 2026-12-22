@@ -34,6 +34,15 @@ internal class CapturedSnapshotValidation(
     // DANGLING_WIREFRAME_REFERENCE for wireframes this validation pass has no definition for.
     private val referencedUnknownWireframes = mutableMapOf<Long, CapturedIdentity>()
 
+    fun validateWireframes(): CaptureValidationResult {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Local identity lists contain only SDK-owned values.
+        val identities = listOfNotNull(snapshot.root?.identity) + snapshot.layers.map { it.identity } +
+            snapshot.wireframes.map { it.identity }
+        validateIdentityDefinitions(identities)
+        snapshot.wireframes.forEach { validateWireframe(it) }
+        return failures.toValidationResult()
+    }
+
     fun validate(): CaptureValidationResult {
         val root = snapshot.root ?: return missingRootResult()
         validateRoot(root)

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -47,6 +48,74 @@ internal class MutationResolverTest {
     @BeforeEach
     fun `set up`() {
         testedMutationResolver = MutationResolver(mockInternalLogger)
+    }
+
+    @Test
+    fun `M preserve added placeholder identity W resolveMutations()`(forge: Forge) {
+        // Given
+        val fakePrevious = forge.getForgery<MobileSegment.Wireframe.ShapeWireframe>()
+        val fakeAdded = forge.getForgery<MobileSegment.Wireframe.PlaceholderWireframe>()
+            .copy(id = fakePrevious.id xor 1L)
+
+        // When
+        val result = testedMutationResolver.resolveMutations(listOf(fakePrevious), listOf(fakePrevious, fakeAdded))
+
+        // Then
+        assertThat(result).isEqualTo(
+            MobileSegment.MobileIncrementalData.MobileMutationData(
+                adds = listOf(MobileSegment.Add(fakePrevious.id, fakeAdded)),
+                removes = emptyList(),
+                updates = emptyList()
+            )
+        )
+    }
+
+    @ParameterizedTest
+    @CsvSource("false,false", "false,true", "true,true")
+    fun `M serialize optional property updates W resolveMutations() { properties are not cleared }`(
+        fakeHadProperties: Boolean,
+        fakeHasProperties: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        val fakeOldStyle = MobileSegment.ShapeStyle(backgroundColor = forge.aStringMatching("#[0-9a-f]{8}"))
+        val fakeBorder = MobileSegment.ShapeBorder(forge.aStringMatching("#[0-9a-f]{8}"), 1L)
+        val fakePreviousStyle = fakeOldStyle.takeIf { fakeHadProperties }
+        val fakeCurrentStyle = fakeOldStyle.copy(opacity = 0.5).takeIf { fakeHasProperties }
+        val fakePreviousBorder = fakeBorder.takeIf { fakeHadProperties }
+        val fakeCurrentBorder = fakeBorder.copy(width = 2L).takeIf { fakeHasProperties }
+        val fakeShape = forge.getForgery<MobileSegment.Wireframe.ShapeWireframe>()
+        val fakeText = forge.getForgery<MobileSegment.Wireframe.TextWireframe>()
+        val fakeImage = forge.getForgery<MobileSegment.Wireframe.ImageWireframe>()
+        val fakeWebView = forge.getForgery<MobileSegment.Wireframe.WebviewWireframe>().copy(isVisible = true)
+        val fakePairs = listOf(
+            fakeShape.copy(shapeStyle = fakePreviousStyle, border = fakePreviousBorder) to
+                fakeShape.copy(shapeStyle = fakeCurrentStyle, border = fakeCurrentBorder),
+            fakeText.copy(shapeStyle = fakePreviousStyle, border = fakePreviousBorder) to
+                fakeText.copy(shapeStyle = fakeCurrentStyle, border = fakeCurrentBorder),
+            fakeImage.copy(shapeStyle = fakePreviousStyle, border = fakePreviousBorder) to
+                fakeImage.copy(shapeStyle = fakeCurrentStyle, border = fakeCurrentBorder),
+            fakeWebView.copy(shapeStyle = fakePreviousStyle, border = fakePreviousBorder) to
+                fakeWebView.copy(shapeStyle = fakeCurrentStyle, border = fakeCurrentBorder)
+        )
+
+        fakePairs.forEach { (fakePrevious, fakeCurrent) ->
+            // When
+            val result = testedMutationResolver.resolveMutations(listOf(fakePrevious), listOf(fakeCurrent))
+
+            // Then
+            if (fakeHasProperties) {
+                val fakeMutation = checkNotNull(result)
+                val fakeUpdate = fakeMutation.updates.single().toJson().asJsonObject
+                assertThat(fakeUpdate.get("id").asLong).isEqualTo(fakePrevious.id())
+                assertThat(fakeUpdate.getAsJsonObject("shapeStyle").get("opacity").asDouble).isEqualTo(0.5)
+                assertThat(fakeUpdate.getAsJsonObject("border").get("width").asLong).isEqualTo(2L)
+                assertThat(fakeMutation.adds).isEmpty()
+                assertThat(fakeMutation.removes).isEmpty()
+            } else {
+                assertThat(result).isNull()
+            }
+        }
     }
 
     // region adds mutations
