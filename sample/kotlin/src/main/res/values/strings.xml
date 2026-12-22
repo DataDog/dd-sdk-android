@@ -115,7 +115,7 @@
     <string name="webview_show">Show</string>
     <string name="webview_hide">Hide</string>
     <string name="webview_page_playground">Playground</string>
-    <string name="webview_page_shopist">Shopist (JS Profiling)</string>
+    <string name="webview_page_js_profiling">JS Profiling</string>
 
     <string-array name="log_levels">
         <item>💬 Verbose</item>

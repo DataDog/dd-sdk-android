@@ -5,6 +5,7 @@
  */
 package com.datadog.android.sample.webview
 
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import com.datadog.android.sample.BuildConfig
@@ -13,7 +14,7 @@ import com.datadog.android.vendor.sample.LocalServer
 
 internal enum class WebPage(@StringRes val labelResId: Int) {
     PLAYGROUND(R.string.webview_page_playground),
-    SHOPIST(R.string.webview_page_shopist)
+    JS_PROFILING(R.string.webview_page_js_profiling)
 }
 
 internal class WebViewModel(
@@ -29,21 +30,19 @@ internal class WebViewModel(
     val url: String
         get() = when (selectedPage) {
             WebPage.PLAYGROUND -> localServer.getUrl()
-            WebPage.SHOPIST -> SHOPIST_URL
+            WebPage.JS_PROFILING -> buildRumUrl(localServer.profilingUrl())
         }
 
     fun selectPage(page: WebPage) {
         selectedPage = page
-        if (isResumed && page == WebPage.PLAYGROUND) {
+        if (isResumed) {
             ensureLocalServerStarted()
         }
     }
 
     fun onResume() {
         isResumed = true
-        if (selectedPage == WebPage.PLAYGROUND) {
-            ensureLocalServerStarted()
-        }
+        ensureLocalServerStarted()
     }
 
     fun onPause() {
@@ -61,18 +60,18 @@ internal class WebViewModel(
         return when (selectedPage) {
             WebPage.PLAYGROUND ->
                 candidateUrl == localServer.getUrl() || candidateUrl.startsWith(PLAYGROUND_BASE_URL)
-            WebPage.SHOPIST -> candidateUrl.startsWith(SHOPIST_URL)
+            WebPage.JS_PROFILING -> {
+                val profilingUrl = localServer.profilingUrl()
+                candidateUrl == profilingUrl ||
+                    candidateUrl.startsWith("$profilingUrl?") ||
+                    candidateUrl.startsWith("$profilingUrl/")
+            }
         }
     }
 
     private fun ensureLocalServerStarted() {
         if (!isLocalServerRunning) {
-            localServer.start(
-                PLAYGROUND_BASE_URL +
-                    "?client_token=${BuildConfig.DD_CLIENT_TOKEN}" +
-                    "&application_id=${BuildConfig.DD_RUM_APPLICATION_ID}" +
-                    "&site=${BROWSER_SITE}"
-            )
+            localServer.start(buildRumUrl(PLAYGROUND_BASE_URL))
             isLocalServerRunning = true
         }
     }
@@ -84,11 +83,20 @@ internal class WebViewModel(
         }
     }
 
+    private fun buildRumUrl(baseUrl: String): String {
+        return Uri.parse(baseUrl)
+            .buildUpon()
+            .appendQueryParameter(QUERY_CLIENT_TOKEN, BuildConfig.DD_CLIENT_TOKEN)
+            .appendQueryParameter(QUERY_APPLICATION_ID, BuildConfig.DD_RUM_APPLICATION_ID)
+            .appendQueryParameter(QUERY_SITE, BROWSER_SITE)
+            .build()
+            .toString()
+    }
+
     private companion object {
         const val PLAYGROUND_BASE_URL = "https://datadoghq.dev/browser-sdk-test-playground/"
-
-        // Use shopist.io without www: Shopist's RUM config keys on window.location.host
-        // and sets profilingSampleRate: 100 specifically for "shopist.io".
-        const val SHOPIST_URL = "https://shopist.io/"
+        const val QUERY_CLIENT_TOKEN = "client_token"
+        const val QUERY_APPLICATION_ID = "application_id"
+        const val QUERY_SITE = "site"
     }
 }

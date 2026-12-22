@@ -20,12 +20,18 @@ import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.trace.Trace
 import com.datadog.android.trace.TraceConfiguration
 import com.datadog.android.trace.opentelemetry.OtelTracerProvider
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.withCharset
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.netty.NettyApplicationEngine
 import io.ktor.server.response.respondRedirect
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Routing
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.sse.SSE
@@ -47,13 +53,22 @@ public class LocalServer {
 
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
+    private lateinit var appContext: Context
+
     private lateinit var logger: Logger
+
+    private val profilingHtml: String by lazy {
+        appContext.resources.openRawResource(R.raw.profiling).bufferedReader(Charsets.UTF_8).use {
+            it.readText()
+        }
+    }
 
     /**
      * Initialise the server.
      * @param context the application context
      */
     fun init(context: Context) {
+        appContext = context.applicationContext
         Datadog.setVerbosity(Log.VERBOSE)
         val configuration = Configuration.Builder(
             clientToken = BuildConfig.DD_CLIENT_TOKEN,
@@ -126,6 +141,7 @@ public class LocalServer {
                         send(ServerSentEvent(data = sseEvent.toJson()))
                     }
                 }
+                registerProfilingRoutes()
             }
         }.start(wait = false)
     }
@@ -157,6 +173,32 @@ public class LocalServer {
         return LOCAL_URL + SSE_PATH
     }
 
+    /**
+     * Returns the URL to this local server for the static JS profiling playground page.
+     * @return the url
+     */
+    fun profilingUrl(): String {
+        return LOCAL_URL + PROFILING_PATH
+    }
+
+    private fun Routing.registerProfilingRoutes() {
+        get(PROFILING_PATH) {
+            call.respondProfilingPage()
+        }
+        get("$PROFILING_PATH/{...}") {
+            call.respondProfilingPage()
+        }
+    }
+
+    private suspend fun ApplicationCall.respondProfilingPage() {
+        response.headers.append(DOCUMENT_POLICY_HEADER, JS_PROFILING_POLICY)
+        respondText(
+            text = profilingHtml,
+            contentType = ContentType.Text.Html.withCharset(Charsets.UTF_8),
+            status = HttpStatusCode.OK
+        )
+    }
+
     companion object {
 
         private const val SERVICE_NAME = "com.datadog.android.vendor.sample"
@@ -166,7 +208,10 @@ public class LocalServer {
         private const val PORT = 8080
         private const val GET_PATH = "/page"
         private const val SSE_PATH = "/events"
+        private const val PROFILING_PATH = "/profiling"
         private const val LOCAL_URL = "http://$HOST:$PORT"
+        private const val DOCUMENT_POLICY_HEADER = "Document-Policy"
+        private const val JS_PROFILING_POLICY = "js-profiling"
 
         private const val SHUTDOWN_MS = 500L
         private const val STOP_TIMEOUT_MS = 1500L
