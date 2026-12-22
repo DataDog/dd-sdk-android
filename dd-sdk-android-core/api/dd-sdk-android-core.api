@@ -84,6 +84,14 @@ public final class com/datadog/android/_InternalProxy {
 
 public final class com/datadog/android/_InternalProxy$Companion {
 	public final fun allowClearTextHttp (Lcom/datadog/android/core/configuration/Configuration$Builder;)Lcom/datadog/android/core/configuration/Configuration$Builder;
+	public final fun readLastUsedRemoteConfiguration (Landroid/content/Context;Ljava/lang/String;)Lcom/datadog/android/_InternalProxy$_RemoteConfigurationSnapshot;
+	public final fun setRemoteConfigurationStoreOnly (Lcom/datadog/android/core/configuration/Configuration$Builder;Z)Lcom/datadog/android/core/configuration/Configuration$Builder;
+}
+
+public final class com/datadog/android/_InternalProxy$_RemoteConfigurationSnapshot {
+	public final fun getDocument ()Ljava/lang/String;
+	public final fun getRemoteConfigurationId ()Ljava/lang/String;
+	public final fun getSite ()Ljava/lang/String;
 }
 
 public final class com/datadog/android/_InternalProxy$_TelemetryProxy {
@@ -1095,19 +1103,21 @@ public final class com/datadog/android/core/internal/remote/model/RemoteConfigur
 public final class com/datadog/android/core/internal/remote/model/RemoteConfiguration$Profiling {
 	public static final field Companion Lcom/datadog/android/core/internal/remote/model/RemoteConfiguration$Profiling$Companion;
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Boolean;)V
-	public synthetic fun <init> (Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Boolean;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Boolean;Ljava/lang/Boolean;)V
+	public synthetic fun <init> (Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Boolean;Ljava/lang/Boolean;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/Number;
 	public final fun component2 ()Ljava/lang/Number;
 	public final fun component3 ()Ljava/lang/Boolean;
-	public final fun copy (Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Boolean;)Lcom/datadog/android/core/internal/remote/model/RemoteConfiguration$Profiling;
-	public static synthetic fun copy$default (Lcom/datadog/android/core/internal/remote/model/RemoteConfiguration$Profiling;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Boolean;ILjava/lang/Object;)Lcom/datadog/android/core/internal/remote/model/RemoteConfiguration$Profiling;
+	public final fun component4 ()Ljava/lang/Boolean;
+	public final fun copy (Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Boolean;Ljava/lang/Boolean;)Lcom/datadog/android/core/internal/remote/model/RemoteConfiguration$Profiling;
+	public static synthetic fun copy$default (Lcom/datadog/android/core/internal/remote/model/RemoteConfiguration$Profiling;Ljava/lang/Number;Ljava/lang/Number;Ljava/lang/Boolean;Ljava/lang/Boolean;ILjava/lang/Object;)Lcom/datadog/android/core/internal/remote/model/RemoteConfiguration$Profiling;
 	public fun equals (Ljava/lang/Object;)Z
 	public static final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/core/internal/remote/model/RemoteConfiguration$Profiling;
 	public static final fun fromJsonObject (Lcom/google/gson/JsonObject;)Lcom/datadog/android/core/internal/remote/model/RemoteConfiguration$Profiling;
 	public final fun getAnrTriggerEnabled ()Ljava/lang/Boolean;
 	public final fun getApplicationLaunchSampleRate ()Ljava/lang/Number;
 	public final fun getContinuousSampleRate ()Ljava/lang/Number;
+	public final fun getOomTriggerEnabled ()Ljava/lang/Boolean;
 	public fun hashCode ()I
 	public final fun toJson ()Lcom/google/gson/JsonElement;
 	public fun toString ()Ljava/lang/String;

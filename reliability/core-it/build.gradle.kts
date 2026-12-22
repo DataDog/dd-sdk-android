@@ -5,6 +5,7 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.java17
 
 plugins {
@@ -14,12 +15,13 @@ plugins {
 
     // Analysis tools
     id("ktlint")
+    id("detekt-common")
     id("test-pyramid-api-usage")
 }
 
 android {
 
-    compileSdk = AndroidConfig.TARGET_SDK
+    configureCompileSdk()
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
     namespace = "com.datadog.android.core.integration"
 

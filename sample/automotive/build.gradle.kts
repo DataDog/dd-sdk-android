@@ -5,6 +5,7 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.configureFlavorForAutoApp
 import com.datadog.gradle.config.java17
 import com.datadog.gradle.config.taskConfig
@@ -20,7 +21,7 @@ plugins {
 }
 
 android {
-    compileSdk = AndroidConfig.TARGET_SDK
+    configureCompileSdk()
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     defaultConfig {

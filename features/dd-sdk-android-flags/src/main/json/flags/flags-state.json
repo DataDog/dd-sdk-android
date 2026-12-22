@@ -17,6 +17,7 @@
     "observeFullEvaluationData": { "type": "boolean" },
     "assignmentAuthorized": { "type": "boolean" },
     "backendScope": { "type": "string" },
+    "responseSigningCacheScope": { "type": "string" },
     "obfuscated": { "type": "boolean" },
     "obfuscation": {
       "type": "object",

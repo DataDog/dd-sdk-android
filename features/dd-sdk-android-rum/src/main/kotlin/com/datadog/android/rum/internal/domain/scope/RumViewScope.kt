@@ -17,7 +17,6 @@ import com.datadog.android.api.storage.EventType
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.internal.utils.DdTagsUtils
-import com.datadog.android.internal.attributes.LocalAttribute
 import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.heatmaps.HeatmapIdentifierRegistry
 import com.datadog.android.internal.profiling.ProfilerEvent
@@ -26,6 +25,7 @@ import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.internal.rum.RumViewType
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
+import com.datadog.android.internal.utils.isOrIsCausedByOutOfMemoryError
 import com.datadog.android.internal.utils.loggableStackTrace
 import com.datadog.android.rum.RumActionType
 import com.datadog.android.rum.RumAttributes
@@ -53,6 +53,8 @@ import com.datadog.android.rum.internal.metric.networksettled.NetworkSettledMetr
 import com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener
 import com.datadog.android.rum.internal.monitor.StorageEvent
 import com.datadog.android.rum.internal.profiling.isProfilerRunning
+import com.datadog.android.rum.internal.profiling.isProfilingOomTriggerRegistered
+import com.datadog.android.rum.internal.profiling.resolveOomErrorProfilingStatus
 import com.datadog.android.rum.internal.profiling.resolveProfilingQuotaReason
 import com.datadog.android.rum.internal.toError
 import com.datadog.android.rum.internal.toLongTask
@@ -82,6 +84,7 @@ internal open class RumViewScope(
     internal val key: RumScopeKey,
     eventTime: Time,
     initialAttributes: Map<String, Any?>,
+    internal val instrumentationType: ViewScopeInstrumentationType?,
     private val viewChangedListener: RumViewChangedListener?,
     internal val firstPartyHostHeaderTypeResolver: FirstPartyHostHeaderTypeResolver,
     internal val cpuVitalMonitor: VitalMonitor,
@@ -157,8 +160,9 @@ internal open class RumViewScope(
 
     // region Vitals Fields
 
+    @Volatile
     private var cpuTicks: Double? = null
-    internal var cpuVitalListener: VitalListener = object : VitalListener {
+    internal val cpuVitalListener: VitalListener = object : VitalListener {
         private var initialTickCount: Double = Double.NaN
         override fun onVitalUpdate(info: VitalInfo) {
             // The CPU Ticks will always grow, as it's the total ticks since the app started
@@ -171,16 +175,18 @@ internal open class RumViewScope(
         }
     }
 
+    @Volatile
     private var lastMemoryInfo: VitalInfo? = null
-    internal var memoryVitalListener: VitalListener = object : VitalListener {
+    internal val memoryVitalListener: VitalListener = object : VitalListener {
         override fun onVitalUpdate(info: VitalInfo) {
             lastMemoryInfo = info
             insightsCollector.onMemoryVital(lastMemoryInfo?.meanValue)
         }
     }
 
+    @Volatile
     private var lastFrameRateInfo: VitalInfo? = null
-    internal var frameRateVitalListener: VitalListener = object : VitalListener {
+    internal val frameRateVitalListener: VitalListener = object : VitalListener {
         override fun onVitalUpdate(info: VitalInfo) {
             lastFrameRateInfo = info
         }
@@ -695,6 +701,19 @@ internal open class RumViewScope(
         delegateEventToChildren(event, datadogContext, writeScope, writer)
         if (stopped) return
 
+        val previousResourceScope = activeResourceScopes[event.key]
+        if (previousResourceScope != null) {
+            // the previous scope will never be stopped, so it would keep the view pending forever
+            (previousResourceScope as? RumResourceScope)?.let {
+                networkSettledMetricResolver.resourceWasDropped(it.resourceId)
+            }
+            pendingResourceCount--
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { DUPLICATE_RESOURCE_KEY_WARNING.format(Locale.US, event.url) }
+            )
+        }
         activeResourceScopes[event.key] = RumResourceScope.fromEvent(
             parentScope = this,
             sdkCore = sdkCore,
@@ -752,21 +771,24 @@ internal open class RumViewScope(
         )
 
         val errorId = UUID.randomUUID().toString()
+        val isOomError = event.throwable.isOrIsCausedByOutOfMemoryError()
         // region profiling
-        var profilingStatus: ErrorEvent.Profiling? = null
         // Fatal ANR comes from last session, in this case we don't attach it to Profiling Event.
         // TODO RUM-15344: address non-fatal ANR over Android API 30
-        if (!isFatal) {
-            profilingStatus = if (isTriggeredByProfiling) {
-                resolveErrorProfilingStatus(datadogContext)
-                    ?: ErrorEvent.Profiling(
-                        status = ErrorEvent.ProfilingStatus.RUNNING
-                    )
-            } else if (event.throwable is ANRException) {
-                resolveErrorProfilingStatus(datadogContext)
-            } else {
-                null
-            }
+        val profilingStatus = when {
+            isOomError && datadogContext.isProfilingOomTriggerRegistered() ->
+                datadogContext.resolveOomErrorProfilingStatus(sessionId)
+
+            isFatal -> null
+
+            isTriggeredByProfiling -> resolveErrorProfilingStatus(datadogContext)
+                ?: ErrorEvent.Profiling(
+                    status = ErrorEvent.ProfilingStatus.RUNNING
+                )
+
+            event.throwable is ANRException -> resolveErrorProfilingStatus(datadogContext)
+
+            else -> null
         }
         // end region
 
@@ -930,6 +952,23 @@ internal open class RumViewScope(
             errorCount++
             crashCount++
             sendViewUpdate(event, datadogContext, writeScope, writer, eventType)
+            // Best-effort signal: for fatal crashes there is no onSuccess callback
+            // (the app is crashing), so we send the signal immediately after
+            // submitting the write.
+            if (isOomError) {
+                sdkCore.getFeature(Feature.PROFILING_FEATURE_NAME)?.sendEvent(
+                    ProfilerEvent.RumOomErrorEvent(
+                        id = errorId,
+                        timestamp = event.eventTime.timestamp + serverTimeOffsetInMs,
+                        rumContext = ProfilingRumContext(
+                            applicationId = rumContext.applicationId,
+                            sessionId = rumContext.sessionId,
+                            viewId = rumContext.viewId,
+                            viewName = rumContext.viewName
+                        )
+                    )
+                )
+            }
         } else {
             pendingErrorCount++
         }
@@ -1724,6 +1763,7 @@ internal open class RumViewScope(
             RumViewInfo(
                 key = key,
                 attributes = viewAttributes.toMap(),
+                instrumentationType = instrumentationType,
                 isActive = isActive()
             )
         )
@@ -1844,6 +1884,9 @@ internal open class RumViewScope(
         internal const val ACTION_DROPPED_WARNING = "RUM Action (%s on %s) was dropped, because" +
             " another action is still active for the same view"
 
+        internal const val DUPLICATE_RESOURCE_KEY_WARNING = "RUM Resource (%s) was started with a key" +
+            " already used by an active resource. The previous resource was dropped."
+
         internal val FROZEN_FRAME_THRESHOLD_NS = TimeUnit.MILLISECONDS.toNanos(700)
         internal const val SLOW_RENDERED_THRESHOLD_FPS = 55
         internal const val ZERO_DURATION_WARNING_MESSAGE = "The computed duration for the " +
@@ -1889,7 +1932,7 @@ internal open class RumViewScope(
             val viewEndedMetricDispatcher = ViewEndedMetricDispatcher(
                 viewType = viewType,
                 internalLogger = sdkCore.internalLogger,
-                instrumentationType = event.tryResolveInstrumentationType()
+                instrumentationType = event.instrumentationType
             )
 
             return RumViewScope(
@@ -1899,11 +1942,12 @@ internal open class RumViewScope(
                 event.key,
                 event.eventTime,
                 event.attributes,
-                viewChangedListener,
-                firstPartyHostHeaderTypeResolver,
-                cpuVitalMonitor,
-                memoryVitalMonitor,
-                frameRateVitalMonitor,
+                instrumentationType = event.instrumentationType,
+                viewChangedListener = viewChangedListener,
+                firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
+                cpuVitalMonitor = cpuVitalMonitor,
+                memoryVitalMonitor = memoryVitalMonitor,
+                frameRateVitalMonitor = frameRateVitalMonitor,
                 type = viewType,
                 trackFrustrations = trackFrustrations,
                 sampleRate = sampleRate,
@@ -1940,6 +1984,7 @@ internal open class RumViewScope(
                 eventTime = newEventTime,
                 // note: we carry added view attributes as well.
                 initialAttributes = existing.viewAttributes.toMap(),
+                instrumentationType = existing.instrumentationType,
                 viewChangedListener = existing.viewChangedListener,
                 firstPartyHostHeaderTypeResolver = existing.firstPartyHostHeaderTypeResolver,
                 cpuVitalMonitor = existing.cpuVitalMonitor,
@@ -1977,18 +2022,6 @@ internal open class RumViewScope(
                 max = maxValue,
                 average = meanValue
             )
-        }
-
-        private fun RumRawEvent.StartView.tryResolveInstrumentationType(): ViewScopeInstrumentationType? {
-            // First check for cross-platform string attribute (highest priority)
-            val crossPlatformType = attributes[RumAttributes.INTERNAL_INSTRUMENTATION_TYPE] as? String
-            if (!crossPlatformType.isNullOrBlank()) {
-                return ViewScopeInstrumentationType.Custom.create(crossPlatformType)
-            }
-
-            // Fall back to native enum-based instrumentation type
-            return attributes[LocalAttribute.Key.VIEW_SCOPE_INSTRUMENTATION_TYPE.toString()]
-                as? ViewScopeInstrumentationType
         }
 
         /**

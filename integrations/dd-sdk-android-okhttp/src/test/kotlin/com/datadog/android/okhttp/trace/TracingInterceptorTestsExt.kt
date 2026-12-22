@@ -5,7 +5,9 @@
  */
 package com.datadog.android.okhttp.trace
 
+import com.datadog.android.core.internal.net.DefaultFirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.sampling.Sampler
+import com.datadog.android.trace.TracingHeaderType
 import com.datadog.android.trace.api.propagation.DatadogPropagation
 import com.datadog.android.trace.api.span.DatadogSpan
 import com.datadog.android.trace.api.span.DatadogSpanBuilder
@@ -14,6 +16,7 @@ import com.datadog.android.trace.api.trace.DatadogTraceId
 import com.datadog.android.trace.api.tracer.DatadogTracer
 import com.datadog.android.trace.internal.fromHex
 import fr.xgouchet.elmyr.Forge
+import okhttp3.HttpUrl
 import okhttp3.Request
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
@@ -57,6 +60,17 @@ internal fun DatadogPropagation.wheneverInjectCalledPassContextToHeaders(
     }
         .whenever(this)
         .inject(any<DatadogSpanContext>(), any<Request.Builder>(), any())
+}
+
+/**
+ * Drops the hosts that a first-party host resolver would match for [url] (same host or a parent
+ * domain, case-insensitively). Independently forged hosts can match by chance (e.g. `D.E` matches
+ * `a.d.e`), so use this when [url] must stay unknown to the interceptor's local traced hosts.
+ */
+internal fun Map<String, Set<TracingHeaderType>>.withoutHostsMatching(
+    url: HttpUrl
+): Map<String, Set<TracingHeaderType>> = filterKeys { host ->
+    !DefaultFirstPartyHostHeaderTypeResolver(mapOf(host to emptySet())).isFirstPartyUrl(url)
 }
 
 internal fun Forge.aDatadogTraceId(

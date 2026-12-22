@@ -56,6 +56,7 @@ dependencies {
     implementation(libs.androidXComposeMaterial)
     implementation(libs.androidXComposeNavigation)
 
+    testImplementation(testFixtures(project(":dd-sdk-android-core")))
     testImplementation(project(":tools:unit")) {
         attributes {
             attribute(

@@ -19,5 +19,6 @@ internal data class FlagsStateEntry(
     // True when the flags were received with an assignment token; null for entries written before the marker.
     val assignmentAuthorized: Boolean? = null,
     // The backend configuration that fetched the flags (see BackendScope); null for entries written before it.
-    val backendScope: String? = null
+    val backendScope: String? = null,
+    val responseSigningCacheScope: String? = null
 )

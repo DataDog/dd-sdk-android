@@ -11,7 +11,9 @@ import android.graphics.Path
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.NinePatchDrawable
 import android.view.View
+import android.widget.EditText
 import android.widget.TextView
 import androidx.annotation.UiThread
 import androidx.annotation.VisibleForTesting
@@ -27,6 +29,7 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ImageWireframeHelper
 import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
 import java.util.Locale
+import kotlin.math.roundToLong
 
 // This should not have a callback but it should just create a placeholder for resourceResolver
 // The resourceResolver dependency should be removed from here
@@ -208,7 +211,12 @@ internal class DefaultImageWireframeHelper(
         customResourceIdCacheKey: String?
     ): MobileSegment.Wireframe? {
         val id = viewIdentifierResolver.resolveChildUniqueIdentifier(view, prefix + currentWireframeIndex)
-        val drawableProperties = resolveDrawableProperties(
+        val insetBackground = if (imagePrivacy != ImagePrivacy.MASK_ALL && !usePIIPlaceholder) {
+            resolveInsetTextFieldBackground(view, drawable)
+        } else {
+            null
+        }
+        val drawableProperties = insetBackground ?: resolveDrawableProperties(
             view = view,
             drawable = drawable,
             width = width,
@@ -234,16 +242,20 @@ internal class DefaultImageWireframeHelper(
         val displayMetrics = resources.displayMetrics
 
         val density = displayMetrics.density
-        val drawableWidthDp = drawableProperties.drawableWidth.densityNormalized(density).toLong()
-        val drawableHeightDp = drawableProperties.drawableHeight.densityNormalized(density).toLong()
+        val bounds = insetBackground?.resolveInsetBounds(view, x, y, density) ?: GlobalBounds(
+            x,
+            y,
+            drawableProperties.drawableWidth.densityNormalized(density).toLong(),
+            drawableProperties.drawableHeight.densityNormalized(density).toLong()
+        )
 
         if (imagePrivacy == ImagePrivacy.MASK_ALL) {
             return createContentPlaceholderWireframe(
                 id = id,
                 x = x,
                 y = y,
-                width = drawableWidthDp,
-                height = drawableHeightDp,
+                width = bounds.width,
+                height = bounds.height,
                 label = MASK_ALL_CONTENT_LABEL,
                 clipping = clipping
             )
@@ -255,8 +267,8 @@ internal class DefaultImageWireframeHelper(
                 id = id,
                 x = x,
                 y = y,
-                width = drawableWidthDp,
-                height = drawableHeightDp,
+                width = bounds.width,
+                height = bounds.height,
                 label = MASK_CONTEXTUAL_CONTENT_LABEL,
                 clipping = clipping
             )
@@ -265,10 +277,10 @@ internal class DefaultImageWireframeHelper(
         val imageWireframe =
             MobileSegment.Wireframe.ImageWireframe(
                 id = id,
-                x,
-                y,
-                width = drawableWidthDp,
-                height = drawableHeightDp,
+                x = bounds.x,
+                y = bounds.y,
+                width = bounds.width,
+                height = bounds.height,
                 shapeStyle = shapeStyle,
                 border = border,
                 clip = clipping,
@@ -277,14 +289,18 @@ internal class DefaultImageWireframeHelper(
 
         asyncJobStatusCallback.jobStarted()
 
+        val underlineCopier = createUnderlineCopier(insetBackground?.drawable, drawable, drawableCopier)
         resourceResolver.resolveResourceIdFromDrawable(
             resources = resources,
             displayMetrics = displayMetrics,
             originalDrawable = drawableProperties.drawable,
-            drawableCopier = drawableCopier,
-            drawableWidth = width,
-            drawableHeight = height,
-            customResourceIdCacheKey = customResourceIdCacheKey,
+            drawableCopier = underlineCopier ?: drawableCopier,
+            drawableWidth = insetBackground?.drawableWidth ?: width,
+            drawableHeight = insetBackground?.drawableHeight ?: height,
+            customResourceIdCacheKey = customResourceIdCacheKey ?: underlineCopier?.resourceKey(
+                drawableProperties.drawable,
+                drawableProperties.drawableHeight
+            ),
             resourceResolverCallback = object : ResourceResolverCallback {
                 override fun onSuccess(resourceId: String) {
                     populateResourceIdInWireframe(resourceId, imageWireframe)
@@ -360,6 +376,33 @@ internal class DefaultImageWireframeHelper(
         }
 
         return result
+    }
+
+    private fun createUnderlineCopier(
+        underline: Drawable?,
+        background: Drawable,
+        delegate: DrawableCopier
+    ): UnderlineDrawableCopier? {
+        return (underline as? NinePatchDrawable)?.let {
+            UnderlineDrawableCopier(delegate, background.state, it.paint.colorFilter)
+        }
+    }
+
+    private fun resolveInsetTextFieldBackground(view: View, drawable: Drawable): DrawableProperties? {
+        if (view !is EditText || drawable !is InsetDrawable || drawable !== view.background) return null
+
+        return (drawable.drawable?.current as? NinePatchDrawable)?.let { underline ->
+            // The selected nine-patch contains the current underline at the bounds assigned by the inset wrapper.
+            val underlineBounds = underline.bounds
+            val backgroundBounds = drawable.bounds
+            DrawableProperties(
+                drawable = underline,
+                drawableWidth = underlineBounds.width(),
+                drawableHeight = underlineBounds.height(),
+                leftOffset = underlineBounds.left - backgroundBounds.left,
+                topOffset = underlineBounds.top - backgroundBounds.top
+            ).takeIf { it.isValid() }
+        }
     }
 
     private fun resolveDrawableProperties(view: View, drawable: Drawable, width: Int, height: Int): DrawableProperties {
@@ -467,10 +510,35 @@ internal class DefaultImageWireframeHelper(
     private data class DrawableProperties(
         val drawable: Drawable,
         val drawableWidth: Int,
-        val drawableHeight: Int
+        val drawableHeight: Int,
+        val leftOffset: Int = 0,
+        val topOffset: Int = 0
     ) {
         fun isValid(): Boolean {
             return drawableWidth > 0 && drawableHeight > 0
+        }
+
+        fun resolveInsetBounds(view: View, x: Long, y: Long, density: Float): GlobalBounds {
+            val coordinates = IntArray(2)
+            @Suppress("UnsafeThirdPartyFunctionCall") // The array has room for both screen coordinates.
+            view.getLocationOnScreen(coordinates)
+            val inverseDensity = if (density == 0f) 1f else 1f / density
+            val leftPx = coordinates[0] + leftOffset
+            val topPx = coordinates[1] + topOffset
+            val left = (leftPx * inverseDensity).roundToLong()
+            val top = (topPx * inverseDensity).roundToLong()
+            val right = ((leftPx + drawableWidth) * inverseDensity).roundToLong()
+            val bottom = ((topPx + drawableHeight) * inverseDensity).roundToLong()
+
+            // Preserve any translation supplied by the mapper from the view's whole-dp origin.
+            val viewX = (coordinates[0] * inverseDensity).toLong()
+            val viewY = (coordinates[1] * inverseDensity).toLong()
+            return GlobalBounds(
+                x = left + (x - viewX),
+                y = top + (y - viewY),
+                width = right - left,
+                height = bottom - top
+            )
         }
     }
 

@@ -42,6 +42,10 @@ plugins {
 android {
     namespace = "com.datadog.android.profiling"
 
+    defaultConfig {
+        consumerProguardFiles("consumer-rules.pro")
+    }
+
     testFixtures {
         enable = true
     }
@@ -120,7 +124,7 @@ createJsonModelsGenerationTask("generateProfilingModelsFromJson") {
 
 datadogBuild {
     applyKotlinConfig(jvmBytecodeTarget = JvmTarget.JVM_11)
-    applyAndroidLibraryConfig()
+    applyAndroidLibraryConfig(minCompileSdk = 35)
     applyJunitConfig()
     applyJavadocConfig()
     applyPublishingConfig(

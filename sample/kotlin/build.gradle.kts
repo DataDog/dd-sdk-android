@@ -6,6 +6,7 @@
 
 import com.datadog.gradle.config.AndroidConfig
 import com.datadog.gradle.config.SAMPLE_APP_REGIONS
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.configureFlavorForSampleApp
 import com.datadog.gradle.config.java17
 import com.datadog.gradle.config.taskConfig
@@ -31,7 +32,7 @@ detekt {
 
 @Suppress("StringLiteralDuplication")
 android {
-    compileSdk = AndroidConfig.TARGET_SDK
+    configureCompileSdk()
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     defaultConfig {

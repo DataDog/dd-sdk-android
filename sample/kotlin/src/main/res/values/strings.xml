@@ -25,6 +25,22 @@
     <string name="title_user_info">User Info</string>
     <string name="title_account_info">Account Info</string>
     <string name="title_vitals">Mobile Vitals</string>
+    <string name="title_memory">Memory Pressure</string>
+    <string name="msg_memory">Memory snapshots are logged via Timber. Allocate memory logs a snapshot every 64 MB and stops when system memory gets low. Allocate until process over-budget triggers the MemoryBudgetManager process-over-budget callback on API 37.2+ and logs a snapshot when onOverBudget fires.</string>
+    <string name="button_memory_allocate">Allocate memory (until low memory)</string>
+    <string name="button_memory_over_budget">Allocate until process over-budget</string>
+    <string name="title_memory_budget">Memory budget (live)</string>
+    <string name="button_memory_release">Release memory</string>
+    <string name="memory_status_pressure_reached">Memory pressure reached at %1$d MB retained, stopped allocating</string>
+    <string name="memory_status_allocating">Allocating… retained %1$d MB, availMem %2$d MB</string>
+    <string name="memory_status_budget_disabled">Process memory budget is disabled</string>
+    <string name="memory_status_budget_disabled_detail">Process memory budget is disabled (LIMIT_IS_DISABLED)</string>
+    <string name="memory_status_listener_not_registered">Process over-budget listener is not registered</string>
+    <string name="memory_status_budget_read_error">Unable to read process memory budget</string>
+    <string name="memory_status_released">Released retained memory</string>
+    <string name="memory_status_over_budget_received">onOverBudget(budget=%1$s) received at %2$d MB retained, see logcat</string>
+    <string name="memory_status_allocating_over_budget">Allocating for over-budget… usage %1$s / %2$d MB (retained %3$d MB, availMem %4$d MB)</string>
+    <string name="memory_status_low_memory_over_budget">Low system memory reached at %1$d MB retained (usage %2$s / budget %3$d MB), stopped allocating</string>
     <string name="title_about">About…</string>
     <string name="title_gdpr">GDPR</string>
     <string name="title_clear_all_data">Clear All Data</string>

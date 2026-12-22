@@ -4,12 +4,13 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+@file:Suppress("INVISIBLE_REFERENCE")
 
 package com.datadog.android.compose.internal.utils
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.node.LayoutNode
 import androidx.compose.ui.semantics.Role
@@ -23,14 +24,16 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.compose.DatadogSemanticsPropertyKey
 import com.datadog.android.rum.RumAttributes.ACTION_TARGET_ROLE
 import com.datadog.android.rum.RumAttributes.ACTION_TARGET_SELECTED
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 
 internal class LayoutNodeUtils {
 
-    private val methodResolver = MethodResolver()
+    internal var useDirectAccessor = true
+    internal var outerCoordinatorGetter: Method? = null
 
-    @Suppress("NestedBlockDepth", "CyclomaticComplexMethod")
-    fun resolveLayoutNode(node: LayoutNode): TargetNode? {
+    @Suppress("CyclomaticComplexMethod")
+    fun resolveLayoutNode(node: LayoutInfo): TargetNode? {
         return runSafe("resolveLayoutNode") {
             var isClickable = false
             var isScrollable = false
@@ -101,41 +104,66 @@ internal class LayoutNodeUtils {
         }
     }
 
-    fun getLayoutNodeBoundsInWindow(node: LayoutNode): Rect? = when (methodResolver.state) {
-        MethodResolver.State.UNKNOWN -> {
-            getLayoutNodeBoundsInWindowInternal(node) ?: getLayoutNodeBoundsInWindowReflection(node)
+    fun getLayoutNodeBoundsInWindow(node: LayoutNode): Rect? = runSafe("getLayoutNodeBoundsInWindow") {
+        if (useDirectAccessor) {
+            val coordinates: LayoutCoordinates? = try {
+                node.outerCoordinator
+            } catch (_: NoSuchMethodError) {
+                // Cache the compatible getter to avoid repeated discovery on touch events.
+                useDirectAccessor = false
+                outerCoordinatorGetter = findOuterCoordinatorGetter(LayoutNode::class.java)
+                null
+            }
+            if (coordinates != null) return@runSafe coordinates.boundsInWindow()
         }
-
-        MethodResolver.State.MANGLING_FAILED -> getLayoutNodeBoundsInWindowReflection(node)
-        MethodResolver.State.REFLECTION_FAILED -> getLayoutNodeBoundsInWindowInternal(node)
+        outerCoordinatorGetter?.let { getter ->
+            val coordinates = runSafe("getOuterCoordinator[reflection]") {
+                try {
+                    getter.invoke(node) as? LayoutCoordinates
+                } catch (e: InvocationTargetException) {
+                    @Suppress("ThrowingInternalException") // Preserve the cause for runSafe's fatal-error handling.
+                    throw e.targetException
+                }
+            }
+            if (coordinates != null) return@runSafe coordinates.boundsInWindow()
+            outerCoordinatorGetter = null
+        }
+        getLayoutNodeBoundsUsingCoordinates(node)
     }
 
-    internal fun getLayoutNodeBoundsInWindowInternal(node: LayoutNode): Rect? = runSafe(
-        "getLayoutNodeBoundsInWindow"
-    ) { node.layoutDelegate.outerCoordinator.coordinates.boundsInWindow() }
-
-    internal fun getLayoutNodeBoundsInWindowReflection(node: LayoutNode) = runSafe(
-        "getLayoutNodeBoundsInWindow[reflection]"
+    internal fun getLayoutNodeBoundsUsingCoordinates(node: LayoutInfo): Rect? = runSafe(
+        "getLayoutNodeBoundsUsingCoordinates"
     ) {
-        // TODO RUM-13454 Update compose bom and remove this method
-        methodResolver.state = MethodResolver.State.MANGLING_FAILED
-        val coordinates = node.invokeWithReflection("getLayoutDelegate")
-            ?.invokeWithReflection("getOuterCoordinator")
-            ?.invokeWithReflection("getCoordinates") as? LayoutCoordinates
-        coordinates?.boundsInWindow()
+        var coordinates = node.coordinates
+        val parentLayoutCoordinates = coordinates.parentLayoutCoordinates
+        var parentCoordinates = coordinates.parentCoordinates
+        // Include this layout's modifiers without stepping into its parent layout.
+        while (parentCoordinates != null && parentCoordinates !== parentLayoutCoordinates) {
+            coordinates = parentCoordinates
+            parentCoordinates = coordinates.parentCoordinates
+        }
+        coordinates.boundsInWindow()
     }
 
-    @Suppress("UnsafeThirdPartyFunctionCall") // runSafe in the caller swallows any Throwable
-    private fun Any.invokeWithReflection(prefix: String): Any? {
-        if (methodResolver.state == MethodResolver.State.REFLECTION_FAILED) return null
-        return methodResolver
-            .findMethod(javaClass, prefix)
-            ?.invoke(this)
-    }
+    internal fun findOuterCoordinatorGetter(klass: Class<*>): Method? = SUPPORTED_MANGLING_SUFFIXES
+        .firstNotNullOfOrNull { suffix ->
+            try {
+                @Suppress("UnsafeThirdPartyFunctionCall") // Missing ABI variants are expected during discovery.
+                klass.getMethod("getOuterCoordinator$suffix")
+            } catch (_: NoSuchMethodException) {
+                null
+            }
+        }
 
     private fun <T> runSafe(callSite: String, action: () -> T): T? {
         try {
             return action()
+        } catch (e: VirtualMachineError) {
+            @Suppress("ThrowingInternalException") // Fatal VM errors must propagate to the host.
+            throw e
+        } catch (@Suppress("Deprecation") e: ThreadDeath) {
+            @Suppress("ThrowingInternalException") // Thread termination must propagate to the host.
+            throw e
         } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
             // We rely on visibility suppression to access internal field,
             // any runtime exception must be caught here.
@@ -157,36 +185,9 @@ internal class LayoutNodeUtils {
         val customAttributes: Map<String, Any?> = mapOf()
     )
 
-    internal class MethodResolver {
-        // RUM-15813: Kotlin internal accessors in androidx.compose.ui are JVM-mangled with
-        // a module suffix (e.g. "$ui" or "$androidx_compose_ui_ui"). The mangling is stable per class,
-        // but NOT necessarily the same across classes in the reflection chain: e.g. on Compose
-        // UI 1.10 LayoutNode.getLayoutDelegate$ui is mangled while LayoutNodeLayoutDelegate
-        // exposes getOuterCoordinator without a suffix. We therefore cache the resolved suffix
-        // per owner-class rather than once globally.
-        //
-        enum class State {
-            UNKNOWN, // — Try internal mangling resolution, if fails - reflection.
-            MANGLING_FAILED, // Mangling resolution failed - allowing reflection attempt
-            REFLECTION_FAILED // Reflection resolution failed - switching back to mangling resolution (even if it fails)
-        }
-
-        var state: State = State.UNKNOWN
-            set(value) {
-                if (value.ordinal > field.ordinal) {
-                    field = value
-                }
-            }
-
-        val classPrefixMethodsCache: MutableMap<Class<*>, MutableMap<String, Method?>> = mutableMapOf()
-
-        fun findMethod(klass: Class<*>, prefix: String): Method? =
-            classPrefixMethodsCache
-                .resolveMethod(klass, prefix)
-                .also { if (it == null) state = State.REFLECTION_FAILED }
-    }
-
     companion object {
+        private val SUPPORTED_MANGLING_SUFFIXES = listOf("", "\$ui_release", "\$ui", "\$androidx_compose_ui_ui")
+
         private const val CLASS_NAME_CLICKABLE_ELEMENT =
             "androidx.compose.foundation.ClickableElement"
         private const val CLASS_NAME_COMBINED_CLICKABLE_ELEMENT =
@@ -201,34 +202,5 @@ internal class LayoutNodeUtils {
             "androidx.compose.foundation.gestures.ScrollableElement"
         private const val CLASS_NAME_SELECTABLE_ELEMENT =
             "androidx.compose.foundation.selection.SelectableElement"
-
-        // Empty suffix covers public accessors; "$ui" and "$ui_release" cover Kotlin-internal
-        // accessors in the androidx.compose.ui module (the exact suffix depends on build
-        // configuration). Ordered by likelihood — public first, release build second.
-        // Compose 1.13 uses the full module suffix "$androidx_compose_ui_ui".
-        private val SUPPORTED_MANGLING_SUFFIXES = listOf("", "\$ui_release", "\$ui", "\$androidx_compose_ui_ui")
-
-        private fun MutableMap<Class<*>, MutableMap<String, Method?>>.resolveMethod(
-            klass: Class<*>,
-            methodPrefix: String
-        ): Method? {
-            val klassCache: MutableMap<String, Method?> = getOrPut(klass) { mutableMapOf() }
-
-            if (!klassCache.containsKey(methodPrefix)) {
-                klassCache[methodPrefix] = searchManglings(klass, methodPrefix)
-            }
-
-            return klassCache[methodPrefix]
-        }
-
-        private fun searchManglings(klass: Class<*>, prefix: String): Method? = SUPPORTED_MANGLING_SUFFIXES
-            .firstNotNullOfOrNull {
-                try {
-                    @Suppress("UnsafeThirdPartyFunctionCall") // NoSuchMethodException is expected here
-                    klass.getMethod("$prefix$it")
-                } catch (@Suppress("SwallowedException") _: NoSuchMethodException) {
-                    null
-                }
-            }
     }
 }

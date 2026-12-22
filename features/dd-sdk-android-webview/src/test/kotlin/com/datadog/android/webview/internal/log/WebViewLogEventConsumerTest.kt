@@ -23,9 +23,12 @@ import com.datadog.android.webview.internal.WebViewEventConsumer
 import com.datadog.android.webview.internal.rum.WebViewRumEventContextProvider
 import com.datadog.tools.unit.assertj.JsonObjectAssert.Companion.assertThat
 import com.google.gson.JsonArray
+import com.google.gson.JsonNull
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -403,6 +406,40 @@ internal class WebViewLogEventConsumerTest {
                 assertThat(usr).usingRecursiveComparison().isEqualTo(expectedUsr)
             }
         }
+    }
+
+    @Test
+    fun `M write event and log an sdk error W consume { usr is not a json object }`(
+        @StringForgery fakeAnonymousId: String,
+        forge: Forge
+    ) {
+        // Given
+        fakeDatadogContext = fakeDatadogContext.copy(
+            userInfo = fakeDatadogContext.userInfo.copy(anonymousId = fakeAnonymousId)
+        )
+        val fakeUsr = forge.anElementFrom(
+            JsonNull.INSTANCE,
+            JsonPrimitive(forge.anAlphabeticalString()),
+            JsonArray()
+        )
+        fakeWebLogEvent.add(WebViewLogEventConsumer.USR_KEY_NAME, fakeUsr)
+
+        // When
+        testedConsumer.consume(
+            fakeWebLogEvent to WebViewLogEventConsumer.USER_LOG_EVENT_TYPE
+        )
+
+        // Then
+        argumentCaptor<JsonObject> {
+            verify(mockUserLogsWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue.get(WebViewLogEventConsumer.USR_KEY_NAME)).isEqualTo(fakeUsr)
+        }
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+            WebViewLogEventConsumer.JSON_PARSING_ERROR_MESSAGE,
+            ClassCastException::class.java
+        )
     }
 
     // endregion

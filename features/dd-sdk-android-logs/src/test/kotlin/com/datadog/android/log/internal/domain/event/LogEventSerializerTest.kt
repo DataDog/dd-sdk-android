@@ -24,6 +24,7 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
@@ -195,25 +196,32 @@ internal class LogEventSerializerTest {
         forge: Forge
     ) {
         // Given
-        val faultyKey = forge.anAlphabeticalString()
+        val fakeAccountId = forge.anAlphabeticalString()
+        val validKey = "valid_attribute"
+        val fakeValue = forge.anAlphabeticalString()
+        val faultyKey = "faulty_attribute"
         val faultyObject = object {
             override fun toString(): String {
                 throw forge.anException()
             }
         }
         val faultyLogEvent = fakeLog.copy(
-            account = fakeLog.account?.copy(
-                additionalProperties = fakeLog.account.additionalProperties
-                    .toMutableMap()
-                    .apply { put(faultyKey, faultyObject) }
+            account = LogEvent.Account(
+                id = fakeAccountId,
+                additionalProperties = mutableMapOf(validKey to fakeValue, faultyKey to faultyObject)
             )
         )
 
         // When
-        val serialized = testedSerializer.serialize(faultyLogEvent)
+        val serialized = assertDoesNotThrow<String> { testedSerializer.serialize(faultyLogEvent) }
 
         // Then
-        assertSerializedLogMatchesInputLog(serialized, fakeLog)
+        val jsonObject = JsonParser.parseString(serialized).asJsonObject
+        assertThat(jsonObject).hasField(KEY_ACCOUNT) {
+            hasField(KEY_ACCOUNT_ID, fakeAccountId)
+            hasField(validKey, fakeValue)
+            doesNotHaveField(faultyKey)
+        }
     }
 
     @Test

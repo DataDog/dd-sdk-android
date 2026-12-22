@@ -5,6 +5,7 @@
  */
 
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
+import com.datadog.gradle.utils.registerFeatureFlagsFixturesTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -72,12 +73,23 @@ dependencies {
     testImplementation(testFixtures(project(":dd-sdk-android-internal")))
     testImplementation(testFixtures(project(":features:dd-sdk-android-rum")))
     testImplementation(libs.okHttpMock)
+    // Only the decoder tests compare with protobuf-java: the SDK has no protobuf dependency.
+    testImplementation(libs.protobufJava)
     unmock(libs.robolectric)
 }
 
 unMock {
     keepStartingWith("org.json")
 }
+
+// The shared decoding vectors, the browser rules fixture and the response signing fixtures are git-ignored.
+registerFeatureFlagsFixturesTask(
+    "ufc-protobuf-decoding",
+    "browser-rules",
+    "response-signing-v1",
+    "response-signing-feature-flags-v1",
+    "response-signing-chain"
+)
 
 datadogBuild {
     applyKotlinConfig(jvmBytecodeTarget = JvmTarget.JVM_11)

@@ -49,7 +49,8 @@ internal class FlagsStateDeserializer(private val internalLogger: InternalLogger
                 observeFullEvaluationData = state.observeFullEvaluationData == true,
                 flagSelection = state.flagSelection?.let { CanonicalFlagSelection(it.tags, it.keyPatterns) },
                 assignmentAuthorized = state.assignmentAuthorized,
-                backendScope = state.backendScope
+                backendScope = state.backendScope,
+                responseSigningCacheScope = state.responseSigningCacheScope
             )
         }
     } catch (e: JsonParseException) {

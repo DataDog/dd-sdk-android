@@ -4,8 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+import com.datadog.gradle.utils.registerFeatureFlagsFixturesTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.time.Duration
 
 plugins {
     // Build
@@ -14,6 +14,7 @@ plugins {
 
     // Analysis tools
     id("ktlint")
+    id("detekt-common")
     id("test-pyramid-api-usage")
 
     // Tests
@@ -77,16 +78,5 @@ datadogBuild {
     applyJunitConfig()
 }
 
-// Shared feature flags conformance fixtures are git-ignored; fetch the pinned snapshot before unit test resources are processed.
-val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixtures") {
-    group = "verification"
-    description = "Fetches shared feature flags fixtures at the pinned commit."
-    workingDir = rootDir
-    commandLine("python3", "ci/sync-feature-flags-precomputed-fixtures.py")
-    // The script also bounds each fetch attempt; this bounds the whole task, including retries.
-    timeout.set(Duration.ofMinutes(10))
-}
-
-tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
-    dependsOn(pullFeatureFlagsFixturesTask)
-}
+// Shared feature flags conformance fixtures are git-ignored.
+registerFeatureFlagsFixturesTask("precomputed-assignments")
