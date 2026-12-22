@@ -17,5 +17,7 @@ internal data class FlagsStateEntry(
     val obfuscation: FlagKeyObfuscation? = null,
     val flagSelection: CanonicalFlagSelection? = null,
     // True when the flags were received with an assignment token; null for entries written before the marker.
-    val assignmentAuthorized: Boolean? = null
+    val assignmentAuthorized: Boolean? = null,
+    // The backend configuration that fetched the flags (see BackendScope); null for entries written before it.
+    val backendScope: String? = null
 )

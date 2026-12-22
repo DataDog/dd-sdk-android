@@ -790,7 +790,8 @@ internal class DefaultFlagsRepositoryTest {
         forge: Forge,
         flagSelection: CanonicalFlagSelection? = null,
         expireAfter: AgeLimit = AgeLimit.NONE,
-        staleAfter: AgeLimit = AgeLimit.NONE
+        staleAfter: AgeLimit = AgeLimit.NONE,
+        backendScope: () -> String? = { null }
     ): DataStoreReadCallback<FlagsStateEntry> {
         lateinit var callback: DataStoreReadCallback<FlagsStateEntry>
         doAnswer {
@@ -803,7 +804,8 @@ internal class DefaultFlagsRepositoryTest {
             mockDataStore,
             flagSelection,
             expireAfter = expireAfter,
-            staleAfter = staleAfter
+            staleAfter = staleAfter,
+            backendScope = backendScope
         )
         return callback
     }
@@ -1318,7 +1320,13 @@ internal class DefaultFlagsRepositoryTest {
         callback.onSuccess(
             DataStoreContent(
                 0,
-                FlagsStateEntry(testContext, singleFlagMap, fakeStoredAtMs, assignmentAuthorized = false)
+                FlagsStateEntry(
+                    testContext,
+                    singleFlagMap,
+                    fakeStoredAtMs,
+                    assignmentAuthorized = false,
+                    backendScope = BACKEND_SCOPE
+                )
             )
         )
 
@@ -1514,6 +1522,94 @@ internal class DefaultFlagsRepositoryTest {
     }
 
     @Test
+    fun `M return no_eligible_configuration W reusableFlags() {persisted flags from another backend}`(
+        forge: Forge,
+        @StringForgery fakeOtherScope: String
+    ) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = 1L, backendScope = forge.aNullable { fakeOtherScope })
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.NO_ELIGIBLE_CONFIGURATION, 1L))
+    }
+
+    @Test
+    fun `M persist the backend scope W installFlagsAndContext()`(forge: Forge) {
+        // Given
+        prepareReuseLoad(forge).onSuccess(null)
+
+        // When
+        testedRepository.installFlagsAndContext(testContext, singleFlagMap, assignmentAuthorized = false).complete {}
+
+        // Then
+        argumentCaptor<FlagsStateEntry> {
+            verify(mockDataStore).setValue(any(), capture(), any(), anyOrNull(), any())
+            assertThat(lastValue.backendScope).isEqualTo(BACKEND_SCOPE)
+        }
+    }
+
+    @Test
+    fun `M return assignment_token W excludeFromReuse() + load cached flags + reusableFlags()`(forge: Forge) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        testedRepository.excludeFromReuse()
+
+        // When
+        callback.loadEntry(ageMs = 1L)
+
+        // Then
+        assertThat(testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS))
+            .isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.ASSIGNMENT_TOKEN, 1L))
+    }
+
+    @Test
+    fun `M return a hit W excludeFromReuse() + installFlagsAndContext() + reusableFlags()`(forge: Forge) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = 1L)
+        testedRepository.excludeFromReuse()
+
+        // When
+        testedRepository.installFlagsAndContext(testContext, singleFlagMap, assignmentAuthorized = false).complete {}
+
+        // Then
+        assertThat(testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)).isEqualTo(FlagsReuse.Hit(0L))
+    }
+
+    @Test
+    fun `M count the copy time toward expireAfter W load cached flags {slow copy}`(
+        forge: Forge,
+        @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long
+    ) {
+        // Given
+        val fakeStoredAgeMs = forge.aLong(min = 0L, max = fakeLimitMs / 2)
+        val fakeCopyMs = forge.aLong(min = 1L, max = fakeLimitMs / 2)
+        val callback = prepareReuseLoad(forge, expireAfter = expireAfter(fakeLimitMs))
+        var copyStarted = false
+        val slowFlags = object : AbstractMap<String, PrecomputedFlag>() {
+            override val entries: Set<Map.Entry<String, PrecomputedFlag>>
+                get() {
+                    if (!copyStarted) {
+                        copyStarted = true
+                        fakeNowMs += fakeCopyMs
+                        fakeElapsedMs += fakeCopyMs
+                    }
+                    return singleFlagMap.entries
+                }
+        }
+
+        // When
+        callback.loadEntry(ageMs = fakeStoredAgeMs, flags = slowFlags)
+
+        // Then
+        assertThat(testedRepository.expireAfterRemainingMs()).isEqualTo(fakeLimitMs - fakeStoredAgeMs - fakeCopyMs)
+    }
+
+    @Test
     fun `M return assignment_token W excludeFromReuse() + reusableFlags()`(forge: Forge) {
         // Given
         val callback = prepareReuseLoad(forge)
@@ -1537,18 +1633,24 @@ internal class DefaultFlagsRepositoryTest {
         fakeNowMs = forge.aLong(min = 1_700_000_000_000L, max = 1_800_000_000_000L)
         whenever(mockTimeProvider.getDeviceTimestampMillis()) doAnswer { fakeNowMs }
         whenever(mockTimeProvider.getDeviceElapsedRealtimeMillis()) doAnswer { fakeElapsedMs }
-        return preparePersistenceLoad(forge, expireAfter = expireAfter, staleAfter = staleAfter)
+        return preparePersistenceLoad(forge, expireAfter = expireAfter, staleAfter = staleAfter) { BACKEND_SCOPE }
     }
 
-    private fun DataStoreReadCallback<FlagsStateEntry>.loadEntry(ageMs: Long, assignmentAuthorized: Boolean? = false) {
+    private fun DataStoreReadCallback<FlagsStateEntry>.loadEntry(
+        ageMs: Long,
+        assignmentAuthorized: Boolean? = false,
+        backendScope: String? = BACKEND_SCOPE,
+        flags: Map<String, PrecomputedFlag> = singleFlagMap
+    ) {
         onSuccess(
             DataStoreContent(
                 0,
                 FlagsStateEntry(
                     testContext,
-                    singleFlagMap,
+                    flags,
                     fakeNowMs - ageMs,
-                    assignmentAuthorized = assignmentAuthorized
+                    assignmentAuthorized = assignmentAuthorized,
+                    backendScope = backendScope
                 )
             )
         )
@@ -1580,5 +1682,6 @@ internal class DefaultFlagsRepositoryTest {
 
     companion object {
         private const val REFETCH_AFTER_MS = 60_000L
+        private const val BACKEND_SCOPE = "backend-scope"
     }
 }

@@ -22,6 +22,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 internal class DefaultFlagsRepository(
@@ -34,7 +35,8 @@ internal class DefaultFlagsRepository(
     private val deliverFirstFlags: (Runnable) -> Unit = Runnable::run,
     experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
     private val expireAfter: AgeLimit = AgeLimit.NONE,
-    private val staleAfter: AgeLimit = AgeLimit.NONE
+    private val staleAfter: AgeLimit = AgeLimit.NONE,
+    backendScope: () -> String? = { null }
 ) : FlagsRepository {
     private data class FlagsState(
         val context: EvaluationContext,
@@ -47,8 +49,10 @@ internal class DefaultFlagsRepository(
         val requestTimestampMs: Long = 0L,
         // The elapsed time of the request, for flags received in this process; null for flags from the local cache.
         val requestElapsedMs: Long? = null,
-        // Flags received with an assignment token, or kept after an authorization rejection, never replace a request.
-        val reuseExcluded: Boolean = true
+        // Flags received with an assignment token never replace a request.
+        val reuseExcluded: Boolean = true,
+        // The backend configuration that fetched the flags (see BackendScope); null when unknown.
+        val backendScope: String? = null
     ) {
         val telemetryTargetingKey = EvaluationTargetingKey.create(context.targetingKey, observeFullEvaluationData)
 
@@ -82,6 +86,12 @@ internal class DefaultFlagsRepository(
         return state.takeUnless { expired }
     }
 
+    // The client token, the env and the flags endpoint do not change while the SDK core runs.
+    private val currentBackendScope: String? by lazy { backendScope() }
+
+    // An authorization rejection blocks reuse until new flags are installed, also for flags the local cache loads later.
+    private val reuseBlockedByRejection = AtomicBoolean(false)
+
     @Suppress("UnsafeThirdPartyFunctionCall") // CountDownLatch rejects negative counts; 1 is valid.
     private val persistenceLoadedLatch = CountDownLatch(1)
 
@@ -106,16 +116,18 @@ internal class DefaultFlagsRepository(
         // Flags retired by expireAfter keep the slot closed, so a late load cannot serve the old cache.
         val cachedState = try {
             persistedState?.let {
+                val cachedFlags = it.flags.mapValues { (_, flag) ->
+                    flag.copy(
+                        reason = ResolutionReason.CACHED.name,
+                        observeFullEvaluationData = it.observeFullEvaluationData
+                    )
+                }
+                // Read the clocks after the copy, so the time of the copy counts toward the age.
                 val timeProvider = featureSdkCore.timeProvider
                 val nowMs = timeProvider.getDeviceTimestampMillis()
                 FlagsState(
                     it.evaluationContext,
-                    it.flags.mapValues { (_, flag) ->
-                        flag.copy(
-                            reason = ResolutionReason.CACHED.name,
-                            observeFullEvaluationData = it.observeFullEvaluationData
-                        )
-                    },
+                    cachedFlags,
                     it.obfuscation,
                     it.observeFullEvaluationData,
                     expireAfter.receivedAt(it.lastUpdateTimestamp, nowMs),
@@ -126,7 +138,8 @@ internal class DefaultFlagsRepository(
                         .takeIf { ageMs -> it.lastUpdateTimestamp > 0L && ageMs >= 0L }
                         ?.let { ageMs -> timeProvider.getDeviceElapsedRealtimeMillis() - ageMs },
                     // Entries written before the marker can hold flags received with an assignment token.
-                    reuseExcluded = it.assignmentAuthorized != false
+                    reuseExcluded = it.assignmentAuthorized != false,
+                    backendScope = it.backendScope
                 ).let { state ->
                     // Cached flags already past expireAfter are not installed: the slot is retired instead.
                     val expired = expireAfter.isPast(state.receivedElapsedMs)
@@ -165,8 +178,10 @@ internal class DefaultFlagsRepository(
             receivedElapsedMs,
             requestTimestampMs = requestTime?.deviceTimestampMs ?: timeProvider.getDeviceTimestampMillis(),
             requestElapsedMs = requestTime?.elapsedRealtimeMs ?: timeProvider.getDeviceElapsedRealtimeMillis(),
-            reuseExcluded = assignmentAuthorized
+            reuseExcluded = assignmentAuthorized,
+            backendScope = currentBackendScope
         )
+        reuseBlockedByRejection.set(false)
         // A response whose request is already past expireAfter is neither cached nor announced.
         val expired = expireAfter.isPast(receivedElapsedMs)
 
@@ -218,7 +233,8 @@ internal class DefaultFlagsRepository(
                 },
                 obfuscation = obfuscation,
                 observeFullEvaluationData = observeFullEvaluationData,
-                assignmentAuthorized = assignmentAuthorized
+                assignmentAuthorized = assignmentAuthorized,
+                backendScope = currentBackendScope
             )
         } catch (
             // Storage submission failure must not abort an accepted installation.
@@ -288,7 +304,10 @@ internal class DefaultFlagsRepository(
         val reason = when {
             persistenceLoadedLatch.count > 0L -> FlagsReuse.Reason.CACHE_READ_TIMEOUT
             state == null -> FlagsReuse.Reason.NO_ELIGIBLE_CONFIGURATION
-            state.reuseExcluded -> FlagsReuse.Reason.ASSIGNMENT_TOKEN
+            // Flags from another client token, env or flags endpoint are not for this backend.
+            state.backendScope == null || state.backendScope != currentBackendScope ->
+                FlagsReuse.Reason.NO_ELIGIBLE_CONFIGURATION
+            state.reuseExcluded || reuseBlockedByRejection.get() -> FlagsReuse.Reason.ASSIGNMENT_TOKEN
             ageMs == null -> FlagsReuse.Reason.NO_FETCH_TIME
             ageMs >= refetchAfterMs -> FlagsReuse.Reason.TOO_OLD
             expireAfter.isPast(state.receivedElapsedMs) || staleAfter.isPast(state.receivedElapsedMs) ->
@@ -303,11 +322,7 @@ internal class DefaultFlagsRepository(
     }
 
     override fun excludeFromReuse() {
-        while (true) {
-            val state = atomicState.get()
-            if (state == null || state.retired || state.reuseExcluded) return
-            if (atomicState.compareAndSet(state, state.copy(reuseExcluded = true))) return
-        }
+        reuseBlockedByRejection.set(true)
     }
 
     // The age counts on the device clock from the stored request time. A request time that is unknown or in the

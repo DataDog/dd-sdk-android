@@ -59,13 +59,14 @@ internal interface FlagsRepository {
     fun staleAfterRemainingMs(): Long? = null
 
     /**
-     * Checks whether the served flags can replace a request for [context]: they are for this exact context, younger
-     * than [refetchAfterMs] from their request, under expireAfter and staleAfter, and not tied to an assignment token.
+     * Checks whether the served flags can replace a request for [context]: they are for this exact context and backend
+     * configuration, younger than [refetchAfterMs] from their request, under expireAfter and staleAfter, not tied to an
+     * assignment token, and not followed by an authorization rejection.
      */
     fun reusableFlags(context: EvaluationContext, refetchAfterMs: Long): FlagsReuse =
         FlagsReuse.Miss(FlagsReuse.Reason.NO_ELIGIBLE_CONFIGURATION)
 
-    /** Keeps the served flags from replacing a request, for example after an authorization rejection. */
+    /** Keeps stored flags from replacing a request until new flags are installed, after an authorization rejection. */
     fun excludeFromReuse() = Unit
 
     /** Sets the action that runs after the persisted flags load, so their expireAfter timer can start. */

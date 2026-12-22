@@ -16,6 +16,7 @@
     "lastUpdateTimestamp": { "type": "integer" },
     "observeFullEvaluationData": { "type": "boolean" },
     "assignmentAuthorized": { "type": "boolean" },
+    "backendScope": { "type": "string" },
     "obfuscated": { "type": "boolean" },
     "obfuscation": {
       "type": "object",

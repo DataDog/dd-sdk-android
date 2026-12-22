@@ -69,13 +69,7 @@ internal class RefetchAfterTest {
     @BeforeEach
     fun `set up`(forge: Forge) {
         nowMs = fakeStartMs
-        stubCore = createStubSdkCore(forge)
-        stubCore.stubDataStore(Feature.FLAGS_FEATURE_NAME, store)
-        stubCore.stubNetworkResponses { request ->
-            requests += request
-            onRequest()
-            if (rejectRequests) rejection(request) else response(request)
-        }
+        stubCore = createCore(forge)
     }
 
     @AfterEach
@@ -160,6 +154,40 @@ internal class RefetchAfterTest {
         val resolution = testedClient.resolve(FLAG_KEY, false)
         assertThat(resolution.value).isTrue()
         assertThat(resolution.reason).isEqualTo(ResolutionReason.CACHED)
+    }
+
+    @Test
+    fun `M send a request W setEvaluationContext() {restart with another client token, env or site}`(forge: Forge) {
+        // Given
+        create()
+        testedClient.setEvaluationContext(CONTEXT, null)
+        stubCore.stopFeatures()
+        stubCore = createCore(forge)
+        nowMs += fakeAgeMs
+        create()
+
+        // When
+        testedClient.setEvaluationContext(CONTEXT, null)
+
+        // Then
+        assertThat(requests).hasSize(2)
+    }
+
+    @Test
+    fun `M send a request W setEvaluationContext() {restart with another flags endpoint}`() {
+        // Given
+        create()
+        testedClient.setEvaluationContext(CONTEXT, null)
+        stubCore.stopFeatures()
+        nowMs += fakeAgeMs
+        create(endpoint = OTHER_ENDPOINT)
+
+        // When
+        testedClient.setEvaluationContext(CONTEXT, null)
+
+        // Then
+        assertThat(requests).hasSize(2)
+        assertThat(requests.last().url.toString()).isEqualTo(OTHER_ENDPOINT)
     }
 
     @Test
@@ -378,6 +406,15 @@ internal class RefetchAfterTest {
 
     // endregion
 
+    private fun createCore(forge: Forge): StubSDKCore = createStubSdkCore(forge).apply {
+        stubDataStore(Feature.FLAGS_FEATURE_NAME, store)
+        stubNetworkResponses { request ->
+            requests += request
+            onRequest()
+            if (rejectRequests) rejection(request) else response(request)
+        }
+    }
+
     private fun advanceClock(deltaMs: Long) {
         nowMs += deltaMs
         scheduledExecutors.toList().forEach { it.runDueTasks() }
@@ -392,7 +429,8 @@ internal class RefetchAfterTest {
     private fun create(
         refetchAfterMs: Long? = REFETCH_AFTER_MS,
         staleAfterMs: Long? = null,
-        expireAfterMs: Long? = null
+        expireAfterMs: Long? = null,
+        endpoint: String = ENDPOINT
     ) {
         val core = object : InternalSdkCore by stubCore {
             override val internalLogger: InternalLogger = object : InternalLogger by stubCore.internalLogger {
@@ -425,7 +463,7 @@ internal class RefetchAfterTest {
                 StubScheduledExecutorService(executorContext) { nowMs }.also { scheduledExecutors += it }
         }
         val builder = FlagsConfiguration.Builder().trackExposures(false).trackEvaluations(false)
-            .rumIntegrationEnabled(false).useCustomFlagEndpoint(ENDPOINT)
+            .rumIntegrationEnabled(false).useCustomFlagEndpoint(endpoint)
         refetchAfterMs?.let { builder.refetchAfter(it) }
         staleAfterMs?.let { builder.staleAfter(it) }
         expireAfterMs?.let { builder.expireAfter(it) }
@@ -466,6 +504,7 @@ internal class RefetchAfterTest {
         private const val REFETCH_AFTER_MS = 60_000L
         private const val FLAG_KEY = "critical-demo"
         private const val ENDPOINT = "https://flags.example.test/assignments"
+        private const val OTHER_ENDPOINT = "https://other-flags.example.test/assignments"
         private const val ASSIGNMENT_TOKEN_ATTRIBUTE = "dd_assignment_token"
         private const val ASSIGNMENT_TOKEN_HEADER = "DD-Assignment-Token"
         private const val ASSIGNMENT_TOKEN = "header.payload.signature"

@@ -79,6 +79,28 @@ internal class FlagsStateSerializerTest {
         assertThat(restored.map { it.assignmentAuthorized }).isEqualTo(fakeMarkers)
     }
 
+    @Test
+    fun `M keep the backend scope W serialize() + deserialize()`(forge: Forge) {
+        // Given
+        val fakeScopes = listOf(null, forge.aStringMatching("[0-9a-f]{64}"))
+        val fakeStates = fakeScopes.map {
+            FlagsStateEntry(
+                EvaluationContext(forge.anAlphabeticalString()),
+                emptyMap(),
+                fakeTimestamp,
+                backendScope = it
+            )
+        }
+
+        // When
+        val restored = fakeStates.map {
+            checkNotNull(FlagsStateDeserializer(mockInternalLogger).deserialize(testedSerializer.serialize(it)))
+        }
+
+        // Then
+        assertThat(restored.map { it.backendScope }).isEqualTo(fakeScopes)
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [
