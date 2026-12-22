@@ -11,10 +11,12 @@ import android.content.Context
 import android.os.Looper
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumErrorSource
 import com.datadog.android.rum.RumMonitor
+import com.datadog.android.rum.internal.memory.RumMemoryOverBudgetMonitor.Companion.DEFAULT_COOLDOWN_DURATION_NS
 import com.datadog.android.rum.internal.memory.RumMemoryOverBudgetMonitor.Companion.MEMORY_BUDGET_MANAGER_UNAVAILABLE_MESSAGE
 import com.datadog.android.rum.internal.memory.RumMemoryOverBudgetMonitor.Companion.MEMORY_OVER_BUDGET_ERROR_MESSAGE
 import com.datadog.android.rum.internal.memory.RumMemoryOverBudgetMonitor.Companion.READ_BUDGET_ERROR_MESSAGE
@@ -74,6 +76,9 @@ internal class RumMemoryOverBudgetMonitorTest {
     lateinit var mockInternalLogger: InternalLogger
 
     @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
+    @Mock
     lateinit var mockRumMonitor: RumMonitor
 
     @Mock
@@ -91,6 +96,7 @@ internal class RumMemoryOverBudgetMonitorTest {
     @BeforeEach
     fun `set up`() {
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
+        whenever(mockSdkCore.timeProvider) doReturn mockTimeProvider
         whenever(mockContext.getSystemService(MemoryBudgetManager::class.java)) doReturn mockMemoryBudgetManager
         whenever(mockExecutorService.execute(any())) doAnswer {
             it.getArgument<Runnable>(0).run()
@@ -552,6 +558,7 @@ internal class RumMemoryOverBudgetMonitorTest {
         // Given
         val mockSecondSdkCore: FeatureSdkCore = mock {
             on { internalLogger } doReturn mock()
+            on { timeProvider } doReturn mock()
         }
         val mockSecondRumMonitor: RumMonitor = mock()
         GlobalRumMonitor.registerIfAbsent(mockSecondRumMonitor, mockSecondSdkCore)
@@ -597,6 +604,169 @@ internal class RumMemoryOverBudgetMonitorTest {
             isNull(),
             any()
         )
+    }
+
+    @Test
+    fun `M emit immediately W onOverBudget() {first event with zero or negative elapsed time}`(
+        @LongForgery(min = 1L) fakeCallbackBudgetBytes: Long,
+        @LongForgery(min = 1L) fakeUsageBytes: Long,
+        forge: Forge
+    ) {
+        // Given
+        val fakeInitialElapsedTimeNs = forge.anElementFrom(
+            0L,
+            forge.aLong(min = -1_000_000_000_000L, max = -1L)
+        )
+        whenever(mockTimeProvider.getDeviceElapsedTimeNanos()) doReturn fakeInitialElapsedTimeNs
+        whenever(mockMemoryBudgetManager.processCurrentUsageBytes) doReturn fakeUsageBytes
+        testedMonitor.register(mockContext)
+        val listener = captureRegisteredListener()
+
+        // When
+        listener.onOverBudget(fakeCallbackBudgetBytes)
+
+        // Then
+        verify(mockMemoryBudgetManager).processCurrentUsageBytes
+        verify(mockRumMonitor).addError(
+            eq(
+                "$MEMORY_OVER_BUDGET_ERROR_MESSAGE " +
+                    "(usage: $fakeUsageBytes bytes, budget: $fakeCallbackBudgetBytes bytes)"
+            ),
+            eq(RumErrorSource.SOURCE),
+            isNull(),
+            any()
+        )
+    }
+
+    @Test
+    fun `M suppress repeated callbacks within cooldown window W onOverBudget()`(
+        @LongForgery(min = 1L) fakeCallbackBudgetBytes: Long,
+        @LongForgery(min = 1L) fakeUsageBytes: Long,
+        forge: Forge
+    ) {
+        // Given
+        val fakeStartElapsedTimeNs = forge.aLong(min = -1_000_000_000_000L, max = 1_000_000_000_000L)
+        val fakeWithinCooldownDeltaNs = forge.aLong(min = 0L, max = DEFAULT_COOLDOWN_DURATION_NS)
+        whenever(mockTimeProvider.getDeviceElapsedTimeNanos()).thenReturn(
+            fakeStartElapsedTimeNs,
+            fakeStartElapsedTimeNs + fakeWithinCooldownDeltaNs
+        )
+        whenever(mockMemoryBudgetManager.processCurrentUsageBytes) doReturn fakeUsageBytes
+        testedMonitor.register(mockContext)
+        val listener = captureRegisteredListener()
+
+        // When
+        listener.onOverBudget(fakeCallbackBudgetBytes)
+        listener.onOverBudget(fakeCallbackBudgetBytes)
+
+        // Then
+        verify(mockMemoryBudgetManager, times(1)).processCurrentUsageBytes
+        verify(mockMemoryBudgetManager, never()).processBudgetBytes
+        verify(mockRumMonitor, times(1)).addError(any(), any(), isNull(), any())
+    }
+
+    @Test
+    fun `M emit again and reset cooldown window W onOverBudget() {after cooldown elapsed}`(
+        @LongForgery(min = 1L) fakeCallbackBudgetBytes: Long,
+        @LongForgery(min = 1L) fakeUsageBytes: Long,
+        forge: Forge
+    ) {
+        // Given
+        val fakeStartElapsedTimeNs = forge.aLong(min = -1_000_000_000_000L, max = 1_000_000_000_000L)
+        val secondEventTimeNs = fakeStartElapsedTimeNs + DEFAULT_COOLDOWN_DURATION_NS +
+            forge.aLong(min = 0L, max = DEFAULT_COOLDOWN_DURATION_NS)
+        val thirdEventWithinNewCooldownNs = secondEventTimeNs +
+            forge.aLong(min = 0L, max = DEFAULT_COOLDOWN_DURATION_NS)
+        whenever(mockTimeProvider.getDeviceElapsedTimeNanos()).thenReturn(
+            fakeStartElapsedTimeNs,
+            secondEventTimeNs,
+            thirdEventWithinNewCooldownNs
+        )
+        whenever(mockMemoryBudgetManager.processCurrentUsageBytes) doReturn fakeUsageBytes
+        testedMonitor.register(mockContext)
+        val listener = captureRegisteredListener()
+
+        // When
+        listener.onOverBudget(fakeCallbackBudgetBytes)
+        listener.onOverBudget(fakeCallbackBudgetBytes)
+        listener.onOverBudget(fakeCallbackBudgetBytes)
+
+        // Then
+        verify(mockMemoryBudgetManager, times(2)).processCurrentUsageBytes
+        verify(mockRumMonitor, times(2)).addError(any(), any(), isNull(), any())
+    }
+
+    @Test
+    fun `M reset cooldown state W unregister() + register()`(
+        @LongForgery(min = 1L) fakeCallbackBudgetBytes: Long,
+        @LongForgery(min = 1L) fakeUsageBytes: Long,
+        forge: Forge
+    ) {
+        // Given
+        val fakeStartElapsedTimeNs = forge.aLong(min = -1_000_000_000_000L, max = 1_000_000_000_000L)
+        val fakeWithinCooldownTimeNs = fakeStartElapsedTimeNs +
+            forge.aLong(min = 0L, max = DEFAULT_COOLDOWN_DURATION_NS)
+        whenever(mockTimeProvider.getDeviceElapsedTimeNanos()).thenReturn(
+            fakeStartElapsedTimeNs,
+            fakeWithinCooldownTimeNs
+        )
+        whenever(mockMemoryBudgetManager.processCurrentUsageBytes) doReturn fakeUsageBytes
+        testedMonitor.register(mockContext)
+        val firstListener = captureRegisteredListener()
+        firstListener.onOverBudget(fakeCallbackBudgetBytes)
+
+        // When
+        testedMonitor.unregister()
+        testedMonitor.register(mockContext)
+        val listenerCaptor = argumentCaptor<MemoryBudgetManager.OnOverBudgetListener>()
+        verify(mockMemoryBudgetManager, times(2))
+            .registerProcessOverBudgetListener(same(mockLooper), listenerCaptor.capture())
+        listenerCaptor.secondValue.onOverBudget(fakeCallbackBudgetBytes)
+
+        // Then
+        verify(mockMemoryBudgetManager, times(2)).processCurrentUsageBytes
+        verify(mockRumMonitor, times(2)).addError(any(), any(), isNull(), any())
+    }
+
+    @Test
+    fun `M not consume cooldown slot W stale callback runs after re-register()`(
+        @LongForgery(min = 1L) fakeCallbackBudgetBytes: Long,
+        @LongForgery(min = 1L) fakeUsageBytes: Long,
+        forge: Forge
+    ) {
+        // Given
+        val deferredExecutor: ExecutorService = mock()
+        testedMonitor = RumMemoryOverBudgetMonitor(
+            sdkCore = mockSdkCore,
+            callbackLooper = mockLooper,
+            executorService = deferredExecutor
+        )
+        val fakeElapsedTimeNs = forge.aLong(min = -1_000_000_000_000L, max = 1_000_000_000_000L)
+        whenever(mockTimeProvider.getDeviceElapsedTimeNanos()) doReturn fakeElapsedTimeNs
+        whenever(mockMemoryBudgetManager.processCurrentUsageBytes) doReturn fakeUsageBytes
+
+        testedMonitor.register(mockContext)
+        val firstListener = captureRegisteredListener()
+        firstListener.onOverBudget(fakeCallbackBudgetBytes)
+        val firstRunnableCaptor = argumentCaptor<Runnable>()
+        verify(deferredExecutor).execute(firstRunnableCaptor.capture())
+
+        testedMonitor.unregister()
+        testedMonitor.register(mockContext)
+        val listenerCaptor = argumentCaptor<MemoryBudgetManager.OnOverBudgetListener>()
+        verify(mockMemoryBudgetManager, times(2))
+            .registerProcessOverBudgetListener(same(mockLooper), listenerCaptor.capture())
+
+        // When - stale callback from unregistered listener runs first, then active listener fires
+        firstRunnableCaptor.firstValue.run()
+        listenerCaptor.secondValue.onOverBudget(fakeCallbackBudgetBytes)
+        val allRunnablesCaptor = argumentCaptor<Runnable>()
+        verify(deferredExecutor, times(2)).execute(allRunnablesCaptor.capture())
+        allRunnablesCaptor.secondValue.run()
+
+        // Then
+        verify(mockMemoryBudgetManager, times(1)).processCurrentUsageBytes
+        verify(mockRumMonitor, times(1)).addError(any(), any(), isNull(), any())
     }
 
     private fun captureRegisteredListener(): MemoryBudgetManager.OnOverBudgetListener {
