@@ -93,9 +93,9 @@ val flagsConfig = FlagsConfiguration.Builder()
 The SDK pins one root, the Datadog Remote Config root R1, for the default flags endpoint of each supported site:
 US1, US3, US5, EU1, AP1, AP2, UK1 and staging. The mode is the only setting: you cannot add a root, and a response
 never supplies one. Routine leaf and intermediate rotation needs no SDK update. With a custom or proxy flags endpoint
-(`useCustomFlagEndpoint`), or on a site without a signing endpoint, `OBSERVE` sends ordinary requests with one
-warning, and `REQUIRED` fails closed: the client sends no assignment request and fails every fetch with the reason
-`unsupported-site`.
+(`useCustomFlagEndpoint`), `OBSERVE` sends ordinary requests with one warning, and `REQUIRED` fails closed: the client
+sends no assignment request and fails every fetch with the reason `unsupported-site`. The government sites have no
+default flags endpoint, so signing is not available there.
 
 When the proof of the last verified response expires in `REQUIRED` mode:
 
