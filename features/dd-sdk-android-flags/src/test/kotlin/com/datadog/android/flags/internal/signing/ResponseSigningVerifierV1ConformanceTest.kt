@@ -21,10 +21,11 @@ import org.junit.jupiter.api.TestFactory
 
 /**
  * Every response case of the shared v1 corpus (ffe-system-test-data `response-signing/v1/`) through
- * [ResponseSigningVerifier]: the RFC 9421 rules, the chain rules and the client state together. Each case must give
- * the corpus verdict, rule code and SDK reason.
+ * [ResponseSigningVerifier]: its RFC 9421 and chain checks. Each case must give the corpus verdict, rule code and SDK
+ * reason. The cases fix the request nonce and the clock, so they run against the verifier and not through the public
+ * client, which makes its own nonce and reads the device clock.
  */
-internal class ResponseSigningV1EndToEndTest {
+internal class ResponseSigningVerifierV1ConformanceTest {
 
     @TestFactory
     fun `M match the corpus W verification() {v1 response cases}`(): List<DynamicTest> =
@@ -91,7 +92,7 @@ internal class ResponseSigningV1EndToEndTest {
 
     private companion object {
         val corpus: JsonObject by lazy {
-            val stream = checkNotNull(ResponseSigningV1EndToEndTest::class.java.classLoader)
+            val stream = checkNotNull(ResponseSigningVerifierV1ConformanceTest::class.java.classLoader)
                 .getResourceAsStream("response-signing-v1/corpus.json")
             JsonParser.parseString(checkNotNull(stream).use { it.readBytes() }.toString(Charsets.UTF_8)).asJsonObject
         }
