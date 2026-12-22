@@ -87,7 +87,8 @@ registerFeatureFlagsFixturesTask(
     "ufc-protobuf-decoding",
     "browser-rules",
     "response-signing-v1",
-    "response-signing-feature-flags-v1"
+    "response-signing-feature-flags-v1",
+    "response-signing-chain"
 )
 
 datadogBuild {
