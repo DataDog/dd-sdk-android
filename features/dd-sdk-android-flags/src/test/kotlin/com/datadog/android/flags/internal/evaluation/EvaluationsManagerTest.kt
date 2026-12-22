@@ -2943,13 +2943,45 @@ internal class EvaluationsManagerTest {
         verify(firstCallback).onFailure(isA<FlagsInitializationTimeoutException>())
     }
 
+    @Test
+    fun `M not publish Stale from the older cache W initialization timeout {OBSERVE signing, newer context queued}`(
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given
+        // A has cached flags in the repository. B is queued behind A, and neither fetch has run.
+        val fakeFirst = EvaluationContext("first")
+        val fakeNewer = EvaluationContext("newer")
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(ResponseSigningMode.OBSERVE)
+        whenever(mockSigning.isIdentityCurrent()) doReturn true
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn FlagsAssignmentsSnapshot(emptyMap(), fakeFirst)
+        val tasks = mutableListOf<Runnable>()
+        val timeouts = mutableListOf<() -> Unit>()
+        val testedManager = queuedManager(
+            ExperimentationOptOutMode.DISABLED,
+            tasks,
+            timeouts,
+            signing = mockSigning
+        )
+        testedManager.updateEvaluationsForContext(fakeFirst)
+        testedManager.updateEvaluationsForContext(fakeNewer)
+
+        // When
+        timeouts.single().invoke()
+
+        // Then
+        // With signing, the cache scope follows the latest context, so A's cache is not a fallback for B.
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Stale)
+        verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
+    }
+
     private fun queuedManager(
         mode: ExperimentationOptOutMode,
         tasks: MutableList<Runnable>,
         timeouts: MutableList<() -> Unit>? = null,
         scheduled: MutableList<Long> = mutableListOf(),
         onCancel: () -> Unit = {},
-        stateManager: FlagsStateManager = mockFlagsStateManager
+        stateManager: FlagsStateManager = mockFlagsStateManager,
+        signing: ResponseSigningState? = null
     ): EvaluationsManager {
         doAnswer {
             tasks += it.getArgument<Runnable>(0)
@@ -2969,7 +3001,7 @@ internal class EvaluationsManagerTest {
                 timeouts?.add(action)
                 onCancel
             },
-            null, ExperimentationOptOut(mode)
+            signing, ExperimentationOptOut(mode)
         )
     }
     private fun createRepository(): DefaultFlagsRepository {

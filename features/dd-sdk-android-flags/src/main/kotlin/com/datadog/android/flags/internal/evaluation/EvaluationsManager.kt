@@ -1132,7 +1132,9 @@ internal class EvaluationsManager(
                 val error = FlagsInitializationTimeoutException(timeoutMs)
                 synchronized(initializationTerminalLock) {
                     val claim = completion.claimDeadline() ?: return@synchronized null
-                    val target = if (claim.superseded || experimentationOptOut.enabled ||
+                    // With signing, the cache scope follows the latest context, so an older request's cache is not a
+                    // fallback for the newer one.
+                    val target = if (signing != null || claim.superseded || experimentationOptOut.enabled ||
                         assignmentAuthorization.isStaleResponseProtectionEnabled()
                     ) {
                         experimentationOptOut.currentValidRequest()
