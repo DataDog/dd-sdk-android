@@ -82,7 +82,7 @@ internal class DatadogFlagsClient(
     private val assignmentAuthorization: AssignmentAuthorization =
         AssignmentAuthorization(null, experimentationOptOut.stateLock),
     private val trackExposures: Boolean = true,
-    private val debugLogger: FlagsDebugLogger = NoOpFlagsDebugLogger()
+    internal val debugLogger: FlagsDebugLogger = NoOpFlagsDebugLogger()
 ) : FlagsClient {
 
     private val evaluationDebugLogger = debugLogger.child(FlagsDebugEvent.COMPONENT_EVALUATION)
@@ -327,14 +327,32 @@ internal class DatadogFlagsClient(
             resolution.telemetryTargetingKey
         )
         val details = createSuccessResolution(flag, resolution.value, resolution.observeFullEvaluationData)
-        val isExposure = trackExposures && flag.doLog &&
-            flag.variationKey.isNotBlank() && flag.allocationKey.isNotBlank()
-        return if (isExposure && isCurrentResolutionContext(context)) {
+        val skipReason = when {
+            !trackExposures -> EXPOSURE_SKIP_DISABLED
+            !flag.doLog -> EXPOSURE_SKIP_DO_LOG_FALSE
+            flag.allocationKey.isBlank() -> EXPOSURE_SKIP_MISSING_ALLOCATION
+            flag.variationKey.isBlank() -> EXPOSURE_SKIP_MISSING_VARIANT
+            !isCurrentResolutionContext(context) -> EXPOSURE_SKIP_CONTEXT_NOT_CURRENT
+            else -> null
+        }
+        return if (skipReason == null) {
+            // The provider records the exposure later, so the decision is written when it does.
             _FlagsInternalProxy.DeferredExposureResolution(details, context) {
-                val isCurrent = isCurrentResolutionContext(context)
-                if (isCurrent) exposureProcessor.processEvent(flagKey, context, flag) else null
+                val duplicate = if (isCurrentResolutionContext(context)) {
+                    exposureProcessor.processEvent(flagKey, context, flag)
+                } else {
+                    null
+                }
+                val reason = when (duplicate) {
+                    null -> EXPOSURE_SKIP_CONTEXT_NOT_CURRENT
+                    true -> EXPOSURE_SKIP_DUPLICATE
+                    false -> null
+                }
+                logExposureDecision(flagKey, flag, reason)
+                duplicate
             }
         } else {
+            logExposureDecision(flagKey, flag, skipReason)
             _FlagsInternalProxy.DeferredExposureResolution(details, context, null)
         }
     }
@@ -925,16 +943,17 @@ internal class DatadogFlagsClient(
      */
     internal fun trackFlagExposure(flagKey: String, flag: UnparsedFlag, context: EvaluationContext) {
         if (!trackExposures || !flag.doLog) {
-            logExposureDecision(flagKey, flag, if (trackExposures) "do_log_false" else "exposures_disabled")
+            val reason = if (trackExposures) EXPOSURE_SKIP_DO_LOG_FALSE else EXPOSURE_SKIP_DISABLED
+            logExposureDecision(flagKey, flag, reason)
             return
         }
         val targetingContext = assignmentAuthorization.targetingContext(context)
         if (!isCurrentResolutionContext(targetingContext)) {
-            logExposureDecision(flagKey, flag, "context_not_current")
+            logExposureDecision(flagKey, flag, EXPOSURE_SKIP_CONTEXT_NOT_CURRENT)
             return
         }
         val duplicate = exposureProcessor.processEvent(flagKey, targetingContext, flag)
-        logExposureDecision(flagKey, flag, if (duplicate) "duplicate" else null)
+        logExposureDecision(flagKey, flag, if (duplicate) EXPOSURE_SKIP_DUPLICATE else null)
     }
 
     // A null skip reason means the exposure went to the exposure writer, which applies the tracking consent.
@@ -1017,6 +1036,14 @@ internal class DatadogFlagsClient(
         const val OBSERVE_FULL_EVALUATION_DATA_METADATA_KEY = "__dd_observe_full_evaluation_data"
         const val RESERVED_METADATA_PREFIX = "__dd_"
         const val HOOK_FEATURE_METADATA_PREFIX = "__dd_feature."
+
+        // Exposure skip reasons. They match the browser SDK reasons.
+        const val EXPOSURE_SKIP_DISABLED = "exposures_disabled"
+        const val EXPOSURE_SKIP_DO_LOG_FALSE = "do_log_false"
+        const val EXPOSURE_SKIP_MISSING_ALLOCATION = "missing_allocation"
+        const val EXPOSURE_SKIP_MISSING_VARIANT = "missing_variant"
+        const val EXPOSURE_SKIP_CONTEXT_NOT_CURRENT = "context_not_current"
+        const val EXPOSURE_SKIP_DUPLICATE = "duplicate"
     }
 }
 

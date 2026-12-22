@@ -8,6 +8,7 @@ package com.datadog.android.flags.internal
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
 import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
@@ -45,6 +46,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -169,6 +171,68 @@ internal class DatadogFlagsClientDebugTest {
     }
 
     @Test
+    fun `M write the skipped decision W resolveDeferringExposure() {flag without an exposure}`(forge: Forge) {
+        // Given
+        val (flag, fakeReason) = forge.anElementFrom(
+            fakeFlag.copy(doLog = false) to "do_log_false",
+            fakeFlag.copy(allocationKey = "") to "missing_allocation",
+            fakeFlag.copy(variationKey = "") to "missing_variant"
+        )
+        fakeFlag = flag
+        installFlag()
+
+        // When
+        val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+
+        // Then
+        assertThat(result.recordExposure as Any?).isNull()
+        val details = capturedDetails(mockEvaluationDebugLogger, FlagsDebugEvent.EXPOSURE_DECISION)
+        assertThat(details["flagKey"]).isEqualTo(fakeFlagKey)
+        assertThat(details["decision"]).isEqualTo("skipped")
+        assertThat(details["reason"]).isEqualTo(fakeReason)
+    }
+
+    @Test
+    fun `M write the decision on record W resolveDeferringExposure() + recordExposure()`(
+        @BoolForgery fakeDuplicate: Boolean
+    ) {
+        // Given
+        installFlag()
+        whenever(mockProcessor.processEvent(fakeFlagKey, fakeContext, fakeFlag)) doReturn fakeDuplicate
+        val resolution = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+        verify(mockEvaluationDebugLogger, never()).event(eq(FlagsDebugEvent.EXPOSURE_DECISION), any())
+
+        // When
+        checkNotNull(resolution.recordExposure).invoke()
+
+        // Then
+        val details = capturedDetails(mockEvaluationDebugLogger, FlagsDebugEvent.EXPOSURE_DECISION)
+        assertThat(details["decision"]).isEqualTo(if (fakeDuplicate) "skipped" else "recorded")
+        assertThat(details["reason"]).isEqualTo(if (fakeDuplicate) "duplicate" else null)
+    }
+
+    @Test
+    fun `M write the skipped decision W resolveDeferringExposure() + recordExposure() {newer context}`(
+        @StringForgery fakeSuffix: String
+    ) {
+        // Given
+        val policy = ExperimentationOptOut(ExperimentationOptOutMode.IMMEDIATE)
+        policy.prepare(fakeContext)
+        testedClient = newClient(mockDebugLogger, rumIntegrationEnabled = false, experimentationOptOut = policy)
+        installFlag()
+        val resolution = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+        policy.prepare(EvaluationContext(fakeContext.targetingKey + fakeSuffix))
+
+        // When
+        checkNotNull(resolution.recordExposure).invoke()
+
+        // Then
+        val details = capturedDetails(mockEvaluationDebugLogger, FlagsDebugEvent.EXPOSURE_DECISION)
+        assertThat(details["decision"]).isEqualTo("skipped")
+        assertThat(details["reason"]).isEqualTo("context_not_current")
+    }
+
+    @Test
     fun `M write the RUM annotation W resolveBooleanValue() {RUM integration enabled}`() {
         // Given
         testedClient = newClient(mockDebugLogger, rumIntegrationEnabled = true)
@@ -250,7 +314,11 @@ internal class DatadogFlagsClientDebugTest {
         verify(mockRumEvaluationLogger).logEvaluation(fakeFlagKey, fakeFlag.variationKey)
     }
 
-    private fun newClient(debugLogger: FlagsDebugLogger, rumIntegrationEnabled: Boolean) = DatadogFlagsClient(
+    private fun newClient(
+        debugLogger: FlagsDebugLogger,
+        rumIntegrationEnabled: Boolean,
+        experimentationOptOut: ExperimentationOptOut = ExperimentationOptOut()
+    ) = DatadogFlagsClient(
         featureSdkCore = mockFeatureSdkCore,
         evaluationsManager = mockEvaluationsManager,
         flagsRepository = mockFlagsRepository,
@@ -262,7 +330,7 @@ internal class DatadogFlagsClientDebugTest {
         evaluationsFeature = mockEvaluationsFeature,
         flagStateManager = mockFlagsStateManager,
         evaluationTelemetryOptOutParameterEnabled = false,
-        experimentationOptOut = ExperimentationOptOut(),
+        experimentationOptOut = experimentationOptOut,
         debugLogger = debugLogger
     )
 

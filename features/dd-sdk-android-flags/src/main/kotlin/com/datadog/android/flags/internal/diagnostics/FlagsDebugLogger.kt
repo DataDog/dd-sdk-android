@@ -35,6 +35,8 @@ internal interface FlagsDebugLogger {
 /** The debug event names. They match the browser SDK event names. */
 internal object FlagsDebugEvent {
     const val DEBUG_ENABLED = "debug.enabled"
+    const val INIT_FAILED = "init.failed"
+    const val CONFIGURATION_SELECTION = "configuration.selection"
     const val CONTEXT_RECEIVED = "context.received"
     const val CONTEXT_INVALID = "context.invalid"
     const val FETCH_STARTED = "fetch.started"

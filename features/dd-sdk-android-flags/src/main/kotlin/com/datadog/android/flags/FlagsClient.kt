@@ -26,6 +26,7 @@ import com.datadog.android.flags.internal.NoOpFlagsClient
 import com.datadog.android.flags.internal.NoOpRumEvaluationLogger
 import com.datadog.android.flags.internal.RumEvaluationLogger
 import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugField
 import com.datadog.android.flags.internal.diagnostics.LogcatFlagsDebugLogger
 import com.datadog.android.flags.internal.diagnostics.UUIDv7Generator
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
@@ -41,6 +42,8 @@ import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
 import com.datadog.android.flags.internal.repository.SigningFlagsRepository
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
+import com.datadog.android.flags.internal.selection.FlagSelection
+import com.datadog.android.flags.internal.selection.FlagSelectionResult
 import com.datadog.android.flags.internal.signing.ResponseSigningContext
 import com.datadog.android.flags.internal.signing.ResponseSigningSite
 import com.datadog.android.flags.internal.signing.ResponseSigningTelemetry
@@ -562,6 +565,9 @@ interface FlagsClient {
                     evaluationTelemetryOptOutParameterEnabled
                 )
             }
+            debugLogger.event(FlagsDebugEvent.CONFIGURATION_SELECTION) {
+                configurationSelectionFields(configuration.flagSelection, flagsFeature.flagSelectionResult)
+            }
             val signingMode = configuration.responseSigning.mode
             val signingSetup = signingSetup(featureSdkCore, configuration, flagsFeature.signingContext)
             val signingContext = signingSetup?.first
@@ -823,6 +829,18 @@ interface FlagsClient {
                 "experimentationOptOutMode" to experimentationOptOutMode,
                 "evaluationTelemetryOptOutParameterEnabled" to evaluationTelemetryOptOutParameterEnabled
             )
+        )
+
+        // The requested selection is the configured value, and the effective selection is the value the requests send.
+        private fun configurationSelectionFields(
+            requested: FlagSelection?,
+            result: FlagSelectionResult
+        ): Map<String, Any?> = mapOf(
+            "requested" to requested?.let { mapOf("tags" to it.tags, "keyPatterns" to it.keyPatterns) },
+            "effective" to (result as? FlagSelectionResult.Selected)?.selection?.let {
+                mapOf("tags" to it.tags, "keyPatterns" to it.keyPatterns)
+            },
+            FlagsDebugField.ERROR to (result as? FlagSelectionResult.Dropped)?.error?.reason
         )
 
         private fun createRumEvaluationLogger(featureSdkCore: FeatureSdkCore): RumEvaluationLogger {

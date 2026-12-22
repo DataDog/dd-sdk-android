@@ -17,6 +17,8 @@ import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.ResponseSigningMode
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
@@ -27,6 +29,7 @@ import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.json.JSONObject
@@ -79,6 +82,12 @@ internal class FlagsFeatureTest {
     @Mock
     lateinit var mockContext: Context
 
+    @Mock
+    lateinit var mockExistingClient: DatadogFlagsClient
+
+    @Mock
+    lateinit var mockDebugLogger: FlagsDebugLogger
+
     private lateinit var testedFeature: FlagsFeature
 
     @BeforeEach
@@ -95,6 +104,35 @@ internal class FlagsFeatureTest {
             sdkCore = mockSdkCore,
             flagsConfiguration = FlagsConfiguration.Builder().build()
         )
+    }
+
+    @Test
+    fun `M write the reuse record W getOrRegisterNewClient() {name already registered}`(
+        @StringForgery fakeClientName: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeExistingMode = forge.aValueFrom(ExperimentationOptOutMode::class.java)
+        val fakeRequestedMode = forge.aValueFrom(ExperimentationOptOutMode::class.java)
+        whenever(mockExistingClient.experimentationOptOut) doReturn ExperimentationOptOut(fakeExistingMode)
+        whenever(mockExistingClient.debugLogger) doReturn mockDebugLogger
+        testedFeature.getOrRegisterNewClient(fakeClientName, fakeExistingMode) { mockExistingClient }
+
+        // When
+        val result = testedFeature.getOrRegisterNewClient(fakeClientName, fakeRequestedMode) {
+            error("A reused name must not create a client")
+        }
+
+        // Then
+        assertThat(result).isSameAs(mockExistingClient)
+        argumentCaptor<() -> Map<String, Any?>> {
+            verify(mockDebugLogger).event(eq(FlagsDebugEvent.INIT_FAILED), capture())
+            val details = firstValue.invoke()
+            assertThat(details["reason"]).isEqualTo("name_reused")
+            assertThat(details["configuration"]).isEqualTo("ignored")
+            assertThat(details["requestedExperimentationOptOutMode"]).isEqualTo(fakeRequestedMode)
+            assertThat(details["existingExperimentationOptOutMode"]).isEqualTo(fakeExistingMode)
+        }
     }
 
     @ParameterizedTest
