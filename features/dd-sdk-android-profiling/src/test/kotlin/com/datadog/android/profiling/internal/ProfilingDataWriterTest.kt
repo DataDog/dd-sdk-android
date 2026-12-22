@@ -1189,4 +1189,290 @@ internal class ProfilingDataWriterTest {
         verifyNoInteractions(mockEventBatchWriter)
         assertThat(profileFile.exists()).isFalse()
     }
+
+    @Test
+    fun `M write the result in a batch W writeHeapProfile() {single memory warning}`(
+        @Forgery fakeResult: PerfettoResult,
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent,
+        forge: Forge
+    ) {
+        // Given
+        val fakeServerTimeMs = forge.aPositiveLong()
+        whenever(mockTimeProvider.getServerTimestampMillis()) doReturn fakeServerTimeMs
+        val file = tmp.resolve(fakeResult.resultFilePath)
+        val fakePerfettoBytes = forge.aString().toByteArray()
+        file.writeBytes(fakePerfettoBytes)
+        val heapResult = fakeResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            resultFilePath = file.absolutePath,
+            profileTypes = listOf(ProfileType.HEAP_PROFILE)
+        )
+
+        // When
+        testedDataWriterTest.writeHeapProfile(
+            profilingResult = heapResult,
+            memoryWarningEvents = listOf(fakeMemoryWarning)
+        )
+
+        // Then
+        val argumentCaptor = argumentCaptor<RawBatchEvent>()
+        verify(mockEventBatchWriter).write(
+            event = argumentCaptor.capture(),
+            batchMetadata = isNull(),
+            eventType = eq(EventType.DEFAULT)
+        )
+        val actualEvent = ProfileEvent.fromJson(String(argumentCaptor.firstValue.data))
+        val expectedTagList = arrayListOf(
+            "service:${fakeDatadogContext.service}",
+            "env:${fakeDatadogContext.env}",
+            "version:${fakeDatadogContext.version}",
+            "sdk_version:${fakeDatadogContext.sdkVersion}",
+            "profiler_version:${fakeDatadogContext.sdkVersion}",
+            "runtime_version:${fakeDatadogContext.deviceInfo.osVersion}",
+            "operation:continuous"
+        )
+        fakeDatadogContext.appBuildId?.let {
+            expectedTagList.add("build_id:$it")
+        }
+        expectedTagList.add("profile_type:heap_profile")
+
+        assertThat(actualEvent)
+            .hasStart(formatIsoUtc(heapResult.start))
+            .hasEnd(formatIsoUtc(heapResult.end))
+            .hasAttachments(listOf("perfetto.proto", "rum-mobile-events.json"))
+            .hasFamily(ProfileEvent.Family.ANDROID)
+            .hasRuntime(ProfileEvent.Family.ANDROID)
+            .hasVersion(4)
+            .hasTags(expectedTagList)
+            .hasBootNtp(TimeUnit.MILLISECONDS.toNanos(fakeServerTimeMs))
+            .hasApplicationId(fakeMemoryWarning.rumContext.applicationId)
+            .hasSessionId(fakeMemoryWarning.rumContext.sessionId)
+            .hasViewIds(listOfNotNull(fakeMemoryWarning.rumContext.viewId).toSet())
+            .hasViewNames(listOfNotNull(fakeMemoryWarning.rumContext.viewName).toSet())
+            .hasErrorIds(listOf(fakeMemoryWarning.id))
+        assertThat(actualEvent.longTask).isNull()
+        assertThat(actualEvent.vital).isNull()
+
+        val actualMetadata = checkNotNull(
+            ProfilingBatchMetadata.fromBytesOrNull(argumentCaptor.firstValue.metadata)
+        )
+        assertThat(actualMetadata.perfettoBytes).isEqualTo(fakePerfettoBytes)
+        val actualMetadataEvents = JsonParser.parseString(
+            String(actualMetadata.bytes, actualMetadata.rumMobileEventsOffset, actualMetadata.rumMobileEventsLength)
+        ).asJsonArray.map { RumMetadataEvent.fromJsonObject(it.asJsonObject) }
+        assertThat(actualMetadataEvents).containsExactly(
+            RumMetadataEvent(
+                id = fakeMemoryWarning.id,
+                type = RumMetadataEvent.Type.ERROR,
+                startNs = TimeUnit.MILLISECONDS.toNanos(fakeMemoryWarning.timestampMs),
+                durationNs = 0L
+            )
+        )
+        val expectedProps = mapOf(
+            ProfilingTelemetry.KEY_METRIC_TYPE to ProfilingDataWriter.METRIC_TYPE_PROFILING_WRITE,
+            ProfilingDataWriter.KEY_PROFILING_WRITE to mapOf(
+                ProfilingDataWriter.KEY_DROPPED to false,
+                ProfilingDataWriter.KEY_DROP_REASON to null,
+                ProfilingTelemetry.KEY_START_REASON to ProfilingStartReason.CONTINUOUS.value,
+                ProfilingDataWriter.KEY_MEMORY_WARNING_COUNT to 1,
+                ProfilingDataWriter.KEY_PROFILE_COMPRESSED to false
+            )
+        )
+        verifySuccessfulWriteMetric(expectedProps, fakePerfettoBytes.size.toLong())
+        verifyNoMoreInteractions(mockEventBatchWriter)
+        assertThat(file.exists()).isFalse()
+    }
+
+    @Test
+    fun `M write the result in a batch W writeHeapProfile() {multiple memory warnings}`(
+        @Forgery fakeResult: PerfettoResult,
+        @Forgery fakeMemoryWarnings: List<ProfilerEvent.RumMemoryWarningEvent>,
+        forge: Forge
+    ) {
+        // Given
+        val fakeServerTimeMs = forge.aPositiveLong()
+        whenever(mockTimeProvider.getServerTimestampMillis()) doReturn fakeServerTimeMs
+        val file = tmp.resolve(fakeResult.resultFilePath)
+        val fakePerfettoBytes = forge.aString().toByteArray()
+        file.writeBytes(fakePerfettoBytes)
+        val firstContext = fakeMemoryWarnings.first().rumContext
+        val alignedWarnings = fakeMemoryWarnings.map {
+            it.copy(
+                rumContext = it.rumContext.copy(
+                    applicationId = firstContext.applicationId,
+                    sessionId = firstContext.sessionId
+                )
+            )
+        }
+        val heapResult = fakeResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            resultFilePath = file.absolutePath,
+            profileTypes = listOf(ProfileType.HEAP_PROFILE)
+        )
+
+        // When
+        testedDataWriterTest.writeHeapProfile(
+            profilingResult = heapResult,
+            memoryWarningEvents = alignedWarnings
+        )
+
+        // Then
+        val argumentCaptor = argumentCaptor<RawBatchEvent>()
+        verify(mockEventBatchWriter).write(
+            event = argumentCaptor.capture(),
+            batchMetadata = isNull(),
+            eventType = eq(EventType.DEFAULT)
+        )
+        val actualEvent = ProfileEvent.fromJson(String(argumentCaptor.firstValue.data))
+        assertThat(actualEvent)
+            .hasApplicationId(firstContext.applicationId)
+            .hasSessionId(firstContext.sessionId)
+            .hasViewIds(alignedWarnings.mapNotNull { it.rumContext.viewId }.toSet())
+            .hasViewNames(alignedWarnings.mapNotNull { it.rumContext.viewName }.toSet())
+            .hasErrorIds(alignedWarnings.map { it.id }.distinct())
+        assertThat(actualEvent.longTask).isNull()
+        assertThat(actualEvent.vital).isNull()
+
+        val actualMetadata = checkNotNull(
+            ProfilingBatchMetadata.fromBytesOrNull(argumentCaptor.firstValue.metadata)
+        )
+        val actualMetadataEvents = JsonParser.parseString(
+            String(actualMetadata.bytes, actualMetadata.rumMobileEventsOffset, actualMetadata.rumMobileEventsLength)
+        ).asJsonArray.map { RumMetadataEvent.fromJsonObject(it.asJsonObject) }
+        assertThat(actualMetadataEvents).isEqualTo(
+            alignedWarnings.map {
+                RumMetadataEvent(
+                    id = it.id,
+                    type = RumMetadataEvent.Type.ERROR,
+                    startNs = TimeUnit.MILLISECONDS.toNanos(it.timestampMs),
+                    durationNs = 0L
+                )
+            }
+        )
+        val expectedProps = mapOf(
+            ProfilingTelemetry.KEY_METRIC_TYPE to ProfilingDataWriter.METRIC_TYPE_PROFILING_WRITE,
+            ProfilingDataWriter.KEY_PROFILING_WRITE to mapOf(
+                ProfilingDataWriter.KEY_DROPPED to false,
+                ProfilingDataWriter.KEY_DROP_REASON to null,
+                ProfilingTelemetry.KEY_START_REASON to ProfilingStartReason.CONTINUOUS.value,
+                ProfilingDataWriter.KEY_MEMORY_WARNING_COUNT to alignedWarnings.size,
+                ProfilingDataWriter.KEY_PROFILE_COMPRESSED to false
+            )
+        )
+        verifySuccessfulWriteMetric(expectedProps, fakePerfettoBytes.size.toLong())
+        assertThat(file.exists()).isFalse()
+    }
+
+    @Test
+    fun `M skip writing, not compress, and report drop metric W writeHeapProfile() {no memory warnings}`(
+        @Forgery fakeResult: PerfettoResult,
+        forge: Forge
+    ) {
+        // Given
+        val file = tmp.resolve(fakeResult.resultFilePath)
+        file.writeBytes(forge.aString().toByteArray())
+        val compressedFiles = mutableListOf<File>()
+        testedDataWriterTest = ProfilingDataWriter(
+            mockSdkCore,
+            { traceFile ->
+                compressedFiles.add(traceFile)
+                CompressionResult.Raw(traceFile.length())
+            }
+        )
+        val heapResult = fakeResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            resultFilePath = file.absolutePath,
+            profileTypes = listOf(ProfileType.HEAP_PROFILE)
+        )
+
+        // When
+        testedDataWriterTest.writeHeapProfile(
+            profilingResult = heapResult,
+            memoryWarningEvents = emptyList()
+        )
+
+        // Then
+        assertThat(compressedFiles).isEmpty()
+        assertThat(file.exists()).isFalse()
+        val expectedProps = mapOf(
+            ProfilingTelemetry.KEY_METRIC_TYPE to ProfilingDataWriter.METRIC_TYPE_PROFILING_WRITE,
+            ProfilingDataWriter.KEY_PROFILING_WRITE to mapOf(
+                ProfilingDataWriter.KEY_DROPPED to true,
+                ProfilingDataWriter.KEY_DROP_REASON to ProfilingDataWriter.DROP_REASON_NO_RUM_EVENTS,
+                ProfilingTelemetry.KEY_START_REASON to ProfilingStartReason.CONTINUOUS.value,
+                ProfilingDataWriter.KEY_MEMORY_WARNING_COUNT to 0
+            )
+        )
+        verify(mockInternalLogger).logMetric(
+            any(),
+            eq(expectedProps),
+            eq(MethodCallSamplingRate.ALL.rate),
+            isNull()
+        )
+        verifyNoMoreInteractions(mockInternalLogger, mockEventBatchWriter)
+    }
+
+    @Test
+    fun `M skip writing and report drop metric W writeHeapProfile() {perfetto file not found}`(
+        @Forgery fakeResult: PerfettoResult,
+        @Forgery fakeMemoryWarnings: List<ProfilerEvent.RumMemoryWarningEvent>
+    ) {
+        // Given
+        val nonExistentFile = File(tmp, "nonexistent.perfetto-heap-profile")
+        val heapResult = fakeResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            resultFilePath = nonExistentFile.absolutePath,
+            profileTypes = listOf(ProfileType.HEAP_PROFILE)
+        )
+
+        // When
+        testedDataWriterTest.writeHeapProfile(
+            profilingResult = heapResult,
+            memoryWarningEvents = fakeMemoryWarnings
+        )
+
+        // Then
+        val expectedProps = mapOf(
+            ProfilingTelemetry.KEY_METRIC_TYPE to ProfilingDataWriter.METRIC_TYPE_PROFILING_WRITE,
+            ProfilingDataWriter.KEY_PROFILING_WRITE to mapOf(
+                ProfilingDataWriter.KEY_DROPPED to true,
+                ProfilingDataWriter.KEY_DROP_REASON to ProfilingDataWriter.DROP_REASON_PERFETTO_UNREADABLE,
+                ProfilingTelemetry.KEY_START_REASON to ProfilingStartReason.CONTINUOUS.value,
+                ProfilingDataWriter.KEY_MEMORY_WARNING_COUNT to fakeMemoryWarnings.size
+            )
+        )
+        verify(mockInternalLogger).logMetric(
+            any(),
+            eq(expectedProps),
+            eq(MethodCallSamplingRate.ALL.rate),
+            isNull()
+        )
+        verifyNoMoreInteractions(mockInternalLogger, mockEventBatchWriter)
+    }
+
+    @Test
+    fun `M delete result file W writeHeapProfile() {feature not initialized}`(
+        @Forgery fakeResult: PerfettoResult,
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent,
+        forge: Forge
+    ) {
+        // Given
+        whenever(mockSdkCore.getFeature(Feature.PROFILING_FEATURE_NAME)) doReturn null
+        val file = File(tmp, "fake_heap.perfetto-heap-profile")
+        file.writeBytes(forge.aString().toByteArray())
+
+        // When
+        testedDataWriterTest.writeHeapProfile(
+            profilingResult = fakeResult.copy(
+                startReason = ProfilingStartReason.CONTINUOUS,
+                resultFilePath = file.absolutePath,
+                profileTypes = listOf(ProfileType.HEAP_PROFILE)
+            ),
+            memoryWarningEvents = listOf(fakeMemoryWarning)
+        )
+
+        // Then
+        assertThat(file.exists()).isFalse()
+        verifyNoInteractions(mockEventBatchWriter)
+    }
 }

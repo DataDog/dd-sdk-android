@@ -17,6 +17,7 @@ internal class PendingRumEventsBuffer {
     private val longTasks = mutableListOf<ProfilerEvent.RumLongTaskEvent>()
     private val anrEvents = mutableListOf<ProfilerEvent.RumAnrEvent>()
     private val vitalEvents = mutableListOf<ProfilerEvent.RumVitalEvent>()
+    private val memoryWarningEvents = mutableListOf<ProfilerEvent.RumMemoryWarningEvent>()
 
     val pendingLongTasks: List<ProfilerEvent.RumLongTaskEvent>
         get() = lock.read { longTasks.toList() }
@@ -26,6 +27,9 @@ internal class PendingRumEventsBuffer {
 
     val pendingVitalEvents: List<ProfilerEvent.RumVitalEvent>
         get() = lock.read { vitalEvents.toList() }
+
+    val pendingMemoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>
+        get() = lock.read { memoryWarningEvents.toList() }
 
     fun add(event: ProfilerEvent.RumLongTaskEvent) {
         lock.write { longTasks.add(event) }
@@ -39,11 +43,21 @@ internal class PendingRumEventsBuffer {
         lock.write { vitalEvents.add(event) }
     }
 
+    fun add(event: ProfilerEvent.RumMemoryWarningEvent) {
+        lock.write { memoryWarningEvents.add(event) }
+    }
+
     fun drain(): Snapshot = lock.write {
-        val snapshot = Snapshot(longTasks.toList(), anrEvents.toList(), vitalEvents.toList())
+        val snapshot = Snapshot(
+            longTasks = longTasks.toList(),
+            anrEvents = anrEvents.toList(),
+            vitalEvents = vitalEvents.toList(),
+            memoryWarningEvents = memoryWarningEvents.toList()
+        )
         longTasks.clear()
         anrEvents.clear()
         vitalEvents.clear()
+        memoryWarningEvents.clear()
         snapshot
     }
 
@@ -52,12 +66,14 @@ internal class PendingRumEventsBuffer {
             longTasks.clear()
             anrEvents.clear()
             vitalEvents.clear()
+            memoryWarningEvents.clear()
         }
     }
 
     data class Snapshot(
         val longTasks: List<ProfilerEvent.RumLongTaskEvent>,
         val anrEvents: List<ProfilerEvent.RumAnrEvent>,
-        val vitalEvents: List<ProfilerEvent.RumVitalEvent>
+        val vitalEvents: List<ProfilerEvent.RumVitalEvent>,
+        val memoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>
     )
 }

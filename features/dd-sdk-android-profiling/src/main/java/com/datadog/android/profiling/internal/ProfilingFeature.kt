@@ -255,8 +255,9 @@ internal class ProfilingFeature(
             }
 
             is ProfilerEvent.RumMemoryWarningEvent -> {
-                // TODO RUM-21017 Wire RumMemoryWarningEvent into pendingTriggerProfiles as the
-                // gating event for memory profiling.
+                if (isRecordingProfile()) {
+                    pendingRumEvents.add(event)
+                }
             }
 
             else -> sdkCore.internalLogger.log(
@@ -387,13 +388,27 @@ internal class ProfilingFeature(
                 val scheduler = continuousProfilingScheduler ?: return
                 scheduler.onActiveWindowEnded()
                 perfettoResult = null
+                val snapshot = pendingRumEvents.drain()
                 if (ProfileType.HEAP_PROFILE in result.profileTypes) {
-                    // TODO RUM-21013 Upload continuous heap allocation profiles when gated by memory issue events
-                    pendingRumEvents.clear()
-                    fileDeleteSafe(result.resultFilePath, sdkCore.internalLogger)
-                    logToUser(LOG_CONTINUOUS_HEAP_PROFILING_DISCARDED)
+                    val memoryWarningEvents = snapshot.memoryWarningEvents
+                    dataWriter.writeHeapProfile(
+                        profilingResult = result,
+                        memoryWarningEvents = memoryWarningEvents
+                    )
+                    if (memoryWarningEvents.isEmpty()) {
+                        logToUser(LOG_CONTINUOUS_HEAP_PROFILING_NOT_UPLOADED_NO_MEMORY_WARNINGS)
+                    } else {
+                        logToUser(
+                            LOG_CONTINUOUS_HEAP_PROFILING_WRITTEN.format(
+                                Locale.US,
+                                memoryWarningEvents.size
+                            )
+                        )
+                    }
                 } else {
-                    val (longTasks, anrEvents, vitalEvents) = pendingRumEvents.drain()
+                    val longTasks = snapshot.longTasks
+                    val anrEvents = snapshot.anrEvents
+                    val vitalEvents = snapshot.vitalEvents
                     dataWriter.writeManualProfile(
                         profilingResult = result,
                         longTasks = longTasks,
@@ -690,8 +705,10 @@ internal class ProfilingFeature(
             "Continuous profiling result not uploaded: no pending RUM events."
         private const val LOG_CONTINUOUS_PROFILING_WRITTEN =
             "Continuous profiling result written: %d long task(s), %d ANR event(s)."
-        internal const val LOG_CONTINUOUS_HEAP_PROFILING_DISCARDED =
-            "Continuous heap allocation profiling result discarded locally (upload gating not enabled)."
+        internal const val LOG_CONTINUOUS_HEAP_PROFILING_NOT_UPLOADED_NO_MEMORY_WARNINGS =
+            "Continuous heap profiling result not uploaded: no pending memory warning events."
+        internal const val LOG_CONTINUOUS_HEAP_PROFILING_WRITTEN =
+            "Continuous heap profiling result written: %d memory warning event(s)."
         internal const val QUOTA_CHECK_TIMEOUT_MS = 5_000L
         private const val QUOTA_EXECUTOR_CONTEXT = "profiling-quota"
         internal const val LOG_LAUNCH_PROFILING_DROPPED_QUOTA_DENIED =

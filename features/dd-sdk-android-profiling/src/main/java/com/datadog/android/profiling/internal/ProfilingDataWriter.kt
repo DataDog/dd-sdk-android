@@ -47,30 +47,27 @@ internal class ProfilingDataWriter(
         anrEvents: List<ProfilerEvent.RumAnrEvent>,
         vitalEvents: List<ProfilerEvent.RumVitalEvent>
     ) {
-        val feature = sdkCore.getFeature(Feature.PROFILING_FEATURE_NAME)
-        if (feature == null) {
-            fileDeleteSafe(profilingResult.resultFilePath, sdkCore.internalLogger)
-            return
+        writeBatchEvent(profilingResult.resultFilePath) { context ->
+            buildRawBatchEvent(
+                context = context,
+                profilingResult = profilingResult,
+                longTaskEvents = longTasks,
+                anrEvents = anrEvents,
+                vitalEvents = vitalEvents
+            )
         }
-        feature.withWriteContext { context, writeScope ->
-            writeScope { writer ->
-                synchronized(this) {
-                    buildRawBatchEvent(
-                        context = context,
-                        profilingResult = profilingResult,
-                        longTaskEvents = longTasks,
-                        anrEvents = anrEvents,
-                        vitalEvents = vitalEvents
-                    )?.let {
-                        writer.write(
-                            event = it,
-                            batchMetadata = null,
-                            eventType = EventType.DEFAULT
-                        )
-                    }
-                    fileDeleteSafe(profilingResult.resultFilePath, sdkCore.internalLogger)
-                }
-            }
+    }
+
+    override fun writeHeapProfile(
+        profilingResult: PerfettoResult,
+        memoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>
+    ) {
+        writeBatchEvent(profilingResult.resultFilePath) { context ->
+            buildHeapRawBatchEvent(
+                context = context,
+                profilingResult = profilingResult,
+                memoryWarningEvents = memoryWarningEvents
+            )
         }
     }
 
@@ -134,6 +131,71 @@ internal class ProfilingDataWriter(
                     fileDeleteSafe(resultFilePath, sdkCore.internalLogger)
                 }
             }
+        }
+    }
+
+    private fun writeBatchEvent(
+        resultFilePath: String,
+        buildEvent: (DatadogContext) -> RawBatchEvent?
+    ) {
+        val feature = sdkCore.getFeature(Feature.PROFILING_FEATURE_NAME)
+        if (feature == null) {
+            fileDeleteSafe(resultFilePath, sdkCore.internalLogger)
+            return
+        }
+        feature.withWriteContext { context, writeScope ->
+            writeScope { writer ->
+                synchronized(this) {
+                    buildEvent(context)?.let {
+                        writer.write(
+                            event = it,
+                            batchMetadata = null,
+                            eventType = EventType.DEFAULT
+                        )
+                    }
+                    fileDeleteSafe(resultFilePath, sdkCore.internalLogger)
+                }
+            }
+        }
+    }
+
+    private fun buildHeapRawBatchEvent(
+        context: DatadogContext,
+        profilingResult: PerfettoResult,
+        memoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>
+    ): RawBatchEvent? {
+        val firstRumContext = memoryWarningEvents.firstOrNull()?.rumContext
+        if (firstRumContext == null) {
+            logWriteResultMetric(
+                dropped = true,
+                dropReason = DROP_REASON_NO_RUM_EVENTS,
+                startReason = profilingResult.startReason.value,
+                memoryWarningEvents = memoryWarningEvents
+            )
+            return null
+        }
+        return buildMetadataOrDrop(
+            perfettoFilePath = profilingResult.resultFilePath,
+            rumMobileEventsJson = buildMemoryWarningRumMobileEventsJson(memoryWarningEvents),
+            startReason = profilingResult.startReason.value,
+            memoryWarningEvents = memoryWarningEvents
+        )?.let { metadata ->
+            val profileEvent = createHeapProfileEvent(
+                context = context,
+                rumContext = firstRumContext,
+                profilingResult = profilingResult,
+                memoryWarningEvents = memoryWarningEvents
+            )
+            val serializedEvent = profileEvent.toJson().toString().toByteArray(Charsets.UTF_8)
+            logWriteResultMetric(
+                dropped = false,
+                dropReason = null,
+                startReason = profilingResult.startReason.value,
+                memoryWarningEvents = memoryWarningEvents,
+                profileSizeBytes = metadata.sizeBytes,
+                profileCompressed = metadata.compressed
+            )
+            RawBatchEvent(data = serializedEvent, metadata = metadata.bytes)
         }
     }
 
@@ -221,6 +283,7 @@ internal class ProfilingDataWriter(
         }
     }
 
+    @Suppress("LongParameterList")
     private fun logWriteResultMetric(
         dropped: Boolean,
         dropReason: String?,
@@ -228,6 +291,7 @@ internal class ProfilingDataWriter(
         longTaskEvents: List<ProfilerEvent.RumLongTaskEvent>? = null,
         anrEvents: List<ProfilerEvent.RumAnrEvent>? = null,
         vitalEvents: List<ProfilerEvent.RumVitalEvent>? = null,
+        memoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>? = null,
         hasRumErrorId: Boolean? = null,
         profileSizeBytes: Long? = null,
         profileCompressed: Boolean? = null
@@ -239,6 +303,7 @@ internal class ProfilingDataWriter(
             longTaskEvents?.let { put(KEY_LONG_TASK_COUNT, it.size) }
             anrEvents?.let { put(KEY_ANR_COUNT, it.size) }
             vitalEvents?.let { put(KEY_VITAL_COUNT, it.size) }
+            memoryWarningEvents?.let { put(KEY_MEMORY_WARNING_COUNT, it.size) }
             hasRumErrorId?.let { put(KEY_HAS_RUM_ERROR_ID, it) }
             profileSizeBytes?.let { put(KEY_PROFILE_SIZE_BYTES, it) }
             profileCompressed?.let { put(KEY_PROFILE_COMPRESSED, it) }
@@ -344,6 +409,57 @@ internal class ProfilingDataWriter(
         return serializeRumMobileEvents(rumMobileEvents)
     }
 
+    private fun createHeapProfileEvent(
+        context: DatadogContext,
+        rumContext: ProfilingRumContext,
+        profilingResult: PerfettoResult,
+        memoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>
+    ): ProfileEvent {
+        val viewIds = mutableSetOf<String>()
+        val viewNames = mutableSetOf<String>()
+        val errorIds = mutableSetOf<String>()
+        for (event in memoryWarningEvents) {
+            errorIds.add(event.id)
+            event.rumContext.viewId?.let { viewIds.add(it) }
+            event.rumContext.viewName?.let { viewNames.add(it) }
+        }
+        val bootNtp = sdkCore.timeProvider.bootNtpOffsetNs()
+        return ProfileEvent(
+            start = formatIsoUtc(profilingResult.start),
+            end = formatIsoUtc(profilingResult.end),
+            attachments = listOf(
+                PERFETTO_ATTACHMENT_NAME,
+                RUM_MOBILE_EVENTS_ATTACHMENT_NAME
+            ),
+            family = ProfileEvent.Family.ANDROID,
+            runtime = ProfileEvent.Family.ANDROID,
+            version = VERSION_NUMBER,
+            tagsProfiler = buildTags(context, profilingResult.startReason.value, profilingResult.profileTypes),
+            application = ProfileEvent.Application(id = rumContext.applicationId),
+            session = ProfileEvent.Session(id = rumContext.sessionId),
+            error = ProfileEvent.Error(id = errorIds.toList()),
+            view = ProfileEvent.View(
+                id = viewIds.toList(),
+                name = viewNames.toList()
+            ),
+            dd = ProfileEvent.Dd(bootNtp = bootNtp)
+        )
+    }
+
+    private fun buildMemoryWarningRumMobileEventsJson(
+        memoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>
+    ): ByteArray {
+        val rumMobileEvents = memoryWarningEvents.map {
+            RumMetadataEvent(
+                id = it.id,
+                type = RumMetadataEvent.Type.ERROR,
+                startNs = TimeUnit.MILLISECONDS.toNanos(it.timestampMs),
+                durationNs = 0L
+            )
+        }
+        return serializeRumMobileEvents(rumMobileEvents)
+    }
+
     private fun buildTriggerRumMobileEventsJson(rumErrorId: String, detectedAtMs: Long): ByteArray {
         val rumMobileEvents = listOfNotNull(
             rumErrorId.ifEmpty { null }?.let {
@@ -407,6 +523,7 @@ internal class ProfilingDataWriter(
         longTaskEvents: List<ProfilerEvent.RumLongTaskEvent>? = null,
         anrEvents: List<ProfilerEvent.RumAnrEvent>? = null,
         vitalEvents: List<ProfilerEvent.RumVitalEvent>? = null,
+        memoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>? = null,
         hasRumErrorId: Boolean? = null
     ): PerfettoMetadata? {
         val logDrop = { dropReason: String, sizeBytes: Long?, compressed: Boolean? ->
@@ -417,6 +534,7 @@ internal class ProfilingDataWriter(
                 longTaskEvents = longTaskEvents,
                 anrEvents = anrEvents,
                 vitalEvents = vitalEvents,
+                memoryWarningEvents = memoryWarningEvents,
                 hasRumErrorId = hasRumErrorId,
                 profileSizeBytes = sizeBytes,
                 profileCompressed = compressed
@@ -508,6 +626,7 @@ internal class ProfilingDataWriter(
         internal const val KEY_LONG_TASK_COUNT = "long_task_count"
         internal const val KEY_ANR_COUNT = "anr_count"
         internal const val KEY_VITAL_COUNT = "vital_count"
+        internal const val KEY_MEMORY_WARNING_COUNT = "memory_warning_count"
         internal const val DROP_REASON_NO_RUM_EVENTS = "no_rum_events"
         internal const val DROP_REASON_PERFETTO_UNREADABLE = "perfetto_unreadable"
         internal const val DROP_REASON_NO_RUM_CONTEXT = "no_rum_context"

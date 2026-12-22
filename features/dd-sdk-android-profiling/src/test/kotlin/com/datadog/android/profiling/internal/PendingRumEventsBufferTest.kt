@@ -39,6 +39,7 @@ internal class PendingRumEventsBufferTest {
         assertThat(testedBuffer.pendingLongTasks).isEmpty()
         assertThat(testedBuffer.pendingAnrEvents).isEmpty()
         assertThat(testedBuffer.pendingVitalEvents).isEmpty()
+        assertThat(testedBuffer.pendingMemoryWarningEvents).isEmpty()
     }
 
     // endregion
@@ -140,6 +141,32 @@ internal class PendingRumEventsBufferTest {
         assertThat(testedBuffer.pendingVitalEvents).isEmpty()
     }
 
+    @Test
+    fun `M accumulate memory warning events W add(RumMemoryWarningEvent) {called multiple times}`(
+        @Forgery fakeEvent1: ProfilerEvent.RumMemoryWarningEvent,
+        @Forgery fakeEvent2: ProfilerEvent.RumMemoryWarningEvent
+    ) {
+        // When
+        testedBuffer.add(fakeEvent1)
+        testedBuffer.add(fakeEvent2)
+
+        // Then
+        assertThat(testedBuffer.pendingMemoryWarningEvents).containsExactly(fakeEvent1, fakeEvent2)
+    }
+
+    @Test
+    fun `M not affect other events W add(RumMemoryWarningEvent)`(
+        @Forgery fakeWarning: ProfilerEvent.RumMemoryWarningEvent
+    ) {
+        // When
+        testedBuffer.add(fakeWarning)
+
+        // Then
+        assertThat(testedBuffer.pendingLongTasks).isEmpty()
+        assertThat(testedBuffer.pendingAnrEvents).isEmpty()
+        assertThat(testedBuffer.pendingVitalEvents).isEmpty()
+    }
+
     // endregion
 
     // region drain
@@ -148,12 +175,14 @@ internal class PendingRumEventsBufferTest {
     fun `M snapshot all buffered events W drain()`(
         @Forgery fakeLongTask: ProfilerEvent.RumLongTaskEvent,
         @Forgery fakeAnr: ProfilerEvent.RumAnrEvent,
-        @Forgery fakeVital: ProfilerEvent.RumVitalEvent
+        @Forgery fakeVital: ProfilerEvent.RumVitalEvent,
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent
     ) {
         // Given
         testedBuffer.add(fakeLongTask)
         testedBuffer.add(fakeAnr)
         testedBuffer.add(fakeVital)
+        testedBuffer.add(fakeMemoryWarning)
 
         // When
         val snapshot = testedBuffer.drain()
@@ -162,18 +191,21 @@ internal class PendingRumEventsBufferTest {
         assertThat(snapshot.longTasks).containsExactly(fakeLongTask)
         assertThat(snapshot.anrEvents).containsExactly(fakeAnr)
         assertThat(snapshot.vitalEvents).containsExactly(fakeVital)
+        assertThat(snapshot.memoryWarningEvents).containsExactly(fakeMemoryWarning)
     }
 
     @Test
     fun `M empty the buffer W drain()`(
         @Forgery fakeLongTask: ProfilerEvent.RumLongTaskEvent,
         @Forgery fakeAnr: ProfilerEvent.RumAnrEvent,
-        @Forgery fakeVital: ProfilerEvent.RumVitalEvent
+        @Forgery fakeVital: ProfilerEvent.RumVitalEvent,
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent
     ) {
         // Given
         testedBuffer.add(fakeLongTask)
         testedBuffer.add(fakeAnr)
         testedBuffer.add(fakeVital)
+        testedBuffer.add(fakeMemoryWarning)
 
         // When
         testedBuffer.drain()
@@ -182,6 +214,7 @@ internal class PendingRumEventsBufferTest {
         assertThat(testedBuffer.pendingLongTasks).isEmpty()
         assertThat(testedBuffer.pendingAnrEvents).isEmpty()
         assertThat(testedBuffer.pendingVitalEvents).isEmpty()
+        assertThat(testedBuffer.pendingMemoryWarningEvents).isEmpty()
     }
 
     @Test
@@ -193,6 +226,7 @@ internal class PendingRumEventsBufferTest {
         assertThat(snapshot.longTasks).isEmpty()
         assertThat(snapshot.anrEvents).isEmpty()
         assertThat(snapshot.vitalEvents).isEmpty()
+        assertThat(snapshot.memoryWarningEvents).isEmpty()
     }
 
     @Test
@@ -220,12 +254,14 @@ internal class PendingRumEventsBufferTest {
     fun `M empty all lists W clear()`(
         @Forgery fakeLongTask: ProfilerEvent.RumLongTaskEvent,
         @Forgery fakeAnr: ProfilerEvent.RumAnrEvent,
-        @Forgery fakeVital: ProfilerEvent.RumVitalEvent
+        @Forgery fakeVital: ProfilerEvent.RumVitalEvent,
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent
     ) {
         // Given
         testedBuffer.add(fakeLongTask)
         testedBuffer.add(fakeAnr)
         testedBuffer.add(fakeVital)
+        testedBuffer.add(fakeMemoryWarning)
 
         // When
         testedBuffer.clear()
@@ -234,6 +270,7 @@ internal class PendingRumEventsBufferTest {
         assertThat(testedBuffer.pendingLongTasks).isEmpty()
         assertThat(testedBuffer.pendingAnrEvents).isEmpty()
         assertThat(testedBuffer.pendingVitalEvents).isEmpty()
+        assertThat(testedBuffer.pendingMemoryWarningEvents).isEmpty()
     }
 
     @Test
