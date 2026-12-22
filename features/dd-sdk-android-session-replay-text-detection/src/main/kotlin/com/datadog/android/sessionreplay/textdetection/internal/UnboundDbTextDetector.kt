@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.textdetection.internal
 
+import android.content.res.AssetManager
 import android.graphics.Bitmap
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.time.TimeProvider
@@ -18,7 +19,8 @@ import java.util.concurrent.ScheduledExecutorService
  * [com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport] hands to a Session
  * Replay configuration. A configuration is built before any SDK core exists and can be used by
  * several, so this holds no thread, no network and no counter: each pipeline calls [withExecutor] with
- * an executor, a logger and a clock of its own core and gets a [DbTextDetector] with state of its own. Used
+ * its core's executor, logger and clock, and the host application's assets, and gets a [DbTextDetector]
+ * with state of its own. Used
  * without that, it finds no text, which resolves to [TextDetectionOutcome.Unavailable].
  */
 internal class UnboundDbTextDetector : TextDetector {
@@ -30,10 +32,12 @@ internal class UnboundDbTextDetector : TextDetector {
     override fun withExecutor(
         executor: ScheduledExecutorService,
         internalLogger: InternalLogger,
-        timeProvider: TimeProvider
+        timeProvider: TimeProvider,
+        assetManager: AssetManager
     ): TextDetector =
         DbTextDetector(
             executor = executor,
+            finderFactory = { DbRegionFinder(LiteRtTileInference.load(assetManager)) },
             internalLogger = internalLogger,
             timeProvider = timeProvider
         )

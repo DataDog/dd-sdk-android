@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.textdetection.internal
 
+import android.content.res.AssetManager
 import android.graphics.Bitmap
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.time.TimeProvider
@@ -25,6 +26,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.io.FileNotFoundException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
@@ -46,6 +48,9 @@ internal class UnboundDbTextDetectorTest {
 
     @Mock
     lateinit var mockTimeProvider: TimeProvider
+
+    @Mock
+    lateinit var mockAssetManager: AssetManager
 
     private val testedDetector = UnboundDbTextDetector()
 
@@ -69,7 +74,7 @@ internal class UnboundDbTextDetectorTest {
         whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
 
         // When
-        val result = testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider)
+        val result = testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider, mockAssetManager)
         result.detectTextRegions(mockBitmap) {}
 
         // Then
@@ -84,8 +89,13 @@ internal class UnboundDbTextDetectorTest {
         whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
 
         // When
-        val first = testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider)
-        val second = testedDetector.withExecutor(mockOtherExecutor, mockInternalLogger, mockTimeProvider)
+        val first = testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider, mockAssetManager)
+        val second = testedDetector.withExecutor(
+            mockOtherExecutor,
+            mockInternalLogger,
+            mockTimeProvider,
+            mockAssetManager
+        )
         second.detectTextRegions(mockBitmap) {}
 
         // Then
@@ -95,21 +105,28 @@ internal class UnboundDbTextDetectorTest {
     }
 
     @Test
-    fun `M log to the given logger W withExecutor() + detectTextRegions() {the network cannot load}`() {
+    fun `M log to the given logger W withExecutor() + detectTextRegions() {the model asset cannot open}`() {
         // Given
         whenever(mockBitmap.width) doReturn BITMAP_SIZE_PX
         whenever(mockBitmap.height) doReturn BITMAP_SIZE_PX
         whenever(mockExecutor.execute(any())) doAnswer { (it.arguments[0] as Runnable).run() }
+        whenever(mockAssetManager.openFd(any())).thenThrow(FileNotFoundException())
+        whenever(mockAssetManager.open(any())).thenThrow(FileNotFoundException())
 
         // When
-        testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider).detectTextRegions(mockBitmap) {}
+        testedDetector.withExecutor(
+            mockExecutor,
+            mockInternalLogger,
+            mockTimeProvider,
+            mockAssetManager
+        ).detectTextRegions(mockBitmap) {}
 
         // Then
         mockInternalLogger.verifyLog(
             InternalLogger.Level.WARN,
             InternalLogger.Target.MAINTAINER,
-            DbTextDetector.NATIVE_LIBRARY_FAILED_MESSAGE,
-            throwableClass = UnsatisfiedLinkError::class.java,
+            DbTextDetector.DETECTION_FAILED_MESSAGE,
+            throwableClass = FileNotFoundException::class.java,
             onlyOnce = true
         )
     }
@@ -124,11 +141,12 @@ internal class UnboundDbTextDetectorTest {
         val outcomes = mutableListOf<TextDetectionOutcome>()
 
         // When
-        val result = testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider)
+        val result = testedDetector.withExecutor(mockExecutor, mockInternalLogger, mockTimeProvider, mockAssetManager)
         result.detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
         verify(mockTimeProvider, atLeastOnce()).getDeviceElapsedTimeNanos()
+        verifyNoInteractions(mockAssetManager)
         assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
         verifyNoInteractions(mockInternalLogger)
     }

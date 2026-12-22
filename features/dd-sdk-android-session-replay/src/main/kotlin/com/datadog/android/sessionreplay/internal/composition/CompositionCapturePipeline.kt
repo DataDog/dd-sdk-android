@@ -45,7 +45,7 @@ internal class CompositionCapturePipeline(
         completionQueue.stop()
         resourceDataQueueHandler?.clearAndStopProcessingQueue()
         releaseTextDetector()
-        // After the release, so that the task which closes the recognizer still runs.
+        // After the release, so that the release task it queued still runs.
         textDetectionExecutor?.shutdown()
     }
 

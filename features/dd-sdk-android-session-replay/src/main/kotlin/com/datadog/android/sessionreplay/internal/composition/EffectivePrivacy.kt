@@ -13,10 +13,14 @@ import com.datadog.android.sessionreplay.R
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.internal.recorder.SnapshotProducer.Companion.INVALID_PRIVACY_LEVEL_ERROR
 
-/** The privacy levels in effect for one node, after applying any per-view tag override. */
+/**
+ * The privacy levels in effect for one node, after applying any per-view tag override, and whether the
+ * node is inside an option selector, whose text is masked as an input.
+ */
 internal data class EffectivePrivacy(
     val imagePrivacy: ImagePrivacy,
-    val textAndInputPrivacy: TextAndInputPrivacy
+    val textAndInputPrivacy: TextAndInputPrivacy,
+    val hasOptionSelectorParent: Boolean = false
 )
 
 /**
@@ -45,7 +49,7 @@ internal fun resolveEffectivePrivacy(
     return if (imagePrivacy == inherited.imagePrivacy && textAndInputPrivacy == inherited.textAndInputPrivacy) {
         inherited
     } else {
-        EffectivePrivacy(imagePrivacy, textAndInputPrivacy)
+        inherited.copy(imagePrivacy = imagePrivacy, textAndInputPrivacy = textAndInputPrivacy)
     }
 }
 

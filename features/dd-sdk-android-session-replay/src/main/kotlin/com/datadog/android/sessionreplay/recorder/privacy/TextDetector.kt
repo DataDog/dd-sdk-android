@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.recorder.privacy
 
+import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.annotation.AnyThread
@@ -51,7 +52,8 @@ interface TextDetector {
 
     /**
      * The detector that one pipeline uses, which runs its work on [executor] and reports its failures to
-     * [internalLogger], using [timeProvider] for its deadlines. All belong to that pipeline's SDK core, and the
+     * [internalLogger], using [timeProvider] for its deadlines. [assetManager] supplies the host application's model.
+     * The executor, logger and clock belong to that pipeline's SDK core, and the
      * executor is shut down after [release] when Session Replay stops, so the detector creates no thread of its own.
      * A configuration is built before any core exists and can be used by several, so each pipeline calls this once
      * and keeps the detector that it gets back, with state of its own. A detector that needs none of these returns
@@ -61,7 +63,8 @@ interface TextDetector {
     fun withExecutor(
         executor: ScheduledExecutorService,
         internalLogger: InternalLogger,
-        timeProvider: TimeProvider
+        timeProvider: TimeProvider,
+        assetManager: AssetManager
     ): TextDetector = this
 
     /**

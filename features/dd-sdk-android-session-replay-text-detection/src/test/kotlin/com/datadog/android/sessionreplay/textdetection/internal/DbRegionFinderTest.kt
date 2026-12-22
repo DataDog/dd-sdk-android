@@ -57,7 +57,7 @@ internal class DbRegionFinderTest {
         fakeInference.fill { block(100, 50, 140, 70, 0.9f) }
 
         // When
-        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        val result = testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
 
         // Then
         assertThat(regions(result).map { it.coordinates() }).containsExactly(listOf(86, 36, 155, 85))
@@ -69,7 +69,7 @@ internal class DbRegionFinderTest {
         fakeInference.fill { block(0, 0, 30, 20, 0.9f) }
 
         // When
-        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        val result = testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
 
         // Then
         assertThat(regions(result).map { it.coordinates() }).containsExactly(listOf(0, 0, 44, 34))
@@ -81,7 +81,7 @@ internal class DbRegionFinderTest {
         fakeInference.fill { }
 
         // When
-        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        val result = testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
 
         // Then
         assertThat(regions(result)).isEmpty()
@@ -93,7 +93,7 @@ internal class DbRegionFinderTest {
         fakeInference.fill { block(100, 50, 101, 80, 0.9f) }
 
         // When
-        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        val result = testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
 
         // Then
         assertThat(regions(result)).isEmpty()
@@ -105,7 +105,7 @@ internal class DbRegionFinderTest {
         fakeInference.fill { block(100, 50, 140, 70, 0.4f) }
 
         // When
-        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        val result = testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
 
         // Then
         assertThat(regions(result)).isEmpty()
@@ -120,7 +120,7 @@ internal class DbRegionFinderTest {
         }
 
         // When
-        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        val result = testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
 
         // Then
         val found = regions(result)
@@ -136,7 +136,7 @@ internal class DbRegionFinderTest {
         fakeInference.fill { block(100, 50, 140, 70, 0.9f) }
 
         // When
-        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        val result = testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
 
         // Then
         assertThat(fakeInference.runs).isEqualTo(3)
@@ -149,7 +149,7 @@ internal class DbRegionFinderTest {
         givenBitmap(width = TILE_W, height = 320, pixel = 0)
 
         // When
-        testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
 
         // Then
         assertThat(fakeInference.runs).isEqualTo(3)
@@ -158,7 +158,7 @@ internal class DbRegionFinderTest {
     @Test
     fun `M report cancellation without running the network W findBoxes() {asked to stop before the first tile}`() {
         // When
-        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { true }
+        val result = testedFinder.findBoxes(mockBitmap, null, inverted = false) { true }
 
         // Then
         assertThat(result).isSameAs(FindResult.Cancelled)
@@ -173,7 +173,7 @@ internal class DbRegionFinderTest {
         var asked = 0
 
         // When
-        val result = testedFinder.findBoxes(mockBitmap, inverted = false) { ++asked > 1 }
+        val result = testedFinder.findBoxes(mockBitmap, null, inverted = false) { ++asked > 1 }
 
         // Then
         assertThat(result).isSameAs(FindResult.Cancelled)
@@ -206,40 +206,73 @@ internal class DbRegionFinderTest {
     }
 
     @Test
-    fun `M give transparent pixels white W findBoxes() {no opaque pixel}`() {
+    fun `M give a transparent pixel the background W findBoxes() {black background}`() {
         // When
-        testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        testedFinder.findBoxes(mockBitmap, BLACK, inverted = false) { false }
 
         // Then
-        assertThat(fakeInference.firstInput).isCloseTo((1f - 0.485f) / 0.229f, offset(0.001f))
+        assertThat(fakeInference.firstInput).isCloseTo((0f - 0.485f) / 0.229f, offset(0.001f))
     }
 
     @Test
-    fun `M give the area that the bitmap does not cover black W findBoxes() {light bitmap}`() {
+    fun `M pad with white W findBoxes() {black background, bitmap narrower than a tile}`() {
         // Given
-        givenBitmap(width = 100, height = 50, pixel = 0xFFE0E0E0.toInt())
+        givenBitmap(width = 100, height = 50, pixel = 0xFFFFFFFF.toInt())
 
         // When
-        testedFinder.findBoxes(mockBitmap, inverted = false) { false }
-
-        // Then
-        assertThat(fakeInference.rowEndInput).isCloseTo((0f - 0.485f) / 0.229f, offset(0.001f))
-    }
-
-    @Test
-    fun `M give the area that the bitmap does not cover white W findBoxes() {dark bitmap}`() {
-        // Given
-        givenBitmap(width = 100, height = 50, pixel = 0xFF202020.toInt())
-
-        // When
-        testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        testedFinder.findBoxes(mockBitmap, BLACK, inverted = false) { false }
 
         // Then
         assertThat(fakeInference.rowEndInput).isCloseTo((1f - 0.485f) / 0.229f, offset(0.001f))
     }
 
     @Test
-    fun `M keep an opaque pixel as it is W findBoxes()`() {
+    fun `M pad with black W findBoxes() {white background, bitmap narrower than a tile}`() {
+        // Given
+        givenBitmap(width = 100, height = 50, pixel = 0xFF000000.toInt())
+
+        // When
+        testedFinder.findBoxes(mockBitmap, WHITE, inverted = false) { false }
+
+        // Then
+        assertThat(fakeInference.rowEndInput).isCloseTo((0f - 0.485f) / 0.229f, offset(0.001f))
+    }
+
+    @Test
+    fun `M give transparent pixels white W findBoxes() {no background given}`() {
+        // When
+        testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
+
+        // Then
+        assertThat(fakeInference.firstInput).isCloseTo((1f - 0.485f) / 0.229f, offset(0.001f))
+    }
+
+    @Test
+    fun `M give the area that the bitmap does not cover black W findBoxes() {no background given, light bitmap}`() {
+        // Given
+        givenBitmap(width = 100, height = 50, pixel = 0xFFE0E0E0.toInt())
+
+        // When
+        testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
+
+        // Then
+        assertThat(fakeInference.rowEndInput).isCloseTo((0f - 0.485f) / 0.229f, offset(0.001f))
+    }
+
+    @Test
+    fun `M give the area that the bitmap does not cover white W findBoxes() {no background given, dark bitmap}`() {
+        // Given
+        givenBitmap(width = 100, height = 50, pixel = 0xFF202020.toInt())
+
+        // When
+        testedFinder.findBoxes(mockBitmap, null, inverted = false) { false }
+
+        // Then
+        assertThat(fakeInference.rowEndInput).isCloseTo((1f - 0.485f) / 0.229f, offset(0.001f))
+    }
+
+    @Test
+    fun `M keep an opaque pixel as it is W findBoxes() {background black}`() {
         // Given
         whenever(mockBitmap.getPixels(any(), any(), any(), any(), any(), any(), any())) doAnswer {
             (it.arguments[0] as IntArray).fill(0xFF336699.toInt())
@@ -247,7 +280,7 @@ internal class DbRegionFinderTest {
         }
 
         // When
-        testedFinder.findBoxes(mockBitmap, inverted = false) { false }
+        testedFinder.findBoxes(mockBitmap, BLACK, inverted = false) { false }
 
         // Then
         assertThat(fakeInference.firstInput).isCloseTo((0x33 / 255f - 0.485f) / 0.229f, offset(0.001f))
@@ -262,22 +295,22 @@ internal class DbRegionFinderTest {
         }
 
         // When
-        testedFinder.findBoxes(mockBitmap, inverted = true) { false }
+        testedFinder.findBoxes(mockBitmap, BLACK, inverted = true) { false }
 
         // Then
         assertThat(fakeInference.firstInput).isCloseTo(((255 - 0x33) / 255f - 0.485f) / 0.229f, offset(0.001f))
     }
 
     @Test
-    fun `M pad with the inverted color W findBoxes() {inverted, light bitmap}`() {
+    fun `M pad with the inverted color W findBoxes() {inverted, black background, narrow bitmap}`() {
         // Given
         givenBitmap(width = 100, height = 50, pixel = 0xFFFFFFFF.toInt())
 
         // When
-        testedFinder.findBoxes(mockBitmap, inverted = true) { false }
+        testedFinder.findBoxes(mockBitmap, BLACK, inverted = true) { false }
 
         // Then
-        assertThat(fakeInference.rowEndInput).isCloseTo((1f - 0.485f) / 0.229f, offset(0.001f))
+        assertThat(fakeInference.rowEndInput).isCloseTo((0f - 0.485f) / 0.229f, offset(0.001f))
     }
 
     @Test
@@ -348,13 +381,85 @@ internal class DbRegionFinderTest {
         assertThat(testedFinder.hasUniformRemainder(mockBitmap, listOf(fakeMask))).isFalse()
     }
 
+    @Test
+    fun `M reject unmasked faint pixels W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, y -> if (x == 2 && y == 2) 0x1FFFFFFF else 0 }
+
+        // When / Then
+        assertThat(testedFinder.areFaintPixelsMasked(mockBitmap, emptyList()) { false }).isFalse()
+    }
+
+    @Test
+    fun `M accept masked faint pixels W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, y -> if (x == 2 && y == 2) 0x01FFFFFF else 0 }
+        val fakeMask = Rect(2, 2, 3, 3)
+
+        // When / Then
+        assertThat(testedFinder.areFaintPixelsMasked(mockBitmap, listOf(fakeMask)) { false }).isTrue()
+    }
+
+    @Test
+    fun `M ignore invisible and stronger pixels W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, _ -> if (x == 0) 0x00FFFFFF else 0x20FFFFFF }
+
+        // When / Then
+        assertThat(testedFinder.areFaintPixelsMasked(mockBitmap, emptyList()) { false }).isTrue()
+    }
+
+    @Test
+    fun `M check exclusive mask edges W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, y -> if (x == 2 && y == 1) 0x10FFFFFF else 0 }
+        val fakeMask = Rect(0, 0, 2, 2)
+
+        // When / Then
+        assertThat(testedFinder.areFaintPixelsMasked(mockBitmap, listOf(fakeMask)) { false }).isFalse()
+    }
+
+    @Test
+    fun `M offset partial tiles W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = TILE_W + 2, height = TILE_H + 2) { x, y ->
+            if (x == TILE_W + 1 && y == TILE_H + 1) 0x10FFFFFF else 0
+        }
+        val fakeMask = Rect(TILE_W, TILE_H, TILE_W + 2, TILE_H + 2)
+
+        // When
+        val covered = testedFinder.areFaintPixelsMasked(mockBitmap, listOf(fakeMask)) { false }
+        val uncovered = testedFinder.areFaintPixelsMasked(mockBitmap, emptyList()) { false }
+
+        // Then
+        assertThat(covered).isTrue()
+        assertThat(uncovered).isFalse()
+    }
+
+    @Test
+    fun `M stop between rows W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = TILE_W, height = TILE_H) { _, _ -> 0 }
+        var checks = 0
+
+        // When
+        val result = testedFinder.areFaintPixelsMasked(mockBitmap, emptyList()) { ++checks > 3 }
+
+        // Then
+        assertThat(result).isFalse()
+    }
+
     private fun givenPixels(width: Int, height: Int, pixelAt: (Int, Int) -> Int) {
         givenBitmap(width, height, pixel = 0)
         whenever(mockBitmap.getPixels(any(), any(), any(), any(), any(), any(), any())) doAnswer {
             val buffer = it.arguments[0] as IntArray
             val stride = it.arguments[2] as Int
-            for (y in 0 until height) {
-                for (x in 0 until width) buffer[y * stride + x] = pixelAt(x, y)
+            val left = it.arguments[3] as Int
+            val top = it.arguments[4] as Int
+            val tileWidth = it.arguments[5] as Int
+            val tileHeight = it.arguments[6] as Int
+            for (y in 0 until tileHeight) {
+                for (x in 0 until tileWidth) buffer[y * stride + x] = pixelAt(left + x, top + y)
             }
             Unit
         }
@@ -409,6 +514,11 @@ internal class DbRegionFinderTest {
                 for (x in left..right) probabilities.put(y * TILE_W + x, probability)
             }
         }
+    }
+
+    private companion object {
+        const val BLACK = -0x1000000
+        const val WHITE = -0x1
     }
 }
 

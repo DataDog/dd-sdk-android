@@ -9,16 +9,19 @@ package com.datadog.android.sessionreplay.internal.composition
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.res.AssetManager
 import android.content.res.Resources
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.widget.AutoCompleteTextView
 import android.widget.EditText
+import androidx.appcompat.widget.AppCompatSpinner
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
@@ -40,6 +43,7 @@ import com.datadog.android.sessionreplay.internal.resources.ResourceDataStoreMan
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.storage.ResourcesWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
+import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -90,6 +94,9 @@ internal class CompositionPipelineFactoryTest {
     lateinit var mockApplication: Application
 
     @Mock
+    lateinit var mockAssetManager: AssetManager
+
+    @Mock
     lateinit var mockTextDetector: TextDetector
 
     @Mock
@@ -111,7 +118,8 @@ internal class CompositionPipelineFactoryTest {
             on { createScheduledExecutorService(any()) } doReturn mockScheduledExecutor
             on { createScheduledExecutorService("sr-text-detection") } doReturn mockTextDetectionExecutor
         }
-        whenever(mockTextDetector.withExecutor(any(), any(), any())) doReturn mockBoundTextDetector
+        whenever(mockApplication.assets) doReturn mockAssetManager
+        whenever(mockTextDetector.withExecutor(any(), any(), any(), any())) doReturn mockBoundTextDetector
     }
 
     @Test
@@ -298,7 +306,8 @@ internal class CompositionPipelineFactoryTest {
         verify(mockTextDetector).withExecutor(
             mockTextDetectionExecutor,
             mockSdkCore.internalLogger,
-            mockSdkCore.timeProvider
+            mockSdkCore.timeProvider,
+            mockAssetManager
         )
     }
 
@@ -309,7 +318,7 @@ internal class CompositionPipelineFactoryTest {
         val mockOtherBoundTextDetector = mock<TextDetector>()
         whenever(mockSdkCore.createScheduledExecutorService("sr-text-detection"))
             .thenReturn(mockTextDetectionExecutor, mockOtherExecutor)
-        whenever(mockTextDetector.withExecutor(any(), any(), any()))
+        whenever(mockTextDetector.withExecutor(any(), any(), any(), any()))
             .thenReturn(mockBoundTextDetector, mockOtherBoundTextDetector)
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 
@@ -334,6 +343,7 @@ internal class CompositionPipelineFactoryTest {
         testedFactory.createPipeline()
 
         // Then
+        verify(mockApplication, never()).assets
         verify(mockSdkCore, never()).createScheduledExecutorService("sr-text-detection")
     }
 
@@ -356,7 +366,7 @@ internal class CompositionPipelineFactoryTest {
     @Test
     fun `M shut down the detection executor and log W create { binding has a linkage failure }`() {
         // Given
-        whenever(mockTextDetector.withExecutor(any(), any(), any()))
+        whenever(mockTextDetector.withExecutor(any(), any(), any(), any()))
             .thenThrow(NoClassDefFoundError())
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 
@@ -376,6 +386,30 @@ internal class CompositionPipelineFactoryTest {
         clearInvocations(mockTextDetectionExecutor)
         result.stopProcessingRecords()
         verifyNoInteractions(mockTextDetectionExecutor)
+    }
+
+    @Test
+    fun `M detect what a custom detector detects W optionSelectorDetector()`() {
+        // Given
+        val stubViewGroup: ViewGroup = mock()
+        val stubCustomDetector: OptionSelectorDetector = mock {
+            on { isOptionSelector(stubViewGroup) } doReturn true
+        }
+        val testedDetector = DefaultCompositionPipelineFactory.optionSelectorDetector(listOf(stubCustomDetector))
+
+        // When / Then
+        assertThat(testedDetector.isOptionSelector(stubViewGroup)).isTrue()
+    }
+
+    @Test
+    fun `M detect a spinner W optionSelectorDetector() { custom detectors refuse it }`() {
+        // Given
+        val stubSpinner: AppCompatSpinner = mock()
+        val stubCustomDetector: OptionSelectorDetector = mock()
+        val testedDetector = DefaultCompositionPipelineFactory.optionSelectorDetector(listOf(stubCustomDetector))
+
+        // When / Then
+        assertThat(testedDetector.isOptionSelector(stubSpinner)).isTrue()
     }
 
     private fun DefaultCompositionPipelineFactory.createPipeline() = create(
