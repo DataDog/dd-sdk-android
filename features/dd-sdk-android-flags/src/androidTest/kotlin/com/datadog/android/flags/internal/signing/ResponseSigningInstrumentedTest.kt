@@ -15,7 +15,9 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import okhttp3.Headers
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.internal.http.HttpMethod
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertEquals
@@ -51,7 +53,8 @@ internal class ResponseSigningInstrumentedTest {
             val output = vector.getAsJsonObject("response")
             val request = Request.Builder().url(input["url"].asString)
                 .headers(headers(input.getAsJsonArray("headers")))
-                .method(input["method"].asString, bytes(input["body_base64"].asString).toRequestBody(null)).build()
+                .method(input["method"].asString, body(input["method"].asString, input["body_base64"].asString))
+                .build()
             // When
             val result = verifier.verification(
                 request,
@@ -61,9 +64,9 @@ internal class ResponseSigningInstrumentedTest {
                 vector["now"].asLong
             )
             // Then
-            val expectedAccept = vector["expected_accept"].asBoolean && id !in REJECTED_AFTER_PIN
+            val expectedAccept = vector["expected_accept"].asBoolean
             assertEquals(id, expectedAccept, result.proof != null)
-            if (!vector["expected_accept"].asBoolean && vector["platform_dependent"]?.asBoolean != true) {
+            if (!expectedAccept && vector["platform_dependent"]?.asBoolean != true) {
                 assertEquals(id, vector["sdk_reason"].asString, result.failure?.code)
             }
         }
@@ -87,8 +90,7 @@ internal class ResponseSigningInstrumentedTest {
         values.forEach { addUnsafeNonAscii(it.asJsonArray[0].asString, it.asJsonArray[1].asString) }
     }.build()
 
-    private companion object {
-        // The red-team low-s rule rejects this case; remove it when the pinned corpus has the rule.
-        val REJECTED_AFTER_PIN = emptySet<String>()
-    }
+    // OkHttp cannot build a GET with a body. The request-shape case tests the method, so its body is dropped.
+    private fun body(method: String, base64: String): RequestBody? =
+        if (HttpMethod.permitsRequestBody(method)) bytes(base64).toRequestBody(null) else null
 }

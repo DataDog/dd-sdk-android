@@ -712,7 +712,7 @@ interface FlagsClient {
             }
         }
 
-        // No production anchor exists yet, so required signing off staging must not accept unsigned flags.
+        // A site or endpoint without a pinned root cannot verify, so REQUIRED must not accept its unsigned flags.
         private fun unsupportedSigningError(
             mode: ResponseSigningMode,
             signingContext: ResponseSigningContext?
@@ -723,7 +723,8 @@ interface FlagsClient {
         }
 
         /**
-         * Only the staging flags endpoint has pinned anchors. Elsewhere OBSERVE keeps today's requests.
+         * Only the default flags endpoints of the signing sites have a pinned root. Elsewhere OBSERVE sends ordinary
+         * requests.
          *
          * A custom endpoint needs no site, so build() decides it. The site needs getDatadogContext(), which waits for
          * the core context executor, so the state reads it once, on the network worker before the first request.
