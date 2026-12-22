@@ -168,7 +168,10 @@ internal class SigningFlagsRepository(
         return if (required) {
             FlagsInstallation { onInstalled ->
                 onInstalled()
-                firstFlags.complete(if (obfuscation == null) flags.keys else emptySet(), deliverFirstFlags)
+                // A response already past expireAfter is not served, so it does not use the one first-flags notice.
+                if (!isExpired()) {
+                    firstFlags.complete(if (obfuscation == null) flags.keys else emptySet(), deliverFirstFlags)
+                }
             }
         } else {
             ordinary().installFlagsAndContext(context, flags, obfuscation, observeFullEvaluationData, requestTime)

@@ -50,15 +50,31 @@ internal data class ResponseSigningConfiguration(
     }
 }
 
-/** Serializes request generations with admission; no response can change trust anchors. */
+/**
+ * The part of the signing setup that comes from the Datadog context. [environment] is null when the flags endpoint of
+ * the site has no pinned root. [site] and [sdkVersion] are telemetry properties.
+ */
+internal class ResponseSigningSite(
+    val environment: ResponseSigningEnvironment?,
+    val site: String,
+    val sdkVersion: String
+)
+
+/**
+ * Serializes request generations with admission; no response can change trust anchors.
+ *
+ * [site] reads the Datadog context, which waits for the core context executor. The state calls it once, at the first
+ * [prepare] on the network worker, so building a client never waits for that executor. A verified proof exists only
+ * after a prepared request, so the reads that check a proof never call it first.
+ */
 @Suppress("TooManyFunctions") // Each generation, scope and admission check is a separate locked operation.
 internal class ResponseSigningState(
     val configuration: ResponseSigningConfiguration,
-    environment: ResponseSigningEnvironment,
+    site: () -> ResponseSigningSite,
     private val logger: InternalLogger,
     private val context: ResponseSigningContext = ResponseSigningContext(),
     minimumNotBefore: MinimumNotBeforeStore = InMemoryMinimumNotBeforeStore(),
-    private val telemetry: ResponseSigningTelemetry = ResponseSigningTelemetry(logger, "", ""),
+    telemetry: ((ResponseSigningSite) -> ResponseSigningTelemetry)? = null,
     private val elapsedRealtimeMillis: () -> Long,
     private val nowSeconds: () -> Long
 ) {
@@ -68,9 +84,34 @@ internal class ResponseSigningState(
     private var requestedContext: EvaluationContext? = null
     private var expectedScope: String? = null
 
+    private class Trust(
+        val environment: ResponseSigningEnvironment?,
+        val signingHeader: String?,
+        val verifier: ResponseSigningVerifier,
+        val telemetry: ResponseSigningTelemetry
+    )
+
+    private val trust by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val resolved = site()
+        // Without an environment, nothing is verified: the empty environment rejects with missing-anchor.
+        val environment = resolved.environment ?: ResponseSigningEnvironment(null, emptyList(), "")
+        Trust(
+            resolved.environment,
+            ResponseSigningTrustRoots.header(environment),
+            verifier(environment, minimumNotBefore),
+            telemetry?.invoke(resolved) ?: ResponseSigningTelemetry(logger, resolved.site, resolved.sdkVersion)
+        )
+    }
+
+    /** True when the flags endpoint has a pinned root. The first call reads the site, so call it on a worker thread. */
+    fun hasPinnedRoot(): Boolean = trust.environment != null
+
     /** The [ResponseSigningTrustRoots.HEADER] value of the pinned roots; also the `anchors` telemetry property. */
-    val signingHeader: String? = ResponseSigningTrustRoots.header(environment)
-    val verifier =
+    val signingHeader: String? get() = trust.signingHeader
+
+    private val verifier: ResponseSigningVerifier get() = trust.verifier
+
+    private fun verifier(environment: ResponseSigningEnvironment, minimumNotBefore: MinimumNotBeforeStore) =
         ResponseSigningVerifier(
             environment,
             minimumNotBefore,
@@ -168,9 +209,15 @@ internal class ResponseSigningState(
     /** The signed request, or the reason that the SDK could not prepare one; exactly one is set. */
     class Preparation(val request: Request?, val failure: ResponseSigningFailureReason?)
 
+    fun prepare(original: Request, requestGeneration: Long): Preparation = if (!hasPinnedRoot()) {
+        unsupportedSite(original, requestGeneration)
+    } else {
+        prepareSigned(original, requestGeneration)
+    }
+
     // SecureRandom.nextBytes can throw ProviderException, which the catch below reports as UNAVAILABLE_CRYPTO.
     @Suppress("UnsafeThirdPartyFunctionCall")
-    fun prepare(original: Request, requestGeneration: Long): Preparation = try {
+    private fun prepareSigned(original: Request, requestGeneration: Long): Preparation = try {
         val nonce = ByteArray(NONCE_BYTES)
         SecureRandom().nextBytes(nonce)
         val request = ResponseSigningRequest.prepare(original, nonce.toByteString().hex(), signingHeader)
@@ -187,6 +234,15 @@ internal class ResponseSigningState(
         prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNSUPPORTED_REQUEST)
     } catch (_: ProviderException) {
         prepareUnverified(original, requestGeneration, ResponseSigningFailureReason.UNAVAILABLE_CRYPTO)
+    }
+
+    // The site has no pinned root. The setup already logged it once, so this sends no telemetry for each fetch.
+    private fun unsupportedSite(original: Request, requestGeneration: Long): Preparation {
+        if (configuration.mode == ResponseSigningMode.OBSERVE) {
+            val scope = ResponseSigningVerifier.unverifiedScope(original)
+            admit(requestGeneration) { expectedScope = scope }
+        }
+        return Preparation(null, ResponseSigningFailureReason.UNSUPPORTED_SITE)
     }
 
     private fun prepareUnverified(
@@ -217,7 +273,7 @@ internal class ResponseSigningState(
         anchor: String? = null
     ) {
         val skippedReason = skipped?.takeIf { failure != null }?.let { sanitizeSkipped(it) }
-        telemetry.report(configuration.mode, failure, rule, skippedReason, signingHeader, anchor)
+        trust.telemetry.report(configuration.mode, failure, rule, skippedReason, signingHeader, anchor)
         if (failure == null) return
         if (skippedReason != null) {
             logger.log(

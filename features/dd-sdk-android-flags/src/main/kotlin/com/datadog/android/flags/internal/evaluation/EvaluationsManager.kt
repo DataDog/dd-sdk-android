@@ -169,7 +169,7 @@ private class InitializationCompletion(private var callback: EvaluationContextCa
  * @param assignmentAuthorization extracts assignment credentials and enforces subject isolation
  * @param unsupportedSigningError fails every fetch without a request; null unless signing is required but unavailable
  * @param expireAfterMs the maximum age of served flags from their request; null is no limit
- * @param ageCheckScheduler schedules the expireAfter and staleAfter checks of the served flags
+ * @param ageCheckScheduler schedules the proof expiry and the expireAfter and staleAfter checks of the served flags
  * @param staleAfterMs the age of served flags from their request after which they are stale; null is no limit
  */
 // Each step of the fetch, install and completion lifecycle is a separate function.
@@ -698,7 +698,8 @@ internal class EvaluationsManager(
             if (proofExpiryToken !== token) return
             (proofExpiresAt - expiryNowLocked(signing)).coerceAtLeast(0) * MILLIS_PER_SECOND
         }
-        val cancel = initializationTimeoutScheduler.schedule(delayMs) { onProofTimer(signing, token) }
+        // The feature-shared scheduler: a refresh replaces only this timer, not a worker thread.
+        val cancel = ageCheckScheduler.schedule(delayMs) { onProofTimer(signing, token) }
         val superseded = synchronized(initializationTerminalLock) {
             if (proofExpiryToken === token) cancelProofExpiry = cancel
             proofExpiryToken !== token
@@ -1134,9 +1135,11 @@ internal class EvaluationsManager(
                 val error = FlagsInitializationTimeoutException(timeoutMs)
                 synchronized(initializationTerminalLock) {
                     val claim = completion.claimDeadline() ?: return@synchronized null
-                    val target = if (claim.superseded || experimentationOptOut.enabled ||
+                    // With signing, the cache scope follows the latest context, so an older request's cache is not a
+                    // fallback for the newer one.
+                    val latestContextScoped = signing != null || experimentationOptOut.enabled ||
                         assignmentAuthorization.isStaleResponseProtectionEnabled()
-                    ) {
+                    val target = if (claim.superseded || latestContextScoped) {
                         experimentationOptOut.currentValidRequest()
                     } else {
                         request

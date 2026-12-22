@@ -11,7 +11,6 @@ package com.datadog.android.flags
 import com.datadog.android.Datadog
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
-import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_EVALUATIONS_FEATURE_NAME
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
 import com.datadog.android.api.feature.Feature.Companion.RUM_FEATURE_NAME
@@ -42,7 +41,8 @@ import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
 import com.datadog.android.flags.internal.repository.SigningFlagsRepository
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
 import com.datadog.android.flags.internal.signing.ResponseSigningContext
-import com.datadog.android.flags.internal.signing.ResponseSigningEnvironment
+import com.datadog.android.flags.internal.signing.ResponseSigningSite
+import com.datadog.android.flags.internal.signing.ResponseSigningTelemetry
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionDetails
@@ -540,12 +540,7 @@ interface FlagsClient {
             trackEvaluations: Boolean = true
         ): FlagsClient {
             val signingMode = configuration.responseSigning.mode
-            // getDatadogContext() waits for the core context executor, so only a client with signing reads it, once.
-            val signingDatadogContext = flagsFeature.signingContext?.let {
-                (featureSdkCore as? InternalSdkCore)?.getDatadogContext()
-            }
-            val signingSetup =
-                signingSetup(featureSdkCore, configuration, flagsFeature.signingContext, signingDatadogContext)
+            val signingSetup = signingSetup(featureSdkCore, configuration, flagsFeature.signingContext)
             val signingContext = signingSetup?.first
             val unsupportedSigningError = unsupportedSigningError(signingMode, signingContext)
             val experimentationOptOut = ExperimentationOptOut(
@@ -559,15 +554,13 @@ interface FlagsClient {
             val networkExecutorService = featureSdkCore.createSingleThreadExecutorService(
                 executorContext = FLAGS_NETWORK_EXECUTOR_NAME
             )
-            val signing = signingSetup?.let { (context, environment) ->
+            val signing = signingSetup?.let { (context, site) ->
                 configuration.responseSigningFactory?.state(
                     configuration.responseSigning,
-                    environment,
+                    site,
                     featureSdkCore.internalLogger,
                     context = context,
                     minimumNotBefore = flagsFeature.minimumNotBefore,
-                    intakeEndpoint = signingDatadogContext?.site?.intakeEndpoint,
-                    sdkVersion = signingDatadogContext?.sdkVersion.orEmpty(),
                     elapsedRealtimeMillis = { featureSdkCore.timeProvider.getDeviceElapsedRealtimeMillis() }
                 ) {
                     featureSdkCore.timeProvider.getDeviceTimestampMillis() / SIGNING_MILLIS_PER_SECOND
@@ -729,34 +722,51 @@ interface FlagsClient {
             null
         }
 
-        // Only the staging flags endpoint has pinned anchors. Elsewhere OBSERVE keeps today's requests.
+        /**
+         * Only the staging flags endpoint has pinned anchors. Elsewhere OBSERVE keeps today's requests.
+         *
+         * A custom endpoint needs no site, so build() decides it. The site needs getDatadogContext(), which waits for
+         * the core context executor, so the state reads it once, on the network worker before the first request.
+         */
         private fun signingSetup(
             featureSdkCore: FeatureSdkCore,
             configuration: FlagsConfiguration,
-            signingContext: ResponseSigningContext?,
-            datadogContext: DatadogContext?
-        ): Pair<ResponseSigningContext, ResponseSigningEnvironment>? {
+            signingContext: ResponseSigningContext?
+        ): Pair<ResponseSigningContext, () -> ResponseSigningSite>? {
             if (signingContext == null) return null
-            val environment = configuration.responseSigning.environment(
-                datadogContext?.site,
-                configuration.customFlagEndpoint
-            )
-            if (environment == null) {
-                val required = configuration.responseSigning.mode == ResponseSigningMode.REQUIRED
-                featureSdkCore.internalLogger.log(
-                    if (required) InternalLogger.Level.ERROR else InternalLogger.Level.WARN,
-                    InternalLogger.Target.USER,
-                    {
-                        if (required) {
-                            RESPONSE_SIGNING_REQUIRED_UNAVAILABLE_MESSAGE
-                        } else {
-                            RESPONSE_SIGNING_OBSERVE_UNAVAILABLE_MESSAGE
-                        }
-                    },
-                    onlyOnce = true
+            val customEndpoint = configuration.customFlagEndpoint
+            val signing = configuration.responseSigning
+            // Without test roots, the environment of a custom endpoint does not depend on the site.
+            val customUnavailable = customEndpoint != null && signing.testTrustedRoots.isEmpty() &&
+                signing.environment(null, customEndpoint) == null
+            if (customUnavailable) logSigningUnavailable(featureSdkCore.internalLogger, signing.mode)
+            val site = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+                val datadogContext = (featureSdkCore as? InternalSdkCore)?.getDatadogContext()
+                val environment = signing.environment(datadogContext?.site, customEndpoint)
+                if (environment == null) logSigningUnavailable(featureSdkCore.internalLogger, signing.mode)
+                ResponseSigningSite(
+                    environment,
+                    datadogContext?.site?.intakeEndpoint?.let { ResponseSigningTelemetry.siteName(it) }.orEmpty(),
+                    datadogContext?.sdkVersion.orEmpty()
                 )
             }
-            return environment?.let { signingContext to it }
+            return if (customUnavailable) null else signingContext to { site.value }
+        }
+
+        private fun logSigningUnavailable(logger: InternalLogger, mode: ResponseSigningMode) {
+            val required = mode == ResponseSigningMode.REQUIRED
+            logger.log(
+                if (required) InternalLogger.Level.ERROR else InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                {
+                    if (required) {
+                        RESPONSE_SIGNING_REQUIRED_UNAVAILABLE_MESSAGE
+                    } else {
+                        RESPONSE_SIGNING_OBSERVE_UNAVAILABLE_MESSAGE
+                    }
+                },
+                onlyOnce = true
+            )
         }
 
         private fun createRumEvaluationLogger(featureSdkCore: FeatureSdkCore): RumEvaluationLogger {

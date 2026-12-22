@@ -2947,13 +2947,45 @@ internal class EvaluationsManagerTest {
         verify(firstCallback).onFailure(isA<FlagsInitializationTimeoutException>())
     }
 
+    @Test
+    fun `M not publish Stale from the older cache W initialization timeout {OBSERVE signing, newer context queued}`(
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given
+        // A has cached flags in the repository. B is queued behind A, and neither fetch has run.
+        val fakeFirst = EvaluationContext("first")
+        val fakeNewer = EvaluationContext("newer")
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(ResponseSigningMode.OBSERVE)
+        whenever(mockSigning.isIdentityCurrent()) doReturn true
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn FlagsAssignmentsSnapshot(emptyMap(), fakeFirst)
+        val tasks = mutableListOf<Runnable>()
+        val timeouts = mutableListOf<() -> Unit>()
+        val testedManager = queuedManager(
+            ExperimentationOptOutMode.DISABLED,
+            tasks,
+            timeouts,
+            signing = mockSigning
+        )
+        testedManager.updateEvaluationsForContext(fakeFirst)
+        testedManager.updateEvaluationsForContext(fakeNewer)
+
+        // When
+        timeouts.single().invoke()
+
+        // Then
+        // With signing, the cache scope follows the latest context, so A's cache is not a fallback for B.
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Stale)
+        verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
+    }
+
     private fun queuedManager(
         mode: ExperimentationOptOutMode,
         tasks: MutableList<Runnable>,
         timeouts: MutableList<() -> Unit>? = null,
         scheduled: MutableList<Long> = mutableListOf(),
         onCancel: () -> Unit = {},
-        stateManager: FlagsStateManager = mockFlagsStateManager
+        stateManager: FlagsStateManager = mockFlagsStateManager,
+        signing: ResponseSigningState? = null
     ): EvaluationsManager {
         doAnswer {
             tasks += it.getArgument<Runnable>(0)
@@ -2973,7 +3005,7 @@ internal class EvaluationsManagerTest {
                 timeouts?.add(action)
                 onCancel
             },
-            null, ExperimentationOptOut(mode)
+            signing, ExperimentationOptOut(mode)
         )
     }
     private fun createRepository(): DefaultFlagsRepository {
@@ -3583,6 +3615,56 @@ internal class EvaluationsManagerTest {
             ageCheckScheduler = scheduler,
             staleAfterMs = staleAfterMs
         )
+    }
+
+    @Test
+    fun `M schedule the proof expiry on the shared age scheduler W verified response installed {required}`(
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given
+        val verifiedAt = 1_800_000_000L
+        val proof = VerifiedResponse(
+            scope = "scope",
+            verifiedAt = verifiedAt,
+            issuedAt = verifiedAt,
+            expiresAt = verifiedAt + 300,
+            responseHeaders = emptyMap(),
+            anchorId = "anchor",
+            verifiedEffectiveAt = verifiedAt,
+            verifiedElapsedMs = 0L
+        )
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(ResponseSigningMode.REQUIRED)
+        whenever(mockSigning.begin(any())) doReturn 1L
+        whenever(mockSigning.admit(eq(1L), any())) doAnswer {
+            it.getArgument<() -> Unit>(1).invoke()
+            true
+        }
+        whenever(mockSigning.now()) doReturn verifiedAt
+        whenever(mockSigning.expiryNow(any())) doReturn verifiedAt
+        whenever(
+            mockAssignmentsDownloader.readSignedPrecomputedFlags(any(), any(), any(), anyOrNull(), eq(1L), any())
+        ) doReturn SignedAssignmentsResponse("response", proof)
+        whenever(mockPrecomputeMapper.map(eq("response"), anyOrNull())) doReturn PrecomputedAssignments(emptyMap())
+        whenever(
+            mockFlagsRepository.installSignedFlagsAndContext(any(), any(), anyOrNull(), anyOrNull(), any(), anyOrNull())
+        ) doReturn FlagsInstallation { onInstalled -> onInstalled() }
+        val timeoutScheduler = RecordingScheduler()
+        val ageScheduler = RecordingScheduler()
+        val manager = EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            initializationTimeoutMs = null, initializationTimeoutScheduler = timeoutScheduler,
+            signing = mockSigning, experimentationOptOut = ExperimentationOptOut(),
+            ageCheckScheduler = ageScheduler
+        )
+
+        // When
+        manager.updateEvaluationsForContext(EvaluationContext("subject"))
+
+        // Then
+        // The proof timer shares the feature scheduler: initializationTimeoutScheduler makes an executor for each call.
+        assertThat(timeoutScheduler.delays).isEmpty()
+        assertThat(ageScheduler.delays).contains(300_000L)
     }
 
     private class RecordingScheduler : InitializationTimeoutScheduler {

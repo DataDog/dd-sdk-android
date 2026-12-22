@@ -94,11 +94,16 @@ internal class PrecomputedAssignmentsDownloader(
                 onPrepared
             )
         if (!state.isCurrent(generation)) return null
+        // The first signed fetch reads the site. REQUIRED sends no request to a site without a pinned root.
+        val pinnedRoot = state.hasPinnedRoot()
+        val required = state.configuration.mode == ResponseSigningMode.REQUIRED
+        if (required && !pinnedRoot) {
+            return PrecomputedAssignmentsResult.SigningRejected(ResponseSigningFailureReason.UNSUPPORTED_SITE)
+        }
         val credentialUsed = assignmentToken != null
         val original = requestFactory.create(context, datadogContext, diagnostics, assignmentToken) ?: return null
         val preparation = state.prepare(original, generation)
         val prepared = preparation.request
-        val required = state.configuration.mode == ResponseSigningMode.REQUIRED
         if (prepared == null && required) {
             return PrecomputedAssignmentsResult.SigningRejected(
                 preparation.failure ?: ResponseSigningFailureReason.UNSUPPORTED_REQUEST

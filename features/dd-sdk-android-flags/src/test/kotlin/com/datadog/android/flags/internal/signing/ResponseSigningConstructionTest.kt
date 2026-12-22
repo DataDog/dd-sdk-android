@@ -23,6 +23,7 @@ import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.internal.FlagsFeature
+import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.internal.time.TimeProvider
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -36,31 +37,36 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeast
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import java.io.IOException
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.ScheduledExecutorService
 
 internal class ResponseSigningConstructionTest {
     private val mockLogger = mock<InternalLogger>()
-    private val mockCalls = mock<Call.Factory>()
+    private val mockCall = mock<Call> { on { execute() } doThrow IOException("offline") }
+    private val mockCalls = mock<Call.Factory> { on { newCall(any()) } doReturn mockCall }
     private val mockExecutor = mock<ExecutorService> {
         on { execute(any()) } doAnswer { invocation -> invocation.getArgument<Runnable>(0).run() }
     }
 
     @ParameterizedTest(name = "{0} on {1}")
     @MethodSource("modesAndSites")
-    fun `M enable signing only on signing sites W build() {explicit opt in}`(
+    fun `M enable signing only on signing sites W build() and first fetch {explicit opt in}`(
         mode: ResponseSigningMode,
         site: DatadogSite
     ) {
         // Given
         val (mockCore, feature) = startFeature(mode, site)
-        // The government sites have no signing endpoint.
+        // The government sites have no signing endpoint. build() cannot read the site, so it prepares signing for
+        // every site of the default endpoint; the first fetch reads the site.
         val signingSite = site != DatadogSite.US1_FED && site != DatadogSite.US2_FED
-        val signed = mode != ResponseSigningMode.OFF && signingSite
+        val signingPrepared = mode != ResponseSigningMode.OFF
         val observeUnsupported = mode == ResponseSigningMode.OBSERVE && !signingSite
         val requiredUnsupported = mode == ResponseSigningMode.REQUIRED && !signingSite
 
@@ -68,12 +74,21 @@ internal class ResponseSigningConstructionTest {
         val result = FlagsClient.Builder(sdkCore = mockCore).build()
 
         // Then
+        // build() must not wait for the core context executor.
+        verify(mockCore, never()).getDatadogContext(any())
         assertThat(result).isInstanceOf(DatadogFlagsClient::class.java)
         val configuration = argumentCaptor<OkHttpClient.Builder.() -> Unit>()
         verify(mockCore).createOkHttpCallFactory(configuration.capture())
         val transport = OkHttpClient.Builder().apply(configuration.lastValue).build()
-        assertThat(transport.followRedirects).isEqualTo(!signed)
-        assertThat(transport.followSslRedirects).isEqualTo(!signed)
+        assertThat(transport.followRedirects).isEqualTo(!signingPrepared)
+        assertThat(transport.followSslRedirects).isEqualTo(!signingPrepared)
+        assertThat(userMessages(InternalLogger.Level.WARN).count { it == OBSERVE_MESSAGE }).isZero()
+        assertThat(userMessages(InternalLogger.Level.ERROR).count { it == REQUIRED_MESSAGE }).isZero()
+
+        // When
+        result.setEvaluationContext(EvaluationContext("subject"))
+
+        // Then
         assertThat(userMessages(InternalLogger.Level.WARN).count { it == OBSERVE_MESSAGE })
             .isEqualTo(if (observeUnsupported) 1 else 0)
         assertThat(userMessages(InternalLogger.Level.ERROR).count { it == REQUIRED_MESSAGE })
@@ -103,6 +118,7 @@ internal class ResponseSigningConstructionTest {
             on { timeProvider } doReturn mockTime
             on { createSingleThreadExecutorService(any()) } doReturn mockExecutor
             on { createOkHttpCallFactory(any()) } doReturn mockCalls
+            on { createScheduledExecutorService(any()) } doReturn mock<ScheduledExecutorService>()
             on { getDatadogContext(any()) } doReturn mockDatadogContext
         }
         val feature = FlagsFeature(

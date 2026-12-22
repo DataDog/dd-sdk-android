@@ -292,11 +292,12 @@ internal class ResponseSigningClientTest : ResponseSigningClientTestBase() {
 
     @ParameterizedTest
     @EnumSource(ResponseSigningMode::class)
-    fun `M read the core context only with signing W build()`(mode: ResponseSigningMode) {
+    fun `M not read the core context W build()`(mode: ResponseSigningMode) {
         // When
         create(mode.takeUnless { it == ResponseSigningMode.OFF })
         // Then
-        assertThat(buildContextReads).isEqualTo(if (mode == ResponseSigningMode.OFF) 0 else 1)
+        // The read waits for the core context executor. With signing, the first fetch reads the site on the worker.
+        assertThat(buildContextReads).isZero()
     }
 
     @ParameterizedTest(name = "{0}")

@@ -255,6 +255,22 @@ internal class ResponseSigningVerificationTest {
         assertThat(scope).isEqualTo(ResponseSigningVerifier.unverifiedScope(original))
     }
 
+    @Test
+    fun `M give a new scope W scope() {assignment token changed or removed}`() {
+        // Given
+        val withToken = baseRequest().header("DD-Assignment-Token", "token-a").build()
+        val otherToken = baseRequest().header("DD-Assignment-Token", "token-b").build()
+        val noToken = baseRequest().build()
+
+        // When
+        val scopes = listOf(withToken, otherToken, noToken).map { ResponseSigningVerifier.scope(it) }
+
+        // Then
+        assertThat(scopes).doesNotHaveDuplicates()
+        assertThat(ResponseSigningVerifier.scope(withToken))
+            .isEqualTo(ResponseSigningVerifier.scope(withToken.newBuilder().build()))
+    }
+
     // endregion
 
     private class Parameters(
