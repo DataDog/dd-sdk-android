@@ -11,6 +11,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.sampling.DeterministicSampler
 import com.datadog.android.internal.sampling.SessionSamplingIdProvider
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.profiling.forge.Configurator
 import com.datadog.android.profiling.internal.perfetto.ProfileType
@@ -78,6 +79,9 @@ internal class ContinuousProfilingSchedulerTest {
     @Mock
     private lateinit var mockTimeProvider: TimeProvider
 
+    @Mock
+    private lateinit var mockBuildSdkVersionProvider: BuildSdkVersionProvider
+
     private var activeWindowStartedCount = 0
 
     private val fakeInstanceName = "test-sdk-instance"
@@ -111,6 +115,7 @@ internal class ContinuousProfilingSchedulerTest {
             null
         }.whenever(mockSchedulerExecutor).execute(any<Runnable>())
 
+        whenever(mockBuildSdkVersionProvider.isAtLeastCinnamonBun2) doReturn true
         activeWindowStartedCount = 0
         fakeSessionId = UUID.randomUUID().toString()
         testedScheduler = ContinuousProfilingScheduler(
@@ -119,6 +124,7 @@ internal class ContinuousProfilingSchedulerTest {
             sdkCore = mockSdkCore,
             timeProvider = mockTimeProvider,
             sampleRate = 100f,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider,
             onActiveWindowStarted = { activeWindowStartedCount++ }
         )
         testedScheduler.lastQuotaResult = QuotaResult.FAIL_OPEN
@@ -1052,6 +1058,55 @@ internal class ContinuousProfilingSchedulerTest {
             timeProvider = mockTimeProvider,
             sampleRate = 100f,
             heapAllocationEnabled = false,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider,
+            random = trackingRandom,
+            onActiveWindowStarted = { activeWindowStartedCount++ }
+        ).apply {
+            lastQuotaResult = QuotaResult.FAIL_OPEN
+            onRumSessionRenewed(sessionId = fakeSessionId, rumSessionSampleRate = 100f)
+        }
+        val windowCount = 10
+
+        // When
+        runActiveWindows(windowCount)
+
+        // Then
+        val profileTypeCaptor = argumentCaptor<ProfileType>()
+        verify(mockProfiler, times(windowCount)).start(
+            appContext = eq(mockApplication),
+            startReason = eq(ProfilingStartReason.CONTINUOUS),
+            additionalAttributes = eq(emptyMap()),
+            durationMs = any(),
+            profileType = profileTypeCaptor.capture()
+        )
+        assertThat(profileTypeCaptor.allValues).containsOnly(ProfileType.STACK_SAMPLING)
+        assertThat(randomCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun `M always start stack sampling W active windows fire {heapAllocationEnabled true, below API 37_2}`() {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastCinnamonBun2) doReturn false
+        var randomCalls = 0
+        val trackingRandom = object : Random() {
+            override fun nextBits(bitCount: Int): Int {
+                randomCalls++
+                return 0
+            }
+
+            override fun nextBoolean(): Boolean {
+                randomCalls++
+                return true
+            }
+        }
+        testedScheduler = ContinuousProfilingScheduler(
+            profiler = mockProfiler,
+            appContext = mockApplication,
+            sdkCore = mockSdkCore,
+            timeProvider = mockTimeProvider,
+            sampleRate = 100f,
+            heapAllocationEnabled = true,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider,
             random = trackingRandom,
             onActiveWindowStarted = { activeWindowStartedCount++ }
         ).apply {
@@ -1087,6 +1142,7 @@ internal class ContinuousProfilingSchedulerTest {
             timeProvider = mockTimeProvider,
             sampleRate = 100f,
             heapAllocationEnabled = true,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider,
             random = alwaysTrueRandom,
             onActiveWindowStarted = { activeWindowStartedCount++ }
         ).apply {
@@ -1118,6 +1174,7 @@ internal class ContinuousProfilingSchedulerTest {
             timeProvider = mockTimeProvider,
             sampleRate = 100f,
             heapAllocationEnabled = true,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider,
             random = alwaysFalseRandom,
             onActiveWindowStarted = { activeWindowStartedCount++ }
         ).apply {
@@ -1155,6 +1212,7 @@ internal class ContinuousProfilingSchedulerTest {
             timeProvider = mockTimeProvider,
             sampleRate = 100f,
             heapAllocationEnabled = true,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider,
             random = Random(seed),
             onActiveWindowStarted = { activeWindowStartedCount++ }
         ).apply {

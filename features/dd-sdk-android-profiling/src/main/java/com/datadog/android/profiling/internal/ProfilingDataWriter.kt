@@ -63,7 +63,7 @@ internal class ProfilingDataWriter(
         memoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>
     ) {
         writeBatchEvent(profilingResult.resultFilePath) { context ->
-            buildHeapRawBatchEvent(
+            buildRawBatchEvent(
                 context = context,
                 profilingResult = profilingResult,
                 memoryWarningEvents = memoryWarningEvents
@@ -159,7 +159,7 @@ internal class ProfilingDataWriter(
         }
     }
 
-    private fun buildHeapRawBatchEvent(
+    private fun buildRawBatchEvent(
         context: DatadogContext,
         profilingResult: PerfettoResult,
         memoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>

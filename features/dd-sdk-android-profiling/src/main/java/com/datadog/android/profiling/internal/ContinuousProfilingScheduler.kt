@@ -16,6 +16,7 @@ import com.datadog.android.core.internal.utils.scheduleSafe
 import com.datadog.android.core.sampling.DeterministicSampler
 import com.datadog.android.internal.sampling.DeterministicSampling
 import com.datadog.android.internal.sampling.SessionSamplingIdProvider
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.profiling.ProfilingConfiguration
 import com.datadog.android.profiling.internal.perfetto.ProfileType
@@ -36,6 +37,7 @@ internal class ContinuousProfilingScheduler(
     private val timeProvider: TimeProvider,
     private val sampleRate: Float,
     private val heapAllocationEnabled: Boolean = ProfilingConfiguration.DEFAULT_HEAP_ALLOCATION_ENABLED,
+    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
     private val random: Random = Random.Default,
     private val onActiveWindowStarted: () -> Unit = {}
 ) {
@@ -281,7 +283,13 @@ internal class ContinuousProfilingScheduler(
     }
 
     private fun selectProfileType(): ProfileType {
-        return if (heapAllocationEnabled && random.nextBoolean()) {
+        // Restrict continuous heap allocation profiling to API 37.2+ until the API 35-37.1
+        // heuristic memory monitor is available to supply memory warning gating signals.
+        return if (
+            heapAllocationEnabled &&
+            buildSdkVersionProvider.isAtLeastCinnamonBun2 &&
+            random.nextBoolean()
+        ) {
             ProfileType.HEAP_PROFILE
         } else {
             ProfileType.STACK_SAMPLING

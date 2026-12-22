@@ -1438,6 +1438,47 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
+    fun `M start only stack sampling W continuous windows fire {heapAllocationEnabled true, below API 37_2}`() {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastCinnamonBun2) doReturn false
+        testedFeature = ProfilingFeature(
+            mockSdkCore,
+            fakeAllSampledConfiguration.copy(heapAllocationEnabled = true),
+            mockProfiler,
+            mockBuildSdkVersionProvider
+        )
+        whenever(mockProfiler.isRunning()) doReturn false
+        val scheduledRunnables = mutableListOf<Runnable>()
+        whenever(
+            mockSchedulerExecutor.schedule(any<Runnable>(), any(), any<TimeUnit>())
+        ) doAnswer { invocation ->
+            scheduledRunnables.add(invocation.getArgument(0))
+            null
+        }
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
+        testedFeature.simulateQuotaAllowed()
+        val windowCount = 20
+
+        // When
+        repeat(windowCount) {
+            scheduledRunnables.last().run()
+            scheduledRunnables.last().run()
+        }
+
+        // Then
+        val profileTypeCaptor = argumentCaptor<ProfileType>()
+        verify(mockProfiler, times(windowCount)).start(
+            appContext = eq(mockContext),
+            startReason = eq(ProfilingStartReason.CONTINUOUS),
+            additionalAttributes = eq(emptyMap()),
+            durationMs = any(),
+            profileType = profileTypeCaptor.capture()
+        )
+        assertThat(profileTypeCaptor.allValues).containsOnly(ProfileType.STACK_SAMPLING)
+    }
+
+    @Test
     fun `M accumulate RUM events in feature lists W continuous active window open`() {
         // Given
         testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)

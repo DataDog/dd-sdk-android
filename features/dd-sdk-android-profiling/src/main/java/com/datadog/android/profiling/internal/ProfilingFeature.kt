@@ -29,6 +29,7 @@ import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionConstants
 import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.internal.rum.rumContext
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.time.DefaultTimeProvider
 import com.datadog.android.profiling.ProfilingConfiguration
 import com.datadog.android.profiling.internal.perfetto.PerfettoResult
@@ -52,7 +53,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class ProfilingFeature(
     private val sdkCore: FeatureSdkCore,
     private val configuration: ProfilingConfiguration,
-    private val profiler: Profiler
+    private val profiler: Profiler,
+    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
 ) : StorageBackedFeature,
     FeatureEventReceiver,
     FeatureContextUpdateReceiver,
@@ -171,6 +173,7 @@ internal class ProfilingFeature(
             timeProvider = DefaultTimeProvider(),
             sampleRate = configuration.continuousSampleRate,
             heapAllocationEnabled = configuration.heapAllocationEnabled,
+            buildSdkVersionProvider = buildSdkVersionProvider,
             onActiveWindowStarted = pendingRumEvents::clear
         ).apply {
             start(launchProfilingActive = profiler.isRunning())
