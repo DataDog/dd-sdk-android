@@ -107,6 +107,10 @@ data class FlagsConfiguration internal constructor(
          * - [ResponseSigningMode.OBSERVE] has no effect. The client logs a warning and sends unsigned requests, so
          *   flags are not verified.
          *
+         * Except with a custom endpoint, [ResponseSigningMode.OBSERVE] serves cached flags only for the evaluation
+         * context and credential that fetched them, also on a site without a pinned root. After a change to a context
+         * with no cached flags, evaluations return defaults until a fetch for that context succeeds.
+         *
          * @param mode OFF by default; OBSERVE accepts unverified data, REQUIRED uses verified memory only.
          * @return this builder.
          */

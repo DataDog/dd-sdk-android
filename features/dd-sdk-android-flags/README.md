@@ -81,7 +81,9 @@ val flagsConfig = FlagsConfiguration.Builder()
 
 - `OFF` (default): the SDK sends the same requests as without signing and does no signing work.
 - `OBSERVE`: the SDK verifies each response, and uses its flags even when verification fails. It logs one warning
-  for each reason code.
+  for each reason code. The SDK serves cached flags only for the evaluation context and credential that fetched
+  them. After a change to a context with no cached flags, for example while offline, evaluations return defaults
+  until a fetch for that context succeeds. This also applies on a site without a signing endpoint.
 - `REQUIRED`: the SDK uses only verified flags. They stay in memory only: the SDK does not read or write the disk
   cache, so after a restart evaluations return defaults until the first verified response. Set an
   `initializationTimeout` that is long enough for that first request. When verification fails, the fetch fails with
