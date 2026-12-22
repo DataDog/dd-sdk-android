@@ -281,6 +281,8 @@ test:build-instrumented-apks:
         :instrumented:integration:assembleDebugAndroidTest
         :features:dd-sdk-android-ndk:assembleDebugAndroidTest
         :reliability:single-fit:flags:assembleReleaseAndroidTest
+        :instrumented:session-replay-text-detection:assembleRelease
+        :instrumented:session-replay-text-detection:assembleReleaseAndroidTest
     - >-
         sha256sum build/flags-device-artifacts/*.aar
         reliability/single-fit/flags/build/outputs/apk/androidTest/release/*.apk
@@ -295,6 +297,8 @@ test:build-instrumented-apks:
       - "instrumented/integration/build/outputs/apk/androidTest/debug/*.apk"
       - "features/dd-sdk-android-ndk/build/outputs/apk/androidTest/debug/*.apk"
       - "reliability/single-fit/flags/build/outputs/apk/androidTest/release/*.apk"
+      - "instrumented/session-replay-text-detection/build/outputs/apk/release/*.apk"
+      - "instrumented/session-replay-text-detection/build/outputs/apk/androidTest/release/*.apk"
       - "build/flags-device-artifacts/"
 
 test:single-fit-logs:

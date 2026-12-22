@@ -34,6 +34,7 @@ import com.datadog.android.sessionreplay.internal.storage.ResourcesWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
+import java.util.concurrent.ScheduledExecutorService
 
 /**
  * Wires every collaborator scoped to one composition recording session: the orchestrator and its
@@ -117,19 +118,26 @@ internal class DefaultCompositionPipelineFactory(
             executorService = sdkCore.createScheduledExecutorService(EXPIRY_EXECUTOR_NAME),
             internalLogger = internalLogger
         )
+        // Inference must not delay expiry tasks. This pipeline owns the detector's executor.
+        val (boundTextDetector, textDetectionExecutor) = textDetector?.let { configuredDetector ->
+            val executor = sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
+            bindTextDetector(configuredDetector, executor, internalLogger)?.let { boundDetector ->
+                boundDetector to executor
+            }
+        } ?: (null to null)
         val orchestrator = SnapshotCaptureOrchestrator(
             producer = snapshotProducerFactory(windowSource, rumContextProvider),
             processor = ChainedCapturedSnapshotProcessor(
                 ExecutorCapturedSnapshotProcessor(constructionExecutor, internalLogger),
                 PixelFallbackSnapshotProcessor(
                     resourceResolver = resourceResolverBundle.resourceResolver,
-                    textDetector = textDetector,
+                    textDetector = boundTextDetector,
                     internalLogger = internalLogger,
                     detectionTimeoutScheduler = expiryScheduler
                 )
             ),
             consumer = completionQueue,
-            timeProvider = CaptureTimeProvider { sdkCore.timeProvider.getDeviceElapsedTimeNanos() },
+            timeProvider = { sdkCore.timeProvider.getDeviceElapsedTimeNanos() },
             captureScheduler = HandlerCaptureTaskScheduler(),
             mainThreadExecutor = HandlerCaptureMainThreadExecutor(),
             expiryScheduler = expiryScheduler,
@@ -139,7 +147,7 @@ internal class DefaultCompositionPipelineFactory(
         )
         val interceptor = CompositionViewOnDrawInterceptor(
             windowSource = windowSource,
-            onWindowsChanged = CompositionChangeListener { orchestrator.requestCapture() },
+            onWindowsChanged = { orchestrator.requestCapture() },
             internalLogger = internalLogger
         )
         val touchInterceptor = CompositionWindowTouchInterceptor(
@@ -164,7 +172,32 @@ internal class DefaultCompositionPipelineFactory(
             constructionExecutor = constructionExecutor,
             internalLogger = internalLogger,
             resourceResolver = resourceResolverBundle.resourceResolver,
-            resourceDataQueueHandler = resourceResolverBundle.dataQueueHandler
+            resourceDataQueueHandler = resourceResolverBundle.dataQueueHandler,
+            textDetector = boundTextDetector,
+            textDetectionExecutor = textDetectionExecutor
+        )
+    }
+
+    // Binding crosses the optional SDK artifact boundary; incompatible implementations fail closed.
+    private fun bindTextDetector(
+        detector: TextDetector,
+        executor: ScheduledExecutorService,
+        internalLogger: InternalLogger
+    ): TextDetector? = try {
+        detector.withExecutor(executor, internalLogger, sdkCore.timeProvider)
+    } catch (e: LinkageError) {
+        executor.shutdown()
+        logBindFailure(internalLogger, e)
+        null
+    }
+
+    private fun logBindFailure(internalLogger: InternalLogger, error: Throwable) {
+        internalLogger.log(
+            level = InternalLogger.Level.WARN,
+            target = InternalLogger.Target.MAINTAINER,
+            messageBuilder = { TEXT_DETECTOR_BIND_FAILED_MESSAGE },
+            throwable = error,
+            onlyOnce = true
         )
     }
 
@@ -200,6 +233,9 @@ internal class DefaultCompositionPipelineFactory(
         private const val CONSTRUCTION_EXECUTOR_NAME = "sr-composition-construction"
         private const val COMPLETION_EXECUTOR_NAME = "sr-composition-processing"
         private const val EXPIRY_EXECUTOR_NAME = "sr-composition-expiry"
+        private const val TEXT_DETECTION_EXECUTOR_NAME = "sr-text-detection"
+        internal const val TEXT_DETECTOR_BIND_FAILED_MESSAGE =
+            "Giving the text detector its executor failed, so captures that need it fall back to a placeholder"
 
         // Typed mappers resolve in order: EditText must precede its TextView superclass to mask inputs.
         internal fun builtInCapturedMappers(

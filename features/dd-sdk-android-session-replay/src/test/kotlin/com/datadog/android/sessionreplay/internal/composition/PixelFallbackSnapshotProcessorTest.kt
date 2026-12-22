@@ -18,6 +18,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
+import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
@@ -190,7 +191,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fixture = Fixture(fakeScope)
 
         // When
-        val processed = process(fixture, TextDetector { _, onComplete -> onComplete(TextDetectionOutcome.Unavailable) })
+        val processed = process(fixture, textDetector { _, onComplete -> onComplete(TextDetectionOutcome.Unavailable) })
 
         // Then
         assertPlaceholderWithoutUpload(processed.snapshot)
@@ -209,7 +210,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         val processed = process(
             fixture,
-            TextDetector { _, onComplete -> onComplete(TextDetectionOutcome.Detected(fakeRegions)) }
+            textDetector { _, onComplete -> onComplete(TextDetectionOutcome.Detected(fakeRegions)) }
         )
 
         // Then
@@ -232,7 +233,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         val processed = process(
             fixture,
-            TextDetector { _, onComplete -> onComplete(TextDetectionOutcome.Detected(emptyList())) }
+            textDetector { _, onComplete -> onComplete(TextDetectionOutcome.Detected(emptyList())) }
         )
 
         // Then
@@ -249,7 +250,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         val processed = process(
             fixture,
-            TextDetector { _, onComplete -> onComplete(TextDetectionOutcome.Detected(emptyList())) }
+            textDetector { _, onComplete -> onComplete(TextDetectionOutcome.Detected(emptyList())) }
         )
 
         // Then
@@ -306,7 +307,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         val processed = process(
             fixture,
-            TextDetector { _, onComplete -> onComplete(TextDetectionOutcome.Detected(fakeRegions)) }
+            textDetector { _, onComplete -> onComplete(TextDetectionOutcome.Detected(fakeRegions)) }
         )
 
         // Then
@@ -319,7 +320,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fixture = Fixture(fakeScope)
 
         // When
-        val processed = process(fixture, TextDetector { _, _ -> throw IllegalArgumentException() })
+        val processed = process(fixture, textDetector { _, _ -> throw IllegalArgumentException() })
 
         // Then
         assertPlaceholderWithoutUpload(processed.snapshot)
@@ -338,7 +339,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fixture = Fixture(fakeScope)
 
         // When
-        val processed = process(fixture, TextDetector { _, _ -> throw NoClassDefFoundError() })
+        val processed = process(fixture, textDetector { _, _ -> throw NoClassDefFoundError() })
 
         // Then
         assertPlaceholderWithoutUpload(processed.snapshot)
@@ -350,7 +351,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fixture = Fixture(fakeScope)
 
         // When
-        val processed = process(fixture, TextDetector { _, _ -> throw AssertionError() })
+        val processed = process(fixture, textDetector { _, _ -> throw AssertionError() })
 
         // Then
         assertPlaceholderWithoutUpload(processed.snapshot)
@@ -368,7 +369,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         val processed = process(
             fixture,
-            TextDetector { _, onComplete ->
+            textDetector { _, onComplete ->
                 onComplete(TextDetectionOutcome.Detected(emptyList()))
                 onComplete(TextDetectionOutcome.Unavailable)
                 onComplete(TextDetectionOutcome.Detected(emptyList()))
@@ -397,7 +398,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         val processed = process(
             fixture,
-            TextDetector { bitmap, onComplete ->
+            textDetector { bitmap, onComplete ->
                 if (bitmap === fixture.otherBitmap) {
                     otherOnComplete = onComplete
                 } else {
@@ -426,7 +427,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         var scheduledWhenCalled = 0
 
         // When
-        process(fixture, TextDetector { _, _ -> scheduledWhenCalled = fakeScheduler.scheduled.size })
+        process(fixture, textDetector { _, _ -> scheduledWhenCalled = fakeScheduler.scheduled.size })
 
         // Then
         assertThat(scheduledWhenCalled).isEqualTo(1)
@@ -446,7 +447,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         }.whenever(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
         val processed = process(
             fixture,
-            TextDetector { _, onComplete ->
+            textDetector { _, onComplete ->
                 onComplete(TextDetectionOutcome.Detected(emptyList()))
                 error("fake detector failure")
             }
@@ -470,7 +471,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         val processed = process(
             fixture,
-            TextDetector { _, _ ->
+            textDetector { _, _ ->
                 detectionsStarted++
                 fakeScheduler.scheduled.single().second()
             },
@@ -500,7 +501,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         process(
             fixture,
-            TextDetector { _, _ ->
+            textDetector { _, _ ->
                 fakeScheduler.scheduled.single().second()
                 resultsWhileBlocked = results.size
             },
@@ -528,7 +529,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         val processed = process(
             fixture,
-            TextDetector { _, _ -> fakeScheduler.scheduled.single().second() },
+            textDetector { _, _ -> fakeScheduler.scheduled.single().second() },
             captures = listOf(
                 fixture.pending,
                 PendingPixelCapture(
@@ -558,7 +559,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         process(
             fixture,
-            TextDetector { _, onComplete ->
+            textDetector { _, onComplete ->
                 onComplete(TextDetectionOutcome.Detected(emptyList()))
                 onComplete(TextDetectionOutcome.Detected(emptyList()))
             }
@@ -582,7 +583,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fixture = Fixture(fakeScope)
 
         // When
-        process(fixture, TextDetector { _, _ -> }, deadlineNs = Long.MAX_VALUE)
+        process(fixture, textDetector { _, _ -> }, deadlineNs = Long.MAX_VALUE)
 
         // Then
         assertThat(fakeScheduler.scheduled.single().first)
@@ -599,7 +600,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         stubResolution(fakeResourceId)
 
         // When
-        process(fixture, TextDetector { _, _ -> }, captures = listOf(fixture.pendingSkippingDetection))
+        process(fixture, textDetector { _, _ -> }, captures = listOf(fixture.pendingSkippingDetection))
 
         // Then
         assertThat(fakeScheduler.scheduled).isEmpty()
@@ -612,7 +613,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         fakeNowNs = FAKE_DEADLINE_NS + 1
 
         // When
-        process(fixture, TextDetector { _, _ -> })
+        process(fixture, textDetector { _, _ -> })
 
         // Then
         assertThat(fakeScheduler.scheduled).isEmpty()
@@ -632,7 +633,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         }.whenever(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
         val processed = process(
             fixture,
-            TextDetector { bitmap, onComplete ->
+            textDetector { bitmap, onComplete ->
                 if (bitmap === fixture.bitmap) onComplete(TextDetectionOutcome.Detected(emptyList()))
             },
             captures = listOf(
@@ -661,7 +662,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fixture = Fixture(fakeScope)
         val processed = process(
             fixture,
-            TextDetector { _, onComplete -> onComplete(TextDetectionOutcome.Unavailable) }
+            textDetector { _, onComplete -> onComplete(TextDetectionOutcome.Unavailable) }
         )
 
         // When
@@ -680,7 +681,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fixture = Fixture(fakeScope)
         var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
         fakeNowNs = FAKE_NOW_NS
-        val processed = process(fixture, TextDetector { _, onComplete -> capturedOnComplete = onComplete })
+        val processed = process(fixture, textDetector { _, onComplete -> capturedOnComplete = onComplete })
         assertThat(processed.results).isEmpty()
 
         // When
@@ -697,10 +698,28 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
+    fun `M request detection cancellation W process {capture times out}`(@StringForgery fakeScope: String) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        lateinit var callback: CancellationAwareCallback<*>
+        val detector = textDetector { _, onComplete -> callback = onComplete as CancellationAwareCallback<*> }
+        val processed = process(fixture, detector)
+        val cancelledBeforeTimeout = callback.shouldStop()
+
+        // When
+        fakeScheduler.scheduled.single().second()
+
+        // Then
+        assertThat(cancelledBeforeTimeout).isFalse()
+        assertThat(callback.shouldStop()).isTrue()
+        assertPlaceholderWithoutUpload(processed.snapshot)
+    }
+
+    @Test
     fun `M leave the timeout to expire W cancel returned work`(@StringForgery fakeScope: String) {
         // Given
         val fixture = Fixture(fakeScope)
-        val processed = process(fixture, TextDetector { _, _ -> })
+        val processed = process(fixture, textDetector { _, _ -> })
 
         // When
         processed.work.cancel()
@@ -716,7 +735,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // Given
         val fixture = Fixture(fakeScope)
         var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
-        process(fixture, TextDetector { _, onComplete -> capturedOnComplete = onComplete })
+        process(fixture, textDetector { _, onComplete -> capturedOnComplete = onComplete })
 
         // When
         fakeNowNs = FAKE_DEADLINE_NS + 1
@@ -737,7 +756,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         // When
         process(
             fixture,
-            TextDetector { _, _ -> fakeNowNs = FAKE_DEADLINE_NS + 1 },
+            textDetector { _, _ -> fakeNowNs = FAKE_DEADLINE_NS + 1 },
             captures = listOf(
                 fixture.pending,
                 PendingPixelCapture(
@@ -790,7 +809,15 @@ internal class PixelFallbackSnapshotProcessorTest {
         return Processed(work, results)
     }
 
-    private fun detectedRegion() = TextDetector { _, onComplete ->
+    private fun textDetector(
+        detect: (Bitmap, (TextDetectionOutcome) -> Unit) -> Unit
+    ): TextDetector = object : TextDetector {
+        override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
+            detect(bitmap, onComplete)
+        }
+    }
+
+    private fun detectedRegion() = textDetector { _, onComplete ->
         onComplete(TextDetectionOutcome.Detected(listOf(Rect(0, 0, 5, 5))))
     }
 
