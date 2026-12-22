@@ -14,10 +14,14 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
+import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CapturedShapeStyle
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
 import com.datadog.android.sessionreplay.internal.composition.mapper.PixelCaptureEligibility
@@ -25,6 +29,7 @@ import com.datadog.android.sessionreplay.utils.ALPHA_SHIFT_ANDROID
 import com.datadog.android.sessionreplay.utils.ColorStringFormatter
 import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
 import java.util.WeakHashMap
+import kotlin.math.roundToLong
 
 /** Copies foreground decorations independently of the content that paints beneath them. */
 internal class ViewForegroundCapture(
@@ -32,7 +37,8 @@ internal class ViewForegroundCapture(
     private val rasterizer: ViewForegroundRasterizer = DefaultViewForegroundRasterizer(internalLogger),
     private val colorResolver: ForegroundColorResolver = DefaultForegroundColorResolver(internalLogger),
     private val colorStringFormatter: ColorStringFormatter = DefaultColorStringFormatter,
-    private val pixelCapture: ViewPixelCapture = ViewPixelCapture(internalLogger)
+    private val pixelCapture: ViewPixelCapture = ViewPixelCapture(internalLogger),
+    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
 ) {
     // The answer follows from the class alone, and a lookup per view and capture would cost more than it is worth.
     private val onDrawForegroundOverrides = WeakHashMap<Class<*>, Boolean>()
@@ -46,33 +52,124 @@ internal class ViewForegroundCapture(
         // A separate owner prevents collisions with the view's background shape or image identity.
         val identity = context.identityFactory.layer(context.ownerIdentity, FOREGROUND_LAYER_ID)
         val paintsViewContent = view.overridesOnDrawForeground()
+        val solidColor = if (usesSolidColor(view, foreground, paintsViewContent, context.imagePrivacy)) {
+            visibleColor(foreground as ColorDrawable) ?: return null
+        } else {
+            null
+        }
+        val provider = if (view.clipToOutline) view.outlineProvider else null
+        val outline = provider?.let { readOutline(view, it) ?: return placeholder(context, identity, bounds) }
+        return if (solidColor != null) {
+            captureSolid(view, context, identity, bounds, solidColor, outline)
+        } else {
+            captureRaster(view, foreground, context.copy(ownerIdentity = identity), paintsViewContent, outline)?.let {
+                CapturedForeground(identity, it)
+            }
+        }
+    }
+
+    private fun usesSolidColor(
+        view: View,
+        foreground: Drawable,
+        paintsViewContent: Boolean,
+        privacy: ImagePrivacy
+    ): Boolean {
         // Keep the color when privacy rules preclude rasterizing the view's custom foreground painting.
-        val capturesViewContent =
-            paintsViewContent && pixelCapture.canMaskText && context.imagePrivacy == ImagePrivacy.MASK_NONE
-        val isSolidColor = foreground.javaClass == ColorDrawable::class.java && view.hasFullBoundsForeground()
-        if (isSolidColor && !capturesViewContent) {
-            val color = colorResolver.resolve(foreground as ColorDrawable) ?: return null
-            if (color ushr ALPHA_SHIFT_ANDROID == 0) return null
-            return CapturedForeground(
-                identity,
-                CapturedWireframe.Shape(
-                    context.identityFactory.shapeWireframe(identity),
-                    bounds,
-                    style = CapturedShapeStyle(backgroundColor = colorStringFormatter.formatColorAsHexString(color))
+        val capturesViewContent = paintsViewContent && pixelCapture.canMaskText && privacy == ImagePrivacy.MASK_NONE
+        return !capturesViewContent && foreground.javaClass == ColorDrawable::class.java &&
+            view.hasFullBoundsForeground()
+    }
+
+    @UiThread
+    private fun visibleColor(drawable: ColorDrawable): Int? =
+        colorResolver.resolve(drawable)?.takeIf { it ushr ALPHA_SHIFT_ANDROID != 0 }
+
+    private fun captureSolid(
+        view: View,
+        context: CapturedMappingContext,
+        identity: CapturedIdentity,
+        bounds: CapturedBounds,
+        color: Int,
+        outline: ViewOutlineClip?
+    ): CapturedForeground {
+        val shapeBounds = outline?.let {
+            it.toShapeBounds(view, bounds) ?: return placeholder(context, identity, bounds)
+        } ?: bounds
+        return CapturedForeground(
+            identity,
+            CapturedWireframe.Shape(
+                context.identityFactory.shapeWireframe(identity),
+                shapeBounds,
+                style = CapturedShapeStyle(
+                    backgroundColor = colorStringFormatter.formatColorAsHexString(color),
+                    cornerRadius = outline?.let { it.radius * context.viewScale / context.screenDensity }
                 )
             )
-        }
-
-        val wireframe = pixelCapture.captureDecoration(
-            view,
-            foreground,
-            context.copy(ownerIdentity = identity),
-            paintsViewContent = paintsViewContent
-        ) {
-            rasterizer.rasterize(view)
-        } ?: return null
-        return CapturedForeground(identity, wireframe)
+        )
     }
+
+    @UiThread
+    private fun captureRaster(
+        view: View,
+        foreground: Drawable,
+        context: CapturedMappingContext,
+        paintsViewContent: Boolean,
+        outline: ViewOutlineClip?
+    ): CapturedWireframe? = pixelCapture.captureDecoration(
+        view,
+        foreground,
+        context,
+        paintsViewContent = paintsViewContent
+    ) {
+        if (outline == null) rasterizer.rasterize(view) else rasterizer.rasterize(view, outline)
+    }
+
+    @UiThread
+    @Suppress("TooGenericExceptionCaught") // The outline provider is app code.
+    private fun readOutline(view: View, provider: ViewOutlineProvider): ViewOutlineClip? = try {
+        ViewOutlineClip.read(view, provider, buildSdkVersionProvider)
+    } catch (e: Exception) {
+        internalLogger.log(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            { "Failed to read foreground outline" },
+            e,
+            onlyOnce = true
+        )
+        null
+    }
+
+    private fun ViewOutlineClip.toShapeBounds(view: View, viewBounds: CapturedBounds): CapturedBounds? {
+        val rect = bounds
+        // A clipped shape would need a second clip if the outline extended beyond the solid drawable.
+        val width = view.width
+        val height = view.height
+        val insideWidth = width > 0 && rect.left >= 0 && rect.right <= width
+        val insideHeight = height > 0 && rect.top >= 0 && rect.bottom <= height
+        if (!insideWidth || !insideHeight) return null
+        val xScale = viewBounds.width.toDouble() / width
+        val yScale = viewBounds.height.toDouble() / height
+        val left = replayOffset(rect.left, xScale)
+        val top = replayOffset(rect.top, yScale)
+        return CapturedBounds(
+            viewBounds.x + left,
+            viewBounds.y + top,
+            replayOffset(rect.right, xScale) - left,
+            replayOffset(rect.bottom, yScale) - top
+        )
+    }
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // Owned offsets multiplied by a finite scale.
+    private fun replayOffset(pixels: Int, scale: Double): Long = (pixels * scale).roundToLong()
+
+    private fun placeholder(
+        context: CapturedMappingContext,
+        identity: CapturedIdentity,
+        bounds: CapturedBounds
+    ): CapturedForeground = CapturedForeground(
+        identity,
+        CapturedWireframe.PrivacyPlaceholder(context.identityFactory.placeholderWireframe(identity), bounds)
+    )
 
     private fun View.hasFullBoundsForeground(): Boolean =
         foregroundGravity == Gravity.FILL && paddingLeft == 0 && paddingTop == 0 &&
@@ -102,6 +199,8 @@ private fun Class<out View>.declaringViewClass(name: String, vararg parameterTyp
 
 internal fun interface ViewForegroundRasterizer {
     fun rasterize(view: View): Bitmap?
+
+    fun rasterize(view: View, outline: ViewOutlineClip): Bitmap? = null
 }
 
 /**
@@ -116,8 +215,14 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
     private val customForegrounds = WeakHashMap<Class<*>, Boolean>()
 
     @UiThread
+    override fun rasterize(view: View): Bitmap? = draw(view, null)
+
+    @UiThread
+    override fun rasterize(view: View, outline: ViewOutlineClip): Bitmap? = draw(view, outline)
+
+    @UiThread
     @Suppress("TooGenericExceptionCaught") // Draw failures caught below.
-    override fun rasterize(view: View): Bitmap? {
+    private fun draw(view: View, outline: ViewOutlineClip?): Bitmap? {
         var bitmap: Bitmap? = null
         return try {
             if (paintsNothing(view.foreground?.current, view)) return null
@@ -127,6 +232,10 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
             bitmap = captured
             val canvas = Canvas(captured)
             canvas.scale(width / view.width.toFloat(), height / view.height.toFloat())
+            outline?.let {
+                @Suppress("UnsafeThirdPartyFunctionCall") // The bitmap canvas and outline path are owned.
+                canvas.clipPath(it.toPath())
+            }
             canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
             view.drawForeground(canvas)
             if (captured.isTransparent(width, height)) {

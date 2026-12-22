@@ -9,24 +9,35 @@ package com.datadog.android.sessionreplay.internal.composition.mapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.view.View
+import android.view.ViewOutlineProvider
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.internal.composition.ViewTransform
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.utils.verifyLog
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
 
+@ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 internal class RasterizerBitmapTest {
 
     private val mockInternalLogger: InternalLogger = mock()
@@ -388,6 +399,56 @@ internal class RasterizerBitmapTest {
                     onlyOnce = true
                 )
             }
+        }
+    }
+
+    @Test
+    fun `M return null without drawing W rasterize() { path outline }`(
+        @Mock stubView: View,
+        @Mock mockProvider: ViewOutlineProvider,
+        @Mock stubSdkVersion: BuildSdkVersionProvider
+    ) {
+        // Given
+        whenever(stubView.clipToOutline).thenReturn(true)
+        whenever(stubView.outlineProvider).thenReturn(mockProvider)
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        val testedRasterizer = DefaultViewRasterizer(mockInternalLogger, stubSdkVersion)
+
+        mockConstruction(Outline::class.java).use { outlines ->
+            mockStatic(Bitmap::class.java).use { bitmaps ->
+                // When
+                val result = testedRasterizer.rasterize(stubView)
+
+                // Then
+                assertThat(result).isNull()
+                verify(mockProvider).getOutline(stubView, outlines.constructed().single())
+                bitmaps.verifyNoInteractions()
+                verify(stubView, never()).draw(any())
+            }
+        }
+    }
+
+    @Test
+    fun `M return null without drawing W rasterize() { outline clipping on API 23 }`(
+        @Mock stubView: View,
+        @Mock mockProvider: ViewOutlineProvider,
+        @Mock stubSdkVersion: BuildSdkVersionProvider
+    ) {
+        // Given
+        whenever(stubView.clipToOutline).thenReturn(true)
+        whenever(stubView.outlineProvider).thenReturn(mockProvider)
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(false)
+        val testedRasterizer = DefaultViewRasterizer(mockInternalLogger, stubSdkVersion)
+
+        mockStatic(Bitmap::class.java).use { bitmaps ->
+            // When
+            val result = testedRasterizer.rasterize(stubView)
+
+            // Then
+            assertThat(result).isNull()
+            bitmaps.verifyNoInteractions()
+            verify(stubView, never()).draw(any())
+            verifyNoInteractions(mockProvider)
         }
     }
 

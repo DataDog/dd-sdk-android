@@ -11,6 +11,8 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.Outline
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
@@ -20,11 +22,13 @@ import android.graphics.drawable.StateListDrawable
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
@@ -103,6 +107,107 @@ internal class ViewForegroundCaptureTest {
         assertThat(fakeForeground).isNull()
         assertThat(fakePending).isEmpty()
         verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
+    fun `M keep the rounded outline and inset bounds W capture { solid foreground }`() {
+        // Given
+        val stubDrawable: ColorDrawable = mock()
+        val stubView = view(stubDrawable)
+        val mockProvider: ViewOutlineProvider = mock()
+        val stubSdkVersion: BuildSdkVersionProvider = mock()
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        whenever(stubView.clipToOutline).thenReturn(true)
+        whenever(stubView.outlineProvider).thenReturn(mockProvider)
+        whenever(mockColorResolver.resolve(stubDrawable)).thenReturn(0x80112233.toInt())
+        val testedCapture = ViewForegroundCapture(
+            mockInternalLogger,
+            mockRasterizer,
+            mockColorResolver,
+            buildSdkVersionProvider = stubSdkVersion
+        )
+        val fakeScaledContext = fakeContext.copy(viewScale = 2f, bounds = CapturedBounds(10, 20, 100, 80))
+        mockConstruction(Outline::class.java) { outline, _ ->
+            whenever(outline.getRect(any())).thenAnswer {
+                val rect = it.getArgument<Rect>(0)
+                rect.left = 10
+                rect.top = 6
+                rect.right = 90
+                rect.bottom = 74
+                true
+            }
+            whenever(outline.radius).thenReturn(12f)
+        }.use {
+            // When
+            val result = testedCapture.capture(stubView, fakeScaledContext)
+
+            // Then
+            val shape = checkNotNull(result).wireframe as CapturedWireframe.Shape
+            assertThat(shape.bounds).isEqualTo(CapturedBounds(20, 26, 80, 68))
+            assertThat(shape.style?.cornerRadius).isEqualTo(12f)
+            assertThat(shape.style?.backgroundColor).isEqualTo("#11223380")
+            verifyNoInteractions(mockRasterizer)
+        }
+    }
+
+    @Test
+    fun `M return a placeholder W capture { unreadable foreground outline }`() {
+        // Given
+        val stubView = view()
+        val mockProvider: ViewOutlineProvider = mock()
+        val stubSdkVersion: BuildSdkVersionProvider = mock()
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        whenever(stubView.clipToOutline).thenReturn(true)
+        whenever(stubView.outlineProvider).thenReturn(mockProvider)
+        val testedCapture = ViewForegroundCapture(
+            mockInternalLogger,
+            mockRasterizer,
+            buildSdkVersionProvider = stubSdkVersion
+        )
+        mockConstruction(Outline::class.java).use {
+            // When
+            val result = testedCapture.capture(stubView, fakeContext)
+
+            // Then
+            val foreground = checkNotNull(result)
+            assertThat(foreground.wireframe).isEqualTo(
+                CapturedWireframe.PrivacyPlaceholder(
+                    fakeFactory.placeholderWireframe(foreground.identity),
+                    checkNotNull(fakeContext.bounds)
+                )
+            )
+            assertThat(fakePending).isEmpty()
+            verifyNoInteractions(mockRasterizer)
+        }
+    }
+
+    @Test
+    fun `M apply the outline before scrolling and painting W rasterize`() {
+        // Given
+        val stubView = view()
+        whenever(stubView.scrollX).thenReturn(8)
+        val stubOutline: ViewOutlineClip = mock()
+        val stubPath: Path = mock()
+        whenever(stubOutline.toPath()).thenReturn(stubPath)
+        val fakeBitmap = bitmap(isPainted = true)
+        val testedRasterizer = DefaultViewForegroundRasterizer(mockInternalLogger)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(fakeBitmap)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val result = testedRasterizer.rasterize(stubView, stubOutline)
+
+                // Then
+                assertThat(result).isSameAs(fakeBitmap)
+                val mockCanvas = canvases.constructed().single()
+                inOrder(mockCanvas, stubView) {
+                    verify(mockCanvas).clipPath(stubPath)
+                    verify(mockCanvas).translate(-8f, -0f)
+                    verify(stubView).onDrawForeground(mockCanvas)
+                }
+            }
+        }
     }
 
     @Test

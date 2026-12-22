@@ -13,20 +13,26 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.ContextThemeWrapper
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.internal.composition.DefaultViewForegroundRasterizer
+import com.datadog.android.sessionreplay.internal.composition.ViewOutlineClip
 import com.google.android.material.R
 import com.google.android.material.internal.ForegroundLinearLayout
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -62,6 +68,39 @@ internal class ForegroundCaptureTest {
         instrumentation.runOnMainSync {
             val stubView = ForegroundPaintingView(instrumentation.targetContext)
             assertForegroundMatchesDrawing(stubView, ColorDrawable(Color.TRANSPARENT))
+        }
+    }
+
+    @Test
+    fun roundedOutlineClipsForegroundRaster() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            // Given
+            val stubView = View(instrumentation.targetContext)
+            stubView.foreground = ColorDrawable(Color.RED)
+            stubView.layout(0, 0, WIDTH_PX, HEIGHT_PX)
+            val provider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, HEIGHT_PX / 2f)
+                }
+            }
+            stubView.outlineProvider = provider
+            stubView.clipToOutline = true
+            val clip = checkNotNull(ViewOutlineClip.read(stubView, provider, BuildSdkVersionProvider.DEFAULT))
+            val testedRasterizer = DefaultViewForegroundRasterizer(InternalLogger.UNBOUND)
+
+            // When
+            val bitmap = testedRasterizer.rasterize(stubView, clip)
+
+            // Then
+            checkNotNull(bitmap)
+            try {
+                assertEquals(Color.TRANSPARENT, bitmap.getPixel(0, 0))
+                assertEquals(Color.RED, bitmap.getPixel(WIDTH_PX / 2, HEIGHT_PX / 2))
+            } finally {
+                bitmap.recycle()
+            }
         }
     }
 

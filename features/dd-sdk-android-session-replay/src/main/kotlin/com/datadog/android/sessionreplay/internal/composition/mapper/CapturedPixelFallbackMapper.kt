@@ -9,15 +9,11 @@ package com.datadog.android.sessionreplay.internal.composition.mapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
-import android.graphics.Outline
-import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.widget.AbsListView
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -25,6 +21,7 @@ import android.widget.ScrollView
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.system.BuildSdkVersionProvider
+import com.datadog.android.sessionreplay.internal.composition.ViewOutlineClip
 import com.datadog.android.sessionreplay.internal.composition.ViewPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.ViewTransform
 import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
@@ -220,7 +217,9 @@ internal class DefaultViewRasterizer(
         var bitmap: Bitmap? = null
         return try {
             val outlineProvider = if (view.clipToOutline) view.outlineProvider else null
-            val outlineClip = outlineProvider?.let { resolveOutlineClip(view, it) ?: return null }
+            val outlineClip = outlineProvider?.let {
+                ViewOutlineClip.read(view, it, buildSdkVersionProvider)?.toPath() ?: return null
+            }
             val sourceWidth = transform?.pixelBounds?.width?.toInt() ?: view.width
             val sourceHeight = transform?.pixelBounds?.height?.toInt() ?: view.height
             // A view over the raster budget is drawn smaller rather than allocated at full resolution.
@@ -248,24 +247,6 @@ internal class DefaultViewRasterizer(
                 e,
                 onlyOnce = true
             )
-            null
-        }
-    }
-
-    /**
-     * The software canvas needs a copy of the RenderNode's view-local clip. Only rectangular outlines,
-     * including rounded rectangles, can be read back from API 24. A missing clip rejects the raster.
-     */
-    @UiThread
-    @Suppress("UnsafeThirdPartyFunctionCall") // Outline reads take owned values; app code is caught by the caller.
-    private fun resolveOutlineClip(view: View, provider: ViewOutlineProvider): Path? {
-        if (!buildSdkVersionProvider.isAtLeastN) return null
-        val outline = Outline()
-        provider.getOutline(view, outline)
-        val bounds = Rect()
-        return if (outline.getRect(bounds)) {
-            Path().apply { addRoundRect(RectF(bounds), outline.radius, outline.radius, Path.Direction.CW) }
-        } else {
             null
         }
     }
