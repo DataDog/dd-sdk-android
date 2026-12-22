@@ -20,6 +20,7 @@ import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.EvaluationContextOutcomeCallback
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
+import com.datadog.android.flags.internal.model.DatadogEvaluationMetadata
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.model.VariationType
@@ -34,8 +35,11 @@ import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.model.ResolutionDetails
 import com.datadog.android.flags.model.ResolutionReason
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -129,6 +133,9 @@ internal class DatadogFlagsClientTest {
     lateinit var mockInternalLogger: InternalLogger
 
     @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
+    @Mock
     lateinit var mockFlagsRepository: FlagsRepository
 
     @Mock
@@ -172,6 +179,7 @@ internal class DatadogFlagsClientTest {
 
         whenever(mockFeatureSdkCore.internalLogger) doReturn mockInternalLogger
         whenever(mockFeatureSdkCore.getFeature(RUM_FEATURE_NAME)) doReturn mock()
+        whenever(mockFeatureSdkCore.timeProvider) doReturn mockTimeProvider
         whenever(mockEvaluationsManager.reportsExpiry(any())) doReturn true
 
         // Mock executor to run tasks synchronously for testing
@@ -758,7 +766,12 @@ internal class DatadogFlagsClientTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `M gate evaluation telemetry W resolve() {opt-out set}`(enabled: Boolean, forge: Forge) {
+    fun `M gate evaluation telemetry W resolve() {opt-out set}`(
+        enabled: Boolean,
+        forge: Forge,
+        @Forgery fakeMissingSnapshot: FlagEvaluationSnapshot,
+        @LongForgery(min = 1, max = 1_000_000) fakeTimestampMs: Long
+    ) {
         // Given
         val fakeKey = forge.anAlphabeticalString()
         val fakeContext = forge.getForgery<EvaluationContext>()
@@ -771,6 +784,13 @@ internal class DatadogFlagsClientTest {
         val mockEvaluationsFeature = mock<EvaluationsFeature>()
         whenever(mockFlagsRepository.getEvaluationSnapshot(fakeKey)) doReturn
             FlagEvaluationSnapshot(fakeFlag, fakeContext, false)
+        whenever(mockFlagsRepository.getEvaluationSnapshot("missing")) doReturn
+            fakeMissingSnapshot.copy(flag = null, observeFullEvaluationData = false)
+        whenever(mockTimeProvider.getDeviceTimestampMillis()).thenReturn(
+            fakeTimestampMs,
+            fakeTimestampMs + 1,
+            fakeTimestampMs + 2
+        )
         testedClient = DatadogFlagsClient(
             mockFeatureSdkCore, mockEvaluationsManager, mockFlagsRepository,
             FlagsConfiguration.Builder().build(), mockRumEvaluationLogger, mockProcessor,
@@ -783,16 +803,29 @@ internal class DatadogFlagsClientTest {
 
         // When
         val result = testedClient.resolve(fakeKey, false)
+        val repeatedResult = testedClient.resolve(fakeKey, false)
+        val missing = testedClient.resolve("missing", false)
 
         // Then
         assertThat(result.value).isTrue()
-        verify(mockProcessor).processEvent(fakeKey, fakeContext, fakeFlag)
-        verify(mockEvaluationsManager).checkAge()
+        assertThat(result.flagMetadata)
+            .containsEntry(DatadogEvaluationMetadata.EVALUATION_TIMESTAMP, fakeTimestampMs.toDouble())
+        assertThat(repeatedResult.flagMetadata)
+            .containsEntry(DatadogEvaluationMetadata.EVALUATION_TIMESTAMP, (fakeTimestampMs + 1).toDouble())
+        assertThat(missing.errorCode).isEqualTo(ErrorCode.FLAG_NOT_FOUND)
+        assertThat(missing.flagMetadata)
+            .containsEntry(DatadogEvaluationMetadata.EVALUATION_TIMESTAMP, (fakeTimestampMs + 2).toDouble())
+        assertThat(missing.flagMetadata).containsEntry(
+            "__dd_telemetry_policy.evaluations",
+            if (enabled) "ANONYMOUS" else "PSEUDONYMOUS"
+        )
+        verify(mockProcessor, times(2)).processEvent(fakeKey, fakeContext, fakeFlag)
+        verify(mockEvaluationsManager, times(3)).checkAge()
         verifyNoMoreInteractions(mockEvaluationsManager)
         if (enabled) {
             verifyNoInteractions(mockRumEvaluationLogger, mockEvaluationsFeature)
         } else {
-            verify(mockEvaluationsFeature).processEvaluation(
+            verify(mockEvaluationsFeature, times(2)).processEvaluation(
                 fakeKey,
                 fakeContext,
                 fakeFlag.variationKey,
@@ -804,6 +837,39 @@ internal class DatadogFlagsClientTest {
                 EvaluationTargetingKey.create(fakeContext.targetingKey, false)
             )
         }
+    }
+
+    @Test
+    fun `M retain disabled telemetry policy W resolve() {failed evaluation}`(
+        forge: Forge,
+        @Forgery fakeContext: EvaluationContext,
+        @Forgery fakeSnapshot: FlagEvaluationSnapshot
+    ) {
+        // Given
+        val fakeKey = forge.anAlphabeticalString()
+        whenever(mockFlagsRepository.getEvaluationSnapshot(fakeKey)) doReturn
+            fakeSnapshot.copy(flag = null, context = fakeContext)
+        testedClient = DatadogFlagsClient(
+            mockFeatureSdkCore,
+            mockEvaluationsManager,
+            mockFlagsRepository,
+            FlagsConfiguration.Builder().trackEvaluations(false).trackExposures(false).build(),
+            mockRumEvaluationLogger,
+            mockProcessor,
+            null,
+            mockFlagsStateManager,
+            evaluationTelemetryOptOutParameterEnabled = false,
+            experimentationOptOut = ExperimentationOptOut(),
+            trackExposures = false
+        )
+
+        // When
+        val result = testedClient.resolve(fakeKey, false)
+
+        // Then
+        assertThat(result.errorCode).isEqualTo(ErrorCode.FLAG_NOT_FOUND)
+        assertThat(result.flagMetadata).containsEntry("__dd_telemetry_policy.evaluations", "NONE")
+        assertThat(result.flagMetadata).containsEntry("__dd_telemetry_policy.exposures", "NONE")
     }
 
     @ParameterizedTest
