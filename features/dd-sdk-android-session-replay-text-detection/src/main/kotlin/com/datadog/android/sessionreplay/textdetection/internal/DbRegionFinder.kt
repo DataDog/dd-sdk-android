@@ -56,36 +56,24 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
         return when {
             spansWidth && largest.top <= 0 && largest.bottom >= height -> true
             width > TILE_W || height > TILE_H -> false
-            else -> hasUniformPixelsOutside(bitmap, largest)
+            else -> hasUniformPixelsOutside(bitmap, largest, pixels)
         }
     }
 
-    override fun close() {
-        inference.close()
-    }
-
-    private fun hasUniformPixelsOutside(bitmap: Bitmap, mask: Rect): Boolean {
-        val width = bitmap.width
-        val height = bitmap.height
-        @Suppress("UnsafeThirdPartyFunctionCall") // The bounds and stride fit the bitmap and the reused tile buffer.
-        bitmap.getPixels(pixels, 0, TILE_W, 0, 0, width, height)
-        var background = 0
-        var hasBackground = false
-        for (y in 0 until height) {
-            val maskedRow = y >= mask.top && y < mask.bottom
-            for (x in 0 until width) {
-                if (maskedRow && x >= mask.left && x < mask.right) continue
-                val pixel = pixels[y * TILE_W + x]
-                val visible = if (pixel ushr ALPHA_SHIFT == 0) 0 else pixel
-                if (!hasBackground) {
-                    background = visible
-                    hasBackground = true
-                } else if (visible != background) {
+    /** Faint pixels can remain visible to the host even when they are too weak for the model to recognize. */
+    fun areFaintPixelsMasked(bitmap: Bitmap, regions: List<Rect>, shouldStop: () -> Boolean): Boolean {
+        for (top in 0 until bitmap.height step TILE_H) {
+            for (left in 0 until bitmap.width step TILE_W) {
+                if (shouldStop() || !areFaintTilePixelsMasked(bitmap, left, top, regions, shouldStop, pixels)) {
                     return false
                 }
             }
         }
         return true
+    }
+
+    override fun close() {
+        inference.close()
     }
 
     @Suppress("UnsafeThirdPartyFunctionCall") // The tile lies inside the bitmap.
@@ -246,7 +234,6 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
 
         // The packing of android.graphics.Color, written out: the unit tests run against a stubbed android.jar, where
         // its functions return zero.
-        private const val ALPHA_SHIFT = 24
         private const val RED_SHIFT = 16
         private const val GREEN_SHIFT = 8
         private const val CHANNEL_MASK = 0xFF
@@ -305,4 +292,62 @@ internal class DbRegionFinder(private val inference: TileInference) : AutoClosea
                 (pixel and CHANNEL_MASK) * LUMA_BLUE
             ) / LUMA_SCALE
     }
+}
+
+private const val ALPHA_SHIFT = 24
+
+private fun hasUniformPixelsOutside(bitmap: Bitmap, mask: Rect, pixels: IntArray): Boolean {
+    val width = bitmap.width
+    val height = bitmap.height
+    @Suppress("UnsafeThirdPartyFunctionCall") // The bounds and stride fit the bitmap and the reused tile buffer.
+    bitmap.getPixels(pixels, 0, TILE_W, 0, 0, width, height)
+    var background = 0
+    var hasBackground = false
+    for (y in 0 until height) {
+        val maskedRow = y >= mask.top && y < mask.bottom
+        for (x in 0 until width) {
+            if (maskedRow && x >= mask.left && x < mask.right) continue
+            val pixel = pixels[y * TILE_W + x]
+            val visible = if (pixel ushr ALPHA_SHIFT == 0) 0 else pixel
+            if (!hasBackground) {
+                background = visible
+                hasBackground = true
+            } else if (visible != background) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+private fun areFaintTilePixelsMasked(
+    bitmap: Bitmap,
+    left: Int,
+    top: Int,
+    regions: List<Rect>,
+    shouldStop: () -> Boolean,
+    pixels: IntArray
+): Boolean {
+    val width = minOf(TILE_W, bitmap.width - left)
+    val height = minOf(TILE_H, bitmap.height - top)
+    @Suppress("UnsafeThirdPartyFunctionCall") // This tile fits the bitmap and the reused pixel buffer.
+    bitmap.getPixels(pixels, 0, TILE_W, left, top, width, height)
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            val alpha = pixels[y * TILE_W + x] ushr ALPHA_SHIFT
+            val masked = alpha !in 1 until TransparencyProfile.BACKGROUND_ALPHA_THRESHOLD ||
+                regions.coversPixel(left + x, top + y)
+            if ((x == 0 && shouldStop()) || !masked) return false
+        }
+    }
+    return true
+}
+
+// Called for each faint pixel; indexing avoids an iterator allocation for each lookup.
+private fun List<Rect>.coversPixel(x: Int, y: Int): Boolean {
+    for (index in indices) {
+        val region = this[index]
+        if (x in region.left until region.right && y in region.top until region.bottom) return true
+    }
+    return false
 }

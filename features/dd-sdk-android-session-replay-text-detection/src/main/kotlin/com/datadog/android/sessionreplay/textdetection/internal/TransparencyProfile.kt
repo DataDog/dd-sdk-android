@@ -44,7 +44,7 @@ internal class TransparencyProfile(
                 val argb = row[x]
                 val alpha = argb ushr ALPHA_SHIFT
                 if (alpha < OPAQUE_ALPHA) transparent++
-                if (alpha >= VISIBLE_ALPHA && isExposed(above, row, below, x)) countColor(argb)
+                if (alpha >= BACKGROUND_ALPHA_THRESHOLD && isExposed(above, row, below, x)) countColor(argb)
             }
         }
 
@@ -85,8 +85,8 @@ internal class TransparencyProfile(
         // Enough to hold a character that the network could read.
         private const val MIN_TRANSPARENT_PIXELS = 64L
 
-        // A pixel that is barely there shows nothing, so it does not tell which colors to contrast with.
-        private const val VISIBLE_ALPHA = 32
+        // Stronger pixels select backgrounds; the detector separately verifies that fainter pixels are masked.
+        internal const val BACKGROUND_ALPHA_THRESHOLD = 32
         private const val OPAQUE_ALPHA = 255
         private const val OPAQUE_PIXEL = -0x1
         private const val DARK_LUMA_BELOW = 96

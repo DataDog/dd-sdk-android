@@ -381,13 +381,85 @@ internal class DbRegionFinderTest {
         assertThat(testedFinder.hasUniformRemainder(mockBitmap, listOf(fakeMask))).isFalse()
     }
 
+    @Test
+    fun `M reject unmasked faint pixels W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, y -> if (x == 2 && y == 2) 0x1FFFFFFF else 0 }
+
+        // When / Then
+        assertThat(testedFinder.areFaintPixelsMasked(mockBitmap, emptyList()) { false }).isFalse()
+    }
+
+    @Test
+    fun `M accept masked faint pixels W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, y -> if (x == 2 && y == 2) 0x01FFFFFF else 0 }
+        val fakeMask = Rect(2, 2, 3, 3)
+
+        // When / Then
+        assertThat(testedFinder.areFaintPixelsMasked(mockBitmap, listOf(fakeMask)) { false }).isTrue()
+    }
+
+    @Test
+    fun `M ignore invisible and stronger pixels W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, _ -> if (x == 0) 0x00FFFFFF else 0x20FFFFFF }
+
+        // When / Then
+        assertThat(testedFinder.areFaintPixelsMasked(mockBitmap, emptyList()) { false }).isTrue()
+    }
+
+    @Test
+    fun `M check exclusive mask edges W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = 24, height = 24) { x, y -> if (x == 2 && y == 1) 0x10FFFFFF else 0 }
+        val fakeMask = Rect(0, 0, 2, 2)
+
+        // When / Then
+        assertThat(testedFinder.areFaintPixelsMasked(mockBitmap, listOf(fakeMask)) { false }).isFalse()
+    }
+
+    @Test
+    fun `M offset partial tiles W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = TILE_W + 2, height = TILE_H + 2) { x, y ->
+            if (x == TILE_W + 1 && y == TILE_H + 1) 0x10FFFFFF else 0
+        }
+        val fakeMask = Rect(TILE_W, TILE_H, TILE_W + 2, TILE_H + 2)
+
+        // When
+        val covered = testedFinder.areFaintPixelsMasked(mockBitmap, listOf(fakeMask)) { false }
+        val uncovered = testedFinder.areFaintPixelsMasked(mockBitmap, emptyList()) { false }
+
+        // Then
+        assertThat(covered).isTrue()
+        assertThat(uncovered).isFalse()
+    }
+
+    @Test
+    fun `M stop between rows W areFaintPixelsMasked()`() {
+        // Given
+        givenPixels(width = TILE_W, height = TILE_H) { _, _ -> 0 }
+        var checks = 0
+
+        // When
+        val result = testedFinder.areFaintPixelsMasked(mockBitmap, emptyList()) { ++checks > 3 }
+
+        // Then
+        assertThat(result).isFalse()
+    }
+
     private fun givenPixels(width: Int, height: Int, pixelAt: (Int, Int) -> Int) {
         givenBitmap(width, height, pixel = 0)
         whenever(mockBitmap.getPixels(any(), any(), any(), any(), any(), any(), any())) doAnswer {
             val buffer = it.arguments[0] as IntArray
             val stride = it.arguments[2] as Int
-            for (y in 0 until height) {
-                for (x in 0 until width) buffer[y * stride + x] = pixelAt(x, y)
+            val left = it.arguments[3] as Int
+            val top = it.arguments[4] as Int
+            val tileWidth = it.arguments[5] as Int
+            val tileHeight = it.arguments[6] as Int
+            for (y in 0 until tileHeight) {
+                for (x in 0 until tileWidth) buffer[y * stride + x] = pixelAt(left + x, top + y)
             }
             Unit
         }

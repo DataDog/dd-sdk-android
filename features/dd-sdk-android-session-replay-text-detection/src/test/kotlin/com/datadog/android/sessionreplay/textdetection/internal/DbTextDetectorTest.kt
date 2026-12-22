@@ -76,6 +76,7 @@ internal class DbTextDetectorTest {
             null
         }
         whenever(mockFinder.findBoxes(any(), anyOrNull(), any(), any())) doReturn Completed(fakeRegions)
+        whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doReturn true
         givenBitmapSize(width = 100, height = 100)
     }
 
@@ -232,6 +233,51 @@ internal class DbTextDetectorTest {
         // Given
         givenBitmapSize(width = 200, height = 63)
         whenever(mockFinder.findBoxes(any(), anyOrNull(), eq(true), any())) doReturn Cancelled
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+    }
+
+    @Test
+    fun `M fail closed and admit fresh work W detectTextRegions() {unmasked faint pixels}`() {
+        // Given
+        val testedDetector = createDetector(maxInFlight = 1)
+        whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doReturn false
+
+        // When
+        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
+        whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doReturn true
+        testedDetector.detectTextRegions(mockBitmap, outcomes::add)
+
+        // Then
+        assertThat(outcomes).hasSize(2)
+        assertThat(outcomes.first()).isSameAs(TextDetectionOutcome.Unavailable)
+        assertThat((outcomes.last() as TextDetectionOutcome.Detected).regions).isEqualTo(fakeRegions)
+    }
+
+    @Test
+    fun `M fail closed W detectTextRegions() {cancelled during faint-pixel validation}`() {
+        // Given
+        var expired = false
+        whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doAnswer { expired = true; true }
+
+        // When
+        createDetector().detectTextRegions(mockBitmap, detectionCallback { expired })
+
+        // Then
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unavailable)
+    }
+
+    @Test
+    fun `M fail closed W detectTextRegions() {timeout during faint-pixel validation}`() {
+        // Given
+        whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doAnswer {
+            fakeNowNs += TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS) + 1
+            true
+        }
 
         // When
         createDetector().detectTextRegions(mockBitmap, outcomes::add)

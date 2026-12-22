@@ -29,7 +29,9 @@ import java.util.concurrent.TimeUnit
  * It also checks whether the capture still needs a result before loading the model and between tiles.
  *
  * Inversion helps the model find small light text. An empty result below the trusted size fails closed
- * because both readings can miss tiny text. A uniform remainder can skip inversion on the default background.
+ * because both readings can miss tiny text. Faint pixels outside the detected masks also fail closed,
+ * since the model can miss readable translucent text even on a contrasting background.
+ * A uniform remainder can skip inversion on the default background.
  *
  * [TextDetectionExtensionSupport] binds its detector per core so each core logs failures once.
  *
@@ -152,7 +154,18 @@ internal class DbTextDetector(
                 }
             }
         }
-        return if (shouldStop() || (found.isEmpty() && bitmap.isTooSmallToTrust())) {
+        return verifiedOutcome(finder, bitmap, found, shouldStop)
+    }
+
+    private fun verifiedOutcome(
+        finder: DbRegionFinder,
+        bitmap: Bitmap,
+        found: List<Rect>,
+        shouldStop: () -> Boolean
+    ): TextDetectionOutcome {
+        val faintPixelsMasked = finder.areFaintPixelsMasked(bitmap, found, shouldStop)
+        val trustedSize = found.isNotEmpty() || !bitmap.isTooSmallToTrust()
+        return if (shouldStop() || !faintPixelsMasked || !trustedSize) {
             TextDetectionOutcome.Unavailable
         } else {
             TextDetectionOutcome.Detected(found)
