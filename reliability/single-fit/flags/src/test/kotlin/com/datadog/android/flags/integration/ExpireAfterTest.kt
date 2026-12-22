@@ -596,7 +596,7 @@ internal class ExpireAfterTest {
         // Then
         assertThat(testedClient.state.getCurrentState()).isEqualTo(FlagsClientState.Stale)
         assertThat(states.count { it == FlagsClientState.Stale }).isEqualTo(1)
-        assertThat(userMessages.count { it.contains("staleAfter") }).isEqualTo(1)
+        assertThat(userMessages.count { it.contains("Flags reached `staleAfter`") }).isEqualTo(1)
     }
 
     @Test
@@ -653,7 +653,7 @@ internal class ExpireAfterTest {
 
         // Then
         assertThat(states).isEmpty()
-        assertThat(userMessages.count { it.contains("staleAfter") }).isEqualTo(1)
+        assertThat(userMessages.count { it.contains("Flags reached `staleAfter`") }).isEqualTo(1)
     }
 
     private fun advanceClock(deltaMs: Long) {

@@ -92,11 +92,10 @@ internal class LogcatFlagsDebugLogger private constructor(
                 onlyOnce = true
             )
         } catch (
-            // The sink itself failed, so no other place can report the failure.
-            @Suppress("TooGenericExceptionCaught", "SwallowedException")
-            sinkException: Exception
+            @Suppress("TooGenericExceptionCaught")
+            _: Exception
         ) {
-            Unit
+            // The sink itself failed, so no other place can report the failure.
         }
     }
 
