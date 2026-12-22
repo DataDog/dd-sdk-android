@@ -72,6 +72,12 @@ internal class Decoded<T : Any>(val extension: CertificateExtension, val value: 
 internal class BasicConstraints(val isCa: Boolean, val pathLength: Long?)
 
 /**
+ * The dNSName subtrees of a nameConstraints, as webpki reads them. [permitted] is null when there is no permitted
+ * dNSName subtree. A subtree of another name type does not constrain a DNS name.
+ */
+internal class NameConstraints(val permitted: List<String>?, val excluded: List<String>)
+
+/**
  * The extensions of a certificate, each type decoded once. For each type, the decoded field reads the last extension
  * of that type, as libdd-rc does. The verifier rejects a certificate with two extensions of one type before it reads
  * a decoded field.
@@ -86,10 +92,10 @@ internal class CertificateExtensions(
     val keyUsage: CertificateExtension?,
     /** The key purpose OIDs, as hex. */
     val extendedKeyUsage: Decoded<Set<String>>?,
-    /** The SAN dNSNames, lowercased. */
+    /** The SAN dNSNames, lowercased. Entries of another name type are not read. */
     val subjectAltNames: Decoded<List<String>>?,
-    /** The permitted dNSName subtrees, lowercased. */
-    val nameConstraints: Decoded<List<String>>?
+    /** The dNSName subtrees of the nameConstraints, lowercased. */
+    val nameConstraints: Decoded<NameConstraints>?
 ) {
     /** True if there is an extension with [oid]. */
     fun has(oid: String): Boolean = all.any { it.oid == oid }
@@ -109,7 +115,9 @@ internal class ParsedCertificate(
     val subject: ByteArray,
     /** The DER SubjectPublicKeyInfo. */
     val spki: ByteArray,
+    /** Unix seconds. A pinned root has no checked validity: then 0. */
     val notBefore: Long,
+    /** Unix seconds, inclusive (RFC 5280 §4.1.2.5). A pinned root has no checked validity: then [Long.MAX_VALUE]. */
     val notAfter: Long,
     val extensions: CertificateExtensions
 )
@@ -163,17 +171,22 @@ internal object SigningCertificateParser {
     // The [3] EXPLICIT wrapper of the extensions (X.690 §8.1.2.2, context-specific, constructed).
     private const val EXTENSIONS_TAG = 0xa3
 
+    private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
+
     /** [parse], with the failure as a value. */
-    fun tryParse(bytes: ByteArray): CertificateParse = try {
-        CertificateParse.Parsed(parse(bytes))
+    fun tryParse(bytes: ByteArray, anchor: Boolean = false): CertificateParse = try {
+        CertificateParse.Parsed(parse(bytes, anchor))
     } catch (exception: SigningCheckException) {
         CertificateParse.Failed(exception.rule)
     }
 
-    /** The certificate in [bytes]. A failure of the encoding rules throws [SigningCheckException]. */
-    fun parse(bytes: ByteArray): ParsedCertificate {
+    /**
+     * The certificate in [bytes]. A failure of the encoding rules throws [SigningCheckException]. With [anchor], the
+     * validity is not checked, as webpki does not check the validity of a trust anchor.
+     */
+    fun parse(bytes: ByteArray, anchor: Boolean = false): ParsedCertificate {
         SigningRule.CERTIFICATE_SIZE.enforce(bytes.size in 1..MAX_CERTIFICATE_BYTES)
-        val certificate = SigningDer.read(bytes).sequence()
+        val certificate = SigningDer.read(bytes, checkTimes = !anchor, lenientIntegers = true).sequence()
         encoding(certificate.size == CertificateField.COUNT)
         val tbs = certificate[CertificateField.TBS_CERTIFICATE].sequence()
         encoding(
@@ -188,11 +201,7 @@ internal object SigningCertificateParser {
         encoding(signatureValue.tag == DerTag.BIT_STRING && signatureValue.valueByte(0) == 0.toByte())
         validateName(tbs[TbsField.ISSUER])
         validateName(tbs[TbsField.SUBJECT])
-        val validity = tbs[TbsField.VALIDITY].sequence()
-        encoding(validity.size == VALIDITY_FIELDS)
-        val notBefore = validity[0].time ?: SigningRule.CERTIFICATE_ENCODING.reject()
-        val notAfter = validity[1].time ?: SigningRule.CERTIFICATE_ENCODING.reject()
-        encoding(notBefore < notAfter)
+        val (notBefore, notAfter) = validity(tbs[TbsField.VALIDITY], anchor)
         val spki = tbs[TbsField.SUBJECT_PUBLIC_KEY_INFO].sequence()
         encoding(spki.size == SPKI_FIELDS && spki[0].encodedEquals(P256_SPKI_ALGORITHM))
         val point = spki[1]
@@ -217,6 +226,18 @@ internal object SigningCertificateParser {
         )
     }
 
+    /** notBefore and notAfter in unix seconds. A pinned root has no checked validity: then 0 and [Long.MAX_VALUE]. */
+    private fun validity(node: SigningDer, anchor: Boolean): Pair<Long, Long> {
+        val validity = node.sequence()
+        encoding(validity.size == VALIDITY_FIELDS)
+        if (anchor) return 0L to Long.MAX_VALUE
+        val notBefore = validity[0].time ?: SigningRule.CERTIFICATE_ENCODING.reject()
+        val notAfter = validity[1].time ?: SigningRule.CERTIFICATE_ENCODING.reject()
+        // notBefore can equal notAfter; both fit in a JavaScript number, as in the other SDKs.
+        encoding(notBefore <= notAfter && notAfter <= MAX_SAFE_INTEGER)
+        return notBefore to notAfter
+    }
+
     private fun extension(node: SigningDer): CertificateExtension {
         val fields = node.sequence()
         val count = fields.size
@@ -227,12 +248,15 @@ internal object SigningCertificateParser {
         val critical = count == MAX_EXTENSION_FIELDS
         if (critical) encoding(fields[EXTENSION_CRITICAL].encodedEquals(TRUE))
         val value = fields[count - 1].value()
+        val oid = fields[EXTENSION_ID].valueHex()
+        // libdd-rc does not read the time form inside an extension value. As in webpki, pathLen is the one INTEGER in
+        // an extension that must be in shortest form; libdd-rc does not read the INTEGERs of the other extensions.
         val valueNode = try {
-            SigningDer.read(value)
+            SigningDer.read(value, checkTimes = false, lenientIntegers = oid != ExtensionOid.BASIC_CONSTRAINTS)
         } catch (_: SigningCheckException) {
             null
         }
-        return CertificateExtension(fields[EXTENSION_ID].valueHex(), critical, value, valueNode)
+        return CertificateExtension(oid, critical, value, valueNode)
     }
 
     private fun validateName(name: SigningDer) {
@@ -256,14 +280,17 @@ private object ExtensionDecoder {
     // Context-specific tags of the profile (X.690 §8.1.2.2, class bits 0x80), as RFC 5280 defines them.
     private const val DNS_NAME_TAG = 0x82
     private const val PERMITTED_SUBTREES_TAG = 0xa0
+    private const val EXCLUDED_SUBTREES_TAG = 0xa1
 
     private const val BYTE_MASK = 0xff
+    private const val MAX_ASCII = 0x7f
     private const val MAX_DNS_NAME_LENGTH = 253
+    private const val WILDCARD_PREFIX = "*."
 
-    // RFC 5280 preferred name syntax, lowercased: dot-separated labels of 1 to 63 letters, digits and hyphens,
-    // with no hyphen first or last. Compiled on the first name check, not when the class loads.
-    private val DNS_NAME by lazy {
-        Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
+    // A DNS label as webpki reads it, lowercased: 1 to 63 letters, digits, hyphens and `_`, with no hyphen first or
+    // last. Compiled on the first name check, not when the class loads.
+    private val DNS_LABEL by lazy {
+        Regex("[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?")
     }
 
     fun decode(extensions: List<CertificateExtension>): CertificateExtensions = CertificateExtensions(
@@ -275,7 +302,7 @@ private object ExtensionDecoder {
         keyUsage = last(extensions, ExtensionOid.KEY_USAGE),
         extendedKeyUsage = decoded(extensions, ExtensionOid.EXTENDED_KEY_USAGE) { extendedKeyUsages(it) },
         subjectAltNames = decoded(extensions, ExtensionOid.SUBJECT_ALT_NAME) { dnsNames(it) },
-        nameConstraints = decoded(extensions, ExtensionOid.NAME_CONSTRAINTS) { permittedNames(it) }
+        nameConstraints = decoded(extensions, ExtensionOid.NAME_CONSTRAINTS) { nameConstraints(it) }
     )
 
     private fun last(extensions: List<CertificateExtension>, oid: String): CertificateExtension? =
@@ -317,34 +344,53 @@ private object ExtensionDecoder {
         }.toSet()
     }
 
-    /** At least one name, dNSName entries only, each in the RFC 5280 DNS syntax. */
+    /** At least one name. Each dNSName entry is in the DNS syntax; entries of another name type are not read. */
     private fun dnsNames(node: SigningDer): List<String> {
         form(node.tag == DerTag.SEQUENCE && node.children.isNotEmpty())
-        return node.children.map { name ->
-            form(name.tag == DNS_NAME_TAG && name.valueSize > 0)
-            dnsName(name.value())
-        }
+        return node.children.filter { it.tag == DNS_NAME_TAG }.map { dnsName(it.value(), constraint = false) }
     }
 
-    /** The permitted dNSName subtrees: no excluded subtrees, no minimum or maximum, each in the DNS syntax. */
-    private fun permittedNames(node: SigningDer): List<String> {
+    /**
+     * The dNSName subtrees, as webpki reads them: permitted and excluded subtrees can both be present, a subtree
+     * with a minimum or a maximum is not valid, and a subtree of another name type is not read.
+     */
+    private fun nameConstraints(node: SigningDer): NameConstraints {
         form(
-            node.tag == DerTag.SEQUENCE && node.children.size == 1 &&
-                node.children[0].tag == PERMITTED_SUBTREES_TAG && node.children[0].children.isNotEmpty()
+            node.tag == DerTag.SEQUENCE &&
+                node.children.all { it.tag == PERMITTED_SUBTREES_TAG || it.tag == EXCLUDED_SUBTREES_TAG }
         )
-        return node.children[0].children.map { subtree ->
-            form(
-                subtree.tag == DerTag.SEQUENCE && subtree.children.size == 1 &&
-                    subtree.children[0].tag == DNS_NAME_TAG
-            )
-            dnsName(subtree.children[0].value())
+        var permitted: List<String>? = null
+        val excluded = mutableListOf<String>()
+        node.children.forEach { part ->
+            val names = part.children.mapNotNull { subtree ->
+                form(subtree.tag == DerTag.SEQUENCE && subtree.children.size == 1)
+                val base = subtree.children[0]
+                if (base.tag == DNS_NAME_TAG) dnsName(base.value(), constraint = true) else null
+            }
+            if (part.tag == PERMITTED_SUBTREES_TAG) {
+                if (names.isNotEmpty()) permitted = permitted.orEmpty() + names
+            } else {
+                excluded += names
+            }
         }
+        return NameConstraints(permitted, excluded)
     }
 
-    // An IA5String in the RFC 5280 DNS syntax, lowercased for the ASCII case-insensitive match.
-    private fun dnsName(value: ByteArray): String {
+    /**
+     * An IA5String dNSName as webpki reads it, lowercased for the ASCII case-insensitive match: at most 253 ASCII
+     * bytes, and labels in the [DNS_LABEL] syntax separated by dots. A leaf SAN entry can start with a `*` label. A
+     * [constraint] subtree cannot, but it can be empty (every name) or start with a dot (the names below it).
+     */
+    private fun dnsName(value: ByteArray, constraint: Boolean): String {
+        @Suppress("UnsafeThirdPartyFunctionCall") // ByteArray.all only reads the array; the predicate cannot throw.
+        form(value.size <= MAX_DNS_NAME_LENGTH && value.all { it.toInt() and BYTE_MASK <= MAX_ASCII })
         val name = value.toString(Charsets.US_ASCII).lowercase(Locale.US)
-        form(value.size in 1..MAX_DNS_NAME_LENGTH && name.matches(DNS_NAME))
+        val labels = when {
+            constraint && name.isEmpty() -> return name
+            constraint -> name.removePrefix(".")
+            else -> name.removePrefix(WILDCARD_PREFIX)
+        }
+        form(labels.split('.').all { it.matches(DNS_LABEL) })
         return name
     }
 
