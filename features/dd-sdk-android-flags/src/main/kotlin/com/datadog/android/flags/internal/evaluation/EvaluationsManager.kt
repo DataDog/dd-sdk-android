@@ -1134,9 +1134,9 @@ internal class EvaluationsManager(
                     val claim = completion.claimDeadline() ?: return@synchronized null
                     // With signing, the cache scope follows the latest context, so an older request's cache is not a
                     // fallback for the newer one.
-                    val target = if (signing != null || claim.superseded || experimentationOptOut.enabled ||
+                    val latestContextScoped = signing != null || experimentationOptOut.enabled ||
                         assignmentAuthorization.isStaleResponseProtectionEnabled()
-                    ) {
+                    val target = if (claim.superseded || latestContextScoped) {
                         experimentationOptOut.currentValidRequest()
                     } else {
                         request
