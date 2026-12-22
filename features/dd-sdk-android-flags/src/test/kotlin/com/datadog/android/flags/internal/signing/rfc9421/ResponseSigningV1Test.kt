@@ -94,6 +94,40 @@ internal class ResponseSigningV1Test {
     }
 
     @Test
+    fun `M accept W checkResponse() {covered leaf floor 2^53 - 1}`() {
+        // Given
+        val request = V1TestSigner.request()
+        val headers = sign(
+            request,
+            extraResponseHeaders = listOf(MINIMUM_LEAF to MAX_SAFE_INTEGER.toString()),
+            extraComponents = listOf("\"$MINIMUM_LEAF\"")
+        )
+
+        // When
+        val result = verify(request, headers)
+
+        // Then
+        assertThat(result).isInstanceOf(ResponseResult.Accepted::class.java)
+    }
+
+    @Test
+    fun `M reject W checkResponse() {covered leaf floor 2^53}`() {
+        // Given
+        val request = V1TestSigner.request()
+        val headers = sign(
+            request,
+            extraResponseHeaders = listOf(MINIMUM_LEAF to (MAX_SAFE_INTEGER + 1).toString()),
+            extraComponents = listOf("\"$MINIMUM_LEAF\"")
+        )
+
+        // When
+        val result = verify(request, headers)
+
+        // Then
+        assertRejected(result, ResponseSigningReason.INVALID_PROOF, ResponseSigningV1.MINIMUM_LEAF_NOT_BEFORE_SYNTAX)
+    }
+
+    @Test
     fun `M reject W verifySignature() {high-S signature}`() {
         // Given
         val request = V1TestSigner.request()
@@ -559,6 +593,7 @@ internal class ResponseSigningV1Test {
     companion object {
         private const val SELECTION_IGNORED = ResponseSigningV1.FLAG_SELECTION_IGNORED_HEADER
         private const val MINIMUM_LEAF = ResponseSigningV1.MINIMUM_LEAF_NOT_BEFORE_HEADER
+        private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
         private val BODY = """{"data":{"attributes":{"flags":{}}}}""".toByteArray()
     }
 }

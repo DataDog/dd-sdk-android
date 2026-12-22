@@ -180,8 +180,54 @@ internal class CertificateChainVerifierTest {
         ),
         ProfileCase("leaf SAN only a malformed name", "leaf-site-host", leafSan = listOf("a b.datad0g.com")),
         ProfileCase("leaf SAN 63-byte label", null, leafSan = listOf(LEAF_HOST, "a".repeat(63) + ".datad0g.com")),
-        // The SAN of an intermediate is not checked.
+        // An intermediate SAN is checked only against the nameConstraints of the CAs above it, as webpki does.
         ProfileCase("intermediate SAN", null, intermediateSan = listOf(LEAF_HOST)),
+        ProfileCase(
+            "intermediate SAN outside the root permitted subtree",
+            RULE_NAME_CONSTRAINTS_PERMITTED,
+            intermediateSan = listOf("other.example"),
+            rootPermitted = listOf("datad0g.com")
+        ),
+        ProfileCase(
+            "leaf SAN wildcard under an excluded subtree it covers",
+            RULE_NAME_CONSTRAINTS_PERMITTED,
+            leafSan = listOf(LEAF_HOST, "*.ff-cdn.datad0g.com"),
+            excludedConstraints = listOf("preview.ff-cdn.datad0g.com")
+        ),
+        ProfileCase(
+            "leaf SAN wildcard with one label under a dNSName subtree",
+            "leaf-san",
+            leafSan = listOf(LEAF_HOST, "*.com"),
+            nameConstraints = listOf("com")
+        ),
+        ProfileCase(
+            "excluded subtree equal to the host",
+            RULE_NAME_CONSTRAINTS_PERMITTED,
+            excludedConstraints = listOf(LEAF_HOST)
+        ),
+        ProfileCase(
+            "excluded subtree of another host",
+            null,
+            excludedConstraints = listOf("preview.ff-cdn.datad0g.com")
+        ),
+        ProfileCase(
+            "root nameConstraints exclude the host",
+            RULE_NAME_CONSTRAINTS_PERMITTED,
+            rootExcluded = listOf(LEAF_HOST)
+        ),
+        ProfileCase("root nameConstraints permit the host", null, rootPermitted = listOf("datad0g.com")),
+        ProfileCase(
+            "nameConstraints not critical, permit another host only",
+            RULE_NAME_CONSTRAINTS_PERMITTED,
+            nameConstraints = listOf("example.com"),
+            nameConstraintsCritical = false
+        ),
+        ProfileCase("intermediate expired", RULE_CERTIFICATE_TIME, intermediateNotAfter = "260501000000Z"),
+        ProfileCase("intermediate not yet valid", RULE_CERTIFICATE_TIME, intermediateNotBefore = "260701000000Z"),
+        // webpki does not check the validity of a trust anchor.
+        ProfileCase("pinned root expired", null, rootNotAfter = "260301000000Z"),
+        ProfileCase("leaf policyMappings critical", "unsupported-constraint", leafPolicyMappingsCritical = true),
+        ProfileCase("leaf policyMappings not critical", null, leafPolicyMappingsCritical = false),
         // DER leaves out the default FALSE, but webpki accepts it encoded.
         ProfileCase("leaf SAN with an explicit critical FALSE", null, leafSanExplicitFalse = true)
     ).map { case ->
@@ -245,6 +291,31 @@ internal class CertificateChainVerifierTest {
             check(result is ChainResult.Rejected) { "Expected a rejected chain" }
             assertThat(result.rule.code).isEqualTo(RULE_CERTIFICATE_TIME)
             assertThat(result.reason).isEqualTo(SigningFailureReason.EXPIRED_PROOF)
+        }
+    } + listOf(
+        // now is inside every certificate; only the proof window leaves the intermediate validity.
+        Triple(
+            "created before the intermediate notBefore",
+            ProfileCase("intermediate from 2026-05-31", null, intermediateNotBefore = "260531000000Z"),
+            LEAF_NOT_BEFORE to MINTED_NOW
+        ),
+        Triple(
+            "expires after the intermediate notAfter",
+            ProfileCase("intermediate until 2026-06-01T00:01", null, intermediateNotAfter = "260601000100Z"),
+            MINTED_NOW to MINTED_NOW + 2 * 60
+        )
+    ).map { (name, case, window) ->
+        DynamicTest.dynamicTest(name) {
+            // Given
+            val chain = case.mint()
+
+            // When
+            val inside = verify(chain)
+            val result = verify(chain, created = window.first, expires = window.second)
+
+            // Then
+            assertThat(inside).isInstanceOf(ChainResult.Verified::class.java)
+            assertThat((result as? ChainResult.Rejected)?.rule?.code).isEqualTo(RULE_CERTIFICATE_TIME)
         }
     }
 
@@ -710,12 +781,27 @@ internal class CertificateChainVerifierTest {
         val leafKeyUsage: String = "03020780",
         val leafNotAfter: String = "260602000000Z",
         val nameConstraints: List<String>? = null,
+        val excludedConstraints: List<String>? = null,
+        val nameConstraintsCritical: Boolean = true,
+        val rootPermitted: List<String>? = null,
+        val rootExcluded: List<String>? = null,
+        val rootNotAfter: String = "270101000000Z",
+        val intermediateNotBefore: String = "260101000000Z",
+        val intermediateNotAfter: String = "270101000000Z",
         val intermediateSan: List<String>? = null,
         val leafSanExplicitFalse: Boolean = false,
-        val leafExtra: String? = null
+        val leafExtra: String? = null,
+        val leafPolicyMappingsCritical: Boolean? = null
     ) {
         fun mint(): MintedChain {
-            val root = Minted.mint("Root", keyPair(), null, caExtensions(rootPathLength, true, "03020106", rootEku))
+            val root = Minted.mint(
+                "Root",
+                keyPair(),
+                null,
+                caExtensions(rootPathLength, true, "03020106", rootEku) +
+                    listOfNotNull(nameConstraints(rootPermitted, rootExcluded, critical = true)),
+                notAfter = rootNotAfter
+            )
             // Mint from the root down; the list order is the reverse (index 0 issued the leaf).
             var issuer = root
             val intermediates = pathLengths.indices.reversed().map { index ->
@@ -725,12 +811,12 @@ internal class CertificateChainVerifierTest {
                     issuer,
                     caExtensions(pathLengths[index], intermediateBasicCritical, intermediateKeyUsage, intermediateEku) +
                         listOfNotNull(
-                            nameConstraints?.takeIf { index == 0 }?.let { names ->
-                                val subtrees = names.map { der(0x30, der(0x82, it.toByteArray())) }
-                                extension(NAME_CONSTRAINTS, true, der(0x30, der(0xa0, *subtrees.toTypedArray())))
-                            },
+                            nameConstraints(nameConstraints, excludedConstraints, nameConstraintsCritical)
+                                ?.takeIf { index == 0 },
                             intermediateSan?.takeIf { index == 0 }?.let { extension(SUBJECT_ALT_NAME, false, san(it)) }
-                        )
+                        ),
+                    notBefore = if (index == 0) intermediateNotBefore else "260101000000Z",
+                    notAfter = if (index == 0) intermediateNotAfter else "270101000000Z"
                 ).also { issuer = it }
             }.reversed()
             val leafKey = keyPair()
@@ -745,10 +831,23 @@ internal class CertificateChainVerifierTest {
                         extension(SUBJECT_ALT_NAME, false, san(it))
                     }
                 },
-                leafExtra?.let { extension(OTHER_PRODUCT, false, it.hex()) }
+                leafExtra?.let { extension(OTHER_PRODUCT, false, it.hex()) },
+                // policyMappings: SEQUENCE OF SEQUENCE { issuerDomainPolicy, subjectDomainPolicy }.
+                leafPolicyMappingsCritical?.let {
+                    extension(POLICY_MAPPINGS, it, der(0x30, der(0x30, der(6, "2a03".hex()), der(6, "2a04".hex()))))
+                }
             )
             val leaf = Minted.mint("ffe-signer", leafKey, issuer, leafExtensions, "260530000000Z", leafNotAfter)
             return MintedChain(root.der, intermediates.map { it.der }, leaf.der, leafKey)
+        }
+
+        // A nameConstraints extension with dNSName subtrees: permitted [0], then excluded [1].
+        private fun nameConstraints(permitted: List<String>?, excluded: List<String>?, critical: Boolean): ByteArray? {
+            if (permitted == null && excluded == null) return null
+            fun subtrees(tag: Int, names: List<String>) =
+                der(tag, *names.map { der(0x30, der(0x82, it.toByteArray())) }.toTypedArray())
+            val fields = listOfNotNull(permitted?.let { subtrees(0xa0, it) }, excluded?.let { subtrees(0xa1, it) })
+            return extension(NAME_CONSTRAINTS, critical, der(0x30, *fields.toTypedArray()))
         }
     }
 
@@ -804,6 +903,7 @@ internal class CertificateChainVerifierTest {
         const val RULE_INTERMEDIATE_EKU = "intermediate-eku"
         const val RULE_PATH_LENGTH = "intermediate-path-length"
         const val RULE_CERTIFICATE_TIME = "certificate-time"
+        const val RULE_NAME_CONSTRAINTS_PERMITTED = "name-constraints-permitted"
 
         const val BASIC_CONSTRAINTS = "551d13"
         const val KEY_USAGE = "551d0f"
@@ -812,6 +912,7 @@ internal class CertificateChainVerifierTest {
         const val AUTHORITY_KEY_ID = "551d23"
         const val SUBJECT_ALT_NAME = "551d11"
         const val NAME_CONSTRAINTS = "551d1e"
+        const val POLICY_MAPPINGS = "551d21"
         const val LEAF_HOST = "ff-cdn.datad0g.com"
         const val SAMPLE_OID = "2b06010401868d1f0101"
         const val OTHER_PRODUCT = "2b06010401868d1f0102"
