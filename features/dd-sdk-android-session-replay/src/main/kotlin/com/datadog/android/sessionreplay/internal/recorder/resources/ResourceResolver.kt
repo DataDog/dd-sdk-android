@@ -28,6 +28,7 @@ import com.datadog.android.sessionreplay.internal.utils.PathUtils
 import com.datadog.android.sessionreplay.recorder.resources.DrawableCopier
 import com.datadog.android.sessionreplay.recorder.wrappers.BitmapWrapper
 import java.lang.ref.WeakReference
+import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.RejectedExecutionException
@@ -136,27 +137,20 @@ internal class ResourceResolver(
         customResourceIdCacheKey: String?,
         resourceResolverCallback: ResourceResolverCallback
     ) {
+        // The caller's path can belong to the UI (e.g. Compose's CheckDrawingCache) and is rebuilt on every draw,
+        // so the worker reads and transforms a copy taken here, on the main thread.
+        val pathCopy = Path(path)
         threadPoolExecutor.executeSafe(RESOURCE_RESOLVER_ALIAS, logger) {
-            val key =
-                customResourceIdCacheKey
-                    ?: path.let {
-                        pathUtils.generateKeyForPath(it)
-                    }
-
-            val resourceId = tryToGetResourceFromCache(
-                drawable = null,
-                customResourceIdCacheKey = key
-            )
-
-            if (resourceId != null) {
-                // if we got here it means we saw the bitmap before,
-                // so we don't need to send the resource again
-                resourceResolverCallback.onSuccess(resourceId)
-                return@executeSafe
+            if (customResourceIdCacheKey != null) {
+                val resourceId = bitmapCachesManager.getFromResourceCache(customResourceIdCacheKey)
+                if (resourceId != null) {
+                    resourceResolverCallback.onSuccess(resourceId)
+                    return@executeSafe
+                }
             }
 
             val bitmap = pathUtils.convertPathToBitmap(
-                checkPath = path,
+                checkPath = pathCopy,
                 checkmarkColor = strokeColor,
                 desiredWidth = desiredWidth,
                 desiredHeight = desiredHeight,
@@ -168,10 +162,22 @@ internal class ResourceResolver(
                 return@executeSafe
             }
 
+            // Without a custom key, the drawn image is the key: drawing is cheap next to encoding, and a resource is
+            // reused only for the same pixels, whatever the path geometry, color, stroke or size.
+            val key = customResourceIdCacheKey ?: generatePixelsKey(bitmap)
+            if (customResourceIdCacheKey == null && key != null) {
+                val resourceId = bitmapCachesManager.getFromResourceCache(key)
+                if (resourceId != null) {
+                    bitmapCachesManager.putInBitmapPool(bitmap)
+                    resourceResolverCallback.onSuccess(resourceId)
+                    return@executeSafe
+                }
+            }
+
             compressAndCacheBitmap(
                 drawable = null,
                 bitmap = bitmap,
-                customResourceIdCacheKey = customResourceIdCacheKey,
+                customResourceIdCacheKey = key,
                 resolveResourceCallback = object : ResolveResourceCallback {
                     override fun onResolved(resourceId: String, resourceData: ByteArray) {
                         resourceItemCreationHandler.queueItem(resourceId, resourceData)
@@ -599,17 +605,6 @@ internal class ResourceResolver(
         return true
     }
 
-    private fun tryToGetResourceFromCache(
-        drawable: Drawable?,
-        customResourceIdCacheKey: String?
-    ): String? {
-        val key = customResourceIdCacheKey
-            ?: generateKey(drawable)
-            ?: return null
-
-        return bitmapCachesManager.getFromResourceCache(key)
-    }
-
     private fun generateKey(drawable: Drawable?): String? {
         return if (drawable != null) {
             bitmapCachesManager.generateResourceKeyFromDrawable(drawable)
@@ -653,6 +648,19 @@ internal class ResourceResolver(
                 onNotScheduled()
                 request.onFailure()
             }
+        }
+    }
+
+    // Every pixel is hashed, with the size, since two sizes with the same pixel count can hold the same bytes.
+    @WorkerThread
+    private fun generatePixelsKey(bitmap: Bitmap): String? {
+        // The buffer holds byteCount bytes, and PathUtils has just drawn into this software ARGB_8888 bitmap, which the
+        // pool does not recycle while it is checked out, so it is neither too large for the buffer, recycled nor a
+        // hardware bitmap. An allocated buffer has a writable backing array.
+        @Suppress("UnsafeThirdPartyFunctionCall")
+        val pixels = ByteBuffer.allocate(bitmap.byteCount).also { bitmap.copyPixelsToBuffer(it) }.array()
+        return md5HashGenerator.generate(pixels)?.let { hash ->
+            "$PATH_KEY_PREFIX$hash-${bitmap.width}x${bitmap.height}"
         }
     }
 
@@ -833,6 +841,9 @@ internal class ResourceResolver(
         // Built-in drawable keys hold only digits, dashes and drawable states, so they never start with this prefix,
         // and only a custom key made to imitate a bitmap key could.
         private const val BITMAP_KEY_PREFIX = "bitmap-"
+
+        // Keeps the keys of drawn paths apart from drawable and bitmap keys in the shared resource cache.
+        private const val PATH_KEY_PREFIX = "path-"
 
         // With an unbounded queue only the core thread ever runs, so captures are processed one at a time, which the
         // reservations in PendingImageRequests rely on.

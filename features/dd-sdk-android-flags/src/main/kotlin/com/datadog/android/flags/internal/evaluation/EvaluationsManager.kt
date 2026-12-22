@@ -1317,8 +1317,9 @@ internal class EvaluationsManager(
         effects.notifySafely { result?.cancelTimeout?.invoke() }
         val callback = result?.callback ?: return
         callbackExecutor.executeSafe("Deliver evaluation context callback", internalLogger) {
-            // A queued success can run after an expiry changed the state, so it reports the live expiry outcome.
-            val live = if (error == null) liveOutcome(state) else Outcome(state, error)
+            // With signing, a queued success can run after an expiry changed the state, so it reports the live
+            // expiry outcome. Signing off keeps the outcome it had when it was queued.
+            val live = if (error == null && signing != null) liveOutcome(state) else Outcome(state, error)
             effects.notifySafely {
                 val liveError = live.error
                 when {

@@ -185,20 +185,56 @@ internal class ProfilingConfigurationExtTest {
 
     // endregion
 
+    // region oomTriggerEnabled
+
+    @Test
+    fun `M override oomTriggerEnabled W applyRemoteConfiguration { RC provides value }`() {
+        // Given
+        val fakeOomTriggerEnabled = !testedConfiguration.oomTriggerEnabled
+        val fakeRc = RemoteConfiguration(
+            profiling = RemoteConfiguration.Profiling(oomTriggerEnabled = fakeOomTriggerEnabled)
+        )
+
+        // When
+        val result = testedConfiguration.applyRemoteConfiguration(fakeRc)
+
+        // Then
+        assertThat(result.oomTriggerEnabled).isEqualTo(fakeOomTriggerEnabled)
+    }
+
+    @Test
+    fun `M keep existing oomTriggerEnabled W applyRemoteConfiguration { RC omits it }`() {
+        // Given
+        val fakeRc = RemoteConfiguration(
+            profiling = RemoteConfiguration.Profiling(oomTriggerEnabled = null)
+        )
+        val expectedValue = testedConfiguration.oomTriggerEnabled
+
+        // When
+        val result = testedConfiguration.applyRemoteConfiguration(fakeRc)
+
+        // Then
+        assertThat(result.oomTriggerEnabled).isEqualTo(expectedValue)
+    }
+
+    // endregion
+
     // region all fields
 
     @Test
-    fun `M override both fields W applyRemoteConfiguration { RC provides both values }`(
+    fun `M override all fields W applyRemoteConfiguration { RC provides all values }`(
         @FloatForgery(min = 0f, max = 100f) fakeAppLaunchRate: Float,
         @FloatForgery(min = 0f, max = 100f) fakeContinuousRate: Float,
-        @BoolForgery fakeAnrTriggerEnabled: Boolean
+        @BoolForgery fakeAnrTriggerEnabled: Boolean,
+        @BoolForgery fakeOomTriggerEnabled: Boolean
     ) {
         // Given
         val fakeRc = RemoteConfiguration(
             profiling = RemoteConfiguration.Profiling(
                 applicationLaunchSampleRate = fakeAppLaunchRate,
                 continuousSampleRate = fakeContinuousRate,
-                anrTriggerEnabled = fakeAnrTriggerEnabled
+                anrTriggerEnabled = fakeAnrTriggerEnabled,
+                oomTriggerEnabled = fakeOomTriggerEnabled
             )
         )
 
@@ -209,6 +245,7 @@ internal class ProfilingConfigurationExtTest {
         assertThat(result.applicationLaunchSampleRate).isEqualTo(fakeAppLaunchRate)
         assertThat(result.continuousSampleRate).isEqualTo(fakeContinuousRate)
         assertThat(result.anrTriggerEnabled).isEqualTo(fakeAnrTriggerEnabled)
+        assertThat(result.oomTriggerEnabled).isEqualTo(fakeOomTriggerEnabled)
     }
 
     // endregion

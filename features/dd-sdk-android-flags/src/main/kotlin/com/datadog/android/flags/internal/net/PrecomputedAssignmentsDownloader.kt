@@ -71,9 +71,9 @@ internal class PrecomputedAssignmentsDownloader(
         return executeDownloadRequest(request, assignmentToken != null)
     }
 
-    // Transport failures and proof failures have different fallback rules. The OkHttp and okio calls can throw
-    // only IOException, IllegalArgumentException or IllegalStateException; the catch blocks handle each one as a
-    // failed download.
+    // Transport failures and proof failures have different fallback rules. The OkHttp and okio calls throw
+    // IOException, IllegalArgumentException or IllegalStateException, and a transport can throw another
+    // RuntimeException; the catch blocks handle each one as a failed download.
     @WorkerThread
     @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "UnsafeThirdPartyFunctionCall")
     override fun readSignedPrecomputedFlags(
@@ -181,6 +181,10 @@ internal class PrecomputedAssignmentsDownloader(
         } catch (exception: IOException) {
             // Transports may include request headers in exception messages, causes, or custom fields.
             failedSignedDownload(if (credentialUsed) null else exception)
+        } catch (_: RuntimeException) {
+            // A transport can throw other RuntimeExceptions, for example SecurityException when network access is
+            // denied. The unsigned path catches Throwable; this keeps the exception inside the network worker.
+            failedSignedDownload(null)
         }
     }
 

@@ -650,8 +650,8 @@ internal class ResponseSigningClientTest : ResponseSigningClientTestBase() {
         if (proofExpired) advanceClock(PROOF_WINDOW_SECONDS)
         responseKind = "403"
         fetch()
-        // Then the verified fallback stays while its proof is valid; the expired verified flags do not come back
-        assertThat(critical(defaultValue = proofExpired)).isEqualTo(!proofExpired)
+        // Then the newer flags stay; the older verified flags do not come back
+        assertThat(critical(defaultValue = true)).isFalse()
     }
 
     @Test

@@ -31,9 +31,10 @@ object FeatureContextKeys {
     const val RUM_SESSION_SAMPLE_RATE: String = "session_sample_rate"
 
     /**
-     * State of the current RUM session (see [com.datadog.android.internal.rum.RumSessionConstants]).
-     * Written by the RUM feature into its own feature context; read by other features that need
-     * to know whether the session is tracked (sampled in).
+     * State of the current RUM session, as one of [RumSessionConstants.SESSION_STATE_*].
+     * Written by the RUM feature into its own feature context; read by other features that
+     * need to know whether the session is being tracked (i.e. sampled in) without
+     * recomputing the sampling decision themselves.
      */
     const val RUM_SESSION_STATE: String = "session_state"
 }

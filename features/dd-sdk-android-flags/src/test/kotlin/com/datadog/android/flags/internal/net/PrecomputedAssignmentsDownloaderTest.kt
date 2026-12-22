@@ -45,6 +45,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -707,6 +708,47 @@ internal class PrecomputedAssignmentsDownloaderTest {
         // Then
         assertThat(result).isNull()
         verifyNoInteractions(mockCallFactory)
+    }
+
+    @Test
+    fun `M return null W readSignedPrecomputedFlags() { SecurityException }`() {
+        // Given
+        val signingContext = ResponseSigningContext()
+        val signing = ResponseSigningState(
+            ResponseSigningConfiguration(ResponseSigningMode.OBSERVE),
+            { ResponseSigningSite(ResponseSigningTrustRoots.STAGING, "", "") },
+            mockInternalLogger,
+            context = signingContext,
+            elapsedRealtimeMillis = { 0L }
+        ) { 0L }
+        val request = Request.Builder().url("https://flags.example.test/precompute-assignments")
+            .header("content-type", "application/vnd.api+json")
+            .post("{}".toRequestBody())
+            .build()
+        whenever(mockRequestFactory.create(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics, null))
+            .doReturn(request)
+        whenever(mockCallFactory.newCall(any())).doReturn(mockCall)
+        whenever(mockCall.execute()).doThrow(SecurityException("network access denied"))
+        testedDownloader = PrecomputedAssignmentsDownloader(
+            callFactory = mockCallFactory,
+            internalLogger = mockInternalLogger,
+            requestFactory = mockRequestFactory,
+            signing = signing
+        )
+        val generation = signing.begin(fakeEvaluationContext)
+
+        // When
+        val result = testedDownloader.readSignedPrecomputedFlags(
+            fakeEvaluationContext,
+            fakeDatadogContext,
+            fakeDiagnostics,
+            null,
+            generation
+        ) { }
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockCall).execute()
     }
 
     // endregion

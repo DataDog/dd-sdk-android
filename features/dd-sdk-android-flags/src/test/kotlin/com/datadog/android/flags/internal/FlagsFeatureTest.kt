@@ -16,6 +16,7 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
+import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
@@ -344,8 +345,12 @@ internal class FlagsFeatureTest {
     }
 
     @Test
-    fun `M recheck served flags W app returns to the foreground`() {
+    fun `M recheck served flags W app returns to the foreground { signing on }`() {
         // Given
+        testedFeature = FlagsFeature(
+            mockSdkCore,
+            FlagsConfiguration.Builder().experimentalResponseSigning(ResponseSigningMode.OBSERVE).build()
+        )
         val mockApplication = mock<Application>()
         whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
         val mockClient = mock<DatadogFlagsClient>()
@@ -362,8 +367,25 @@ internal class FlagsFeatureTest {
     }
 
     @Test
+    fun `M not register lifecycle callbacks W onInitialize() { signing off }`() {
+        // Given
+        val mockApplication = mock<Application>()
+        whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
+
+        // When
+        testedFeature.onInitialize(mockApplication)
+
+        // Then
+        verify(mockApplication, never()).registerActivityLifecycleCallbacks(any())
+    }
+
+    @Test
     fun `M stop clients and remove the lifecycle callbacks W onStop()`() {
         // Given
+        testedFeature = FlagsFeature(
+            mockSdkCore,
+            FlagsConfiguration.Builder().experimentalResponseSigning(ResponseSigningMode.OBSERVE).build()
+        )
         val mockApplication = mock<Application>()
         whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
         val mockClient = mock<DatadogFlagsClient>()

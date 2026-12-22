@@ -26,6 +26,7 @@ internal fun ProfilingConfiguration.applyRemoteConfiguration(
             ?: applicationLaunchSampleRate,
         continuousSampleRate = profiling.continuousSampleRate?.toFloat()
             ?: continuousSampleRate,
-        anrTriggerEnabled = profiling.anrTriggerEnabled ?: anrTriggerEnabled
+        anrTriggerEnabled = profiling.anrTriggerEnabled ?: anrTriggerEnabled,
+        oomTriggerEnabled = profiling.oomTriggerEnabled ?: oomTriggerEnabled
     )
 }

@@ -710,8 +710,8 @@ Run from the repository root:
 python3 ci/test-sync-feature-flags-precomputed-fixtures.py
 ```
 
-The `pullFeatureFlagsFixtures` task runs only before unit-test resources are processed. It fetches the pinned commit and verifies its digests. When the local snapshot already matches the pin, it only verifies, without networking.
-Each module fetches only its own source with `--only`: `pullFeatureFlagsFixtures` in `reliability/single-fit/flags` fetches `precomputed-assignments`, and `pullResponseSigningFixtures` in `features/dd-sdk-android-flags` fetches `response-signing-v1`. Each task declares the pin file and the script as inputs and its folder as the output, so Gradle skips it while they do not change.
+The `pullFeatureFlagsFixtures` task runs only before unit-test resources are processed. In `features/dd-sdk-android-flags`, it also runs before the instrumented-test assets are merged. It fetches the pinned commit and verifies its digests. When the local snapshot already matches the pin, it only verifies, without networking.
+Each module fetches only its own sources with `--only`: `pullFeatureFlagsFixtures` in `reliability/single-fit/flags` fetches `precomputed-assignments` and `single-fit-response-signing-chain`, and `pullFeatureFlagsFixtures` in `features/dd-sdk-android-flags` fetches `ufc-protobuf-decoding`, `browser-rules`, `response-signing-v1`, `response-signing-feature-flags-v1` and `response-signing-chain`. The task (`PullFeatureFlagsFixturesTask` in `build-logic`) declares the pin file and the script as inputs and the `destination` folders of its sources as outputs, so Gradle skips it while they do not change.
 Each fetch attempt has a timeout, and a failed attempt is retried. The task has a 10-minute timeout.
 The snapshot check ignores `.DS_Store` files. Any other file that is not in the snapshot fails the check.
 
@@ -750,8 +750,8 @@ writes them to git-ignored folders in `features/dd-sdk-android-flags/src/test/re
 
 - `rfc9421/ResponseSigningV1ConformanceTest` and `CertificateChainFeatureFlagsV1ConformanceTest` run every case of
   the two corpora through the RFC 9421 verifier and the chain verifier alone.
-- `ResponseSigningV1EndToEndTest` runs every v1 response case through `ResponseSigningVerifier`: both verifiers and
-  the client state together. It asserts the decision, the `sdk_reason`, the rule code and the covered headers.
+- `ResponseSigningVerifierV1ConformanceTest` runs every v1 response case through `ResponseSigningVerifier`: both
+  verifiers and the client state together. It asserts the decision, the `sdk_reason`, the rule code and the covered headers.
 - `ResponseSigningRealChainTest` checks the chain that each staging and production edge serves (public
   certificates only): it verifies for its own endpoints, fails with `expired-proof` after the leaf `notAfter`, and
   does not verify for another DC.
