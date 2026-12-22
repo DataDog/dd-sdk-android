@@ -20,18 +20,18 @@ import com.datadog.android.rum.RumErrorSource
 import com.datadog.android.rum.model.ErrorEvent
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 @RequiresApi(Build.VERSION_CODES_FULL.CINNAMON_BUN_2)
 internal class RumMemoryOverBudgetMonitor(
     private val sdkCore: FeatureSdkCore,
     private val callbackLooper: Looper,
-    private val executorService: ExecutorService,
-    private val cooldownDurationNs: Long = DEFAULT_COOLDOWN_DURATION_NS
+    private val executorService: ExecutorService
 ) : MemoryOverBudgetMonitor {
 
     private val registration = AtomicReference<Registration?>()
-    private val lastEmissionElapsedTimeNs = AtomicReference<Long?>()
+    private val lastEmissionElapsedTimeNs = AtomicLong(NEVER_EMITTED_NS)
 
     override fun register(appContext: Context) {
         if (registration.get() != null) {
@@ -48,14 +48,14 @@ internal class RumMemoryOverBudgetMonitor(
         }
         val newRegistration = Registration(manager, listener)
         if (registration.compareAndSet(null, newRegistration)) {
-            lastEmissionElapsedTimeNs.set(null)
+            lastEmissionElapsedTimeNs.set(NEVER_EMITTED_NS)
             registerListenerWithCleanup(newRegistration)
         }
     }
 
     override fun unregister() {
         val current = registration.getAndSet(null) ?: return
-        lastEmissionElapsedTimeNs.set(null)
+        lastEmissionElapsedTimeNs.set(NEVER_EMITTED_NS)
         unregisterListenerSafe(current.manager, current.listener)
     }
 
@@ -195,7 +195,9 @@ internal class RumMemoryOverBudgetMonitor(
     private fun tryClaimEmissionSlot(nowElapsedTimeNs: Long): Boolean {
         while (true) {
             val previousElapsedTimeNs = lastEmissionElapsedTimeNs.get()
-            if (previousElapsedTimeNs != null && nowElapsedTimeNs - previousElapsedTimeNs < cooldownDurationNs) {
+            if (previousElapsedTimeNs != NEVER_EMITTED_NS &&
+                nowElapsedTimeNs - previousElapsedTimeNs < DEFAULT_COOLDOWN_DURATION_NS
+            ) {
                 return false
             }
             if (lastEmissionElapsedTimeNs.compareAndSet(previousElapsedTimeNs, nowElapsedTimeNs)) {
@@ -224,6 +226,7 @@ internal class RumMemoryOverBudgetMonitor(
     )
 
     internal companion object {
+        private const val NEVER_EMITTED_NS = Long.MIN_VALUE
         internal val DEFAULT_COOLDOWN_DURATION_NS = TimeUnit.SECONDS.toNanos(60L)
         internal const val MEMORY_OVER_BUDGET_OPERATION_NAME = "Rum memory over-budget"
         internal const val MEMORY_OVER_BUDGET_ERROR_MESSAGE = "Process exceeded memory budget"
