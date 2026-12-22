@@ -29,6 +29,7 @@ internal class ProfilingConfigurationTest {
         assertThat(config.customEndpointUrl).isNull()
         assertThat(config.applicationLaunchSampleRate).isEqualTo(15f)
         assertThat(config.anrTriggerEnabled).isTrue()
+        assertThat(config.oomTriggerEnabled).isTrue()
     }
 
     @Test
@@ -90,5 +91,19 @@ internal class ProfilingConfigurationTest {
 
         // Then
         assertThat(copied.anrTriggerEnabled).isFalse()
+    }
+
+    @Test
+    fun `M preserve OOM trigger flag W data class copy()`() {
+        // Given
+        val original = ProfilingConfiguration.Builder()
+            .enableOutOfMemoryTrigger(false)
+            .build()
+
+        // When
+        val copied = original.copy(continuousSampleRate = 50f)
+
+        // Then
+        assertThat(copied.oomTriggerEnabled).isFalse()
     }
 }

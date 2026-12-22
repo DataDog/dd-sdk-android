@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
+import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -38,6 +39,7 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -49,6 +51,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -62,6 +65,7 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.lang.ref.WeakReference
+import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
@@ -148,6 +152,26 @@ internal class ResourceResolverTest {
     @Mock
     lateinit var mockCapturedBitmap: CapturedBitmap
 
+    @Mock
+    lateinit var mockPath: Path
+
+    @Mock
+    lateinit var mockPathBitmap: Bitmap
+
+    private lateinit var fakePathPixels: ByteArray
+
+    @IntForgery
+    var fakeStrokeColor: Int = 0
+
+    @IntForgery(min = 1, max = 10)
+    var fakeStrokeWidth: Int = 0
+
+    @IntForgery(min = 1, max = 100)
+    var fakePathWidth: Int = 0
+
+    @IntForgery(min = 1, max = 100)
+    var fakePathHeight: Int = 0
+
     private var fakeBitmapWidth: Int = 1
 
     private var fakeBitmapHeight: Int = 1
@@ -207,6 +231,9 @@ internal class ResourceResolverTest {
         whenever(mockBitmap.width).thenReturn(fakeBitmapWidth)
         whenever(mockBitmap.height).thenReturn(fakeBitmapHeight)
         whenever(mockBitmapDrawable.bitmap).thenReturn(mockBitmap)
+        fakePathPixels = forge.aString(size = forge.anInt(min = 1, max = 64)).toByteArray()
+        stubPathBitmap(mockPathBitmap, fakePathPixels)
+        whenever(mockPathUtils.convertPathToBitmap(any(), any(), any(), any(), any())).thenReturn(mockPathBitmap)
 
         testedResourceResolver = createResourceResolver()
     }
@@ -1878,6 +1905,133 @@ internal class ResourceResolverTest {
 
     // endregion
 
+    // region path capture
+
+    @Test
+    fun `M draw a copy of the path W resolveResourceIdFromPath()`() {
+        // When
+        resolvePath(mockSerializerCallback)
+
+        // Then
+        argumentCaptor<Path> {
+            verify(mockPathUtils).convertPathToBitmap(capture(), any(), any(), any(), any())
+            assertThat(firstValue).isNotSameAs(mockPath)
+        }
+    }
+
+    @Test
+    fun `M cache the resource under the hash of its pixels W resolveResourceIdFromPath()`(
+        @StringForgery fakePixelsHash: String
+    ) {
+        // Given
+        whenever(mockMD5HashGenerator.generate(fakePathPixels)).thenReturn(fakePixelsHash)
+
+        // When
+        resolvePath(mockSerializerCallback)
+
+        // Then
+        verify(mockBitmapCachesManager).putInResourceCache(
+            "path-$fakePixelsHash-${fakePathWidth}x$fakePathHeight",
+            fakeResourceId
+        )
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M return the cached resource W resolveResourceIdFromPath() twice`() {
+        // Given
+        useFakeResourceCache()
+
+        // When
+        resolvePath(mockSerializerCallback)
+        resolvePath(mockSerializerCallback)
+
+        // Then
+        verify(mockWebPImageCompression).compressBitmap(mockPathBitmap)
+        verify(mockBitmapCachesManager, times(2)).putInBitmapPool(mockPathBitmap)
+        verify(mockSerializerCallback, times(2)).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M not reuse the cached resource W resolveResourceIdFromPath() { different pixels }`(
+        @Mock mockOtherPathBitmap: Bitmap,
+        @StringForgery fakePixelsHash: String,
+        @StringForgery fakeOtherPixelsHash: String
+    ) {
+        // Given
+        assumeTrue(fakePixelsHash != fakeOtherPixelsHash)
+        useFakeResourceCache()
+        val fakeOtherPathPixels = fakePathPixels + 0x1
+        stubPathBitmap(mockOtherPathBitmap, fakeOtherPathPixels)
+        whenever(mockPathUtils.convertPathToBitmap(any(), any(), any(), any(), any()))
+            .thenReturn(mockPathBitmap, mockOtherPathBitmap)
+        whenever(mockMD5HashGenerator.generate(fakePathPixels)).thenReturn(fakePixelsHash)
+        whenever(mockMD5HashGenerator.generate(fakeOtherPathPixels)).thenReturn(fakeOtherPixelsHash)
+
+        // When
+        resolvePath(mockSerializerCallback)
+        resolvePath(mockSerializerCallback)
+
+        // Then
+        verify(mockWebPImageCompression).compressBitmap(mockPathBitmap)
+        verify(mockWebPImageCompression).compressBitmap(mockOtherPathBitmap)
+    }
+
+    @Test
+    fun `M return the cached resource without drawing W resolveResourceIdFromPath() { cache hit, key provided }`(
+        @StringForgery fakeCacheKey: String
+    ) {
+        // Given
+        whenever(mockBitmapCachesManager.getFromResourceCache(fakeCacheKey)).thenReturn(fakeResourceId)
+
+        // When
+        resolvePath(mockSerializerCallback, customResourceIdCacheKey = fakeCacheKey)
+
+        // Then
+        verifyNoInteractions(mockPathUtils)
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M cache the resource under the custom key W resolveResourceIdFromPath() { cache miss, key provided }`(
+        @StringForgery fakeCacheKey: String
+    ) {
+        // When
+        resolvePath(mockSerializerCallback, customResourceIdCacheKey = fakeCacheKey)
+
+        // Then
+        verify(mockPathBitmap, never()).copyPixelsToBuffer(any())
+        verify(mockBitmapCachesManager).putInResourceCache(fakeCacheKey, fakeResourceId)
+    }
+
+    @Test
+    fun `M not cache the resource W resolveResourceIdFromPath() { pixels hash failed }`() {
+        // Given
+        whenever(mockMD5HashGenerator.generate(fakePathPixels)).thenReturn(null)
+
+        // When
+        resolvePath(mockSerializerCallback)
+
+        // Then
+        verify(mockBitmapCachesManager, never()).putInResourceCache(any(), any())
+        verify(mockSerializerCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M notify failure W resolveResourceIdFromPath() { path not drawn }`() {
+        // Given
+        whenever(mockPathUtils.convertPathToBitmap(any(), any(), any(), any(), any())).thenReturn(null)
+
+        // When
+        resolvePath(mockSerializerCallback)
+
+        // Then
+        verify(mockSerializerCallback).onFailure()
+        verifyNoInteractions(mockWebPImageCompression)
+    }
+
+    // endregion
+
     // region Alpha8 bitmap tests
 
     @Test
@@ -2007,6 +2161,29 @@ internal class ResourceResolverTest {
             customResourceIdCacheKey = customResourceIdCacheKey,
             resourceResolverCallback = callback
         )
+    }
+
+    private fun resolvePath(
+        callback: ResourceResolverCallback,
+        strokeColor: Int = fakeStrokeColor,
+        customResourceIdCacheKey: String? = null
+    ) {
+        testedResourceResolver.resolveResourceIdFromPath(
+            path = mockPath,
+            strokeColor = strokeColor,
+            strokeWidth = fakeStrokeWidth,
+            desiredWidth = fakePathWidth,
+            desiredHeight = fakePathHeight,
+            customResourceIdCacheKey = customResourceIdCacheKey,
+            resourceResolverCallback = callback
+        )
+    }
+
+    private fun stubPathBitmap(bitmap: Bitmap, pixels: ByteArray) {
+        whenever(bitmap.width).thenReturn(fakePathWidth)
+        whenever(bitmap.height).thenReturn(fakePathHeight)
+        whenever(bitmap.byteCount).thenReturn(pixels.size)
+        doAnswer { it.getArgument<ByteBuffer>(0).put(pixels) }.whenever(bitmap).copyPixelsToBuffer(any())
     }
 
     private fun useFakeResourceCache() {

@@ -113,6 +113,8 @@ class NavigationViewTrackingStrategy(
      * function must be called after navigation controller is injected into view hierarchy.
      * Regardless of the usage, the function always relies on view ID provided with the constructor.
      *
+     * Calling it again for an already tracked activity replaces the previous registration.
+     *
      * If activity is stopped, the function will return immediately without starting tracking.
      */
     fun startTracking() {
@@ -125,6 +127,11 @@ class NavigationViewTrackingStrategy(
             val fragmentActivity = activity as? FragmentActivity
             val navController = activity.findNavControllerOrNull(navigationViewId)
             if (fragmentActivity != null && navController != null && rumFeature != null) {
+                lifecycleCallbackRefs.remove(fragmentActivity)?.let { previousCallbacks ->
+                    fragmentActivity.supportFragmentManager
+                        .unregisterFragmentLifecycleCallbacks(previousCallbacks)
+                    navController.removeOnDestinationChangedListener(this)
+                }
                 val dialogGesturesCallbacks = DialogGesturesFragmentLifecycleCallbacks(rumFeature, sdkCore)
                 fragmentActivity.supportFragmentManager
                     .registerFragmentLifecycleCallbacks(dialogGesturesCallbacks, true)

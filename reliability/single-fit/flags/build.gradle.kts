@@ -4,9 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-import com.datadog.gradle.utils.fixtureSnapshotMatches
+import com.datadog.gradle.utils.registerFeatureFlagsFixturesTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.time.Duration
 
 plugins {
     // Build
@@ -79,25 +78,5 @@ datadogBuild {
     applyJunitConfig()
 }
 
-// Shared feature flags conformance fixtures are git-ignored; fetch the pinned snapshot before unit test resources are processed.
-val pullFeatureFlagsFixturesTask = tasks.register<Exec>("pullFeatureFlagsFixtures") {
-    group = "verification"
-    description = "Fetches shared feature flags fixtures at the pinned commit."
-    workingDir = rootDir
-    commandLine("python3", "ci/sync-feature-flags-precomputed-fixtures.py", "--only", "precomputed-assignments")
-    // The script also bounds each fetch attempt; this bounds the whole task, including retries.
-    @Suppress("MagicNumber")
-    timeout.set(Duration.ofMinutes(10))
-    // The pin and the script decide the files, so Gradle skips the task or restores it from the build cache.
-    inputs.file(rootDir.resolve("ci/feature-flags-precomputed-fixtures.json"))
-    inputs.file(rootDir.resolve("ci/sync-feature-flags-precomputed-fixtures.py"))
-    val fixtures = layout.projectDirectory.dir("src/test/resources/precomputed").asFile
-    outputs.dir(fixtures)
-    // Gradle does not see an added file, so the task also runs when the folder differs from its SOURCE.json.
-    outputs.upToDateWhen { fixtureSnapshotMatches(fixtures) }
-    outputs.cacheIf { true }
-}
-
-tasks.named { it.startsWith("process") && it.endsWith("UnitTestJavaRes") }.configureEach {
-    dependsOn(pullFeatureFlagsFixturesTask)
-}
+// Shared feature flags conformance fixtures are git-ignored.
+registerFeatureFlagsFixturesTask("precomputed-assignments")

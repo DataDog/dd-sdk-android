@@ -41,6 +41,7 @@ import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -56,6 +57,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -280,6 +282,43 @@ internal class NavigationViewTrackingStrategyTest {
             verify(mockFragmentManager).registerFragmentLifecycleCallbacks(capture(), eq(true))
             verify(mockFragmentManager).unregisterFragmentLifecycleCallbacks(firstValue)
         }
+    }
+
+    @Test
+    fun `M remove then add destination listener W onActivityStarted() + startTracking()`() {
+        // Given
+        testedStrategy.onActivityStarted(mockActivity)
+
+        // When
+        testedStrategy.startTracking()
+
+        // Then
+        inOrder(mockNavController) {
+            verify(mockNavController).addOnDestinationChangedListener(testedStrategy)
+            verify(mockNavController).removeOnDestinationChangedListener(testedStrategy)
+            verify(mockNavController).addOnDestinationChangedListener(testedStrategy)
+        }
+    }
+
+    @Test
+    fun `M unregister every callback W onActivityStarted() + startTracking() + stopTracking()`(
+        @IntForgery(min = 2, max = 6) fakeStartCount: Int
+    ) {
+        // Given
+        testedStrategy.onActivityStarted(mockActivity)
+        repeat(fakeStartCount - 1) { testedStrategy.startTracking() }
+
+        // When
+        testedStrategy.stopTracking()
+
+        // Then
+        val registered = argumentCaptor<NavLifecycleCallbacks>()
+        verify(mockFragmentManager, times(fakeStartCount))
+            .registerFragmentLifecycleCallbacks(registered.capture(), eq(true))
+        val unregistered = argumentCaptor<FragmentManager.FragmentLifecycleCallbacks>()
+        verify(mockFragmentManager, times(fakeStartCount))
+            .unregisterFragmentLifecycleCallbacks(unregistered.capture())
+        assertThat(unregistered.allValues).containsExactlyElementsOf(registered.allValues)
     }
 
     @Test
