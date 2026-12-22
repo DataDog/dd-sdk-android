@@ -3581,6 +3581,56 @@ internal class EvaluationsManagerTest {
         )
     }
 
+    @Test
+    fun `M schedule the proof expiry on the shared age scheduler W verified response installed {required}`(
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given
+        val verifiedAt = 1_800_000_000L
+        val proof = VerifiedResponse(
+            scope = "scope",
+            verifiedAt = verifiedAt,
+            issuedAt = verifiedAt,
+            expiresAt = verifiedAt + 300,
+            responseHeaders = emptyMap(),
+            anchorId = "anchor",
+            verifiedEffectiveAt = verifiedAt,
+            verifiedElapsedMs = 0L
+        )
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(ResponseSigningMode.REQUIRED)
+        whenever(mockSigning.begin(any())) doReturn 1L
+        whenever(mockSigning.admit(eq(1L), any())) doAnswer {
+            it.getArgument<() -> Unit>(1).invoke()
+            true
+        }
+        whenever(mockSigning.now()) doReturn verifiedAt
+        whenever(mockSigning.expiryNow(any())) doReturn verifiedAt
+        whenever(
+            mockAssignmentsDownloader.readSignedPrecomputedFlags(any(), any(), any(), anyOrNull(), eq(1L), any())
+        ) doReturn SignedAssignmentsResponse("response", proof)
+        whenever(mockPrecomputeMapper.map(eq("response"), anyOrNull())) doReturn PrecomputedAssignments(emptyMap())
+        whenever(
+            mockFlagsRepository.installSignedFlagsAndContext(any(), any(), anyOrNull(), anyOrNull(), any(), anyOrNull())
+        ) doReturn FlagsInstallation { onInstalled -> onInstalled() }
+        val timeoutScheduler = RecordingScheduler()
+        val ageScheduler = RecordingScheduler()
+        val manager = EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            initializationTimeoutMs = null, initializationTimeoutScheduler = timeoutScheduler,
+            signing = mockSigning, experimentationOptOut = ExperimentationOptOut(),
+            ageCheckScheduler = ageScheduler
+        )
+
+        // When
+        manager.updateEvaluationsForContext(EvaluationContext("subject"))
+
+        // Then
+        // The proof timer shares the feature scheduler: initializationTimeoutScheduler makes an executor for each call.
+        assertThat(timeoutScheduler.delays).isEmpty()
+        assertThat(ageScheduler.delays).contains(300_000L)
+    }
+
     private class RecordingScheduler : InitializationTimeoutScheduler {
         val delays = mutableListOf<Long>()
         val actions = mutableListOf<() -> Unit>()
