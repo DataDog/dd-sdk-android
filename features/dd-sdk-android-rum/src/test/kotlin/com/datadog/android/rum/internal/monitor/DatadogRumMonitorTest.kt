@@ -69,6 +69,7 @@ import com.datadog.android.rum.internal.vitals.VitalMonitor
 import com.datadog.android.rum.metric.interactiontonextview.LastInteractionIdentifier
 import com.datadog.android.rum.metric.networksettled.InitialResourceIdentifier
 import com.datadog.android.rum.model.ActionEvent
+import com.datadog.android.rum.model.ErrorEvent
 import com.datadog.android.rum.model.ResourceEvent
 import com.datadog.android.rum.operations.FailureReason
 import com.datadog.android.rum.operations.OperationOptions
@@ -2127,6 +2128,80 @@ internal class DatadogRumMonitorTest {
             assertThat(event.timeSinceAppStartNs).isNull()
             assertThat(event.attributes).containsExactlyEntriesOf(fakeAttributes)
             assertThat(event.eventTime.timestamp).isEqualTo(eventTimeMs)
+        }
+        verifyNoMoreInteractions(mockWriter)
+    }
+
+    @Test
+    fun `M delegate event to rootScope with category W addError`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @Forgery category: ErrorEvent.Category,
+        @LongForgery(min = 1L) fakeBudgetBytes: Long,
+        @LongForgery(min = 1L) fakeUsageBytes: Long
+    ) {
+        // Given
+        val attributes = fakeAttributes + mapOf(
+            RumAttributes.INTERNAL_ERROR_CATEGORY to category,
+            RumAttributes.INTERNAL_ERROR_MEMORY_BUDGET_BYTES to fakeBudgetBytes,
+            RumAttributes.INTERNAL_ERROR_MEMORY_USAGE_BYTES to fakeUsageBytes
+        )
+        val expectedAttributes = fakeAttributes + mapOf(
+            RumAttributes.INTERNAL_ERROR_MEMORY_BUDGET_BYTES to fakeBudgetBytes,
+            RumAttributes.INTERNAL_ERROR_MEMORY_USAGE_BYTES to fakeUsageBytes
+        )
+
+        // When
+        testedMonitor.addError(message, source, null, attributes)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+
+            val event = firstValue as RumRawEvent.AddError
+            assertThat(event.message).isEqualTo(message)
+            assertThat(event.source).isEqualTo(source)
+            assertThat(event.throwable).isNull()
+            assertThat(event.stacktrace).isNull()
+            assertThat(event.isFatal).isFalse()
+            assertThat(event.category).isEqualTo(category)
+            assertThat(event.attributes).containsExactlyEntriesOf(expectedAttributes)
+            assertThat(event.attributes).doesNotContainKey(RumAttributes.INTERNAL_ERROR_CATEGORY)
+            assertThat(event.eventTime.timestamp).isEqualTo(eventTimeMs)
+        }
+        verifyNoMoreInteractions(mockWriter)
+    }
+
+    @Test
+    fun `M ignore invalid category attribute W addError`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery fakeInvalidCategory: String
+    ) {
+        // Given
+        val attributes = fakeAttributes + (RumAttributes.INTERNAL_ERROR_CATEGORY to fakeInvalidCategory)
+
+        // When
+        testedMonitor.addError(message, source, null, attributes)
+
+        // Then
+        argumentCaptor<RumRawEvent> {
+            verify(mockApplicationScope).handleEvent(
+                capture(),
+                same(fakeDatadogContext),
+                same(mockEventWriteScope),
+                same(mockWriter)
+            )
+
+            val event = firstValue as RumRawEvent.AddError
+            assertThat(event.category).isNull()
+            assertThat(event.attributes).containsExactlyEntriesOf(fakeAttributes)
+            assertThat(event.attributes).doesNotContainKey(RumAttributes.INTERNAL_ERROR_CATEGORY)
         }
         verifyNoMoreInteractions(mockWriter)
     }

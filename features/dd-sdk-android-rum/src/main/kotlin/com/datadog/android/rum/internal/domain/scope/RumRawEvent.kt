@@ -23,6 +23,7 @@ import com.datadog.android.rum.internal.net.ResourceCacheDelivery
 import com.datadog.android.rum.internal.startup.RumStartupScenario
 import com.datadog.android.rum.internal.startup.RumTTIDInfo
 import com.datadog.android.rum.model.ActionEvent
+import com.datadog.android.rum.model.ErrorEvent
 import com.datadog.android.rum.operations.FailureReason
 
 internal sealed class RumRawEvent {
@@ -121,7 +122,8 @@ internal sealed class RumRawEvent {
         override val eventTime: Time,
         val type: String? = null,
         val sourceType: RumErrorSourceType = RumErrorSourceType.ANDROID,
-        val timeSinceAppStartNs: Long? = null
+        val timeSinceAppStartNs: Long? = null,
+        val category: ErrorEvent.Category? = null
     ) : RumRawEvent()
 
     internal data class ResourceSent(

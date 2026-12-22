@@ -10,6 +10,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.app.ApplicationExitInfo
+import android.app.MemoryBudgetManager
 import android.content.ContentResolver
 import android.content.Context
 import android.content.res.Resources
@@ -47,6 +48,9 @@ import com.datadog.android.rum.internal.domain.display.DefaultDisplayInfoProvide
 import com.datadog.android.rum.internal.domain.event.RumEventMapper
 import com.datadog.android.rum.internal.domain.event.RumEventSerializer
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
+import com.datadog.android.rum.internal.memory.MemoryOverBudgetMonitor
+import com.datadog.android.rum.internal.memory.NoOpMemoryOverBudgetMonitor
+import com.datadog.android.rum.internal.memory.RumMemoryOverBudgetMonitor
 import com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener
 import com.datadog.android.rum.internal.monitor.AdvancedRumMonitor
 import com.datadog.android.rum.internal.monitor.DatadogRumMonitor
@@ -2093,6 +2097,180 @@ internal class RumFeatureTest {
             verify(mockDetector).destroy()
             verifyNoMoreInteractions()
         }
+    }
+
+    @Test
+    fun `M register memory over-budget monitor W onInitialize() {CinnamonBun2+}`() {
+        // Given
+        val mockBuildSdkVersionProvider: BuildSdkVersionProvider = mock {
+            on { isAtLeastCinnamonBun2 } doReturn true
+        }
+        val mockMemoryBudgetManager: MemoryBudgetManager = mock()
+        whenever(appContext.mockInstance.getSystemService(MemoryBudgetManager::class.java)) doReturn
+            mockMemoryBudgetManager
+        testedFeature = RumFeature(
+            mockSdkCore,
+            fakeApplicationId.toString(),
+            fakeConfiguration,
+            lateCrashReporterFactory = { mockLateCrashReporter },
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
+        )
+
+        // When
+        testedFeature.onInitialize(appContext.mockInstance)
+
+        // Then
+        assertThat(testedFeature.memoryOverBudgetMonitor)
+            .isInstanceOf(RumMemoryOverBudgetMonitor::class.java)
+        val listenerCaptor = argumentCaptor<MemoryBudgetManager.OnOverBudgetListener>()
+        verify(mockMemoryBudgetManager).registerProcessOverBudgetListener(any(), listenerCaptor.capture())
+
+        // When
+        testedFeature.onStop()
+
+        // Then
+        verify(mockMemoryBudgetManager).unregisterProcessOverBudgetListener(listenerCaptor.firstValue)
+        assertThat(testedFeature.memoryOverBudgetMonitor)
+            .isInstanceOf(NoOpMemoryOverBudgetMonitor::class.java)
+    }
+
+    @Test
+    fun `M initialize scheduler executor W onInitialize() {CinnamonBun2+, vitals NEVER, timeseries null}`() {
+        // Given
+        val mockBuildSdkVersionProvider: BuildSdkVersionProvider = mock {
+            on { isAtLeastCinnamonBun2 } doReturn true
+        }
+        val configWithoutVitalsOrTimeseries = fakeConfiguration.copy(
+            vitalsMonitorUpdateFrequency = VitalsUpdateFrequency.NEVER,
+            timeseriesConfiguration = null
+        )
+        testedFeature = RumFeature(
+            mockSdkCore,
+            fakeApplicationId.toString(),
+            configWithoutVitalsOrTimeseries,
+            lateCrashReporterFactory = { mockLateCrashReporter },
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
+        )
+
+        // When
+        testedFeature.onInitialize(appContext.mockInstance)
+
+        // Then
+        assertThat(testedFeature.schedulerExecutorService)
+            .isSameAs(mockScheduledExecutorService)
+    }
+
+    @Test
+    fun `M use noop memory over-budget monitor W onInitialize() {below CinnamonBun2}`() {
+        // Given
+        val mockBuildSdkVersionProvider: BuildSdkVersionProvider = mock {
+            on { isAtLeastCinnamonBun2 } doReturn false
+        }
+        testedFeature = RumFeature(
+            mockSdkCore,
+            fakeApplicationId.toString(),
+            fakeConfiguration,
+            lateCrashReporterFactory = { mockLateCrashReporter },
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
+        )
+
+        // When
+        testedFeature.onInitialize(appContext.mockInstance)
+
+        // Then
+        assertThat(testedFeature.memoryOverBudgetMonitor)
+            .isInstanceOf(NoOpMemoryOverBudgetMonitor::class.java)
+        verify(appContext.mockInstance, never()).getSystemService(MemoryBudgetManager::class.java)
+    }
+
+    @Test
+    fun `M unregister and reset memory over-budget monitor before stopping monitor W onStop()`() {
+        // Given
+        val mockMemoryOverBudgetMonitor: MemoryOverBudgetMonitor = mock()
+        testedFeature.onInitialize(appContext.mockInstance)
+        testedFeature.memoryOverBudgetMonitor = mockMemoryOverBudgetMonitor
+
+        // When
+        testedFeature.onStop()
+
+        // Then
+        inOrder(mockMemoryOverBudgetMonitor, mockRumMonitor) {
+            verify(mockMemoryOverBudgetMonitor).unregister()
+            verify(mockRumMonitor).stop()
+        }
+        assertThat(testedFeature.memoryOverBudgetMonitor)
+            .isInstanceOf(NoOpMemoryOverBudgetMonitor::class.java)
+    }
+
+    @Test
+    fun `M isolate memory over-budget monitors across sdkCore instances W onInitialize() + onStop() {CinnamonBun2+}`(
+        @LongForgery(min = 1L) fakeBudgetBytes: Long,
+        @LongForgery(min = 1L) fakeUsageBytes: Long
+    ) {
+        // Given
+        val mockBuildSdkVersionProvider: BuildSdkVersionProvider = mock {
+            on { isAtLeastCinnamonBun2 } doReturn true
+        }
+        val mockMemoryBudgetManager: MemoryBudgetManager = mock {
+            on { processCurrentUsageBytes } doReturn fakeUsageBytes
+        }
+        whenever(appContext.mockInstance.getSystemService(MemoryBudgetManager::class.java)) doReturn
+            mockMemoryBudgetManager
+        whenever(mockScheduledExecutorService.execute(any())) doAnswer {
+            it.getArgument<Runnable>(0).run()
+        }
+
+        val mockSecondScheduledExecutorService: ScheduledExecutorService = mock {
+            on { execute(any()) } doAnswer { invocation ->
+                invocation.getArgument<Runnable>(0).run()
+            }
+        }
+        val mockSecondSdkCore: InternalSdkCore = mock {
+            on { internalLogger } doReturn mock()
+            on { timeProvider } doReturn mock()
+            on { createScheduledExecutorService(any()) } doReturn mockSecondScheduledExecutorService
+        }
+        val mockSecondRumMonitor: AdvancedRumMonitor = mock()
+        GlobalRumMonitor.registerIfAbsent(mockSecondRumMonitor, mockSecondSdkCore)
+
+        val firstFeature = RumFeature(
+            mockSdkCore,
+            fakeApplicationId.toString(),
+            fakeConfiguration,
+            lateCrashReporterFactory = { mockLateCrashReporter },
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
+        )
+        val secondFeature = RumFeature(
+            mockSecondSdkCore,
+            fakeApplicationId.toString(),
+            fakeConfiguration,
+            lateCrashReporterFactory = { mockLateCrashReporter },
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
+        )
+
+        // When
+        firstFeature.onInitialize(appContext.mockInstance)
+        secondFeature.onInitialize(appContext.mockInstance)
+        val listenerCaptor = argumentCaptor<MemoryBudgetManager.OnOverBudgetListener>()
+        verify(mockMemoryBudgetManager, times(2))
+            .registerProcessOverBudgetListener(any(), listenerCaptor.capture())
+
+        firstFeature.onStop()
+        listenerCaptor.secondValue.onOverBudget(fakeBudgetBytes)
+
+        // Then
+        verify(mockMemoryBudgetManager).unregisterProcessOverBudgetListener(listenerCaptor.firstValue)
+        verify(mockMemoryBudgetManager, never()).unregisterProcessOverBudgetListener(listenerCaptor.secondValue)
+        verify(mockSecondRumMonitor).addError(
+            eq(
+                "${RumMemoryOverBudgetMonitor.MEMORY_OVER_BUDGET_ERROR_MESSAGE} " +
+                    "(usage: $fakeUsageBytes bytes, budget: $fakeBudgetBytes bytes)"
+            ),
+            eq(RumErrorSource.SOURCE),
+            eq(null),
+            any()
+        )
+        verify(mockRumMonitor, never()).addError(any(), any(), any(), any())
     }
 
     // endregion

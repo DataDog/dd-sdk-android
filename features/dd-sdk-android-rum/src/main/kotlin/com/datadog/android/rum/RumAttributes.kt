@@ -105,6 +105,21 @@ object RumAttributes {
      */
     internal const val INTERNAL_TRIGGERED_BY_PROFILING: String = "_dd.error.triggered_by_profiling"
 
+    /**
+     * Overrides the automatic RUM error category with a custom one.
+     */
+    internal const val INTERNAL_ERROR_CATEGORY: String = "_dd.error.category"
+
+    /**
+     * Process memory budget in bytes reported when the process exceeds its memory budget.
+     */
+    internal const val INTERNAL_ERROR_MEMORY_BUDGET_BYTES: String = "_dd.error.memory.budget_bytes"
+
+    /**
+     * Process memory usage in bytes reported when the process exceeds its memory budget.
+     */
+    internal const val INTERNAL_ERROR_MEMORY_USAGE_BYTES: String = "_dd.error.memory.usage_bytes"
+
     // endregion
 
     // region Resource

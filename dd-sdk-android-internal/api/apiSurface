@@ -254,6 +254,7 @@ interface com.datadog.android.internal.system.BuildSdkVersionProvider
   val isAtLeastVanillaIceCream: Boolean
   val isAtLeastBaklava: Boolean
   val isAtLeastCinnamonBun: Boolean
+  val isAtLeastCinnamonBun2: Boolean
   companion object 
     val DEFAULT: BuildSdkVersionProvider
 sealed class com.datadog.android.internal.telemetry.InternalTelemetryEvent
