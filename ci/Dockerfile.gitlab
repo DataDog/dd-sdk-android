@@ -156,11 +156,11 @@ ENV ANDROID_AVD_HOME=/opt/android-avds
 
 RUN android --sdk="$ANDROID_HOME" sdk install emulator && mkdir -p "$ANDROID_AVD_HOME"
 
-FROM emulator-base AS emulator-api23
+FROM emulator-base AS emulator-api24
 
-ARG ANDROID_SYSTEM_IMAGE="system-images;android-23;google_apis;x86_64"
+ARG ANDROID_SYSTEM_IMAGE="system-images;android-24;google_apis;x86_64"
 RUN android --sdk="$ANDROID_HOME" sdk install "$ANDROID_SYSTEM_IMAGE"
-RUN printf 'no\n' | avdmanager create avd --name ci-api-23 --package "$ANDROID_SYSTEM_IMAGE"
+RUN printf 'no\n' | avdmanager create avd --name ci-api-24 --package "$ANDROID_SYSTEM_IMAGE"
 
 FROM emulator-base AS emulator-api28
 

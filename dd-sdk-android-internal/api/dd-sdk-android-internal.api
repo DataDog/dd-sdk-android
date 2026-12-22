@@ -31,9 +31,8 @@ public final class com/datadog/android/internal/FeatureContextKeys {
 	public static final field INSTANCE Lcom/datadog/android/internal/FeatureContextKeys;
 	public static final field PROFILING_CONTEXT Ljava/lang/String;
 	public static final field RUM_CONTEXT Ljava/lang/String;
-	public static final field RUM_SESSION_ID Ljava/lang/String;
-	public static final field RUM_SESSION_SAMPLE_RATE Ljava/lang/String;
-	public static final field RUM_SESSION_STATE Ljava/lang/String;
+	public static final field SESSION_REPLAY_VIEW_HAS_REPLAY Ljava/lang/String;
+	public static final field SESSION_REPLAY_VIEW_RECORDS_COUNT Ljava/lang/String;
 }
 
 public abstract interface class com/datadog/android/internal/attributes/LocalAttribute {
@@ -571,7 +570,6 @@ public final class com/datadog/android/internal/rum/RumContextKt {
 public final class com/datadog/android/internal/rum/RumSessionConstants {
 	public static final field EMPTY_RUM_SESSION_ID Ljava/lang/String;
 	public static final field INSTANCE Lcom/datadog/android/internal/rum/RumSessionConstants;
-	public static final field TRACKED_SESSION_STATE Ljava/lang/String;
 }
 
 public final class com/datadog/android/internal/rum/RumSessionStartReason : java/lang/Enum {
@@ -623,7 +621,6 @@ public abstract interface class com/datadog/android/internal/system/BuildSdkVers
 	public static final field Companion Lcom/datadog/android/internal/system/BuildSdkVersionProvider$Companion;
 	public abstract fun getVersion ()I
 	public abstract fun isAtLeastBaklava ()Z
-	public abstract fun isAtLeastN ()Z
 	public abstract fun isAtLeastO ()Z
 	public abstract fun isAtLeastP ()Z
 	public abstract fun isAtLeastQ ()Z
@@ -862,8 +859,7 @@ public abstract class com/datadog/android/internal/time/BaseTimeProvider : com/d
 
 public final class com/datadog/android/internal/time/DefaultAppStartTimeProvider : com/datadog/android/internal/time/AppStartTimeProvider {
 	public static final field Companion Lcom/datadog/android/internal/time/DefaultAppStartTimeProvider$Companion;
-	public fun <init> (Lkotlin/jvm/functions/Function0;Lcom/datadog/android/internal/system/BuildSdkVersionProvider;)V
-	public synthetic fun <init> (Lkotlin/jvm/functions/Function0;Lcom/datadog/android/internal/system/BuildSdkVersionProvider;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lkotlin/jvm/functions/Function0;)V
 	public fun getAppStartTimeNs ()J
 	public fun getAppUptimeNs ()J
 }
@@ -977,10 +973,6 @@ public final class com/datadog/android/internal/utils/LongExtKt {
 	public static final fun densityNormalized (JF)J
 }
 
-public final class com/datadog/android/internal/utils/MapUtilsKt {
-	public static final fun getNULL_MAP_VALUE ()Ljava/lang/Object;
-}
-
 public final class com/datadog/android/internal/utils/NumberExtKt {
 	public static final fun toHexString (I)Ljava/lang/String;
 	public static final fun toHexString (J)Ljava/lang/String;
@@ -999,6 +991,7 @@ public final class com/datadog/android/internal/utils/StringBuilderExtKt {
 
 public final class com/datadog/android/internal/utils/StringExtKt {
 	public static final fun fromBase64 (Ljava/lang/String;)Ljava/lang/String;
+	public static final fun obfuscate (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun toBase64 (Ljava/lang/String;)Ljava/lang/String;
 }
 

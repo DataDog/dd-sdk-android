@@ -123,7 +123,7 @@ ci-image:
     - jq -e '.ci' "$metadata_file" > "$target_metadata_file"
     - ddsign sign "$CI_IMAGE_DOCKER" --docker-metadata-file "$target_metadata_file"
     - |
-      for api in 23 28 37; do
+      for api in 24 28 37; do
         emulator_image="${CI_EMULATOR_IMAGE_PREFIX}-api${api}"
         jq -e --arg target "emulator-api${api}" '.[$target]' "$metadata_file" > "$target_metadata_file"
         ddsign sign "$emulator_image" --docker-metadata-file "$target_metadata_file"
@@ -367,7 +367,7 @@ test-pyramid:api-coverage:
     - emulator -accel-check
     - !reference [ .snippets, setup-gradle ]
     - |
-      if [[ "$ANDROID_API" == "23" ]]; then
+      if [[ "$ANDROID_API" == "24" ]]; then
         export GRADLE_OPTS="$GRADLE_OPTS -Dorg.gradle.project.android.testInstrumentationRunnerArguments.disableLeakCanary=true"
       fi
     - test_status=0
@@ -386,7 +386,7 @@ test-pyramid:api-coverage:
   extends: .kvm-instrumented-job
   parallel:
     matrix:
-      - ANDROID_API: ["23", "28", "37"]
+      - ANDROID_API: ["24", "28", "37"]
 
 test-pyramid:core-and-features:
   extends: .kvm-instrumented-matrix-job

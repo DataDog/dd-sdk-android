@@ -23,7 +23,7 @@ object AndroidConfig {
 
     val COMPILE_SDK = CompileSdk(major = 37, minor = 2)
     const val TARGET_SDK = 37
-    const val MIN_SDK = 23
+    const val MIN_SDK = 24
     const val MIN_SDK_FOR_AUTO = 29
     const val BUILD_TOOLS_VERSION = "37.0.0"
 

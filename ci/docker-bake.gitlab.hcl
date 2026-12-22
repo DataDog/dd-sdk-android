@@ -36,7 +36,7 @@ target "emulator-base" {
 
 target "emulator" {
   inherits = ["_common"]
-  matrix   = { api = ["23", "28", "37"] }
+  matrix   = { api = ["24", "28", "37"] }
   name     = "emulator-api${api}"
   target   = "emulator-api${api}"
   contexts = { emulator-base = "target:emulator-base" }

@@ -199,8 +199,6 @@ internal object NoOpInternalSdkCore : InternalSdkCore {
 
     override fun writeLastViewEvent(data: ByteArray) = Unit
 
-    override fun deleteLastViewEvent() = Unit
-
     override fun writeLastFatalAnrSent(anrTimestamp: Long) = Unit
 
     override fun getPersistenceExecutorService(): ExecutorService = NoOpExecutorService()

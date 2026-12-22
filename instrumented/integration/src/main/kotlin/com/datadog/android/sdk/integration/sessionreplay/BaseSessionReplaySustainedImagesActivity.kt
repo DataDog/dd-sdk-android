@@ -16,8 +16,10 @@ import android.os.Looper
 import androidx.annotation.MainThread
 import com.datadog.android.sdk.integration.RuntimeConfig
 import com.datadog.android.sdk.utils.getImagePrivacy
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplayConfiguration
-import com.datadog.android.sessionreplay.SessionReplayPrivacy
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
+import com.datadog.android.sessionreplay.TouchPrivacy
 
 /**
  * Shows large images under a countdown, as a carousel or a launcher does, and keeps changing the images between the
@@ -61,13 +63,11 @@ internal abstract class BaseSessionReplaySustainedImagesActivity : BaseSessionRe
         super.onPause()
     }
 
-    @Suppress("DEPRECATION")
-    override fun sessionReplayConfiguration(
-        privacy: SessionReplayPrivacy,
-        sampleRate: Float
-    ): SessionReplayConfiguration {
+    override fun sessionReplayConfiguration(sampleRate: Float): SessionReplayConfiguration {
         val builder = RuntimeConfig.sessionReplayConfigBuilder(sampleRate)
-            .setPrivacy(privacy)
+            .setImagePrivacy(ImagePrivacy.MASK_NONE)
+            .setTouchPrivacy(TouchPrivacy.SHOW)
+            .setTextAndInputPrivacy(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS)
         configure(builder)
         intent.getImagePrivacy()?.let { builder.setImagePrivacy(it) }
         return builder.build()

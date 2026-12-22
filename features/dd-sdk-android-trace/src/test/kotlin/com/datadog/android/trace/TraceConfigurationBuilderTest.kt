@@ -60,7 +60,7 @@ internal class TraceConfigurationBuilderTest {
         assertThat(traceConfiguration.eventMapper)
             .isInstanceOf(NoOpSpanEventMapper::class.java)
         assertThat(traceConfiguration.networkInfoEnabled).isTrue()
-        assertThat(traceConfiguration.statsComputationEnabled).isFalse()
+        assertThat(traceConfiguration.computeClientSideStats).isFalse()
         assertThat(traceConfiguration.customStatsEndpointUrl).isNull()
     }
 
@@ -106,16 +106,16 @@ internal class TraceConfigurationBuilderTest {
     }
 
     @Test
-    fun `M build configuration with client stats W setStatsComputationEnabled() and build()`(
+    fun `M build configuration with client stats W setComputeClientSideStats() and build()`(
         @BoolForgery clientStats: Boolean
     ) {
         // When
         val config = testedBuilder
-            .setStatsComputationEnabled(clientStats)
+            .setComputeClientSideStats(clientStats)
             .build()
 
         // Then
-        assertThat(config.statsComputationEnabled).isEqualTo(clientStats)
+        assertThat(config.computeClientSideStats).isEqualTo(clientStats)
     }
 
     @Test

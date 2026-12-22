@@ -23,8 +23,10 @@ import coil.request.ImageRequest
 import coil3.request.crossfade
 import com.datadog.android.sdk.integration.RuntimeConfig
 import com.datadog.android.sdk.utils.getImagePrivacy
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplayConfiguration
-import com.datadog.android.sessionreplay.SessionReplayPrivacy
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
+import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.compose.ComposeExtensionSupport
 import coil3.ImageLoader as ImageLoader3
 import coil3.compose.AsyncImage as AsyncImage3
@@ -104,13 +106,13 @@ internal class SessionReplayComposeCoilActivity : BaseSessionReplayActivity() {
         super.onDestroy()
     }
 
-    @Suppress("DEPRECATION")
     override fun sessionReplayConfiguration(
-        privacy: SessionReplayPrivacy,
         sampleRate: Float
     ): SessionReplayConfiguration {
         val builder = RuntimeConfig.sessionReplayConfigBuilder(sampleRate)
-            .setPrivacy(privacy)
+            .setImagePrivacy(ImagePrivacy.MASK_NONE)
+            .setTouchPrivacy(TouchPrivacy.SHOW)
+            .setTextAndInputPrivacy(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS)
             .addExtensionSupport(ComposeExtensionSupport())
         intent.getImagePrivacy()?.let { builder.setImagePrivacy(it) }
         return builder.build()

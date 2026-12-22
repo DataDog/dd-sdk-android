@@ -49,12 +49,12 @@ internal class TraceTest {
     }
 
     @Test
-    fun `M register traces features W enable() { statsComputationEnabled = false }`(
+    fun `M register traces features W enable() { computeClientSideStats = false }`(
         @StringForgery fakePackageName: String,
         @Forgery fakeTraceConfiguration: TraceConfiguration
     ) {
         // Given
-        val config = fakeTraceConfiguration.copy(statsComputationEnabled = false)
+        val config = fakeTraceConfiguration.copy(computeClientSideStats = false)
 
         // When
         Trace.enable(config, mockSdkCore)
@@ -73,12 +73,12 @@ internal class TraceTest {
     }
 
     @Test
-    fun `M register traces features W enable() { statsComputationEnabled = true }`(
+    fun `M register traces features W enable() { computeClientSideStats = true }`(
         @StringForgery fakePackageName: String,
         @Forgery fakeTraceConfiguration: TraceConfiguration
     ) {
         // Given
-        val config = fakeTraceConfiguration.copy(statsComputationEnabled = true)
+        val config = fakeTraceConfiguration.copy(computeClientSideStats = true)
 
         // When
         Trace.enable(config, mockSdkCore)

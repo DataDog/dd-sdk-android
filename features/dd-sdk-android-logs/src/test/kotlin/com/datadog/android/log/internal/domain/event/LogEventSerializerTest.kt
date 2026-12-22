@@ -8,7 +8,6 @@ package com.datadog.android.log.internal.domain.event
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.internal.utils.JsonSerializer
-import com.datadog.android.internal.utils.NULL_MAP_VALUE
 import com.datadog.android.log.model.LogEvent
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.tools.unit.assertj.JsonObjectAssert
@@ -409,7 +408,6 @@ internal class LogEventSerializerTest {
     private fun JsonObjectAssert.containsExtraAttributes(attributes: Map<String, Any?>) {
         attributes.filterKeys { it.isNotBlank() }.forEach { (key, value) ->
             when (value) {
-                NULL_MAP_VALUE -> hasNullField(key)
                 null, is JsonNull -> hasNullField(key)
                 is Boolean -> hasField(key, value)
                 is Int -> hasField(key, value)

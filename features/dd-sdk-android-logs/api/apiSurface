@@ -18,7 +18,7 @@ class com.datadog.android.log.Logger
     fun setBundleWithTraceEnabled(enabled: Boolean): Builder
     fun setBundleWithRumEnabled(enabled: Boolean): Builder
     fun setRemoteSampleRate(sampleRate: Float): Builder
-  fun addAttribute(key: String, value: Any?)
+  fun addAttribute(key: String, value: Any)
   fun removeAttribute(key: String)
   fun addTag(key: String, value: String)
   fun addTag(tag: String)
@@ -27,7 +27,7 @@ class com.datadog.android.log.Logger
 object com.datadog.android.log.Logs
   fun enable(logsConfiguration: LogsConfiguration, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
   fun isEnabled(sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance()): Boolean
-  fun addAttribute(key: String, value: Any?, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
+  fun addAttribute(key: String, value: Any, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
   fun removeAttribute(key: String, sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance())
 data class com.datadog.android.log.LogsConfiguration
   class Builder

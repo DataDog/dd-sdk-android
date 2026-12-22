@@ -35,16 +35,8 @@
     <!-- Session Replay tests -->
 
     <string name="text_view">Default Text View</string>
-    <string name="material_text_view">Material Text View</string>
-    <string name="app_compat_text_view">App Compat Text View</string>
-    <string name="auto_complete_text_view">Default Auto Complete Text View</string>
     <string name="edit_text_view">Edit Text View</string>
-    <string name="app_compat_edit_text_view">App Compat Edit Text View</string>
-    <string name="app_compat_auto_complete_text_view">App Compat Auto Complete Text View</string>
-    <string name="material_auto_complete_text_view">Material Auto Complete Text View</string>
     <string name="text_view_components">Text View Components</string>
-    <string name="checked_text_view">Checked Text View</string>
-    <string name="app_compat_checked_text_view">App Compat Checked Text View</string>
     <string name="password_input_components">Password input components</string>
     <string name="postal_address_label">Postal Address</string>
     <string name="web_email_label">Web Email</string>
@@ -67,10 +59,6 @@
     <string name="app_compat_spinner">App Compat Spinner</string>
     <string name="app_compat_switch">App Compat Switch</string>
     <string name="material_switch">Material Switch</string>
-    <string name="default_image_button_bundled">default image button bundled</string>
-    <string name="default_image_button">default image button</string>
-    <string name="app_compat_image_button">app compat image button</string>
-    <string name="session_replay_image_buttons_end_to_end">Session Replay Image Buttons (End to End)</string>
     <string name="session_replay_images_end_to_end">Session Replay Images (End to End)</string>
     <string name="image_view">image view</string>
     <string name="app_compat_image_view">app compat image view</string>

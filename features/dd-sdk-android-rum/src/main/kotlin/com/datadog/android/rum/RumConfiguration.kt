@@ -123,7 +123,7 @@ data class RumConfiguration internal constructor(
          * Sets the automatic view tracking strategy used by the SDK.
          * By default [ActivityViewTrackingStrategy] will be used.
          * @param strategy as the [ViewTrackingStrategy]
-         * Note: If [null] is passed, the RUM Monitor will let you handle View events manually.
+         * Note: If `null` is passed, the RUM Monitor will let you handle View events manually.
          * This means that you should call [RumMonitor.startView] and [RumMonitor.stopView]
          * yourself. A view should be started when it becomes visible and interactive
          * (equivalent to `onResume`) and be stopped when it's paused (equivalent to `onPause`).
@@ -173,7 +173,7 @@ data class RumConfiguration internal constructor(
 
         /**
          * Sets the [ViewEventMapper] for the RUM [ViewEvent]. You can use this interface implementation
-         * to modify the [ViewEvent] attributes before serialisation.
+         * to modify the [ViewEvent] attributes before serialization.
          *
          * @param eventMapper the [ViewEventMapper] implementation.
          */
@@ -184,7 +184,7 @@ data class RumConfiguration internal constructor(
 
         /**
          * Sets the [EventMapper] for the RUM [ResourceEvent]. You can use this interface implementation
-         * to modify the [ResourceEvent] attributes before serialisation.
+         * to modify the [ResourceEvent] attributes before serialization.
          *
          * @param eventMapper the [EventMapper] implementation.
          */
@@ -195,7 +195,7 @@ data class RumConfiguration internal constructor(
 
         /**
          * Sets the [EventMapper] for the RUM [ActionEvent]. You can use this interface implementation
-         * to modify the [ActionEvent] attributes before serialisation.
+         * to modify the [ActionEvent] attributes before serialization.
          *
          * @param eventMapper the [EventMapper] implementation.
          */
@@ -206,7 +206,7 @@ data class RumConfiguration internal constructor(
 
         /**
          * Sets the [EventMapper] for the RUM [ErrorEvent]. You can use this interface implementation
-         * to modify the [ErrorEvent] attributes before serialisation.
+         * to modify the [ErrorEvent] attributes before serialization.
          *
          * @param eventMapper the [EventMapper] implementation.
          */
@@ -217,7 +217,7 @@ data class RumConfiguration internal constructor(
 
         /**
          * Sets the [EventMapper] for the RUM [LongTaskEvent]. You can use this interface implementation
-         * to modify the [LongTaskEvent] attributes before serialisation.
+         * to modify the [LongTaskEvent] attributes before serialization.
          *
          * @param eventMapper the [EventMapper] implementation.
          */
@@ -227,25 +227,10 @@ data class RumConfiguration internal constructor(
         }
 
         /**
-         * Sets the [EventMapper] for the RUM [VitalOperationStepEvent]. You can use this interface implementation
-         * to modify the [VitalOperationStepEvent] attributes before serialisation.
-         *
-         * @param eventMapper the [EventMapper] implementation.
-         */
-        @Deprecated(
-            message = "Use setVitalEventMapper(vitalOperationStepEventMapper, vitalAppLaunchEventMapper) instead.",
-            replaceWith = ReplaceWith(expression = "setVitalEventMapper(eventMapper, NoOpEventMapper())")
-        )
-        fun setVitalEventMapper(eventMapper: EventMapper<VitalOperationStepEvent>): Builder {
-            @OptIn(ExperimentalRumApi::class)
-            return setVitalEventMapper(vitalOperationStepEventMapper = eventMapper)
-        }
-
-        /**
          * Sets the [EventMapper] for the RUM [VitalOperationStepEvent] and the
          * RUM [VitalAppLaunchEvent]. You can use this interface implementation
          * to modify the [VitalOperationStepEvent] attributes and the [VitalAppLaunchEvent]
-         * attributes before serialisation.
+         * attributes before serialization.
          *
          * @param vitalOperationStepEventMapper the [EventMapper] implementation for [VitalOperationStepEvent]
          * @param vitalAppLaunchEventMapper the [EventMapper] implementation for [VitalAppLaunchEvent]
@@ -331,7 +316,7 @@ data class RumConfiguration internal constructor(
         /**
          * Sets a custom identifier for the last interaction in the previous view used to compute the time from
          * the last interaction to the next view metric.
-         * By default, the SDK uses a [TimeBasedInteractionIdentifier] with a threshold of 3000ms.
+         * By default, the SDK uses a [com.datadog.android.rum.metric.interactiontonextview.TimeBasedInteractionIdentifier] with a threshold of 3000ms.
          * @param lastInteractionIdentifier the [LastInteractionIdentifier] to use. Setting this property to
          * null will disable the Interaction to Next View metric.
          */
@@ -341,7 +326,7 @@ data class RumConfiguration internal constructor(
         }
 
         /**
-         * The [SlowFramesListener] provides statistical data to help identify performance issues related to UI rendering:
+         * The [com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener] provides statistical data to help identify performance issues related to UI rendering:
          *
          * - slowFrames: A list of records containing the timestamp and duration of frames where users experience
          *   jank frames within the given view.
@@ -351,15 +336,15 @@ data class RumConfiguration internal constructor(
          * - freezeRate: The rate of freeze occurrences during the view's lifetime.
          *
          *
-         * This configuration sets the parameters for the [SlowFramesListener], which are used to calculate the slow frames array,
+         * This configuration sets the parameters for the [com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener], which are used to calculate the slow frames array,
          * slow frame ratio, and freeze ratio. For additional details, refer to [SlowFramesConfiguration].
          *
-         * Assigning a null value to this property will disable the [SlowFramesListener] and stop the computation of the
+         * Assigning a null value to this property will disable the [com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener] and stop the computation of the
          * associated rates.
          *
          * [SlowFramesConfiguration.DEFAULT] is going to be used by default.
          *
-         * @param slowFramesConfiguration The configuration to be applied to the [SlowFramesListener].
+         * @param slowFramesConfiguration The configuration to be applied to the [com.datadog.android.rum.internal.metric.slowframes.SlowFramesListener].
          */
         fun setSlowFramesConfiguration(
             slowFramesConfiguration: SlowFramesConfiguration?

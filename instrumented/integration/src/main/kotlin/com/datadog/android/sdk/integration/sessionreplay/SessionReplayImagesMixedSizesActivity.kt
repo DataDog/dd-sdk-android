@@ -15,7 +15,8 @@ import com.datadog.android.sdk.integration.R
 import com.datadog.android.sdk.integration.RuntimeConfig
 import com.datadog.android.sdk.utils.getImagePrivacy
 import com.datadog.android.sessionreplay.SessionReplayConfiguration
-import com.datadog.android.sessionreplay.SessionReplayPrivacy
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
+import com.datadog.android.sessionreplay.TouchPrivacy
 
 internal class SessionReplayImagesMixedSizesActivity : BaseSessionReplayActivity() {
 
@@ -53,19 +54,18 @@ internal class SessionReplayImagesMixedSizesActivity : BaseSessionReplayActivity
         return bitmap
     }
 
-    @Suppress("DEPRECATION")
     override fun sessionReplayConfiguration(
-        privacy: SessionReplayPrivacy,
         sampleRate: Float
     ): SessionReplayConfiguration {
         val imagePrivacy = intent.getImagePrivacy()
         return if (imagePrivacy != null) {
             RuntimeConfig.sessionReplayConfigBuilder(sampleRate)
-                .setPrivacy(privacy)
+                .setTouchPrivacy(TouchPrivacy.SHOW)
+                .setTextAndInputPrivacy(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS)
                 .setImagePrivacy(imagePrivacy)
                 .build()
         } else {
-            super.sessionReplayConfiguration(privacy, sampleRate)
+            super.sessionReplayConfiguration(sampleRate)
         }
     }
 

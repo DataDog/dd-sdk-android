@@ -11,10 +11,8 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Handler
 import android.os.Process
-import androidx.annotation.RequiresApi
 import androidx.annotation.WorkerThread
 import com.datadog.android.BuildConfig
 import com.datadog.android.Datadog
@@ -35,7 +33,6 @@ import com.datadog.android.core.internal.data.upload.CurlInterceptor
 import com.datadog.android.core.internal.data.upload.GzipRequestInterceptor
 import com.datadog.android.core.internal.data.upload.RotatingDnsResolver
 import com.datadog.android.core.internal.net.DefaultFirstPartyHostHeaderTypeResolver
-import com.datadog.android.core.internal.net.info.BroadcastReceiverNetworkInfoProvider
 import com.datadog.android.core.internal.net.info.CallbackNetworkInfoProvider
 import com.datadog.android.core.internal.net.info.NetworkInfoProvider
 import com.datadog.android.core.internal.net.info.NoOpNetworkInfoProvider
@@ -237,7 +234,7 @@ internal class CoreFeature(
         val viewEvent = readLastViewEvent()
         if (viewEvent != null) {
             @Suppress("ThreadSafety") // called in worker thread context
-            deleteLastViewEvent()
+            lastViewEventFile.deleteSafe(internalLogger)
         }
         viewEvent
     }
@@ -425,19 +422,6 @@ internal class CoreFeature(
     }
 
     @WorkerThread
-    internal fun deleteLastViewEvent() {
-        if (lastViewEventFile.existsSafe(internalLogger)) {
-            lastViewEventFile.deleteSafe(internalLogger)
-        } else {
-            @Suppress("DEPRECATION")
-            val legacyViewEventFile = DatadogNdkCrashHandler.getLastViewEventFile(storageDir)
-            if (legacyViewEventFile.existsSafe(internalLogger)) {
-                legacyViewEventFile.deleteSafe(internalLogger)
-            }
-        }
-    }
-
-    @WorkerThread
     internal fun writeLastFatalAnrSent(anrTimestamp: Long) {
         // TODO RUM-3790 this is temporary solution for storing just a timestamp, later we will
         //  migrate to a dedicated data store solution (same applies to the last RUM view event)
@@ -446,28 +430,14 @@ internal class CoreFeature(
     }
 
     @WorkerThread
-    internal fun deleteLastFatalAnrSent() {
-        val file = File(storageDir, LAST_FATAL_ANR_SENT_FILE_NAME)
-        if (file.existsSafe(internalLogger)) {
-            file.deleteSafe(internalLogger)
-        }
+    internal fun clearAllData() {
+        lastViewEventFile.deleteSafe(internalLogger)
+        File(storageDir, LAST_FATAL_ANR_SENT_FILE_NAME).deleteSafe(internalLogger)
     }
 
     @WorkerThread
     private fun readLastViewEvent(): JsonObject? {
-        val lastViewEventFile = if (lastViewEventFile.existsSafe(internalLogger)) {
-            lastViewEventFile
-        } else {
-            @Suppress("DEPRECATION")
-            val legacyViewEventFile = DatadogNdkCrashHandler.getLastViewEventFile(storageDir)
-            if (legacyViewEventFile.existsSafe(internalLogger)) {
-                legacyViewEventFile
-            } else {
-                null
-            }
-        }
-
-        if (lastViewEventFile == null) return null
+        if (!lastViewEventFile.existsSafe(internalLogger)) return null
 
         val reader =
             BatchFileReaderWriter.create(internalLogger, localDataEncryption)
@@ -475,13 +445,8 @@ internal class CoreFeature(
             lastViewEventFile,
             TelemetryContext(featureName = Feature.RUM_FEATURE_NAME)
         )
-        return if (content.isEmpty()) {
-            null
-        } else {
-            @Suppress("UnsafeThirdPartyFunctionCall") // safe to call last, collection is not empty
-            String(content.last().data, Charsets.UTF_8).run {
-                JsonObjectDeserializer(internalLogger).deserialize(this)
-            }
+        return content.lastOrNull()?.let { lastEvent ->
+            JsonObjectDeserializer(internalLogger).deserialize(String(lastEvent.data, Charsets.UTF_8))
         }
     }
 
@@ -501,11 +466,8 @@ internal class CoreFeature(
 
     @WorkerThread
     private fun initializeClockSync(appContext: Context) {
-        val safeContext = if (buildSdkVersionProvider.isAtLeastN) {
-            getSafeContext(appContext)
-        } else {
-            appContext
-        }
+        val safeContext = getSafeContext(appContext)
+
         kronosClock = AndroidClockFactory.createKronosClock(
             safeContext,
             ntpHosts = listOf(
@@ -536,7 +498,6 @@ internal class CoreFeature(
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.N)
     private fun getSafeContext(appContext: Context): Context {
         // When the host app uses the `directBootAware` flag on a  file encrypted device,
         // the app can wake up during the boot sequence before the device is unlocked
@@ -641,7 +602,7 @@ internal class CoreFeature(
         systemInfoProvider.register(appContext)
 
         // Network Info Provider
-        setupNetworkInfoProviders(appContext, broadcastReceiverHandler)
+        setupNetworkInfoProviders(appContext)
 
         // User Info Provider
         userInfoProvider = DatadogUserInfoProvider()
@@ -650,19 +611,12 @@ internal class CoreFeature(
         accountInfoProvider = DatadogAccountInfoProvider(internalLogger)
     }
 
-    private fun setupNetworkInfoProviders(appContext: Context, broadcastReceiverHandler: Handler) {
-        networkInfoProvider = if (buildSdkVersionProvider.isAtLeastN) {
-            CallbackNetworkInfoProvider(
-                internalLogger = internalLogger,
-                buildSdkVersionProvider = buildSdkVersionProvider
-            )
-        } else {
-            BroadcastReceiverNetworkInfoProvider(
-                internalLogger = internalLogger,
-                handler = broadcastReceiverHandler,
-                buildSdkVersionProvider = buildSdkVersionProvider
-            )
-        }
+    private fun setupNetworkInfoProviders(appContext: Context) {
+        networkInfoProvider = CallbackNetworkInfoProvider(
+            internalLogger = internalLogger,
+            buildSdkVersionProvider = buildSdkVersionProvider
+        )
+
         networkInfoProvider.register(appContext)
     }
 

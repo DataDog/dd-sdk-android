@@ -4,8 +4,6 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-@file:Suppress("DEPRECATION")
-
 package com.datadog.android.okhttp.trace
 
 import androidx.annotation.FloatRange
@@ -54,13 +52,12 @@ import java.net.HttpURLConnection
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import com.datadog.android.okhttp.TraceContext as DeprecatedTraceContext
 import java.lang.Long as JavaLong
 
 /**
  * Provides automatic trace integration for [OkHttpClient] by way of the [Interceptor] system.
  *
- * This interceptor will create a [Span] around the request and fill the request information
+ * This interceptor will create a [DatadogSpan] around the request and fill the request information
  * (url, method, status code, optional error). It will also propagate the span and trace
  * information in the request header to link it with backend spans.
  *
@@ -177,11 +174,11 @@ internal constructor(
 
     /**
      * Called whenever a span was successfully created around an OkHttp [Request].
-     * The given [AgentSpan] can be updated (e.g.: add custom tags / baggage items) before it is
+     * The given [DatadogSpan] can be updated (e.g.: add custom tags / baggage items) before it is
      * finalized.
      * @param sdkCore SDK instance to use.
      * @param request the intercepted [Request]
-     * @param span the [AgentSpan] created around the [Request] (or null if request is not traced)
+     * @param span the [DatadogSpan] created around the [Request] (or null if request is not traced)
      * @param response the [Request] response (or null if an error occurred)
      * @param throwable the error which occurred during the [Request] (or null)
      */
@@ -423,7 +420,7 @@ internal constructor(
     ): Boolean? {
         val headerSamplingPriority = extractSamplingDecisionFromHeader(request)
         val datadogSpan = request.tag(DatadogSpan::class.java)
-        val openTelemetrySpanSamplingPriority = request.getTraceContextTag()?.samplingPriority
+        val openTelemetrySpanSamplingPriority = request.tag(TraceContext::class.java)?.samplingPriority
 
         return when {
             headerSamplingPriority != null -> headerSamplingPriority
@@ -446,12 +443,6 @@ internal constructor(
             }
             else -> null
         }
-    }
-
-    internal fun Request.getTraceContextTag(): TraceContext? {
-        return this.tag(DeprecatedTraceContext::class.java)?.let {
-            TraceContext(it.traceId, it.spanId, it.samplingPriority)
-        } ?: this.tag(TraceContext::class.java)
     }
 
     @Suppress("ReturnCount")
@@ -524,7 +515,7 @@ internal constructor(
     }
 
     private fun extractTraceContext(request: Request): DatadogSpanContext? =
-        request.getTraceContextTag()?.let {
+        request.tag(TraceContext::class.java)?.let {
             _TraceInternalProxy.propagationHelper.createExtractedContext(
                 it.traceId,
                 it.spanId,
@@ -864,8 +855,8 @@ internal constructor(
         }
 
         /**
-         * Set the listener for automatically created [AgentSpan]s.
-         * @param tracedRequestListener a listener for automatically created [AgentSpan]s
+         * Set the listener for automatically created [DatadogSpan]s.
+         * @param tracedRequestListener a listener for automatically created [DatadogSpan]s
          */
         fun setTracedRequestListener(tracedRequestListener: TracedRequestListener): R {
             this.tracedRequestListener = tracedRequestListener
@@ -920,28 +911,6 @@ internal constructor(
         fun setTraceContextInjection(traceContextInjection: TraceContextInjection): R {
             this.traceContextInjection = traceContextInjection
             return getThis()
-        }
-
-        /**
-         * Deprecated. Use setTraceContextInjection(com.datadog.android.trace.TraceContextInjection) instead.
-         *
-         * Set the trace context injection behavior for this interceptor in the intercepted requests.
-         * By default, this is set to [TraceContextInjection.SAMPLED], meaning that only the sampled request will
-         * propagate the trace context. In case of [TraceContextInjection.ALL] all the trace context
-         * will be propagated in the intercepted requests no matter if the span created around the request
-         * is sampled or not.
-         * @param traceContextInjection the trace context injection option.
-         * @see TraceContextInjection.ALL
-         * @see TraceContextInjection.SAMPLED
-         */
-        @Deprecated("Use setTraceContextInjection(com.datadog.android.trace.TraceContextInjection) instead")
-        fun setTraceContextInjection(traceContextInjection: com.datadog.android.okhttp.TraceContextInjection): R {
-            return setTraceContextInjection(
-                when (traceContextInjection) {
-                    com.datadog.android.okhttp.TraceContextInjection.ALL -> TraceContextInjection.ALL
-                    com.datadog.android.okhttp.TraceContextInjection.SAMPLED -> TraceContextInjection.SAMPLED
-                }
-            )
         }
 
         /**

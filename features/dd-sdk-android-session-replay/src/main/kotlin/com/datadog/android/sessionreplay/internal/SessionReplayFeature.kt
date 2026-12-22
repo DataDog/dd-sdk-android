@@ -23,7 +23,6 @@ import com.datadog.android.internal.sampling.SessionSamplingIdProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.MapperTypeWrapper
 import com.datadog.android.sessionreplay.SessionReplayInternalCallback
-import com.datadog.android.sessionreplay.SessionReplayPrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentEvent
@@ -59,7 +58,6 @@ import java.util.concurrent.atomic.AtomicReference
 internal class SessionReplayFeature(
     private val sdkCore: FeatureSdkCore,
     private val customEndpointUrl: String?,
-    internal val privacy: SessionReplayPrivacy,
     internal val textAndInputPrivacy: TextAndInputPrivacy,
     internal val touchPrivacy: TouchPrivacy,
     internal val imagePrivacy: ImagePrivacy,
@@ -76,7 +74,6 @@ internal class SessionReplayFeature(
     internal constructor(
         sdkCore: FeatureSdkCore,
         customEndpointUrl: String?,
-        privacy: SessionReplayPrivacy,
         textAndInputPrivacy: TextAndInputPrivacy,
         touchPrivacy: TouchPrivacy,
         touchPrivacyManager: TouchPrivacyManager,
@@ -93,7 +90,6 @@ internal class SessionReplayFeature(
     ) : this(
         sdkCore,
         customEndpointUrl,
-        privacy,
         textAndInputPrivacy,
         touchPrivacy,
         imagePrivacy,

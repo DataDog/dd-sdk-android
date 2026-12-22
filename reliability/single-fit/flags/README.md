@@ -48,7 +48,7 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :reliability:single-fit:flags:connectedDe
 ```
 
 CI runs the same Gradle task in `test-pyramid:core-and-features` on Linux KVM runners.
-Each matrix job starts one emulator for Android API 23, 28, or 37.
+Each matrix job starts one emulator for Android API 24, 28, or 37.
 Gradle's JUnit reports under `build/outputs/androidTest-results/connected/`
 are available in GitLab and uploaded to Datadog CI Visibility.
 

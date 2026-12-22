@@ -17,7 +17,7 @@ data class TraceConfiguration internal constructor(
     internal val customEndpointUrl: String?,
     internal val eventMapper: SpanEventMapper,
     internal val networkInfoEnabled: Boolean,
-    internal val statsComputationEnabled: Boolean,
+    internal val computeClientSideStats: Boolean,
     internal val customStatsEndpointUrl: String?
 ) {
 
@@ -28,7 +28,7 @@ data class TraceConfiguration internal constructor(
         private var customEndpointUrl: String? = null
         private var spanEventMapper: SpanEventMapper = NoOpSpanEventMapper()
         private var networkInfoEnabled: Boolean = true
-        private var statsComputationEnabled: Boolean = false
+        private var computeClientSideStats: Boolean = false
         private var customStatsEndpointUrl: String? = null
 
         /**
@@ -70,8 +70,8 @@ data class TraceConfiguration internal constructor(
          * @param enabled false by default
          */
         @ExperimentalTraceApi
-        fun setStatsComputationEnabled(enabled: Boolean): Builder {
-            statsComputationEnabled = enabled
+        fun setComputeClientSideStats(enabled: Boolean): Builder {
+            computeClientSideStats = enabled
             return this
         }
 
@@ -93,7 +93,7 @@ data class TraceConfiguration internal constructor(
                 customEndpointUrl = customEndpointUrl,
                 eventMapper = spanEventMapper,
                 networkInfoEnabled = networkInfoEnabled,
-                statsComputationEnabled = statsComputationEnabled,
+                computeClientSideStats = computeClientSideStats,
                 customStatsEndpointUrl = customStatsEndpointUrl
             )
         }

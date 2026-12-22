@@ -12,6 +12,8 @@
 
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Platform.MaterialComponents"
@@ -53,28 +55,8 @@
             android:label="@string/session_replay_end_to_end"
             android:windowSoftInputMode="adjustResize"/>
         <activity
-            android:name=".sessionreplay.SessionReplayTextFieldsActivity"
-            android:label="@string/session_replay_text_fields_end_to_end"
-            android:windowSoftInputMode="adjustResize"/>
-        <activity
-            android:name=".sessionreplay.SessionReplaySensitiveFieldsActivity"
-            android:label="@string/session_replay_sensitive_fields_end_to_end"
-            android:windowSoftInputMode="adjustResize"/>
-        <activity
             android:name=".sessionreplay.SessionReplayRadioCheckboxFieldsActivity"
             android:label="@string/session_replay_sensitive_fields_end_to_end"
-            android:windowSoftInputMode="adjustResize"/>
-        <activity
-            android:name=".sessionreplay.SessionReplayTextFieldsWithInputActivity"
-            android:label="@string/session_replay_text_fields_end_to_end"
-            android:windowSoftInputMode="adjustResize"/>
-        <activity
-            android:name=".sessionreplay.SessionReplayImageButtonsActivity"
-            android:label="@string/session_replay_image_buttons_end_to_end"
-            android:windowSoftInputMode="adjustResize"/>
-        <activity
-            android:name=".sessionreplay.SessionReplayImagesActivity"
-            android:label="@string/session_replay_images_end_to_end"
             android:windowSoftInputMode="adjustResize"/>
         <activity
             android:name=".sessionreplay.SessionReplayImagesMixedSizesActivity"

@@ -32,12 +32,12 @@ object Trace {
             customEndpointUrl = traceConfiguration.customEndpointUrl,
             spanEventMapper = traceConfiguration.eventMapper,
             networkInfoEnabled = traceConfiguration.networkInfoEnabled,
-            clientSideStatsEnabled = traceConfiguration.statsComputationEnabled
+            clientSideStatsEnabled = traceConfiguration.computeClientSideStats
         )
 
         sdkCore.registerFeature(tracingFeature)
 
-        if (traceConfiguration.statsComputationEnabled) {
+        if (traceConfiguration.computeClientSideStats) {
             val stats = ClientStatsFeature(
                 sdkCore = sdkCore,
                 customEndpointUrl = traceConfiguration.customStatsEndpointUrl,

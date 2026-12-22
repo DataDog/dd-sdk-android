@@ -29,11 +29,6 @@ open class com.datadog.android.okhttp.DatadogInterceptor : com.datadog.android.o
 fun okhttp3.OkHttpClient.Builder.configureDatadogInstrumentation(apmInstrumentationConfiguration: com.datadog.android.trace.ApmNetworkInstrumentationConfiguration?, rumInstrumentationConfiguration: com.datadog.android.rum.configuration.RumNetworkInstrumentationConfiguration?)
 class com.datadog.android.okhttp.OkHttpIntegrationPlugin
   fun build(): okhttp3.OkHttpClient
-DEPRECATED data class com.datadog.android.okhttp.TraceContext
-  constructor(traceId: String, spanId: String, samplingPriority: Int)
-DEPRECATED enum com.datadog.android.okhttp.TraceContextInjection
-  - ALL
-  - SAMPLED
 class com.datadog.android.okhttp.internal.OkHttpRequestInfoBuilder : com.datadog.android.api.instrumentation.network.HttpRequestInfoBuilder
   constructor(requestBuilder: okhttp3.Request.Builder, internalLogger: com.datadog.android.api.InternalLogger)
   override fun setUrl(url: String)
@@ -42,10 +37,6 @@ class com.datadog.android.okhttp.internal.OkHttpRequestInfoBuilder : com.datadog
   override fun removeHeader(key: String)
   override fun <T> addTag(type: Class<T>, tag: T?)
   override fun build(): com.datadog.android.api.instrumentation.network.HttpRequestInfo
-DEPRECATED open class com.datadog.android.okhttp.trace.DeterministicTraceSampler : com.datadog.android.core.sampling.DeterministicSampler<com.datadog.android.trace.api.span.DatadogSpan>
-  constructor(sampleRateProvider: () -> Float)
-  constructor(sampleRate: Float)
-  constructor(sampleRate: Double)
 fun okhttp3.Request.Builder.parentSpan(span: com.datadog.android.trace.api.span.DatadogSpan): okhttp3.Request.Builder
 interface com.datadog.android.okhttp.trace.TracedRequestListener
   fun onRequestIntercepted(request: okhttp3.Request, span: com.datadog.android.trace.api.span.DatadogSpan, response: okhttp3.Response?, throwable: Throwable?)
@@ -65,6 +56,5 @@ open class com.datadog.android.okhttp.trace.TracingInterceptor : okhttp3.Interce
     fun setTraceSampleRate(sampleRate: Float): R
     fun setTraceSampler(traceSampler: com.datadog.android.core.sampling.Sampler<com.datadog.android.trace.api.span.DatadogSpan>): R
     fun setTraceContextInjection(traceContextInjection: com.datadog.android.trace.TraceContextInjection): R
-    DEPRECATED fun setTraceContextInjection(traceContextInjection: com.datadog.android.okhttp.TraceContextInjection): R
     fun set404ResourcesRedacted(redacted: Boolean): R
     abstract fun build(): T

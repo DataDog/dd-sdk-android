@@ -118,9 +118,6 @@ object DatadogTracingConstants {
      * These constants define the keys used to configure various tracer settings using [java.util.Properties].
      */
     object TracerConfig {
-        /** The configuration key used to set span-level tags in the tracer. */
-        const val SPAN_TAGS: String = "trace.span.tags"
-
         /**  Configuration key for setting the trace rate limit in the tracer. */
         const val TRACE_RATE_LIMIT: String = "trace.rate.limit"
 
@@ -132,20 +129,6 @@ object DatadogTracingConstants {
 
         /** The configuration key used to set the trace sample rate for the tracer.*/
         const val TRACE_SAMPLE_RATE: String = "trace.sample.rate"
-
-        /**Constant used to specify the propagation style for extracting context headers during distributed tracing. */
-        @Deprecated(
-            "Use TRACE_PROPAGATION_STYLE_EXTRACT instead.",
-            replaceWith = ReplaceWith("TRACE_PROPAGATION_STYLE_EXTRACT")
-        )
-        const val PROPAGATION_STYLE_EXTRACT: String = "propagation.style.extract"
-
-        /** Defines the property key for configuring the propagation style during the injection phase. */
-        @Deprecated(
-            "Use TRACE_PROPAGATION_STYLE_INJECT instead.",
-            replaceWith = ReplaceWith("TRACE_PROPAGATION_STYLE_INJECT")
-        )
-        const val PROPAGATION_STYLE_INJECT: String = "propagation.style.inject"
 
         /** Constant used to specify the propagation style for extracting context headers during distributed tracing. */
         const val TRACE_PROPAGATION_STYLE_EXTRACT: String = "trace.propagation.style.extract"
@@ -199,7 +182,7 @@ object DatadogTracingConstants {
         /**
          * A stable identifier for some notable moment in the lifetime of a Span. For instance, a mutex
          * lock acquisition or release or the sorts of lifetime events in a browser page load described
-         * in the Performance.timing specification. E.g., from Zipkin, "cs", "sr", "ss", or "cr". Or,
+         * in the Navigation Timing specification. E.g., from Zipkin, "cs", "sr", "ss", or "cr". Or,
          * more generally, "initialized" or "timed out". For errors, "error"
          */
         const val EVENT: String = "event"
@@ -238,11 +221,6 @@ object DatadogTracingConstants {
          * Represents the unset value for error prioritization within the Datadog tracing system.
          */
         const val UNSET: Byte = Byte.MIN_VALUE
-
-        /**
-         * Represents the HTTP server decorator value.
-         */
-        const val HTTP_SERVER_DECORATOR: Byte = -1
 
         /**
          * Represents the default value used in contexts where a specific value is not provided.

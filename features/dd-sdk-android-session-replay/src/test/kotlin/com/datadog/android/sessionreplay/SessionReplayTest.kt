@@ -86,7 +86,6 @@ internal class SessionReplayTest {
             lastValue.onInitialize(
                 appContext = mock { whenever(it.packageName) doReturn fakePackageName }
             )
-            assertThat(lastValue.privacy).isEqualTo(fakeSessionReplayConfiguration.privacy)
             assertThat((lastValue.requestFactory as SegmentRequestFactory).customEndpointUrl)
                 .isEqualTo(fakeSessionReplayConfiguration.customEndpointUrl)
         }

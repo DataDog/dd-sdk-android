@@ -23,7 +23,7 @@ import java.util.TimeZone
  *
  * @param excludedKeys Keys to exclude from generated map.
  * @param filterThreshold Max ratio of keys removed from originally generated map. If ratio
- * is more than that, [Assume] mechanism will be used.
+ * is more than that, the test is aborted via [Assumptions.assumeTrue].
  */
 fun Forge.exhaustiveAttributes(
     excludedKeys: Set<String> = emptySet(),
@@ -44,15 +44,20 @@ fun Forge.exhaustiveAttributes(
     return filtered.toMutableMap()
 }
 
+/** Generates varied attribute values with explicit JSON nulls at the top level. */
+fun Forge.exhaustiveNonNullAttributes(excludedKeys: Set<String> = emptySet()): MutableMap<String, Any> {
+    return exhaustiveAttributes(excludedKeys).mapValuesTo(mutableMapOf()) { (_, value) -> value ?: JSONObject.NULL }
+}
+
 /**
- * Creates a map just like [Forge#aMap], but it won't include given keys.
+ * Creates a map like [Forge.aMap] with the given keys excluded.
  *
  * @param K key type
  * @param V value type
  * @param size Map size, otherwise it will be of random size.
  * @param excludedKeys Keys to exclude from generated map.
  * @param filterThreshold Max ratio of keys removed from originally generated map. If ratio
- * is more than that, [Assume] mechanism will be used.
+ * is more than that, the test is aborted via [Assumptions.assumeTrue].
  * @param forging Key-Value forgery.
  */
 fun <K, V> Forge.aFilteredMap(

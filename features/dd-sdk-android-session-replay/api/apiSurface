@@ -41,7 +41,6 @@ data class com.datadog.android.sessionreplay.SessionReplayConfiguration
     constructor(sampleRate: Float = SAMPLE_IN_ALL_SESSIONS)
     fun addExtensionSupport(extensionSupport: ExtensionSupport): Builder
     fun useCustomEndpoint(endpoint: String): Builder
-    DEPRECATED fun setPrivacy(privacy: SessionReplayPrivacy): Builder
     fun setImagePrivacy(level: ImagePrivacy): Builder
     fun setTouchPrivacy(level: TouchPrivacy): Builder
     fun startRecordingImmediately(enabled: Boolean): Builder
@@ -56,10 +55,6 @@ interface com.datadog.android.sessionreplay.SessionReplayInternalCallback
   fun setResourceQueue(resourceQueue: SessionReplayInternalResourceQueue)
 interface com.datadog.android.sessionreplay.SessionReplayInternalResourceQueue
   fun addResourceItem(identifier: String, resourceData: ByteArray, mimeType: String? = null)
-enum com.datadog.android.sessionreplay.SessionReplayPrivacy
-  - ALLOW
-  - MASK
-  - MASK_USER_INPUT
 class com.datadog.android.sessionreplay.SystemRequirementsConfiguration
   class Builder
     fun setMinCPUCoreNumber(cpuCoreNumber: Int): Builder
@@ -86,10 +81,6 @@ class com.datadog.android.sessionreplay._SessionReplayInternalProxy
 class com.datadog.android.sessionreplay.internal.TouchPrivacyManager
   constructor(globalTouchPrivacy: com.datadog.android.sessionreplay.TouchPrivacy)
   fun addTouchOverrideArea(bounds: android.graphics.Rect, touchPrivacy: com.datadog.android.sessionreplay.TouchPrivacy)
-interface com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
-  fun obfuscate(stringValue: String): String
-  companion object 
-    fun getStringObfuscator(): StringObfuscator
 interface com.datadog.android.sessionreplay.recorder.InteropViewCallback
   fun map(view: android.view.View, mappingContext: MappingContext): List<com.datadog.android.sessionreplay.model.MobileSegment.Wireframe>
 data class com.datadog.android.sessionreplay.recorder.MappingContext

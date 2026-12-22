@@ -4,8 +4,6 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-@file:Suppress("DEPRECATION")
-
 package com.datadog.android.rum.internal.monitor
 
 import android.app.Activity
@@ -88,7 +86,6 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import com.datadog.android.rum.featureoperations.FailureReason as DeprecatedFailureReason
 
 @Suppress("LongParameterList", "LargeClass", "TooManyFunctions")
 internal class DatadogRumMonitor(
@@ -555,12 +552,8 @@ internal class DatadogRumMonitor(
 
     // region RumMonitor/Attributes
 
-    override fun addAttribute(key: String, value: Any?) {
-        if (value == null) {
-            globalAttributes.remove(key)
-        } else {
-            globalAttributes[key] = value
-        }
+    override fun addAttribute(key: String, value: Any) {
+        globalAttributes[key] = value
     }
 
     override fun removeAttribute(key: String) {
@@ -826,12 +819,6 @@ internal class DatadogRumMonitor(
 
     // region Operations
 
-    @OptIn(ExperimentalRumApi::class)
-    @Deprecated("Use startOperation instead.", replaceWith = ReplaceWith("startOperation"))
-    override fun startFeatureOperation(name: String, operationKey: String?, attributes: Map<String, Any?>) {
-        startOperation(name, operationKey, OperationOptions.Empty, attributes)
-    }
-
     @ExperimentalRumApi
     override fun startOperation(
         name: String,
@@ -855,12 +842,6 @@ internal class DatadogRumMonitor(
         sdkCore.internalLogger.reportOperationApiUsage(ActionType.START)
     }
 
-    @OptIn(ExperimentalRumApi::class)
-    @Deprecated("Use succeedOperation instead.", replaceWith = ReplaceWith("succeedOperation"))
-    override fun succeedFeatureOperation(name: String, operationKey: String?, attributes: Map<String, Any?>) {
-        succeedOperation(name, operationKey, attributes)
-    }
-
     @ExperimentalRumApi
     override fun succeedOperation(
         name: String,
@@ -882,24 +863,6 @@ internal class DatadogRumMonitor(
             "Operation `$name` (operationKey `$operationKey`) successfully ended."
         }
         sdkCore.internalLogger.reportOperationApiUsage(ActionType.SUCCEED)
-    }
-
-    @OptIn(ExperimentalRumApi::class)
-    @Deprecated("Use failOperation instead.", replaceWith = ReplaceWith("failOperation"))
-    override fun failFeatureOperation(
-        name: String,
-        operationKey: String?,
-        // when removing this remove @Suppress("DEPRECATION") also at the file level (for the import)
-        @Suppress("DEPRECATION") failureReason: DeprecatedFailureReason,
-        attributes: Map<String, Any?>
-    ) {
-        @Suppress("DEPRECATION")
-        val newFailureReason = when (failureReason) {
-            DeprecatedFailureReason.ERROR -> FailureReason.ERROR
-            DeprecatedFailureReason.ABANDONED -> FailureReason.ABANDONED
-            DeprecatedFailureReason.OTHER -> FailureReason.OTHER
-        }
-        failOperation(name, operationKey, newFailureReason, attributes)
     }
 
     @ExperimentalRumApi

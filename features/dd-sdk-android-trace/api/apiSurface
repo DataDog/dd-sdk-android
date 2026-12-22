@@ -40,7 +40,7 @@ data class com.datadog.android.trace.TraceConfiguration
     fun useCustomEndpoint(endpoint: String): Builder
     fun setEventMapper(eventMapper: com.datadog.android.trace.event.SpanEventMapper): Builder
     fun setNetworkInfoEnabled(enabled: Boolean): Builder
-    fun setStatsComputationEnabled(enabled: Boolean): Builder
+    fun setComputeClientSideStats(enabled: Boolean): Builder
     fun useCustomStatsEndpoint(endpoint: String): Builder
     fun build(): TraceConfiguration
 enum com.datadog.android.trace.TraceContextInjection
