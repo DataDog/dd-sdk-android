@@ -206,6 +206,9 @@ internal class ResponseSigningVerifier(
         private val SCOPE_HEADERS =
             listOf(CONTENT_TYPE_HEADER, APPLICATION_ID_HEADER, CAPABILITIES_HEADER, "x-rkyv", "x-use-cache")
 
+        // The assignment credentials: the request factory sends the assignment token as dd-assignment-token.
+        private val CREDENTIAL_HEADERS = listOf("authorization", "dd-assignment-token")
+
         /** The public reason of a cross-SDK reason [code]; the A and B reasons are a subset. */
         fun reason(code: String): ResponseSigningFailureReason =
             ResponseSigningFailureReason.values().firstOrNull { it.code == code }
@@ -257,11 +260,14 @@ internal class ResponseSigningVerifier(
                 result.writeByte(if (values.isEmpty()) 0 else 1)
                 if (values.isNotEmpty()) result.lp(values[0].toByteArray(Charsets.UTF_8))
             }
-            val authorization = request.headers.values("authorization")
-            v1Check(authorization.size <= 1, ResponseSigningV1.DUPLICATE_REQUEST_HEADER)
-            result.writeByte(if (authorization.isEmpty()) 0 else 1)
-            if (authorization.isNotEmpty()) {
-                result.write(authorization[0].toByteArray(Charsets.UTF_8).toByteString().sha256())
+            // A credential separates scopes by its hash, so a changed or removed credential gets a new scope.
+            CREDENTIAL_HEADERS.forEach { name ->
+                val values = request.headers.values(name)
+                v1Check(values.size <= 1, ResponseSigningV1.DUPLICATE_REQUEST_HEADER)
+                result.writeByte(if (values.isEmpty()) 0 else 1)
+                if (values.isNotEmpty()) {
+                    result.write(values[0].toByteArray(Charsets.UTF_8).toByteString().sha256())
+                }
             }
             return result
         }
