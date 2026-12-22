@@ -16,5 +16,7 @@ internal enum class ProfilingStartReason(val value: String) {
 
     ANR("anr"),
 
+    OUT_OF_MEMORY("out_of_memory"),
+
     UNKNOWN("unknown")
 }

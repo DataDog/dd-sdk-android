@@ -150,4 +150,129 @@ internal class ThrowableExtTest {
         // Then
         assertThat(result).isNull()
     }
+
+    @Test
+    fun `M return true W isOrIsCausedByOutOfMemoryError() {direct OutOfMemoryError}`(
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        val throwable: Throwable = OutOfMemoryError(fakeMessage)
+
+        // When / Then
+        assertThat(throwable.isOrIsCausedByOutOfMemoryError()).isTrue()
+    }
+
+    @Test
+    fun `M return true W isOrIsCausedByOutOfMemoryError() {wrapped OutOfMemoryError}`(
+        @StringForgery fakeOuterMessage: String,
+        @StringForgery fakeMiddleMessage: String,
+        @StringForgery fakeInnerMessage: String
+    ) {
+        // Given
+        val throwable: Throwable = IllegalStateException(
+            fakeOuterMessage,
+            RuntimeException(fakeMiddleMessage, OutOfMemoryError(fakeInnerMessage))
+        )
+
+        // When / Then
+        assertThat(throwable.isOrIsCausedByOutOfMemoryError()).isTrue()
+    }
+
+    @Test
+    fun `M return false W isOrIsCausedByOutOfMemoryError() {non-OOM throwable}`(
+        @StringForgery fakeOuterMessage: String,
+        @StringForgery fakeInnerMessage: String
+    ) {
+        // Given
+        val throwable: Throwable = IllegalStateException(
+            fakeOuterMessage,
+            IllegalArgumentException(fakeInnerMessage)
+        )
+
+        // When / Then
+        assertThat(throwable.isOrIsCausedByOutOfMemoryError()).isFalse()
+    }
+
+    @Test
+    fun `M return false W isOrIsCausedByOutOfMemoryError() {cyclic cause chain}`(
+        @StringForgery fakeFirstMessage: String,
+        @StringForgery fakeSecondMessage: String
+    ) {
+        // Given
+        val first = RuntimeException(fakeFirstMessage)
+        val second = RuntimeException(fakeSecondMessage, first)
+        first.initCause(second)
+
+        // When / Then
+        assertThat(first.isOrIsCausedByOutOfMemoryError()).isFalse()
+    }
+
+    @Test
+    fun `M return false W isOrIsCausedByOutOfMemoryError() {null}`() {
+        // Given
+        val throwable: Throwable? = null
+
+        // When / Then
+        assertThat(throwable.isOrIsCausedByOutOfMemoryError()).isFalse()
+    }
+
+    @Test
+    fun `M return false W isOrIsCausedByOutOfMemoryError() {getCause throws}`(
+        @StringForgery fakeMessage: String,
+        @StringForgery fakeCauseErrorMessage: String
+    ) {
+        // Given
+        val throwable: Throwable = object : RuntimeException(fakeMessage) {
+            override val cause: Throwable
+                get() = error(fakeCauseErrorMessage)
+        }
+
+        // When / Then
+        assertThat(throwable.isOrIsCausedByOutOfMemoryError()).isFalse()
+    }
+
+    @Test
+    fun `M return false W isOrIsCausedByOutOfMemoryError() {getCause throws AssertionError}`(
+        @StringForgery fakeMessage: String,
+        @StringForgery fakeCauseErrorMessage: String
+    ) {
+        // Given
+        val throwable: Throwable = object : RuntimeException(fakeMessage) {
+            override val cause: Throwable
+                get() = throw AssertionError(fakeCauseErrorMessage)
+        }
+
+        // When / Then
+        assertThat(throwable.isOrIsCausedByOutOfMemoryError()).isFalse()
+    }
+
+    @Test
+    fun `M return false W isOrIsCausedByOutOfMemoryError() {getCause throws LinkageError}`(
+        @StringForgery fakeMessage: String,
+        @StringForgery fakeCauseErrorMessage: String
+    ) {
+        // Given
+        val throwable: Throwable = object : RuntimeException(fakeMessage) {
+            override val cause: Throwable
+                get() = throw NoSuchMethodError(fakeCauseErrorMessage)
+        }
+
+        // When / Then
+        assertThat(throwable.isOrIsCausedByOutOfMemoryError()).isFalse()
+    }
+
+    @Test
+    fun `M return true W isOrIsCausedByOutOfMemoryError() {direct OOM whose getCause throws}`(
+        @StringForgery fakeMessage: String,
+        @StringForgery fakeCauseErrorMessage: String
+    ) {
+        // Given
+        val throwable: Throwable = object : OutOfMemoryError(fakeMessage) {
+            override val cause: Throwable
+                get() = error(fakeCauseErrorMessage)
+        }
+
+        // When / Then
+        assertThat(throwable.isOrIsCausedByOutOfMemoryError()).isTrue()
+    }
 }

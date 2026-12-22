@@ -18,6 +18,7 @@ import com.datadog.android.internal.profiling.quota.QuotaReason
  * @property applicationLaunchSampleRate Sample rate (0..100) configured for application launch profiling.
  * @property isAnrEnabled Whether ANR-triggered profiling is enabled.
  * @property isProfilerRunning Whether the profiler is currently running.
+ * @property isOomTriggerRegistered Whether the OOM system trigger is currently registered.
  * @property quotaDeniedReason Reason the quota API denied profiling, or null when profiling is
  * allowed or no quota decision was made.
  * @property quotaDeniedSessionId RUM session id the [quotaDeniedReason] decision was made for, so
@@ -28,6 +29,7 @@ data class ProfilingContext(
     val applicationLaunchSampleRate: Float = 0f,
     val isAnrEnabled: Boolean = false,
     val isProfilerRunning: Boolean = false,
+    val isOomTriggerRegistered: Boolean = false,
     val quotaDeniedReason: QuotaReason? = null,
     val quotaDeniedSessionId: String? = null
 )

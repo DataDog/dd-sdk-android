@@ -2,8 +2,8 @@
 name: sdk-feature-knowledge
 description: >-
   External knowledge for developing, debugging, and reviewing dd-sdk-android
-  features: official platform docs the codebase does not own, plus example
-  prompts pairing them with SDK tasks.
+  features: official platform docs and non-obvious external/backend contracts
+  the codebase does not own, plus example prompts pairing them with SDK tasks.
 when_to_use: >-
   Developing, debugging, or reviewing code under features/<module> that has a
   reference file listed below.
@@ -12,9 +12,10 @@ when_to_use: >-
 # dd-sdk-android Feature Knowledge
 
 For developing, debugging, and reviewing a feature module: external references the
-codebase does not own (platform docs, guides) for the platform APIs the feature builds on,
-with example prompts pairing them with SDK tasks. This is not a spec of the code: for how
-the SDK works, read the code.
+codebase does not own (platform docs, guides, and non-obvious external or backend
+contracts) for the APIs and services the feature builds on, with example prompts pairing
+them with SDK tasks. This is not a spec of the code: for how the SDK works, read the
+code.
 
 ## Feature index
 
@@ -25,5 +26,5 @@ the SDK works, read the code.
 
 ## Rules
 
-- Add only external links (one line on why each matters) and SDK-oriented example prompts. Never restate code.
-- Update a reference file when the external docs or links change, not when the code changes.
+- Add only external links (one line on why each matters), non-obvious external or backend contracts the codebase does not own, and SDK-oriented example prompts. Never restate SDK code.
+- Update a reference file when external docs, links, or backend contracts change, not when SDK code changes.
