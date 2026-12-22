@@ -797,7 +797,7 @@ internal class DatadogFlagsClient(
      */
     internal fun getFlagAssignmentsSnapshot(context: EvaluationContext): Map<String, UnparsedFlag>? {
         flagsRepository.waitForPersistenceLoad()
-        evaluationsManager.checkAge()
+        evaluationsManager.checkServedFlags()
         val targetingContext = assignmentAuthorization.targetingContext(context)
         return synchronized(telemetryLock) {
             flagsRepository.getAssignmentsSnapshot()
@@ -816,7 +816,7 @@ internal class DatadogFlagsClient(
      */
     internal fun getFlagAssignmentsSnapshot(): Map<String, UnparsedFlag> {
         flagsRepository.waitForPersistenceLoad()
-        evaluationsManager.checkAge()
+        evaluationsManager.checkServedFlags()
         return synchronized(telemetryLock) {
             val snapshot = flagsRepository.getAssignmentsSnapshot()
             if (snapshot != null && resolutionContext(snapshot.context).errorCode == null) {

@@ -2608,6 +2608,18 @@ internal class DatadogFlagsClientTest {
     }
 
     @Test
+    fun `M check proof expiry and age W getFlagAssignmentsSnapshot() {both overloads}`() {
+        // When
+        testedClient.getFlagAssignmentsSnapshot()
+        testedClient.getFlagAssignmentsSnapshot(fakeDefaultContext)
+
+        // Then
+        // An export is a read: it must apply the proof expiry before the timers run, as an evaluation does.
+        verify(mockEvaluationsManager, times(2)).checkServedFlags()
+        verify(mockEvaluationsManager, never()).checkAge()
+    }
+
+    @Test
     fun `M omit unsupported variation types W getFlagAssignmentsSnapshot()`(forge: Forge) {
         // Given
         val fakeFlag = forge.getForgery<PrecomputedFlag>()
