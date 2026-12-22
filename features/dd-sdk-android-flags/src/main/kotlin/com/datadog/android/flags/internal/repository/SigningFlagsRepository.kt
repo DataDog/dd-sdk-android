@@ -18,7 +18,8 @@ import com.datadog.android.flags.model.ResolutionReason
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Verified state is never persisted or replaced by an unsigned observation. In required mode, [expireAfter] and
+ * The verified snapshot stays in memory only. In observe mode, an accepted response without a proof clears it, so
+ * a later failed refresh does not restore it. In required mode, [expireAfter] and
  * [staleAfter] apply to the verified flags in memory. In the other modes, the ordinary repository applies them.
  */
 @Suppress("TooManyFunctions") // Each read, install and age limit of the served flags is one function.
@@ -161,6 +162,10 @@ internal class SigningFlagsRepository(
             retiredContext.set(null)
         } else if (required) {
             return null
+        } else if (proof == null) {
+            // Discard any retained verified snapshot so a later failed refresh cannot restore it.
+            @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts a nullable snapshot.
+            verified.set(null)
         }
         return if (required) {
             FlagsInstallation { onInstalled ->

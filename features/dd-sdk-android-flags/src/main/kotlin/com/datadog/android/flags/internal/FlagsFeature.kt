@@ -184,7 +184,9 @@ internal class FlagsFeature(
         }
         isDebugBuild = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         isInitialized = true
-        (appContext as? Application)?.let { application ->
+        // Signing off keeps its earlier lifecycle and registers no foreground monitor.
+        val signingApplication = if (signingContext != null) appContext as? Application else null
+        signingApplication?.let { application ->
             val monitor = ProcessLifecycleMonitor(ForegroundCallback { checkServedFlags() })
             application.registerActivityLifecycleCallbacks(monitor)
             processLifecycle = application to monitor

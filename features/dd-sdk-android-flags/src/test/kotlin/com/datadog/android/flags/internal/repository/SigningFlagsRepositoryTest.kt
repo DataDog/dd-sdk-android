@@ -14,12 +14,17 @@ import com.datadog.android.flags.internal.signing.VerifiedResponse
 import com.datadog.android.flags.model.EvaluationContext
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 @ExtendWith(ForgeExtension::class)
@@ -57,6 +62,35 @@ internal class SigningFlagsRepositoryTest {
         } else {
             assertThat(firstFlags).containsExactly(listOf(FLAG_KEY))
         }
+    }
+
+    @Test
+    fun `M not restore older verified flags W restoreVerifiedFlags() { observe, later response without proof }`() {
+        // Given
+        val signing = mock<ResponseSigningState>()
+        whenever(signing.configuration) doReturn ResponseSigningConfiguration(ResponseSigningMode.OBSERVE)
+        whenever(signing.lock) doReturn Any()
+        whenever(signing.currentScope()) doReturn "scope"
+        whenever(signing.permits(any(), any(), any(), any())) doReturn true
+        whenever(signing.expiryNow(any())) doReturn VERIFIED_AT
+        val ordinary = mock<FlagsRepository>()
+        whenever(ordinary.firstFlags) doReturn FirstFlagsLatch()
+        whenever(ordinary.installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())) doReturn
+            FlagsInstallation { }
+        val repository = SigningFlagsRepository({ ordinary }, signing, { it.run() }, AgeLimit.NONE)
+        val context = EvaluationContext("subject")
+        val verifiedFlags = mapOf(FLAG_KEY to mock<PrecomputedFlag>())
+        val newerFlags = mapOf(FLAG_KEY to mock<PrecomputedFlag>())
+        repository.installSignedFlagsAndContext(context, verifiedFlags, null, proof(), false, null)
+        repository.installSignedFlagsAndContext(context, newerFlags, null, null, false, null)
+
+        // When
+        val restored = repository.restoreVerifiedFlags()
+
+        // Then
+        assertThat(restored).isNull()
+        verify(ordinary, times(1))
+            .installFlagsAndContext(any(), eq(verifiedFlags), anyOrNull(), any(), anyOrNull())
     }
 
     private fun proof() = VerifiedResponse(
