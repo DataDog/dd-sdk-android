@@ -2608,8 +2608,6 @@ internal class ProfilingFeatureTest {
         testedFeature.quotaChecker = mockQuotaChecker
     }
 
-    // Collects withContext callbacks instead of running them, as the production context executor
-    // runs them asynchronously.
     private fun createFeatureWithProcessLifecycleMonitor() = ProfilingFeature(
         mockSdkCore,
         fakeConfiguration,
@@ -2623,6 +2621,8 @@ internal class ProfilingFeatureTest {
         on { getSharedPreferences(any(), any()) } doReturn mockSharedPreferences
     }
 
+    // Collects withContext callbacks instead of running them, as the production context executor
+    // runs them asynchronously.
     private fun deferWithContextCallbacks(): List<(DatadogContext) -> Unit> {
         val callbacks = mutableListOf<(DatadogContext) -> Unit>()
         whenever(mockProfilingFeatureScope.withContext(any(), any())) doAnswer {

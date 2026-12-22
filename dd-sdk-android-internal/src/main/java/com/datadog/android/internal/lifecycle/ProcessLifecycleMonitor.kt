@@ -21,10 +21,12 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Monitors the app process lifecycle by tracking [android.app.Activity] starts and stops,
  * and delivers single process-level [Callback] events when the app enters or leaves the foreground.
  *
- * There is one monitor per process, shared by all SDK instances, because activities belong to the
- * process and not to an SDK instance. [com.datadog.android.rum.DdRumContentProvider] installs it
+ * There is one state tracker per process, shared by all SDK instances, because activities belong to
+ * the process and not to an SDK instance. [com.datadog.android.rum.DdRumContentProvider] installs it
  * before `Application.onCreate()`, so it observes every activity from the first one. A [Callback]
  * added later first receives the events that bring it to the current state of the process.
+ * Each callback has its own Android lifecycle registration, so delivery keeps its registration order
+ * relative to application callbacks and tracking strategies.
  *
  * When nothing installed the monitor that early (in a secondary process, or when the provider is
  * removed from the manifest), it cannot know about the activities started before it was installed.
@@ -32,7 +34,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  * once no activity is started.
  */
 class ProcessLifecycleMonitor internal constructor(
-    private val runOnMainThread: (Runnable) -> Unit
+    private val application: Application,
+    private val postOnMainThread: (Runnable) -> Unit,
+    private val isOnMainThread: () -> Boolean
 ) : Application.ActivityLifecycleCallbacks {
 
     private val subscriptions = CopyOnWriteArrayList<Subscription>()
@@ -50,17 +54,27 @@ class ProcessLifecycleMonitor internal constructor(
      */
     @AnyThread
     fun addCallback(callback: Callback) {
-        val subscription = Subscription(callback)
+        val key = Any()
+        val subscription = Subscription(callback, key)
         subscriptions.add(subscription)
-        runOnMainThread(
-            Runnable {
-                // the callback can be removed before this runs
-                if (subscriptions.contains(subscription)) {
-                    @Suppress("ThreadSafety") // run on the main thread
-                    deliverState(subscription)
-                }
+        application.registerActivityLifecycleCallbacks(subscription)
+        // Removal can race registration. A removed subscription must not remain registered on the app.
+        if (!subscriptions.contains(subscription)) {
+            application.unregisterActivityLifecycleCallbacks(subscription)
+        }
+        val replay = Runnable {
+            // A queued replay must not retain a removed subscription and its callback.
+            subscriptions.firstOrNull { it.key === key }?.let {
+                @Suppress("ThreadSafety") // run on the main thread
+                deliverState(it)
             }
-        )
+        }
+        if (isOnMainThread()) {
+            replay.run()
+        }
+        // A subscription added during dispatch is absent from Android's current callback snapshot.
+        // Reconcile after dispatch as well, in case the tracker had not seen that event at registration.
+        postOnMainThread(replay)
     }
 
     /**
@@ -70,7 +84,10 @@ class ProcessLifecycleMonitor internal constructor(
      */
     @AnyThread
     fun removeCallback(callback: Callback) {
-        subscriptions.firstOrNull { it.callback === callback }?.let { subscriptions.remove(it) }
+        subscriptions.firstOrNull { it.callback === callback }?.let {
+            subscriptions.remove(it)
+            application.unregisterActivityLifecycleCallbacks(it)
+        }
     }
 
     /** @inheritDoc */
@@ -81,7 +98,7 @@ class ProcessLifecycleMonitor internal constructor(
             resumedActivityCount--
         }
         if (resumedActivityCount == 0 && state == State.RESUMED) {
-            moveTo(State.STARTED)
+            state = State.STARTED
         }
     }
 
@@ -90,7 +107,7 @@ class ProcessLifecycleMonitor internal constructor(
     override fun onActivityStarted(activity: Activity) {
         startedActivityCount++
         if (state == State.STOPPED) {
-            moveTo(State.STARTED)
+            state = State.STARTED
         }
     }
 
@@ -114,7 +131,7 @@ class ProcessLifecycleMonitor internal constructor(
             startedActivityCount--
         }
         if (startedActivityCount == 0 && state == State.STARTED) {
-            moveTo(State.STOPPED)
+            state = State.STOPPED
         }
     }
 
@@ -129,14 +146,8 @@ class ProcessLifecycleMonitor internal constructor(
     override fun onActivityResumed(activity: Activity) {
         resumedActivityCount++
         if (state != State.RESUMED) {
-            moveTo(State.RESUMED)
+            state = State.RESUMED
         }
-    }
-
-    @MainThread
-    private fun moveTo(newState: State) {
-        state = newState
-        subscriptions.forEach { deliverState(it) }
     }
 
     @MainThread
@@ -191,9 +202,34 @@ class ProcessLifecycleMonitor internal constructor(
         RESUMED
     }
 
-    private class Subscription(val callback: Callback) {
-        // the last state delivered to the callback, only accessed on the main thread
+    private inner class Subscription(val callback: Callback, val key: Any) : Application.ActivityLifecycleCallbacks {
+        // The last state delivered to the callback, only accessed on the main thread.
         var state: State = State.STOPPED
+
+        @MainThread
+        override fun onActivityStarted(activity: Activity) = deliverCurrentState()
+
+        @MainThread
+        override fun onActivityResumed(activity: Activity) = deliverCurrentState()
+
+        @MainThread
+        override fun onActivityPaused(activity: Activity) = deliverCurrentState()
+
+        @MainThread
+        override fun onActivityStopped(activity: Activity) = deliverCurrentState()
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+        override fun onActivityDestroyed(activity: Activity) = Unit
+
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+        @MainThread
+        private fun deliverCurrentState() {
+            if (subscriptions.contains(this)) {
+                deliverState(this)
+            }
+        }
     }
 
     /**
@@ -214,18 +250,14 @@ class ProcessLifecycleMonitor internal constructor(
         @AnyThread
         fun install(application: Application): ProcessLifecycleMonitor {
             return synchronized(this) {
-                installedMonitor ?: ProcessLifecycleMonitor(runOnMainThread = { runOrPostOnMainThread(it) }).also {
+                installedMonitor ?: ProcessLifecycleMonitor(
+                    application,
+                    postOnMainThread = { mainHandler.post(it) },
+                    isOnMainThread = { isMainThread() }
+                ).also {
                     application.registerActivityLifecycleCallbacks(it)
                     installedMonitor = it
                 }
-            }
-        }
-
-        private fun runOrPostOnMainThread(runnable: Runnable) {
-            if (isMainThread()) {
-                runnable.run()
-            } else {
-                mainHandler.post(runnable)
             }
         }
 

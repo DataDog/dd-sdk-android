@@ -216,7 +216,6 @@ datadog:
       - "java.util.concurrent.CopyOnWriteArrayList.constructor()"
       - "java.util.concurrent.CopyOnWriteArrayList.contains(com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor.Subscription?)"
       - "java.util.concurrent.CopyOnWriteArrayList.firstOrNull(kotlin.Function1)"
-      - "java.util.concurrent.CopyOnWriteArrayList.forEach(kotlin.Function1)"
       - "java.util.concurrent.CopyOnWriteArrayList.remove(com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor.Subscription?)"
       - "java.util.concurrent.CopyOnWriteArraySet.add(android.util.Printer?)"
       - "java.util.concurrent.CopyOnWriteArraySet.add(kotlin.Any?)"
