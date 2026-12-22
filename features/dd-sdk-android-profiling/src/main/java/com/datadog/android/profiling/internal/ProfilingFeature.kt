@@ -254,6 +254,11 @@ internal class ProfilingFeature(
                 }
             }
 
+            is ProfilerEvent.RumMemoryWarningEvent -> {
+                // TODO RUM-21017 Wire RumMemoryWarningEvent into pendingTriggerProfiles as the
+                // gating event for memory profiling.
+            }
+
             else -> sdkCore.internalLogger.log(
                 InternalLogger.Level.WARN,
                 InternalLogger.Target.MAINTAINER,
@@ -489,6 +494,7 @@ internal class ProfilingFeature(
 
                         // OOM matches are persisted by PendingTriggerProfileStorage and written on the next launch.
                         is ProfilerEvent.RumOomErrorEvent,
+                        is ProfilerEvent.RumMemoryWarningEvent,
                         ProfilerEvent.TTIDNotTracked,
                         is ProfilerEvent.RumLongTaskEvent,
                         is ProfilerEvent.RumVitalEvent -> Unit

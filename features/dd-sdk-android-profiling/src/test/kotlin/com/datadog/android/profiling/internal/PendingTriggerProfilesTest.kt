@@ -481,6 +481,33 @@ internal class PendingTriggerProfilesTest {
         assertThat(matched.first().first.resultFilePath).isEqualTo(newFile.absolutePath)
     }
 
+    @Test
+    fun `M reject event without matching or persisting W setRumGatingEvent {RumMemoryWarningEvent}`(
+        @Forgery fakeMemoryWarningEvent: ProfilerEvent.RumMemoryWarningEvent
+    ) {
+        // Given
+        val matched = mutableListOf<Pair<PerfettoResult, ProfilerEvent>>()
+        val buffer = testedHeapHistogramBuffer(onMatch = { c, s -> matched.add(c to s) })
+        val pendingResult = perfettoResult(
+            now,
+            "/tmp/trace.proto",
+            startReason = ProfilingStartReason.OUT_OF_MEMORY
+        )
+        buffer.setProfilingResult(pendingResult)
+
+        // When
+        buffer.setRumGatingEvent(fakeMemoryWarningEvent)
+
+        // Then
+        assertThat(matched).isEmpty()
+        verify(mockSharedPreferencesStorage, never()).putString(
+            eq(ProfilingStorage.KEY_PENDING_OOM_GATING_EVENT),
+            any(),
+            any()
+        )
+        assertThat(buffer.clear()).isEqualTo(pendingResult)
+    }
+
     // endregion
 
     // region Tests fixtures

@@ -8,6 +8,7 @@ package com.datadog.android.profiling.forge
 
 import com.datadog.android.internal.tests.elmyr.ProfilerEventRumAnrEventForgeryFactory
 import com.datadog.android.internal.tests.elmyr.ProfilerEventRumLongTaskEventForgeryFactory
+import com.datadog.android.internal.tests.elmyr.ProfilerEventRumMemoryWarningEventForgeryFactory
 import com.datadog.android.internal.tests.elmyr.ProfilerEventRumOomErrorEventForgeryFactory
 import com.datadog.android.internal.tests.elmyr.ProfilerEventRumVitalEventFactory
 import com.datadog.android.internal.tests.elmyr.ProfilingAnrDetectedEventForgeryFactory
@@ -30,6 +31,7 @@ class Configurator : BaseConfigurator() {
         forge.addFactory(ProfilerEventRumLongTaskEventForgeryFactory())
         forge.addFactory(ProfilerEventRumAnrEventForgeryFactory())
         forge.addFactory(ProfilerEventRumOomErrorEventForgeryFactory())
+        forge.addFactory(ProfilerEventRumMemoryWarningEventForgeryFactory())
         forge.addFactory(ProfilingRumContextFactory())
         forge.addFactory(ProfilingAnrDetectedEventForgeryFactory())
         forge.addFactory(StackTraceElementForgeryFactory())

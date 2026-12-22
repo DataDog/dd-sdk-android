@@ -4460,6 +4460,145 @@ internal class RumViewScopeTest {
     }
 
     @Test
+    fun `M send RumMemoryWarningEvent to profiling W handleEvent(AddError) {non-fatal Memory Warning}`(
+        @StringForgery fakeMessage: String,
+        @Forgery fakeSource: RumErrorSource,
+        forge: Forge
+    ) {
+        // Given
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message = fakeMessage,
+            source = fakeSource,
+            throwable = null,
+            stacktrace = null,
+            isFatal = false,
+            eventTime = fakeEventTime,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            category = ErrorEvent.Category.MEMORY_WARNING
+        )
+        val expectedTimestampMs = resolveExpectedTimestamp(fakeEvent.eventTime.timestamp)
+
+        // When
+        testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        val errorEventCaptor = argumentCaptor<ErrorEvent>()
+        verify(mockWriter).write(eq(mockEventBatchWriter), errorEventCaptor.capture(), eq(EventType.DEFAULT))
+        val writtenErrorEvent = errorEventCaptor.firstValue
+        assertThat(writtenErrorEvent.dd.profiling).isNull()
+        argumentCaptor<ProfilerEvent.RumMemoryWarningEvent> {
+            verify(mockProfilingFeatureScope).sendEvent(capture())
+            assertThat(firstValue.id).isEqualTo(writtenErrorEvent.error.id)
+            assertThat(firstValue.timestampMs).isEqualTo(expectedTimestampMs)
+            assertThat(firstValue.rumContext).isEqualTo(
+                ProfilingRumContext(
+                    applicationId = fakeParentContext.applicationId,
+                    sessionId = fakeParentContext.sessionId,
+                    viewId = testedScope.viewId,
+                    viewName = fakeKey.name
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `M not send RumMemoryWarningEvent to profiling W handleEvent(AddError) {Memory Warning, write fails}`(
+        @StringForgery fakeMessage: String,
+        @Forgery fakeSource: RumErrorSource,
+        forge: Forge
+    ) {
+        // Given
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message = fakeMessage,
+            source = fakeSource,
+            throwable = null,
+            stacktrace = null,
+            isFatal = false,
+            eventTime = fakeEventTime,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            category = ErrorEvent.Category.MEMORY_WARNING
+        )
+        whenever(mockWriter.write(eq(mockEventBatchWriter), any(), eq(EventType.DEFAULT))) doReturn false
+
+        // When
+        testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        verify(mockWriter).write(eq(mockEventBatchWriter), any(), eq(EventType.DEFAULT))
+        verify(mockProfilingFeatureScope, never()).sendEvent(isA<ProfilerEvent.RumMemoryWarningEvent>())
+    }
+
+    @Test
+    fun `M not send RumMemoryWarningEvent to profiling W handleEvent(AddError) {Memory Warning, session not tracked}`(
+        @StringForgery fakeMessage: String,
+        @Forgery fakeSource: RumErrorSource,
+        forge: Forge
+    ) {
+        // Given
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message = fakeMessage,
+            source = fakeSource,
+            throwable = null,
+            stacktrace = null,
+            isFatal = false,
+            eventTime = fakeEventTime,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            category = ErrorEvent.Category.MEMORY_WARNING
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, NoOpDataWriter())
+
+        // Then
+        verify(mockProfilingFeatureScope, never()).sendEvent(isA<ProfilerEvent.RumMemoryWarningEvent>())
+    }
+
+    @Test
+    fun `M not send RumMemoryWarningEvent to profiling W handleEvent(AddError) {non-fatal, not Memory Warning}`(
+        @StringForgery fakeMessage: String,
+        @Forgery fakeSource: RumErrorSource,
+        @StringForgery fakeStacktrace: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeCategory = forge.aNullable {
+            anElementFrom(
+                ErrorEvent.Category.ANR,
+                ErrorEvent.Category.EXCEPTION,
+                ErrorEvent.Category.WATCHDOG_TERMINATION
+            )
+        }
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message = fakeMessage,
+            source = fakeSource,
+            throwable = RuntimeException("not a memory warning"),
+            stacktrace = fakeStacktrace,
+            isFatal = false,
+            eventTime = fakeEventTime,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            category = fakeCategory
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        verify(mockProfilingFeatureScope, never()).sendEvent(isA<ProfilerEvent.RumMemoryWarningEvent>())
+    }
+
+    @Test
     fun `M not send RumAnrEvent to profiling W handleEvent(AddError) {ANRException, session not tracked}`(
         @StringForgery message: String,
         @Forgery source: RumErrorSource,

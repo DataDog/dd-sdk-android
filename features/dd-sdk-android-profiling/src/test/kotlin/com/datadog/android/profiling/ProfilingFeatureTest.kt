@@ -2865,6 +2865,92 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
+    fun `M ignore event without warning or forwarding W onReceive() {RumMemoryWarningEvent}`(
+        @Forgery fakeMemoryWarningEvent: ProfilerEvent.RumMemoryWarningEvent
+    ) {
+        // Given
+        whenever(mockProfiler.isOomTriggerRegistered) doReturn true
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        testedFeature.onInitialize(mockContext)
+        testedFeature.pendingTriggerProfiles = mockPendingTriggerProfiles
+        clearInvocations(mockInternalLogger, mockSharedPreferencesStorage, mockProfiler)
+
+        // When
+        testedFeature.onReceive(fakeMemoryWarningEvent)
+
+        // Then
+        verifyNoInteractions(mockPendingTriggerProfiles)
+        verifyNoInteractions(mockSharedPreferencesStorage)
+        verifyNoInteractions(mockInternalLogger)
+        verifyNoInteractions(mockProfiler)
+    }
+
+    @Test
+    fun `M not affect active launch profiling W onReceive() {RumMemoryWarningEvent}`(
+        @Forgery fakeMemoryWarningEvent: ProfilerEvent.RumMemoryWarningEvent
+    ) {
+        // Given
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn true
+        testedFeature.onInitialize(mockContext)
+        testedFeature.pendingTriggerProfiles = mockPendingTriggerProfiles
+
+        // When
+        testedFeature.onReceive(fakeMemoryWarningEvent)
+
+        // Then
+        assertThat(testedFeature.pendingRumEvents.pendingLongTasks).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingAnrEvents).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingVitalEvents).isEmpty()
+        verifyNoInteractions(mockPendingTriggerProfiles)
+        verify(mockProfiler, never()).stop()
+    }
+
+    @Test
+    fun `M not affect active continuous profiling W onReceive() {RumMemoryWarningEvent}`(
+        @Forgery fakeMemoryWarningEvent: ProfilerEvent.RumMemoryWarningEvent,
+        @Forgery fakeSessionId: UUID
+    ) {
+        // Given
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn true
+        val callbackCaptor = argumentCaptor<ProfilerCallback>()
+        testedFeature.onInitialize(mockContext)
+        verify(mockProfiler).registerProfilingCallback(
+            eq(mockContext),
+            callbackCaptor.capture()
+        )
+        testedFeature.onReceive(fakeTTID)
+        callbackCaptor.firstValue.onSuccess(
+            PerfettoResult(
+                start = 0L,
+                startReason = ProfilingStartReason.APPLICATION_LAUNCH,
+                end = 1L,
+                resultFilePath = "/fake",
+                profileTypes = listOf(ProfileType.STACK_SAMPLING),
+                bootNtpOffsetNs = fakeBootNtpOffsetNs
+            )
+        )
+        testedFeature.dispatchRumSession(fakeSessionId.toString(), 100f)
+        testedFeature.simulateQuotaAllowed()
+        val runnableCaptor = argumentCaptor<Runnable>()
+        verify(mockSchedulerExecutor).schedule(runnableCaptor.capture(), any(), any())
+        runnableCaptor.firstValue.run()
+        testedFeature.pendingTriggerProfiles = mockPendingTriggerProfiles
+        clearInvocations(mockProfiler)
+
+        // When
+        testedFeature.onReceive(fakeMemoryWarningEvent)
+
+        // Then
+        assertThat(testedFeature.pendingRumEvents.pendingLongTasks).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingAnrEvents).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingVitalEvents).isEmpty()
+        verifyNoInteractions(mockPendingTriggerProfiles)
+        verifyNoInteractions(mockProfiler)
+    }
+
+    @Test
     fun `M clear persisted gating event W onOutOfMemoryDetected() {matched in-process}`(
         @Forgery fakePerfettoResult: PerfettoResult,
         @Forgery fakeOomEvent: ProfilerEvent.RumOomErrorEvent,
