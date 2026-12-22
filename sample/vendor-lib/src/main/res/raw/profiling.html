@@ -59,6 +59,7 @@
 
           if (!window.DD_RUM) {
             displayError('Failed to load Datadog Browser RUM SDK from CDN.')
+            window.addEventListener('online', () => location.reload(), { once: true })
             return
           }
 
