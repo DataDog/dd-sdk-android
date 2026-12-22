@@ -8,10 +8,13 @@ package com.datadog.android.sessionreplay.internal.composition.mapper
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.view.View
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.sessionreplay.internal.composition.ViewTransform
+import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.utils.verifyLog
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -242,6 +245,35 @@ internal class RasterizerBitmapTest {
                 val (width, height) = fakeSizes.single()
                 assertThat(PixelCaptureEligibility.exceedsRasterBudget(width, height)).isFalse()
                 verify(canvases.constructed().single()).scale(width / 1080f, height / 7200f)
+            }
+        }
+    }
+
+    @Test
+    fun `M scale before placing the transform W rasterize() { transformed bounds over the budget }`() {
+        // Given
+        val mockView = drawnView(100, 40)
+        val fakeTransform = ViewTransform(FloatArray(9), GlobalBounds(30, 60, 1080, 7200))
+        val testedRasterizer = DefaultViewRasterizer(mockInternalLogger)
+        val fakeSizes = mutableListOf<Pair<Int, Int>>()
+
+        mockStatic(Bitmap::class.java).use { factory ->
+            factory.`when`<Bitmap> { Bitmap.createBitmap(any<Int>(), any<Int>(), any<Bitmap.Config>()) }
+                .thenAnswer { fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1); mockBitmap }
+            mockConstruction(Matrix::class.java).use {
+                mockConstruction(Canvas::class.java).use { canvases ->
+                    // When
+                    testedRasterizer.rasterize(mockView, fakeTransform, true)
+
+                    // Then
+                    val (width, height) = fakeSizes.single()
+                    assertThat(PixelCaptureEligibility.exceedsRasterBudget(width, height)).isFalse()
+                    val mockCanvas = canvases.constructed().single()
+                    inOrder(mockCanvas) {
+                        verify(mockCanvas).scale(width / 1080f, height / 7200f)
+                        verify(mockCanvas).translate(-30f, -60f)
+                    }
+                }
             }
         }
     }

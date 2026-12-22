@@ -68,7 +68,8 @@ internal class DefaultCompositionPipelineFactory(
                 internalLogger = sdkCore.internalLogger,
                 compositionHostDecomposer = compositionHostDecomposer,
                 textAndInputPrivacy = textAndInputPrivacy,
-                rootImagePrivacy = imagePrivacy
+                rootImagePrivacy = imagePrivacy,
+                pixelCapture = ViewPixelCapture(sdkCore.internalLogger, canMaskText = textDetector != null)
             ),
             touchPrivacyManager = touchPrivacyManager
         )
