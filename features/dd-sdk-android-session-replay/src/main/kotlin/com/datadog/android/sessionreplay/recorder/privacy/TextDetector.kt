@@ -32,7 +32,7 @@ import java.util.concurrent.ScheduledExecutorService
  * annotation's own contract warns against applying it to interfaces (implementers would be flagged
  * as internal as a whole).
  */
-fun interface TextDetector {
+interface TextDetector {
 
     /**
      * Finds every visible text region in [bitmap]. [onComplete] must be invoked exactly once, on

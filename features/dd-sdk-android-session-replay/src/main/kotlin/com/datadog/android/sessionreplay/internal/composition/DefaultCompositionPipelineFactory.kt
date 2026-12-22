@@ -117,26 +117,26 @@ internal class DefaultCompositionPipelineFactory(
             executorService = sdkCore.createScheduledExecutorService(EXPIRY_EXECUTOR_NAME),
             internalLogger = internalLogger
         )
-        // Detection blocks while it makes the recognizer, so it cannot share the expiry scheduler. Its
-        // executor belongs to this pipeline, which shuts it down when it stops.
-        val textDetectionExecutor = textDetector?.let {
-            sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
-        }
-        val pipelineTextDetector = bindTextDetector(textDetector, textDetectionExecutor, internalLogger)
-        if (pipelineTextDetector == null) textDetectionExecutor?.shutdown()
+        // Inference must not delay expiry tasks. This pipeline owns the detector's executor.
+        val (boundTextDetector, textDetectionExecutor) = textDetector?.let { configuredDetector ->
+            val executor = sdkCore.createScheduledExecutorService(TEXT_DETECTION_EXECUTOR_NAME)
+            bindTextDetector(configuredDetector, executor, internalLogger)?.let { boundDetector ->
+                boundDetector to executor
+            }
+        } ?: (null to null)
         val orchestrator = SnapshotCaptureOrchestrator(
             producer = snapshotProducerFactory(windowSource, rumContextProvider),
             processor = ChainedCapturedSnapshotProcessor(
                 ExecutorCapturedSnapshotProcessor(constructionExecutor, internalLogger),
                 PixelFallbackSnapshotProcessor(
                     resourceResolver = resourceResolverBundle.resourceResolver,
-                    textDetector = pipelineTextDetector,
+                    textDetector = boundTextDetector,
                     internalLogger = internalLogger,
                     detectionTimeoutScheduler = expiryScheduler
                 )
             ),
             consumer = completionQueue,
-            timeProvider = CaptureTimeProvider { sdkCore.timeProvider.getDeviceElapsedTimeNanos() },
+            timeProvider = { sdkCore.timeProvider.getDeviceElapsedTimeNanos() },
             captureScheduler = HandlerCaptureTaskScheduler(),
             mainThreadExecutor = HandlerCaptureMainThreadExecutor(),
             expiryScheduler = expiryScheduler,
@@ -146,7 +146,7 @@ internal class DefaultCompositionPipelineFactory(
         )
         val interceptor = CompositionViewOnDrawInterceptor(
             windowSource = windowSource,
-            onWindowsChanged = CompositionChangeListener { orchestrator.requestCapture() },
+            onWindowsChanged = { orchestrator.requestCapture() },
             internalLogger = internalLogger
         )
         val touchInterceptor = CompositionWindowTouchInterceptor(
@@ -172,29 +172,22 @@ internal class DefaultCompositionPipelineFactory(
             internalLogger = internalLogger,
             resourceResolver = resourceResolverBundle.resourceResolver,
             resourceDataQueueHandler = resourceResolverBundle.dataQueueHandler,
-            textDetector = pipelineTextDetector,
-            textDetectionExecutor = if (pipelineTextDetector != null) textDetectionExecutor else null
+            textDetector = boundTextDetector,
+            textDetectionExecutor = textDetectionExecutor
         )
     }
 
-    // The detector is optional third-party code: one that cannot be bound leaves the captures that need it
-    // failing closed, and does not break the pipeline.
-    @Suppress("TooGenericExceptionCaught")
+    // Binding crosses the optional SDK artifact boundary; incompatible implementations fail closed.
     private fun bindTextDetector(
-        detector: TextDetector?,
-        executor: ScheduledExecutorService?,
+        detector: TextDetector,
+        executor: ScheduledExecutorService,
         internalLogger: InternalLogger
-    ): TextDetector? {
-        if (detector == null || executor == null) return null
-        return try {
-            detector.withExecutor(executor, internalLogger, sdkCore.timeProvider)
-        } catch (e: Exception) {
-            logBindFailure(internalLogger, e)
-            null
-        } catch (e: LinkageError) {
-            logBindFailure(internalLogger, e)
-            null
-        }
+    ): TextDetector? = try {
+        detector.withExecutor(executor, internalLogger, sdkCore.timeProvider)
+    } catch (e: LinkageError) {
+        executor.shutdown()
+        logBindFailure(internalLogger, e)
+        null
     }
 
     private fun logBindFailure(internalLogger: InternalLogger, error: Throwable) {

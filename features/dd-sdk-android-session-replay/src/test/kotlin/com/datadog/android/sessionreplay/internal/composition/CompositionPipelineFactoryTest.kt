@@ -354,10 +354,10 @@ internal class CompositionPipelineFactoryTest {
     }
 
     @Test
-    fun `M shut down the detection executor and log W create { binding fails }`() {
+    fun `M shut down the detection executor and log W create { binding has a linkage failure }`() {
         // Given
         whenever(mockTextDetector.withExecutor(any(), any(), any()))
-            .thenThrow(IllegalStateException())
+            .thenThrow(NoClassDefFoundError())
         val testedFactory = createFactory(dynamicOptimizationEnabled = false, textDetector = mockTextDetector)
 
         // When
@@ -369,7 +369,7 @@ internal class CompositionPipelineFactoryTest {
             InternalLogger.Level.WARN,
             InternalLogger.Target.MAINTAINER,
             DefaultCompositionPipelineFactory.TEXT_DETECTOR_BIND_FAILED_MESSAGE,
-            throwableClass = IllegalStateException::class.java,
+            throwableClass = NoClassDefFoundError::class.java,
             onlyOnce = true
         )
         verify(mockTextDetectionExecutor).shutdown()

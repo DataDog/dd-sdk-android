@@ -100,7 +100,7 @@ internal class DbTextDetector(
             true
         }
 
-    private fun post(task: () -> Unit) {
+    private fun post(task: Runnable) {
         @Suppress("UnsafeThirdPartyFunctionCall") // Non-null task; SDK shutdown follows serialized release.
         executor.execute(task)
     }
