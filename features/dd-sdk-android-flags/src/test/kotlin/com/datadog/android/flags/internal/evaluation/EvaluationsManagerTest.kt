@@ -3663,6 +3663,77 @@ internal class EvaluationsManagerTest {
         assertThat(ageScheduler.delays).contains(300_000L)
     }
 
+    @Test
+    fun `M report the live expiry W queued success delivered after the proof expired {required}`(
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given: a verified response installs, and its success callback waits on the callback executor
+        val verifiedAt = 1_800_000_000L
+        val proof = VerifiedResponse(
+            scope = "scope",
+            verifiedAt = verifiedAt,
+            issuedAt = verifiedAt,
+            expiresAt = verifiedAt + 300,
+            responseHeaders = emptyMap(),
+            anchorId = "anchor",
+            verifiedEffectiveAt = verifiedAt,
+            verifiedElapsedMs = 0L
+        )
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(
+            ResponseSigningMode.REQUIRED,
+            expireVerifiedFlags = true
+        )
+        whenever(mockSigning.begin(any())) doReturn 1L
+        whenever(mockSigning.admit(eq(1L), any())) doAnswer {
+            it.getArgument<() -> Unit>(1).invoke()
+            true
+        }
+        whenever(mockSigning.isIdentityCurrent()) doReturn true
+        whenever(mockSigning.now()) doReturn verifiedAt
+        whenever(mockSigning.expiryNow(any())) doReturn verifiedAt
+        whenever(
+            mockAssignmentsDownloader.readSignedPrecomputedFlags(any(), any(), any(), anyOrNull(), eq(1L), any())
+        ) doReturn SignedAssignmentsResponse("response", proof)
+        whenever(mockPrecomputeMapper.map(eq("response"), anyOrNull())) doReturn PrecomputedAssignments(emptyMap())
+        whenever(
+            mockFlagsRepository.installSignedFlagsAndContext(any(), any(), anyOrNull(), anyOrNull(), any(), anyOrNull())
+        ) doReturn FlagsInstallation { onInstalled -> onInstalled() }
+        val queuedCallbacks = mutableListOf<Runnable>()
+        val manager = EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            initializationTimeoutMs = null, initializationTimeoutScheduler = RecordingScheduler(),
+            signing = mockSigning, experimentationOptOut = ExperimentationOptOut(),
+            callbackExecutor = { queuedCallbacks += it }
+        )
+        var succeeded = false
+        val failures = mutableListOf<Throwable>()
+        manager.updateEvaluationsForContext(
+            EvaluationContext("subject"),
+            object : EvaluationContextCallback {
+                override fun onSuccess() {
+                    succeeded = true
+                }
+
+                override fun onFailure(error: Throwable) {
+                    failures += error
+                }
+            }
+        )
+
+        // When: the proof expires before the queued success runs
+        whenever(mockSigning.now()) doReturn proof.expiresAt
+        whenever(mockSigning.expiryNow(any())) doReturn proof.expiresAt
+        queuedCallbacks.forEach { it.run() }
+
+        // Then: the callback reports the live expiry, not the success that was queued
+        assertThat(succeeded).isFalse()
+        val failure = failures.single()
+        assertThat(failure).isInstanceOf(FlagsResponseSigningException::class.java)
+        assertThat((failure as FlagsResponseSigningException).reason)
+            .isEqualTo(ResponseSigningFailureReason.EXPIRED_PROOF)
+    }
+
     private class RecordingScheduler : InitializationTimeoutScheduler {
         val delays = mutableListOf<Long>()
         val actions = mutableListOf<() -> Unit>()
