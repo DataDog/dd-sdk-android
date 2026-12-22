@@ -173,7 +173,7 @@ The client requests new flags only when you call `setEvaluationContext`. It does
 
 #### Reuse recent flags without a request
 
-By default, the client requests flags at each `setEvaluationContext` call. Set `refetchAfter` (in milliseconds, default `0`) to use flags that the client already has for the same context until they reach that age. The client checks the flags in memory, or the flags in the local cache when the app starts. If they are younger than `refetchAfter`, the client uses them and sends no request. Apps that start often, or that set the same context again, send fewer flag requests.
+By default, the client requests flags at each `setEvaluationContext` call. Set `refetchAfter` (in milliseconds) to use flags that the client already has for the same context until they reach that age. The default, `0`, always sends a request, and the SDK treats a negative value as 0. The client checks the flags in memory or, after the app starts, the flags loaded from the local cache. If they are younger than `refetchAfter`, the client uses them and sends no request. Apps that start often, or that set the same context again, send fewer flag requests.
 
 ```kotlin
 val flagsConfig = FlagsConfiguration.Builder()
@@ -185,17 +185,17 @@ val flagsConfig = FlagsConfiguration.Builder()
 
 `refetchAfter` rules:
 
-- The age counts from the time the SDK sent the request for the flags.
-- The client checks the age only when you call `setEvaluationContext`. It does not request flags on a timer. Until the stored flags reach `refetchAfter`, a call with the same context does not refresh them. Flag changes on the server reach the app at the first call after that.
-- The context must be equal to the context of the stored flags.
-- The client token, the `env` and the flags endpoint must be the same as for the request of the stored flags. After a change, the client sends a request.
-- Reused flags give the state `FlagsClientState.Ready`, and the `setEvaluationContext` callback receives `onSuccess`. Flags from the local cache keep the reason `ResolutionReason.CACHED`.
+- The age counts from the time the client sent the request for the flags.
+- The client checks the age only when you call `setEvaluationContext`. It does not request flags on a timer. Until the stored flags reach `refetchAfter`, a call with the same context does not refresh them. Flag changes on the server reach the app at the first `setEvaluationContext` call after the stored flags reach `refetchAfter`.
+- The client reuses stored flags only when the new context is equal to the context of the stored flags.
+- The client reuses stored flags only when the client token, the `env` and the flags endpoint are the same as for the request of the stored flags. After a change, the client sends a request.
+- When the client reuses flags, the state changes to `FlagsClientState.Ready`, and the `setEvaluationContext` callback receives `onSuccess`. Flags from the local cache keep the reason `ResolutionReason.CACHED`.
 - The client requests flags when the stored flags have no request time, or a request time in the future.
-- The client requests flags when the stored flags are past `staleAfter` or `expireAfter`. Set `refetchAfter` less than both limits. If it is not less, the SDK logs a warning.
-- `Long.MAX_VALUE` reuses stored flags until they reach `staleAfter` or `expireAfter`. Without these limits, the client never requests flags again for the same context, and the SDK logs a warning.
+- The client requests flags when the stored flags are past `staleAfter` or `expireAfter`. Set `refetchAfter` to a value less than both limits. Otherwise, the SDK logs a warning.
+- With `Long.MAX_VALUE`, the client reuses stored flags until they reach `staleAfter` or `expireAfter`. If neither limit is set, the client never requests flags again for the same context, and the SDK logs a warning.
 - Before it sends a request, the client waits for the local cache for at most 100 ms. If the cache does not load in that time, the client sends the request.
-- A context with an assignment token always sends a request. Flags received with an assignment token are not reused. After an authorization rejection, stored flags are not reused until the client receives new flags. This includes flags that the local cache loads after the rejection.
-- The local cache of an earlier SDK version does not record the assignment token or the backend configuration of its flags, so the client does not reuse it.
+- The client always sends a request for a context with an assignment token. The client does not reuse flags received with an assignment token. After an authorization rejection, the client does not reuse stored flags until it receives new flags. This includes flags that the local cache loads after the rejection.
+- The local cache of an earlier SDK version does not record whether its flags were received with an assignment token, or the backend configuration of its flags, so the client does not reuse those flags.
 
 ## Use the Feature Flags SDK
 
