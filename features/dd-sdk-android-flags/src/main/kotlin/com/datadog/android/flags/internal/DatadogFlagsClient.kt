@@ -19,6 +19,12 @@ import com.datadog.android.flags._FlagsInternalProxy
 import com.datadog.android.flags.internal.aggregation.EvaluationPrivacy
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKey
 import com.datadog.android.flags.internal.aggregation.EvaluationTargetingKeyCache
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugField
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
+import com.datadog.android.flags.internal.diagnostics.NoOpFlagsDebugLogger
+import com.datadog.android.flags.internal.diagnostics.debugFields
+import com.datadog.android.flags.internal.diagnostics.debugName
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
@@ -59,6 +65,7 @@ import org.json.JSONObject
  * @param experimentationOptOut validates the requested context before assignment resolution
  * @param assignmentAuthorization prevents resolving retained assignments for another authorized subject
  * @param trackExposures false to treat evaluations of this client as non-exposures, without recording them
+ * @param debugLogger writes the context updates, evaluations and tracking decisions as debug records
  */
 @Suppress("TooManyFunctions", "LargeClass") // All functions are necessary for flag evaluation lifecycle
 internal class DatadogFlagsClient(
@@ -74,8 +81,11 @@ internal class DatadogFlagsClient(
     internal val experimentationOptOut: ExperimentationOptOut,
     private val assignmentAuthorization: AssignmentAuthorization =
         AssignmentAuthorization(null, experimentationOptOut.stateLock),
-    private val trackExposures: Boolean = true
+    private val trackExposures: Boolean = true,
+    private val debugLogger: FlagsDebugLogger = NoOpFlagsDebugLogger()
 ) : FlagsClient {
+
+    private val evaluationDebugLogger = debugLogger.child(FlagsDebugEvent.COMPONENT_EVALUATION)
 
     private val replayTargetingKeyCache = EvaluationTargetingKeyCache()
     private val requestedTargetingKeyCache = EvaluationTargetingKeyCache()
@@ -138,6 +148,13 @@ internal class DatadogFlagsClient(
         telemetryOptedOut: Boolean?
     ) {
         val snapshotContext = context.copy(attributes = context.attributes.toMap())
+        debugLogger.event(FlagsDebugEvent.CONTEXT_RECEIVED) {
+            mapOf(
+                FlagsDebugField.CONTEXT to snapshotContext.debugFields(),
+                "assignmentCredentialPresent" to
+                    (snapshotContext.attributes[AssignmentAuthorization.ATTRIBUTE] != null)
+            )
+        }
         if (!evaluationTelemetryOptOutParameterEnabled) {
             evaluationsManager.updateEvaluationsForContext(snapshotContext, callback)
             return
@@ -170,7 +187,12 @@ internal class DatadogFlagsClient(
 
     internal fun checkServedFlags() = evaluationsManager.checkServedFlags()
 
-    internal fun stop() = evaluationsManager.stop()
+    internal fun stop() {
+        evaluationsManager.stop()
+        debugLogger.event(FlagsDebugEvent.SHUTDOWN_COMPLETED) {
+            mapOf(FlagsDebugField.STATE to state.getCurrentState().debugName())
+        }
+    }
 
     private fun isSubjectOptedOut(subject: String?): Boolean =
         evaluationTelemetryOptOut ||
@@ -263,7 +285,7 @@ internal class DatadogFlagsClient(
      * @return [ResolutionDetails] with either the parsed value and metadata, or an error.
      */
     override fun <T : Any> resolve(flagKey: String, defaultValue: T): ResolutionDetails<T> {
-        val resolution = readAndParseAssignment(flagKey, defaultValue)
+        val resolution = evaluate(flagKey, defaultValue)
 
         return when (resolution) {
             is InternalResolution.Success -> {
@@ -285,7 +307,7 @@ internal class DatadogFlagsClient(
         flagKey: String,
         defaultValue: T
     ): _FlagsInternalProxy.DeferredExposureResolution<T> {
-        val resolution = when (val result = readAndParseAssignment(flagKey, defaultValue)) {
+        val resolution = when (val result = evaluate(flagKey, defaultValue)) {
             is InternalResolution.Success -> result
             is InternalResolution.Error -> return _FlagsInternalProxy.DeferredExposureResolution(
                 errorResolution(result),
@@ -342,7 +364,42 @@ internal class DatadogFlagsClient(
      * @return The resolved value or the default value
      */
     private fun <T : Any> resolveValue(flagKey: String, defaultValue: T): T =
-        resolveTracked(readAndParseAssignment(flagKey, defaultValue))
+        resolveTracked(evaluate(flagKey, defaultValue))
+
+    private fun <T : Any> evaluate(flagKey: String, defaultValue: T): InternalResolution<T> {
+        val resolution = readAndParseAssignment(flagKey, defaultValue)
+        evaluationDebugLogger.event(FlagsDebugEvent.EVALUATION_COMPLETED) {
+            evaluationDebugFields(defaultValue, resolution)
+        }
+        return resolution
+    }
+
+    private fun <T : Any> evaluationDebugFields(defaultValue: T, resolution: InternalResolution<T>): Map<String, Any?> {
+        val fields = mutableMapOf<String, Any?>(
+            FlagsDebugField.FLAG_KEY to resolution.flagKey,
+            "requestedType" to FlagValueConverter.getTypeName(defaultValue::class),
+            "defaultValue" to defaultValue
+        )
+        when (resolution) {
+            is InternalResolution.Success -> {
+                fields[FlagsDebugField.VALUE] = resolution.value
+                fields[FlagsDebugField.VARIANT] = resolution.flag.variationKey
+                fields[FlagsDebugField.ALLOCATION_KEY] = resolution.flag.allocationKey
+                fields[FlagsDebugField.REASON] = resolution.flag.reason
+                fields["doLog"] = resolution.flag.doLog
+                fields[FlagsDebugField.CONTEXT] = resolution.context.debugFields()
+            }
+
+            is InternalResolution.Error -> {
+                fields[FlagsDebugField.VALUE] = resolution.defaultValue
+                fields[FlagsDebugField.REASON] = ResolutionReason.ERROR.name
+                fields["errorCode"] = resolution.errorCode.name
+                fields["errorMessage"] = resolution.errorMessage
+                fields[FlagsDebugField.CONTEXT] = resolution.context?.debugFields()
+            }
+        }
+        return fields
+    }
 
     private fun writeEvaluationEvent(
         flagKey: String,
@@ -379,6 +436,13 @@ internal class DatadogFlagsClient(
             flagKey = key,
             value = value
         )
+        evaluationDebugLogger.event(FlagsDebugEvent.RUM_ANNOTATION) {
+            mapOf(
+                FlagsDebugField.FLAG_KEY to key,
+                FlagsDebugField.VALUE to value,
+                "rumFeatureRegistered" to (rumEvaluationLogger !is NoOpRumEvaluationLogger)
+            )
+        }
     }
 
     // endregion
@@ -741,6 +805,9 @@ internal class DatadogFlagsClient(
         preparedTargetingKey: EvaluationTargetingKey?
     ) {
         if (telemetryOptedOut) {
+            evaluationDebugLogger.event(FlagsDebugEvent.TRACKING_SKIPPED) {
+                mapOf(FlagsDebugField.FLAG_KEY to flagKey, FlagsDebugField.REASON to "evaluation_telemetry_opt_out")
+            }
             return
         }
 
@@ -857,10 +924,30 @@ internal class DatadogFlagsClient(
      * A client without exposure tracking neither records nor sends it.
      */
     internal fun trackFlagExposure(flagKey: String, flag: UnparsedFlag, context: EvaluationContext) {
-        if (!trackExposures || !flag.doLog) return
+        if (!trackExposures || !flag.doLog) {
+            logExposureDecision(flagKey, flag, if (trackExposures) "do_log_false" else "exposures_disabled")
+            return
+        }
         val targetingContext = assignmentAuthorization.targetingContext(context)
-        if (!isCurrentResolutionContext(targetingContext)) return
-        exposureProcessor.processEvent(flagKey, targetingContext, flag)
+        if (!isCurrentResolutionContext(targetingContext)) {
+            logExposureDecision(flagKey, flag, "context_not_current")
+            return
+        }
+        val duplicate = exposureProcessor.processEvent(flagKey, targetingContext, flag)
+        logExposureDecision(flagKey, flag, if (duplicate) "duplicate" else null)
+    }
+
+    // A null skip reason means the exposure went to the exposure writer, which applies the tracking consent.
+    private fun logExposureDecision(flagKey: String, flag: UnparsedFlag, skipReason: String?) {
+        evaluationDebugLogger.event(FlagsDebugEvent.EXPOSURE_DECISION) {
+            mapOf(
+                FlagsDebugField.FLAG_KEY to flagKey,
+                "decision" to if (skipReason == null) "recorded" else "skipped",
+                FlagsDebugField.REASON to skipReason,
+                FlagsDebugField.ALLOCATION_KEY to flag.allocationKey,
+                FlagsDebugField.VARIANT to flag.variationKey
+            )
+        }
     }
 
     internal fun trackFlagEvaluationEvent(

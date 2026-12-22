@@ -588,6 +588,25 @@ This allows you to correlate feature flag usage with application performance, er
 
 If RUM is not enabled, the Flags SDK will continue to work normally, but flag evaluations will not appear in RUM views.
 
+## Debug logging
+
+Set the SDK verbosity to debug before you initialize the SDK:
+
+```kotlin
+Datadog.setVerbosity(Log.DEBUG)
+```
+
+Each flags client then writes JSON records to Logcat for its setup, context updates, fetches,
+cache reads and writes, state changes, evaluations, and exposure and RUM decisions. Each record
+contains `[Datadog Flags]`, so you can filter it from the other SDK logs. A record above about
+3 KB is split into `debug.chunk` records. Join their `data` fields in `chunk` order to get the record.
+Records of one client share a `providerInstanceId`, which the client also sends with its assignment requests.
+
+The records contain raw flag values, default values, and evaluation contexts. They do not contain
+the client token, the assignment credential, request header values, the URL query, or the path of a
+custom endpoint.
+Use debug verbosity only during development. At other levels, the SDK does not build the records.
+
 ## Best practices
 
 - **Consistent targeting keys**: Use consistent targeting keys (for example, user ID) to ensure users see consistent feature flag values across sessions.

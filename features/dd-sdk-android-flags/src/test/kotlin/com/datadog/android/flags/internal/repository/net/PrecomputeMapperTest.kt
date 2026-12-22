@@ -7,6 +7,8 @@
 package com.datadog.android.flags.internal.repository.net
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
 import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.utils.verifyLog
@@ -42,6 +44,9 @@ internal class PrecomputeMapperTest {
     @Mock
     lateinit var mockInternalLogger: InternalLogger
 
+    @Mock
+    lateinit var mockDebugLogger: FlagsDebugLogger
+
     @StringForgery
     lateinit var fakeFlagKey: String
 
@@ -70,7 +75,7 @@ internal class PrecomputeMapperTest {
 
     @BeforeEach
     fun `set up`() {
-        testedMapper = PrecomputeMapper(mockInternalLogger)
+        testedMapper = PrecomputeMapper(mockInternalLogger, debugLogger = mockDebugLogger)
     }
 
     @Test
@@ -840,6 +845,60 @@ internal class PrecomputeMapperTest {
         put("variationKey", fakeVariationKey)
         put("reason", fakeReason)
         put("extraLogging", extraLogging)
+    }
+
+    // endregion
+
+    // region Debug records
+
+    @Test
+    fun `M write the decoded flags W map() {valid JSON}`(
+        @StringForgery fakeStringValue: String
+    ) {
+        // Given
+        val json = buildValidJson(
+            mapOf(
+                fakeFlagKey to buildFlagJson(
+                    variationType = VariationType.STRING.value,
+                    variationValue = fakeStringValue
+                )
+            )
+        )
+
+        // When
+        testedMapper.map(json)
+
+        // Then
+        val details = capturedDebugDetails(FlagsDebugEvent.CONFIGURATION_DECODED)
+        assertThat(details["flagCount"]).isEqualTo(1)
+        val flag = (details["flags"] as Map<*, *>)[fakeFlagKey] as Map<*, *>
+        assertThat(flag["variationValue"]).isEqualTo(fakeStringValue)
+        assertThat(flag["variationKey"]).isEqualTo(fakeVariationKey)
+        assertThat(flag["allocationKey"]).isEqualTo(fakeAllocationKey)
+    }
+
+    @Test
+    fun `M omit the parser message W map() {malformed response, credentialed or not}`(
+        @BoolForgery fakeRedactErrors: Boolean
+    ) {
+        // When
+        val result = testedMapper.map("{", null, redactErrors = fakeRedactErrors)
+
+        // Then
+        assertThat(result).isNull()
+        val details = capturedDebugDetails(FlagsDebugEvent.CONFIGURATION_DECODE_FAILED)
+        assertThat(details["errorType"]).isNotNull()
+        if (fakeRedactErrors) {
+            assertThat(details["message"]).isNull()
+        } else {
+            assertThat(details["message"]).isNotNull()
+        }
+    }
+
+    private fun capturedDebugDetails(event: String): Map<String, Any?> {
+        val details = argumentCaptor<() -> Map<String, Any?>>()
+        verify(mockDebugLogger).event(eq(event), details.capture())
+        return details.firstValue.invoke()
     }
 
     // endregion

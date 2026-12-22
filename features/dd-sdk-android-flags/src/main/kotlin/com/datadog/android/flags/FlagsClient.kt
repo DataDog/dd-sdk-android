@@ -25,6 +25,9 @@ import com.datadog.android.flags.internal.LogWithPolicy
 import com.datadog.android.flags.internal.NoOpFlagsClient
 import com.datadog.android.flags.internal.NoOpRumEvaluationLogger
 import com.datadog.android.flags.internal.RumEvaluationLogger
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.LogcatFlagsDebugLogger
+import com.datadog.android.flags.internal.diagnostics.UUIDv7Generator
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.evaluation.EvaluationCallbackDispatcher
 import com.datadog.android.flags.internal.evaluation.EvaluationsManager
@@ -537,6 +540,28 @@ interface FlagsClient {
             trackExposures: Boolean = true,
             trackEvaluations: Boolean = true
         ): FlagsClient {
+            // Client options only narrow the feature configuration.
+            val clientConfiguration = configuration.copy(
+                trackEvaluations = configuration.trackEvaluations && trackEvaluations,
+                rumIntegrationEnabled = configuration.rumIntegrationEnabled && trackEvaluations
+            )
+            // Debug records and assignment requests share this ID, so a record can be matched to its requests.
+            val providerInstanceId = UUIDv7Generator.generate(featureSdkCore.timeProvider.getDeviceTimestampMillis())
+                .toString()
+            val debugLogger = LogcatFlagsDebugLogger(
+                featureSdkCore.internalLogger,
+                featureSdkCore.timeProvider,
+                name,
+                providerInstanceId
+            )
+            debugLogger.event(FlagsDebugEvent.DEBUG_ENABLED) {
+                debugEnabledFields(
+                    clientConfiguration,
+                    experimentationOptOutMode,
+                    trackExposures,
+                    evaluationTelemetryOptOutParameterEnabled
+                )
+            }
             val signingMode = configuration.responseSigning.mode
             val signingSetup = signingSetup(featureSdkCore, configuration, flagsFeature.signingContext)
             val signingContext = signingSetup?.first
@@ -593,7 +618,8 @@ interface FlagsClient {
                         responseSigningCacheScope = scope,
                         observeSigning = observeSigning,
                         expireAfter = expireAfter,
-                        staleAfter = staleAfter
+                        staleAfter = staleAfter,
+                        debugLogger = debugLogger.child(FlagsDebugEvent.COMPONENT_CACHE)
                     )
                 } else {
                     NoOpFlagsRepository()
@@ -635,10 +661,16 @@ interface FlagsClient {
                 } else {
                     flagsFeature.precomputedRequestFactory
                 },
-                signing = signing
+                signing = signing,
+                customEndpointConfigured = configuration.customFlagEndpoint != null,
+                debugLogger = debugLogger.child(FlagsDebugEvent.COMPONENT_NETWORK)
             )
 
-            val precomputeMapper = PrecomputeMapper(featureSdkCore.internalLogger, experimentationOptOutMode)
+            val precomputeMapper = PrecomputeMapper(
+                featureSdkCore.internalLogger,
+                experimentationOptOutMode,
+                debugLogger.child(FlagsDebugEvent.COMPONENT_CONFIGURATION)
+            )
 
             val flagStateManager = FlagsStateManager(
                 stateHolder = DDCoreStateHolder.create(
@@ -666,7 +698,9 @@ interface FlagsClient {
                 assignmentAuthorization = assignmentAuthorization,
                 unsupportedSigningError = unsupportedSigningError,
                 expireAfterMs = configuration.expireAfterMs,
-                staleAfterMs = configuration.staleAfterMs
+                staleAfterMs = configuration.staleAfterMs,
+                instanceId = providerInstanceId,
+                debugLogger = debugLogger.child(FlagsDebugEvent.COMPONENT_PROVIDER)
             )
 
             val rumEvaluationLogger = createRumEvaluationLogger(featureSdkCore)
@@ -675,11 +709,7 @@ interface FlagsClient {
                 featureSdkCore = featureSdkCore,
                 evaluationsManager = evaluationsManager,
                 flagsRepository = flagsRepository,
-                // Client options only narrow the feature configuration.
-                flagsConfiguration = configuration.copy(
-                    trackEvaluations = configuration.trackEvaluations && trackEvaluations,
-                    rumIntegrationEnabled = configuration.rumIntegrationEnabled && trackEvaluations
-                ),
+                flagsConfiguration = clientConfiguration,
                 trackExposures = trackExposures,
                 rumEvaluationLogger = rumEvaluationLogger,
                 exposureProcessor = flagsFeature.processor,
@@ -687,7 +717,8 @@ interface FlagsClient {
                 flagStateManager = flagStateManager,
                 experimentationOptOut = experimentationOptOut,
                 evaluationTelemetryOptOutParameterEnabled = evaluationTelemetryOptOutParameterEnabled,
-                assignmentAuthorization = assignmentAuthorization
+                assignmentAuthorization = assignmentAuthorization,
+                debugLogger = debugLogger
             )
         }
 
@@ -766,6 +797,33 @@ interface FlagsClient {
                 onlyOnce = true
             )
         }
+
+        // The endpoint can hold credentials, so the record says only whether one is set.
+        private fun debugEnabledFields(
+            configuration: FlagsConfiguration,
+            experimentationOptOutMode: ExperimentationOptOutMode,
+            trackExposures: Boolean,
+            evaluationTelemetryOptOutParameterEnabled: Boolean
+        ): Map<String, Any?> = mapOf(
+            "destination" to "logcat",
+            "filter" to FlagsFeature.LOG_TAG,
+            "rawValues" to true,
+            "refresh" to "initialization_or_context_change",
+            "automaticPolling" to false,
+            "options" to mapOf(
+                "customFlagEndpointConfigured" to (configuration.customFlagEndpoint != null),
+                "initializationTimeoutMs" to configuration.initializationTimeoutMs,
+                "expireAfterMs" to configuration.expireAfterMs,
+                "staleAfterMs" to configuration.staleAfterMs,
+                "trackExposures" to (configuration.trackExposures && trackExposures),
+                "trackEvaluations" to configuration.trackEvaluations,
+                "rumIntegrationEnabled" to configuration.rumIntegrationEnabled,
+                "gracefulModeEnabled" to configuration.gracefulModeEnabled,
+                "flagSelectionConfigured" to (configuration.flagSelection != null),
+                "experimentationOptOutMode" to experimentationOptOutMode,
+                "evaluationTelemetryOptOutParameterEnabled" to evaluationTelemetryOptOutParameterEnabled
+            )
+        )
 
         private fun createRumEvaluationLogger(featureSdkCore: FeatureSdkCore): RumEvaluationLogger {
             val rumFeatureScope = featureSdkCore.getFeature(RUM_FEATURE_NAME)

@@ -378,7 +378,7 @@ internal class FlagsFeature(
     }
 
     internal companion object {
-        private const val LOG_TAG = "[Datadog Flags]"
+        internal const val LOG_TAG = "[Datadog Flags]"
         private const val INITIALIZATION_TIMEOUT_EXECUTOR_NAME = "flags-initialization-timeout"
         private const val INITIALIZATION_TIMEOUT_OPERATION_NAME = "Wait for Flags initialization"
         internal const val STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE =
