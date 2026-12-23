@@ -289,6 +289,7 @@ datadog:
       - "androidx.compose.runtime.rememberUpdatedState(kotlin.Function0)"
       - "androidx.compose.runtime.tooling.CompositionGroup.parameters(com.datadog.android.sessionreplay.compose.internal.data.ComposeContext)"
       - "androidx.compose.runtime.tooling.CompositionGroup.stableId()"
+      - "androidx.compose.ui.geometry.Rect.overlaps(androidx.compose.ui.geometry.Rect)"
       - "androidx.compose.ui.graphics.Color(kotlin.Long)"
       - "androidx.compose.ui.graphics.Color.constructor(kotlin.ULong)"
       - "androidx.compose.ui.graphics.Color.copy(kotlin.Float, kotlin.Float, kotlin.Float, kotlin.Float)"

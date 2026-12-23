@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.internal.composition
 import android.graphics.Bitmap
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
+import com.datadog.android.lint.InternalApi
 
 /**
  * A raster capture taken synchronously during the main-thread traversal, still awaiting async
@@ -22,8 +23,26 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
  * any other capture could have readable text baked into it, so it fails closed when a detector cannot
  * verify it. [failure] says what stands in for a capture that fails closed, and [placeholderBounds] where a
  * placeholder goes when that is not over the wireframe's own bounds, as when the raster covers more than the view.
+ *
+ * Public (rather than `internal`) so it can cross the Gradle module boundary into the optional
+ * `dd-sdk-android-session-replay-compose` module, the same reason
+ * `com.datadog.android.sessionreplay.recorder.composition.CompositionHostDecomposeRequest` is
+ * public - Kotlin `internal` visibility doesn't cross module boundaries. Not meant for direct
+ * third-party construction.
+ *
+ * @param wireframeIdentity the already-minted, already-referenced identity of the
+ * `CapturedWireframe.Pixel` this capture will resolve
+ * @param ownerIdentity that wireframe's owning layer, needed only if resolution instead has to
+ * downgrade to a fresh `CapturedWireframe.PrivacyPlaceholder` identity and fix up the owner's
+ * child reference
+ * @param bitmap the raster content captured synchronously during traversal
+ * @param skipsTextDetection true for captures that no text detector is there to check, resolved as
+ * an image without text-region detection
+ * @param failure what stands in for a capture that cannot be resolved safely
+ * @param placeholderBounds placeholder bounds when the raster extends beyond the view
  */
-internal data class PendingPixelCapture(
+@InternalApi
+data class PendingPixelCapture(
     val wireframeIdentity: CapturedIdentity,
     val ownerIdentity: CapturedIdentity,
     val bitmap: Bitmap,
@@ -33,7 +52,8 @@ internal data class PendingPixelCapture(
 )
 
 /** What stands in for a [PendingPixelCapture] that cannot be resolved safely. */
-internal enum class PixelFailure {
+@InternalApi
+enum class PixelFailure {
     /** A `CapturedWireframe.PrivacyPlaceholder` over the capture's bounds. */
     PLACEHOLDER,
 
@@ -41,11 +61,23 @@ internal enum class PixelFailure {
     OMIT
 }
 
-/** Where a mapper deposits a [PendingPixelCapture] it can't resolve synchronously. */
-internal fun interface PendingPixelCaptureSink {
+/**
+ * Where a mapper deposits a [PendingPixelCapture] it can't resolve synchronously. Not annotated
+ * [InternalApi] itself - that annotation's own contract warns against applying it to interfaces,
+ * since implementers would be flagged as internal as a whole (see
+ * `CompositionHostDecomposer`'s own doc for the same precedent) - so each member is annotated
+ * instead.
+ */
+@Suppress("PackageNameVisibility") // Can't mark it as @InternalApi as it would apply to implementations as well
+fun interface PendingPixelCaptureSink {
+
+    /** Registers [capture] to be resolved asynchronously. */
+    @InternalApi
     fun register(capture: PendingPixelCapture)
 
     companion object {
-        val NoOp = PendingPixelCaptureSink { }
+        /** A [PendingPixelCaptureSink] that discards every registration. */
+        @InternalApi
+        val NoOp: PendingPixelCaptureSink = PendingPixelCaptureSink { }
     }
 }

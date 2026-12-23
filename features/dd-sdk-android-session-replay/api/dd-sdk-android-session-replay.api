@@ -175,12 +175,15 @@ public final class com/datadog/android/sessionreplay/internal/TouchPrivacyManage
 }
 
 public final class com/datadog/android/sessionreplay/internal/composition/CompositionHostDecomposeRequest {
-	public fun <init> (Lcom/datadog/android/internal/sessionreplay/composition/CompositionIdentityFactory;Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;FLcom/datadog/android/internal/sessionreplay/composition/CapturedBounds;Lcom/datadog/android/sessionreplay/TextAndInputPrivacy;Lcom/datadog/android/api/InternalLogger;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;)V
+	public fun <init> (Lcom/datadog/android/internal/sessionreplay/composition/CompositionIdentityFactory;Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;FLcom/datadog/android/internal/sessionreplay/composition/CapturedBounds;Lcom/datadog/android/sessionreplay/TextAndInputPrivacy;Lcom/datadog/android/sessionreplay/ImagePrivacy;Lcom/datadog/android/api/InternalLogger;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/datadog/android/sessionreplay/internal/composition/PendingPixelCaptureSink;Lkotlin/jvm/functions/Function4;)V
 	public final fun getHostBounds ()Lcom/datadog/android/internal/sessionreplay/composition/CapturedBounds;
 	public final fun getHostIdentity ()Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;
 	public final fun getIdentityFactory ()Lcom/datadog/android/internal/sessionreplay/composition/CompositionIdentityFactory;
+	public final fun getImagePrivacy ()Lcom/datadog/android/sessionreplay/ImagePrivacy;
 	public final fun getInternalLogger ()Lcom/datadog/android/api/InternalLogger;
-	public final fun getNativeViewHandoff ()Lkotlin/jvm/functions/Function2;
+	public final fun getNativeViewHandoff ()Lkotlin/jvm/functions/Function4;
+	public final fun getPendingPixelCaptureSink ()Lcom/datadog/android/sessionreplay/internal/composition/PendingPixelCaptureSink;
+	public final fun getPixelCapturePlaceholderLabelFor ()Lkotlin/jvm/functions/Function2;
 	public final fun getScreenDensity ()F
 	public final fun getShouldContinue ()Lkotlin/jvm/functions/Function0;
 	public final fun getTextAndInputPrivacy ()Lcom/datadog/android/sessionreplay/TextAndInputPrivacy;
@@ -202,6 +205,45 @@ public abstract interface class com/datadog/android/sessionreplay/internal/compo
 
 public abstract interface class com/datadog/android/sessionreplay/internal/composition/CompositionHostDecomposerProvider : com/datadog/android/sessionreplay/ExtensionSupport {
 	public abstract fun getCompositionHostDecomposer ()Lcom/datadog/android/sessionreplay/internal/composition/CompositionHostDecomposer;
+}
+
+public final class com/datadog/android/sessionreplay/internal/composition/PendingPixelCapture {
+	public fun <init> (Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;Landroid/graphics/Bitmap;ZLcom/datadog/android/sessionreplay/internal/composition/PixelFailure;Lcom/datadog/android/internal/sessionreplay/composition/CapturedBounds;)V
+	public synthetic fun <init> (Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;Landroid/graphics/Bitmap;ZLcom/datadog/android/sessionreplay/internal/composition/PixelFailure;Lcom/datadog/android/internal/sessionreplay/composition/CapturedBounds;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;
+	public final fun component2 ()Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;
+	public final fun component3 ()Landroid/graphics/Bitmap;
+	public final fun component4 ()Z
+	public final fun component5 ()Lcom/datadog/android/sessionreplay/internal/composition/PixelFailure;
+	public final fun component6 ()Lcom/datadog/android/internal/sessionreplay/composition/CapturedBounds;
+	public final fun copy (Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;Landroid/graphics/Bitmap;ZLcom/datadog/android/sessionreplay/internal/composition/PixelFailure;Lcom/datadog/android/internal/sessionreplay/composition/CapturedBounds;)Lcom/datadog/android/sessionreplay/internal/composition/PendingPixelCapture;
+	public static synthetic fun copy$default (Lcom/datadog/android/sessionreplay/internal/composition/PendingPixelCapture;Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;Landroid/graphics/Bitmap;ZLcom/datadog/android/sessionreplay/internal/composition/PixelFailure;Lcom/datadog/android/internal/sessionreplay/composition/CapturedBounds;ILjava/lang/Object;)Lcom/datadog/android/sessionreplay/internal/composition/PendingPixelCapture;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBitmap ()Landroid/graphics/Bitmap;
+	public final fun getFailure ()Lcom/datadog/android/sessionreplay/internal/composition/PixelFailure;
+	public final fun getOwnerIdentity ()Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;
+	public final fun getPlaceholderBounds ()Lcom/datadog/android/internal/sessionreplay/composition/CapturedBounds;
+	public final fun getSkipsTextDetection ()Z
+	public final fun getWireframeIdentity ()Lcom/datadog/android/internal/sessionreplay/composition/CapturedIdentity;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/datadog/android/sessionreplay/internal/composition/PendingPixelCaptureSink {
+	public static final field Companion Lcom/datadog/android/sessionreplay/internal/composition/PendingPixelCaptureSink$Companion;
+	public abstract fun register (Lcom/datadog/android/sessionreplay/internal/composition/PendingPixelCapture;)V
+}
+
+public final class com/datadog/android/sessionreplay/internal/composition/PendingPixelCaptureSink$Companion {
+	public final fun getNoOp ()Lcom/datadog/android/sessionreplay/internal/composition/PendingPixelCaptureSink;
+}
+
+public final class com/datadog/android/sessionreplay/internal/composition/PixelFailure : java/lang/Enum {
+	public static final field OMIT Lcom/datadog/android/sessionreplay/internal/composition/PixelFailure;
+	public static final field PLACEHOLDER Lcom/datadog/android/sessionreplay/internal/composition/PixelFailure;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/datadog/android/sessionreplay/internal/composition/PixelFailure;
+	public static fun values ()[Lcom/datadog/android/sessionreplay/internal/composition/PixelFailure;
 }
 
 public abstract interface class com/datadog/android/sessionreplay/internal/composition/TextDetectorProvider : com/datadog/android/sessionreplay/ExtensionSupport {

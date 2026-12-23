@@ -358,6 +358,7 @@ interface com.datadog.android.internal.sessionreplay.composition.CompositionIden
   fun shapeWireframe(owner: CapturedIdentity): CapturedIdentity
   fun textWireframe(owner: CapturedIdentity): CapturedIdentity
   fun placeholderWireframe(owner: CapturedIdentity): CapturedIdentity
+  fun imageWireframe(owner: CapturedIdentity): CapturedIdentity
 interface com.datadog.android.internal.system.BuildSdkVersionProvider
   val version: Int
   val isAtLeastN: Boolean
