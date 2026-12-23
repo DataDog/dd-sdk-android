@@ -14,8 +14,9 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * Admits pixels to text detection once a capture has had them before, so that content which changes
  * with every capture, such as an animation or a scroll, never reaches the detector, while content that
- * stays does. Only the signature of the pixels is kept, never the pixels. The oldest signatures are
- * forgotten once [maxSize] distinct ones are held.
+ * stays does. Only the signature of the pixels is kept, never the pixels. The cache holds at least
+ * [minSize] signatures, growing to fit the current snapshot's candidate count and shrinking for smaller
+ * snapshots. A snapshot therefore cannot evict its own signatures before the next capture sees them.
  *
  * Pixels that are not admitted wait for a later capture, and a screen that does not change would not
  * give them one. So when no snapshot has started for [SETTLE_DELAY_NS] after pixels were turned away,
@@ -25,17 +26,22 @@ import java.util.concurrent.atomic.AtomicLong
 internal class DetectionAdmission(
     private val scheduler: CaptureTaskScheduler,
     private val recaptureTrigger: RecaptureTrigger,
-    maxSize: Int = DEFAULT_MAX_SIZE
+    private val minSize: Int = DEFAULT_MIN_SIZE
 ) {
 
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
-    private val sightings = LruCache<Long, Boolean>(maxSize)
+    private val sightings = LruCache<Long, Boolean>(minSize)
     private val snapshotsStarted = AtomicLong(0)
     private val recaptureArmed = AtomicBoolean(false)
 
     /** A snapshot starts to be processed: the screen is not quiet. */
-    fun snapshotStarted() {
+    fun snapshotStarted(captureCount: Int) {
         snapshotsStarted.incrementAndGet()
+        val capacity = maxOf(minSize, captureCount)
+        if (sightings.maxSize() != capacity) {
+            @Suppress("UnsafeThirdPartyFunctionCall") // The constructor already requires minSize > 0.
+            sightings.resize(capacity)
+        }
     }
 
     /** Records a capture of the pixels with [signature], and tells whether an earlier capture had them. */
@@ -61,8 +67,8 @@ internal class DetectionAdmission(
     }
 
     internal companion object {
-        // Room for the pixels of every capture on screen at once, with some changing between captures.
-        internal const val DEFAULT_MAX_SIZE = 500
+        // Retain a small screen's recent history without retaining a larger screen's capacity.
+        internal const val DEFAULT_MIN_SIZE = 500
 
         // Long enough for a screen that is still changing to start another snapshot, short enough to be unnoticed.
         internal val SETTLE_DELAY_NS = TimeUnit.MILLISECONDS.toNanos(300)
