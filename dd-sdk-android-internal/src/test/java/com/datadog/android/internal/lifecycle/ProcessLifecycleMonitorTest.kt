@@ -18,6 +18,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.verify
@@ -318,6 +319,77 @@ internal class ProcessLifecycleMonitorTest {
         inOrder(mockCallback) {
             verify(mockCallback).onStarted()
             verify(mockCallback).onResumed()
+            verify(mockCallback).onPaused()
+            verify(mockCallback).onStopped()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M keep the known activity resumed W pauseAndStop() {unknown activity, late subscriber}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        startAndResume(mockActivity2)
+        testedMonitor.addCallback(mockOtherCallback)
+
+        // When
+        pauseAndStop(mockActivity1)
+
+        // Then
+        inOrder(mockOtherCallback) {
+            verify(mockOtherCallback).onStarted()
+            verify(mockOtherCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M keep the known activity resumed W pauseAndStop() {unknown activity, restarted subscriber}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        startAndResume(mockActivity2)
+        testedMonitor.removeCallback(mockCallback)
+        testedMonitor.addCallback(mockOtherCallback)
+
+        // When
+        pauseAndStop(mockActivity1)
+
+        // Then
+        inOrder(mockOtherCallback) {
+            verify(mockOtherCallback).onStarted()
+            verify(mockOtherCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M keep known activity visible W onActivityStopped() {unknown activity, missed start}`() {
+        // Given
+        dispatchLifecycleEvent { it.onActivityResumed(mockActivity2) }
+        dispatchLifecycleEvent { it.onActivityPaused(mockActivity2) }
+        testedMonitor.addCallback(mockCallback)
+
+        // When
+        dispatchLifecycleEvent { it.onActivityStopped(mockActivity1) }
+
+        // Then
+        verify(mockCallback).onStarted()
+        verifyNoMoreInteractions(mockCallback)
+    }
+
+    @Test
+    fun `M report background W pauseAndStop() {known activity after unmatched callbacks}`() {
+        // Given
+        startAndResume(mockActivity2)
+        testedMonitor.addCallback(mockCallback)
+        pauseAndStop(mockActivity1)
+        clearInvocations(mockCallback)
+
+        // When
+        pauseAndStop(mockActivity2)
+
+        // Then
+        inOrder(mockCallback) {
             verify(mockCallback).onPaused()
             verify(mockCallback).onStopped()
             verifyNoMoreInteractions()
