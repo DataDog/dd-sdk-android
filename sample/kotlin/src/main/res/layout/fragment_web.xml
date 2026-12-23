@@ -5,10 +5,25 @@
   ~ Copyright 2016-Present Datadog, Inc.
   -->
 
-<WebView
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/webview"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    tools:context=".NavActivity"/>
+    android:orientation="vertical"
+    tools:context=".NavActivity">
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/webview_page_tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:tabGravity="fill"
+        app:tabMode="fixed" />
+
+    <WebView
+        android:id="@+id/webview"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+</LinearLayout>

@@ -1,0 +1,190 @@
+<!doctype html>
+<!--
+  Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+  This product includes software developed at Datadog (https://www.datadoghq.com/).
+  Copyright 2016-Present Datadog, Inc.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>Browser SDK — Profiling playground</title>
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        margin: 16px;
+        line-height: 1.4;
+      }
+      h1 {
+        font-size: 1.4rem;
+        margin: 0 0 8px;
+      }
+      button {
+        padding: 10px 14px;
+        font-size: 0.95rem;
+      }
+      pre {
+        margin-top: 1.5em;
+        padding: 1em;
+        background: #f4f4f4;
+        font-size: 0.9em;
+        overflow-x: auto;
+      }
+      .error {
+        color: #c62828;
+        font-weight: 600;
+      }
+    </style>
+    <script src="https://www.datadoghq-browser-agent.com/us1/v7/datadog-rum.js" crossorigin="anonymous"></script>
+  </head>
+  <body>
+    <script>
+      (function () {
+        let updateContext = null
+
+        function init() {
+          const params = new URLSearchParams(location.search)
+          const clientToken = params.get('client_token')
+          const applicationId = params.get('application_id')
+          const service = params.get('service') || 'browser-sdk-test-playground'
+          const version = params.get('version') || '1.0.0'
+          const env = params.get('env') || 'prod'
+          const site = params.get('site') || 'datadoghq.com'
+
+          if (!clientToken || !applicationId) {
+            displayError('Missing client_token or application_id in URL parameters.')
+            return
+          }
+
+          if (!window.DD_RUM) {
+            displayError('Failed to load Datadog Browser RUM SDK from CDN.')
+            window.addEventListener('online', () => location.reload(), { once: true })
+            return
+          }
+
+          window.DD_RUM.init({
+            site,
+            clientToken,
+            applicationId,
+            service,
+            version,
+            env,
+            sessionSampleRate: 100,
+            sessionReplaySampleRate: 0,
+            profilingSampleRate: 100,
+            trackUserInteractions: true,
+            trackResources: true,
+            trackLongTasks: true,
+            telemetrySampleRate: 100,
+          })
+
+          window.DD_RUM.setGlobalContext({
+            test_playground: true,
+          })
+
+          renderUI()
+        }
+
+        function displayError(text) {
+          const p = document.createElement('p')
+          p.className = 'error'
+          p.innerText = `Error: ${text}`
+          document.body.appendChild(p)
+        }
+
+        function renderUI() {
+          const title = document.createElement('h1')
+          title.innerText = 'Profiling playground'
+          document.body.appendChild(title)
+
+          const subtitle = document.createElement('p')
+          subtitle.innerText =
+            'Generate RUM data to produce profiling sessions. Each action is correlated to the ongoing profile.'
+          document.body.appendChild(subtitle)
+
+          addButton('Create a long task (500ms)', 'create-long-task', () => {
+            busyWait(500)
+          })
+
+          addButton('Send a user action', 'send-user-action', () => {
+            window.DD_RUM.addAction('profiling_test_action', {
+              cart: { amount: 42, currency: '$', nb_items: 2 },
+            })
+          })
+
+          addButton('Start + stop a duration vital', 'send-duration-vital', () => {
+            window.DD_RUM.startDurationVital('profiling_test_vital')
+            setTimeout(() => {
+              window.DD_RUM.stopDurationVital('profiling_test_vital')
+            }, 200)
+          })
+
+          addButton('Change route (soft navigation)', 'change-route', () => {
+            const newPath = location.pathname === '/profiling' ? '/profiling/subpage' : '/profiling'
+            history.pushState(null, '', `${newPath}${location.search}`)
+            if (updateContext) {
+              updateContext()
+            }
+          })
+
+          addButton('Make a fetch request', 'make-fetch-request', () => {
+            fetch('/profiling')
+          })
+
+          addButton('Throw an error', 'throw-error', () => {
+            throw new Error('Expected profiling test error')
+          })
+
+          addButton('Stop the session', 'stop-session', () => {
+            window.DD_RUM.stopSession()
+            if (updateContext) {
+              updateContext()
+            }
+          })
+
+          renderContext()
+        }
+
+        function renderContext() {
+          const pre = document.createElement('pre')
+          pre.id = 'rum-context'
+          document.body.appendChild(pre)
+
+          updateContext = function () {
+            const ctx = window.DD_RUM.getInternalContext()
+            pre.innerText = [
+              `session_id      : ${ctx?.session_id ?? '(none)'}`,
+              `view_id         : ${ctx?.view?.id ?? '(none)'}`,
+              `window.Profiler : ${typeof window.Profiler === 'function'}`,
+              `path            : ${location.pathname}`,
+            ].join('\n')
+          }
+
+          updateContext()
+          setInterval(updateContext, 1000)
+        }
+
+        function busyWait(durationMs) {
+          const start = Date.now()
+          while (Date.now() - start < durationMs) {
+            // intentional busy loop to produce a JS long task
+          }
+        }
+
+        function addButton(label, id, handler) {
+          const button = document.createElement('button')
+          button.innerText = label
+          button.id = id
+          button.addEventListener('click', handler)
+
+          const container = document.createElement('p')
+          container.appendChild(button)
+          document.body.appendChild(container)
+        }
+
+        init()
+      })()
+    </script>
+  </body>
+</html>
