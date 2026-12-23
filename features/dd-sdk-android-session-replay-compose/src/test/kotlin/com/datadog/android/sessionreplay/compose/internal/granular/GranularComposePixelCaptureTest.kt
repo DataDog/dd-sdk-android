@@ -67,6 +67,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -198,23 +199,70 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     }
 
     @Test
-    fun `M abort before the batched draw W decompose() { shouldContinue denies right before capture }`() {
-        // Given - the pre-capture check is the last one a successful decomposition makes, so a
-        // policy that denies only that call proves the draw is skipped without a partial tree.
-        scene(node())
-        var fakeTotalChecks = 0
-        testedPixelDecomposer.decompose(mockHost, request(shouldContinue = { fakeTotalChecks++; true }))
-        var fakeChecks = 0
+    fun `M abort before drawing W decompose() { overlap filtering consumes deadline }`(@Mock mockBounds: ComposeRect) {
+        // Given
+        var fakeActive = true
+        whenever(mockBounds.left).thenReturn(100f)
+        whenever(mockBounds.top).thenReturn(0f)
+        whenever(mockBounds.right).thenReturn(140f)
+        whenever(mockBounds.bottom).thenReturn(40f)
+        whenever(mockBounds.width).thenReturn(40f)
+        whenever(mockBounds.height).thenReturn(40f)
+        whenever(mockBounds.overlaps(any())).thenAnswer { fakeActive = false; false }
+        scene(node(boundsInRoot = ComposeRect(0f, 0f, 40f, 40f)), node(boundsInRoot = mockBounds))
 
         // When
         val result = testedPixelDecomposer.decompose(
             mockHost,
-            request(shouldContinue = { ++fakeChecks < fakeTotalChecks })
+            request(shouldContinue = { fakeActive })
         )
 
         // Then
         assertThat(result).isNull()
-        assertThat(fakeRasterizer.callCount).isEqualTo(1)
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
+    fun `M discard expired raster and allow fresh capture W decompose() { draw consumes deadline }`(
+        @Mock mockBitmap: Bitmap
+    ) {
+        // Given
+        scene(node())
+        whenever(mockBitmap.width).thenReturn(30)
+        whenever(mockBitmap.height).thenReturn(40)
+        var fakeActive = true
+        var fakeExpireOnDraw = true
+        val testedDecomposer = pixelDecomposer(
+            FakeComposeHostCaptureRasterizer { regions ->
+                fakeActive = !fakeExpireOnDraw
+                regions.map { mockBitmap }
+            }
+        )
+        val fakeRegistered = mutableListOf<PendingPixelCapture>()
+        val fakeSink = PendingPixelCaptureSink { fakeRegistered += it }
+
+        // When
+        val expired = testedDecomposer.decompose(
+            mockHost,
+            request(shouldContinue = { fakeActive }, pendingPixelCaptureSink = fakeSink)
+        )
+
+        // Then
+        assertThat(expired).isNull()
+        assertThat(fakeRegistered).isEmpty()
+
+        // When
+        fakeActive = true
+        fakeExpireOnDraw = false
+        val fresh = testedDecomposer.decompose(
+            mockHost,
+            request(shouldContinue = { fakeActive }, pendingPixelCaptureSink = fakeSink)
+        )
+
+        // Then
+        assertThat(fresh).isNotNull()
+        assertThat(fakeRegistered).hasSize(1)
+        assertThat(fakeIsIncompatible.get()).isFalse()
     }
 
     @Test
@@ -936,6 +984,69 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
         private val testedRasterizer = DefaultComposeHostCaptureRasterizer()
 
+        @ParameterizedTest
+        @ValueSource(booleans = [false, true])
+        fun `M skip drawing W captureRegions() { expiry before or during allocation }`(
+            fakeExpireDuringAllocation: Boolean
+        ) {
+            // Given
+            whenever(mockHost.width).thenReturn(24)
+            whenever(mockHost.height).thenReturn(24)
+            var fakeActive = fakeExpireDuringAllocation
+            mockStatic(Bitmap::class.java).use { factory ->
+                factory.`when`<Bitmap> { Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888) }.thenAnswer {
+                    fakeActive = false
+                    mockBitmap
+                }
+                mockConstruction(Canvas::class.java).use {
+                    // When
+                    val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 24, 24)), mockLogger) {
+                        fakeActive
+                    }
+
+                    // Then
+                    assertThat(result).containsExactly(null)
+                    verify(mockHost, never()).draw(any())
+                    factory.verify(
+                        { Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888) },
+                        times(if (fakeExpireDuringAllocation) 1 else 0)
+                    )
+                    verify(mockBitmap, times(if (fakeExpireDuringAllocation) 1 else 0)).recycle()
+                }
+            }
+        }
+
+        @Test
+        fun `M stop allocating crops W captureRegions() { first crop consumes deadline }`() {
+            // Given
+            whenever(mockHost.width).thenReturn(24)
+            whenever(mockHost.height).thenReturn(24)
+            whenever(mockBitmap.width).thenReturn(24)
+            whenever(mockBitmap.height).thenReturn(24)
+            whenever(mockCrop.width).thenReturn(12)
+            whenever(mockCrop.height).thenReturn(12)
+            var fakeActive = true
+            mockStatic(Bitmap::class.java).use { factory ->
+                factory.`when`<Bitmap> { Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
+                factory.`when`<Bitmap> { Bitmap.createBitmap(mockBitmap, 0, 0, 12, 12) }.thenAnswer {
+                    fakeActive = false
+                    mockCrop
+                }
+                mockConstruction(Canvas::class.java).use {
+                    // When
+                    val result = testedRasterizer.captureRegions(
+                        mockHost,
+                        listOf(Rect(0, 0, 12, 12), Rect(12, 0, 24, 12)),
+                        mockLogger
+                    ) { fakeActive }
+
+                    // Then
+                    assertThat(result).containsExactly(mockCrop, null)
+                    factory.verify({ Bitmap.createBitmap(mockBitmap, 12, 0, 12, 12) }, never())
+                }
+            }
+        }
+
         @Test
         fun `M avoid allocation W captureRegions() { host exceeds the raster budget }`() {
             // Given
@@ -944,7 +1055,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
             mockStatic(Bitmap::class.java).use { factory ->
                 // When
-                val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 24, 24)), mockLogger)
+                val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 24, 24)), mockLogger) { true }
 
                 // Then
                 assertThat(result).containsExactly(null)
@@ -968,7 +1079,9 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
                 factory.`when`<Bitmap> { Bitmap.createBitmap(mockBitmap, 0, 0, 24, 24) }.thenReturn(mockCrop)
                 mockConstruction(Canvas::class.java).use { canvases ->
                     // When
-                    val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(-10, -10, 24, 24)), mockLogger)
+                    val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(-10, -10, 24, 24)), mockLogger) {
+                        true
+                    }
 
                     // Then
                     assertThat(result).containsExactly(mockCrop)
@@ -999,7 +1112,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
                             Rect(0, 0, 900, 900)
                         },
                         mockLogger
-                    )
+                    ) { true }
 
                     // Then
                     assertThat(result.filterNotNull()).hasSize(3)
@@ -1020,7 +1133,9 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
                 factory.`when`<Bitmap> { Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
                 mockConstruction(Canvas::class.java).use {
                     // When
-                    val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 24, 24)), mockLogger)
+                    val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 24, 24)), mockLogger) {
+                        true
+                    }
 
                     // Then
                     assertThat(result).containsExactly(null)
@@ -1140,7 +1255,8 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         override fun captureRegions(
             hostView: View,
             regions: List<Rect>,
-            internalLogger: InternalLogger
+            internalLogger: InternalLogger,
+            shouldContinue: () -> Boolean
         ): List<Bitmap?> {
             callCount++
             lastRegions = regions
