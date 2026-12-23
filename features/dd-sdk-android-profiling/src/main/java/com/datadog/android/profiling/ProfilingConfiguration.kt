@@ -105,9 +105,10 @@ data class ProfilingConfiguration internal constructor(
          * Enables or disables collecting Java/Kotlin heap allocation profiles during continuous
          * profiling.
          *
-         * When enabled (default), each continuous profiling active window randomly selects 50/50
-         * between Java/Kotlin heap allocation profiling and CPU stack-sampling profiling. When
-         * disabled, continuous profiling collects CPU stack samples only.
+         * When enabled (default) on API 37.2 and above, each continuous profiling active window
+         * randomly selects 50/50 between Java/Kotlin heap allocation profiling and CPU
+         * stack-sampling profiling. When disabled, or on devices below API 37.2, continuous
+         * profiling collects CPU stack samples only.
          *
          * @param enabled `true` to enable Java/Kotlin heap allocation profiling (default),
          * `false` to disable it.

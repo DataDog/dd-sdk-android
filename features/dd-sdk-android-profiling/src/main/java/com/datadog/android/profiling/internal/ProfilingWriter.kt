@@ -21,6 +21,11 @@ internal interface ProfilingWriter {
         vitalEvents: List<ProfilerEvent.RumVitalEvent>
     )
 
+    fun writeHeapProfile(
+        profilingResult: PerfettoResult,
+        memoryWarningEvents: List<ProfilerEvent.RumMemoryWarningEvent>
+    )
+
     fun writeTriggerProfile(
         perfettoResult: PerfettoResult,
         rumErrorId: String,

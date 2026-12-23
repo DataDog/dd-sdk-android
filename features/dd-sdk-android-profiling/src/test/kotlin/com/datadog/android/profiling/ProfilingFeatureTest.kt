@@ -1134,16 +1134,12 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M discard locally and delete file W continuous heap profile received {no RUM events}`(
-        @Forgery fakePerfettoResult: PerfettoResult,
-        @StringForgery fakeTraceContent: String,
-        @TempDir fakeTempDir: File
+    fun `M write heap profile with empty memory warnings W continuous heap profile received {no memory warnings}`(
+        @Forgery fakePerfettoResult: PerfettoResult
     ) {
         // Given
-        val traceFile = File(fakeTempDir, "heap_trace.perfetto").apply { writeText(fakeTraceContent) }
         val heapResult = fakePerfettoResult.copy(
             startReason = ProfilingStartReason.CONTINUOUS,
-            resultFilePath = traceFile.absolutePath,
             profileTypes = listOf(ProfileType.HEAP_PROFILE)
         )
         testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
@@ -1167,28 +1163,27 @@ internal class ProfilingFeatureTest {
         callbackCaptor.firstValue.onSuccess(heapResult)
 
         // Then
-        verifyNoInteractions(mockDataWriter)
-        assertThat(traceFile).doesNotExist()
+        verify(mockDataWriter).writeHeapProfile(
+            profilingResult = heapResult,
+            memoryWarningEvents = emptyList()
+        )
+        verify(mockDataWriter, never()).writeManualProfile(any(), any(), any(), any())
         assertThat(testedFeature.continuousProfilingScheduler?.isActive).isFalse()
         mockInternalLogger.verifyLog(
             InternalLogger.Level.DEBUG,
             InternalLogger.Target.USER,
-            ProfilingFeature.LOG_CONTINUOUS_HEAP_PROFILING_DISCARDED
+            ProfilingFeature.LOG_CONTINUOUS_HEAP_PROFILING_NOT_UPLOADED_NO_MEMORY_WARNINGS
         )
     }
 
     @Test
-    fun `M discard locally and clear pending RUM events W continuous heap profile received {RUM events present}`(
+    fun `M write empty heap profile and clear buffer W continuous heap profile received {only CPU RUM events}`(
         @Forgery fakePerfettoResult: PerfettoResult,
-        @Forgery fakeVitalEvent: ProfilerEvent.RumVitalEvent,
-        @StringForgery fakeTraceContent: String,
-        @TempDir fakeTempDir: File
+        @Forgery fakeVitalEvent: ProfilerEvent.RumVitalEvent
     ) {
         // Given
-        val traceFile = File(fakeTempDir, "heap_trace.perfetto").apply { writeText(fakeTraceContent) }
         val heapResult = fakePerfettoResult.copy(
             startReason = ProfilingStartReason.CONTINUOUS,
-            resultFilePath = traceFile.absolutePath,
             profileTypes = listOf(ProfileType.HEAP_PROFILE)
         )
         testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
@@ -1214,17 +1209,204 @@ internal class ProfilingFeatureTest {
         callbackCaptor.firstValue.onSuccess(heapResult)
 
         // Then
-        verifyNoInteractions(mockDataWriter)
-        assertThat(traceFile).doesNotExist()
+        verify(mockDataWriter).writeHeapProfile(
+            profilingResult = heapResult,
+            memoryWarningEvents = emptyList()
+        )
+        verify(mockDataWriter, never()).writeManualProfile(any(), any(), any(), any())
         assertThat(testedFeature.pendingRumEvents.pendingLongTasks).isEmpty()
         assertThat(testedFeature.pendingRumEvents.pendingAnrEvents).isEmpty()
         assertThat(testedFeature.pendingRumEvents.pendingVitalEvents).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).isEmpty()
         assertThat(testedFeature.continuousProfilingScheduler?.isActive).isFalse()
         mockInternalLogger.verifyLog(
             InternalLogger.Level.DEBUG,
             InternalLogger.Target.USER,
-            ProfilingFeature.LOG_CONTINUOUS_HEAP_PROFILING_DISCARDED
+            ProfilingFeature.LOG_CONTINUOUS_HEAP_PROFILING_NOT_UPLOADED_NO_MEMORY_WARNINGS
         )
+    }
+
+    @Test
+    fun `M write heap profile with memory warning W continuous heap profile received {single memory warning}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent
+    ) {
+        // Given
+        val heapResult = fakePerfettoResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            profileTypes = listOf(ProfileType.HEAP_PROFILE)
+        )
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn false
+        val callbackCaptor = argumentCaptor<ProfilerCallback>()
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        verify(mockProfiler).registerProfilingCallback(
+            eq(mockContext),
+            callbackCaptor.capture()
+        )
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
+        testedFeature.simulateQuotaAllowed()
+        val runnableCaptor = argumentCaptor<Runnable>()
+        verify(mockSchedulerExecutor).schedule(runnableCaptor.capture(), any(), any())
+        runnableCaptor.firstValue.run()
+        testedFeature.onReceive(fakeMemoryWarning)
+        clearInvocations(mockInternalLogger)
+
+        // When
+        callbackCaptor.firstValue.onSuccess(heapResult)
+
+        // Then
+        verify(mockDataWriter).writeHeapProfile(
+            profilingResult = heapResult,
+            memoryWarningEvents = listOf(fakeMemoryWarning)
+        )
+        verify(mockDataWriter, never()).writeManualProfile(any(), any(), any(), any())
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).isEmpty()
+        assertThat(testedFeature.continuousProfilingScheduler?.isActive).isFalse()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.USER,
+            ProfilingFeature.LOG_CONTINUOUS_HEAP_PROFILING_WRITTEN.format(Locale.US, 1)
+        )
+    }
+
+    @Test
+    fun `M write heap profile with only memory warnings W continuous heap profile received {multiple warnings}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @Forgery fakeMemoryWarning1: ProfilerEvent.RumMemoryWarningEvent,
+        @Forgery fakeMemoryWarning2: ProfilerEvent.RumMemoryWarningEvent,
+        @Forgery fakeVitalEvent: ProfilerEvent.RumVitalEvent
+    ) {
+        // Given
+        val heapResult = fakePerfettoResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            profileTypes = listOf(ProfileType.HEAP_PROFILE)
+        )
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn false
+        val callbackCaptor = argumentCaptor<ProfilerCallback>()
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        verify(mockProfiler).registerProfilingCallback(
+            eq(mockContext),
+            callbackCaptor.capture()
+        )
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
+        testedFeature.simulateQuotaAllowed()
+        val runnableCaptor = argumentCaptor<Runnable>()
+        verify(mockSchedulerExecutor).schedule(runnableCaptor.capture(), any(), any())
+        runnableCaptor.firstValue.run()
+        testedFeature.onReceive(fakeRumLongTaskEvent)
+        testedFeature.onReceive(fakeRumAnrEvent)
+        testedFeature.onReceive(fakeVitalEvent.copy(type = ProfilerEvent.RumVitalEvent.Type.OPERATION))
+        testedFeature.onReceive(fakeMemoryWarning1)
+        testedFeature.onReceive(fakeMemoryWarning2)
+        clearInvocations(mockInternalLogger)
+
+        // When
+        callbackCaptor.firstValue.onSuccess(heapResult)
+
+        // Then
+        verify(mockDataWriter).writeHeapProfile(
+            profilingResult = heapResult,
+            memoryWarningEvents = listOf(fakeMemoryWarning1, fakeMemoryWarning2)
+        )
+        verify(mockDataWriter, never()).writeManualProfile(any(), any(), any(), any())
+        assertThat(testedFeature.pendingRumEvents.pendingLongTasks).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingAnrEvents).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingVitalEvents).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).isEmpty()
+        assertThat(testedFeature.continuousProfilingScheduler?.isActive).isFalse()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.USER,
+            ProfilingFeature.LOG_CONTINUOUS_HEAP_PROFILING_WRITTEN.format(Locale.US, 2)
+        )
+    }
+
+    @Test
+    fun `M not gate or attach memory warning to CPU continuous profile W onSuccess() {STACK_SAMPLING}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent
+    ) {
+        // Given
+        val stackSamplingResult = fakePerfettoResult.copy(
+            startReason = ProfilingStartReason.CONTINUOUS,
+            profileTypes = listOf(ProfileType.STACK_SAMPLING)
+        )
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn false
+        val callbackCaptor = argumentCaptor<ProfilerCallback>()
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        verify(mockProfiler).registerProfilingCallback(
+            eq(mockContext),
+            callbackCaptor.capture()
+        )
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
+        testedFeature.simulateQuotaAllowed()
+        val runnableCaptor = argumentCaptor<Runnable>()
+        verify(mockSchedulerExecutor).schedule(runnableCaptor.capture(), any(), any())
+        runnableCaptor.firstValue.run()
+        testedFeature.onReceive(fakeMemoryWarning)
+        clearInvocations(mockInternalLogger)
+
+        // When
+        callbackCaptor.firstValue.onSuccess(stackSamplingResult)
+
+        // Then
+        verify(mockDataWriter).writeManualProfile(
+            profilingResult = stackSamplingResult,
+            longTasks = emptyList(),
+            anrEvents = emptyList(),
+            vitalEvents = emptyList()
+        )
+        verify(mockDataWriter, never()).writeHeapProfile(any(), any())
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).isEmpty()
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.DEBUG,
+            InternalLogger.Target.USER,
+            "Continuous profiling result not uploaded: no pending RUM events."
+        )
+    }
+
+    @Test
+    fun `M not attach memory warning to launch profile W onSuccess() {APPLICATION_LAUNCH}`(
+        @Forgery fakePerfettoResult: PerfettoResult,
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent
+    ) {
+        // Given
+        val launchResult = fakePerfettoResult.copy(
+            startReason = ProfilingStartReason.APPLICATION_LAUNCH,
+            profileTypes = listOf(ProfileType.STACK_SAMPLING)
+        )
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn true
+        val callbackCaptor = argumentCaptor<ProfilerCallback>()
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dataWriter = mockDataWriter
+        verify(mockProfiler).registerProfilingCallback(
+            eq(mockContext),
+            callbackCaptor.capture()
+        )
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
+        testedFeature.simulateQuotaAllowed()
+        testedFeature.onReceive(fakeMemoryWarning)
+        testedFeature.onReceive(fakeTTID)
+
+        // When
+        callbackCaptor.firstValue.onSuccess(launchResult)
+
+        // Then
+        verify(mockDataWriter).writeManualProfile(
+            profilingResult = launchResult,
+            longTasks = emptyList(),
+            anrEvents = emptyList(),
+            vitalEvents = listOf(fakeTTID)
+        )
+        verify(mockDataWriter, never()).writeHeapProfile(any(), any())
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).isEmpty()
     }
 
     @Test
@@ -1253,6 +1435,47 @@ internal class ProfilingFeatureTest {
             durationMs = any(),
             profileType = eq(ProfileType.STACK_SAMPLING)
         )
+    }
+
+    @Test
+    fun `M start only stack sampling W continuous windows fire {heapAllocationEnabled true, below API 37_2}`() {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastCinnamonBun2) doReturn false
+        testedFeature = ProfilingFeature(
+            mockSdkCore,
+            fakeAllSampledConfiguration.copy(heapAllocationEnabled = true),
+            mockProfiler,
+            mockBuildSdkVersionProvider
+        )
+        whenever(mockProfiler.isRunning()) doReturn false
+        val scheduledRunnables = mutableListOf<Runnable>()
+        whenever(
+            mockSchedulerExecutor.schedule(any<Runnable>(), any(), any<TimeUnit>())
+        ) doAnswer { invocation ->
+            scheduledRunnables.add(invocation.getArgument(0))
+            null
+        }
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
+        testedFeature.simulateQuotaAllowed()
+        val windowCount = 20
+
+        // When
+        repeat(windowCount) {
+            scheduledRunnables.last().run()
+            scheduledRunnables.last().run()
+        }
+
+        // Then
+        val profileTypeCaptor = argumentCaptor<ProfileType>()
+        verify(mockProfiler, times(windowCount)).start(
+            appContext = eq(mockContext),
+            startReason = eq(ProfilingStartReason.CONTINUOUS),
+            additionalAttributes = eq(emptyMap()),
+            durationMs = any(),
+            profileType = profileTypeCaptor.capture()
+        )
+        assertThat(profileTypeCaptor.allValues).containsOnly(ProfileType.STACK_SAMPLING)
     }
 
     @Test
@@ -1714,13 +1937,16 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M clear pending RUM events W app-launch profiling failed`() {
+    fun `M clear pending RUM events W app-launch profiling failed`(
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent
+    ) {
         // Given
         testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
         whenever(mockProfiler.isRunning()) doReturn true
         testedFeature.onInitialize(mockContext)
         testedFeature.onReceive(fakeRumLongTaskEvent)
         testedFeature.onReceive(fakeRumAnrEvent)
+        testedFeature.onReceive(fakeMemoryWarning)
 
         // When
         testedFeature.onFailure(ProfilingStartReason.APPLICATION_LAUNCH)
@@ -1728,16 +1954,20 @@ internal class ProfilingFeatureTest {
         // Then
         assertThat(testedFeature.pendingRumEvents.pendingLongTasks).isEmpty()
         assertThat(testedFeature.pendingRumEvents.pendingAnrEvents).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).isEmpty()
     }
 
     @Test
-    fun `M clear pending RUM events W onFailure() {continuous profiling}`() {
+    fun `M clear pending RUM events W onFailure() {continuous profiling}`(
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent
+    ) {
         // Given
         testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
         testedFeature.onInitialize(mockContext)
         testedFeature.pendingRumEvents.add(fakeRumLongTaskEvent)
         testedFeature.pendingRumEvents.add(fakeRumAnrEvent)
         testedFeature.pendingRumEvents.add(fakeTTID)
+        testedFeature.pendingRumEvents.add(fakeMemoryWarning)
 
         // When
         testedFeature.onFailure(ProfilingStartReason.CONTINUOUS)
@@ -1746,6 +1976,46 @@ internal class ProfilingFeatureTest {
         assertThat(testedFeature.pendingRumEvents.pendingLongTasks).isEmpty()
         assertThat(testedFeature.pendingRumEvents.pendingAnrEvents).isEmpty()
         assertThat(testedFeature.pendingRumEvents.pendingVitalEvents).isEmpty()
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).isEmpty()
+    }
+
+    @Test
+    fun `M clear pending memory warning events W onStop()`(
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent
+    ) {
+        // Given
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn true
+        testedFeature.onInitialize(mockContext)
+        testedFeature.onReceive(fakeMemoryWarning)
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).containsExactly(fakeMemoryWarning)
+
+        // When
+        testedFeature.onStop()
+
+        // Then
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).isEmpty()
+    }
+
+    @Test
+    fun `M clear pending memory warning events W active window starts`(
+        @Forgery fakeMemoryWarning: ProfilerEvent.RumMemoryWarningEvent
+    ) {
+        // Given
+        testedFeature = ProfilingFeature(mockSdkCore, fakeAllSampledConfiguration, mockProfiler)
+        whenever(mockProfiler.isRunning()) doReturn false
+        testedFeature.onInitialize(mockContext)
+        testedFeature.dispatchRumSession(fakeSessionId, 100f)
+        testedFeature.simulateQuotaAllowed()
+        testedFeature.pendingRumEvents.add(fakeMemoryWarning)
+        val runnableCaptor = argumentCaptor<Runnable>()
+        verify(mockSchedulerExecutor).schedule(runnableCaptor.capture(), any(), any())
+
+        // When
+        runnableCaptor.firstValue.run()
+
+        // Then
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).isEmpty()
     }
 
     @Test
@@ -2865,7 +3135,7 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M ignore event without warning or forwarding W onReceive() {RumMemoryWarningEvent}`(
+    fun `M ignore event without warning or forwarding W onReceive() {RumMemoryWarningEvent, not recording}`(
         @Forgery fakeMemoryWarningEvent: ProfilerEvent.RumMemoryWarningEvent
     ) {
         // Given
@@ -2879,6 +3149,7 @@ internal class ProfilingFeatureTest {
         testedFeature.onReceive(fakeMemoryWarningEvent)
 
         // Then
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents).isEmpty()
         verifyNoInteractions(mockPendingTriggerProfiles)
         verifyNoInteractions(mockSharedPreferencesStorage)
         verifyNoInteractions(mockInternalLogger)
@@ -2886,7 +3157,7 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M not affect active launch profiling W onReceive() {RumMemoryWarningEvent}`(
+    fun `M buffer memory warning without affecting launch profiling W onReceive() {RumMemoryWarningEvent}`(
         @Forgery fakeMemoryWarningEvent: ProfilerEvent.RumMemoryWarningEvent
     ) {
         // Given
@@ -2899,6 +3170,8 @@ internal class ProfilingFeatureTest {
         testedFeature.onReceive(fakeMemoryWarningEvent)
 
         // Then
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents)
+            .containsExactly(fakeMemoryWarningEvent)
         assertThat(testedFeature.pendingRumEvents.pendingLongTasks).isEmpty()
         assertThat(testedFeature.pendingRumEvents.pendingAnrEvents).isEmpty()
         assertThat(testedFeature.pendingRumEvents.pendingVitalEvents).isEmpty()
@@ -2907,7 +3180,7 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M not affect active continuous profiling W onReceive() {RumMemoryWarningEvent}`(
+    fun `M buffer memory warning W onReceive() {RumMemoryWarningEvent, active continuous window}`(
         @Forgery fakeMemoryWarningEvent: ProfilerEvent.RumMemoryWarningEvent,
         @Forgery fakeSessionId: UUID
     ) {
@@ -2943,6 +3216,8 @@ internal class ProfilingFeatureTest {
         testedFeature.onReceive(fakeMemoryWarningEvent)
 
         // Then
+        assertThat(testedFeature.pendingRumEvents.pendingMemoryWarningEvents)
+            .containsExactly(fakeMemoryWarningEvent)
         assertThat(testedFeature.pendingRumEvents.pendingLongTasks).isEmpty()
         assertThat(testedFeature.pendingRumEvents.pendingAnrEvents).isEmpty()
         assertThat(testedFeature.pendingRumEvents.pendingVitalEvents).isEmpty()
