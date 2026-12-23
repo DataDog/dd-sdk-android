@@ -9,9 +9,10 @@ package com.datadog.android.flags.internal.repository
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.PrecomputedFlag
+import com.datadog.android.flags.internal.signing.VerifiedResponse
 import com.datadog.android.flags.model.EvaluationContext
 
-@Suppress("TooManyFunctions") // Reads, installation and each age limit are separate operations.
+@Suppress("TooManyFunctions") // Reads, installation, retirement and each age limit are separate operations.
 internal interface FlagsRepository {
     fun getEvaluationContext(): EvaluationContext?
 
@@ -27,6 +28,23 @@ internal interface FlagsRepository {
         observeFullEvaluationData: Boolean = false,
         requestTime: RequestTime? = null
     ): FlagsInstallation
+
+    fun installSignedFlagsAndContext(
+        context: EvaluationContext,
+        flags: Map<String, PrecomputedFlag>,
+        obfuscation: FlagKeyObfuscation?,
+        proof: VerifiedResponse?,
+        observeFullEvaluationData: Boolean,
+        requestTime: RequestTime? = null
+    ): FlagsInstallation? = installFlagsAndContext(context, flags, obfuscation, observeFullEvaluationData, requestTime)
+
+    fun restoreVerifiedFlags(): FlagsInstallation? = null
+
+    /**
+     * Drops verified flags whose stale limit (their proof expiry, with expireVerifiedFlags) is at or before [now], the
+     * expiry clock in unix seconds, so a later clock step cannot revive them.
+     */
+    fun retireVerifiedFlags(now: Long) = Unit
 
     /** Waits for initial persistence loading, up to the repository's timeout. Call without holding locks. */
     fun waitForPersistenceLoad()

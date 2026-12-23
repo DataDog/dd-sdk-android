@@ -6,11 +6,13 @@
 
 package com.datadog.android
 
+import android.content.Context
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.core.configuration.Configuration
 import com.datadog.android.core.internal.CoreFeature
 import com.datadog.android.core.internal.DatadogCore
+import com.datadog.android.core.internal.remote.RemoteConfigCacheReader
 import com.datadog.android.core.internal.system.AppVersionProvider
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.utils.forge.Configurator
@@ -24,14 +26,18 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.api.io.TempDir
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.io.File
+import java.util.UUID
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -189,6 +195,48 @@ internal class InternalProxyTest {
         assertThat(result).isSameAs(builder)
         assertThat(mode).isEqualTo(Configuration.RemoteConfigurationMode.StoreOnly(applied = fakeApplied))
         assertThat(toggledMode).isEqualTo(Configuration.RemoteConfigurationMode.StoreOnly(applied = !fakeApplied))
+    }
+
+    @Test
+    fun `M return snapshot W readLastUsedRemoteConfiguration()`(
+        @StringForgery fakeDocument: String,
+        @Forgery fakeRcUuid: UUID,
+        @StringForgery(regex = "[0-9a-f]{64}") fakeFolderHash: String,
+        @TempDir fakeCacheDir: File
+    ) {
+        // Given
+        val fakeRcId = fakeRcUuid.toString()
+        val fakeFolderName = "datadog-$fakeFolderHash"
+        val mockContext = mock<Context>()
+        whenever(mockContext.cacheDir) doReturn fakeCacheDir
+        val storageDir = File(fakeCacheDir, fakeFolderName)
+        storageDir.mkdirs()
+        File(storageDir, "$fakeRcId.json").writeText(fakeDocument)
+        RemoteConfigCacheReader.writeLastUsed(fakeCacheDir, null, fakeRcId, DatadogSite.US1, fakeFolderName, mock())
+
+        // When
+        val result = _InternalProxy.readLastUsedRemoteConfiguration(mockContext, null)
+
+        // Then
+        checkNotNull(result)
+        assertThat(result.remoteConfigurationId).isEqualTo(fakeRcId)
+        assertThat(result.site).isEqualTo(DatadogSite.US1.siteName)
+        assertThat(result.document).isEqualTo(fakeDocument)
+    }
+
+    @Test
+    fun `M return null W readLastUsedRemoteConfiguration() { cacheDir throws }`(
+        @StringForgery fakeInstanceName: String
+    ) {
+        // Given
+        val mockContext = mock<Context>()
+        whenever(mockContext.cacheDir) doThrow SecurityException()
+
+        // When
+        val result = _InternalProxy.readLastUsedRemoteConfiguration(mockContext, fakeInstanceName)
+
+        // Then
+        assertThat(result).isNull()
     }
 
     @Test

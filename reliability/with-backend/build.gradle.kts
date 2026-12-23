@@ -16,6 +16,7 @@ plugins {
 
     // Analysis tools
     id("ktlint")
+    id("detekt-common")
 }
 
 android {

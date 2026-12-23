@@ -21,12 +21,14 @@ import org.mockito.Mock
 import org.mockito.Mockito.mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.io.IOException
 import java.io.InputStream
+import java.io.SequenceInputStream
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -38,6 +40,9 @@ internal class AndroidTraceParserTest {
 
     @Mock
     lateinit var mockInternalLogger: InternalLogger
+
+    @Mock
+    lateinit var mockFailingStream: InputStream
 
     private lateinit var testedParser: AndroidTraceParser
 
@@ -223,6 +228,44 @@ internal class AndroidTraceParserTest {
             AndroidTraceParser.TRACE_STREAM_READ_FAILURE,
             throwableClass = IOException::class.java
         )
+    }
+
+    @Test
+    fun `M return empty list W parse() { error after some threads were read }`() {
+        // Given
+        val trace = """
+            |----- pid 4321 at 2024-02-13 11:43:44.465960343+0100 -----
+            |"main" prio=5 tid=1 Native
+            |  at android.os.MessageQueue.nativePollOnce(Native method)
+            |
+            |
+        """.trimMargin()
+        whenever(mockFailingStream.read(any(), any(), any())) doThrow IOException()
+
+        // When
+        val threadsDump = testedParser.parse(SequenceInputStream(trace.byteInputStream(), mockFailingStream))
+
+        // Then
+        assertThat(threadsDump).isEmpty()
+
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            AndroidTraceParser.TRACE_STREAM_READ_FAILURE,
+            throwableClass = IOException::class.java
+        )
+    }
+
+    @Test
+    fun `M return empty list and not log W parse() { blank trace }`(
+        @StringForgery(regex = "[ \n]{0,16}") fakeTrace: String
+    ) {
+        // When
+        val threadsDump = testedParser.parse(fakeTrace.byteInputStream())
+
+        // Then
+        assertThat(threadsDump).isEmpty()
+        verifyNoInteractions(mockInternalLogger)
     }
 
     companion object {

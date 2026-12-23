@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.recorder.mapper
 
 import android.graphics.Typeface
 import android.text.Layout
+import android.text.TextPaint
 import android.text.TextUtils
 import android.view.Gravity
 import android.widget.TextView
@@ -24,16 +25,18 @@ import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.data.Offset.offset
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.Mock
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import java.util.stream.Stream
+import kotlin.math.roundToLong
 import com.datadog.android.sessionreplay.model.MobileSegment.Horizontal.CENTER as CENTER_H
 import com.datadog.android.sessionreplay.model.MobileSegment.Vertical.CENTER as CENTER_V
 
@@ -118,7 +121,8 @@ internal abstract class TextViewMapperTest :
             whenever(mockView.totalPaddingStart) doReturn fakeTotalStartPadding
             whenever(mockView.totalPaddingEnd) doReturn fakeTotalEndPadding
         }
-        val expectedFontSize = (fakeFontSize / fakeMappingContext.systemInformation.screenDensity).toLong()
+        val expectedFontSize =
+            (fakeFontSize / fakeMappingContext.systemInformation.screenDensity).roundToLong()
 
         // When
         val wireframes = testedWireframeMapper.map(
@@ -133,7 +137,6 @@ internal abstract class TextViewMapperTest :
         val textWireframe = wireframes[0] as MobileSegment.Wireframe.TextWireframe
         assertThat(textWireframe)
             .usingRecursiveComparison()
-            .ignoringFields("textStyle") // Compared below, because of rounding error with density
             .isEqualTo(
                 MobileSegment.Wireframe.TextWireframe(
                     id = fakeViewIdentifier,
@@ -172,9 +175,65 @@ internal abstract class TextViewMapperTest :
                     )
                 )
             )
-        assertThat(textWireframe.textStyle.family).isEqualTo(expectedFontFamily)
-        assertThat(textWireframe.textStyle.color).isEqualTo(fakeTextColorHexString)
-        assertThat(textWireframe.textStyle.size).isCloseTo(expectedFontSize, offset(1L))
+    }
+
+    @Test
+    fun `M preserve the nearest whole font size W map() { fractional density }`() {
+        // Given
+        fakeMappingContext = fakeMappingContext.copy(
+            systemInformation = fakeMappingContext.systemInformation.copy(screenDensity = 2.625f)
+        )
+        prepareMockView<TextView> { mockView ->
+            whenever(mockView.layout) doReturn mockLayout
+            whenever(mockView.textSize) doReturn 47f
+            whenever(mockView.text) doReturn fakeText
+            whenever(mockView.currentTextColor) doReturn fakeTextColor
+        }
+
+        // When
+        val wireframes = testedWireframeMapper.map(
+            mockMappedView,
+            fakeMappingContext,
+            mockAsyncJobStatusCallback,
+            mockInternalLogger
+        )
+
+        // Then
+        val textWireframe = wireframes.single() as MobileSegment.Wireframe.TextWireframe
+        assertThat(textWireframe.textStyle.size).isEqualTo(18L)
+    }
+
+    @ParameterizedTest
+    @CsvSource("2.625, 47, 18", "2.625, NaN, 12", "0, NaN, 12", "2.625, 0, 0")
+    fun `M resolve a fallback font size W map() { text size is NaN }`(
+        fakeScreenDensity: Float,
+        fakePaintTextSizePx: Float,
+        expectedTextSizeDp: Long,
+        @Mock stubTextPaint: TextPaint
+    ) {
+        // Given
+        fakeMappingContext = fakeMappingContext.copy(
+            systemInformation = fakeMappingContext.systemInformation.copy(screenDensity = fakeScreenDensity)
+        )
+        whenever(stubTextPaint.textSize) doReturn fakePaintTextSizePx
+        prepareMockView<TextView> { mockView ->
+            whenever(mockView.textSize) doReturn Float.NaN
+            whenever(mockView.paint) doReturn stubTextPaint
+            whenever(mockView.text) doReturn fakeText
+            whenever(mockView.currentTextColor) doReturn fakeTextColor
+        }
+
+        // When
+        val wireframes = testedWireframeMapper.map(
+            mockMappedView,
+            fakeMappingContext,
+            mockAsyncJobStatusCallback,
+            mockInternalLogger
+        )
+
+        // Then
+        val textWireframe = wireframes.single() as MobileSegment.Wireframe.TextWireframe
+        assertThat(textWireframe.textStyle.size).isEqualTo(expectedTextSizeDp)
     }
 
     @ParameterizedTest(name = "{index} (truncateAt: {0}, expectedMode: {1})")

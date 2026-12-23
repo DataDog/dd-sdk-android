@@ -31,6 +31,7 @@ import com.datadog.android.core.internal.lifecycle.ProcessLifecycleCallback
 import com.datadog.android.core.internal.logger.SdkInternalLogger
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.internal.remote.NoOpRemoteConfigFetcher
+import com.datadog.android.core.internal.remote.RemoteConfigCacheReader
 import com.datadog.android.core.internal.remote.RemoteConfigLifecycleCallback
 import com.datadog.android.core.internal.remote.RemoteConfigNetworkFetcher
 import com.datadog.android.core.internal.remote.RemoteConfigService
@@ -521,6 +522,11 @@ internal class DatadogCore(
     }
 
     internal fun setupRemoteConfiguration(configuration: Configuration) {
+        if (configuration.coreConfig.remoteConfigurationMode is Configuration.RemoteConfigurationMode.StoreOnly &&
+            coreFeature.isMainProcess
+        ) {
+            updateLastUsedRemoteConfiguration(configuration.coreConfig)
+        }
         val id = configuration.coreConfig.remoteConfigurationId ?: return
         val fetcher = if (coreFeature.isMainProcess) {
             RemoteConfigNetworkFetcher(
@@ -549,7 +555,8 @@ internal class DatadogCore(
             storageDir = coreFeature.storageDir,
             executor = coreFeature.uploadExecutorService,
             internalLogger = internalLogger,
-            timeProvider = coreFeature.timeProvider
+            timeProvider = coreFeature.timeProvider,
+            mode = configuration.coreConfig.remoteConfigurationMode
         )
         remoteConfigService?.syncWithRemote()
 
@@ -559,6 +566,26 @@ internal class DatadogCore(
                 RemoteConfigLifecycleCallback(service)
             ).apply {
                 appContext.registerActivityLifecycleCallbacks(this)
+            }
+        }
+    }
+
+    private fun updateLastUsedRemoteConfiguration(coreConfig: Configuration.Core) {
+        val rcId = coreConfig.remoteConfigurationId
+        val storageFolderName = coreFeature.storageDir.name
+        coreFeature.uploadExecutorService.executeSafe(LAST_USED_RC_OPERATION_NAME, internalLogger) {
+            val cacheDir = appContext.cacheDir
+            if (rcId != null) {
+                RemoteConfigCacheReader.writeLastUsed(
+                    cacheDir = cacheDir,
+                    instanceName = name,
+                    rcId = rcId,
+                    site = coreConfig.site,
+                    folderName = storageFolderName,
+                    internalLogger = internalLogger
+                )
+            } else {
+                RemoteConfigCacheReader.deleteLastUsed(cacheDir, name, internalLogger)
             }
         }
     }
@@ -781,8 +808,19 @@ internal class DatadogCore(
 
         internal val CONFIGURATION_TELEMETRY_DELAY_MS = TimeUnit.SECONDS.toMillis(5)
 
+        internal const val LAST_USED_RC_OPERATION_NAME = "rc last-used record update"
+
         internal val DEFAULT_REMOTE_CONFIG_SERVICE_FACTORY =
-            RemoteConfigService.Factory { id, endpoint, fetcher, storageDir, executor, logger, timeProvider ->
+            RemoteConfigService.Factory {
+                    id,
+                    endpoint,
+                    fetcher,
+                    storageDir,
+                    executor,
+                    logger,
+                    timeProvider,
+                    mode
+                ->
                 RemoteConfigServiceImpl(
                     remoteConfigurationId = id,
                     remoteConfigurationEndpoint = endpoint,
@@ -790,7 +828,8 @@ internal class DatadogCore(
                     storageDir = storageDir,
                     executor = executor,
                     internalLogger = logger,
-                    timeProvider = timeProvider
+                    timeProvider = timeProvider,
+                    mode = mode
                 )
             }
     }

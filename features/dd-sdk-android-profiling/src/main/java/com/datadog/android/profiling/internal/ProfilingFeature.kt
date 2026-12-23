@@ -101,10 +101,10 @@ internal class ProfilingFeature(
     @Volatile
     private var lastQuotaResult: QuotaResult? = null
 
-    // Trigger profiles matched before a quota decision exists for their session.
-    private val triggerProfilesAwaitingQuota = mutableListOf<TriggerProfile>()
+    // ANR profiles matched before a quota decision exists for their session.
+    private val anrProfilesAwaitingQuota = mutableListOf<AnrTriggerProfile>()
 
-    // Guards [lastSeenRumSessionId] updates against the quota check and trigger profile queueing
+    // Guards [lastSeenRumSessionId] updates against the quota check and ANR profile queueing
     // that depend on it being the current session.
     private val quotaSessionLock = Any()
 
@@ -215,7 +215,7 @@ internal class ProfilingFeature(
             isLaunchSessionTracked = false
             launchSessionQuotaResult = null
         }
-        dropTriggerProfilesAwaitingQuota()
+        dropAnrProfilesAwaitingQuota()
         pendingRumEvents.clear()
     }
 
@@ -341,10 +341,10 @@ internal class ProfilingFeature(
         val sessionId = rumContext.sessionId
         val sampleRate = rumContext.sessionSampleRate
         val isTracked = rumContext.sessionState == RumSessionState.TRACKED
-        // Publish the new session and retire the previous session's quota check and queued trigger
-        // profiles atomically: a trigger profile of the new session can't be queued, nor its quota
+        // Publish the new session and retire the previous session's quota check and queued ANR
+        // profiles atomically: an ANR profile of the new session can't be queued, nor its quota
         // check started, until the previous session's state is gone.
-        val (isLaunchSession, previousSessionTriggerProfiles) = synchronized(quotaSessionLock) {
+        val (isLaunchSession, previousSessionAnrProfiles) = synchronized(quotaSessionLock) {
             lastSeenRumSessionId = sessionId
             quotaChecker.reset()
             lastQuotaResult = null
@@ -353,15 +353,15 @@ internal class ProfilingFeature(
                 launchSessionId = sessionId
                 isLaunchSessionTracked = isTracked
             }
-            (launchSessionId == sessionId) to drainTriggerProfilesAwaitingQuota()
+            (launchSessionId == sessionId) to drainAnrProfilesAwaitingQuota()
         }
         profiler.setTriggersEnabled(appContext, isTracked)
         continuousProfilingScheduler?.onRumSessionRenewed(
             sessionId = sessionId,
             rumSessionSampleRate = sampleRate
         )
-        previousSessionTriggerProfiles.forEach {
-            dropTriggerProfile(it, LOG_TRIGGER_PROFILING_DROPPED_SESSION_ENDED)
+        previousSessionAnrProfiles.forEach {
+            dropAnrProfile(it, LOG_ANR_PROFILE_DROPPED_SESSION_ENDED)
         }
         val shouldCheckQuota = continuousProfilingScheduler?.currentSessionSampled == true ||
             isLaunchSession ||
@@ -488,8 +488,8 @@ internal class ProfilingFeature(
             callback = object : PendingTriggerProfileStorage.Callback {
                 override fun onMatch(result: PerfettoResult, event: ProfilerEvent) {
                     when (event) {
-                        is ProfilerEvent.RumAnrEvent -> onTriggerProfileMatched(
-                            TriggerProfile(result, event.id, event.rumContext)
+                        is ProfilerEvent.RumAnrEvent -> onAnrProfileMatched(
+                            AnrTriggerProfile(result, event.id, event.rumContext)
                         )
 
                         // OOM matches are persisted by PendingTriggerProfileStorage and written on the next launch.
@@ -567,17 +567,17 @@ internal class ProfilingFeature(
     }
 
     internal fun propagateQuotaResult(sessionId: String, result: QuotaResult) {
-        // The session check, storing the result and taking the trigger profiles waiting for it happen
+        // The session check, storing the result and taking the ANR profiles waiting for it happen
         // atomically: a result for a past session is discarded, and a session renewal can't slip in
         // between and have its own profiles resolved with this result.
-        val triggerProfiles = synchronized(quotaSessionLock) {
+        val anrProfiles = synchronized(quotaSessionLock) {
             if (sessionId != lastSeenRumSessionId) return
             lastQuotaResult = result
             continuousProfilingScheduler?.lastQuotaResult = result
             if (sessionId == launchSessionId) {
                 launchSessionQuotaResult = result
             }
-            drainTriggerProfilesAwaitingQuota()
+            drainAnrProfilesAwaitingQuota()
         }
         val isDenied = result.decision == QuotaResult.Decision.DENIED
         updateContextState {
@@ -587,11 +587,11 @@ internal class ProfilingFeature(
             )
         }
         tryWritePendingLaunchProfile()
-        triggerProfiles.forEach { writeOrDropTriggerProfile(it, result) }
+        anrProfiles.forEach { writeOrDropAnrProfile(it, result) }
     }
 
-    private fun onTriggerProfileMatched(triggerProfile: TriggerProfile) {
-        val sessionId = triggerProfile.rumContext.sessionId
+    private fun onAnrProfileMatched(anrProfile: AnrTriggerProfile) {
+        val sessionId = anrProfile.rumContext.sessionId
         // Read under the lock so the session and its quota decision belong together and a session
         // renewal can't slip in before the profile is queued: the queue only ever holds profiles of
         // the current session.
@@ -599,16 +599,16 @@ internal class ProfilingFeature(
             val isCurrent = sessionId == lastSeenRumSessionId
             val result = lastQuotaResult
             if (isCurrent && result == null) {
-                triggerProfilesAwaitingQuota.add(triggerProfile)
+                anrProfilesAwaitingQuota.add(anrProfile)
             }
             isCurrent to result
         }
         when {
             // The current session's decision doesn't apply to a past session's profile, and
             // checking the past session would cancel the current session's check.
-            !isCurrentSession -> dropTriggerProfile(triggerProfile, LOG_TRIGGER_PROFILING_DROPPED_SESSION_ENDED)
+            !isCurrentSession -> dropAnrProfile(anrProfile, LOG_ANR_PROFILE_DROPPED_SESSION_ENDED)
 
-            quotaResult != null -> writeOrDropTriggerProfile(triggerProfile, quotaResult)
+            quotaResult != null -> writeOrDropAnrProfile(anrProfile, quotaResult)
 
             else -> {
                 // The profile is resolved when the decision lands: it was queued while the decision
@@ -631,36 +631,36 @@ internal class ProfilingFeature(
         }
     }
 
-    private fun dropTriggerProfilesAwaitingQuota() {
-        drainTriggerProfilesAwaitingQuota().forEach {
-            dropTriggerProfile(it, LOG_TRIGGER_PROFILING_DROPPED_SESSION_ENDED)
+    private fun dropAnrProfilesAwaitingQuota() {
+        drainAnrProfilesAwaitingQuota().forEach {
+            dropAnrProfile(it, LOG_ANR_PROFILE_DROPPED_SESSION_ENDED)
         }
     }
 
-    private fun drainTriggerProfilesAwaitingQuota(): List<TriggerProfile> {
+    private fun drainAnrProfilesAwaitingQuota(): List<AnrTriggerProfile> {
         return synchronized(quotaSessionLock) {
-            triggerProfilesAwaitingQuota.toList().also { triggerProfilesAwaitingQuota.clear() }
+            anrProfilesAwaitingQuota.toList().also { anrProfilesAwaitingQuota.clear() }
         }
     }
 
-    private fun writeOrDropTriggerProfile(triggerProfile: TriggerProfile, quotaResult: QuotaResult?) {
+    private fun writeOrDropAnrProfile(anrProfile: AnrTriggerProfile, quotaResult: QuotaResult?) {
         if (quotaResult?.decision == QuotaResult.Decision.DENIED) {
-            dropTriggerProfile(
-                triggerProfile,
-                LOG_TRIGGER_PROFILING_DROPPED_QUOTA_DENIED.format(Locale.US, quotaResult.reason.rawValue)
+            dropAnrProfile(
+                anrProfile,
+                LOG_ANR_PROFILE_DROPPED_QUOTA_DENIED.format(Locale.US, quotaResult.reason.rawValue)
             )
         } else {
             dataWriter.writeTriggerProfile(
-                perfettoResult = triggerProfile.result,
-                rumErrorId = triggerProfile.rumErrorId,
-                rumContext = triggerProfile.rumContext
+                perfettoResult = anrProfile.result,
+                rumErrorId = anrProfile.rumErrorId,
+                rumContext = anrProfile.rumContext
             )
         }
     }
 
-    private fun dropTriggerProfile(triggerProfile: TriggerProfile, message: String) {
+    private fun dropAnrProfile(anrProfile: AnrTriggerProfile, message: String) {
         logToUser(message)
-        fileDeleteSafe(triggerProfile.result.resultFilePath, sdkCore.internalLogger)
+        fileDeleteSafe(anrProfile.result.resultFilePath, sdkCore.internalLogger)
     }
 
     private fun updateContextState(update: (ProfilingContext) -> ProfilingContext) {
@@ -674,7 +674,7 @@ internal class ProfilingFeature(
         return isLaunchProfilingActive || continuousProfilingScheduler?.isActive == true
     }
 
-    private data class TriggerProfile(
+    private data class AnrTriggerProfile(
         val result: PerfettoResult,
         val rumErrorId: String,
         val rumContext: ProfilingRumContext
@@ -700,10 +700,10 @@ internal class ProfilingFeature(
             "Launch profiling dropped: RUM session not tracked."
         internal const val LOG_LAUNCH_PROFILING_DROPPED_SESSION_ENDED =
             "Launch profiling dropped: RUM session ended before quota decision."
-        internal const val LOG_TRIGGER_PROFILING_DROPPED_QUOTA_DENIED =
-            "Trigger profile dropped: quota denied (reason=%s)."
-        internal const val LOG_TRIGGER_PROFILING_DROPPED_SESSION_ENDED =
-            "Trigger profile dropped: RUM session ended before quota decision."
+        internal const val LOG_ANR_PROFILE_DROPPED_QUOTA_DENIED =
+            "ANR profile dropped: quota denied (reason=%s)."
+        internal const val LOG_ANR_PROFILE_DROPPED_SESSION_ENDED =
+            "ANR profile dropped: RUM session ended before quota decision."
         internal const val LOG_PENDING_OOM_PROFILE_EXPIRED =
             "Out of memory profile from a previous run dropped: too old to write."
         private const val OPERATION_WRITE_PENDING_OOM_PROFILE = "write_pending_oom_profile"

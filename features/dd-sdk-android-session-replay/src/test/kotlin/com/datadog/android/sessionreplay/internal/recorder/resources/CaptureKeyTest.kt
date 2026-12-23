@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.internal.recorder.resources
 
 import android.content.res.Resources
+import android.graphics.ColorFilter
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
@@ -94,6 +95,25 @@ internal class CaptureKeyTest {
 
         // Then
         assertThat(key).isEqualTo(otherKey)
+    }
+
+    @Test
+    fun `M compare underline appearance snapshots W equals()`(@Mock mockFilter: ColorFilter) {
+        // Given
+        val state = intArrayOf(android.R.attr.state_focused)
+        val selectedState = intArrayOf(android.R.attr.state_focused, android.R.attr.state_selected)
+
+        // When
+        val key = drawableKey(copier = UnderlineDrawableCopier(DefaultDrawableCopier(), state, mockFilter))
+        val same = drawableKey(copier = UnderlineDrawableCopier(DefaultDrawableCopier(), state, mockFilter))
+        val selected = drawableKey(copier = UnderlineDrawableCopier(DefaultDrawableCopier(), selectedState, mockFilter))
+        val unfiltered = drawableKey(copier = UnderlineDrawableCopier(DefaultDrawableCopier(), state, null))
+
+        // Then
+        assertThat(key).isEqualTo(same)
+        assertThat(key.hashCode()).isEqualTo(same.hashCode())
+        assertThat(key).isNotEqualTo(selected)
+        assertThat(key).isNotEqualTo(unfiltered)
     }
 
     @Test

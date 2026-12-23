@@ -8,8 +8,14 @@ package com.datadog.android.flags.internal.net
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
+import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
+import com.datadog.android.flags.internal.signing.ResponseSigningConfiguration
+import com.datadog.android.flags.internal.signing.ResponseSigningContext
+import com.datadog.android.flags.internal.signing.ResponseSigningSite
+import com.datadog.android.flags.internal.signing.ResponseSigningState
+import com.datadog.android.flags.internal.signing.ResponseSigningTrustRoots
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.utils.verifyLog
@@ -24,6 +30,7 @@ import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -37,6 +44,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -44,6 +52,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.isA
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.io.IOException
@@ -654,6 +663,90 @@ internal class PrecomputedAssignmentsDownloaderTest {
 
         // Then
         verify(fakeResponseBody).close()
+    }
+
+    // endregion
+
+    // region readSignedPrecomputedFlags()
+
+    @Test
+    fun `M not send the request W readSignedPrecomputedFlags() { newer context while preparing }`() {
+        // Given
+        val signingContext = ResponseSigningContext()
+        val signing = ResponseSigningState(
+            ResponseSigningConfiguration(ResponseSigningMode.OBSERVE),
+            { ResponseSigningSite(ResponseSigningTrustRoots.STAGING, "", "") },
+            mockInternalLogger,
+            context = signingContext,
+            elapsedRealtimeMillis = { 0L }
+        ) { 0L }
+        val request = Request.Builder().url("https://flags.example.test/precompute-assignments")
+            .header("content-type", "application/vnd.api+json")
+            .post("{}".toRequestBody())
+            .build()
+        whenever(mockRequestFactory.create(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics, null))
+            .doReturn(request)
+        testedDownloader = PrecomputedAssignmentsDownloader(
+            callFactory = mockCallFactory,
+            internalLogger = mockInternalLogger,
+            requestFactory = mockRequestFactory,
+            signing = signing
+        )
+        val generation = signing.begin(fakeEvaluationContext)
+
+        // When a newer context starts while the request waits in onPrepared()
+        val result = testedDownloader.readSignedPrecomputedFlags(
+            fakeEvaluationContext,
+            fakeDatadogContext,
+            fakeDiagnostics,
+            null,
+            generation
+        ) { signing.begin(EvaluationContext("newer")) }
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockCallFactory)
+    }
+
+    @Test
+    fun `M return null W readSignedPrecomputedFlags() { SecurityException }`() {
+        // Given
+        val signingContext = ResponseSigningContext()
+        val signing = ResponseSigningState(
+            ResponseSigningConfiguration(ResponseSigningMode.OBSERVE),
+            { ResponseSigningSite(ResponseSigningTrustRoots.STAGING, "", "") },
+            mockInternalLogger,
+            context = signingContext,
+            elapsedRealtimeMillis = { 0L }
+        ) { 0L }
+        val request = Request.Builder().url("https://flags.example.test/precompute-assignments")
+            .header("content-type", "application/vnd.api+json")
+            .post("{}".toRequestBody())
+            .build()
+        whenever(mockRequestFactory.create(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics, null))
+            .doReturn(request)
+        whenever(mockCallFactory.newCall(any())).doReturn(mockCall)
+        whenever(mockCall.execute()).doThrow(SecurityException("network access denied"))
+        testedDownloader = PrecomputedAssignmentsDownloader(
+            callFactory = mockCallFactory,
+            internalLogger = mockInternalLogger,
+            requestFactory = mockRequestFactory,
+            signing = signing
+        )
+        val generation = signing.begin(fakeEvaluationContext)
+
+        // When
+        val result = testedDownloader.readSignedPrecomputedFlags(
+            fakeEvaluationContext,
+            fakeDatadogContext,
+            fakeDiagnostics,
+            null,
+            generation
+        ) { }
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockCall).execute()
     }
 
     // endregion

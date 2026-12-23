@@ -24,29 +24,38 @@ internal class AndroidTraceParser(
 ) {
 
     internal fun parse(traceInputStream: InputStream): List<ThreadDump> {
-        @Suppress("UnsafeThirdPartyFunctionCall") // not 3rd party
-        val trace = traceInputStream.safeReadText()
-
-        if (trace.isBlank()) return emptyList()
-
-        return parse(trace)
+        return try {
+            traceInputStream.bufferedReader().useLines { parse(it) }
+        } catch (e: IOException) {
+            internalLogger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.USER,
+                { TRACE_STREAM_READ_FAILURE },
+                e
+            )
+            emptyList()
+        }
     }
 
     @Suppress("CyclomaticComplexMethod")
-    private fun parse(trace: String): List<ThreadDump> {
+    private fun parse(lines: Sequence<String>): List<ThreadDump> {
         val threadDumps = mutableListOf<ThreadDump>()
         val currentBlock = ThreadBlock()
         var currentPid: Int? = null
+        var isTraceBlank = true
 
         @Suppress("LoopWithTooManyJumpStatements")
-        for (line in trace.lines()) {
+        for (line in lines) {
             // we are leaving thread information block
-            if (line.isBlank() && currentBlock.isOpen) {
+            if (line.isBlank()) {
                 currentBlock.flushInto(threadDumps)
                 continue
             }
+            isTraceBlank = false
             // process header, shared by the ART and the debuggerd formats
-            val processHeader = PROCESS_HEADER_REGEX.matchEntire(line)
+            // (the prefix check avoids allocating a regex matcher for every line of the trace)
+            val processHeader = line.takeIf { it.startsWith(PROCESS_HEADER_PREFIX) }
+                ?.let { PROCESS_HEADER_REGEX.matchEntire(it) }
             if (processHeader != null) {
                 currentBlock.flushInto(threadDumps)
                 currentPid = processHeader.groupValues[1].toIntOrNull()
@@ -60,7 +69,7 @@ internal class AndroidTraceParser(
                     ?.elementAtOrNull(1)
                 currentBlock.open(
                     name = threadName,
-                    state = line.split(" ").lastOrNull(),
+                    state = line.substringAfterLast(' '),
                     isMain = threadName == MAIN_THREAD_NAME
                 )
                 continue
@@ -69,7 +78,8 @@ internal class AndroidTraceParser(
             // the system writes when the Java (ART) dump of the process could not be produced.
             // Threads are named after /proc/<tid>/comm, so the main thread is the one whose
             // tid equals the process id.
-            val nativeThreadHeader = NATIVE_THREAD_HEADER_REGEX.matchEntire(line)
+            val nativeThreadHeader = line.takeIf { it.startsWith('"') }
+                ?.let { NATIVE_THREAD_HEADER_REGEX.matchEntire(it) }
             if (nativeThreadHeader != null) {
                 currentBlock.flushInto(threadDumps)
                 val tid = nativeThreadHeader.groupValues[2].toIntOrNull()
@@ -92,7 +102,7 @@ internal class AndroidTraceParser(
         // the last thread block may not be followed by a blank line
         currentBlock.flushInto(threadDumps)
 
-        if (threadDumps.isEmpty()) {
+        if (threadDumps.isEmpty() && !isTraceBlank) {
             internalLogger.log(
                 InternalLogger.Level.ERROR,
                 targets = listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
@@ -116,22 +126,6 @@ internal class AndroidTraceParser(
             else -> threadState
         }
         return convertedState.lowercase(Locale.US)
-    }
-
-    private fun InputStream.safeReadText(): String {
-        return try {
-            use {
-                it.reader().readText()
-            }
-        } catch (e: IOException) {
-            internalLogger.log(
-                InternalLogger.Level.ERROR,
-                InternalLogger.Target.USER,
-                { TRACE_STREAM_READ_FAILURE },
-                e
-            )
-            ""
-        }
     }
 
     private inner class ThreadBlock {
@@ -173,6 +167,8 @@ internal class AndroidTraceParser(
         const val PARSING_FAILURE_MESSAGE =
             "Parsing tracing information for the exit reason wasn't successful, no thread dumps were parsed."
         val THREAD_NAME_REGEX = Regex("^\"(.+)\".+\$")
+
+        private const val PROCESS_HEADER_PREFIX = "----- pid "
 
         // "----- pid 1234 at 2024-01-01 10:00:00.000000000+0000 -----"
         private val PROCESS_HEADER_REGEX = Regex("^----- pid (\\d+) at .+ -----\$")

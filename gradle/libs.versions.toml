@@ -22,7 +22,7 @@ okHttp = "4.12.1"
 
 # Android
 androidDesugaringSdk = "2.0.4"
-androidToolsPlugin = "9.1.1"
+androidToolsPlugin = "9.4.1"
 androidXAnnotations = "1.9.1"
 androidXAppCompat = "1.4.2" # Next version will bring coroutines
 androidXCar = "1.4.0"
