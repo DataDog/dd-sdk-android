@@ -101,13 +101,14 @@ internal abstract class GranularComposeTestFixture {
         shouldContinue: () -> Boolean = { true },
         imagePrivacy: ImagePrivacy = ImagePrivacy.MASK_NONE,
         pixelCapturePlaceholderLabelFor: (CapturedBounds, ImagePrivacy) -> String? = { _, _ -> null },
-        pendingPixelCaptureSink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp
+        pendingPixelCaptureSink: PendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
+        hostBounds: CapturedBounds? = CapturedBounds(0, 0, 1000, 1000)
     ) =
         CompositionHostDecomposeRequest(
             identityFactory = stubIdentityFactory,
             hostIdentity = fakeHostIdentity,
             screenDensity = 2f,
-            hostBounds = CapturedBounds(0, 0, 1000, 1000),
+            hostBounds = hostBounds,
             textAndInputPrivacy = privacy,
             imagePrivacy = imagePrivacy,
             internalLogger = mockLogger,
