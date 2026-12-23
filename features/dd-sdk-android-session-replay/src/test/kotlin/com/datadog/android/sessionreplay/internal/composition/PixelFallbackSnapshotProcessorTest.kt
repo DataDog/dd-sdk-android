@@ -112,9 +112,9 @@ internal class PixelFallbackSnapshotProcessorTest {
         }
     }
 
-    private class Fixture(scope: String) {
+    private class Fixture(scope: String, ownerLocalId: String = "owner") {
         val identityFactory = DefaultCapturedIdentityFactory(RumViewIdentityScope(scope))
-        val ownerIdentity = identityFactory.view(identityFactory.window("window"), "owner")
+        val ownerIdentity = identityFactory.view(identityFactory.window("window"), ownerLocalId)
         val pixelIdentity = identityFactory.imageWireframe(ownerIdentity)
         val bounds = CapturedBounds(0, 0, 100, 100)
         val bitmap: Bitmap = mock()
@@ -1143,6 +1143,230 @@ internal class PixelFallbackSnapshotProcessorTest {
         // Then
         verify(mockDetection, times(2)).end(resourceId = null)
         assertThat(detections).isEqualTo(2)
+    }
+
+    @Test
+    fun `M resolve successive batches and stop recapturing W process { only on-time successes free slots }`(
+        @StringForgery fakeScope: String,
+        @BoolForgery fakeDelayEncoding: Boolean
+    ) {
+        // Given
+        val fixtures = List(17) { Fixture(fakeScope, ownerLocalId = "owner-$it") }
+        val fixture = fixtures.first()
+        fixtures.forEachIndexed { index, capture ->
+            whenever(mockSignatureGenerator.generateSignature(capture.bitmap)) doReturn index.toLong()
+        }
+        val fakeSnapshot = fixture.snapshot.copy(
+            root = fixture.root.copy(children = fixtures.map { CapturedChild.Layer(it.ownerIdentity) }),
+            layers = fixtures.map { it.ownerLayer },
+            wireframes = fixtures.map { it.pixelWireframe }
+        )
+        val callbacks = mutableListOf<(TextDetectionOutcome) -> Unit>()
+        val encodings = mutableListOf<ResourceResolverCallback>()
+        whenever(mockResourceResolver.resolveResourceIdFromBitmap(any(), any())) doAnswer {
+            val callback = it.getArgument<ResourceResolverCallback>(1)
+            if (fakeDelayEncoding) encodings += callback else callback.onSuccess("resource")
+            Unit
+        }
+        val detector = textDetector { _, onComplete ->
+            if (callbacks.size < 8) callbacks += onComplete else onComplete(TextDetectionOutcome.Unavailable)
+        }
+        var recaptureRequested = true
+        val testedProcessor = createProcessor(detector, RecaptureTrigger { recaptureRequested = true })
+        process(
+            fixture,
+            detector,
+            captures = fixtures.map { it.pendingSkippingDetection },
+            snapshot = fakeSnapshot,
+            testedProcessor = testedProcessor
+        )
+        encodings.forEach { it.onSuccess("resource") }
+        encodings.clear()
+        clearInvocations(mockResourceResolver)
+
+        // When
+        val resolvedCounts = mutableListOf<Int>()
+        val placeholderCounts = mutableListOf<Int>()
+        while (recaptureRequested && resolvedCounts.size < 4) {
+            recaptureRequested = false
+            val processed = process(
+                fixture,
+                detector,
+                captures = fixtures.map { it.pending },
+                snapshot = fakeSnapshot,
+                testedProcessor = testedProcessor
+            )
+            callbacks.toList().forEach { it(TextDetectionOutcome.Detected(emptyList())) }
+            callbacks.clear()
+            encodings.forEach { it.onSuccess("resource") }
+            encodings.clear()
+            resolvedCounts += processed.snapshot.wireframes.filterIsInstance<CapturedWireframe.Pixel>().size
+            placeholderCounts += processed.snapshot.wireframes
+                .filterIsInstance<CapturedWireframe.PrivacyPlaceholder>().size
+        }
+        fakeScheduler.scheduled.forEach { it.second() }
+
+        // Then
+        assertThat(resolvedCounts).containsExactly(8, 16, 17)
+        assertThat(placeholderCounts).containsExactly(9, 1, 0)
+        assertThat(recaptureRequested).isFalse()
+        verify(mockResourceResolver, times(17)).resolveResourceIdFromBitmap(any(), any())
+    }
+
+    @Test
+    fun `M stop recapturing W process { changing pixels never resolve beyond the cached background }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        var fakeOtherSignature = fakeSignature + 1
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doAnswer { fakeOtherSignature++ }
+        stubResolution(fakeResourceId)
+        val detector = textDetector { bitmap, onComplete ->
+            onComplete(
+                if (bitmap === fixture.bitmap) {
+                    TextDetectionOutcome.Detected(emptyList())
+                } else {
+                    TextDetectionOutcome.Unavailable
+                }
+            )
+        }
+        var recaptureRequested = true
+        val testedProcessor = createProcessor(detector, RecaptureTrigger { recaptureRequested = true })
+
+        // When
+        val resolvedCounts = mutableListOf<Int>()
+        while (recaptureRequested && resolvedCounts.size < 4) {
+            recaptureRequested = false
+            val processed = process(
+                fixture,
+                detector,
+                captures = listOf(fixture.pending, fixture.otherPending),
+                snapshot = fixture.twoPixelSnapshot,
+                testedProcessor = testedProcessor
+            )
+            resolvedCounts += processed.snapshot.wireframes.filterIsInstance<CapturedWireframe.Pixel>().size
+        }
+
+        // Then
+        assertThat(resolvedCounts).containsExactly(1, 1)
+        assertThat(recaptureRequested).isFalse()
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(eq(fixture.bitmap), any())
+    }
+
+    @Test
+    fun `M retry changed pixels W process { an earlier partial snapshot exhausted its retry }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String,
+        @Mock mockFreshBitmap: Bitmap,
+        @Mock mockFreshOtherBitmap: Bitmap
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature + 1
+        whenever(mockSignatureGenerator.generateSignature(mockFreshBitmap)) doReturn fakeSignature + 2
+        whenever(mockSignatureGenerator.generateSignature(mockFreshOtherBitmap)) doReturn fakeSignature + 3
+        stubResolution(fakeResourceId)
+        val detector = SwitchableDetector()
+        detector.delegate = textDetector { bitmap, callback ->
+            callback(
+                if (bitmap === fixture.bitmap) {
+                    TextDetectionOutcome.Detected(emptyList())
+                } else {
+                    TextDetectionOutcome.Unverifiable()
+                }
+            )
+        }
+        var recaptureRequested = false
+        val testedProcessor = createProcessor(detector, RecaptureTrigger { recaptureRequested = true })
+        repeat(2) {
+            recaptureRequested = false
+            process(
+                fixture,
+                detector,
+                captures = listOf(fixture.pending, fixture.otherPending),
+                snapshot = fixture.twoPixelSnapshot,
+                testedProcessor = testedProcessor
+            )
+        }
+        val callbacks = mutableListOf<(TextDetectionOutcome) -> Unit>()
+        detector.delegate = textDetector { _, callback ->
+            if (callbacks.isEmpty()) callbacks += callback else callback(TextDetectionOutcome.Unavailable)
+        }
+
+        // When
+        val resolvedCounts = mutableListOf<Int>()
+        do {
+            recaptureRequested = false
+            val processed = process(
+                fixture,
+                detector,
+                captures = listOf(
+                    fixture.pending.copy(bitmap = mockFreshBitmap),
+                    fixture.otherPending.copy(bitmap = mockFreshOtherBitmap)
+                ),
+                snapshot = fixture.twoPixelSnapshot,
+                testedProcessor = testedProcessor
+            )
+            callbacks.toList().forEach { it(TextDetectionOutcome.Detected(emptyList())) }
+            callbacks.clear()
+            resolvedCounts += processed.snapshot.wireframes.filterIsInstance<CapturedWireframe.Pixel>().size
+        } while (recaptureRequested && resolvedCounts.size < 3)
+
+        // Then
+        assertThat(resolvedCounts).containsExactly(1, 2)
+        assertThat(recaptureRequested).isFalse()
+    }
+
+    @Test
+    fun `M request a bounded retry W process { timeout interrupts a cached snapshot }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature + 1
+        stubResolution(fakeResourceId)
+        val detector = textDetector { _, callback -> callback(TextDetectionOutcome.Detected(emptyList())) }
+        var recaptureRequested = true
+        val testedProcessor = createProcessor(detector, RecaptureTrigger { recaptureRequested = true })
+        process(
+            fixture,
+            detector,
+            captures = listOf(fixture.pending, fixture.otherPending),
+            snapshot = fixture.twoPixelSnapshot,
+            testedProcessor = testedProcessor
+        )
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doAnswer {
+            fakeScheduler.scheduled.last().second()
+            fakeSignature + 1
+        }
+
+        // When
+        val resolvedCounts = mutableListOf<Int>()
+        while (recaptureRequested && resolvedCounts.size < 4) {
+            recaptureRequested = false
+            val processed = process(
+                fixture,
+                detector,
+                captures = listOf(fixture.pending, fixture.otherPending),
+                snapshot = fixture.twoPixelSnapshot,
+                testedProcessor = testedProcessor
+            )
+            resolvedCounts += processed.snapshot.wireframes.filterIsInstance<CapturedWireframe.Pixel>().size
+        }
+
+        // Then
+        assertThat(resolvedCounts).containsExactly(1, 1)
+        assertThat(recaptureRequested).isFalse()
+        verify(mockResourceResolver, times(2)).resolveResourceIdFromBitmap(any(), any())
     }
 
     @Test
