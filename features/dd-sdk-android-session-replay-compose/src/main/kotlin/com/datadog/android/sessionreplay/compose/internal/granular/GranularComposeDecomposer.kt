@@ -19,6 +19,8 @@ import androidx.compose.ui.draw.DrawModifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.semantics.SemanticsActions
@@ -222,6 +224,7 @@ internal class GranularComposeDecomposer(
             touchPrivacy.captureNode(root)
             val textPrivacy = semanticsUtils.getTextAndInputPrivacyOverride(root) ?: request.textAndInputPrivacy
             val imageScope = resolveImageScope(root, ImagePrivacyScope(request.imagePrivacy))
+            protectUnrepresentedPaint(root, imageScope.imagePrivacy)
             val rootChildren = mutableListOf<CapturedChild>()
             if (!walkChildren(root.children, rootChildren, textPrivacy, imageScope)) return null
             if (rootChildren.isEmpty() && !hasCulledLeaf) return null
@@ -261,6 +264,7 @@ internal class GranularComposeDecomposer(
                 return CapturedChild.Layer(nodeIdentity)
             }
 
+            protectUnrepresentedPaint(node, imageScope.imagePrivacy)
             if (isCulledLeaf(node, bounds, allowCulling, imageScope.imagePrivacy)) return null
 
             val children = mutableListOf<CapturedChild>()
@@ -270,6 +274,7 @@ internal class GranularComposeDecomposer(
                 queued.fallbackModifiers = modifiers
                 return captureFallback(node, queued, textPrivacy, imageScope)
             }
+            protectUnclassifiedPaint(node, imageScope.imagePrivacy)
             if (!walkChildren(
                     node.children,
                     children,
@@ -284,6 +289,23 @@ internal class GranularComposeDecomposer(
             return registerLayer(nodeIdentity, bounds, children, modifiers = modifiers)
         }
 
+        private fun protectUnclassifiedPaint(node: SemanticsNode, privacy: ImagePrivacy) {
+            if (hasProtectedContent || privacy == ImagePrivacy.MASK_NONE) return
+            if (!StructuralContent.hasOnlyStructuralModifiers(node.layoutInfo.getModifierInfo(), reflectionUtils) &&
+                pixelPlaceholderLabel(node, privacy) != null
+            ) {
+                hasProtectedContent = true
+            }
+        }
+
+        private fun protectUnrepresentedPaint(node: SemanticsNode, privacy: ImagePrivacy) {
+            if (!hasProtectedContent && privacy != ImagePrivacy.MASK_NONE &&
+                StructuralContent.hasUnrepresentedPaint(node, reflectionUtils, request.shouldContinue)
+            ) {
+                hasProtectedContent = true
+            }
+        }
+
         private fun isCulledLeaf(
             node: SemanticsNode,
             bounds: CapturedBounds,
@@ -294,7 +316,7 @@ internal class GranularComposeDecomposer(
             if (allowCulling && hostClip != null && isFullyOutsideHostClip(bounds, hostClip)) {
                 if (node.children.isEmpty()) {
                     if (pixelPlaceholderLabel(node, imagePrivacy) != null &&
-                        !StructuralBackground.isOnlyContent(node, reflectionUtils)
+                        !StructuralContent.isOnlyContent(node, reflectionUtils)
                     ) {
                         hasProtectedContent = true
                     }
@@ -438,7 +460,7 @@ internal class GranularComposeDecomposer(
             if (!hasDrawingEffect && node.children.isNotEmpty()) return null
             val placeholderLabel = pixelPlaceholderLabel(node, imageScope.imagePrivacy)
             if (placeholderLabel != null &&
-                (shapeWireframe == null || !StructuralBackground.isOnlyContent(node, reflectionUtils))
+                (shapeWireframe == null || !StructuralContent.isOnlyContent(node, reflectionUtils))
             ) {
                 hasProtectedContent = true
             }
@@ -696,8 +718,8 @@ internal class GranularComposeDecomposer(
     }
 }
 
-/** Only a real layout leaf with known solid paint can be exempted from host-wide pixel protection. */
-private object StructuralBackground {
+/** Proves which layout content cannot hide image paint outside the semantics tree. */
+private object StructuralContent {
     @Suppress("UnsafeThirdPartyFunctionCall") // Owned method array; non-null Class arguments; optional lookup below.
     private val layoutChildren = try {
         ComposeReflection.LayoutNodeClass?.declaredMethods?.singleOrNull {
@@ -719,10 +741,15 @@ private object StructuralBackground {
     )
 
     fun isOnlyContent(node: SemanticsNode, reflectionUtils: ReflectionUtils): Boolean {
-        if (readLayoutChildren(node)?.isEmpty() != true) return false
+        if (readLayoutChildren(node.layoutInfo)?.isEmpty() != true) return false
         val modifiers = node.layoutInfo.getModifierInfo()
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned modifier list; predicates only inspect known elements.
-        return modifiers.any { reflectionUtils.isBackgroundElement(it.modifier) } && modifiers.all {
+        return modifiers.any { reflectionUtils.isBackgroundElement(it.modifier) } &&
+            hasOnlyStructuralModifiers(modifiers, reflectionUtils)
+    }
+
+    fun hasOnlyStructuralModifiers(modifiers: List<ModifierInfo>, reflectionUtils: ReflectionUtils): Boolean =
+        modifiers.all {
             val modifier = it.modifier
             modifier.javaClass in layoutModifierClasses ||
                 (
@@ -735,12 +762,35 @@ private object StructuralBackground {
                         true
                     )
         }
+
+    @Suppress("ReturnCount")
+    fun hasUnrepresentedPaint(
+        node: SemanticsNode,
+        reflectionUtils: ReflectionUtils,
+        shouldContinue: () -> Boolean
+    ): Boolean {
+        val children = readLayoutChildren(node.layoutInfo) ?: return true
+        if (children.isEmpty()) return false
+        val represented = mutableSetOf<LayoutInfo>()
+        for (child in node.children) {
+            if (!shouldContinue()) return true
+            represented += child.layoutInfo
+        }
+        val pending = children.toMutableList()
+        while (pending.isNotEmpty()) {
+            if (!shouldContinue()) return true
+            val layout = pending.removeAt(pending.lastIndex) as? LayoutInfo ?: return true
+            if (layout !in represented) {
+                if (!hasOnlyStructuralModifiers(layout.getModifierInfo(), reflectionUtils)) return true
+                pending.addAll(readLayoutChildren(layout) ?: return true)
+            }
+        }
+        return false
     }
 
     @Suppress("ReturnCount")
-    private fun readLayoutChildren(node: SemanticsNode): List<*>? {
+    private fun readLayoutChildren(layout: LayoutInfo): List<*>? {
         val getter = layoutChildren ?: return null
-        val layout = node.layoutInfo
         if (!getter.declaringClass.isInstance(layout)) return null
         @Suppress("UnsafeThirdPartyFunctionCall") // Compatible public getter, no arguments; reflection failures caught.
         return try {
@@ -829,6 +879,22 @@ internal fun interface ComposeHostCaptureRasterizer {
     ): List<Bitmap?>
 }
 
+/** The layout proof covers Compose content, not the owner's native background, foreground or overlay. */
+private object ComposeHostContent {
+    @Suppress("UnsafeThirdPartyFunctionCall") // Optional AndroidX method; lookup/access failures are caught.
+    val draw = try {
+        ComposeReflection.AndroidComposeViewClass?.getDeclaredMethod("dispatchDraw", Canvas::class.java)?.apply {
+            isAccessible = true
+        }
+    } catch (_: NoSuchMethodException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    } catch (_: LinkageError) {
+        null
+    }
+}
+
 internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterizer {
 
     override fun captureRegions(
@@ -851,15 +917,22 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("TooGenericExceptionCaught", "ReturnCount")
     private fun rasterize(view: View, internalLogger: InternalLogger, shouldContinue: () -> Boolean): Bitmap? {
         if (view.width <= 0 || view.height <= 0 || view.width.toLong() * view.height > MAX_RASTER_PIXELS) return null
+        val draw = ComposeHostContent.draw
+        if (draw == null || !draw.declaringClass.isInstance(view) || !shouldContinue()) return null
         var bitmap: Bitmap? = null
         return try {
             bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             if (shouldContinue()) {
-                @Suppress("UnsafeThirdPartyFunctionCall") // view.draw runs arbitrary custom draw code; caught below
-                view.draw(Canvas(bitmap))
+                try {
+                    @Suppress("UnsafeThirdPartyFunctionCall") // Only Compose content; draw failures are handled below.
+                    draw.invoke(view, Canvas(bitmap))
+                } catch (error: InvocationTargetException) {
+                    @Suppress("ThrowingInternalException") // Preserve drawing failures, including fatal Errors.
+                    throw error.cause ?: error
+                }
                 bitmap
             } else {
                 bitmap.recycle()
