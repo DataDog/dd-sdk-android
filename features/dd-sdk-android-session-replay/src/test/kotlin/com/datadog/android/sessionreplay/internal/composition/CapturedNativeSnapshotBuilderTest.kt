@@ -388,6 +388,47 @@ internal class CapturedNativeSnapshotBuilderTest {
         )
     }
 
+    @Test
+    fun `M paint dimming below dialog over the screen W build()`(
+        @Mock mockOcclusionDetector: CapturedNativeViewOcclusionDetector
+    ) {
+        // Given
+        val fakeMain = copiedWindow(fakeWindowIdentity)
+        val fakeDialogIdentity = fakeFactory.window(fakeWindowIdentity.localId + "-dialog")
+        val fakeDialogRoot = copiedWindow(fakeDialogIdentity).views.single().copy(
+            bounds = CapturedBounds(40L, 31L, 280L, 801L)
+        )
+        val fakeDialog = fakeMain.copy(views = listOf(fakeDialogRoot), dimAmount = 0.6)
+        val fakeInput = CapturedNativeSnapshot(
+            fakeGeneration.id,
+            fakeFactory.scope,
+            listOf(fakeMain, fakeDialog),
+            CapturedViewportSize(300L, 300L)
+        )
+        whenever(mockNativeData.map(any())).thenReturn(CapturedViewMapperResult.None)
+        whenever(mockOcclusionDetector.occludedViews(fakeMain, fakeGeneration)).thenReturn(booleanArrayOf(false))
+        whenever(mockOcclusionDetector.occludedViews(fakeDialog, fakeGeneration)).thenReturn(booleanArrayOf(false))
+        val testedBuilder = CapturedNativeSnapshotBuilder(mockOcclusionDetector)
+
+        // When
+        val result = testedBuilder.build(fakeInput, fakeGeneration)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        val dim = snapshot.wireframes.filterIsInstance<CapturedWireframe.Shape>()
+            .single { it.style?.backgroundColor == "#00000099" }
+        assertThat(dim.bounds).isEqualTo(fakeMain.views.single().bounds)
+        val wrapper = snapshot.layers.single { it.children.firstOrNull() == CapturedChild.Wireframe(dim.identity) }
+        assertThat(wrapper.children).containsExactly(
+            CapturedChild.Wireframe(dim.identity),
+            CapturedChild.Layer(fakeDialogRoot.identity)
+        )
+        assertThat(checkNotNull(snapshot.root).children).containsExactly(
+            CapturedChild.Layer(fakeWindowIdentity),
+            CapturedChild.Layer(wrapper.identity)
+        )
+    }
+
     private fun copiedWindow(identity: CapturedIdentity): CapturedNativeWindow = CapturedNativeWindow(
         fakeDensity,
         listOf(
