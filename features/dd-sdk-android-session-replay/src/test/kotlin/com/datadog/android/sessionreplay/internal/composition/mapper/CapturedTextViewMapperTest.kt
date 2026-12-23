@@ -57,6 +57,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.Mock
 import org.mockito.Mockito.mockStatic
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -85,6 +86,9 @@ internal class CapturedTextViewMapperTest {
     private val mockInternalLogger: InternalLogger = mock()
     private val mockBitmap: Bitmap = mock()
     private val mockIconBitmap: Bitmap = mock()
+
+    @Mock
+    lateinit var stubRefusedBackgroundResolver: CapturedBackgroundShapeStyleResolver
     private lateinit var fakeDefaultMappingContext: CapturedMappingContext
     private val testedMapper = CapturedTextViewMapper<TextView>(
         viewBoundsResolver = mockViewBoundsResolver,
@@ -268,11 +272,7 @@ internal class CapturedTextViewMapperTest {
         val mapper = CapturedTextViewMapper<TextView>(
             viewBoundsResolver = mockViewBoundsResolver,
             colorStringFormatter = mockColorStringFormatter,
-            backgroundShapeStyleResolver = CapturedBackgroundShapeStyleResolver(
-                mockInternalLogger,
-                mockColorStringFormatter,
-                mockDrawableToColorMapper
-            ),
+            backgroundShapeStyleResolver = stubRefusedBackgroundResolver,
             backgroundRasterizer = ViewBackgroundRasterizer {
                 draws++
                 mockBitmap
@@ -1178,7 +1178,6 @@ internal class CapturedTextViewMapperTest {
         val mockTextView = stubTextView(fakeText, fakeTextColor, fakeTextColorHexString, fakeDensity = 1f, fakeBounds)
         val mockDrawable: Drawable = mock()
         whenever(mockTextView.background).thenReturn(mockDrawable)
-        whenever(mockDrawableToColorMapper.mapDrawableToColor(mockDrawable, mockInternalLogger)).thenReturn(null)
         stubDisplayMetrics(mockTextView, screenWidth = 1000, screenHeight = 1000)
         val registered = mutableListOf<PendingPixelCapture>()
         val mappingContext = mappingContext(
