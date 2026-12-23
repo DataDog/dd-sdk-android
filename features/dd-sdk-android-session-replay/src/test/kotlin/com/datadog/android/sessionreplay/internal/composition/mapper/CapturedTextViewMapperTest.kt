@@ -41,6 +41,7 @@ import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 import com.datadog.android.utils.verifyLog
 import com.datadog.tools.unit.setStaticValue
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
@@ -128,6 +129,33 @@ internal class CapturedTextViewMapperTest {
             imagePrivacy = ImagePrivacy.MASK_NONE,
             textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS
         )
+    }
+
+    @Test
+    fun `M capture visible hint with text privacy W map { empty TextView }`(
+        @Forgery fakePrivacy: TextAndInputPrivacy,
+        @BoolForgery fakeHasLayout: Boolean,
+        @StringForgery(regex = "[a-zA-Z]{16}") fakeHint: String
+    ) {
+        // Given
+        val stubLayout: Layout = mock { on { text } doReturn "" }
+        val stubView = mockTextView {
+            on { text } doReturn ""
+            on { hint } doReturn fakeHint
+            on { layout } doReturn stubLayout.takeIf { fakeHasLayout }
+        }
+        val fakeContext = fakeDefaultMappingContext.copy(textAndInputPrivacy = fakePrivacy)
+
+        // When
+        val result = testedMapper.map(stubView, fakeContext)
+
+        // Then
+        val fakeText = result.textWireframe().text
+        if (fakePrivacy == TextAndInputPrivacy.MASK_ALL) {
+            assertThat(fakeText).isNotEmpty().doesNotContain(fakeHint)
+        } else {
+            assertThat(fakeText).isEqualTo(fakeHint)
+        }
     }
 
     @Test
