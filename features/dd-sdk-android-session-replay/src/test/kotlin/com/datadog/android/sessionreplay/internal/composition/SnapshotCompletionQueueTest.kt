@@ -105,6 +105,58 @@ internal class SnapshotCompletionQueueTest {
     }
 
     @Test
+    fun `M notify expiry W consume() { completion mapping exceeds deadline }`(forge: Forge) {
+        // Given
+        val fixture = QueueFixture(forge)
+        val fakeCapture = fixture.aCapture()
+        val fakeExpiries = mutableListOf<CaptureGenerationContext>()
+        val testedQueue = SnapshotCompletionQueue(
+            fixture.mockExecutorService,
+            fixture.mockProcessor,
+            fixture.mockInternalLogger,
+            onExpiredCapture = fakeExpiries::add
+        )
+        doAnswer {
+            fixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
+            fakeCapture.generation.tryAccept()
+            null
+        }.whenever(fixture.mockProcessor).process(fakeCapture)
+
+        // When
+        testedQueue.consume(fakeCapture)
+        fixture.runQueuedTask()
+
+        // Then
+        assertThat(fakeExpiries).containsExactly(fakeCapture.generation)
+    }
+
+    @Test
+    fun `M retain accepted frame W consume() { persistence exceeds deadline }`(forge: Forge) {
+        // Given
+        val fixture = QueueFixture(forge)
+        val fakeCapture = fixture.aCapture()
+        val fakeExpiries = mutableListOf<CaptureGenerationContext>()
+        val testedQueue = SnapshotCompletionQueue(
+            fixture.mockExecutorService,
+            fixture.mockProcessor,
+            fixture.mockInternalLogger,
+            onExpiredCapture = fakeExpiries::add
+        )
+        doAnswer {
+            fakeCapture.generation.tryAccept()
+            fixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
+            null
+        }.whenever(fixture.mockProcessor).process(fakeCapture)
+
+        // When
+        testedQueue.consume(fakeCapture)
+        fixture.runQueuedTask()
+
+        // Then
+        assertThat(fakeExpiries).isEmpty()
+    }
+
+    @Test
     fun `M preserve capture order W consume() { multiple generations are handed off }`(forge: Forge) {
         // Given
         val fakeFixture = QueueFixture(forge)

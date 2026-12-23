@@ -108,6 +108,7 @@ internal class DefaultCompositionPipelineFactory(
             timeProvider = sdkCore.timeProvider,
             eventProcessingExecutorName = "sr-composition-event-processing"
         )
+        lateinit var orchestrator: SnapshotCaptureOrchestrator
         val completionQueue = SnapshotCompletionQueue(
             executorService = completionExecutor,
             processor = DefaultSnapshotCompletionProcessor(
@@ -117,7 +118,8 @@ internal class DefaultCompositionPipelineFactory(
                 timeProvider = sdkCore.timeProvider,
                 resourceDataQueueHandler = resourceResolverBundle.dataQueueHandler
             ),
-            internalLogger = internalLogger
+            internalLogger = internalLogger,
+            onExpiredCapture = { orchestrator.onCompletionExpired(it) }
         )
         // The generation expiry and the text detection timeouts are both short one-shot tasks.
         val expiryScheduler = ExecutorCaptureTaskScheduler(
@@ -131,7 +133,7 @@ internal class DefaultCompositionPipelineFactory(
                 boundDetector to executor
             }
         } ?: (null to null)
-        val orchestrator = SnapshotCaptureOrchestrator(
+        orchestrator = SnapshotCaptureOrchestrator(
             producer = snapshotProducerFactory(windowSource, rumContextProvider),
             processor = ChainedCapturedSnapshotProcessor(
                 ExecutorCapturedSnapshotProcessor(constructionExecutor, internalLogger),
