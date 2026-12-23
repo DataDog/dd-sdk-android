@@ -15,7 +15,6 @@ import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
 import com.datadog.android.internal.thread.isMainThread
-import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -43,8 +42,8 @@ class ProcessLifecycleMonitor internal constructor(
     private val subscriptions = CopyOnWriteArrayList<Subscription>()
 
     // Only accessed on the main thread, where activity lifecycle callbacks are delivered.
-    private val startedActivities = mutableListOf<WeakReference<Activity>>()
-    private val resumedActivities = mutableListOf<WeakReference<Activity>>()
+    private val startedActivityHashes = mutableSetOf<Int>()
+    private val resumedActivityHashes = mutableSetOf<Int>()
     private var state = State.STOPPED
 
     /**
@@ -94,8 +93,8 @@ class ProcessLifecycleMonitor internal constructor(
     /** @inheritDoc */
     @MainThread
     override fun onActivityPaused(activity: Activity) {
-        resumedActivities.removeActivity(activity)
-        if (resumedActivities.isEmpty() && state == State.RESUMED) {
+        resumedActivityHashes.remove(System.identityHashCode(activity))
+        if (resumedActivityHashes.isEmpty() && state == State.RESUMED) {
             state = State.STARTED
         }
     }
@@ -103,7 +102,7 @@ class ProcessLifecycleMonitor internal constructor(
     /** @inheritDoc */
     @MainThread
     override fun onActivityStarted(activity: Activity) {
-        startedActivities.addActivity(activity)
+        startedActivityHashes.add(System.identityHashCode(activity))
         if (state == State.STOPPED) {
             state = State.STARTED
         }
@@ -124,8 +123,8 @@ class ProcessLifecycleMonitor internal constructor(
     /** @inheritDoc */
     @MainThread
     override fun onActivityStopped(activity: Activity) {
-        startedActivities.removeActivity(activity)
-        if (startedActivities.isEmpty() && state == State.STARTED) {
+        startedActivityHashes.remove(System.identityHashCode(activity))
+        if (startedActivityHashes.isEmpty() && state == State.STARTED) {
             state = State.STOPPED
         }
     }
@@ -140,25 +139,11 @@ class ProcessLifecycleMonitor internal constructor(
     @MainThread
     override fun onActivityResumed(activity: Activity) {
         // A resume also establishes visibility when installation missed the start.
-        startedActivities.addActivity(activity)
-        resumedActivities.addActivity(activity)
+        val activityHash = System.identityHashCode(activity)
+        startedActivityHashes.add(activityHash)
+        resumedActivityHashes.add(activityHash)
         if (state != State.RESUMED) {
             state = State.RESUMED
-        }
-    }
-
-    private fun MutableList<WeakReference<Activity>>.addActivity(activity: Activity) {
-        removeAll { it.get() == null }
-        for (reference in this) {
-            if (reference.get() === activity) return
-        }
-        add(WeakReference(activity))
-    }
-
-    private fun MutableList<WeakReference<Activity>>.removeActivity(activity: Activity) {
-        removeAll {
-            val trackedActivity = it.get()
-            trackedActivity == null || trackedActivity === activity
         }
     }
 
