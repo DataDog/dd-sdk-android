@@ -8,6 +8,8 @@ package com.datadog.android.sessionreplay.internal.composition
 
 import android.graphics.Bitmap
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
+import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
+import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
@@ -62,10 +64,23 @@ internal class ChainedCapturedSnapshotProcessorTest {
         fakeFactory
     )
 
+    private val fakeConstructed = CapturedFullSnapshot(
+        timestamp = fakeSnapshot.timestamp,
+        scope = fakeFactory.scope,
+        root = CapturedLayer(
+            fakeFactory.screenRoot(),
+            CapturedLayerKind.SYNTHETIC_SCREEN_ROOT,
+            fakeBounds,
+            emptyList()
+        ),
+        layers = emptyList(),
+        wireframes = emptyList(),
+        viewportSize = fakeSnapshot.viewportSize
+    )
+
     @Test
     fun `M pass the constructed snapshot and pixel captures to the pixel processor W process()`() {
         // Given
-        val fakeConstructed = checkNotNull(CapturedNativeSnapshotBuilder().build(fakeSnapshot, fakeGeneration))
         val fakeResolved = fakeConstructed.copy(timestamp = fakeConstructed.timestamp + 1)
         val fakeRequest = SnapshotProcessingRequest(
             fakeGeneration,
@@ -95,6 +110,37 @@ internal class ChainedCapturedSnapshotProcessorTest {
         assertThat(fakePixelRequest.pendingPixelCaptures).isEqualTo(fakeSnapshot.pendingPixelCaptures)
         assertThat(fakePixelRequest.identityFactory).isSameAs(fakeSnapshot.identityFactory)
         assertThat(fakeResults).containsExactly(SnapshotProcessingResult.Completed(fakeGeneration.id, fakeResolved))
+    }
+
+    @Test
+    fun `M enter pixel processing once W process() { duplicate construction completion }`() {
+        // Given
+        lateinit var fakeConstructionCallback: SnapshotProcessingCallback
+        var fakePixelCalls = 0
+        val fakeResults = mutableListOf<SnapshotProcessingResult>()
+        val testedProcessor = ChainedCapturedSnapshotProcessor(
+            CapturedSnapshotProcessor { _, callback ->
+                fakeConstructionCallback = callback
+                CancellableCaptureWork.NONE
+            },
+            CapturedSnapshotProcessor { _, _ ->
+                fakePixelCalls++
+                CancellableCaptureWork.NONE
+            }
+        )
+        testedProcessor.process(SnapshotProcessingRequest(fakeGeneration, fakeSnapshot), fakeResults::add)
+        val fakeCompleted = SnapshotProcessingResult.Completed(
+            fakeGeneration.id,
+            fakeConstructed
+        )
+
+        // When
+        fakeConstructionCallback.onProcessed(fakeCompleted)
+        fakeConstructionCallback.onProcessed(fakeCompleted)
+
+        // Then
+        assertThat(fakePixelCalls).isEqualTo(1)
+        assertThat(fakeResults).isEmpty()
     }
 
     @Test

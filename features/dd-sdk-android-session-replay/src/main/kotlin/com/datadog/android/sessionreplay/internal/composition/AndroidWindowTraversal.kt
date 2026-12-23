@@ -14,6 +14,7 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
@@ -30,6 +31,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.putTouchOverrideArea
+import com.datadog.android.sessionreplay.internal.recorder.AndroidXProtectionViewMatcher
 import com.datadog.android.sessionreplay.internal.recorder.DefaultOptionSelectorDetector
 import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
 import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
@@ -71,7 +73,8 @@ internal class AndroidWindowTraversal(
     private val pixelCapture: ViewPixelCapture = ViewPixelCapture(internalLogger),
     private val foregroundCapture: ViewForegroundCapture =
         ViewForegroundCapture(internalLogger, pixelCapture = pixelCapture),
-    private val optionSelectorDetector: OptionSelectorDetector = DefaultOptionSelectorDetector()
+    private val optionSelectorDetector: OptionSelectorDetector = DefaultOptionSelectorDetector(),
+    private val protectionViewMatcher: AndroidXProtectionViewMatcher = AndroidXProtectionViewMatcher()
 ) {
     private val occlusionDetector = ViewOcclusionDetector(drawableToColorMapper, viewUtilsInternal, internalLogger)
     private val compositionHostCapture = compositionHostDecomposer?.let {
@@ -135,7 +138,8 @@ internal class AndroidWindowTraversal(
                     state.density,
                     state.views,
                     state.isDrawingOrderReliable,
-                    state.pendingPixelCaptures
+                    state.pendingPixelCaptures,
+                    windowRoot.resolveDimAmount()
                 ),
                 state.touchOverrideAreas
             )
@@ -145,7 +149,8 @@ internal class AndroidWindowTraversal(
     @UiThread
     private fun tryVisit(item: WorkItem, state: CopyState): Boolean {
         val view = item.view
-        val isFiltered = viewUtilsInternal.isNotVisible(view) || viewUtilsInternal.isSystemNoise(view)
+        val isFiltered = viewUtilsInternal.isNotVisible(view) || viewUtilsInternal.isSystemNoise(view) ||
+            protectionViewMatcher.isEmptyProtectionView(view)
         if (isFiltered || viewUtilsInternal.isOnSecondaryDisplay(view) ||
             !(view.parent isSameInstanceAs item.expectedParent)
         ) {
@@ -608,4 +613,13 @@ private fun GlobalBounds.paddingClip(view: ViewGroup, transform: ViewTransform?)
             (view.height - view.paddingTop - view.paddingBottom).toLong()
         )
     ) ?: paddedBounds(view)
+}
+
+private fun View.resolveDimAmount(): Double {
+    val parameters = layoutParams as? WindowManager.LayoutParams ?: return 0.0
+    return if (parameters.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) {
+        parameters.dimAmount.toDouble().coerceIn(0.0, 1.0)
+    } else {
+        0.0
+    }
 }
