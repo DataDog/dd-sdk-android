@@ -322,7 +322,11 @@ internal class DbRegionFinderTest {
         testedFinder.findBoxes(mockBitmap, BackgroundPass(BLACK), inverted = false) { false }
 
         // Then
-        assertThat(fakeInference.firstInput).isCloseTo((0x99 / 255f - 0.485f) / 0.229f, offset(0.001f))
+        assertThat(fakeInference.firstPixel).containsExactly(
+            (0x99 / 255f - 0.485f) / 0.229f,
+            (0x66 / 255f - 0.456f) / 0.224f,
+            (0x33 / 255f - 0.406f) / 0.225f
+        )
     }
 
     @Test
@@ -337,7 +341,11 @@ internal class DbRegionFinderTest {
         testedFinder.findBoxes(mockBitmap, BackgroundPass(BLACK), inverted = true) { false }
 
         // Then
-        assertThat(fakeInference.firstInput).isCloseTo(((255 - 0x99) / 255f - 0.485f) / 0.229f, offset(0.001f))
+        assertThat(fakeInference.firstPixel).containsExactly(
+            ((255 - 0x99) / 255f - 0.485f) / 0.229f,
+            ((255 - 0x66) / 255f - 0.456f) / 0.224f,
+            ((255 - 0x33) / 255f - 0.406f) / 0.225f
+        )
     }
 
     @Test
@@ -519,8 +527,9 @@ internal class DbRegionFinderTest {
         var runs = 0
         var closed = false
 
-        // The first number that the network was given: the blue channel of the top left pixel of the first tile.
-        var firstInput = Float.NaN
+        // All channels of the first pixel supplied to the network.
+        val firstPixel = FloatArray(CHANNELS) { Float.NaN }
+        val firstInput: Float get() = firstPixel[0]
 
         // The blue channel of the last pixel of the first row of the first tile.
         var rowEndInput = Float.NaN
@@ -532,7 +541,7 @@ internal class DbRegionFinderTest {
 
         override fun run(input: ByteBuffer, output: ByteBuffer) {
             if (runs == 0) {
-                firstInput = input.asFloatBuffer().get(0)
+                input.asFloatBuffer().get(firstPixel)
                 rowEndInput = input.asFloatBuffer().get(CHANNELS * (TILE_W - 1))
             }
             runs++
