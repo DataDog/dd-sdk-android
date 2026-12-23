@@ -130,6 +130,8 @@ When adding local schemas, name the folder `src/main/json/<feature>` (no `intern
 
 These are rules that reviewers repeatedly enforce. Follow them when writing code to avoid review round-trips, and flag violations of them when reviewing a PR.
 
+When code near your change and these rules disagree, follow these rules. Some module code is older than the rules; don't copy a pattern only because a nearby file uses it.
+
 ## Public API
 
 Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementation` dependency of core and features; its cross-module types may be `public` (including data classes) without being customer API. Changes are allowed without customer-facing deprecation. Before changing signatures or removing members, check usages in SDK modules and cross-platform repositories (`dd-sdk-reactnative`, `dd-sdk-flutter`, `dd-sdk-unity`, `dd-sdk-maui`).
@@ -189,7 +191,7 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - List every enum and sealed-type `when` case explicitly outside type-resolved Detekt coverage.
 - Prefer an explicit call over function references in chains: `x?.let { foo(it) }` or a block body, not `x?.let(::foo)`.
 - Use named arguments when the meaning of a value isn't clear at the call site (e.g. several booleans or numbers in a row).
-- Reuse an existing helper instead of writing another copy; extract a shared utility when a second copy appears.
+- Reuse an existing helper instead of writing another copy; extract a shared utility when a second copy appears. Before you write a helper for bytes, hex, Base64, hashing, strings, time or collections, search `dd-sdk-android-internal` (`com.datadog.android.internal.utils`) and `dd-sdk-android-core` for one that does the same job, for example `ByteArray.toHexString()`.
 - Read a computed property once per function and keep it in a local `val`. Check the getter before reading it again, including in a loop: some getters build a new object on every call, e.g. `HttpRequestInfo.headers` (OkHttp `toMultimap()`, Cronet `toMap()`), `DDSpan.tags`, `OtelSpan.spanContext` and `TextView.compoundDrawables`. Re-reading a plain field, or a value that may change between reads, is fine.
 
 ## Compose Tracking Parity with KMP
