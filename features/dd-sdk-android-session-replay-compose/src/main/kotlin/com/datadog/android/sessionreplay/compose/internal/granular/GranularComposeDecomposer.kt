@@ -621,13 +621,15 @@ internal class GranularComposeDecomposer(
             // Layout can detach during a capture; the host boundary contains this failure and drops it.
             @Suppress("UnsafeThirdPartyFunctionCall")
             val transformed = root.localBoundingBoxOf(coordinates, clipBounds = false)
+            val crop = hostRelativeBoundsPx(node)
             return request.pixelCapturePlaceholderLabelFor(
                 measured.copy(
-                    width = maxOf(measured.width, ceil(transformed.width.toDouble() / request.screenDensity).toLong()),
-                    height = maxOf(
-                        measured.height,
-                        ceil(transformed.height.toDouble() / request.screenDensity).toLong()
-                    )
+                    width = measured.width
+                        .coerceAtLeast(ceil(transformed.width.toDouble() / request.screenDensity).toLong())
+                        .coerceAtLeast(ceil((crop?.width() ?: 0).toDouble() / request.screenDensity).toLong()),
+                    height = measured.height
+                        .coerceAtLeast(ceil(transformed.height.toDouble() / request.screenDensity).toLong())
+                        .coerceAtLeast(ceil((crop?.height() ?: 0).toDouble() / request.screenDensity).toLong())
                 ),
                 privacy
             )
