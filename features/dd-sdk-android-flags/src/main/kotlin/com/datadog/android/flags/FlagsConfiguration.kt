@@ -4,6 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:OptIn(ExperimentalFlagsApi::class)
+
 package com.datadog.android.flags
 
 import com.datadog.android.flags.internal.selection.FlagSelection
@@ -105,10 +107,15 @@ data class FlagsConfiguration internal constructor(
          * - [ResponseSigningMode.OBSERVE] has no effect. The client logs a warning and sends unsigned requests, so
          *   flags are not verified.
          *
+         * Except with a custom endpoint, [ResponseSigningMode.OBSERVE] serves cached flags only for the evaluation
+         * context and credential that fetched them, also on a site without a pinned root. After a change to a context
+         * with no cached flags, evaluations return defaults until a fetch for that context succeeds.
+         *
          * @param mode OFF by default; OBSERVE accepts unverified data, REQUIRED uses verified memory only.
          * @return this builder.
          */
-        internal fun experimentalResponseSigning(mode: ResponseSigningMode): Builder {
+        @ExperimentalFlagsApi
+        fun experimentalResponseSigning(mode: ResponseSigningMode): Builder {
             responseSigning = responseSigning.copy(mode = mode)
             responseSigningFactory = ResponseSigningComponents
             return this
@@ -133,7 +140,8 @@ data class FlagsConfiguration internal constructor(
          * @param enabled `true` to stop serving verified flags at proof expiry.
          * @return this builder.
          */
-        internal fun expireVerifiedFlags(enabled: Boolean): Builder {
+        @ExperimentalFlagsApi
+        fun expireVerifiedFlags(enabled: Boolean): Builder {
             responseSigning = responseSigning.copy(expireVerifiedFlags = enabled)
             return this
         }

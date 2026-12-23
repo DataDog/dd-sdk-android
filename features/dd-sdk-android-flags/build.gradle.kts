@@ -45,6 +45,14 @@ createJsonModelsGenerationTask("generateFlagsInternalModelsFromJson") {
 
 android {
     namespace = "com.datadog.android.flags"
+    defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+}
+
+// The instrumented tests read the shared fixtures as assets.
+androidComponents {
+    onVariants { it.androidTest?.sources?.assets?.addStaticSourceDirectory("src/test/resources") }
 }
 
 dependencies {
@@ -57,6 +65,10 @@ dependencies {
     implementation(libs.okHttp)
     implementation(libs.androidXAnnotation)
     implementation(libs.androidXCollection)
+
+    androidTestImplementation(libs.androidXTestCore)
+    androidTestImplementation(libs.androidXTestRunner)
+    androidTestImplementation(libs.androidXTestJUnitExt)
 
     // Generate NoOp implementations
     ksp(project(":tools:noopfactory"))
@@ -90,6 +102,11 @@ registerFeatureFlagsFixturesTask(
     "response-signing-feature-flags-v1",
     "response-signing-chain"
 )
+
+// The fixtures are also assets of the instrumented tests, so fetch them before the assets are merged.
+tasks.named { it.startsWith("merge") && it.endsWith("AndroidTestAssets") }.configureEach {
+    dependsOn("pullFeatureFlagsFixtures")
+}
 
 datadogBuild {
     applyKotlinConfig(jvmBytecodeTarget = JvmTarget.JVM_11)

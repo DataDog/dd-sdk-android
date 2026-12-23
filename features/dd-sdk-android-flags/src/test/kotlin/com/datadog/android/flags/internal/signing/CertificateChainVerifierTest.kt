@@ -601,7 +601,7 @@ internal class CertificateChainVerifierTest {
         assertThat(ResponseSigningTrustRoots.HEADER).isEqualTo("x-dd-feature-flags-signing")
         assertThat(
             result
-        ).isEqualTo("profiles=(\"feature-flags-v1\"), anchors=(:3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc=:)")
+        ).isEqualTo("profiles=(\"feature-flags-v1\"), anchors=(:twlRfpApRT3A+bC+jiK+aUHLEZyerKJ9KsNs1mUYDb4=:)")
     }
 
     @Test
@@ -622,12 +622,12 @@ internal class CertificateChainVerifierTest {
     @Test
     fun `M match the precomputed anchor W anchor() {staging root}`() {
         // When
-        val anchor = ResponseSigningTrustRoots.anchor(ResponseSigningTrustRoots.STAGING_ROOT)
+        val anchor = ResponseSigningTrustRoots.anchor(ResponseSigningTrustRoots.R1_ROOT)
 
         // Then
-        assertThat(anchor).isEqualTo(ResponseSigningTrustRoots.STAGING_ROOT_ANCHOR)
+        assertThat(anchor).isEqualTo(ResponseSigningTrustRoots.R1_ROOT_ANCHOR)
         assertThat(ResponseSigningTrustRoots.STAGING.roots.single().anchor)
-            .isEqualTo(ResponseSigningTrustRoots.STAGING_ROOT_ANCHOR)
+            .isEqualTo(ResponseSigningTrustRoots.R1_ROOT_ANCHOR)
     }
 
     @Test
@@ -654,7 +654,7 @@ internal class CertificateChainVerifierTest {
     }
 
     @Test
-    fun `M pin only the staging root W STAGING`() {
+    fun `M pin only the R1 root W STAGING`() {
         // Given
         val environment = ResponseSigningTrustRoots.STAGING
         val der = checkNotNull(environment.roots.single().certificate.decodeBase64())
@@ -664,13 +664,13 @@ internal class CertificateChainVerifierTest {
             .generateCertificate(der.toByteArray().inputStream()) as X509Certificate
 
         // Then
-        assertThat(environment.roots.map { it.certificate }).containsExactly(ResponseSigningTrustRoots.STAGING_ROOT)
+        assertThat(environment.roots.map { it.certificate }).containsExactly(ResponseSigningTrustRoots.R1_ROOT)
         assertThat(environment.origin).isEqualTo("https://compute.ff-cdn.datad0g.com")
         assertThat(environment.leafHost).isEqualTo("ff-cdn.datad0g.com")
-        assertThat(der.sha256().hex()).isEqualTo(STAGING_ROOT_SHA256)
-        assertThat(der.base64()).isEqualTo(ResponseSigningTrustRoots.STAGING_ROOT)
-        assertThat(root.subjectX500Principal.name).isEqualTo("CN=Datadog Customer Signing Root CA - staging")
-        assertThat(root.basicConstraints).isEqualTo(2)
+        assertThat(der.sha256().hex()).isEqualTo(R1_ROOT_SHA256)
+        assertThat(der.base64()).isEqualTo(ResponseSigningTrustRoots.R1_ROOT)
+        assertThat(root.subjectX500Principal.name).isEqualTo("OU=Remote Config,O=Datadog Inc.,CN=Attestation Root R1")
+        assertThat(root.basicConstraints).isEqualTo(Int.MAX_VALUE)
     }
 
     // endregion
@@ -895,7 +895,7 @@ internal class CertificateChainVerifierTest {
         const val MINTED_NOW = 1780272000L
         const val LEAF_NOT_BEFORE = 1780099200L
         const val LEAF_NOT_AFTER = 1780358400L
-        const val STAGING_ROOT_SHA256 = "0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934"
+        const val R1_ROOT_SHA256 = "dd6943ca4f8395eb7ea2cccae04cab3274db9b4b5808d66ad89665ea2a04c681"
         const val STAGING_HOST = "compute.ff-cdn.datad0g.com"
         const val PROXY_HOST = "flags-proxy.example.com"
 

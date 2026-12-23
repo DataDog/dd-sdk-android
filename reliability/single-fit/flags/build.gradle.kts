@@ -78,5 +78,6 @@ datadogBuild {
     applyJunitConfig()
 }
 
-// Shared feature flags conformance fixtures are git-ignored.
-registerFeatureFlagsFixturesTask("precomputed-assignments")
+// Shared feature flags conformance fixtures are git-ignored. The signing tests read their own copy of the
+// response-signing chain credentials, so this module does not depend on the folder or the task of the flags module.
+registerFeatureFlagsFixturesTask("precomputed-assignments", "single-fit-response-signing-chain")
